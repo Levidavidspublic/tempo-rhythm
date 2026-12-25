@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 15:11  STATE building
+UPDATED 2026-12-25 15:17  STATE building
 CREDITS 3072 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread; my older numbers counted the whole account). 37671 plan left on the account, the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     17394d8f built (Codex gpt-6.3-astra), review by Claude Opus 5.6 and my walk running; the check of dose.ts comes after its merge  try 1 of 2
+  cloud/guide-keep     17394d8f review by Claude Opus 5.6 FAIL 2; the last repair running (Codex gpt-6.3-astra)  try 2 of 2
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  0ec4d994 built (Claude Opus 5.6), review by Codex gpt-6.3-astra and my walk running; the check of dose.ts comes after its merge  try 1 of 2
   cloud/rooms-small    b39c2d3f READY  try 3 of 3
@@ -45,6 +45,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+15:17 guide-keep 17394d8f FAIL 2: a next page gets no look while a small spinner or a countdown moves inside its text; everyday names of secrets ("the six digits we sent you", a passport number, in Hebrew too) get no warning. Held: no look while a film or a person on camera plays, all 25 requests for a secret and all 14 good steps, EXIF and XMP gone, cost, privacy
+15:17 DECISION guide-keep: the warning also comes with every step that lets the person type or tell something, so a secret with an unknown name is covered by the verb. Of a picture only the parts it needs are kept, because pictures written by Apple carry more parts than EXIF
 15:11 WALK agents-b-keep at 0ec4d994, first run: 1 FAIL, "1280 updates: opens the chosen job", a route.fetch that got 200 OK and never the end of the answer. That is the fault of Bun above, now proven. It runs again
 15:11 guide-keep built at 17394d8f: no step is refused for its meaning any more, one fixed warning from code in both languages, a playing video costs no look, EXIF, XMP and comments are taken out; 51 guide tests, walk 26 PASS 0 FAIL (the builder's own numbers). Review started
 15:08 capture-small and habits-small are in the wave (9a4b410c), thank you
