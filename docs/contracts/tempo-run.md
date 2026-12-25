@@ -10,7 +10,8 @@
 |---|---|
 | VPS, user `amit-agent` | **Orchestration only.** One orchestrator thread in T3 Code. No builds, no test runs, no installs of project packages: its disk is 98% full |
 | One boat.dev machine, `tempo-wave-a`, id `bx_4a6a3bz6` | All six branches: writing, reviewing, checks, merge tests, the test link |
-| A second boat.dev machine, `tempo-ci`, id `bx_apf2mzsj` | Only the checks before a merge. No sign-ins, no keys, no builders. Off when there is nothing to check |
+| Amit's desktop, reached only through the server | The checks, until 28 December. Fenced off, see "The checking machine" |
+| A second boat.dev machine, `tempo-ci`, id `bx_apf2mzsj` | Spare for the checks. Off until 28 December |
 | The other boat machines, `omniagent-...` | **OmniAgent's. Never touch it** |
 | The Claude chat Amit talks to | Brainstorming and supervising. It reads this branch and the boat machine. It does not merge |
 
@@ -63,10 +64,11 @@ A merge is a route (section 5 of the loop file) and a script decides, not a pers
 
 How it works and why: [ci/README.md](ci/README.md).
 
-- Before each train: `~/work/tempo-orch/ci-up.sh` on the VPS. `READY` = go. `NOT READY` = go too, the checks then run on the build machine.
-- Then the train as always, with `~/w/merge-proof-ci.sh` in place of `~/w/merge-proof.sh`. Same input, same report, same rule: all true or nothing moves. `LOCAL=1` in front forces the old way.
-- A builder or reviewer may not use this machine. It takes one commit at a time.
-- It costs two plan hours for each hour it is on. It switches itself off after one. Never set it longer.
+- **Until Monday 28 December the checks run on Amit's own desktop (AMIT, 25 December, 09:00).** He upgrades boat on Monday on purpose, so the plan's hours must last until then. His words: "worst case scenario, we can move ... the Tempo stuff to my rig ... till Monday ... as a stopgap". Only the checks moved. Builders, reviewers, the hub and the test link stay on boat.
+- Nothing changes in how you call it: `~/w/ci-remote.sh <head> <base>` and `~/w/merge-proof-ci.sh`. `CI_FIRST=1` puts a train at the head of the line.
+- `~/work/tempo-orch/ci-up.sh` now only asks whether the desktop answers. It wakes no boat machine.
+- **`tempo-ci` on boat stays off.** Only when the desktop is away for more than an hour: `ci-up-boat.sh`, then `CI_ON=boat`. Say so in the inbox.
+- Never open a shell on the desktop for anything else, and never change its limits: it has other work of Amit's.
 
 ### Checks and their cost
 
