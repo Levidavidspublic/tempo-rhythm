@@ -391,10 +391,13 @@ export const steps: AreaStep[] = [
         const box = page.getByLabel("Paste your memories");
         await page.evaluate((all) => navigator.clipboard.writeText(all), text);
         await box.focus();
+        // From the paste to the list, as in the step above.
+        const from = Date.now();
         await page.keyboard.press("Control+V");
         await expect.poll(() => box.evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(text.length);
         await w.button("Show me the list").click();
         await page.getByRole("heading", { name: "Keep what is right" }).waitFor();
+        return from;
       };
       const save = async (n: string) => {
         await w.button(`Save ${n}`).click();
@@ -423,8 +426,8 @@ export const steps: AreaStep[] = [
       assert.deepEqual([(await count(w, "memories")) - start, await has("Morning at dock"), await has("Blue chalk")], [2001, 1, 0]);
       // Many lines that are here already, and 2,000 new ones: a count in place of the rows, and the screen stays quick.
       const more = [...long, ...Array.from({ length: 2000 }, (_, i) => `- Slip note number ${i + 1}`)];
-      const begin = Date.now();
-      await show(more.join("\n"));
+      const opening = Date.now();
+      const begin = await show(more.join("\n"));
       await page.getByText("You already have 2,001 of these lines.").waitFor();
       const listed = Date.now();
       await expect(page.getByLabel("Morning at dock")).toHaveCount(0);
@@ -436,7 +439,7 @@ export const steps: AreaStep[] = [
       await w.button("Save 3,999").waitFor();
       const known = Date.now();
       await fits(w);
-      console.log(`INFO ${w.width} 2,000 new and 2,001 known lines: list ${listed - begin} ms, one tick ${ticked - listed} ms, show and untick a known one ${known - ticked} ms`);
+      console.log(`INFO ${w.width} 2,000 new and 2,001 known lines: open the screen ${begin - opening} ms, paste and list ${listed - begin} ms, one tick ${ticked - listed} ms, show and untick a known one ${known - ticked} ms`);
       assert(listed - begin < 5000 && ticked - listed < 2000);
       await w.button("Discard").click();
       await takeBack(0);
