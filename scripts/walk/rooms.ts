@@ -357,8 +357,7 @@ export const steps: AreaStep[] = [
       const url = beta + "/api/rooms";
       await page.route(url, async (route) => {
         const data = route.request().postDataJSON();
-        // Keep the receipt unseen until the plain retry. Polling can otherwise
-        // acknowledge the send first and make the next click a new message.
+        // Exercise a retry before the first poll can show the saved message.
         if (data.op === "get" && sent.length === 1) await retry.promise;
         if (data.op !== "post") return route.continue();
         sent.push(data.requestId);
@@ -394,8 +393,9 @@ export const steps: AreaStep[] = [
         expect(saved).toHaveLength(2);
         await field.fill(body);
         await button("Send").click();
-        await page.locator('[data-component="RoomComposer"] [role="alert"]').waitFor();
         await expect(answers).toHaveCount(before + 3);
+        await expect(page.locator('[data-component="RoomComposer"] [role="alert"]')).toHaveCount(0);
+        await expect(field).toHaveValue(body);
         await field.fill("");
         await field.fill(body);
         await button("Send").click();
@@ -421,4 +421,76 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  ...[false, true].map((slow): AreaStep => ({
+    name: slow ? "retry a visible question while the agent is working" : "retry a visible question after a lost receipt",
+    needs: ["concurrent post, lost response and a deliberate repeat"],
+    async run({ page, button, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${"Draft " + width}`;
+      await page.goto(beta + "/rooms/" + id);
+      const field = page.getByRole("textbox", { name: "Message", exact: true });
+      const body = slow ? "@coach Slow seeds שלום" : "@coach Visible seeds שלום";
+      const sent: string[] = [];
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let pending: Promise<unknown> | undefined;
+      const url = beta + "/api/rooms";
+      await page.route(url, async (route) => {
+        const data = route.request().postDataJSON();
+        if (data.op !== "post") return route.continue();
+        sent.push(data.requestId);
+        if (sent.length > 1) return route.continue();
+        if (slow) {
+          // The first request keeps running after the gateway gives up. Only
+          // the fake agent waits. All reads and the retry go to the web server.
+          const { roomsOp } = await import("../../apps/web/lib/server/ops/rooms");
+          pending = roomsOp(user.id, data, {
+            db: async (_, { u, op, a }) =>
+              (await rows`select room(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result,
+            adapters: { builtin: {
+              kind: "builtin",
+              async send() {
+                started.resolve();
+                await release.promise;
+                return { kind: "final", text: "Slow reply שלום" };
+              },
+            } },
+          });
+          await Promise.race([started.promise, pending]);
+        } else {
+          expect((await (await route.fetch()).json()).ok).toBe(true);
+        }
+        await route.fulfill({ json: { ok: false } });
+      });
+      try {
+        await field.fill(body);
+        const answers = page.locator('[data-sender="agent"]');
+        const before = await answers.count();
+        const humans = await page.locator('[data-sender="human"]').count();
+        await button("Send").click();
+        const question = page.locator('[data-sender="human"]').getByText(body, { exact: true });
+        await expect(question).toHaveCount(1);
+        if (slow) await expect(page.locator('[data-handle="coach"] [data-status="working"]')).toBeVisible();
+        await expect(answers).toHaveCount(slow ? before : before + 1);
+        await expect(field).toHaveValue(body);
+        await expect(button("Send")).toBeEnabled();
+        await expect(page.locator('[data-component="RoomComposer"] [role="alert"]')).toHaveCount(0);
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        release.resolve();
+        await pending;
+        await expect(answers).toHaveCount(before + 1);
+        await expect(question).toHaveCount(1);
+        expect(sent).toEqual([sent[0], sent[0]]);
+        expect(sent[0]).toMatch(/^[0-9a-f-]{36}$/);
+        const saved = await rows`select sender_kind from room_messages
+          where user_id=${user.id} and room_id=${id} order by created_at`;
+        expect(saved.filter((m) => m.sender_kind === "agent")).toHaveLength(before + 1);
+        expect(saved.filter((m) => m.sender_kind === "human")).toHaveLength(humans + 1);
+      } finally {
+        release.resolve();
+        await pending;
+        await page.unroute(url);
+      }
+    },
+  })),
 ];
