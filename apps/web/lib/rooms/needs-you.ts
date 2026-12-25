@@ -1,10 +1,13 @@
 // Needs-you items (contract P15): one shape for a room approval card and an Executor job that waits
 // for a yes. Pure code, no server or browser APIs, so the screens and the server share it.
 
+import type { Change } from "./apps";
+
 export type NeedsYouKind = "room" | "job";
 
 export type NeedsYouItem = {
   kind: NeedsYouKind;
+  change?: Change;
   /** The approval id (room) or the connect_jobs id (job). */
   id: string;
   /** instruct, send, buy, post, delete, hop_limit, plan; jobs use "send". */
@@ -48,6 +51,7 @@ export function itemFromApproval(ap: ApprovalRow, roomTitle?: string | null): Ne
   const p = ap.payload ?? {};
   return {
     kind: "room",
+    ...(p.change ? { change: p.change as Change } : {}),
     id: ap.id,
     reason: ap.reason,
     text: (str(p.text) ?? str(p.message) ?? "").slice(0, 2000),

@@ -32,6 +32,7 @@ export type RoomViewBodyProps = {
   busy?: boolean;
   error?: string | null;
   initialDraft?: string;
+  onSaved?: () => void;
   onStop: (handle: string) => void;
   onSend: (text: string) => Promise<boolean> | boolean;
   /** Cards in this room that wait for a yes (P15). */
@@ -41,7 +42,7 @@ export type RoomViewBodyProps = {
   onDecide?: (item: NeedsYouItem, decision: Decision) => void;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
   brief?: Brief | null;
-  onSaveBrief?: (edit: BriefEdit) => Promise<boolean>;
+  onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
 };
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
@@ -69,7 +70,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           <h1 className="tp-pagehead__title" dir="auto" style={{ overflowWrap: "anywhere" }}>
             {room.title}
           </h1>
-          {room.purpose ? (
+          {room.purpose && !props.onSaveBrief ? (
             <p
               className="tp-pagehead__sub"
               dir="auto"
@@ -81,9 +82,18 @@ export function RoomViewBody(props: RoomViewBodyProps) {
         </div>
       </header>
       {props.onSaveBrief ? (
-        <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
+        <details open className="room-brief">
+          <summary>Shared brief</summary>
+          <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
+        </details>
       ) : null}
-      <AgentStrip agents={agents} stopping={props.stopping} onStop={props.onStop} />
+      <AgentStrip
+        roomId={room.id}
+        onSaved={room.archived_at ? undefined : props.onSaved}
+        agents={agents}
+        stopping={props.stopping}
+        onStop={props.onStop}
+      />
       {props.approvals && props.approvals.length > 0 && props.onDecide ? (
         <section
           aria-labelledby={`${id}-needs`}
@@ -183,14 +193,16 @@ export function RoomScreen({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string[]>([]);
   const alive = useRef(true);
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
     try {
       const [out, aps] = await Promise.all([
         roomsApi({ op: "get", room: id }),
         roomsApi({ op: "approvals", room: id }).catch(() => ({ approvals: [] })),
       ]);
-      if (!alive.current) return;
+      if (!alive.current || generation.current !== request) return;
       if (!out.room) {
         setState("missing");
         return;
@@ -207,7 +219,8 @@ export function RoomScreen({ id }: { id: string }) {
       });
       setState("ready");
     } catch {
-      if (alive.current) setState((s) => (s === "ready" ? s : "error"));
+      if (alive.current && generation.current === request)
+        setState((s) => (s === "ready" ? s : "error"));
     }
   }, [id]);
 
@@ -245,9 +258,13 @@ export function RoomScreen({ id }: { id: string }) {
     }
   };
 
-  const saveBrief = async (edit: BriefEdit) => {
+  const saveBrief = async (edit: BriefEdit, version?: number) => {
     try {
-      const out = await roomsApi({ op: "brief_save", room: id, ...edit });
+      const out = await roomsApi({ op: "brief_save", room: id, version, ...edit });
+      if (out.error === "stale") {
+        const latest = await roomsApi({ op: "brief_get", room: id });
+        return normalizeBrief(latest.brief) ?? false;
+      }
       return out.ok === true;
     } catch {
       return false;
@@ -268,7 +285,7 @@ export function RoomScreen({ id }: { id: string }) {
     }
   };
 
-  if (state === "loading")
+  if (state === "loading" || (state === "ready" && data?.room.id !== id))
     return (
       <output className="tp-small tp-muted" style={{ display: "block" }}>
         {t("rooms.loading")}
@@ -287,6 +304,8 @@ export function RoomScreen({ id }: { id: string }) {
     );
   return (
     <RoomViewBody
+      key={id}
+      onSaved={() => void load()}
       room={data.room}
       agents={data.agents}
       messages={data.messages}
