@@ -760,5 +760,53 @@ steps.push(
       await boxHolds("Buy soap");
       await fits(page);
     },
+  },
+  {
+    name: "typing during a slow sort of the same words keeps the open card",
+    async run(walk) {
+      const { page, button, rows, user } = walk;
+      const stamp = Date.now();
+      await rows`update flow_proposals set status = 'rejected', updated_at = ${stamp}
+        where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
+      await walk.flow("brain-dump");
+      await sortLines(walk, "Buy soap", "Buy bread");
+      await walk.flow("brain-dump");
+      await expect(page.getByLabel("What’s on your mind?")).toHaveValue("Buy soap\nBuy bread");
+      await page.getByText("Waiting for your yes:").waitFor();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/flow/capture", async (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") await held;
+        return route.fallback();
+      });
+      await button("Sort it for me").click();
+      await page.getByText("Sorting…").waitFor();
+      const fold = page.locator("details.capture-from-before");
+      await fold.locator("summary").click();
+      const soap = card(page, "Buy soap");
+      const title = "Buy soap for the guest room";
+      const description = "Unscented, please";
+      await act(page, "Buy soap", "Edit");
+      await type(page, soap.getByLabel("Title"), title);
+      await type(page, soap.getByLabel("Description"), description);
+      await soap.getByLabel("Description").click();
+      release();
+      await page.getByText("Sorted. Your cards are below.").waitFor();
+      await expect(soap.getByLabel("Title")).toHaveValue(title);
+      await expect(soap.getByLabel("Description")).toHaveValue(description);
+      assert.equal(await soap.locator("form").evaluate((form) => form.contains(document.activeElement)), true);
+      await expect(fold.getByRole("heading", { name: "Buy soap", exact: true })).toBeVisible();
+      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+        .getByText("Saved", { exact: true }).waitFor();
+      const saved = await rows`select title, description from tasks
+        where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+      assert.deepEqual([...saved].map((r) => ({ ...r })), [{ title, description }]);
+      await page.unroute("**/api/flow/capture");
+      await fits(page);
+    },
   }
 );

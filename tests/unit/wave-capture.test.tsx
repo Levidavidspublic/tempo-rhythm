@@ -722,6 +722,7 @@ describe("capture review pairs", () => {
     ["meet Sam at 3", "meet Sam at 5"],
     ["pay Sam $20", "pay Sam $30"],
     ["pay Sam 30€", "pay Sam 30$"],
+    ["pay Sam 30 €", "pay Sam 30 $"],
     ["dentist 15.30", "dentist 16.30"],
     ["dentist on 3/1", "dentist on 4/1"],
     ["get the money from Dana", "get the money to Dana"],
@@ -801,6 +802,7 @@ test("repetition requires separate thoughts, not a phrase inside a longer line",
 test("pay Sam 30€ and pay Sam 30$ are not the same thought", () => {
   expect(sameCaptureThing("pay Sam 30€", "pay Sam 30$")).toBe(false);
   expect(sameCaptureThing("pay Sam €30", "pay Sam $30")).toBe(false);
+  expect(sameCaptureThing("pay Sam 30 €", "pay Sam 30 $")).toBe(false);
 });
 
 test("after Accept a repeated card no longer starts with You wrote this twice", async () => {
@@ -881,7 +883,7 @@ type ScreenCard = {
   undoUntil: number | null;
 };
 
-async function openCaptureScreen(width: number, splitStatus = 200) {
+async function openCaptureScreen(width: number, splitStatus = 200, changeSplit?: (cards: ScreenCard[]) => void) {
   const page = await captureBrowser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(8000);
   const pending: ScreenCard[] = [];
@@ -907,7 +909,7 @@ async function openCaptureScreen(width: number, splitStatus = 200) {
       });
     if (request.url() !== `${captureOrigin}/api/flow/capture` || request.method() !== "POST")
       return route.abort();
-    const body = request.postDataJSON() as { op: string; text?: string; id?: string };
+    const body = request.postDataJSON() as { op: string; text?: string; id?: string; payload?: { title?: string; description?: string } };
     if (body.op === "waiting") return route.fulfill({ json: { proposals: pending, already: [] } });
     if (body.op === "undoable") return route.fulfill({ json: { proposals: [] } });
     if (body.op === "split") {
@@ -915,11 +917,17 @@ async function openCaptureScreen(width: number, splitStatus = 200) {
       const titles = String(body.text ?? "").split(/\n/).map((line) => line.trim()).filter(Boolean);
       const made = titles.map((title) => pending.find((p) => p.status === "pending" && p.title === title) ?? card(title));
       for (const one of made) if (!pending.includes(one)) pending.push(one);
-      return route.fulfill({ json: { proposals: made, later: [], already: [] } });
+      const shown = made.map((one) => ({ ...one, payload: { ...one.payload } }));
+      changeSplit?.(shown);
+      return route.fulfill({ json: { proposals: shown, later: [], already: [] } });
     }
     if (body.op === "proposals.accept") {
       const found = pending.find((p) => p.id === body.id);
       if (found) {
+        if (body.payload?.title) {
+          found.title = body.payload.title;
+          found.payload = { ...found.payload, title: body.payload.title, description: body.payload.description };
+        }
         found.status = "accepted";
         found.undoUntil = Date.now() + 300000;
       }
@@ -1000,6 +1008,122 @@ for (const width of [390, 1280]) {
       await sortLinesOn(page, "Buy soap", "Buy bread");
       await sortLinesOn(page, "Water plants");
       await typedEditSurvivesSort(page, "before", false, "Buy soap");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} typing during a slow sort of the same words keeps the open card`, async () => {
+    const page = await openCaptureScreen(width);
+    const title = "Buy soap for the guest room";
+    const description = "Unscented, please";
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/flow/capture", async (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") await held;
+        return route.fallback();
+      });
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Buy soap\nBuy bread");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await page.getByText("Sorting…").waitFor();
+      await page.locator("details.capture-from-before summary").click();
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), title);
+      await typeInto(page, soap.getByLabel("Description"), description);
+      const field = soap.getByLabel("Description");
+      await field.click();
+      release();
+      await page.getByText("Sorted. Your cards are below.").waitFor();
+      await see(soap.getByLabel("Title")).toHaveValue(title);
+      await see(soap.getByLabel("Description")).toHaveValue(description);
+      expect(await soap.locator("form").evaluate((form) => form.contains(document.activeElement))).toBe(true);
+      await see(page.locator("details.capture-from-before").getByRole("heading", { name: "Buy soap", exact: true })).toBeVisible();
+      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await see(page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) })).toHaveAttribute("data-status", "accepted");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} a sort that changed the open card makes Save stale and keeps the words`, async () => {
+    let change = false;
+    const page = await openCaptureScreen(width, 200, (cards) => {
+      if (!change) return;
+      const soap = cards.find((p) => p.title === "Buy soap");
+      if (!soap) return;
+      soap.title = "Buy soap, changed";
+      soap.payload = { ...soap.payload, title: "Buy soap, changed" };
+    });
+    const title = "Buy soap for the guest room";
+    const description = "Unscented, please";
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      change = true;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/api/flow/capture", async (route) => {
+        const body = route.request().postDataJSON() as { op?: string };
+        if (body.op === "split") await held;
+        return route.fallback();
+      });
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Buy soap\nBuy bread");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await page.getByText("Sorting…").waitFor();
+      await page.locator("details.capture-from-before summary").click();
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), title);
+      await typeInto(page, soap.getByLabel("Description"), description);
+      release();
+      await page.getByText("Sorted. Your cards are below.").waitFor();
+      await soap.getByRole("button", { name: "Save and accept", exact: true }).click();
+      await see(page.getByText("This card changed while you were editing. Your words are still here.")).toBeVisible();
+      await see(soap.getByLabel("Title")).toHaveValue(title);
+      await see(soap.getByLabel("Description")).toHaveValue(description);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} Sort opens a closed From before fold, and the hold line leaves after Cancel`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      await sortLinesOn(page, "Water plants");
+      const fold = page.locator("details.capture-from-before");
+      await fold.locator("summary").click();
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), "Buy soap for the guest room");
+      await fold.locator("summary").click();
+      await see(fold).not.toHaveAttribute("open", "");
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Buy soap");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await see(fold).toHaveAttribute("open", "");
+      expect(await soap.locator("form").evaluate((form) => form.contains(document.activeElement))).toBe(true);
+      await see(page.getByText("First save or cancel the card you are changing.")).toBeVisible();
+      await soap.getByRole("button", { name: "Cancel", exact: true }).click();
+      await see(page.getByText("First save or cancel the card you are changing.")).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test(`at ${width} Review tasks stops for a typed open card`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy soap", "Buy bread");
+      const soap = page.locator(".proposal-card").filter({ has: page.getByRole("heading", { name: "Buy soap", exact: true }) });
+      await soap.getByRole("button", { name: "Edit", exact: true }).click();
+      await typeInto(page, soap.getByLabel("Title"), "Buy soap for the guest room");
+      await page.getByRole("button", { name: "Review tasks" }).click();
+      await see(page.getByText("First save or cancel the card you are changing.")).toBeVisible();
+      await see(soap.getByLabel("Title")).toHaveValue("Buy soap for the guest room");
+      await see(page.getByRole("heading", { name: "Review for today" })).toHaveCount(0);
     } finally {
       await page.close();
     }

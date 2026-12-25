@@ -412,7 +412,7 @@ export function sameCaptureThing(
   if (marksConflict(marksOf(a, payloadA, cal), marksOf(b, payloadB, cal))) return false;
   if (!latinOnly(a) || !latinOnly(b)) return collapse(a) === collapse(b);
   // Keep the order and separators of quantities, dates, prices and times even when words move.
-  const numbers = (s: string) => s.match(/[\p{Sc}+−-]?\p{N}+(?:[.,:/-]\p{N}+)*\p{Sc}?/gu)?.join(" ");
+  const numbers = (s: string) => s.match(/[\p{Sc}+−-]? ?\p{N}+(?:[.,:/-]\p{N}+)* ?\p{Sc}?/gu)?.join(" ");
   if (numbers(a) !== numbers(b)) return false;
   const tokens = (s: string) =>
     collapse(s)

@@ -59,6 +59,7 @@ export function tickedToSave(ids: string[], ticks: Record<string, boolean>) {
 
 const twiceLead = "You wrote this twice. ";
 const holdSort = "First save or cancel the card you are changing.";
+const staleSort = "This card changed while you were editing. Your words are still here.";
 
 /** The list takes the first sentence off a repeated card. Accept must show the same words. */
 export function shownProposal(p: Proposal): Proposal {
@@ -71,6 +72,53 @@ export function changedCardForm(root: ParentNode = document) {
     [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
       .some((field) => field.value !== field.defaultValue)
   );
+}
+
+/** Ids of cards whose edit form is open, changed or not. */
+export function openCardIds(root: ParentNode = document) {
+  return [...root.querySelectorAll(".proposal-card form")]
+    .map((form) => (form.closest("li") as HTMLElement | null)?.dataset.id)
+    .filter((id): id is string => !!id);
+}
+
+type CardPlace = "fresh" | "before";
+
+/** Open cards stay in the list they were in. The others follow the latest sort. */
+export function holdPlaces(
+  grouped: { fresh: Proposal[]; before: Proposal[]; decided: Proposal[] },
+  cards: Proposal[],
+  pins: Record<string, CardPlace>
+) {
+  const ids = Object.keys(pins);
+  if (!ids.length) return grouped;
+  const byId = new Map(cards.map((p) => [p.id, p]));
+  const held = (place: CardPlace) =>
+    ids.flatMap((id) => (pins[id] === place && byId.get(id) ? [byId.get(id)!] : []));
+  const pinned = new Set(ids);
+  return {
+    fresh: [...held("fresh"), ...grouped.fresh.filter((p) => !pinned.has(p.id))],
+    before: [...grouped.before.filter((p) => !pinned.has(p.id)), ...held("before")],
+    decided: grouped.decided.filter((p) => !pinned.has(p.id)),
+  };
+}
+
+function placeOf(id: string, grouped: { before: Proposal[] }): CardPlace {
+  return grouped.before.some((p) => p.id === id) ? "before" : "fresh";
+}
+
+function pinsNow(grouped: { before: Proposal[] }) {
+  return Object.fromEntries(openCardIds().map((id) => [id, placeOf(id, grouped)])) as Record<string, CardPlace>;
+}
+
+function cardMovedOn(was: Proposal, next: Proposal) {
+  return was.status !== next.status || was.title !== next.title || JSON.stringify(was.payload) !== JSON.stringify(next.payload);
+}
+
+/** Open a closed From before fold so the typed card can take the focus. */
+export function showOpenCard(form: HTMLFormElement) {
+  const fold = form.closest("details");
+  if (fold instanceof HTMLDetailsElement) fold.open = true;
+  (form.querySelector<HTMLElement>("input, textarea") ?? form).focus();
 }
 
 /** Old unanswered cards, once a new text has been sent. */
@@ -276,21 +324,73 @@ export function Capture() {
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
   const [hold, setHold] = useState(false);
+  const [pins, setPins] = useState<Record<string, CardPlace>>({});
+  const [staleNote, setStaleNote] = useState(false);
+  const staleIds = useRef(new Set<string>());
+  const cardsRef = useRef(cards);
+  const resultRef = useRef(result);
+  const pinsRef = useRef(pins);
+  cardsRef.current = cards;
+  resultRef.current = result;
+  pinsRef.current = pins;
   const worried = crisis(text);
   const tooLong = text.length > MAX_TEXT;
-  const { before, fresh, decided } = groupCards(cards, result);
+  const { before, fresh, decided } = holdPlaces(groupCards(cards, result), cards, pins);
+  const shownGroups = () =>
+    holdPlaces(groupCards(cardsRef.current, resultRef.current), cardsRef.current, pinsRef.current);
+  useLayoutEffect(() => {
+    const sync = () => {
+      const open = new Set(openCardIds());
+      setPins((was) => {
+        const next = { ...was };
+        let drop = false;
+        for (const id of Object.keys(next)) if (!open.has(id)) {
+          delete next[id];
+          drop = true;
+        }
+        return drop ? next : was;
+      });
+      for (const id of [...staleIds.current]) if (!open.has(id)) staleIds.current.delete(id);
+      if (!staleIds.current.size) setStaleNote(false);
+      if (!changedCardForm()) setHold(false);
+    };
+    const stopSave = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      const id = (form.closest("li") as HTMLElement | null)?.dataset.id;
+      if (!id || !staleIds.current.has(id)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setStaleNote(true);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("input", sync);
+    document.addEventListener("submit", stopSave, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("input", sync);
+      document.removeEventListener("submit", stopSave, true);
+    };
+  }, []);
+  function stopForOpenCard() {
+    const form = changedCardForm();
+    if (!form) {
+      setHold(false);
+      return false;
+    }
+    setHold(true);
+    showOpenCard(form);
+    return true;
+  }
   // Not through run(): it would say "Saved", and sorting saves nothing.
   function trySort() {
-    const form = changedCardForm();
-    if (form) {
-      setHold(true);
-      (form.querySelector<HTMLElement>("input, textarea") ?? form).focus();
-      return;
-    }
-    setHold(false);
+    if (stopForOpenCard()) return;
     void sort();
   }
   async function sort() {
+    setPins(pinsNow(shownGroups()));
     setResult([]);
     setSorting(true);
     setSorted(undefined);
@@ -299,6 +399,12 @@ export function Capture() {
         text,
         timeZone: cal.timeZone,
       });
+      const held = pinsNow(shownGroups());
+      setPins(held);
+      for (const next of out.proposals) {
+        const was = cardsRef.current.find((p) => p.id === next.id);
+        if (was && held[next.id] && cardMovedOn(was, shownProposal(next))) staleIds.current.add(next.id);
+      }
       add(out);
       const ids = out.proposals.map((p) => p.id);
       setResult(ids);
@@ -360,6 +466,7 @@ export function Capture() {
                   {sorting ? "Sorting…" : "Sort it for me"}
                 </Button>
                 {hold && <output>{holdSort}</output>}
+                {staleNote && <output>{staleSort}</output>}
               </div>
             )
           )}
@@ -397,7 +504,8 @@ export function Capture() {
             <Button
               className={mock ? "primary" : undefined}
               disabled={!text.trim() || sorting}
-              onClick={() =>
+              onClick={() => {
+                if (stopForOpenCard()) return;
                 propose(
                   text
                     .split(/\r?\n/)
@@ -408,8 +516,8 @@ export function Capture() {
                       title: sourceLine.trim(),
                       decision: "keep",
                     }))
-                )
-              }
+                );
+              }}
             >
               Review tasks
             </Button>
