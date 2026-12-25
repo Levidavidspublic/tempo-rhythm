@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 19:45 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 20:34 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -35,10 +35,17 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-capture-keep MERGED at d4d3b62, fix/tempo-walk-hours MERGED at 1cbcf6a (fce7b6e, train 17). fix/tempo-dose and fix/tempo-test-start STARTED 25 Dec
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK at a81c727 since 19:12 (a trial: the wave of 18:39 with fix/tempo-dose-last, not merged yet; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+TEST LINK at aa6c040 since 20:10 (a trial: the wave of 18:39 with fix/tempo-dose-last, not merged yet; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+20:34 medicine safety (aa6c040): NOT merged. Train 48: every check true except the review, Astra FAIL 2 ("I'm stuck" refuses ordinary requests; rooms ask the model before the fixed reply). With the real model on the link all 36 sentences of the fixed list go the right way, but reminders with a medicine get cold or cut answers. Round 3 of 3 running.
+  the new menu and Today (17a933c): round 3 of 3 running. delete my account (fix/tempo-delete-join 20d2fce): Grok review running.
+  train 47 (both together) FAIL: tests/unit/tempo-pages-checkbox.test.tsx cannot reach its own small server. Green on the build machine, red 3 of 3 on the desktop with the same files in another order, so one test disturbs another. Cause being narrowed down; nothing is merged over it.
+  FOR THE CLOUD LEAD: updates-small fa5fadc and rooms-tabs d4cfbf7 are seen, the differences are read, they are in train 49 together.
+  wave4/tempo-projects-table (26e037c): Opus PASS, waits for Today. fix/tempo-self-done (e8197ad): Astra PASS, being joined with Today.
+  fix/tempo-help-panel is being built. fix/tempo-coach-true (new): on the link the Coach said "Got it, Saturday at 9:00 AM" to a reminder and saved nothing. Being built: the Coach never says something is saved unless it is, and offers to keep it as a task.
+  calendar: round 2 of 3 running.
 19:45 ORDER for the first testers: medicine safety, the new menu and Today, delete my account, calendar; then the rest.
   medicine safety (a81c727): NOT merged. With the real model on the link the 36 steps of the medicine trial pass (the job step on its second try), but the lead found that "Can you remind me to take my pill at 8?" got "I can't judge a late or missed dose". LEAD ERROR, the rule was too wide. Round 2 running: narrower, and a fixed list of 36 sentences decides both ways.
   the new menu and Today (17a933c): NOT merged (train 46). Every check on the desktop true, 790 walk PASS. Astra FAIL 2: with letters at 200 percent on a 320 px phone a card shows one letter of its name; a damaged habits answer can still blank a screen. Round 3 of 3 running.
