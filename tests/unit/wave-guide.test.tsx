@@ -1148,6 +1148,7 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
 });
 
 test("review 4: same text reserves the same amount, missing usage books the hold, refusal sends nothing", async () => {
+  const holds: number[] = [];
   for (const mode of ["missing", "counted", "refused"]) {
     const events: string[] = [];
     let hold = 0,
@@ -1157,6 +1158,7 @@ test("review 4: same text reserves the same amount, missing usage books the hold
       events.push(String(a.op));
       if (a.op === "reserve") {
         hold = Number((a.a as Input).usd);
+        holds.push(hold);
         if (mode === "refused") return { ok: false };
       }
       if (a.op === "record") booked = Number((a.a as Input).cost_usd);
@@ -1179,7 +1181,7 @@ test("review 4: same text reserves the same amount, missing usage books the hold
     const result = call({
       u: "A",
       op: "step",
-      input: { ask: "register", picture: part(blank), done: [] },
+      input: { ask: "register", picture: part(mode === "missing" ? blank : filled), done: [] },
       db,
     });
     if (mode === "refused") {
@@ -1192,6 +1194,7 @@ test("review 4: same text reserves the same amount, missing usage books the hold
       expect(booked).toBeCloseTo(mode === "counted" ? 0.0007 : hold, 8);
     }
   }
+  expect(new Set(holds).size).toBe(1);
 });
 test("JPEG accepts a browser frame but rejects metadata, malformed markers, dimensions and trailing bytes", async () => {
   const p = await browser.newPage();

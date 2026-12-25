@@ -217,7 +217,7 @@ function plainLine(value: unknown) {
     /(?:https?:|www\.|data:image|javascript:|mailto:|\b[\w-]+\.(?:com|org|net|io|co|gov|edu|invalid|app|dev|info)\b)/i.test(
       line
     ) ||
-    /<\/?[a-z!][^>]*>|\[[^\]]*\]\s*[(\[]|^(?:#{1,6}|>)\s|~~.+~~/i.test(line)
+    /<\/?[a-z!][^>]*>|\[[^\]]*\]\s*[([]|^(?:#{1,6}|>)\s|~~.+~~/i.test(line)
   )
     throw Error();
   return line;
@@ -348,12 +348,16 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         if ((await ledger.spentToday("tempo")) >= dailyCapUsd(env)) throw new BudgetError();
       } else {
         call.model = model;
-        // Even a tiny compressed image gets a 3,000-token allowance on top of text and output.
+        // The shared byte estimate applies to text. Budget 3,000 input tokens per
+        // image, including when the provider returns no measured usage.
         const plain = messages.map(({ role, content }) => ({ role, content }));
-        const floor =
+        const estimate =
           estimateUsd({ ...call, messages: plain }, model) + 3 * priceFor(model).inPer1k;
         const reserve = ledger.reserve!;
-        ledger.reserve = (id, usd, site) => reserve(id, Math.max(floor, usd), site);
+        const record = ledger.record;
+        ledger.reserve = (id, _usd, site) => reserve(id, estimate, site);
+        ledger.record = (row, extra) =>
+          record(row.tokensIn + row.tokensOut === 0 ? { ...row, costUsd: estimate } : row, extra);
       }
       text = (await chatWithBudget(call, { ledger, deps })).text;
     } catch (error) {
