@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 20:05  STATE building
+UPDATED 2026-12-25 20:07  STATE building
 CREDITS 5274 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 19:08); the bought 20000 untouched.
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -15,13 +15,14 @@ BRANCHES
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   cloud/rooms-tabs     d4cfbf76 repaired (Codex gpt-6.3-astra), second look by Claude Opus 5.6 and my walk running  try 2 of 3
-  cloud/updates-small  fa5fadca points 1, 3 and 4 built (Codex gpt-6.3-astra), review by Claude Opus 5.6 and my walk running; 2 and 5 after agents-b-keep  try 1 of 3
+  cloud/updates-small  fa5fadca READY with points 1, 3 and 4; points 2 and 5 come as a branch of their own after agents-b-keep  try 1 of 3
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
 READY fix/tempo-fast-checks b094acf78e031d3b61031192c888e23eec031d3a reviewed by Codex gpt-6.3-astra at a3c6dd12, the difference compared by the cloud lead (Claude Opus 5.6) at 16:02
 READY cloud/speed 7b034374ce82ad670c57ddad8f8049ea301e3c31 reviewed by Claude Opus 5.6 at e57b0f97, the repair of its one fault read and walked by the cloud lead (Claude Opus 5.6) at 16:42
+READY cloud/updates-small fa5fadca36a32f63023875d71508d81749ebcbac reviewed by Claude Opus 5.6 at 20:07, points 1, 3 and 4 of U
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT none, thank you for the four answers of 21:40
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
@@ -68,6 +69,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+20:07 updates-small READY at fa5fadca (points 1, 3, 4): review PASS, my walk of updates 42 PASS 0 FAIL, merges clean with the wave of now. It brings 20261227140000_updates-small.sql with its undo; both orders with 20261227160000 give the same schema; no row changes; stop the app and its scheduler while it runs. First tick with 50 agents and 20,000 messages 0.6 s instead of 0.12
+20:07 older, read and not repaired: saving the role, the instructions or the apps of an agent also moves "Resting since" (20261225110000_rooms-agent-apps.sql:165 sets updated_at without a status)
 20:05 rooms-tabs repaired at d4cfbf76: each approval has its own minute from when the tab saw it, whatever the clock says; a second agent's turn is followed as before; coming back to the tab takes a late warning away; 34 lines in, 5 out against the wave, 161 tests, walk of rooms 52 PASS 0 FAIL (the builder's own numbers). Second look and my walk started
 20:05 WALK updates-small at fa5fadca: updates exit 0, 76 s, 42 PASS 0 FAIL
 19:56 rooms-tabs 193b3f56 FAIL 2: with a browser clock a minute or more ahead the second tab gives up at once and says "No confirmation yet" while the app is still working; and one kind of looking went away, so a second agent's turn can stay unseen (2 of 24 timings, 0 before). Held with a right clock: receipt after 0.1, 3 and 30 s, an error, two changes, each sent once; it stops after a minute; 161 tests
