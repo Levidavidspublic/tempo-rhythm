@@ -1,0 +1,172 @@
+# Goal 16, half B: direct two agents
+
+status: report, no product code
+branch: cloud/agents-b, from the wave at `10852ff1`
+
+**The pieces work, but not on one goal.** Rooms have agents with roles, a yes for one exact change, and Stop. Jobs have saved steps, survive a closed tab, and end in one draft. Nothing connects them: two agents never share one goal in parts, and nothing joins what they made.
+
+## How it was tried
+
+- The production build, `next start`, a local Postgres 16 with every migration, `AI_PROVIDER=fake`, signed in with the emailed code, at 1280 (person a) and 390 (person b).
+- A throwaway copy of `scripts/tempo-walk.ts` outside the repo, with its own steps. Changes to the copy: it can hold a fake answer back (it delays the local `ai_budget` call), and it can kill and restart the web server.
+- Every line below was read back from the tables. Both widths gave the same result, apart from the order of two agents that work at once.
+- The clock of the tick was moved for "15 minutes later". Nobody waited 15 real minutes.
+- The fake model gives fixed sentences. So this proves who was called and what was saved, never how good an answer is.
+
+Room "Market": `@conductor` with the role Planner, `@coach` with the role Checker, both set on the screen.
+Goal: `Plan a small street market for Sunday. שוק קטן ביום ראשון`. The Hebrew came back unchanged everywhere.
+
+## What works today
+
+| | State | In one line |
+|---|---|---|
+| B1 | PARTLY | Only when the person names both agents. Both get the same text, nobody gets a part |
+| B2 | PARTLY | Role and state show in the room. The page of agents shows no role and no part |
+| B3 | PARTLY | Start, on time, needs a yes and end are written without asking, on one page only |
+| B4 | PARTLY | Works for one app change in a room. A job has one yes for the whole plan |
+| B5 | PARTLY | Works while the server keeps running. After a restart, Stop does nothing |
+| B6 | MISSING | Nothing joins two agents, and nothing says what is missing |
+| B7 | PARTLY | Closed tab, reload and account B hold. A restart loses the work, a repeated request doubles it |
+
+### B1 one goal reaches two agents: PARTLY
+
+- Tried: sent the goal in the room without names. Rows in `room_messages`: 1 human, 1 `conductor`. The coach was not asked.
+- Tried: `@conductor @coach` and the same goal. Rows: 1 human, 1 `conductor`, 1 `coach`.
+- Tried: the goal on the Jobs screen. Rows: 1 `harness_runs`, 2 `harness_steps`. Neither table has a column for an agent.
+- Does it: `apps/web/lib/server/ops/rooms.ts:121` (`pickTargets`), `rooms.ts:501` (both at once), role in the prompt at `room-adapters/builtin.ts:65`.
+- Stops at: `rooms.ts:129`, without a name only the conductor answers. Every agent gets the whole message as it is, there is no split. `insforge/migrations/20261223160000_jobs-harness.sql:2`, a job has no agent.
+
+### B2 who does what: PARTLY
+
+- Room screen: `Conductor @conductor Planner Ready`, `Coach @coach Checker Ready`.
+- Page of agents: `Coach · Resting · Market 1280 · Coach answered in "Market 1280". It is resting now.` No role, no part of the goal.
+- Two jobs both show there as `Tempo`.
+- Does it: `components/rooms/AgentStrip.tsx:83`, `components/flow/AgentMap.tsx:170`.
+- Stops at: `20261225120000_updates-agents.sql:304` (name `Tempo`, and for a room only its title).
+
+### B3 updates without asking: PARTLY
+
+- Tried: both answers held back, tick at T twice, at T+15 min twice, then released, tick at T+16 min twice.
+- Rows in `agent_updates`: `start` x2, `working` x2 ("It started 15 minutes ago and has not answered yet"), `done` x2. Never one twice.
+- A card that waits: one `needs_yes`, "Conductor needs your yes in "Market 1280". Until then it waits."
+- Does it: `lib/server/ops/flow/updates.ts:17`, `20261225120000_updates-agents.sql:149` (on time) and `:45` (once).
+- Stops at:
+  1. A turn that begins and ends between two ticks gets only `done`, no `start`.
+  2. The updates stay on the page of agents (`AgentMap.tsx:138` says so). `announceJob` in `lib/server/ops/flow/reach.ts:60` was built for "a job is done or needs a yes", and **no product code calls it**. `coach_outreach` had 0 rows of kind `job`, and Today showed nothing.
+  3. A built-in room agent is cut off after 120 seconds (`20261221080000_tempo-rooms.sql:56`, `rooms.ts:376`). So its 15-minute update appears only when a test moves the clock.
+
+### B4 one step waits for a yes: PARTLY
+
+Room, `@conductor` may write to the local paper app. Two messages, so two cards with the same words:
+- Before a yes: both `pending`, no receipt from the app.
+- Wrong digest: 409 `stale`. The older `decide` route: refused.
+- Double click on Approve, then the same yes twice more: card one `approved` with one receipt, one "The app confirmed the change." Card two still `pending`, then declined, with no receipt.
+- Does it: `20261225110000_rooms-agent-apps.sql:12` (guard), `:76` (digest), `:79` (only once), `lib/server/ops/room-apps.ts:86`.
+
+Job:
+- No yes: two ticks later still `waiting`, 0 steps. Old version: 409. Two yeses at once: one 200, one 409.
+- Stops at: `20261223160100_jobs-checkpoint.sql:58`. The yes is for the whole plan. After it, every step runs. No step can wait.
+- After the yes in a room the agent does not go on: only the two system lines follow.
+
+### B5 stop one, the other goes on: PARTLY
+
+- Tried in the room: conductor answered, coach held back, pressed "Stop @coach". Rows: the conductor's answer, `Stopped @coach.`, both `idle`. No late answer from the coach. Its 3 earlier answers were kept.
+- Tried with two jobs: one stopped after step 1 of 2, tab closed, three more ticks. Rows: `stopped`, 1 finished step with its result kept; the other `done`, 2 of 2.
+- Does it: `rooms.ts:548`, `20261223160100_jobs-checkpoint.sql:59`.
+- Stops at: `rooms.ts:174`. Running calls live in the server's memory. After a restart Stop answers `{"stopped":0}` and both agents stay `working`. A room turn is all or nothing, so a stopped turn has no finished part to keep. Two jobs are two goals, not one.
+
+### B6 one joined result: MISSING
+
+- After both answers: 0 `flow_proposals` from rooms, 0 messages with an artifact.
+- Asked by hand, "@conductor join what you made": one more chat answer. Nothing in the code adds who made what, or what is missing.
+- A finished job makes one draft page (`20261223160100_jobs-checkpoint.sql:42`), from one worker, without names. The stopped job made no draft.
+- Stops at: `rooms.ts:503`. The turn ends with the separate answers.
+
+### B7 it survives, B sees nothing, nothing doubles: PARTLY
+
+| Tried | Read back |
+|---|---|
+| Tab closed while both agents were held | Both answers saved: 3 new rows. After reload 19 of 19 messages on the screen |
+| Jobs with the tab closed | They went on to the end |
+| Web server killed while both were held | Only the human message. Both agents `working`, no answer ever comes (`rooms.ts:329` runs inside the request) |
+| Double click on Send | One message, one answer |
+| The same request twice (a retry after a lost answer) | **2 messages, 2 answers.** The `post` operation has no key (`rooms.ts:936`) |
+| Every tick twice, two at once | No update, step or draft twice |
+| Account B, screen | "This room isn't here. It may belong to another account." |
+| Account B, API and SQL | room `null`, post `no_room`, change 404 `missing`, map and list without the room |
+
+## The plan: a team is three jobs
+
+One goal becomes a **parent job** with two **child jobs**, one for each agent of a room. All are rows in `harness_runs`, so the tick, leases, saved steps, versions, Stop, Resume, the draft and the updates are the ones that exist. The agents, roles and instructions come from the room. No new table, no second runner.
+
+1. On Jobs the person writes one goal and picks a room with two agents. One model call gives each agent a part and one to five of the approved steps.
+2. One yes starts both. Until then nothing runs.
+3. A marked step does not run. The child becomes `paused`. The yes carries the job, its version and the number of the step.
+4. Stop on one child uses the existing `stop`. The other goes on.
+5. The parent is parked while the children work (`lease_until = 'infinity'`, so the claim passes it by). When both are over and at least one is done, the next tick joins them into one draft.
+6. **Code, not the model, writes the two lists under the draft**: who made what, and what is missing because of the stop.
+
+Tried on a scratch Postgres, no code kept: a parked job is not claimed and a freed one is; a trigger on `agent_updates` can put in the agent's name and queue one `coach_outreach` row; a second tick doubles neither. Also seen: `stop` on a paused job gives `conflict` today, so the new function must allow it.
+
+### What is missing, and the test that fails first
+
+All in a new file `tests/unit/wave-jobs-team.test.tsx`, on a real local Postgres like `wave-updates.test.tsx`, plus new steps in `scripts/walk/jobs.ts`.
+
+| | Test that fails first | Files |
+|---|---|---|
+| B1 | "one goal makes one parent and two children with different roles" | migration, `lib/harness/team.ts` (new), `lib/server/ops/flow/jobs.ts`, `lib/ai/fakes/jobs.ts`, `components/flow/Jobs.tsx` |
+| B2 | "the map names each agent, its role and its part" | migration (wraps `flow_updates`), `components/flow/JobTeam.tsx` (new) |
+| B3 | "a needed yes and the end reach the inbox once, also with two ticks" | migration (trigger, uses `flow_reach`), one sentence in `components/flow/AgentMap.tsx` |
+| B4 | "a marked step waits; an old version or another step's number does not start it" | migration, `JobTeam.tsx` |
+| B5 | "one child stops with step 1 kept, the other finishes, also with a new worker" | migration, `JobTeam.tsx` |
+| B6 | "one draft says who made what and names the stopped agent's missing steps" | migration, `team.ts`, `jobs.ts` |
+| B7 | "the same start twice makes one team; B gets missing; eight ticks make one draft" | migration (a key for each start) |
+
+**Migration: yes, one.** `insforge/migrations/20261227110000_jobs-team.sql`, undo `insforge/undo/jobs_team.sql`.
+- `harness_runs`: `parent uuid`, `agent jsonb` (handle, name, role and instructions as they were at the start), `once_key text`, unique for each person.
+- `harness_steps`: `asks boolean`, `allowed_at bigint`.
+- `flow_jobs` is wrapped by renaming, as the two wave 2 files of jobs did.
+
+**MAY TOUCH I ask for**
+- New: the migration and its undo, `apps/web/lib/harness/team.ts`, `apps/web/components/flow/JobTeam.tsx`, `tests/unit/wave-jobs-team.test.tsx`
+- Changed: `apps/web/lib/server/ops/flow/jobs.ts`, `apps/web/lib/harness/coach.ts` (export `ask`), `apps/web/lib/ai/fakes/jobs.ts`, `apps/web/components/flow/Jobs.tsx`, `apps/web/components/flow/AgentMap.tsx`, `apps/web/components/flow/areas/jobs.css`, `scripts/walk/jobs.ts`, this file
+
+**Files that another open branch may touch**
+- `scripts/walk/jobs.ts`: `cloud/speed` (waiting only). I only add steps at the end.
+- `lib/harness/coach.ts`, `AgentMap.tsx`, the updates SQL: `fix/tempo-updates-small`. `tempo-status.md` says its route is written and names a job fault in it. It is not on GitHub, so its files are UNKNOWN.
+- `Jobs.tsx`, `jobs.css`: the wave 4 look branches on the server, UNKNOWN for the same reason.
+- Not needed: guide, habits, capture, Today, menu (`App.tsx`), Calendar, Pages, Projects, Memory, Skills, `components/rooms/**`, `lib/server/ops/rooms.ts`.
+
+### Size, and the smallest cut
+
+Estimates, not measured:
+
+| | Product lines | Tests and walk |
+|---|---|---|
+| Whole plan | about 570 | about 330 |
+| Smallest cut | about 400 | about 200 |
+
+The whole plan is over 600 with its tests. **I advise the smallest cut.** It still covers B1 to B7:
+- exactly two built-in agents, from a room that exists
+- the step that waits is fixed by a rule in code: a step that drafts a message, or else the last step of the second agent. The whole plan lets the person mark steps
+- updates stay on the page of agents, so no inbox and no change to `AgentMap.tsx`
+
+### Left out
+
+- Writing to an app from a team. A team only drafts. App changes stay in rooms, where the exact yes already works.
+- Three or more agents, webhook and Executor agents, agents that answer each other, "stop all", a schedule.
+- Two faults in rooms that are there today: agents stay `working` after a restart, and the same request twice is saved twice. The team does not use that path. They need a small branch of their own on `rooms.ts`.
+
+### For the lead to decide
+
+1. The whole plan or the smallest cut. My advice: the cut.
+2. Is the rule for the step that waits good enough, or must the person mark it?
+3. Does "gets an update without asking" need Today and the inbox? Then add the B3 trigger to the cut, about 15 lines, and the sentence in `AgentMap.tsx`.
+4. The files under MAY TOUCH.
+
+## UNKNOWN
+
+- How well the real model splits a goal and joins two parts. Only the fake model was used.
+- A real 15 minutes of work.
+- The files of `fix/tempo-updates-small` and of the wave 4 look branches.
+- The machine is arm64, so Bun 1.3.9 is the `linux-aarch64` build and not the x64 one in the route.
