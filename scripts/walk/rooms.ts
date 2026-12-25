@@ -130,7 +130,7 @@ export const steps: AreaStep[] = [
       await expect(page.locator('[data-sender="agent"]').filter({ hasText: "From paper, as it came." })).toHaveCount(1);
       for (const op of ["decide", "decide_job"]) {
         const res = await page.request.post(beta + "/api/rooms", {
-          headers: { "x-tempo-session": "1" },
+          headers: { "accept-encoding": "identity", "x-tempo-session": "1" },
           data: { op, id, decision: "approved" },
         });
         expect((await res.json()).ok).toBe(false);
@@ -323,7 +323,7 @@ export const steps: AreaStep[] = [
       const body = "@coach שלום write a thank-you template.";
       const send = async (requestId: string) => {
         const res = await page.request.post(beta + "/api/rooms", {
-          headers: { "x-tempo-session": "1" },
+          headers: { "accept-encoding": "identity", "x-tempo-session": "1" },
           data: { op: "post", room: id, body, requestId },
         });
         expect(res.ok()).toBe(true);
@@ -366,7 +366,9 @@ export const steps: AreaStep[] = [
         if (sent.length === 6) return route.fulfill({ json: { ok: false } });
         if (sent.length !== 1 && sent.length !== 4) return route.continue();
         // Commit on the real server, but replace the response before the screen sees it.
-        const response = await route.fetch();
+        const response = await route.fetch({
+          headers: { ...route.request().headers(), "accept-encoding": "identity" },
+        });
         expect((await response.json()).ok).toBe(true);
         await route.fulfill({ json: { ok: false } });
       });
@@ -457,7 +459,10 @@ export const steps: AreaStep[] = [
           });
           await Promise.race([started.promise, pending]);
         } else {
-          expect((await (await route.fetch()).json()).ok).toBe(true);
+          const response = await route.fetch({
+            headers: { ...route.request().headers(), "accept-encoding": "identity" },
+          });
+          expect((await response.json()).ok).toBe(true);
         }
         await route.fulfill({ json: { ok: false } });
       });
