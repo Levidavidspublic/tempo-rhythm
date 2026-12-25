@@ -1,6 +1,7 @@
 // Reads the .md and .txt files of a ZIP. RAM-ONLY: in the browser's memory, never on a disk and never sent.
 // The same checks as the skills upload on the server (lib/server/ops/skills.ts), with the browser's own inflate.
-export type Doc = { name: string; text: string };
+/** pack: the same for all files of one ZIP. */
+export type Doc = { name: string; text: string; pack?: string };
 
 export const MAX_BYTES = 4_000_000;
 const MAX_FILES = 500;

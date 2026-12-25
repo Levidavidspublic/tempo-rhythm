@@ -69,8 +69,9 @@ function sentences(text: string): string[] {
 type Line = { kind: "heading" | "bullet" | "text"; depth: number; text: string };
 /** The lines of a Markdown or plain text, without front matter, fences, rules, comments and table lines. */
 function lines(raw: string, wrapped = true): Line[] {
+  // The top part of a file starts with a "name:" line. Without one, the dashes are only a rule.
   const source = clean(raw)
-    .replace(/^\s*---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/, "")
+    .replace(/^\s*---[ \t]*\n(?=[\w-]+:|---)[\s\S]*?\n---[ \t]*(?:\n|$)/, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .split("\n");
   const out: Line[] = [];

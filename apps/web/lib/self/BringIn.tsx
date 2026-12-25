@@ -83,15 +83,39 @@ const One = memo(function One({ item, day, change }: { item: Candidate; day: (is
   );
 });
 
+type RowsProps = { list: Candidate[]; day: (iso: string) => string; change: (id: string) => void };
+const same = (a: RowsProps, b: RowsProps) =>
+  a.day === b.day && a.change === b.change && a.list.length === b.list.length && a.list.every((c, i) => c === b.list[i]);
+const Part = memo(function Part({ list, day, change }: RowsProps) {
+  return list.map((item) => <One key={item.id} item={item} day={day} change={change} />);
+}, same);
+const PART = 100;
 /** The first lines are there at once, and the rest of a long list a moment later. */
-function Rows({ list, day, change }: { list: Candidate[]; day: (iso: string) => string; change: (id: string) => void }) {
-  const most = useDeferredValue(MAX_LINES, 200);
+function Rows({ list, day, change }: RowsProps) {
+  const most = useDeferredValue(Number.POSITIVE_INFINITY, 2 * PART);
+  const all = [];
+  for (let at = 0; at < Math.min(list.length, most); at += PART)
+    all.push(<Part key={at} list={list.slice(at, at + PART)} day={day} change={change} />);
+  return <ul>{all}</ul>;
+}
+
+/** So many lines that are here already are one line of text, until the person asks for them. */
+const MANY = 200;
+function Lines({ list, day, change }: RowsProps) {
+  const [open, setOpen] = useState(false);
+  const here = list.filter((c) => c.here);
+  if (here.length <= MANY) return <Rows list={list} day={day} change={change} />;
   return (
-    <ul>
-      {list.slice(0, most).map((item) => (
-        <One key={item.id} item={item} day={day} change={change} />
-      ))}
-    </ul>
+    <>
+      <p>
+        You already have {number(here.length)} of these lines. The ticked ones belong to this import too, so they stay when you undo an older one.
+      </p>
+      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide them" : "Show them"}
+      </Button>
+      {open && <Rows list={here} day={day} change={change} />}
+      <Rows list={list.filter((c) => !c.here)} day={day} change={change} />
+    </>
   );
 }
 
@@ -118,7 +142,8 @@ export function BringIn() {
     warn("");
     for (const file of chosen) {
       try {
-        const docs = await readFile(file);
+        const pack = uuid();
+        const docs = (await readFile(file)).map((doc) => ({ ...doc, pack }));
         setFiles((all) => ({ ...all, [box]: [...all[box], ...docs] }));
       } catch (error) {
         warn(`${file.name}: ${error instanceof FileError ? error.message : "This file can’t be read."}`);
@@ -145,7 +170,7 @@ export function BringIn() {
     const { list: shown, more } = firstLines(whole);
     let list = shown;
     try {
-      const facts = list.filter((c) => c.box === "memories");
+      const facts = list.filter((c) => c.box === "memories" && !c.here);
       const back = new Set<string>();
       let at = 0;
       for (const lines of parts(facts.map((c) => c.content), MAX_LINES)) {
@@ -154,9 +179,8 @@ export function BringIn() {
         at += lines.length;
       }
       if (back.size) list = untickOld(list, back);
-      if (more && !list.length) warn("You already have all of these.");
-      else if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
-      else if (more) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then paste the same text again for the rest.`);
+      if (!list.length) warn("There is nothing here to split yet. Paste some lines or choose a file.");
+      else if (more) warn(`Only the first ${number(MAX_LINES)} new lines are shown. Save them, then bring in the same text or files again for the rest.`);
       show(list);
     } catch {
       warn("I couldn’t check your list just now. Nothing is lost. Try again in a moment.");
@@ -292,8 +316,22 @@ export function BringIn() {
             <Button className="primary" disabled={!kept.length || full} onClick={save}>
               Save {number(kept.length)}
             </Button>
-            <Button onClick={() => show([])}>Back</Button>
-            <Button onClick={clear}>Discard</Button>
+            <Button
+              onClick={() => {
+                warn("");
+                show([]);
+              }}
+            >
+              Back
+            </Button>
+            <Button
+              onClick={() => {
+                warn("");
+                clear();
+              }}
+            >
+              Discard
+            </Button>
           </div>
           {BOXES.map(({ box, title }) => {
             const list = review.filter((c) => c.box === box);
@@ -307,7 +345,7 @@ export function BringIn() {
                   <Button onClick={() => show(review.map((c) => (c.box === box ? { ...c, selected: !on && c.fits && !c.duplicate } : c)))}>
                     {on ? "Untick all" : "Tick all"}
                   </Button>
-                  <Rows list={list} day={day} change={toggle} />
+                  <Lines list={list} day={day} change={toggle} />
                 </details>
               )
             );

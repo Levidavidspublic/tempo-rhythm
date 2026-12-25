@@ -60,6 +60,11 @@ alter table public.self_items enable row level security;
 alter table public.self_plans enable row level security;
 revoke all on public.self_imports, public.self_words, public.self_items, public.self_plans from public, anon, authenticated;
 
+-- "Do they have this fact already?" is asked once for each line of an import. Without this, 2,000 lines take minutes. The
+-- expression is the one in coach_ops ('remember'). A hash, because a long fact does not fit in the usual kind of index.
+create index self_memory_text on public.memories using hash (lower(regexp_replace(btrim(content),'\s+',' ','g')))
+  where deleted_at is null and room_id is null;
+
 -- What the words take of the 4,000 characters: as the coach gets them, "word = meaning".
 create function public.self_words_size(u uuid) returns integer
 language sql stable set search_path = pg_catalog, pg_temp as $$

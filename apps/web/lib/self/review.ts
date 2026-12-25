@@ -27,7 +27,7 @@ export type Candidate = {
 };
 const HERE = "You already have this";
 const TWICE = "the same line twice";
-/** More lines than this in one go are for a second import. */
+/** More new lines than this in one go are for a second import. */
 export const MAX_LINES = 2000;
 
 export const normalize = (line: string) => line.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
@@ -68,10 +68,11 @@ export function reviewWords(raw: string, source: Source, words: readonly Word[])
 }
 
 export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] {
-  // A ZIP of skill folders also holds other notes. Only the skills themselves count then.
-  const skills = docs.filter((doc) => /(?:^|\/)SKILL\.md$/i.test(doc.name));
+  // A ZIP of skill folders also holds other notes. Only the skills themselves count there. A pasted text has no name.
+  const isSkill = (doc: Doc) => /(?:^|\/)SKILL\.md$/i.test(doc.name);
+  const folders = new Set(docs.filter(isSkill).map((doc) => doc.pack));
   const known = new Set<string>();
-  return (skills.length ? skills : docs).map((doc) => {
+  return docs.filter((doc) => !doc.name || isSkill(doc) || !folders.has(doc.pack)).map((doc) => {
     const skill = readSkill(doc.text, doc.name);
     if (typeof skill === "string") return candidate("skills", doc.name || "Pasted text", source, skill, { fits: false });
     const duplicate = known.has(normalize(skill.name));
@@ -80,17 +81,30 @@ export function reviewSkills(docs: readonly Doc[], source: Source): Candidate[] 
   });
 }
 
-/** The part of a long list that is shown now, and how many lines wait for the next time. */
-export function firstLines(list: Candidate[]): { list: Candidate[]; more: number } {
-  if (list.length <= MAX_LINES) return { list, more: 0 };
-  // The lines that are here already make room, so the same paste again brings the next ones.
-  const shown = list.filter((c) => !c.here && !c.duplicate).slice(0, MAX_LINES);
-  return { list: shown, more: list.length - shown.length };
+/**
+ * The part of a long list that is shown now, and how many new lines wait for the next time. Only new lines count. What the
+ * person has already always stays, so this import claims it too. Skills are not lines: each file has its own limit.
+ */
+export function firstLines(all: Candidate[]): { list: Candidate[]; more: number } {
+  let room = MAX_LINES;
+  let more = 0;
+  const list = all.filter((c) => {
+    // The first copy is in the list, or waits with the rest.
+    if (c.duplicate) return all.length <= MAX_LINES;
+    if (c.box === "skills" || c.here || !c.fits) return true;
+    if (room > 0) {
+      room--;
+      return true;
+    }
+    more++;
+    return false;
+  });
+  return { list, more };
 }
 
-/** An old export does not bring a changed or forgotten fact back with a tick. */
+/** An old export does not bring a changed or forgotten fact back with a tick. A fact that is live now is not old. */
 export function untickOld(list: Candidate[], old: ReadonlySet<string>): Candidate[] {
-  return list.map((c) => (old.has(c.id) && c.selected ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
+  return list.map((c) => (old.has(c.id) && c.selected && !c.here ? { ...c, selected: false, note: "you changed or forgot this before" } : c));
 }
 
 /** What the words take after this import: a new meaning takes the place of the old one. */
