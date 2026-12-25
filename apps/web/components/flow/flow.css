@@ -481,6 +481,9 @@
   color: var(--tp-ink);
 }
 .tf .rail .line { justify-content: space-between; gap: 0; }
+/* A word that has no room gets smaller, down to 11 pixels, before it breaks or is cut. At the usual size it has room. */
+.tf .rail { container-type: inline-size; }
+.tf .rail .brand { font-size: max(11px, min(1.18em, (100cqw - 70px) / 6.1)); }
 .tf .rail button { min-height: 36px; padding: 5px 12px; }
 .tf .rail .fold { padding: 5px; min-width: 32px; }
 .tf .rail nav { gap: 2px; }
@@ -1647,6 +1650,11 @@
     box-shadow: var(--tp-shadow-card);
   }
   .tf .dock button[data-selected="true"] { font-weight: 700; }
+  .tf .dock { container-type: inline-size; }
+  .tf .dock button {
+    font-size: max(11px, min(max(1rem, 0.88em), ((100cqw - 8px) / 5 - 4px) / 3.4));
+    white-space: nowrap;
+  }
 }
 
 .tf :is(kbd, pre, code) { font-family: var(--tp-font-mono); }

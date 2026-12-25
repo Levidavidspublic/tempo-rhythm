@@ -515,6 +515,8 @@
 }
 .tf[data-tempo-flow] .rule-parts {
   container: rule-width / inline-size;
+  /* The browser must not hold on to a card while it is dragged: it would scroll the whole page with it. */
+  overflow-anchor: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
@@ -696,6 +698,8 @@
 /* No room beside each other: the time under the name, and the card as high as both. DayRule.tsx counts the lines. */
 .tf[data-tempo-flow] [data-stack="true"] .rule-open > .struck {
   display: block;
+}
+.tf[data-tempo-flow] [data-stack="true"][data-long-name="true"] .rule-open > .struck {
   max-height: 2.5em;
   overflow: clip;
   overflow-clip-margin: 4px;

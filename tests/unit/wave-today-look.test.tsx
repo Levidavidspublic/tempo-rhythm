@@ -1345,6 +1345,174 @@ describe("the rule at its edges", () => {
       }));
     }, 90000);
 
+  const crowd = [["Tea", "11:15", 15], ["Task", "11:30", 15], ["Saturday", "17:15", 15]];
+  /** Scrolls until the top of a card is at `y`. */
+  const bring = (page: Page, title: string, y: number) => page.evaluate(([title, y]) => {
+    const card = [...document.querySelectorAll(".rule .rule-item")].find((el) => el.querySelector("bdi")?.textContent === title)!;
+    const day = card.closest(".rule-day")!;
+    (day.scrollHeight > day.clientHeight + 1 ? day : document.querySelector(".content")!).scrollBy(0, card.getBoundingClientRect().top - Number(y));
+  }, [title, y] as const);
+  /** One hand on a card: a finger by the browser's own touch, or the mouse. */
+  async function hand(page: Page, title: string, how: "mouse" | "finger") {
+    const box = (await block(page, title).locator(".rule-handle").boundingBox())!;
+    const x = Math.min(box.x + box.width / 2, page.viewportSize()!.width - 6), y = box.y + 14;
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", to?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to === undefined ? [] : [{ x, y: to }] });
+    if (how === "finger") await send("touchStart", y); else { await page.mouse.move(x, y); await page.mouse.down(); }
+    return {
+      x, y,
+      move: (to: number) => how === "finger" ? send("touchMove", to) : page.mouse.move(x, to),
+      drop: () => how === "finger" ? send("touchEnd") : page.mouse.up(),
+    };
+  }
+  /** What the card says now, and where everything else stands. */
+  const now = (page: Page, title: string) => page.evaluate((title) => {
+    const all = [...document.querySelectorAll<HTMLElement>(".rule .rule-item")];
+    const card = all.find((el) => el.querySelector("bdi")?.textContent === title)!;
+    const place = (el: Element) => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 4) / 4).join(" "); };
+    return {
+      lifted: card.dataset.lifted === "true",
+      says: /\d+:\d+ – \d+:\d+/.exec(card.textContent!)![0].replace(" – ", "-"),
+      still: [...all.filter((el) => el !== card), ...document.querySelectorAll(".rule, .rule-free, .rule-mark, .rule-now, .rule-part h3")].map(place).join("|"),
+    };
+  }, title);
+  const idle = (page: Page) => page.locator(".content > fieldset[aria-busy=false]").waitFor({ state: "attached" });
+  const frames = (page: Page) => page.evaluate(() => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))));
+
+  for (const how of ["finger", "mouse"] as const)
+    test(`what the lifted card shows is saved, also after one single move from the upper edge, by ${how}`, async () => {
+      await Promise.all([390, 360].flatMap((width) => [false, true].map(async (scrolled) => {
+        const { page, close } = await show({ twice: true, letters: "own", more: crowd }, width, "reduce");
+        await block(page, "Task").waitFor();
+        await bring(page, "Task", 85);
+        const tick = await page.evaluate(() => [...document.querySelectorAll(".rule-mark")].find((el) => el.textContent === "13:00")!.getBoundingClientRect().top);
+        const card = (await block(page, "Task").boundingBox())!;
+        expect(Math.abs(card.y - 85)).toBeLessThan(2);
+        const before = await now(page, "Task");
+        const it = await hand(page, "Task", how);
+        await page.waitForTimeout(100);
+        await it.move(it.y + tick - card.y);
+        await page.waitForTimeout(300);
+        let shown = await now(page, "Task");
+        expect([width, shown.lifted, shown.says]).toEqual([width, true, "13:00-13:15"]);
+        expect(shown.still).toBe(before.still);
+        if (scrolled) {
+          // The page scrolls under a hand that stands still. The card says the new time before it is let go.
+          await page.evaluate(() => document.querySelector(".content")!.scrollBy(0, 144));
+          await seen.poll(async () => (await now(page, "Task")).says).toBe("14:00-14:15");
+          shown = await now(page, "Task");
+        }
+        await it.drop();
+        await page.getByText("Time moved.", { exact: true }).waitFor({ state: "attached" });
+        await idle(page);
+        expect(await page.evaluate(() => (window as Win).row("Task"))).toBe(shown.says);
+        await close();
+      })));
+    }, 60000);
+
+  for (const twice of [false, true])
+    test(`thirty-six tries from many places save what the card said, at ${twice ? 200 : 100} percent`, async () => {
+      const counts = await Promise.all((["finger", "mouse"] as const).map(async (how) => {
+        const { page, close } = await show({ twice, letters: "own", more: crowd }, 390, "reduce");
+        await block(page, "Task").waitFor();
+        let lifts = 0;
+        for (const y of [85, 150, 230, 300, 400, 520]) for (const way of [409, -230, 170]) {
+          await bring(page, "Task", y);
+          await frames(page);
+          const old = await now(page, "Task");
+          const it = await hand(page, "Task", how);
+          await it.move(Math.min(760, Math.max(75, it.y + way)));
+          await frames(page);
+          const shown = await now(page, "Task");
+          expect([how, y, way, shown.still === old.still]).toEqual([how, y, way, true]);
+          await it.drop();
+          await idle(page);
+          await page.keyboard.press("Escape");
+          // Nothing lifted means nothing moved.
+          expect([how, y, way, await page.evaluate(() => (window as Win).row("Task"))]).toEqual([how, y, way, shown.says]);
+          if (shown.lifted) lifts++;
+        }
+        await close();
+        return lifts;
+      }));
+      console.log(`at ${twice ? 200 : 100} percent: 36 tries, lifted by finger ${counts[0]}, by mouse ${counts[1]}, each saved as shown`);
+      expect(counts[0] + counts[1]).toBeGreaterThanOrEqual(20);
+    }, 90000);
+
+  test("the day stands still under a lifted card, whatever the clock or another answer brings, and Escape gives the time back", async () => {
+    const { page, close } = await show({ more: crowd }, 390);
+    await block(page, "Task").waitFor();
+    await bring(page, "Task", 200);
+    const it = await hand(page, "Task", "mouse");
+    await it.move(it.y + 120);
+    await seen(block(page, "Task")).toHaveAttribute("data-lifted", "true");
+    const before = await now(page, "Task");
+    await page.clock.runFor(20 * 60000);
+    await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+    await frames(page);
+    expect(await now(page, "Task")).toEqual(before);
+    await page.locator(".rule-item[data-lifted=true] .rule-handle").press("Escape");
+    expect((await now(page, "Task")).says).toBe("11:30-11:45");
+    await it.drop();
+    await idle(page);
+    expect(await page.evaluate(() => (window as Win).row("Task"))).toBe("11:30-11:45");
+    await close();
+  }, 60000);
+
+  for (const letters of [...families, "own"])
+    test(`a name of up to twelve letters is whole in as many lines as it needs, in ${letters ?? "the page's letters"}`, async () => {
+      await Promise.all([320, 390, 1280].flatMap((width) => [true, false].map(async (twice) => {
+        const { page, close } = await show({ twice, letters, more: [["Saturday", "15:15", 15], ["WWWWWWWW", "15:30", 15], ["WOWWOMAN", "15:45", 15], ["Go swim PM", "16:00", 15], ["WWWWWWWWWWWW", "16:15", 15], ["Swim", "17:00", 15]] }, width);
+        await block(page, "WWWWWWWWWWWW").waitFor();
+        const where = [width, twice, letters];
+        expect([where, await cut(page, ".rule .rule-item bdi")]).toEqual([where, []]);
+        expect([where, await cut(page, ".rule .rule-item small")]).toEqual([where, []]);
+        const boxes = await page.locator(".rule :is(.rule-item, .rule-more, .rule-free)").evaluateAll((all) => all.map((el) => ({ what: el.textContent, ...el.getBoundingClientRect().toJSON() })));
+        for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1))
+          expect([where, a.what, b.what, a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1]).toEqual([where, a.what, b.what, true]);
+        await close();
+      })));
+    }, 90000);
+
+  for (const letters of [...families, "own"])
+    test(`the words of the menu are whole at 200 percent in ${letters ?? "the page's letters"}`, async () => {
+      await Promise.all([320, 360, 390, 1280].flatMap((width) => [true, false].map(async (twice) => {
+        const { page, close } = await show({ twice, letters }, width);
+        await page.locator(".today-three li").first().waitFor();
+        const found = await page.evaluate((desk) => {
+          const out: unknown[] = [];
+          const look = (el: Element, words: string[]) => {
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            const size = parseFloat(getComputedStyle(el).fontSize);
+            while (walk.nextNode()) for (const word of words) {
+              const at = walk.currentNode.textContent!.indexOf(word);
+              if (at < 0) continue;
+              const range = document.createRange(); range.setStart(walk.currentNode, at); range.setEnd(walk.currentNode, at + word.length);
+              const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+              const b = range.getBoundingClientRect(), box = el.closest(".rail, .dock button, .topbar")!.getBoundingClientRect();
+              out.push([word, lines, b.left >= box.left - 1 && b.right <= box.right + 1, size]);
+            }
+          };
+          if (desk) look(document.querySelector(".rail .brand")!, ["Tempo Flow"]);
+          else {
+            for (const el of document.querySelectorAll(".dock button")) look(el, ["Today", "Tasks", "Pages", "Coach"]);
+            look([...document.querySelectorAll(".topbar button")].find((el) => el.textContent!.startsWith("More"))!, ["More"]);
+          }
+          return out;
+        }, width === 1280) as [string, number, boolean, number][];
+        expect(found.map((f) => f[0])).toEqual(width === 1280 ? ["Tempo Flow"] : ["Today", "Tasks", "Pages", "Coach", "More"]);
+        for (const [word, lines, inside, size] of found) {
+          expect([width, twice, word, lines, inside]).toEqual([width, twice, word, 1, true]);
+          expect(size).toBeGreaterThanOrEqual(11);
+          // At the usual size nothing is smaller than it was.
+          if (!twice && word !== "More") expect([word, size]).toEqual([word, width === 1280 ? 1.18 * 17 : 16]);
+        }
+        // Nothing beside the name is pushed under it.
+        if (width === 1280) expect(await page.evaluate(() => { const [a, b] = [document.querySelector(".rail .brand")!, document.querySelector(".rail .fold")!].map((el) => el.getBoundingClientRect()); return a.right <= b.left + 1 && b.top < a.bottom; })).toBe(true);
+        await close();
+      })));
+    }, 60000);
+
   test("at 390 with 200 percent text the profile, the way out and Add task can be reached", async () => {
     await Promise.all([{}, { empty: true }].map(async (options) => {
       const { page, button, close } = await show({ ...options, twice: true }, 390);

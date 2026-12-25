@@ -1,5 +1,6 @@
 import { ChevronsUpDown } from "lucide-react";
-import { type CSSProperties, Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { type CSSProperties, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { reason } from "@/lib/insforge/flow/contract";
 import { type calendar, minutes } from "@/lib/insforge/flow/dates";
@@ -28,6 +29,8 @@ const lasts = (ms: number) => {
   return [h && `${h} ${h === 1 ? "hour" : "hours"}`, m && `${m} min`].filter(Boolean).join(" ");
 };
 
+/** Up to twelve letters a name is always shown whole. A longer one may end earlier. */
+const isLong = (title: string) => Array.from(title.trim()).length > 12;
 /** What a card says about itself besides its time. */
 const stateOf = (item: { status?: RuleItem["status"]; now?: boolean; over?: boolean }) =>
   item.status === "done" ? "Done" : item.status === "skipped" ? "Skipped" : item.now ? "now" : item.over ? "over" : null;
@@ -153,11 +156,12 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string) 
     const name = width(item.title.trim(), size.font);
     const range = `${time} – ${time}`;
     const beside = size.inner - 8 - width(time, size.small);
-    // Room for the whole time of a lifted card, and for the name or about eight letters of it.
-    if (width(range, size.small) <= size.inner && beside >= Math.min(name, size.letter * 6)) return;
+    // Room for the whole time of a lifted card, and for the name. Of a long one the beginning is enough.
+    if (width(range, size.small) <= size.inner && beside >= (isLong(item.title) ? Math.min(name, size.letter * 6) : name)) return;
     const state = stateOf(item);
     const text = state ? `${range} · ${state}` : range;
-    const high = Math.min(2, linesOf(item.title, size.font, size.inner)) * size.letter * 1.25 +
+    const lines = linesOf(item.title, size.font, size.inner);
+    const high = (isLong(item.title) ? Math.min(2, lines) : lines) * size.letter * 1.25 +
       linesOf(text, size.small, size.inner) * size.smallLine + 16;
     return high / size.unit;
   }
@@ -215,19 +219,29 @@ function backTo(id: string) {
 type Lift = { start: number; y: number } | undefined;
 
 /** Moves one thing: drag by quarter hours, or press it (or Enter) and type the time. In a list it only has the second way. */
-function MoveHandle({ item, cal, move, lift, report, listed }: {
+function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
   item: RuleItem;
   cal: Cal;
   move: Move;
-  lift: (to: Lift) => void;
+  /** Draws the card at a new time. `held` as long as a hand has it. */
+  lift: (to: Lift, held?: boolean) => void;
   report: (what: Told) => void;
+  /** While a hand has a card the whole day stands still. */
+  holding: (held: boolean) => void;
   listed?: boolean;
 }) {
   const { run } = useFlow();
   const handle = useRef<HTMLButtonElement>(null);
-  /** The pointer that drags, where it took hold, and how far that is under the top of the card. */
-  const drag = useRef<{ id: number; from: number; grip: number; stop: () => void } | null>(null);
-  useEffect(() => () => drag.current?.stop(), []);
+  /**
+   * The pointer that drags, where it is, how far that is under the top of the card, and how far the card lies under
+   * the top of its ruler. `shown` is what the card says on the screen: only that is ever saved.
+   */
+  const drag = useRef<{ id: number; x: number; y: number; grip: number; rest: number; shown: Lift; stop: () => void } | null>(null);
+  useEffect(() => () => {
+    if (!drag.current) return;
+    drag.current.stop();
+    holding(false);
+  }, [holding]);
   const [editing, edit] = useState(false);
   /** The rulers as they lie on the screen now, each with the time of both ends. */
   function rulers() {
@@ -244,8 +258,9 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
   /** The time comes from the ruler under the top of the card, not from the way the hand went. */
   function target(y: number): Lift {
     const home = own();
-    if (!drag.current || !home || Math.abs(y - drag.current.from) < home.hour / 8) return;
+    if (!drag.current || !home) return;
     const top = y - drag.current.grip;
+    if (Math.abs(top - home.top - drag.current.rest) < home.hour / 8) return;
     const away = (r: { top: number; bottom: number }) => Math.max(r.top - top, top - r.bottom, 0);
     const near = rulers().reduce((a, b) => (away(b) < away(a) ? b : a));
     // Free time beside a ruler ("Free until 6 PM") counts on from its edge, up to the end of that part of the day.
@@ -292,9 +307,18 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
     edit(false);
     report("moved");
   }
+  /** Works out the time under the hand and draws it at once. Letting go works nothing out any more. */
+  function follow() {
+    const held = drag.current;
+    if (!held) return;
+    held.shown = outside(held.x, held.y) ? undefined : target(held.y);
+    flushSync(() => lift(held.shown, true));
+  }
   function release() {
-    drag.current?.stop();
+    if (!drag.current) return;
+    drag.current.stop();
     drag.current = null;
+    holding(false);
   }
   /** The drag was broken off: by Escape, a second finger, a call, another window. Nothing is written. */
   function cancel() {
@@ -303,16 +327,19 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
     lift(undefined);
     report("kept");
   }
-  function hold(id: number, y: number) {
+  function hold(id: number, x: number, y: number) {
     release();
+    holding(true);
     const listen = new AbortController();
     const options = { capture: true, signal: listen.signal };
     window.addEventListener("pointerdown", (e) => e.pointerId !== id && cancel(), options);
     window.addEventListener("blur", (e) => e.target === window && cancel(), options);
     document.addEventListener("visibilitychange", cancel, options);
+    // The page can scroll under a hand that stands still, for example by the wheel.
+    window.addEventListener("scroll", follow, options);
     // The card as it is drawn, also when it had to move down for the words above it. So it stays under the finger.
     const top = handle.current?.closest(".rule-item")?.getBoundingClientRect().top ?? y;
-    drag.current = { id, from: y, grip: y - top, stop: () => listen.abort() };
+    drag.current = { id, x, y, grip: y - top, rest: top - (own()?.top ?? top), shown: undefined, stop: () => listen.abort() };
   }
   return (
     <Popover open={editing} onOpenChange={edit}>
@@ -325,10 +352,13 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
           onPointerDown={(e) => {
             if (listed || !e.isPrimary || e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            hold(e.pointerId, e.clientY);
+            hold(e.pointerId, e.clientX, e.clientY);
           }}
           onPointerMove={(e) => {
-            if (drag.current?.id === e.pointerId) lift(outside(e.clientX, e.clientY) ? undefined : target(e.clientY));
+            if (drag.current?.id !== e.pointerId) return;
+            drag.current.x = e.clientX;
+            drag.current.y = e.clientY;
+            follow();
           }}
           onPointerCancel={cancel}
           onLostPointerCapture={cancel}
@@ -338,7 +368,7 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
           onPointerUp={(e) => {
             if (drag.current?.id !== e.pointerId) return;
             const out = outside(e.clientX, e.clientY);
-            const to = out ? undefined : target(e.clientY);
+            const to = out ? undefined : drag.current.shown;
             release();
             if (to) {
               lift(to);
@@ -392,12 +422,13 @@ function MoveHandle({ item, cal, move, lift, report, listed }: {
   );
 }
 
-function Item({ item, cal, open, move, report, line, low, brief, half, listed, style, className = "" }: {
+function Item({ item, cal, open, move, report, holding, line, low, brief, half, listed, style, className = "" }: {
   item: RuleItem & { now?: boolean; over?: boolean; cut?: boolean; stack?: boolean };
   cal: Cal;
   open: (item: RuleItem) => void;
   move?: Move;
   report: (what: Told) => void;
+  holding: (held: boolean) => void;
   /** Room for one line of words only. */
   line: boolean;
   /** Room for one line of the name, with the time under it. */
@@ -413,8 +444,9 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
 }) {
   const { rows } = useFlow();
   // The place under the pointer holds until the saved times are read again, and not a moment longer.
-  const [lifted, lift] = useState<{ rows: typeof rows; to: Lift }>({ rows, to: undefined });
-  const to = lifted.rows === rows ? lifted.to : undefined;
+  // A hand that still has the card also holds it when rows come in from somewhere else.
+  const [lifted, lift] = useState<{ rows: typeof rows; to: Lift; held?: boolean }>({ rows, to: undefined });
+  const to = lifted.held || lifted.rows === rows ? lifted.to : undefined;
   const dates = words(cal.timeZone);
   const start = to?.start ?? item.start;
   const range = dates.range(start, start + item.end - item.start);
@@ -433,6 +465,7 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
       data-line={line}
       data-low={low}
       data-stack={item.stack}
+      data-long-name={isLong(item.title)}
       data-cut={item.cut}
       data-lifted={!!to}
       style={style?.(to?.y)}
@@ -455,8 +488,9 @@ function Item({ item, cal, open, move, report, line, low, brief, half, listed, s
           item={item}
           cal={cal}
           move={move}
-          lift={(next) => lift({ rows, to: next })}
+          lift={(next, held) => lift({ rows, to: next, held })}
           report={report}
+          holding={holding}
           listed={listed}
         />
       )}
@@ -471,6 +505,7 @@ function More({ row, open, ...shared }: {
   open: (item: RuleItem) => void;
   move?: Move;
   report: (what: Told) => void;
+  holding: (held: boolean) => void;
 }) {
   const [shown, show] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -600,9 +635,18 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const split = inParts ?? column;
   const places = useRef<HTMLDivElement>(null);
   const { fits, needs, freeNeeds } = useFits(places, cal, day);
-  const { parts, earlier } = ruleDay({ cal, day, items, now, since, inParts: split, fits, needs, freeNeeds });
+  // While a card is lifted the day stays as it was drawn: no clock, no new measure, no new row moves anything.
+  const held = useRef(false);
+  const [, redraw] = useState(0);
+  const holding = useCallback((on: boolean) => {
+    held.current = on;
+    if (!on) redraw((n) => n + 1);
+  }, []);
+  const drawn = useRef<ReturnType<typeof ruleDay>>(undefined);
+  if (!held.current || !drawn.current) drawn.current = ruleDay({ cal, day, items, now, since, inParts: split, fits, needs, freeNeeds });
+  const { parts, earlier } = drawn.current;
   const live = cal.date(since) === day;
-  const shared = { cal, open, move, report: (what: Told) => say({ what }) };
+  const shared = { cal, open, move, report: (what: Told) => say({ what }), holding };
   const words =
     told === "moved" && !failure ? "Time moved."
     : told === "back" ? "Not moved. You let go outside the day."
