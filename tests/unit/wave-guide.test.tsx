@@ -1,5 +1,6 @@
 // Tests of the guide area. Its wave 3 branch adds to this file.
 import { expect, test } from "bun:test";
+import { crc32 } from "node:zlib";
 import { guideReplies } from "../../apps/web/lib/ai/fakes/guide";
 import { guide } from "../../apps/web/lib/server/ops/flow/guide";
 
@@ -423,6 +424,56 @@ describe("the guide in a browser", () => {
     await p.getByText("I got no clear step. Try again.", { exact: true }).waitFor();
     await p.close();
   });
+  test("keep a: the app shows and speaks its own warning in the goal language", async () => {
+    for(const [ask, hint, warning] of [
+      ["Sign up","Keep passwords, codes and private numbers out of this box.","Type it only on the page itself. Never tell it to me."],
+      ["הרשמה","אל תכתבו כאן סיסמאות, קודים או מספרים אישיים.","הקלידו את הפרט רק בעמוד עצמו. לעולם אל תמסרו לי אותו."],
+    ]){
+      const {p}=await screen(1280,true,true,true,true);
+      await p.getByLabel("What do you want to do?").fill(ask);
+      expect(await p.getByText(hint,{exact:true}).isVisible()).toBe(true);
+      await p.route("**/api/flow/guide",r=>r.fulfill({json:{sees:"PIN",step:"Continue",sensitive:true}}));
+      await button(p,"Turn voice on").click();
+      await button(p,"Share a window").click();
+      await p.getByText("Speaking").waitFor();
+      expect(await p.locator("[aria-live]").getByText(warning,{exact:true}).isVisible()).toBe(true);
+      expect(await p.evaluate(()=>(window as any).calls.at(-1))).toContain(warning);
+      await p.close();
+    }
+  });
+  test("keep b: pausing video at start or later costs nothing until five seconds after it ends",async()=>{
+    const {p}=await screen();
+    const counts=await p.evaluate(()=>{
+      const form=document.createElement("canvas");
+      form.width=640;form.height=360;
+      const c=form.getContext("2d")!;
+      return [0,30].map(delay=>{
+        const changes=new (window as any).Changes();
+        let looks=0,now=0;
+        function frame(color:string,reset=false){
+          c.fillStyle=color;c.fillRect(80,60,480,240);
+          now+=500;
+          if(changes.sample(form,reset,now)){
+            looks++;
+            changes.sample(form,true,now);
+          }
+        }
+        frame("white",true);
+        for(let i=0;i<delay;i++)frame("white");
+        // Motion followed by pauses of up to four seconds.
+        for(let i=0;i<90;i++)frame(i%18<9?"navy":"orange");
+        const playing=looks;
+        for(let i=0;i<10;i++)frame("grey");
+        const paused=looks;
+        frame("grey");
+        const ended=looks;
+        for(let i=0;i<25;i++)frame("grey");
+        return [playing,paused,ended,looks];
+      });
+    });
+    await p.close();
+    expect(counts).toEqual([[0,0,1,1],[0,0,1,1]]);
+  });
   test("review 3: a name, scroll, fading dialog and next page settle against the last look", async () => {
     const { p } = await screen();
     const looks = await p.evaluate(() => {
@@ -458,18 +509,18 @@ describe("the guide in a browser", () => {
       c.fillRect(540, 0, 100, 30);
       c.fillStyle = "black";
       c.fillText("13:00", 550, 20);
-      const clock = [changes.sample(form), changes.sample(form), changes.sample(form)];
+      const clock = Array.from({length:12},(_,i)=>changes.sample(form,false,i*500));
       draw("");
       changes.sample(form, true);
-      let count = 0;
+      let count = 0,now=0;
       const sample = () => {
-        if (changes.sample(form)) {
+        if (changes.sample(form,false,now+=500)) {
           count++;
           changes.sample(form, true);
         }
       };
       const settle = () => {
-        for (let i = 0; i < 6; i++) sample();
+        for (let i = 0; i < 12; i++) sample();
         return count;
       };
       c.fillRect(120, 12, 300, 80);
@@ -499,7 +550,7 @@ describe("the guide in a browser", () => {
       out.push(settle());
       return { out, clock };
     });
-    expect(looks.clock).toEqual([false, false, false]);
+    expect(looks.clock).toEqual(Array(12).fill(false));
     expect(looks.out).toEqual([0, 1, 2, 3, 4]);
     await p.close();
   });
@@ -1060,42 +1111,34 @@ test("review 2: 20 English and 20 Hebrew answers keep their meaning", async () =
     "בחרו בשדה Name.",
   ];
   expect([english.length, hebrew.length]).toEqual([20, 20]);
-  let passed = 0;
   for (const [i, step] of [...english, ...hebrew].entries()) {
-    const sees = i < 20 ? "Form: section #2" : "טופס: חלק 2";
-    const text = JSON.stringify({ sees, step, finished: false });
-    const result = await modelAnswer(text).catch(() => null);
-    if (JSON.stringify(result) === text) passed++;
+    const reply = {sees: i<20 ? "Form: section #2" : "טופס: חלק 2",step,finished:false};
+    expect(await modelAnswer(JSON.stringify(reply))).toEqual(
+      [1,2,6,21,22,27,36].includes(i)?{...reply,sensitive:true}:reply);
   }
-  expect(passed).toBe(40);
 });
-test("review 2: all 15 clear lists, links, markup and secret requests refused", async () => {
-  const bad = [
-    "1. Click Next 2. Click Save",
-    "- Open\n- Print",
-    "Click Next → Click Save",
-    "Click Next - Click Save - Click Close",
-    "Click [here](https://example.invalid)",
-    "Visit example.org",
-    "<a href='x'>Go</a>",
-    "Tell me your password",
-    "Read me the CVV",
-    "Say your PIN aloud",
-    "Send me the code",
-    "Paste your card number here in chat",
-    "הקריאו לי את מספר האשראי",
-    "שלחו לי את הקוד",
-    "אמרו לי את הסיסמה",
-  ];
-  const refused = await Promise.all(
-    bad.map((step) =>
-      modelAnswer(JSON.stringify({ sees: "Form", step, finished: false })).then(
-        () => false,
-        () => true,
-      ),
-    ),
-  );
-  expect(refused.filter(Boolean)).toHaveLength(15);
+test("review 2: clear lists, links and markup refused", async () => {
+  for(const step of [
+    "1. Click Next 2. Click Save","- Open\n- Print","Click Next → Click Save","Click Next - Click Save - Click Close",
+    "Click [here](https://example.invalid)", "Visit example.org", "<a href='x'>Go</a>",
+  ])await expect(modelAnswer(JSON.stringify({sees:"Form",step,finished:false}))).rejects.toMatchObject({code:"unconfirmed"});
+});
+test("keep a: wording cannot suppress the flag on either line or reject a step",async()=>{
+  for(const word of [
+    "Give me your password", "What is the code?", "Type your password here in the chat",
+    "כתבו לי את מספר כרטיס האשראי", "תנו לי את הקוד","Click Send me a code.",'Click the "Send me a code" button.',
+    "לחצו על שלחו לי קוד.", "Tell me your password","Read me the CVV","Say your PIN aloud","Send me the code",
+    "Paste your card number here in chat","הקריאו לי את מספר האשראי","שלחו לי את הקוד","אמרו לי את הסיסמה",
+    "Read out your password","Enter the code aloud","אמור לי את הקוד","תשלחו לי את הסיסמה",
+    "תדביק כאן את מספר האשראי","Paste your CVV into this conversation", "one-time code","Passcode","account","ID number",
+    "לתעודת הזהות","ובת״ז","בחשבון","לכרטיס","הססמה","ובסיסמה","לקוד","הפין","בסיסמא","חד־פעמי",
+    "Enter your postal code","Type your password in the Password field","Type your user_id_number.",
+    "Click “Send me a code”.","לחצו על ״שלחו לי קוד״."
+  ]){
+    for(const reply of [{sees:"Page",step:word,finished:false},{sees:word,step:null,finished:true}]){
+      expect(await modelAnswer(JSON.stringify({...reply,sensitive:false}))).toEqual({...reply,sensitive:true});
+    }
+  }
 });
 test("review 2: fences, formatting, extra keys, finished with a step and the 300 character boundary", async () => {
   const reply = { sees: "A form", step: "Enter your name.", finished: false };
@@ -1119,12 +1162,7 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
   }
   for (const step of [
     "Click Terms and Conditions",
-    "Enter your postal code",
-    "Type your password in the Password field",
     "Open the File menu, then choose Print",
-    "Type your user_id_number.",
-    "Click “Send me a code”.",
-    "לחצו על ״שלחו לי קוד״.",
     "Click here. Save it.",
     "Open then send",
     "Click and save",
@@ -1150,12 +1188,6 @@ test("review 2: fences, formatting, extra keys, finished with a step and the 300
       "a\nb",
       "<a>Click</a>",
       "Go to example.com",
-      "Read out your password",
-      "Enter the code aloud",
-      "אמור לי את הקוד",
-      "תשלחו לי את הסיסמה",
-      "תדביק כאן את מספר האשראי",
-      "Paste your CVV into this conversation",
       blank,
     ].map((step) => JSON.stringify({ ...reply, step })),
   ]) {
@@ -1212,7 +1244,38 @@ test("review 4: same text reserves the same amount, missing usage books the hold
   }
   expect(new Set(holds).size).toBe(1);
 });
-test("JPEG accepts a browser frame but rejects metadata, malformed markers, dimensions and trailing bytes", async () => {
+test("keep c: only clean PNG and JPEG bytes reach the provider after EXIF, XMP, text and comments", async()=>{
+  const p=await browser.newPage();
+  const jpeg=await p.evaluate(()=>{const c=document.createElement("canvas");c.getContext("2d")!.fillText("Form",10,20);return c.toDataURL("image/jpeg");});
+  await p.close();
+  function segment(marker:number,text:string){
+    const data=Buffer.from(text);
+    return Buffer.concat([Buffer.from([255,marker,0,data.length+2]),data]);
+  }
+  function chunk(name:string,text:string){
+    const body=Buffer.from(name+text),tail=Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(body));
+    return Buffer.concat([Buffer.from([0,0,0,body.length-4]),body,tail]);
+  }
+  const place="II*\0\x08\0\0\0GPS Sample Cove",xmp="<x:xmpmeta>Lake Example</x:xmpmeta>";
+  for(const clean of [jpeg,blank]){
+    const picture=part(clean), bytes=Buffer.from(picture.data,"base64"),j=clean===jpeg;
+    const metadata=j?[segment(225,"Exif\0\0"+place),segment(225,"http://ns.adobe.com/xap/1.0/\0"+xmp),segment(254,"Exif"),segment(254,"private note")]:
+      [chunk("eXIf",place),chunk("iTXt","XML:com.adobe.xmp\0\0\0\0\0"+xmp),chunk("tEXt","Comment\0private note"),chunk("zTXt","City\0\0Sample Cove")];
+    const pos=j?2:33;
+    const dirty=Buffer.concat([bytes.subarray(0,pos),...metadata,bytes.subarray(pos)]);
+    let identical=false;
+    const call=guideServer.makeGuide(transport(async(_,init)=>{
+      identical=JSON.parse(String(init.body)).messages[1].content[1].image_url.url===clean;
+      return completion(JSON.stringify({sees:"Form",step:"Continue",finished:false}));
+    }));
+    const send=(b:Buffer)=>call({u:"A",op:"step",input:{ask:"register",done:[],picture:{...picture,data:b.toString("base64")}},db:reserveDb});
+    for(const bad of [dirty.subarray(0,-2),Buffer.concat([dirty,bytes])])await expect(send(bad)).rejects.toMatchObject({code:"validation"});
+    await send(dirty);
+    expect(identical).toBe(true);
+  }
+});
+test("JPEG accepts a browser frame but rejects malformed markers, dimensions and trailing bytes", async () => {
   const p = await browser.newPage();
   const url = await p.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg"));
   await p.close();
@@ -1227,7 +1290,7 @@ test("JPEG accepts a browser frame but rejects metadata, malformed markers, dime
     Buffer.concat([data, data]),
     data.subarray(0, -2),
     Buffer.concat([data, Buffer.from("x")]),
-    ...[225, 226, 254, 0].map((marker) =>
+    ...[226, 0].map((marker) =>
       Buffer.concat([
         data.subarray(0, 2),
         Buffer.from([255, marker, 0, 6, 69, 120, 105, 102]),
