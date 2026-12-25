@@ -319,8 +319,8 @@ function roomTools(ctx: RunCtx) {
   const { u, snap, message, deps } = ctx;
   const room = snap.room.id;
   return {
-    setStatus: (handle: string, status: string) =>
-      roomCall(u, "set_status", { room, handle, status }, deps.db),
+    clearWaiting: (handle: string) =>
+      roomCall(u, "set_status", { room, handle, status: "idle", from_status: "waiting" }, deps.db),
     system: (body: string) =>
       roomCall(u, "post", { room, sender_kind: "system", verb: "report", body }, deps.db),
     approval: async (
@@ -693,7 +693,7 @@ export async function decideApproval(
     hop: typeof p.hop === "number" ? p.hop : message.hop,
     deps,
   };
-  const { setStatus, system } = roomTools(ctx);
+  const { clearWaiting, system } = roomTools(ctx);
   const done = (results: TargetOutcome[] = [], followUps: PostResult[] = []): DecideResult => ({
     ok: true,
     decision: input.decision,
@@ -708,7 +708,7 @@ export async function decideApproval(
       );
       if (job) await deps.jobs.decline(u, job).catch(() => false);
     }
-    if (agent && agent.status === "waiting") await setStatus(agent.handle, "idle");
+    if (agent && agent.status === "waiting") await clearWaiting(agent.handle);
     await system(declinedText(handle));
     return done();
   }

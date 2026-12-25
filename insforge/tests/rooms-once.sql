@@ -47,11 +47,13 @@ begin
   end loop;
   assert not exists(select from public.room_messages where room_id=rid and body='late');
   assert public.room(person,'heartbeat',input)->>'ok'='false';
+  assert public.room(person,'stop',input)->'turns'='[]';
   input := input||jsonb_build_object('turn_id',next_id);
   assert public.room(other,'heartbeat',input)->>'ok'='false';
   assert public.room(other,'stop',input)->'turns'='[]';
   assert public.room(other,'set_status',input)->>'ok'='false';
   assert public.room(person,'heartbeat',input)->>'ok'='true';
+  assert public.room(person,'set_status',(input-'turn_id')||'{"from_status":"waiting","status":"idle"}')->>'ok'='false';
   assert (select updated_at=started and turn_id=next_id from public.room_agents where id=aid);
   assert (select busy from public.updates_agents(person) where agent=aid);
   update public.room_agents set turn_until=clock_timestamp()-interval '1 second' where id=aid;
@@ -63,6 +65,19 @@ begin
   assert (select count(*)=1 from public.room_messages where room_id=rid and sender_kind='system'
     and body='@coach did not answer. You can ask again.');
   assert not exists(select from public.room_messages where room_id=rid and body='late');
+  -- A signed webhook that accepted the call may reply after the worker is gone.
+  perform public.room(person,'add_agent',jsonb_build_object('room',rid,'handle','hook','kind','webhook','display_name','Hook'));
+  input := jsonb_build_object('room',rid,'handle','hook','status','working','turn_id',gen_random_uuid());
+  perform public.room(person,'set_status',input);
+  perform public.room(person,'set_status',input||'{"phase":"callback"}');
+  update public.room_agents set updated_at=clock_timestamp()-interval '1 day' where room_id=rid and handle='hook';
+  perform public.room(person,'get',input);
+  assert (select busy from public.updates_agents(person) where room=rid and handle='hook');
+  msg := input||'{"phase":"callback","sender_kind":"agent","sender_handle":"hook","body":"Hook reply","status":"idle"}';
+  assert public.room(person,'post',msg-'turn_id')->>'error'='stopped';
+  assert public.room(person,'post',msg)#>>'{message,body}'='Hook reply';
+  assert public.room(person,'post',msg)->>'error'='stopped';
+  assert (select count(*)=1 from public.room_messages where room_id=rid and sender_handle='hook');
   foreach who in array array['anon','authenticated'] loop
     assert not has_function_privilege(who,'public.room(uuid,text,jsonb)','execute');
     assert not has_function_privilege(who,'public.room_before_once(uuid,text,jsonb)','execute');

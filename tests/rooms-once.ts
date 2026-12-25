@@ -12,8 +12,9 @@ const connect = (path: string) => new SQL({ adapter: "postgres", path, username:
 
 if (socket) {
   const db = connect(socket);
+  await db`set role project_admin`;
   const gate = Promise.withResolvers<void>();
-  const answer = Promise.withResolvers<void>();
+  let answer = Promise.withResolvers<void>();
   let waiting = false;
   let calls = 0;
   const rpc: Rpc = async (name, { u, op, a }) => {
@@ -43,6 +44,10 @@ if (socket) {
       }));
       if (path === "/go") gate.resolve();
       if (path === "/answer") answer.resolve();
+      if (path === "/hold") {
+        answer = Promise.withResolvers<void>();
+        calls = 0;
+      }
       return Response.json({ waiting, calls });
     },
   });
@@ -113,10 +118,8 @@ if (socket) {
     assert.deepEqual((await messages()).map((m) => m.sender_kind), ["human", "agent"]);
     console.log("Concurrent requests, early receipt and one reply verified");
     await add("writer");
-    // Fresh workers have no process-local state from the first send.
-    const [dying, living] = await Promise.all([start(), start()]);
-    await living.call("/go");
-    assert.deepEqual(await living.room(post), receipt);
+    const [dying, living] = [left, right];
+    await Promise.all([dying.call("/hold"), living.call("/hold")]);
     const hold = (handle: string) => ({ ...post, requestId: crypto.randomUUID(), body: "@" + handle + " hold" });
     const lost = dying.room(hold("coach")).catch(() => null);
     const slow = living.room(hold("writer"));
@@ -140,16 +143,22 @@ if (socket) {
     assert.equal((await view()).agents[1].status, "idle");
     assert.equal((await messages()).filter((m) => m.body === "Reply @writer hold").length, 1);
     console.log("Killed worker offline after", elapsed, "ms. Living worker completed.");
+    // A replacement process only has the persisted rows.
     const remote = await start();
+    await remote.call("/go");
+    assert.deepEqual(await remote.room(post), receipt);
+    assert.equal((await remote.call("/")).calls, 0);
     const late = remote.room(hold("coach"));
     await until(async () => (await remote.call("/")).calls === 1);
     const stop = { op: "stop", room, handle: "coach" };
-    const stops = await Promise.all([living.room(stop), right.room(stop)]);
+    const stops = await Promise.all([living.room(stop), remote.room(stop)]);
     assert.deepEqual(stops.map((s) => s.stopped).sort(), [0, 1]);
     await remote.call("/answer");
     await late;
     assert(!(await messages()).some((m) => m.body === "Reply @coach hold"));
-    console.log("Concurrent remote Stop counted once. No late row.");
+    console.log("Concurrent Stop counted once. No late row.");
+    const old = await living.room({ op: "post", room, body: "@coach old browser" });
+    assert.equal(old.results[0].message.body, "Reply @coach old browser");
     await sql("insforge/tests/rooms-once.sql");
     await sql("insforge/tests/rooms-wave3.sql");
     const one = crypto.randomUUID(), two = crypto.randomUUID();

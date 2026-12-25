@@ -17,6 +17,7 @@ declare
   receipt public.room_messages;
   result jsonb;
   stopped uuid[];
+  wanted uuid[];
   lease constant interval := interval '55 seconds'; -- allow for the screen's two-second poll
 begin
   if u is null or not public.connect_allowed(u) then raise insufficient_privilege; end if;
@@ -24,6 +25,13 @@ begin
     return public.room_before_once(u,op,a);
   end if;
   rid := coalesce(a->>'room',a->>'id')::uuid;
+  -- Capture the intended turns before waiting on the room lock. A newer
+  -- question that wins the lock first must not be cancelled by this Stop.
+  if op='stop' then
+    select array_agg(coalesce(turn_id,id)) into wanted from public.room_agents
+      where user_id=u and room_id=rid and deleted_at is null and status='working'
+        and (a->>'handle' is null or handle=a->>'handle');
+  end if;
   -- Serialize only short database operations. Never hold a lock over a model call.
   perform 1 from public.rooms where user_id=u and id=rid
     and (op='get' or archived_at is null) for update;
@@ -47,10 +55,10 @@ begin
   tid := (a->>'turn_id')::uuid;
   if op='stop' then
     with ended as (
-      update public.room_agents set status='idle',turn_until=null,updated_at=clock_timestamp()
+      update public.room_agents set status='idle',turn_until=null,updated_at=clock_timestamp(),
+        turn_id=coalesce(turn_id,gen_random_uuid())
         where user_id=u and room_id=rid and deleted_at is null and status='working'
-          and (a->>'handle' is null or handle=a->>'handle')
-          and (tid is null or turn_id=tid)
+          and coalesce(turn_id,id)=any(wanted) and (tid is null or turn_id=tid)
         returning turn_id
     ) select coalesce(array_agg(turn_id),'{}') into stopped from ended;
     if cardinality(stopped)>0 then
@@ -101,11 +109,16 @@ begin
       updated_at=clock_timestamp()
       where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle'
         and status='working' and turn_id=tid
-        and (a->>'status' is distinct from 'working' or kind='webhook')
+        and (a->>'phase' is distinct from 'callback' or kind='webhook')
         and (turn_until>clock_timestamp() or (kind='webhook' and turn_until is null))
         and (a->>'sender_kind' is distinct from 'agent' or handle=a->>'sender_handle');
     if not found then return '{"ok":false,"error":"stopped"}'; end if;
     if op='set_status' then return '{"ok":true}'; end if;
+  elsif op='set_status' and a->>'from_status'='waiting' then
+    -- A decline that raced a new turn must not clear the newer working status.
+    update public.room_agents set status='idle',updated_at=clock_timestamp()
+      where user_id=u and room_id=rid and deleted_at is null and handle=a->>'handle' and status='waiting';
+    return jsonb_build_object('ok',found);
   elsif a->>'phase'='callback' then
     -- Only a legacy webhook that has never started a tracked turn can omit its ID.
     update public.room_agents set status=a->>'status',updated_at=clock_timestamp()
