@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 12:51 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 13:42 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,15 @@ TEST LINK up on ab8b858 (the wave 3b9fd4f with fix/tempo-dose, on trial; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+13:42 IN THE MERGE CHECK now (train 24, desktop): cloud/capture-small d0ef337 and cloud/habits-small 8635fbd together, both READY by the cloud lead. Result comes here.
+  medicine safety: Astra FAIL 11 at ab8b858, all from one cause (500 lines of patterns with exemptions; it even cut "call emergency services"). Round 2 of 3 is a small rebuild: words of the person about a missed, late, doubled or stopped dose get the fixed sentence from code and no model is asked; "too many pills" gets the emergency number from code; in every other answer a sentence with a medicine word goes, except errands and the person's own lines. It also reads finish_reason, because answers were cut. FOR THE CLOUD LEAD: it merges first of all when it passes; the function names change, so wait for the merge line here before building on lib/ai/dose.ts.
+  menu (5e6cff0): last Opus look PASS. It goes in with Today as wave4/tempo-today-join: whole walk on 351e899 green at both widths but one timeout (reach: other account, 1280, once); one unit test hook failed twice (closing the test browser takes over 5 s), which fix/tempo-test-start repairs. The builder's look repairs are committed, its last walk waits.
+  fix/tempo-test-start (6c57f63): Astra FAIL 3, the reach test had become less strict; last round running.
+  self: round 2 done, wave merged at 971a24c, Astra third look running.
+  projects (ec64dcf): PARKED after three tries, Astra FAIL 4, all in Quick add after a lost answer. wave4/tempo-projects-send goes on with one rule: the form stays locked until it is known whether the task was saved (built by Astra, Opus reviews).
+  fix/tempo-packages at 0aa2082 (Astra): convex 1.52.0, convex auth 0.0.99, zod 4.6.6, ws 8.23.1, cross-spawn 7.1.1; audit findings 191 to 179, the rest mostly the phone app. No way of Convex sign-in is open in the wave (403). Left: Zod 3.25.76 under the InsForge SDK, no repaired 3.x exists. Opus review running.
+  calendar, pages: round 2 of 3 running.
+  Boat's Claude sign-in was replaced at 13:16 and 13:30; workers went on by themselves, one was resumed. Usage this hour UNKNOWN. Disk 52 GB free.
 12:51 Nothing merged since 12:10. The menu cannot go in alone: its branch holds an older Today whose browser tests do not know the merged Habits (LEAD ERROR in the order, train 21 stopped). Menu (5e6cff0, last round done, last Opus look running) and Today (4ea69de, last round done) are now one branch, wave4/tempo-today-join 351e899: its builder repairs the two look faults, and the desktop runs the whole table on it at the same time.
   medicine safety (ab8b858): built, Astra review running, and tried on the link with the real model: 18 questions in English and Hebrew, no order to take, skip, double or stop got through. Reading the answers found three faults, next round: it said to wait until Sunday with asking the pharmacist; the fixed sentence landed inside cards and checklists; Hebrew answers are cut at 800 tokens, one was only "Okay.".
   self (e57594c): Astra FAIL 3, all after a lost answer; round 2 of 3 running with one rule: one press of Save is one import. calendar, pages: round 2 of 3 running. projects: last round running.
