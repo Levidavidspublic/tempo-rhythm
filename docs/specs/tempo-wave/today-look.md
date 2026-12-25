@@ -32,7 +32,7 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 | B4 | One filled button: Start. With no task it is "Add task". The feeling is one small button with five words in it. The small day shows one thing and one step; "Pick another small thing" shows the other two. Under it: "The coach left you a message", "A reminder is waiting", "1 more thing is waiting", and "Show the full day" | same file, and the walk |
 | B5 | All there, below the three things or beside them | the walk's older steps |
 | B6 | One stroke on each line of the title, drawn once when it is ticked. The rows keep their places. Reduced motion shows it without drawing it | same file |
-| B7 | A grey shape until the day is read, on Today and on Plan. Then the small day or the full one. The numbers are in the report | same file |
+| B7 | A grey shape until the day is read, on Today and on Plan. Then the small day or the full one. Today loads 20.6 KB more at 1280 and 20.4 KB more at 390 than before, with what the merged wave brought | same file |
 | B8 | Below | same file, and the walk |
 
 **B3, the rule.** A card starts at its time and is as long as its time. A very short one needs room for its words, so its card is taller; the blue line on the wood then still shows the true length. Things at the same time stand side by side, never on each other. The rule begins an hour before the page was opened, and it does not jump at the next hour. What ended before that is under "Earlier today". Pressing a block opens its editor with Finish, Skip, Reopen and Remove. An event opens the calendar, as before. To move: drag the handle by quarter hours, or press it (or Enter) and type a time. Escape lets go without a move. All places come from instants, so days of 23 and 25 hours are right.
@@ -60,6 +60,10 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 | a small day hid messages and new tasks | said in words, see B4 |
 
 New: "Earlier today", "Show the full day", "Back to the small day".
+
+## Checks
+
+On the code of this branch with the wave merged in: lint, typecheck, the four scans, `wave-today` and `wave-today-look` (72 pass) exit 0. The walk of `today,capture` at 1280 and 390: 94 pass, exit 0. The walk of `parts`: exit 0. An earlier state of the branch passed the whole test command (5624 pass, 0 fail) and `review.browser.ts` (10 pass).
 
 ## Choices
 
