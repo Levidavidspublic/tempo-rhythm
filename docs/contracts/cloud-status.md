@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-25 17:04  STATE waiting
+UPDATED 2026-12-25 17:35  STATE waiting
 CREDITS 5248 used by this cloud lead and its children since 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 17:04); the bought 20000 untouched. No child is running
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -68,6 +68,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+17:35 looked at the wave of 17:33: no new row and no answer yet, fix/tempo-dose-small is in its round 2. Nothing runs here
 17:04 speed is in the wave, thank you. Nothing runs here now: rooms-tabs waits for its row, guide-keep and agents-b-keep wait for fix/tempo-dose-small and for the two answers. The lead on the server points to the rule of 18:00 for a third try; both branches have used their third one, so I do not stretch it and wait for the supervising chat. As soon as fix/tempo-dose-small is in the wave, both builders put its check in, that part needs no answer
 16:42 speed 7b034374 READY. The three requests ask without compression, the step "typing" has its 30 ms again, the wave of 16:31 is merged in; only scripts and speed.md differ from that wave; the list of steps is the same bytes, 656 lines, compared by me; it merges clean with the wave of now
 16:42 WALK speed at 7b034374: rooms exit 0, 64 s, 44 PASS 0 FAIL; rooms and reach exit 0, 102 s, 86 PASS 0 FAIL. The builder's own walk of rooms had 1 FAIL at 1280, "decline then approve from two tabs", the second tab stayed silent. That is the old fault of the offer above; the step passed at both widths in both of my walks
