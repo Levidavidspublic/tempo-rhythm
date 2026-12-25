@@ -3,6 +3,7 @@
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
+import { wholeSentences } from "./cut";
 import { costOf, priceFor } from "./prices";
 
 export type Intensity = "fast" | "think" | "super";
@@ -34,6 +35,8 @@ export type ChatOutput = {
   intensityApplied: boolean;
   /** false when the price came from the fallback in prices.ts. */
   priceKnown: boolean;
+  /** The model ran out of room. A plain answer then ends at its last whole sentence; JSON is left as it came. */
+  cut?: boolean;
 };
 
 export type IntensitySettings = {
@@ -44,7 +47,7 @@ export type IntensitySettings = {
 
 /** TRD §4.1 intensity mapping. */
 export const INTENSITY_SETTINGS: Readonly<Record<Intensity, IntensitySettings>> = {
-  fast: { reasoningEffort: "low", maxTokens: 800, timeoutMs: 60_000 },
+  fast: { reasoningEffort: "low", maxTokens: 1_800, timeoutMs: 60_000 },
   think: { reasoningEffort: "medium", maxTokens: 2_000, timeoutMs: 180_000 },
   super: { reasoningEffort: "high", maxTokens: 8_000, timeoutMs: 600_000 },
 };
@@ -221,13 +224,16 @@ async function postWithRetry(
 }
 
 type Completion = {
-  choices?: { message?: { content?: unknown } }[];
+  choices?: { message?: { content?: unknown }; finish_reason?: unknown }[];
   usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
 };
 
-function readCompletion(json: unknown): { text: string; tokensIn: number; tokensOut: number } {
+function readCompletion(json: unknown): { text: string; tokensIn: number; tokensOut: number; cut?: boolean } {
   const c = json as Completion;
-  const content = c?.choices?.[0]?.message?.content;
+  const choice = c?.choices?.[0];
+  // Thinking can use up all the room. That answer is empty, not broken.
+  const cut = choice?.finish_reason === "length";
+  const content = choice?.message?.content ?? (cut ? "" : undefined);
   if (typeof content !== "string") throw new ProviderError("bad_response");
   const tin = Number(c.usage?.prompt_tokens);
   const tout = Number(c.usage?.completion_tokens);
@@ -235,6 +241,7 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
     text: content,
     tokensIn: Number.isFinite(tin) ? tin : 0,
     tokensOut: Number.isFinite(tout) ? tout : 0,
+    ...(cut && { cut }),
   };
 }
 
@@ -252,6 +259,7 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   const out = readCompletion(sent.json);
   return {
     ...out,
+    text: out.cut && !input.json ? wholeSentences(out.text) : out.text,
     model,
     provider: ep.provider,
     costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),

@@ -24,6 +24,8 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
     },
     { ledger: rpcLedger(db) }
   );
+  // Half a page must not take the place of a whole one.
+  if (note && response.cut) return fail("unavailable");
   // The lines that the page already has are the person's own, and stay as they are.
   const text = guardDose(response.text, { said: String(input.ask), own: note ? [note.body] : [] });
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);

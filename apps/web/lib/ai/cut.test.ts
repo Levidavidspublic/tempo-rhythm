@@ -1,0 +1,36 @@
+// An answer that ran out of room.
+import { expect, test } from "bun:test";
+import { didNotCome, hasWords, wholeSentences, withoutOpenCard } from "./cut";
+import { chat } from "./provider";
+
+test("an answer that was cut ends at its last whole sentence or line", () => {
+  for (const [cut, whole] of [
+    ["עכשיו 14:38. נשאר לך חלק מהצהריים, אז כדאי לבחור דבר אחד שחשוב", "עכשיו 14:38."],
+    ["Here:\n- Bread\n- Vit", "Here:\n- Bread"],
+    ["Plan. Here is the list:\n- Vit", "Plan."],
+    ['Go on.\n\n```openui\nroot = Checklist("a", ["b', "Go on."],
+    ["One.\n2.", "One."],
+    ["no end at all", ""],
+    ["It costs 14.3 and", ""],
+    ["All done.", "All done."],
+    ['A.\n```openui\nroot = Card("a", "b")\n```', 'A.\n```openui\nroot = Card("a", "b")\n```'],
+  ]) expect(wholeSentences(cut)).toBe(whole);
+  expect(withoutOpenCard('Hi.\n```openui\nroot = Card("a')).toBe("Hi.");
+  expect(withoutOpenCard("Hi.\n```js\nx")).toBe("Hi.\n```js\nx");
+  expect([hasWords(""), hasWords("[S1] **"), hasWords("👍"), hasWords("כן")]).toEqual([false, false, true, true]);
+  expect(didNotCome("hello")).not.toBe(didNotCome("שלום"));
+});
+test("the provider's word for it is read: words are trimmed, JSON is left as it came, and thinking alone is no error", async () => {
+  const ask = (content: string | null, finish_reason: string, json = false) =>
+    chat({ userId: "u", model: "m", intensity: "fast", json, messages: [{ role: "user", content: "hi" }] }, {
+      env: { DEEPINFRA_API_KEY: "not-a-key" },
+      sleep: async () => {},
+      fetch: async () => Response.json({ choices: [{ message: { content }, finish_reason }], usage: {} }),
+    });
+  expect(await ask("One. Two and", "length")).toMatchObject({ text: "One.", cut: true });
+  expect(await ask('{"a": "One. Tw', "length", true)).toMatchObject({ text: '{"a": "One. Tw', cut: true });
+  expect(await ask(null, "length")).toMatchObject({ text: "", cut: true });
+  expect(await ask("One. Two and", "stop")).toMatchObject({ text: "One. Two and" });
+  expect((await ask("One.", "stop")).cut).toBeUndefined();
+  await expect(ask(null, "stop")).rejects.toMatchObject({ code: "bad_response" });
+});

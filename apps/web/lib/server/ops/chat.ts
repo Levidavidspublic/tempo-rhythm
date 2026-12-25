@@ -28,6 +28,7 @@ import {
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stuckTurn } from "../../ai/coach-stuck";
+import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { guardDose, guardDoseLine } from "../../ai/dose";
 import { safeStepReply, safeStuckStep } from "../../ai/stuck-dose";
 import { minuteOf, personClock, withFreshClock } from "../../ai/now";
@@ -391,6 +392,9 @@ export async function chatOp(
       return { error: plainError(e), code: "provider" };
     }
     memory = splitMemory(out.text, known.memories, cards ? text : "");
+    memory.text = withoutOpenCard(memory.text);
+    // Nothing came: nothing is remembered from it either.
+    if (!hasWords(memory.text)) memory = { text: "", items: [], forget: [] };
     // Before anything is shown or saved: no answer, card or proposed fact says what to do with a dose.
     const talk = { said: text, earlier: history.map((turn) => turn.content), own, now: minuteOf(line) };
     memory.text = guardDose(memory.text, talk);
@@ -400,7 +404,7 @@ export async function chatOp(
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
   const split = splitArtifact(memory.text);
   const answer = finishAnswer(split.text, found);
-  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || "Okay.";
+  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || didNotCome(text);
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
