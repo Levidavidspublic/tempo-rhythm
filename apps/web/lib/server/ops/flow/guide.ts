@@ -255,11 +255,23 @@ function readAnswer(text: string) {
 // All model words, including Hebrew and the fake, pass here before display or speech.
 // Apply the shared dose.ts check to both lines here when it lands.
 function guideWords(sees: string, step: string | null) {
-  // Match terms, including prefixed Hebrew, regardless of what the sentence asks.
-  const words = [sees, step].join(" ").normalize("NFKD").replace(/\p{M}/gu, "");
+  const normalize = (line: string) => line.normalize("NFKD").replace(/\p{M}/gu, "");
+  const action = normalize(step ?? "");
+  const words = [normalize(sees), action].join(" ");
+  // Terms apply to both lines. Only the step gets the broader verb check.
+  // Hebrew stems also match prefixed and inflected forms.
   const sensitive =
-    /password|passphrase|code|pin|cvv|cvc|otp|one.?time|card|account|\bid\b|id.?number|identification|סי?סמ|קוד|פין|חד.?פעמ|כרטיס|אשראי|חשבו[ןנ]|זהות|זיהוי|ת["'״׳. ]*ז|סי.?וי.?וי/i.test(
+    /password|passphrase|code|pin|cvv|cvc|otp|one.?time|card|account|\bid\b|id.?number|identification|digit|secret|security|passport|licen[cs]e|iban|routing|verification|maiden/i.test(
       words
+    ) ||
+    /סי?סמ|קוד|פין|חד.?פעמ|כרטיס|אשראי|חשבו[ןנ]|זהות|זיהוי|ת["'״׳. ]*ז|סי.?וי.?וי|ספרות|סודי|דרכון|ביטוח|מילת\s+ה?מעבר|רי?שי?ון|אימות|שם\s+ה?נעורים/.test(
+      words
+    ) ||
+    /\b(?:typ(?:e|ing)|enter|fill|writ|past(?:e|ing)|key\s+in|tell|say|giv|shar|send|read)/i.test(
+      action
+    ) ||
+    /קלי?ד|[המתינא]זי?[ןנ]|מי?לא|כו?תו?ב|דבי?ק|סי?פר|או?מו?ר|לומר|גיד|לתת|נו?ת[ןנ]|(?:^|[^א-ת])ו?(?:[תיאנ]י?)?ת(?:ן|ני|נו)(?![א-ת])|שי?תו?[פף]|שו?לו?ח|קרי?א/.test(
+      action
     );
   return { sees, step, finished: step === null, ...(sensitive && { sensitive }) };
 }
