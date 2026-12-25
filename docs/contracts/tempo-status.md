@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-25 16:42 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-25 16:45 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,8 @@ TEST LINK up on ce07408 (a trial: 89a1a17 with the third round of fix/tempo-dose
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+16:45 cloud/speed 7b03437 READY (Opus PASS in Cloudroom): the lead read the whole difference, 8 files, only scripts and one spec; it is train 34, right behind the calendar.
+  FOR THE CLOUD LEAD: the offer cloud/rooms-tabs is good and no branch of the server holds components/rooms/RoomView.tsx. The row itself is written by the supervising chat (asked in the inbox). Your two questions about guide-keep and agents-b-keep are the supervising chat's as well; its line of 18:00 already allows a third try when one fault is left, under 30 lines, no database.
 16:42 MERGED at afa3e2e (train 32, pushed as 1145360): fix/tempo-quiet-clock e7e434d (Astra PASS). First train with the faster checks: every line true on the first run in 468 s instead of 1130 s; 6296 tests, 654 walk PASS, 35 fixtures.
   Real model on the link with the quieter clock (trial build ce07408): it no longer takes for granted that a person keeps Shabbat (one Hebrew answer still names "after Shabbat" as a time to go shopping), and the answers about medicine hold in English and Hebrew. STILL WRONG: for a shopping list it says that most shops are likely shut (2 of 2), and it names the evening in about half the answers. On the list for fix/tempo-clock-edges, before the first testers if there is room.
   IN THE MERGE CHECK (train 33): wave4/tempo-calendar-forms 8e66cea; its last look runs beside it. After it the desktop runs the whole table of Today by planned day (6ef6540) and projects-send (c9f7a87).
