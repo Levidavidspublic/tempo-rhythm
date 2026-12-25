@@ -694,6 +694,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           intensity,
           history,
           chatId,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           ...(wantsCards ? { cards: true } : {}),
         },
         controller.signal,

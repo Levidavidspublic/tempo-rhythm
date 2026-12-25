@@ -78,6 +78,7 @@ function Stuck() {
     try {
       const next = await callFlow<StuckStep>("coach", "stuck", {
         ...(taskId ? { taskId } : {}),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         // With no task and no words, saying "I'm stuck" is still enough to get a step.
         text: writeStuck({
           text: text.trim() || (taskId ? "" : "I’m stuck"),
