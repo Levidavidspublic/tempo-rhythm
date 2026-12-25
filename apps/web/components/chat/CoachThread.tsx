@@ -1,6 +1,6 @@
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Button, Select } from "@/components/flow/ui";
+import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,6 +17,7 @@ export type CoachTools = {
   write: (text: string) => void;
   panel: string;
   show: (panel: string) => void;
+  toggle: (panel: string) => void;
   tools: ReactNode;
   starters: ReactNode;
   storageError: boolean;
@@ -28,6 +29,9 @@ export function CoachThread({
   coach,
   history,
   phase,
+  announcement,
+  limited,
+  failureCode,
   stop,
   ...props
 }: UniversalChatViewProps & {
@@ -35,10 +39,14 @@ export function CoachThread({
   history: ReactNode;
   onNew: () => void;
   phase: string;
+  announcement: string;
+  limited: boolean;
+  failureCode: string;
   stop: () => void;
 }) {
-  const { panel, show, mock, tools, starters } = coach;
+  const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -58,12 +66,21 @@ export function CoachThread({
   useLayoutEffect(() => {
     if (panel && thread.current) thread.current.scrollTop = 0;
   }, [panel]);
-  if (props.help) return <div className="coach-space">{props.help}</div>;
+  function send() {
+    box.current?.focus();
+    following.current = true;
+    onSend();
+  }
   const draft = panel === "draft";
   const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
-  const toggle = (name: string) => show(panel === name ? "" : name);
+  const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
   return (
-    <div className="coach-space" data-component="UniversalChat">
+    <>
+    {props.help && <div className="coach-space">{props.help}</div>}
+    <div hidden={!!props.help} className="coach-space" data-component="UniversalChat">
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement && `Coach: ${announcement}`}
+      </span>
       <div className="coach-head">
         <h1>Coach</h1>
         {!mock && (
@@ -146,6 +163,7 @@ export function CoachThread({
           </>
         ) : null}
         <div hidden={!!panel}>
+          {limited && <p>This chat opens with the latest 200 messages.</p>}
           {turns.length === 0 && starters}
           {turns.map((turn) => (
             <Message
@@ -163,9 +181,11 @@ export function CoachThread({
                     {turn.artifact && <ChatArtifactView artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
-                        Used {turn.sources?.length ? "sources" : "this chat"}
-                        {turn.meta ? ` · ${effort[turn.meta.intensity]}` : ""}
-                        {turn.meta?.byok ? " · your key" : ""}
+                        {[
+                          turn.sources?.length ? "Used sources" : "",
+                          turn.meta && effort[turn.meta.intensity],
+                          turn.meta?.byok && "your key",
+                        ].filter(Boolean).join(" · ")}
                       </span>
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}
                       <ReadAloudButton id={turn.id} text={turn.content} />
@@ -186,7 +206,13 @@ export function CoachThread({
       {props.error && (
         <div className="line" role="alert">
           {props.error}
-          {!busy && phase && <Button onClick={onSend}>Try again</Button>}
+          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {!busy && phase && retryable && (
+            <Button onClick={() => {
+              box.current?.focus();
+              onSend();
+            }}>Try again</Button>
+          )}
         </div>
       )}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
@@ -194,10 +220,11 @@ export function CoachThread({
         data-component="Composer"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSend) onSend();
+          if (canSend) send();
         }}
       >
         <Textarea
+          ref={box}
           aria-label="Message"
           dir="auto"
           rows={1}
@@ -208,7 +235,7 @@ export function CoachThread({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
               e.preventDefault();
-              if (canSend && !e.repeat) onSend();
+              if (canSend && !e.repeat) send();
             }
           }}
         />
@@ -256,6 +283,7 @@ export function CoachThread({
               aria-label="Stop"
               onClick={(event) => {
                 event.preventDefault();
+                box.current?.focus();
                 stop();
               }}
             >
@@ -276,5 +304,6 @@ export function CoachThread({
         {mock && <small>Live replies · Not on yet. Chat is off in practice.</small>}
       </form>
     </div>
+    </>
   );
 }

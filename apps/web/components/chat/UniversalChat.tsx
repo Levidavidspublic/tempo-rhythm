@@ -465,6 +465,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const input = coach?.text ?? local;
   const setInput = coach?.write ?? setLocal;
   const practice = !!coach?.mock;
+  const [announcement, announce] = useState("");
+  const [failureCode, setFailureCode] = useState("");
+  const [limited, setLimited] = useState(false);
   const [phase, setPhase] = useState("");
   const request = useRef<AbortController | null>(null);
   useEffect(
@@ -600,6 +603,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const show = coach?.show;
   const reset = useCallback(() => {
     setPhase("");
+    announce("");
+    setLimited(false);
     show?.("");
     setQuery("");
   }, [show]);
@@ -615,7 +620,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           stopSpeaking();
           reset();
           setChatId(id);
-          setTurns(toTurns(chat.turns));
+          const saved = toTurns(chat.turns);
+          setLimited(saved.length === 200);
+          setTurns(saved);
           setOpened(id);
           setMade([]);
           setUploads([]);
@@ -667,6 +674,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     const controller = new AbortController();
     request.current = controller;
     show?.("");
+    announce("");
+    setFailureCode("");
     setPhase("Waiting for Coach…");
     const previous = turns.at(-1);
     const retry = previous?.role === "user" && previous.content === text;
@@ -696,6 +705,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       if (typeof out.text === "string" && out.meta) {
         setPhase("");
         setInput("");
+        announce(out.text);
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [
@@ -724,12 +734,12 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         void loadChats(query);
       } else {
         setPhase("Answer failed.");
+        const reason = typeof out.error === "string" ? out.error : "";
+        setFailureCode(typeof out.code === "string" ? out.code : "");
         setError(
           coach
-            ? "Your message is still here."
-            : typeof out.error === "string"
-              ? out.error
-              : t("uc.sendError")
+            ? [reason, "Your message is still here."].filter(Boolean).join(" ")
+            : reason || t("uc.sendError")
         );
       }
     } catch {
@@ -755,6 +765,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       <CoachThread
         coach={coach}
         phase={phase}
+        announcement={announcement}
+        limited={limited}
+        failureCode={failureCode}
         stop={stop}
         onNew={newChat}
         history={
@@ -778,7 +791,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         model={model}
         intensity={intensity}
         turns={turns}
-        input={input}
+        input={busy && phase ? "" : input}
         busy={busy}
         error={error}
         notice={notice}

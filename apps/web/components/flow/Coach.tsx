@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
@@ -7,6 +7,7 @@ import { fail, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { normalize } from "./Memory";
 import { Nowledge } from "./Nowledge";
+import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
 import { Button, Field, Select, To, useFlow } from "./ui";
@@ -201,9 +202,23 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const settings = rows.coach_settings?.[0];
   const settingsId = settings?._id ?? loadedId;
   const [dial, set] = useState(settings?.dial ?? 5);
-  const [text, draft] = useState("");
+  const drafts = useContext(Drafts);
+  const [text, draft] = useState(() => drafts?.pages.get(storageKey)?.body ?? "");
   const [proposal, review] = useState("");
-  const [panel, show] = useState(id && !mock ? "step" : "");
+  const [panel, setPanel] = useState(id && !mock ? "step" : "");
+  const [returnToStep, resume] = useState(false);
+  const show = useCallback((name: string) => {
+    resume(false);
+    setPanel(name);
+  }, []);
+  function toggle(name: string) {
+    if (panel === name || !name) {
+      show(returnToStep ? "step" : "");
+    } else {
+      resume((panel === "step" || returnToStep) && (name === "voice" || name === "options"));
+      setPanel(name);
+    }
+  }
   useEffect(() => {
     if (rows.coach_settings || loadedId !== undefined || panel !== "options") return;
     let live = true;
@@ -222,20 +237,22 @@ function Conversation({ storageKey }: { storageKey: string }) {
   }, [client, uid, panel, rows.coach_settings, loadedId]);
   const [ids, renew] = useState<string[]>([]);
   const [storageError, warn] = useState(false);
-  useEffect(() => {
-    try {
-      draft(sessionStorage.getItem(storageKey) ?? "");
-    } catch {
-      warn(true);
-    }
-  }, [storageKey]);
   function write(value: string) {
     draft(value);
     review("");
-    try {
-      sessionStorage.setItem(storageKey, value);
-    } catch {
-      warn(true);
+    if (!drafts) return;
+    if (value) {
+      drafts.pages.set(storageKey, {
+        title: "", body: value, inline: "", base: { title: "", body: "" },
+      });
+    } else drafts.pages.delete(storageKey);
+    drafts.flush();
+    if (!mock && value) {
+      try {
+        if (!sessionStorage.getItem("tempo:flow:tab:v1")) warn(true);
+      } catch {
+        warn(true);
+      }
     }
   }
   const help = crisis(text) ? <Help clear={() => write("")} /> : null;
@@ -256,10 +273,13 @@ function Conversation({ storageKey }: { storageKey: string }) {
   );
   const tools = panel && (
     <div className="stack coach-tools">
-      <Button className="link" onClick={() => show("")}>
-        {panel === "ground" ? "Return" : panel === "voice" ? "Use text" : "Back to messages"}
+      <Button className="link" onClick={() => toggle("")}>
+        {panel === "ground" ? "Return" : panel === "voice" ? "Use text" :
+          returnToStep ? "Back to step" : "Back to messages"}
       </Button>
-      {panel === "step" && !mock && <Stuck />}
+      {!mock && (panel === "step" || returnToStep) && (
+        <div hidden={panel !== "step"}><Stuck /></div>
+      )}
       {panel === "ground" && (
         <div>
           <Mascot pose="resting" />
@@ -276,7 +296,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       {panel === "draft" && (
         <>
           <h2>Draft an action</h2>
-          <p>Write in the message box, then choose what to save.</p>
+          <p>Send is off while you draft an action. Write below, then choose what to save.</p>
           {!mock && !proposal && <SkillCoach text={text} apply={write} />}
           {!proposal ? (
             <div className="line">
@@ -334,8 +354,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       );
                     },
                     () => {
-                      review("");
                       write("");
+                      show("");
                     }
                   )
                 }
@@ -395,7 +415,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   return (
     <UniversalChat
       embedded
-      coach={{ storageKey, mock, text, write, panel, show, tools, starters, storageError }}
+      coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError }}
       help={() => help}
       cards={(state) => <Cards {...state} />}
     />
