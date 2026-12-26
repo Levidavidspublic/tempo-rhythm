@@ -16,11 +16,17 @@ import { AGENT_COOKIE, sessionHash, tellAdmins } from "./session";
 const secretFor = (email: string) => keyed("agent-session", email, "base64url");
 const secure = { accessToken: { secure: true }, refreshToken: { secure: true } };
 
-async function insforge(path: string, key: string | undefined, body?: Record<string, unknown>) {
+/** One call to InsForge's own sign-in service. It throws when there is no answer. */
+export async function insforge(
+  path: string,
+  key: string | undefined,
+  body?: Record<string, unknown>,
+  method: "POST" | "DELETE" = "POST"
+) {
   const base = process.env.NEXT_PUBLIC_INSFORGE_URL?.trim();
   if (!base || !key || new URL(base).protocol !== "https:") return fail("unavailable");
-  const response = await fetch(new URL(`${path}?client_type=mobile`, base), {
-    method: "POST",
+  const response = await fetch(new URL(method === "POST" ? `${path}?client_type=mobile` : path, base), {
+    method,
     headers: { "content-type": "application/json", authorization: `Bearer ${key.trim()}` },
     body: JSON.stringify(body ?? {}),
     redirect: "error",

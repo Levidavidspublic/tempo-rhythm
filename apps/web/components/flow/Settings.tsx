@@ -1,3 +1,4 @@
+import { DeleteAccount } from "./DeleteAccount";
 import { Skills } from "./Skills";
 import { Executor } from "./Executor";
 import { TokensCard } from "./Connections";
@@ -192,6 +193,7 @@ export function Settings() {
       );
     case "privacy":
       return (
+        <>
         <section>
           <p>
             Learning and anonymized sharing are off. No consent is collected here. You control what stays in memory.
@@ -208,6 +210,8 @@ export function Settings() {
             </>
           )}
         </section>
+        <DeleteAccount />
+        </>
       );
     case "founder":
       return <Founder />;

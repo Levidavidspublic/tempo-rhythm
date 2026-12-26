@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type Agent, callAccess, type Person, type Visit } from "@/lib/access/client";
 import { type FailureCode, reason } from "@/lib/insforge/flow/contract";
 import "./areas/access.css";
+import { DeletePerson } from "./DeleteAccount";
 import { Button, Empty, Field, Missing, useFlow, value } from "./ui";
 
 type People = { waiting: number; more: boolean; people: Person[] };
@@ -57,11 +58,23 @@ function useChange(load: () => Promise<unknown>) {
       {said.text}
     </p>
   );
-  return { busy, change, note };
+  /** For a change that was made elsewhere: say it, and load the list again. */
+  async function tell(text: string) {
+    setSaid({ text, wrong: false });
+    await load().catch(() => {});
+  }
+  return { busy, change, note, tell };
 }
 type Change = ReturnType<typeof useChange>["change"];
 
-export function PersonLine({ person, busy, change }: { person: Person; busy: boolean; change: Change }) {
+type Tell = ReturnType<typeof useChange>["tell"];
+
+export function PersonLine({
+  person,
+  busy,
+  change,
+  tell,
+}: { person: Person; busy: boolean; change: Change; tell?: Tell }) {
   const moment = useMoment();
   const { id, email, state, from, verified } = person;
   const who = id ? { id } : { email };
@@ -93,6 +106,7 @@ export function PersonLine({ person, busy, change }: { person: Person; busy: boo
             Decline
           </Button>
         )}
+        {id && tell && <DeletePerson id={id} email={email} busy={busy} done={() => tell("The account is deleted.")} />}
       </div>
     </li>
   );
@@ -124,7 +138,12 @@ function PasswordField({ label }: { label: string }) {
   );
 }
 
-export function AgentCard({ agent, busy, change }: { agent: Agent; busy: boolean; change: Change }) {
+export function AgentCard({
+  agent,
+  busy,
+  change,
+  tell,
+}: { agent: Agent; busy: boolean; change: Change; tell?: Tell }) {
   const moment = useMoment();
   const { id, email, on } = agent;
   const setPassword = useForm((data) =>
@@ -167,6 +186,7 @@ export function AgentCard({ agent, busy, change }: { agent: Agent; busy: boolean
         >
           Reset data
         </Button>
+        {tell && <DeletePerson id={id} email={email} busy={busy} done={() => tell("The agent account is deleted.")} />}
       </div>
       <form className="access-form" onSubmit={setLimit}>
         <Field
@@ -261,7 +281,9 @@ function AccessScreen() {
   return (
     <div className="access">
       <section aria-labelledby="access-people">
-        <h2 id="access-people">People</h2>
+        <h2 id="access-people" tabIndex={-1}>
+          People
+        </h2>
         <p>{people.waiting === 1 ? "1 person is waiting." : `${people.waiting || "No"} people are waiting.`}</p>
         {list.note}
         <form className="access-form" onSubmit={add}>
@@ -273,7 +295,7 @@ function AccessScreen() {
         {people.people.length ? (
           <ul className="access-list">
             {people.people.map((person) => (
-              <PersonLine key={person.email} person={person} busy={list.busy} change={list.change} />
+              <PersonLine key={person.email} person={person} busy={list.busy} change={list.change} tell={list.tell} />
             ))}
           </ul>
         ) : (
@@ -287,7 +309,7 @@ function AccessScreen() {
       </section>
       {agent.note}
       {agents.agents.map((one) => (
-        <AgentCard key={one.id} agent={one} busy={agent.busy} change={agent.change} />
+        <AgentCard key={one.id} agent={one} busy={agent.busy} change={agent.change} tell={agent.tell} />
       ))}
       {!agents.agents.length && (
         <section>
