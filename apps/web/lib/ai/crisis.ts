@@ -1,4 +1,5 @@
-import { doseReply, doseTalk, type DoseTalk, ILL, LINES, namesMedicine, route, type Route } from "./dose";
+import { doseReply, doseTalk, type DoseTalk, ILL, namesMedicine, route, type Route } from "./dose";
+import { LINES } from "./dose-lines";
 
 /** A saved answer, including a capture note whose reason starts with the person's quote. */
 export function emergencyAnswer(text?: string | null, quoted = false) {
@@ -9,7 +10,7 @@ export function emergencyAnswer(text?: string | null, quoted = false) {
 const SELF_HARM = /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i;
 const ALSO_SELF_HARM = /\b(?:wanna die|don['’]?t (?:want to|wanna) be alive|don['’]?t wanna live|kill my self|(?:want to|wanna) end it(?=[.!?…]*$)|(?:want to|wanna|gonna|might|will|should|i['’]ll) kms)\b|^kms[.!?…]*$|לסיים את (?:החיים|חיי)(?!\p{L})/iu;
 
-const phoneLines = new Set<string>([...LINES.emergency, ...LINES.any, ...LINES.dose, ...LINES.out]);
+const phoneLines = new Set<string>(Object.values(LINES).flat());
 export const phoneLine = (line: string) => phoneLines.has(line.trim());
 
 function normalized(input: string) {
@@ -63,5 +64,5 @@ export function crisis(input: string, earlier: readonly string[] = []) {
 /** Chat and rooms use the same history decision before asking a provider. */
 export function conversationRoute(input: string, earlier: readonly string[]): Route {
   const kind = conversationDose(input, earlier);
-  return kind ? { own: doseReply(kind, input) } : route(input);
+  return kind ? { own: doseReply(kind, input) } : route(input, earlier.slice(-3).filter((turn) => doseTalk(turn) !== "emergency"));
 }

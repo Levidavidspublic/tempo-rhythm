@@ -404,13 +404,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  // Over a plan stands Tempo's own line: what it leaves out, and where help is.
-  const { note } = conversationRoute(last, talk.slice(0, -1));
-  const safe = (text: string) => {
-    if (!text.trim()) return "";
-    const left = withoutMedicine(text, { said: all });
-    return !left ? leaveMedicine(last) : note ? `${note}\n\n${left}` : left;
-  };
+  const safe = (text: string) => (text.trim() ? withoutMedicine(text) || leaveMedicine(last) : "");
   return {
     ...reply,
     text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
@@ -537,8 +531,7 @@ async function runAgent(
     to: handle,
     from: { kind: sender.kind, handle: from },
     verb,
-    // Tempo's own agent gets the words without a medicine. Another one gets what the person wrote.
-    text: (agent.kind === "builtin" && message.sender_kind === "human" && words.ask) || message.body,
+    text: message.body,
     brief: snap.brief,
     history: historyOf(snap.messages),
     hop,

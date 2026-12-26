@@ -113,7 +113,6 @@ function Stuck() {
     <section className="coach-stuck" aria-busy={busy}>
       {step && (
         <div className="coach-step">
-          {step.note && <p dir="auto"><AnswerText text={step.note} /></p>}
           {!step.alone && <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>}
           <h2 ref={heading} tabIndex={-1} dir="auto">
             <AnswerText text={step.firstStep} />

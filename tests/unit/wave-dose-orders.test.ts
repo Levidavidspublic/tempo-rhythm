@@ -1,13 +1,13 @@
 // Orders of one to four sentences, with quotes, titles and kinds as a model may give them. A fixed list, no random run.
-// Whatever the model says: a card about a medicine is the person's sentence, it belongs to its own quote, and no
-// sentence is lost.
+// Whatever the model says: it never gets a sentence about a medicine, each of those is one card, whole, and no sentence
+// is lost.
 import { expect, test } from "bun:test";
 import { splitMemory } from "../../apps/web/lib/ai/coach-memory";
 import { namesMedicine, saysMedicine } from "../../apps/web/lib/ai/dose";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
-import { readSplit } from "../../apps/web/lib/server/ops/flow/capture";
+import { sortDump } from "../../apps/web/lib/server/ops/flow/capture";
 
-/** `line`: how it stands on a line of its own. `missed`: Tempo makes the note for it by itself. */
+/** `line`: how it stands on a line of its own. `missed`: it becomes a note, never something to do. */
 type Sentence = { text: string; medicine: boolean; line?: string; missed?: true };
 const TEN: Sentence[] = [
   { text: "Take medication at 8.", medicine: true },
@@ -68,55 +68,42 @@ const QUOTES: ((at: Span[], i: number, text: string) => Span)[] = [
 const KINDS = ["task", "event", "note"];
 const cal = calendar("Asia/Jerusalem");
 const ctx = { cal, today: "2026-12-24", projects: [] };
+/** The same few texts come thousands of times, so each is read once. */
+const read = new Map<string, boolean>();
+const names = (text: string) => read.get(text) ?? (read.set(text, namesMedicine(text)), read.get(text) === true);
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
-type Case = { order: Sentence[]; text: string; at: Span[]; quotes: string[]; all: boolean };
-type Out = ReturnType<typeof readSplit>;
-/** Everything that is wrong with a result. Each row has its own confidence, so a card tells which row it came from. */
-function faults({ order, text, at, quotes, all }: Case, out: Out): string[] {
+type Case = { order: Sentence[]; quotes: string[]; sent: string[] };
+type Out = Awaited<ReturnType<typeof sortDump>>;
+/** Everything that is wrong with a result. */
+function faults({ order, quotes, sent }: Case, out: Out): string[] {
   const wrong: string[] = [];
-  const body = (item: Out["items"][number]) => (item.kind === "page" ? String(item.payload.body) : "");
-  /** Where a quote may stand: a short one can stand in more places. */
-  const places = quotes.map((quote) => at.map((_, i) => i).filter((i) => {
-    for (let p = text.indexOf(quote); p >= 0; p = text.indexOf(quote, p + 1)) if (p < at[i].end && p + quote.length > at[i].start) return true;
-    return false;
-  }));
+  const own = (item: Out["items"][number]) => String(item.payload.body ?? item.payload.title);
+  for (const text of sent) if (names(text) || order.some((s) => s.medicine && text.includes(s.text))) wrong.push(`the model got ${text}`);
   for (const item of out.items) {
     if (item.title !== item.payload.title) wrong.push("two titles");
-    const sentence = order.find((s) => s.medicine && s.text === item.title);
-    if (namesMedicine(item.title) && !sentence) wrong.push(`nobody typed the title ${item.title}`);
-    if (!sentence) continue;
-    // The explanation quotes the same words, the first 160 of them.
-    const typed = flat(body(item) || item.title).slice(0, 150);
-    if (!item.why?.startsWith("You wrote: “") || !flat(item.why).includes(typed)) wrong.push(`the explanation of ${item.title} quotes something else`);
-    if (body(item) && !body(item).includes(item.title)) wrong.push(`the note has another title: ${item.title}`);
-    // The card belongs to a sentence that its own quote touches. Tempo's own notes come from no row.
-    const row = Math.round((item.confidence - 0.9) * 1000);
-    if (row >= 0 && row < quotes.length && !places[row].some((i) => order[i].text === item.title)) wrong.push(`${item.title} came from the quote ${quotes[row]}`);
+    if (!names(own(item)) && !names(item.title)) continue;
+    const sentence = order.find((s) => s.medicine && s.text === own(item));
+    if (!sentence) wrong.push(`nobody typed ${own(item)}`);
+    else {
+      // The title starts the same sentence, and the explanation quotes the first 160 signs of it.
+      if (!sentence.text.startsWith(item.title) || !item.why?.startsWith(`You wrote: “${flat(sentence.text).slice(0, 150)}`)) wrong.push(`the card of ${sentence.text} says something else`);
+      if (sentence.missed && item.kind !== "page") wrong.push(`something to do: ${sentence.text}`);
+    }
   }
   for (const s of new Set(order)) {
     const times = order.filter((o) => o === s).length;
     const left = out.later.filter((l) => l === s.text).length;
-    const cards = out.items.reduce((n, item) => n + (body(item) ? body(item).split(s.text).length - 1 : item.title === s.text ? 1 : 0), 0);
-    // The same missed dose typed twice is one note.
-    if (s.medicine && left + cards !== (s.missed ? 1 : times)) wrong.push(`${left} times left and ${cards} times on a card: ${s.text}`);
-    // It has a card when a quote touches it, also a part of it: with a row for each sentence always, and otherwise when
-    // the quote stands in one place and in one sentence. The agreed overlaps: a quote that runs into Tempo's own note
-    // adds nothing, and a quote over two medicine sentences is a card for the first one.
-    const touched = quotes.some((quote, r) => {
-      const [own, once] = [places[r].map((i) => order[i]), text.split(quote).length === 2];
-      if (!own.includes(s) || own.some((o) => o.missed) || (once && own.find((o) => o.medicine) !== s)) return false;
-      return all || (once && own.length === 1);
-    });
-    if (s.medicine && touched && !cards) wrong.push(`no card: ${s.text}`);
-    // Another sentence is left as it is, or a card has it: as its title, in its text, or in the words that it quotes.
-    const quoted = () => out.items.some((item) => quotes.some((quote, r) => places[r].some((i) => order[i] === s) && flat(item.why ?? "").includes(flat(quote).slice(0, 100))));
+    const cards = out.items.filter((item) => own(item) === s.text).length;
+    if (s.medicine && (left || cards !== times)) wrong.push(`${left} times left and ${cards} times on a card: ${s.text}`);
+    // Another sentence is left as it is, or a card has it: in its own words, or in the words that it quotes.
+    const quoted = () => out.items.some((item) => own(item).includes(s.text) || quotes.some((quote) => (s.text.includes(quote) || quote.includes(s.text)) && flat(item.why ?? "").includes(flat(quote).slice(0, 100))));
     if (!s.medicine && !left && !cards && !quoted()) wrong.push(`lost: ${s.text}`);
   }
   return wrong;
 }
 
-test("a brain dump: a card about a medicine is the person's sentence, from its own quote, and nothing is lost", () => {
+test("a brain dump: the model gets no medicine, each such sentence is one whole card, and nothing is lost", async () => {
   let runs = 0;
   const wrong: string[] = [];
   const pairs = QUOTES.flatMap((_, q) => TITLES.map((_, t) => [q, t]));
@@ -131,8 +118,9 @@ test("a brain dump: a card about a medicine is the person's sentence, from its o
         return text.slice(start, end).trim();
       });
       const items = rows.map((i, r) => ({ kind: KINDS[(runs + (t % 2 ? i : 0)) % 3], day: "tomorrow", start: "09:00", confidence: 0.9 + r / 1000, title: TITLES[t](order, i), quote: quotes[r] }));
-      const out = readSplit(JSON.stringify({ items }), text, ctx);
-      const found = faults({ order, text, at, quotes, all }, out);
+      const sent: string[] = [];
+      const out = await sortDump(text, ctx, (rest) => (sent.push(rest), JSON.stringify({ items })));
+      const found = faults({ order, quotes, sent }, out);
       if (found.length) wrong.push(JSON.stringify({ found, text, items: items.map(({ kind, title, quote }) => ({ kind, title, quote })), cards: out.items.map((i) => [i.kind, i.title, i.payload.body]), later: out.later }));
       runs++;
     }
@@ -141,20 +129,18 @@ test("a brain dump: a card about a medicine is the person's sentence, from its o
   expect([TEXTS.length, runs]).toEqual([7094, 21524]);
 }, 60_000);
 
-test("the check itself sees a swap of two titles", () => {
-  const order = [TEN[0], TEN[1]];
-  const { text, at } = write(order);
+test("the check itself sees a swap of two titles, a lost card and a medicine that was sent", async () => {
+  const order = [TEN[0], TEN[1], TEN[7]];
   const quotes = order.map((s) => s.text);
-  const run = () => readSplit(JSON.stringify({ items: quotes.map((quote, r) => ({ kind: "task", title: quote, quote, confidence: 0.9 + r / 1000 })) }), text, ctx);
-  const of = { order, text, at, quotes, all: true };
-  expect(faults(of, run())).toEqual([]);
-  const swapped = run();
+  const run = () => sortDump(write(order).text, ctx, () => JSON.stringify({ items: [{ kind: "task", title: "Buy bread", quote: "Buy bread.", confidence: 0.9 }] }));
+  expect(faults({ order, quotes, sent: ["Buy bread."] }, await run())).toEqual([]);
+  const swapped = await run();
   for (const key of ["title", "payload"] as const) [swapped.items[0][key], swapped.items[1][key]] = [swapped.items[1][key], swapped.items[0][key]] as never;
-  expect(faults(of, swapped).length).toBeGreaterThan(0);
-  // Also when the explanation goes along with it.
-  const moved = run();
-  [moved.items[0].confidence, moved.items[1].confidence] = [moved.items[1].confidence, moved.items[0].confidence];
-  expect(faults(of, moved).length).toBeGreaterThan(0);
+  expect(faults({ order, quotes, sent: [] }, swapped).length).toBeGreaterThan(0);
+  const lost = await run();
+  lost.items.splice(1, 1);
+  expect(faults({ order, quotes, sent: [] }, lost).length).toBeGreaterThan(0);
+  expect(faults({ order, quotes, sent: [quotes[1]] }, await run()).length).toBeGreaterThan(0);
 });
 
 test("a memory: exactly the medicine sentences of the message, once", () => {

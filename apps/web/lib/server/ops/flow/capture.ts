@@ -5,8 +5,10 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, isMedicineTask, namesMedicine, saysMedicine, sentencesOf } from "../../../ai/dose";
+import { doseSentence, doseTalk, leaveMedicine, medicineFree, namesMedicine } from "../../../ai/dose";
+import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
+import { sentencesOf } from "../../../ai/sentences";
 import {
   fail,
   type Level,
@@ -185,43 +187,53 @@ const compact = (fields: Record<string, unknown>) =>
 
 const sureness = (raw: Record<string, unknown>) => (typeof raw.confidence === "number" ? raw.confidence : 0.7);
 
-type DoseNote = Span & { item: ProposalItem };
+/** So many letters of a sentence stand in a title, up to the end of a word. What is behind them is left over. */
+const fits = (sentence: string) => {
+  const space = sentence.lastIndexOf(" ", 499) + 1;
+  return sentence.length <= 500 ? sentence.length : space > 400 ? space : 500;
+};
 /**
- * Words about a dose that is not as planned are kept as a note, never as something to do. They are found here and not by
- * the AI, so the note is there also when it leaves them out or is not sure. Sentence by sentence, else the whole line.
+ * No model gets these sentences. Each is a card of its own, made here, whole and as typed: a note when the dose is not as
+ * planned, else a task. `rest` is the text without them, `later` what has no room.
  */
-function doseNotes(text: string): DoseNote[] {
-  const parts = sentencesOf(text);
-  const inside = (line: Span) => parts.some((p) => p.start >= line.start && p.end <= line.end && doseTalk(p.text));
-  const whole = [...text.matchAll(/[^\r\n]+/g)].map((hit) => ({ text: hit[0].trim(), start: hit.index, end: hit.index + hit[0].length }));
-  return [...parts, ...whole.filter((line) => !inside(line))].flatMap(({ text: quote, start, end }) => {
-    const kind = doseTalk(quote);
-    if (!kind) return [];
-    const title = words(quote, 200);
-    const why = `${said(quote)} ${doseSentence(kind, quote)}`;
-    return [{ start, end, item: { kind: "page", title, payload: { title, body: quote, pageType: "plain" }, confidence: 0.7, why } }];
-  });
+function medicineCards(text: string) {
+  const [items, later]: [ProposalItem[], string[]] = [[], []];
+  let [rest, from] = ["", 0];
+  for (const { text: sentence, start, end, kind: own } of medicineSentences(text)) {
+    const quote = sentence.replace(/\s+/g, " ");
+    // "My pill was at 8. I forgot." says it in its next sentence.
+    const line = text.slice(text.lastIndexOf("\n", start) + 1, end) + (/^[^\r\n]*/.exec(text.slice(end))?.[0] ?? "");
+    const kind = own !== "task" ? own : line.length > quote.length + 6 ? doseTalk(line) : null;
+    rest += `${text.slice(from, start)} `;
+    from = end;
+    const title = clean(quote.slice(0, fits(quote))).trim();
+    if (items.length === MAX_CARDS) later.push(quote);
+    else if (kind) items.push({ kind: "page", title: words(quote, 200), payload: { title: words(quote, 200), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
+    else {
+      items.push({ kind: "task", title, payload: { title }, confidence: 0.7, why: said(quote) });
+      if (quote.length > fits(quote)) later.push(quote.slice(fits(quote)));
+    }
+  }
+  return { items, later, rest: rest + text.slice(from) };
 }
 
-/** A sentence as the title of a card. One about a medicine is never shortened below the length of the field. */
-const titleOf = (sentence: string) => (namesMedicine(sentence) ? clean(sentence.slice(0, 500)).trim() : words(sentence, 200));
-
-const HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)";
-const HOUR_HE = "(?:אחת|שתיים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר|שתים)";
-/** A clock time or a word for one: any digit, noon, midnight, or an hour beside "at", "half" or "quarter". */
-const CLOCK = new RegExp(
-  `\\p{N}|\\b(?:noon|midnight|at ${HOUR}|(?:half|quarter)(?: past| to)? ${HOUR}|${HOUR} o'clock)\\b|(?<!\\p{L})[בל]?(?:ה?צהריים|ה?צהרים|חצות)(?!\\p{L})|(?<!\\p{L})(?:[בל]|(?:ב?שעה|רבע ל?|חצי) ?)${HOUR_HE}(?!\\p{L})|(?<!\\p{L})${HOUR_HE} ו(?:חצי|רבע)(?!\\p{L})`,
-  "iu",
-);
+/** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
+export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
+  const own = medicineCards(text);
+  const answer = /[\p{L}\p{N}]/u.test(own.rest) ? await ask(own.rest) : '{"items":[]}';
+  const { items, later } = readSplit(answer, own.rest, ctx, MAX_CARDS - own.items.length);
+  return { items: [...own.items, ...items], later: [...own.later, ...later] };
+}
 
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
-function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext, title: string): ProposalItem {
+function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
   const { cal, today, projects } = ctx;
+  // A title of the AI's that names a medicine goes.
+  const given = words(raw.title, 200);
+  const title = given && !namesMedicine(given) ? given : words(quote, 200);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
   const day = readDay(raw.day, today);
-  // A time for a medicine only when the person wrote one. They see the card before anything is saved.
-  const timed = !isMedicineTask(quote) || CLOCK.test(quote);
   if (raw.kind === "note")
     // The page holds the person's own words, not the AI's version of them.
     return { ...base, kind: "page", payload: { title, body: quote, pageType: "plain" } };
@@ -233,7 +245,7 @@ function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: 
         return null; // not a clock time, or one that the clock change skips
       }
     };
-    const startsAtMs = timed ? at(raw.start) : null;
+    const startsAtMs = at(raw.start);
     if (startsAtMs === null)
       return { ...base, kind: "event", payload: { title, startDate: day, endDate: shift(day, 1) } };
     const ends = at(raw.end);
@@ -269,7 +281,7 @@ const saves = ({ kind, payload }: ProposalItem) =>
  * Every line, and every unsure part of a line, without a card goes to `later`.
  * An answer that is not about this text gives one task for each line.
  */
-export function readSplit(answer: string, text: string, ctx: SplitContext) {
+export function readSplit(answer: string, text: string, ctx: SplitContext, room = MAX_CARDS) {
   const list = readJson(answer)?.items;
   const items: ProposalItem[] = [];
   const covered: Span[] = [];
@@ -278,52 +290,17 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
   const saved: Span[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
-  const sentences = sentencesOf(text);
-  /** The ones that name a medicine. Each is on one card, or in what is left. */
-  const medicine = new Set(sentences.filter((s) => namesMedicine(s.text)));
-  const touches = (a: Span) => (b: Span) => a.start < b.end && a.end > b.start;
-  const notes = doseNotes(text).slice(0, MAX_CARDS);
-  const noted = ({ start, end }: Span) => notes.some((n) => start < n.end && end > n.start);
-  for (const { item, start, end } of notes) {
-    if (!seen.has(saves(item))) items.push(item);
-    seen.set(saves(item), [{ start, end }]);
-    covered.push({ start, end });
-    saved.push({ start, end });
-  }
   for (const entry of Array.isArray(list) ? list : []) {
     const raw = object(entry);
     const spans = raw ? locate(text, raw.quote) : [];
     if (!raw || !spans.length) continue;
     about = true;
     const quote = text.slice(spans[0].start, spans[0].end);
-    // The note has these words.
-    if (noted(spans[0]) && doseTalk(quote)) continue;
     if (sureness(raw) < SURE) {
       loose.push(...spans);
       continue;
     }
-    // Does the place of the quote touch a sentence about a medicine? Then the card is that whole sentence as typed, and
-    // nothing else that was quoted. A note grows to all sentences it touches, with the first one about a medicine as its
-    // title. The AI's own title is not read. What is on a card already gets no second one.
-    const places = spans.map((span) => {
-      const all = sentences.filter(touches(span));
-      const own = all.filter((s) => medicine.has(s)).slice(0, raw.kind === "note" ? undefined : 1);
-      const place = raw.kind === "note" && own.length ? { start: Math.min(span.start, all[0].start), end: Math.max(span.end, all[all.length - 1].end) } : own[0];
-      return { span, own, place };
-    });
-    if (places[0].place) {
-      const free = places.find(({ own, place }) => place && !own.some((s) => covered.some(touches(s))));
-      if (!free || items.length === MAX_CARDS) continue;
-      items.push(toItem(raw, text.slice(free.place.start, free.place.end), text, ctx, titleOf(free.own[0].text)));
-      covered.push(free.place);
-      saved.push(free.place);
-      continue;
-    }
-    // The words of the quote name no medicine here. The same words inside a sentence about one are not this card's.
-    spans.splice(0, spans.length, ...places.filter(({ place }) => !place).map(({ span }) => span));
-    // A title of the AI's that names a medicine goes.
-    const given = words(raw.title, 200);
-    const item = toItem(raw, quote, text, ctx, saysMedicine(given, quote) || !given ? words(quote, 200) : given);
+    const item = toItem(raw, quote, text, ctx);
     const key = saves(item);
     const twin = seen.get(key);
     // Two quotes of the same words at one location are one suggestion. Two whole
@@ -333,14 +310,14 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     const separate = twin && !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end));
     const repeated = twin && separate && item.kind !== "page" && line(twin[0]) && line(spans[0]) &&
       sameCaptureThing(text.slice(twin[0].start, twin[0].end), text.slice(spans[0].start, spans[0].end));
-    if ((separate && !repeated) || ((!twin || repeated) && items.length === MAX_CARDS)) {
+    if ((separate && !repeated) || ((!twin || repeated) && items.length >= room)) {
       loose.push(...spans);
       continue;
     }
     if (!twin) {
       seen.set(key, spans);
       items.push(item);
-      if (item.kind !== "page" && spans.filter(line).length > 1 && items.length < MAX_CARDS)
+      if (item.kind !== "page" && spans.filter(line).length > 1 && items.length < room)
         items.push(item);
     } else if (repeated) {
       twin.push(...spans);
@@ -355,13 +332,12 @@ export function readSplit(answer: string, text: string, ctx: SplitContext) {
     }
   }
   if (!about) {
-    const lines = sentencesOf(text).filter((line) => !noted(line));
-    const room = MAX_CARDS - items.length;
+    const lines = sentencesOf(text);
     return {
-      items: items.concat(lines.slice(0, room).map((line): ProposalItem => {
-        const title = titleOf(line.text);
+      items: lines.slice(0, room).map((line): ProposalItem => {
+        const title = words(line.text, 200);
         return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
-      })),
+      }),
       later: lines.slice(room).map((line) => line.text),
     };
   }
@@ -383,11 +359,11 @@ export function readSteps(answer: string): { steps: BreakStep[]; firstStep: stri
   return steps.length ? { steps, firstStep: words(data?.first_tiny_step, 300) || steps[0].text } : null;
 }
 
-/** The steps that do not speak of a medicine. Null when none is left. */
-function safeSteps(found: { steps: BreakStep[]; firstStep: string } | null, said: string) {
-  const steps = found?.steps.filter((step) => !saysMedicine(step.text, said)) ?? [];
+/** The steps that do not name a medicine. Null when none is left. */
+function safeSteps(found: { steps: BreakStep[]; firstStep: string } | null) {
+  const steps = found?.steps.filter((step) => !namesMedicine(step.text)) ?? [];
   if (!found || !steps.length) return null;
-  return { steps, firstStep: saysMedicine(found.firstStep, said) ? steps[0].text : found.firstStep };
+  return { steps, firstStep: namesMedicine(found.firstStep) ? steps[0].text : found.firstStep };
 }
 
 /** One answer from the AI, inside the daily budget. A person's own key is used when it has the model. */
@@ -406,7 +382,6 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
       },
       {
         ledger: rpcLedger(db),
-        keepsMedicine: true,
         deps: {
           env: process.env,
           fetch: (url, init) => fetch(url, init),
@@ -591,9 +566,9 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
     "[[tool:capture-split]]",
     SPLIT,
     `Today is ${WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()]} ${today}, ${cal.time(Date.now())}.`,
-    `Projects the person already has, as data: ${JSON.stringify(projects.map((p) => p.title.slice(0, 100)))}`,
+    `Projects the person already has, as data: ${JSON.stringify(medicineFree(projects).map((p) => p.title.slice(0, 100)))}`,
   ].join("\n");
-  const { items, later } = readSplit(await think(db, u, system, text, 6000), text, { cal, today, projects });
+  const { items, later } = await sortDump(text, { cal, today, projects }, (rest) => think(db, u, system, rest, 6000));
   // Consume each waiting id at most once, even for two identical lines.
   const pending = await waiting(db, u, from);
   const unused = [...pending];
@@ -617,6 +592,8 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   const size = LEVELS[Number(input.level) - 1];
   if (typeof input.level !== "number" || !size || typeof input.taskId !== "string") return fail("validation");
   const task = await flowSql(db, "flow_capture", u, "break_down", { taskId: input.taskId });
+  // A task that names a medicine is one thing, and no model gets a part of it. Tempo answers, and there are no steps.
+  if (!medicineFree([task]).length) return { firstStep: leaveMedicine(String(task.title)), steps: [] };
   const title = String(task.title);
   const has = (Array.isArray(task.checklist) ? task.checklist : []).map((step) => words(object(step)?.text, 300));
   const answer = await think(
@@ -626,7 +603,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
     JSON.stringify({ title, description: words(task.description, 4000), steps: has }),
     3000
   );
-  const out = safeSteps(readSteps(answer), [title, task.description ?? ""].join("\n")) ?? fail("unavailable");
+  const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
   // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
   for (const { id } of await waiting(db, u, from)) await flowSql(db, "flow_proposal", u, "reject", { id });

@@ -1,16 +1,21 @@
 // "I'm stuck" and a medicine. Apart from coach-stuck.ts, because the Coach screen loads that file in the browser.
 import type { StuckTask } from "./coach-stuck";
-import { doseReply, doseTalk, leaveMedicine, namesMedicine, type Route, route } from "./dose";
+import { doseReply, doseTalk, leaveMedicine, medicineFree, namesMedicine, type Route, route } from "./dose";
 
 /**
  * Who answers when somebody is stuck? The chosen task and the words are read together before anything is decided: first
- * too much, then a dose that is not as planned, in either of them. A task about a medicine gets no step.
+ * too much, also in the text and the checklist of the task, then a dose that is not as planned. A task about a medicine
+ * gets no step.
  */
 export function stuckRoute(text: string, task: StuckTask | null): Route {
   const title = task?.title ?? "";
-  const kinds = [doseTalk(text), doseTalk(title), title && text ? doseTalk(`${title}\n${text}`) : null];
-  const kind = kinds.includes("emergency") ? "emergency" : kinds.includes("dose") ? "dose" : null;
-  if (kind) return { own: doseReply(kind, text || title) };
+  const list = Array.isArray(task?.checklist) ? task.checklist.map((s) => String(s?.text ?? "")) : [];
+  const kinds = [text, title, title && text ? `${title}\n${text}` : ""].map((words) => doseTalk(words));
+  if (kinds.includes("emergency") || [task?.description ?? "", ...list].some((words) => doseTalk(words) === "emergency")) return { own: doseReply("emergency", text || title) };
+  if (kinds.includes("dose")) return { own: doseReply("dose", text || title) };
   const words = route(text);
-  return words.own === undefined && !words.note && namesMedicine(title) ? { own: leaveMedicine(text || title) } : words;
+  return words.own === undefined && namesMedicine(title) ? { own: leaveMedicine(text || title) } : words;
 }
+
+/** The task as a model may get it: whole, or not at all. SQL cuts a text at 2,000 signs, so nobody knows how a longer one ends. */
+export const stuckTask = (task: StuckTask | null) => (task && (task.description ?? "").length < 2000 ? (medicineFree([task])[0] ?? null) : null);

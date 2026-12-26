@@ -1,6 +1,8 @@
 // An answer that ran out of room (finish_reason "length"). It ends at its last whole sentence or line, and a card
 // that has no end is no card.
 
+import { endsAt } from "./sentences";
+
 /** Takes away a block that was opened and never closed. */
 export function withoutOpenBlock(text: string): string {
   const fences = [...text.matchAll(/^[ \t]*```/gm)];
@@ -18,7 +20,7 @@ export function wholeSentences(answer: string): string {
   const text = withoutOpenBlock(answer);
   if (text !== answer && !text) return "";
   let end = 0;
-  for (const hit of text.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) end = hit.index + hit[0].length;
+  for (const hit of text.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0][0] !== "." || endsAt(text, hit.index)) end = hit.index + hit[0].length;
   let out = (text === answer ? text.slice(0, end) : text).trimEnd();
   // A title, a bare number, or "Here is the list:" with nothing under it says nothing.
   for (let before = ""; before !== out; ) {

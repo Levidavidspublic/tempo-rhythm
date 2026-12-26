@@ -4,6 +4,7 @@
 import "../../../ai/fakes/rooms";
 import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
+import { medicineFree } from "../../../ai/dose";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
 import { plainError } from "../../../ai/provider";
@@ -75,11 +76,13 @@ export function roomPrompt(
     },
     { role: "user", content: `<room-brief>${escapeTags(brief)}</room-brief>` },
   ];
-  for (const h of env.history.slice(0, -1)) {
+  for (const h of medicineFree(env.history.slice(0, -1))) {
     out.push({ role: "user", content: `<room from="@${h.from}">${escapeTags(h.text)}</room>` });
   }
   out.push({
     role: "user",
+    // A person's words were read before this agent is asked. Another agent's words were not.
+    ...(env.from.kind === "human" && { own: escapeTags(env.text) }),
     content: `<room from="@${env.from.handle}" verb="${env.verb}">${escapeTags(env.text)}</room>`,
   });
   return out;

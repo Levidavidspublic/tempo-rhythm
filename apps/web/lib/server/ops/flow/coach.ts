@@ -7,8 +7,8 @@ import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
-import { stuckRoute } from "../../../ai/stuck-dose";
 import { personClock, withFreshClock, withSaveRule } from "../../../ai/now";
+import { stuckRoute, stuckTask } from "../../../ai/stuck-dose";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
@@ -55,18 +55,16 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     task: taskWithoutRetired(task as StuckTask | null, out),
     dial: readDial(dial),
   };
-  const { own, ask, note } = stuckRoute(guarded.text, guarded.task);
+  const { own } = stuckRoute(guarded.text, guarded.task);
   if (own !== undefined) return { firstStep: own, minutes: 1, askNext: ASK_NEXT, alone: true };
-  // With a note the words were cut: a plan without the medicine, and no task about one.
-  if (note) Object.assign(guarded, { text: ask, task: null });
+  guarded.task = stuckTask(guarded.task);
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
-  const step = await stuckStep({ ...guarded, now: clock }, async (messages) => {
+  return stuckStep({ ...guarded, now: clock }, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages: withSaveRule(messages) },
       { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
   });
-  return note ? { ...step, note } : step;
 };
