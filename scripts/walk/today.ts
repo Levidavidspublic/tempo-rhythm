@@ -1592,11 +1592,14 @@ export const steps: AreaStep[] = [
         await sheet.getByRole("button", { name: "Save", exact: true }).click();
         await expect(sheet).toHaveCount(0);
         assert.deepEqual({ ...(await read()) }, { day, due_at: String(berlin.at(day)) });
-        // Code that knows only the moment writes an hour. The old day goes, and the hour shows.
-        await rows`update tasks set due_at=${calendar("UTC").at(day, "15:45")} where id=${task.id}`;
-        assert.equal((await read()).day, null);
-        await flow("tasks");
-        await expect(row.locator("small")).toHaveText(hour);
+        // Code that knows only the moment has chosen one, also when it is the same. The day goes, and the hour shows.
+        for (const at of [berlin.at(day), calendar("UTC").at(day, "15:45")]) {
+          await rows`update tasks set due_on=${day} where id=${task.id}`;
+          await rows`update tasks set due_at=${at} where id=${task.id}`;
+          assert.deepEqual({ ...(await read()) }, { day: null, due_at: String(at) });
+          await flow("tasks");
+          await expect(row.locator("small")).toHaveText(hour);
+        }
         // Due today in Los Angeles is on Today there, without an hour.
         await zoned("America/Los_Angeles");
         const today = calendar("America/Los_Angeles").date();

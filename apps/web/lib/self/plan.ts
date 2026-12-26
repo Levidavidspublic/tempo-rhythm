@@ -96,7 +96,7 @@ export function fittingSkills(rows: readonly SkillRow[], about: string): SkillRo
 
 export type Day = {
   plan: { date: string; timezone: string; mood: number | null; mode: string };
-  tasks: { id: string; title: string; dueAt: number | null; timeEstimate: number | null }[];
+  tasks: { id: string; title: string; dueAt: number | null; dueOn?: string | null; timeEstimate: number | null }[];
   events: { title: string; startsAtMs: number | null; endsAtMs: number | null }[];
   blocks: { title: string; startsAtMs: number; endsAtMs: number; taskId: string | null; status: string; bufferMinutes: number | null }[];
   load: { minutes: number; limit: number };
@@ -166,8 +166,9 @@ export function planMessages(g: Given): ChatMessage[] {
     ...day.blocks.filter((b) => b.status !== "skipped").map((b) => `Planned ${span(b.startsAtMs, b.endsAtMs)}: ${name(b.title)}`),
     ...freeTime(day, g.now).map(({ from, to }) => `FREE ${span(from, to)}`),
   ];
+  const due = (t: Day["tasks"][number]) => cal.dueWord(t, day.plan.date);
   const tasks = g.tasks.map((t, i) =>
-    [`[T${i + 1}] ${line(t.title, 300)}`, t.timeEstimate && `${t.timeEstimate} min`, t.dueAt !== null && `due ${cal.date(t.dueAt) === day.plan.date ? "today" : "earlier"}`].filter(Boolean).join(", ")
+    [`[T${i + 1}] ${line(t.title, 300)}`, t.timeEstimate && `${t.timeEstimate} min`, due(t) && `due ${due(t)}`].filter(Boolean).join(", ")
   );
   const system = [
     RULES,

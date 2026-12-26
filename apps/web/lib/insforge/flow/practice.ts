@@ -12,10 +12,9 @@ import { validDay } from "./dates";
 
 export const undoWindow = 300000;
 type Due = { dueAt?: number | null; dueOn?: string | null };
-/** As in the database: whoever moves or clears dueAt without naming the day loses the day. */
+/** As in the database: who gives a moment without naming the day has chosen a moment, also the same one. */
 export const keptDay = (row: Due, patch: Due) =>
-  "dueOn" in patch ? patch.dueOn
-    : "dueAt" in patch && patch.dueAt !== row.dueAt ? null : row.dueOn;
+  "dueOn" in patch ? patch.dueOn : "dueAt" in patch ? null : row.dueOn;
 // A practice client can also drive the full workspace. Keep its writes in memory.
 const practiceClients = new WeakSet<Backend>();
 export const isPractice = (client: Backend) => practiceClients.has(client);

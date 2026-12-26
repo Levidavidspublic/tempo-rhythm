@@ -1,9 +1,24 @@
--- Undo for 20261228100000_tasks-due-day.sql. Keeps the data: the column is renamed, never dropped.
+-- Undo for 20261228100000_tasks-due-day.sql. Can be followed by the migration and by this undo again, any number of times.
 -- due_at was always written too, so every task keeps its date. It can show an hour again, as before.
+-- The days are kept in due_on_undo. The migration takes them back from there.
 drop trigger tasks_due_day_1_named on public.tasks;
-drop trigger tasks_due_day_2_keep on public.tasks;
+drop trigger tasks_due_day_2 on public.tasks;
+drop function public.tasks_due_day_named();
 drop function public.tasks_due_day();
-alter table public.tasks drop constraint tasks_due_on_fits_due_at;
+alter table public.tasks drop constraint tasks_due_on_has_due_at;
+alter table public.tasks rename column due_on to due_on_undo;
+
+-- The older code does not know the day. Whatever writes the moment now makes the day that was set aside untrue,
+-- also when it puts the same moment back later. This is the one thing the undo leaves behind.
+create function public.tasks_due_day_set_aside() returns trigger
+language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  new.due_on_undo := null;
+  return new;
+end $$;
+revoke execute on function public.tasks_due_day_set_aside() from public, anon, authenticated;
+create trigger tasks_due_day_set_aside before update of due_at on public.tasks
+  for each row execute function public.tasks_due_day_set_aside();
 
 -- The same replacements as in the migration, the other way round.
 create function pg_temp.patch(f regprocedure, variadic edits text[]) returns void
@@ -21,8 +36,8 @@ begin
 end $$;
 
 select pg_temp.patch('public.flow_add_plan(jsonb)',
-  $q$and title = item->>'title' and due_at = (item->>'due_at')::bigint
-        and due_on is not distinct from (item->>'due_on')::date for share$q$,
+  $q$and title = item->>'title' and case when item ? 'due_on' then due_on = (item->>'due_on')::date
+          else due_on is null and due_at = (item->>'due_at')::bigint end for share$q$,
   $q$and title = item->>'title' and due_at = (item->>'due_at')::bigint for share$q$,
   $q$'todo','medium',(item->>'due_at')::bigint,(item->>'due_on')::date,stamp$q$,
   $q$'todo','medium',(item->>'due_at')::bigint,stamp$q$,
@@ -38,8 +53,7 @@ select pg_temp.patch('public.flow_save_linked(text,uuid,boolean,jsonb)',
   $q$        due_at,completed_at,project_id$q$,
   $q$due_at=t.due_at,due_on=t.due_on,$q$,
   $q$due_at=t.due_at,$q$,
-  $q$    if p_fields ? 'due_at' and not p_fields ? 'due_on' and (p_fields->>'due_at')::bigint is distinct from t.due_at
-      then t.due_on := null; end if;
+  $q$    if p_fields ? 'due_at' and not p_fields ? 'due_on' then t.due_on := null; end if;
     t := jsonb_populate_record(t,p_fields);$q$,
   $q$    t := jsonb_populate_record(t,p_fields);$q$,
   $q$'due_at','due_on','completed_at','project_id'$q$,
@@ -95,8 +109,10 @@ select pg_temp.patch('public.connect_mcp(text,text,jsonb)',
   $q$(not a?'dueTo' or public.task_due_at(due_at,due_on,zone) < $q$,
   $q$(not a?'dueTo' or due_at < $q$,
   $q$(not a?'dueFrom' or public.task_due_at(due_at,due_on,zone) >= $q$,
-  $q$(not a?'dueFrom' or due_at >= $q$);
+  $q$(not a?'dueFrom' or due_at >= $q$,
+  $q$due_at=case when a?'dueAtMs' then (a->>'dueAtMs')::bigint else due_at end,
+     due_on=case when a?'dueAtMs' then null else due_on end,$q$,
+  $q$due_at=case when a?'dueAtMs' then (a->>'dueAtMs')::bigint else due_at end,$q$);
 
 drop function pg_temp.patch(regprocedure,text[]);
 drop function public.task_due_at(bigint,date,text);
-alter table public.tasks rename column due_on to due_on_undo;

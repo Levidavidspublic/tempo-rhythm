@@ -3,41 +3,72 @@
 --
 -- due_on is the calendar day when only a day was chosen. Null: an hour was chosen, or nothing is known.
 -- Rows from before this migration stay null. Nothing is guessed or filled in.
--- due_at stays: with a day it holds the start of that day on the clock of whoever saved it.
-alter table public.tasks add column due_on date;
--- A day starts between UTC+14 and UTC-12. Anything else is not the start of this day anywhere.
-alter table public.tasks add constraint tasks_due_on_fits_due_at check (due_on is null or (
-  due_at is not null and isfinite(due_on)
-  and due_at between (due_on - date '1970-01-01')::bigint*86400000 - 50400000
-    and (due_on - date '1970-01-01')::bigint*86400000 + 43200000));
+-- due_at stays, for everything that reads a moment. With a day the database works it out itself: the start of
+-- that day in the person's own time zone. So the two always belong together.
 
--- A writer that does not know due_on (older app code, a forgotten one) moves or clears due_at and says nothing
--- about the day. Then the old day goes. A writer that names both columns is believed, also when it names the
--- same day again from another time zone. "Update of" is the only place where Postgres tells the two apart, so
--- the first trigger marks a day that was named, and the second one reads the mark. A mark is never stored.
-create function public.tasks_due_day() returns trigger
+-- After an undo the days wait in due_on_undo. A day whose moment was written in the meantime was forgotten there.
+do $$
+begin
+  if exists (select from pg_attribute where attrelid='public.tasks'::regclass and attname='due_on_undo' and not attisdropped) then
+    drop trigger tasks_due_day_set_aside on public.tasks;
+    drop function public.tasks_due_day_set_aside();
+    alter table public.tasks rename column due_on_undo to due_on;
+  else
+    alter table public.tasks add column due_on date;
+  end if;
+end $$;
+
+-- The moment to reckon with in the reader's zone: the first moment of the stored day there, else due_at as it is.
+-- Where a clock change repeats midnight, Postgres picks the second one. The first is midnight with the offset of
+-- the day before.
+create function public.task_due_at(due_at bigint, due_on date, zone text) returns bigint
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select case when due_on is null then due_at else (
+    select (extract(epoch from min(start))*1000)::bigint from (
+      select due_on::timestamp at time zone zone
+      union all
+      select (due_on::timestamp - ((y at time zone zone) - (y at time zone 'UTC'))) at time zone 'UTC'
+        from (select (due_on::timestamp at time zone zone) - interval '1 day') yesterday(y)
+    ) starts(start) where (start at time zone zone)::date >= due_on) end
+$$;
+revoke execute on function public.task_due_at(bigint,date,text) from public, anon, authenticated;
+
+-- Who writes due_at and does not name the day has chosen a moment, also when it is the same moment as before.
+-- Then the day goes. That is also what older app code and a forgotten writer do. Who names a day gets that day,
+-- whatever due_at comes with it. "Update of" is the only place where Postgres tells a column that was named from
+-- one that was not, so the first trigger marks a day that is named again, and the second one reads the mark.
+-- A mark is never stored.
+create function public.tasks_due_day_named() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 begin
-  if tg_argv[0] = 'named' then new.due_on := 'infinity';
-  elsif new.due_on = 'infinity' then new.due_on := old.due_on;
-  elsif new.due_on = old.due_on and new.due_at is distinct from old.due_at then new.due_on := null;
+  new.due_on := 'infinity';
+  return new;
+end $$;
+-- Security definer: only for task_due_at, which no browser may call. It reads one zone and changes only this row.
+create function public.tasks_due_day() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.due_on = 'infinity' then
+      new.due_on := old.due_on;
+      if new.due_at is not distinct from old.due_at then return new; end if;
+    elsif new.due_on is not distinct from old.due_on then new.due_on := null;
+    end if;
+  end if;
+  if new.due_on is not null then
+    if not isfinite(new.due_on) then raise check_violation; end if;
+    new.due_at := public.task_due_at(null,new.due_on,coalesce(
+      (select time_zone from public.user_preferences where user_id=new.user_id and deleted_at is null),'UTC'));
   end if;
   return new;
 end $$;
-revoke execute on function public.tasks_due_day() from public, anon, authenticated;
+revoke execute on function public.tasks_due_day_named(), public.tasks_due_day() from public, anon, authenticated;
 create trigger tasks_due_day_1_named before update of due_on on public.tasks
-  for each row when (new.due_on = old.due_on and new.due_at is distinct from old.due_at)
-  execute function public.tasks_due_day('named');
-create trigger tasks_due_day_2_keep before update on public.tasks
-  for each row when (new.due_on is not null) execute function public.tasks_due_day('keep');
-
--- The moment to reckon with in the reader's zone: the start of the stored day there, else due_at as it is.
-create function public.task_due_at(due_at bigint, due_on date, zone text) returns bigint
-language sql stable set search_path = pg_catalog, pg_temp as $$
-  select case when due_on is null then due_at
-    else (extract(epoch from due_on::timestamp at time zone zone)*1000)::bigint end
-$$;
-revoke execute on function public.task_due_at(bigint,date,text) from public, anon, authenticated;
+  for each row when (new.due_on = old.due_on) execute function public.tasks_due_day_named();
+create trigger tasks_due_day_2 before insert or update of due_at, due_on on public.tasks
+  for each row execute function public.tasks_due_day();
+-- The last net, if a trigger is ever missing.
+alter table public.tasks add constraint tasks_due_on_has_due_at check (due_on is null or due_at is not null);
 
 -- The functions that save or read due_at learn due_on. Each change is a small exact replacement in the function as
 -- it stands, so nothing else in it can move. Text that is not there exactly once stops the whole migration.
@@ -65,16 +96,15 @@ select pg_temp.patch('public.flow_add_plan(jsonb)',
   $q$'todo','medium',(item->>'due_at')::bigint,stamp$q$,
   $q$'todo','medium',(item->>'due_at')::bigint,(item->>'due_on')::date,stamp$q$,
   $q$and title = item->>'title' and due_at = (item->>'due_at')::bigint for share$q$,
-  $q$and title = item->>'title' and due_at = (item->>'due_at')::bigint
-        and due_on is not distinct from (item->>'due_on')::date for share$q$);
+  $q$and title = item->>'title' and case when item ? 'due_on' then due_on = (item->>'due_on')::date
+          else due_on is null and due_at = (item->>'due_at')::bigint end for share$q$);
 
--- A task with a project or a parent. This one names every column, so it drops an unmentioned day itself.
+-- A task with a project or a parent. This one names every column, so it drops the day itself when it gets only a moment.
 select pg_temp.patch('public.flow_save_linked(text,uuid,boolean,jsonb)',
   $q$'due_at','completed_at','project_id'$q$,
   $q$'due_at','due_on','completed_at','project_id'$q$,
   $q$    t := jsonb_populate_record(t,p_fields);$q$,
-  $q$    if p_fields ? 'due_at' and not p_fields ? 'due_on' and (p_fields->>'due_at')::bigint is distinct from t.due_at
-      then t.due_on := null; end if;
+  $q$    if p_fields ? 'due_at' and not p_fields ? 'due_on' then t.due_on := null; end if;
     t := jsonb_populate_record(t,p_fields);$q$,
   $q$due_at=t.due_at,$q$,
   $q$due_at=t.due_at,due_on=t.due_on,$q$,
@@ -123,11 +153,14 @@ select pg_temp.patch('public.reach_morning(uuid,date,text,bigint)',
   $q$public.task_day_bucket(t.do_on,public.task_due_at(t.due_at,t.due_on,zone),day,zone)$q$);
 
 -- What a connected assistant reads. With a day there is no dueAtMs, so no hour can be read into it.
--- Assistants still save a moment. The triggers above then drop the day.
+-- Assistants save a moment. This update names due_at every time, so it says itself whether one was given.
 select pg_temp.patch('public.connect_task(public.tasks)',
   $q$'dueAtMs',t.due_at,$q$,
   $q$'dueAtMs',case when t.due_on is null then t.due_at end,'dueOn',t.due_on,$q$);
 select pg_temp.patch('public.connect_mcp(text,text,jsonb)',
+  $q$due_at=case when a?'dueAtMs' then (a->>'dueAtMs')::bigint else due_at end,$q$,
+  $q$due_at=case when a?'dueAtMs' then (a->>'dueAtMs')::bigint else due_at end,
+     due_on=case when a?'dueAtMs' then null else due_on end,$q$,
   $q$(not a?'dueFrom' or due_at >= $q$,
   $q$(not a?'dueFrom' or public.task_due_at(due_at,due_on,zone) >= $q$,
   $q$(not a?'dueTo' or due_at < $q$,

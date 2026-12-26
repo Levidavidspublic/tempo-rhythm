@@ -1,11 +1,16 @@
 // A task that was given only a day keeps that day, without an hour, in every time zone.
 // The database side is in insforge/tests/tasks-due-day.sql and .sh.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SQL } from "bun";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { operations, type Undo } from "../../apps/web/lib/insforge/flow/operations";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
 import { dateWords, dayLists, taskDay, weekGroups } from "../../apps/web/lib/projects/board";
 import { memoryStore, saveTask } from "../../apps/web/lib/projects/store";
+import { type Day, openTasks, planMessages } from "../../apps/web/lib/self/plan";
 import { sameCaptureThing } from "../../apps/web/lib/server/ops/flow/capture";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 import { words } from "../../apps/web/lib/time/words";
@@ -92,6 +97,10 @@ describe("saving", () => {
     const timed = berlin.at("2026-12-29", "15:00");
     await client.update(uid, "tasks", ID, { dueAt: timed });
     expect(await now()).toMatchObject({ dueAt: timed, dueOn: null });
+    await client.update(uid, "tasks", ID, saved("2026-12-29"));
+    await client.update(uid, "tasks", ID, { dueAt: saved("2026-12-29").dueAt });
+    // The same moment, given on purpose, is a moment. In Jerusalem it has an hour.
+    expect(dateWords({ ...(await now()), today: "2026-12-27", cal: calendar("Asia/Jerusalem"), compact: "list" })).toMatch(/1:00/);
     await client.update(uid, "tasks", ID, saved("2026-12-30"));
     expect(await now()).toMatchObject(saved("2026-12-30"));
     await client.update(uid, "tasks", ID, { dueAt: null });
@@ -149,4 +158,155 @@ describe("saving", () => {
     expect(same(saved("2026-12-30"))).toBe(false);
     expect(same({ dueAt: berlin.at("2026-12-29", "15:00"), dueOn: null })).toBe(false);
   });
+});
+
+/** The lines of the tasks as "Plan my day with me" sends them to the model. */
+function promptOf(day: Day) {
+  const cal = calendar(day.plan.timezone);
+  const sent = planMessages({
+    day, tasks: openTasks(day, []), memories: [], skills: [], words: null, dial: "dial", text: "", retired: [],
+    now: cal.startOfDay(day.plan.date) + 9 * 3600_000,
+  });
+  return sent.map((m) => m.content).join("\n").split("\n").filter((l) => /^\[T\d+\]/.test(l)).map((l) => l.replace(/^\[T\d+\] /, ""));
+}
+
+describe("the prompt of Plan my day with me", () => {
+  const ask = (date: string, zone: string, task: object) =>
+    promptOf({
+      plan: { date, timezone: zone, mood: null, mode: "normal" }, events: [], blocks: [], load: { minutes: 0, limit: 240 },
+      tasks: [{ id: ID, title: "Send draft", dueAt: null, timeEstimate: null, ...task }],
+    })[0];
+  test("a stored day is today, earlier or later in every zone", () => {
+    for (const zone of readers) for (const day of ["2026-10-25", "2026-11-01", "2026-12-29"]) {
+      expect(ask(day, zone, saved(day)), zone).toBe("Send draft, due today");
+      expect(ask(shift(day, 1), zone, saved(day)), zone).toBe("Send draft, due earlier");
+      expect(ask(shift(day, -1), zone, saved(day)), zone).toBe("Send draft, due later");
+    }
+  });
+  test("a moment is reckoned in the reader's zone, and no date says nothing", () => {
+    const { dueAt } = saved("2026-12-29");
+    expect(ask("2026-12-29", "America/Los_Angeles", { dueAt })).toBe("Send draft, due earlier");
+    expect(ask("2026-12-28", "America/Los_Angeles", { dueAt })).toBe("Send draft, due today");
+    expect(ask("2026-12-27", "America/Los_Angeles", { dueAt })).toBe("Send draft, due later");
+    expect(ask("2026-12-29", "UTC", {})).toBe("Send draft");
+  });
+});
+
+const pg = [process.env.PG_BIN, "/usr/lib/postgresql/16/bin", "/usr/lib/postgresql/17/bin"].find((bin) => bin && existsSync(join(bin, "initdb")));
+describe.skipIf(!pg)("each writer on a real local Postgres, read back on the screen and in the prompt", () => {
+  const root = join(import.meta.dir, "../..");
+  const home = mkdtempSync(join(tmpdir(), "wave-day-only-"));
+  const port = Number(process.env.TEMPO_WALK_PG_PORT || 55719);
+  const A = "20000000-0000-4000-8000-00000000000a", HASH = "e".repeat(64), DAY = "2026-12-29";
+  const moment = berlin.at(DAY);
+  const command = (tool: string, ...args: string[]) => {
+    const { success, stderr } = Bun.spawnSync([join(pg as string, tool), ...args], { stdout: "ignore", stderr: "pipe" });
+    if (!success) throw Error(`${tool}: ${stderr}`);
+  };
+  let db: SQL;
+  beforeAll(async () => {
+    command("initdb", "-D", `${home}/data`, "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
+    command("pg_ctl", "-D", `${home}/data`, "-l", `${home}/log`, "-o", `-k '${home}' -h '' -p ${port} -c fsync=off`, "-w", "start");
+    db = new SQL({ adapter: "postgres", path: `${home}/.s.PGSQL.${port}`, username: "postgres", database: "postgres", max: 1 });
+    const file = (path: string) => db.unsafe(readFileSync(join(root, path), "utf8")).simple();
+    await file("scripts/insforge-local/stub.sql");
+    await db`set role project_admin`;
+    for (const name of readdirSync(join(root, "insforge/migrations")).filter((f) => f.endsWith(".sql")).sort()) await file(`insforge/migrations/${name}`);
+    await db`reset role`;
+    await db`insert into auth.users(id,email,email_verified) values(${A},'a@example.invalid',true)`;
+    await db`update public.account_gate set approval_status='approved',is_active=true where user_id=${A}`;
+    await db`update public.profiles set onboarded_at=1 where user_id=${A}`;
+    await db`insert into public.user_preferences(user_id,time_zone,created_at,updated_at) values(${A},'Europe/Berlin',1,1)`;
+    await db`insert into public.mcp_tokens(user_id,name,token_hash,prefix,created_at,updated_at) values(${A},'Local',${HASH},'tmcp_eee',1,1)`;
+    await db`select set_config('request.jwt.claim.sub',${A},false),set_config('request.jwt.claim.role','authenticated',false),
+      set_config('request.jwt.claims',${JSON.stringify({ sub: A, role: "authenticated" })},false)`;
+  }, 60_000);
+  afterAll(async () => {
+    await db?.close();
+    command("pg_ctl", "-D", `${home}/data`, "-m", "immediate", "stop");
+    rmSync(home, { recursive: true });
+  });
+  /** Saves as the person in Berlin, with the rights of a browser. */
+  async function asPerson(run: () => Promise<unknown>) {
+    await db`update public.user_preferences set time_zone='Europe/Berlin' where user_id=${A}`;
+    await db`set role authenticated`;
+    try {
+      await run();
+    } finally {
+      await db`reset role`;
+    }
+  }
+  /** What the person reads two days before in this zone, and what the model reads on that day. */
+  async function read(title: string, zone: string) {
+    await db`update public.user_preferences set time_zone=${zone} where user_id=${A}`;
+    const [row] = await db`select due_at,due_on::text as due_on from public.tasks where user_id=${A} and title=${title} and deleted_at is null`;
+    const cal = calendar(zone);
+    const task = { dueAt: row.due_at === null ? null : Number(row.due_at), dueOn: row.due_on as string | null };
+    const [{ out }] = await db`select public.flow_today(${A},'open_day',jsonb_build_object('date',${DAY}::text)) as out`;
+    return {
+      screen: dateWords({ ...task, today: shift(DAY, -2), cal, compact: "list" }).replace(/\s/g, " "),
+      prompt: promptOf(out as Day).find((l) => l.startsWith(title)) ?? "not in the prompt",
+    };
+  }
+  async function onlyDay(title: string) {
+    for (const zone of readers) expect(await read(title, zone), zone).toEqual({ screen: "by Tuesday", prompt: `${title}, due today` });
+  }
+  async function inLosAngeles(title: string, screen: RegExp) {
+    expect((await read(title, "America/Los_Angeles")).screen).toMatch(screen);
+  }
+  const add = async (title: string) => {
+    const id = crypto.randomUUID();
+    await asPerson(() => db`insert into public.tasks(id,user_id,title,status,priority,due_at,due_on,created_at,updated_at)
+      values(${id},${A},${title},'todo','medium',${moment},${DAY},1,1)`);
+    return id;
+  };
+  const linked = (id: string, fields: object) => asPerson(() => db`select public.flow_save_linked('tasks',${id},true,${JSON.stringify(fields)}::text::jsonb)`);
+  const assistant = async (a: object) => {
+    const [{ out }] = await db`select public.connect_mcp(${HASH},'task_update',${JSON.stringify(a)}::text::jsonb) as out`;
+    return out.task as { dueOn: string | null; dueAtMs: number | null };
+  };
+
+  test("a day from the form, a plan, a card and a page", async () => {
+    await add("Form");
+    await asPerson(() => db`select public.flow_add_plan(${JSON.stringify([{ id: crypto.randomUUID(), title: "Plan", due_at: moment, due_on: DAY }])}::text::jsonb)`);
+    await db`select public.flow_proposal_task(${A},'save',gen_random_uuid(),${JSON.stringify({ title: "Card", dueAt: moment, dueOn: DAY })}::text::jsonb)`;
+    const [note] = await db`insert into public.notes(user_id,title,body,created_at,updated_at) values(${A},'Page','',1,1) returning id`;
+    const task = (title: string, more = {}) => ({ source: "x", start: 1, existing: false, block: { id: title, data: { title, status: "todo", ...more } } });
+    await db`select public.flow_pages(${A},'save_tasks',${JSON.stringify({
+      noteId: note.id, title: "Page", body: "x", dueAt: moment, dueOn: DAY, tasks: [task("Written"), task("With an hour", { scheduledAt: new Date(moment).toISOString() })],
+    })}::text::jsonb,'')`;
+    for (const title of ["Form", "Plan", "Card", "Written"]) await onlyDay(title);
+    // The same moment, but with an hour in the page.
+    await inLosAngeles("With an hour", /^by tomorrow (3:00|15:00)/);
+  }, 20_000);
+  test("an assistant: a title keeps the day, a moment is a moment, also the same one", async () => {
+    const taskId = await add("Assistant");
+    expect(await assistant({ taskId, title: "Assistant two" })).toMatchObject({ dueOn: DAY, dueAtMs: null });
+    await onlyDay("Assistant two");
+    expect(await assistant({ taskId, dueAtMs: moment })).toMatchObject({ dueOn: null, dueAtMs: moment });
+    await inLosAngeles("Assistant two", /^by tomorrow (3:00|15:00)/);
+    // Planned for that day, it is in the prompt, and there its moment lies the day before.
+    await db`update public.tasks set do_on=${DAY} where id=${taskId}`;
+    expect((await read("Assistant two", "America/Los_Angeles")).prompt).toBe("Assistant two, due earlier");
+  }, 20_000);
+  test("a task with a project: the same rule, and the day wins over a moment of another hour", async () => {
+    const id = await add("Linked");
+    await linked(id, { title: "Linked two", project_id: null });
+    await onlyDay("Linked two");
+    await linked(id, { project_id: null, due_on: DAY, due_at: Date.parse("2026-12-29T09:37:00Z") });
+    await onlyDay("Linked two");
+    expect(Number((await db`select due_at from public.tasks where id=${id}`)[0].due_at)).toBe(moment);
+    await linked(id, { project_id: null, due_at: moment });
+    await inLosAngeles("Linked two", /^by tomorrow (3:00|15:00)/);
+  }, 20_000);
+  test("a direct write from the browser", async () => {
+    const id = await add("Direct");
+    await asPerson(() => db`update public.tasks set due_at=${moment + 1},due_on=${DAY} where id=${id}`);
+    await onlyDay("Direct");
+    expect(Number((await db`select due_at from public.tasks where id=${id}`)[0].due_at)).toBe(moment);
+    await asPerson(() => db`update public.tasks set due_at=${moment} where id=${id}`);
+    await inLosAngeles("Direct", /^by tomorrow (3:00|15:00)/);
+    await asPerson(() => db`update public.tasks set due_on=${DAY} where id=${id}`);
+    await onlyDay("Direct");
+  }, 20_000);
 });

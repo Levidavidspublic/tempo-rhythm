@@ -440,8 +440,8 @@ describe.serial("the other places", () => {
     const tasks = [{ id: "a", title: "Write report", dueAt: 1798498800000, dueOn: "2026-12-29" }, { id: "b", title: "Read", dueAt: 1798552800000, dueOn: null }];
     const asked = JSON.parse((await day(tasks as never)).sent[0].at(-1)?.content as string);
     expect(asked).toEqual([
-      { id: "a", title: "Write report", timeEstimate: null, dueOn: "2026-12-29" },
-      { id: "b", title: "Read", timeEstimate: null, dueAt: 1798552800000 },
+      { id: "a", title: "Write report", timeEstimate: null, due: "later" },
+      { id: "b", title: "Read", timeEstimate: null, due: "later", dueAt: 1798552800000 },
     ]);
   });
 });

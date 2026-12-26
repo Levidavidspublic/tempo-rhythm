@@ -69,6 +69,11 @@ export function calendar(timeZone: string) {
   /** The day a task must be done by. A stored day is that day in every time zone. */
   const dueDay = (task: { dueAt?: number | null; dueOn?: string | null }) =>
     task.dueOn ?? (task.dueAt == null ? null : date(task.dueAt));
+  /** For the model: when a task is due, seen from the day that is planned. Null: it has no date. */
+  const dueWord = (task: { dueAt?: number | null; dueOn?: string | null }, today: string) => {
+    const day = dueDay(task);
+    return day && (day === today ? "today" : day < today ? "earlier" : "later");
+  };
   /** For a form that only has a day: what to save, and nothing when the person left it as it was shown. */
   const dueChange = (task: { dueAt?: number | null; dueOn?: string | null }, day: string) =>
     day === (dueDay(task) ?? "") ? {} : day ? onlyDay(day) : { dueAt: null, dueOn: null };
@@ -80,5 +85,5 @@ export function calendar(timeZone: string) {
       (e.endsAtMs != null ? e.endsAtMs > startOfDay(day) : e.startsAtMs >= startOfDay(day))
     );
   }
-  return { timeZone, date, time, at, startOfDay, onlyDay, dueDay, dueChange, intersects };
+  return { timeZone, date, time, at, startOfDay, onlyDay, dueDay, dueWord, dueChange, intersects };
 }
