@@ -1,9 +1,13 @@
+import { color } from "bun";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ComingSoon } from "../components/coming-soon/ComingSoon";
+import { Pledge } from "../components/coming-soon/sections/Pledge";
+import { places } from "../components/flow/shell/places";
+import { screens } from "../components/flow/routes";
 import { translate } from "./i18n";
 import { en as extras } from "./i18n-groups/extras";
 import { getLandingCopy } from "./landing-copy";
@@ -48,6 +52,8 @@ const pages: [string, string][] = [
   ["/coming-soon, launch", comingSoon("launch-only")],
   ["/coming-soon, beta", comingSoon("invite-beta")],
 ];
+/** The one line of /coming-soon that differs outside the launch. */
+const pledge = words(renderToStaticMarkup(createElement(Pledge, { launchOnly: false })));
 
 describe("the public pages promise only what works", () => {
   test.each(pages)("%s", (_page, text) => {
@@ -70,6 +76,46 @@ describe("the public pages promise only what works", () => {
       /\$\d/,
     ])
       expect(text).not.toMatch(untrue);
+  });
+
+  test.each(pages)("%s promises Undo for an accepted card only", (page, text) => {
+    const said = text.split(/(?<=[.?!])\s|","/).filter((line) => /\bundo|take .{0,12}back/i.test(line));
+    if (/^\/(?:about)?$|launch/.test(page)) expect(said.length).toBeGreaterThan(0);
+    for (const line of said) expect(line).toMatch(/accepted card|accept a card/i);
+  });
+
+  test("Find goes to sections, and no page says it finds every screen", () => {
+    // Some screens open from another one and are not in the list.
+    expect(places(false, false).length).toBeLessThan(screens.length);
+    expect(landing).toContain("Find a section");
+    for (const [page, text] of pages)
+      expect(text, page).not.toMatch(/(?:any|every|each|all)(?: the)? (?:screen|page|place)s?\b(?! with)/i);
+  });
+
+  test("the example cards say what the example text says", () => {
+    const { hero, features } = getLandingCopy("en");
+    expect(hero.dump).not.toMatch(/\bbefore\b/);
+    for (const { tag } of features.brainDump.order)
+      for (const day of tag.match(/\w+day\b/g) ?? [])
+        expect(hero.dump).toContain(tag.includes("due") ? `by ${day}` : `on ${day}`);
+    expect(JSON.stringify(features.brainDump.order)).toContain("due Sunday");
+  });
+
+  test("the example nudge comes when its block starts, and the block outlasts In 10 minutes", () => {
+    const later = Number(read("components/flow/Reach.tsx").match(/start: \{[^}]*later: (\d+)/)?.[1]);
+    expect(later).toBe(10);
+    const demo = comingSoon("launch-only");
+    const [, starts, minutes] = demo.match(/(\d\d:\d\d) Email Dana (\d+) min/) ?? [];
+    expect(Number(minutes)).toBeGreaterThan(later);
+    expect(demo.match(/Tempo · (\d\d:\d\d)/)?.[1]).toBe(starts);
+    expect(demo).toContain(`Now, ${minutes} min`);
+  });
+
+  test("no page says there are no badges or no red, and no screen counts what is overdue", () => {
+    for (const [page, text] of [...pages, ["the pledge", pledge]]) expect(text, page).not.toMatch(/\bno (?:red )?(?:badges|numbers)|\bno red\b(?! “overdue”)/i);
+    expect(about).toContain("no overdue counts");
+    for (const file of files("components/flow").filter((name) => name.endsWith(".tsx") && !name.includes(".test.")))
+      expect(read(file), file).not.toMatch(/overdue|streak/i);
   });
 
   test("the top of each page says what it is and for whom", () => {
@@ -123,13 +169,30 @@ describe("the public pages wear one look", () => {
     }
   });
 
-  test("night is the Workspace's night", () => {
-    const flow = read("components/flow/flow.css")
-      .split('.tf[data-tempo-flow][data-zen-theme="dark"] {')[1]
-      .split("}")[0];
-    const night = read("components/marketing-pages/night.css");
-    const values = flow.match(/--tp-[\w-]+: [^;]+;/g) ?? [];
-    expect(values.length).toBeGreaterThan(20);
-    for (const value of values) expect(night.split(value).length - 1, value).toBe(2);
+  /** Every declaration of a rule, colours in one notation, so #12161d and rgb(18 22 29) are the same. */
+  function list(css: string, start: string) {
+    const at = css.replace(/\/\*[\s\S]*?\*\//g, "").split(start);
+    expect(at.length, start).toBe(2);
+    return Object.fromEntries(
+      (at[1] ?? "")
+        .slice(0, at[1]?.indexOf("}"))
+        .split(";")
+        .map((line) => [line.split(":")[0] ?? "", line.split(":").slice(1).join(":")].map((part) => part.trim().toLowerCase()))
+        .filter(([name = ""]) => /^(?:--tp-|color-scheme)/.test(name))
+        .map(([name, value = ""]) => [name, color(value, "[rgba]")?.join() ?? value.replace(/\s+/g, " ")])
+    );
+  }
+
+  test("night is the Workspace's night: the same names and the same colours, no more and no fewer", () => {
+    const flow = list(read("components/flow/flow.css"), '.tf[data-tempo-flow][data-zen-theme="dark"] {');
+    const night = list(read("components/marketing-pages/night.css"), "@variant night {");
+    expect(Object.keys(flow).length).toBeGreaterThan(20);
+    expect(night).toEqual(flow);
+  });
+
+  test("the comparison sees a missing colour and reads every notation", () => {
+    const start = "a {";
+    expect(list("a { --tp-ink: #12161D; }", start)).toEqual(list("a{ }a {--tp-ink:rgb(18 22 29)}".slice(4), start));
+    expect(list("a { --tp-ink: red; --tp-seal: red }", start)).not.toEqual(list("a { --tp-ink: red }", start));
   });
 });
