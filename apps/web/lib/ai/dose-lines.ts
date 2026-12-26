@@ -51,11 +51,13 @@ export function markOf(text: string): typeof MARK | typeof HELP_MARK | null {
     const raw = compact(value);
     if (raw.includes("[tempo:help]")) return true;
     medicine ||= raw.includes("[tempo:medicine]");
-    const at = raw.lastIndexOf("[[tempo");
+    // A cut JSON string has no closing quote for the decoder below.
+    const cut = value.includes("\\") ? compact(value.replace(/\\["\\/bfnrt]/g, "")) : raw;
+    const at = cut.lastIndexOf("[[tempo");
     if (at >= 0) {
-      const suffix = raw.slice(at);
-      if (HELP_MARK.startsWith(suffix)) return true;
-      medicine ||= MARK.startsWith(suffix);
+      const prefix = cut.slice(at);
+      if (HELP_MARK.startsWith(prefix)) return true;
+      medicine ||= MARK.startsWith(prefix);
     }
     if (depth >= 5 || !value.includes('"')) return false;
     for (const [token] of value.matchAll(/"(?:[^"\\]|\\.)*"/g)) {

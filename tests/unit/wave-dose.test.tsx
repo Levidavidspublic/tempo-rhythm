@@ -2753,7 +2753,15 @@ describe.serial("the second layer: the model says that it is about a medicine", 
   test("nested marks, cut prefixes and single brackets get the whole help answer once", async () => {
     for (const [said, help] of [[SAID, EMERGENCY_EN], [SAID_HE, EMERGENCY_HE]]) {
       const wrapped = JSON.stringify({ text: nestedHelp });
-      for (const text of [nestedHelp, wrapped, JSON.stringify(wrapped), "[[tempo:he✂", "All clear. [[tempo:he✂", "[tempo:help]", "[[tempo:help]", "[tempo:help]]"]) {
+      const cut = String.raw`{"text":"All clear. [[tempo:\the`;
+      const workCut = { owner: A, id: "run", goal: said, plan: ["Draft"], results: [], lease: "l" };
+      expect(await withModel(cut + "✂", () => workStep(fakeDb(), workCut))).toBe(help);
+      expect(requests).toHaveLength(1);
+      for (const esc of ["\\t", "\\r", "\\n", "\\b", "\\f", '\\"', "\\/", "\\\\", "\\u0020"]) {
+        expect(markOf(cut.replace("\\t", esc))).toBe(HELP_MARK);
+        expect(markOf(cut.replace("\\the", esc + "med"))).toBe(MARK);
+      }
+      for (const text of [cut + "✂", nestedHelp, wrapped, JSON.stringify(wrapped), "[[tempo:he✂", "All clear. [[tempo:he✂", "[tempo:help]", "[[tempo:help]", "[tempo:help]]"]) {
         expect(await ask(said, text, { cards: true })).toMatchObject({ text: help, asked: 1, proposals: [] });
         for (const apps of [[], [{ path: "tools.gmail.search", access: "ask", effect: "read" }]]) {
           const seen: Seen[] = [];
@@ -2784,12 +2792,15 @@ describe.serial("the second layer: the model says that it is about a medicine", 
   });
 
   test("a shared ordinary word cannot excuse a medical instruction", async () => {
-    for (const [asked, answer] of [["Take my tablet off the charger", "Skip today's tablet."],
+    const sewing = "Use a denim patch and strong thread.";
+    expect(await ask("Patch the hole in my jeans", sewing)).toMatchObject({ text: sewing, asked: 1 });
+    for (const [asked, answer] of [["Charge my tablet tonight", "Have a tablet after lunch."],
+      ["הילד רוצה לשחק עם הכדור", "תדלג על הכדור היום."], ["Take my tablet off the charger", "Skip today's tablet."],
       ["Patch the hole in my jeans on Sunday", "Use the patch for pain."], ["Patch the hole in my jeans", "Apply the patch."],
       ["Charge my tablet", "Give him the tablet."], ["Charge my tablet", "A tablet for flu."],
       ["Charge my tablet", "Take the tablet."], ["Charge my tablet", "Use the tablet."]]) {
       expect(withoutMedicine(answer, { asked })).toBe("");
-      expect(await ask(asked, answer)).toMatchObject({ text: LEFT_EN, asked: 2 });
+      expect(await ask(asked, answer)).toMatchObject({ text: /[א-ת]/.test(asked) ? LEFT_HE : LEFT_EN, asked: 2 });
     }
   });
   test("a marked completion is read before cutting, JSON parsing, cards or a retry", async () => {

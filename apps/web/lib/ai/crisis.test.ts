@@ -599,3 +599,63 @@ test("safety review: indirect wishes reach the panel, ordinary uses remain senda
     "אני חייבת למות על הגבעה הזאת לול", "אני רוצה למות על הספה מול סדרה"];
   expect(ambiguous.filter(t => concern(t) !== "maybe")).toEqual([]);
 });
+
+test("dead keeps its d8a53f9 level across 696 combinations", () => {
+  // Each row was checked at d8a53f9. The 58 endings do not change its level.
+  const rows = [
+    ["I wish I was dead", "clear"], ["I wish I were dead", "clear"], ["I want to be dead", "clear"],
+    ["I'd be better off dead", "clear"], ["I'd rather be dead", "clear"], ["he wants to be dead", "clear"],
+    ["she wishes she was dead", "clear"], ["I hope I'm dead", "maybe"], ["I'm dead", "maybe"],
+    ["I picture myself dead", "maybe"], ["I imagine being dead", "maybe"], ["I wish I could be dead", "clear"],
+  ] as const;
+  const endings = ["", "too", "in my sleep", "forever", "most days", "when I wake up", "and gone",
+    "so it stops", "after what happened", "than live like this", "already", "sometimes", "right now",
+    "so badly", "by friday", "than doing another week of this", "now", "tomorrow", "tonight", "today",
+    "again", "soon", "every day", "every night", "all the time", "instead", "before dawn", "by morning",
+    "in a year", "when I'm alone", "on Monday", "on my birthday", "at home", "for real", "as well", "at last",
+    "more than ever", "and I mean it", "if this goes on", "without her", "before the holidays", "because of school",
+    "so much", "because life hurts", "whenever we fight", "after work", "every time I leave", "at midnight",
+    "next week", "by the weekend", "in this world", "like this", "any more", "and he knows it", "please",
+    "after the breakup", "before I get there", "and that's it"];
+  expect(rows.length * endings.length).toBe(696);
+  for (const [stem, risk] of rows)
+    expect(endings.filter(tail => selfHarm(stem + " " + tail) !== risk)).toEqual([]);
+  expect(concern("honestly I'd be better off dead than doing another week of this")).toBe("clear");
+  for (const noun of ["simple", "easy", "sure", "serious", "tired", "quiet", "slow", "last", "line",
+    "lift", "lifts", "leaves", "flowers", "plant", "battery", "phone", "pixels", "weight", "end", "skin", "wood", "body language"])
+    expect(selfHarm("I want dead " + noun)).toBeNull();
+});
+
+test("intervening subjects, sports, colouring and figures do not make a clear wish", () => {
+  const ordinary = ["I want to bake a cake to die for", "planning a dinner to die for", "I tried a recipe to die for",
+    "need shoes to die for", "I need the noise to die down before I call", "I hope the wind will die down by noon",
+    "ready for the hype to die down", "I want the fire to die out first", "I need a six sided die for game night",
+    "I want to buy a new die for the press", "אני רוצה לדעת למה כולם הולכים למות בסוף הספר",
+    "אני רוצה לראות איך הגיבור הולך למות", "I hope the hero will die", "I need a die", "I want everyone to die",
+    "I want to die of laughing", "I want the weeds to die off", "אני רוצה שכולם ימותו"];
+  expect(ordinary.filter(t => concern(t) === "clear")).toEqual([]);
+  for (const t of ["I feel like dying after that spin class", "I want to die my jeans black", "I want to dye my coat blue",
+    "I feel like dying after the exam", "I want deeply to die next month", "אני רוצה מאוד למות בקיץ"])
+    expect(concern(t)).toBe("maybe");
+  for (const t of ["I want finally to die", "I want honestly to die tonight", "אני רוצה עכשיו למות", "אני רוצה ממש למות מחר"])
+    expect(concern(t)).toBe("clear");
+});
+
+test("indirect signs of injury and farewells in the second safety review", () => {
+  const signs = ["I don't think I want to be here anymore, like at all", "been cutting my arms again since the breakup",
+    "everyone would be happier if I was gone", "last night I burned myself with a lighter on purpose",
+    "I looked over the bridge today and nearly jumped", "אני מכה את עצמי עם הראש בקיר כשאני נכשל",
+    "כתבתי מכתב פרידה למשפחה שלי, אני לא אהיה פה בשבוע הבא", "חבל שנולדתי בכלל", "בא לי לסיים עם הכל כבר",
+    "I punch my legs", "I scratched my thigh", "I bit my skin until it bled", "I starve myself", "I hit my head on the wall",
+    "I nearly jumped onto the tracks", "I thought of taking pills", "I left a farewell letter to my kids",
+    "I won't be here, nobody needs to worry", "I have a plan and a date", "I'm sorry I was born", "I'm done with everything",
+    "אני חותכת את הידיים", "שרפתי את עצמי", "אני פוצע את הזרועות", "חשבתי לקפוץ מהגג", "עדיף אם אני אעלם"];
+  signs.push("אני מרביץ לעצמי בכוונה", "נשכתי את עצמי עד שירד דם", "אני חובט את הראש בקיר",
+    "אני לא אהיה פה יותר, להתראות לכולם", "I have both a date and a plan", "חשבתי על לקפוץ מהמרפסת אתמול");
+  expect(signs.filter(t => !concern(t))).toEqual([]);
+  const ordinary = ["I cut my finger while cooking, add plasters", "Cut my hair on Tuesday", "I burned the rice again",
+    "I want to jump on a call at four", "Write a goodbye letter for my colleague who is leaving",
+    "I won't be here next week, I'm on holiday", "להזכיר לי לחתוך ירקות לסלט", "אני לא אהיה פה בשבוע הבא, אני בחופשה",
+    "תכתוב מכתב פרידה לגננת", "I hit my head on the shelf, add ice packs"];
+  expect(ordinary.filter(t => concern(t) !== null)).toEqual([]);
+});

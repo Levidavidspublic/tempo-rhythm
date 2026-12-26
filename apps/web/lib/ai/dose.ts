@@ -199,7 +199,7 @@ export const withoutMedicine = (answer: string, { said = "", asked = "" }: { sai
   const ordinary = asked && !namesMedicine(asked) ? plain(asked) : "";
   // A device or other ordinary meaning carries over only into a neutral sentence.
   const named = inOne(answer, t => {
-    const instruction = /\b(?:take|skip|use|apply|give|pain|ache|cramps?|headache|migraine|flu|illness|fever|infection|sick)\b|לדלג|למרוח|להשתמש|לתת|כאב|מחלה|שפעת|חום/.test(t);
+    const instruction = /\b(?:take|have|skip|use|apply|give|pain|ache|cramps?|headache|migraine|flu|illness|fever|infection|sick)\b|[לתאינ]דלג|דלג|למרוח|[תאינ]מרח|מרח|להשתמש|[תאינ]?שתמש|לתת|[תאינ]?תן|תני|כאב|מחלה|שפעת|חום/.test(t);
     const context = instruction ? "" : ordinary;
     return names(t, context.includes("כדור"), context);
   });
