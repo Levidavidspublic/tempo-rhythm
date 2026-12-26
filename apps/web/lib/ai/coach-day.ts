@@ -7,7 +7,7 @@ import type { Row } from "../insforge/flow/contract";
 import { calendar, shift } from "../insforge/flow/dates";
 import { type Listed, todayLists } from "../today/order";
 import { selfHarm } from "./crisis";
-import { doseTalk, medicineFree, namesMedicine } from "./dose";
+import { medicineFree, namesMedicine, tookTooMuch } from "./dose";
 import { DAY_PREFIX, DAY_UNREAD, dayLine } from "./now";
 import { asSent, type Retired, tellsRetired } from "./retired-guard";
 
@@ -49,11 +49,14 @@ async function readDay(read: Read, zone: string, rows: Promise<Task[]>, wide: bo
   const cal = calendar(zone);
   const date = cal.date(now);
   const around = () => read("flow_today", "range", { from: shift(date, -1), to: shift(date, 1) });
-  const [day, all, early] = await Promise.all([read("flow_today", "open_day", { date, browserZone: zone }), rows, wide ? around() : null]);
+  const beside = wide ? around() : null;
+  // Only a plan on another clock needs it. Then its failure is seen below.
+  beside?.catch(() => {});
+  const [day, all] = await Promise.all([read("flow_today", "open_day", { date, browserZone: zone }), rows]);
   const plan = day.plan as { timezone?: string; topTaskIds?: string[] | null; mood?: number | null; mode?: string } | undefined;
   if (!plan) throw Error("no day");
   // `open_day` looks at the clock of the plan. On another clock the day has other hours, so more is read and sorted out here.
-  const hours = early ?? (plan.timezone === zone ? day : await around());
+  const hours = plan.timezone === zone ? day : await (beside ?? around());
   // A stored day is that day on every clock.
   const tasks = all.map((t) => ({ ...t, dueAt: t.dueOn ? cal.startOfDay(t.dueOn) : t.dueAt }));
   const lists = todayLists({ tasks, top: plan.topTaskIds ?? [], day: date, cal, opened: now });
@@ -77,9 +80,8 @@ async function readDay(read: Read, zone: string, rows: Promise<Task[]>, wide: bo
   };
 }
 
-/** A title that would be an emergency as a message. Only these words make one without a medicine, which is read before. */
-const TOOK = /tak(?:e|ing)|took|swallow|בלע|לקח|נטל/i;
-const isEmergency = (title: string) => selfHarm(title) === "clear" || (TOOK.test(title) && doseTalk(title) === "emergency");
+/** What conversationDose calls an emergency, for a title that names no medicine. Those are held before. */
+const isEmergency = (title: string) => selfHarm(title) === "clear" || tookTooMuch(title);
 
 type Whole = { title: string; description?: string | null; checklist?: unknown; firstStep?: string | null };
 /** Every text of a row, from the title down to the lines of its checklist. */

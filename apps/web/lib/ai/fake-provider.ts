@@ -7,7 +7,7 @@ import {
   findFakeTag,
   withFakeArtifact,
 } from "./fake-replies";
-import { fakeDayReply, fakeMemoryReply } from "./fakes/coach";
+import { fakeOwnReply } from "./fakes/coach";
 import type { ChatInput, ChatOutput } from "./provider";
 
 export const EMBED_DIM = 1024;
@@ -22,7 +22,7 @@ export function fakeChat(input: ChatInput): ChatOutput {
   const text = tag
     ? fakeReplyFor(tag)
     : withFakeArtifact(
-        fakeDayReply(input.messages) ?? fakeMemoryReply(input.messages) ?? fakeCitedReply(input.messages) ?? FAKE_DEFAULT_REPLY,
+        fakeOwnReply(input.messages) ?? fakeCitedReply(input.messages) ?? FAKE_DEFAULT_REPLY,
         input.messages
       );
   const prompt = input.messages.map((m) => m.content).join("\n");

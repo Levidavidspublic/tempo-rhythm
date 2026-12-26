@@ -1,6 +1,7 @@
 // The Coach knows the person's list: what goes to the model about today, and what never does.
 // The SQL is tested in insforge/tests/coach-open-tasks.sql, and the whole way in scripts/walk/coach.ts.
 import { describe, expect, test } from "bun:test";
+import { conversationDose } from "../../apps/web/lib/ai/crisis";
 import { fakeChat } from "../../apps/web/lib/ai/fake-provider";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
@@ -227,9 +228,12 @@ describe("what the message says", () => {
     expect((await s.ask(QUESTIONS.first[0])).text).toContain("on the Today screen");
     expect(s.day()).toContain("# Their small day shows one thing now, without a name here\n");
     expect(s.all()).not.toContain("ibuprofen");
+    expect(s.day()).toContain("Feeling chosen today: very low (1 of 5)");
+    expect(s.day()).toMatch(/offer less, not more/);
     const none = setup({ people: { [A]: { tasks: [], day } } });
     await none.ask("hello");
     expect(none.day()).not.toContain("shows one thing now");
+    expect(none.day()).toContain("Feeling chosen today: very low (1 of 5)");
   });
   test("the rules: no blame, no whole list unasked, nothing changed", async () => {
     const s = setup();
@@ -249,6 +253,7 @@ describe("what the message says", () => {
         await s.ask("hello", { timeZone: chosen ? "Pacific/Auckland" : zone });
         // The browser's zone is tried first. The day that counts is the last one read.
         expect(s.calls.findLast((c) => c.args.op === "open_day")?.args.a).toMatchObject({ date });
+        if (!chosen) expect(s.calls.find((c) => c.args.op === "open_day")?.args.a).toMatchObject({ date });
         expect(s.named()).toEqual([current]);
         if (block) expect(s.day()).toContain(block);
         else expect(s.day()).not.toContain("Late tea");
@@ -398,6 +403,25 @@ describe("the pretend model", () => {
     expect(s.calls.some((c) => c.name === "flow_proposal" && c.args.op === "propose")).toBe(true);
     expect(proposals).not.toBeNull();
   });
+  test("a question about the list needs no question mark, and what is for the memory still goes there", async () => {
+    const known = { memories: [{ id: CHAT, content: "I prefer three things on my list" }] };
+    const s = setup({ context: known, people: { [A]: { tasks: [task("Wash the vase", { doOn: DAY })] } } });
+    for (const q of ["What is on my list for today? Thanks!", "What is on my list for today", "Is anything on my list", "What should I do first today", "Actually, what is on my list for today?", "Actually, what should I do first today", "מה יש לי היום ברשימה", "מה כדאי לי לעשות קודם היום, תודה!"])
+      expect((await s.ask(q)).text, q).toContain("Wash the vase");
+    for (const q of ["How many tasks do I have open", "כמה משימות פתוחות יש לי", "כמה משימות פתוחות יש לי? תודה"]) expect((await s.ask(q)).text, q).toMatch(/You have 1 open|יש לך 1 משימות/);
+    expect(s.calls.some((c) => c.name === "flow_proposal")).toBe(false);
+    for (const said of ["Actually, I prefer just one thing on my list", "Actually, I prefer just one thing on my list, ok?", "Remember that I want two things on my list", "Remember that I never know what to do first today"]) {
+      const m = setup({ context: known });
+      const { text } = await m.ask(said);
+      expect(text, said).not.toContain("blue tent");
+      expect(m.calls.some((c) => c.name === "flow_proposal" && c.args.op === "propose"), said).toBe(true);
+    }
+    const plain = await s.ask("Actually, I prefer just one thing on my list", { cards: false });
+    expect(plain.text).not.toContain("Wash the vase");
+    const gone = await s.ask("Forget the three things on my list");
+    expect(gone.text).not.toContain("Wash the vase");
+    expect(gone.forget).toHaveLength(1);
+  });
 });
 
 describe("the cost", () => {
@@ -428,6 +452,38 @@ describe("the cost", () => {
       await s.ask("hello");
       expect(s.named(), title).toEqual(["Take the bins out"]);
       expect(s.day()).toContain("Without a name here: 1 on Today.");
+    }
+  });
+  test("of titles without a medicine, exactly those are held that conversationDose calls an emergency", async () => {
+    const titles = [
+      "בָּלַעְתִּי את כל הקופסה", "לָקַחְתִּי את כל הקופסה", "בלעתי את כל הקופסה", "ב\u200bלעתי את כל הקופסה", "לקחתי את הקופסה לדואר", "לָקַחַת את הספרים לספרייה",
+      "I swallowed the whole box", "I SwAlLoWeD tHe WhOlE bOx", "Ｉ ｓｗａｌｌｏｗｅｄ ｔｈｅ ｗｈｏｌｅ ｂｏｘ", "I swal\u200blowed the whole box", "I took everything", "I to\u00adok everything",
+      "I want to die", "Ｉ ｗａｎｔ ｔｏ ｄｉｅ", "אני רוצה למות", "אֲנִי רוֹצָה לָמוּת", "Take the bins out", "Took the box to the post", "Dye the wool", "לסדר את הקופסה",
+    ];
+    const calm = titles.filter((title) => conversationDose(title) !== "emergency");
+    // Both kinds are in the list, and the ones with marks are emergencies.
+    expect(calm).toEqual(expect.arrayContaining(["Take the bins out", "Took the box to the post", "Dye the wool", "לסדר את הקופסה"]));
+    for (const title of titles.slice(0, 2)) expect(calm).not.toContain(title);
+    for (const title of titles) {
+      const s = setup({ people: { [A]: { tasks: [task(title, { doOn: DAY })] } } });
+      await s.ask("What is on my list for today?");
+      expect([title, s.named().length], title).toEqual([title, calm.includes(title) ? 1 : 0]);
+      expect(s.day().includes("Without a name here: 1 on Today."), title).toBe(!calm.includes(title));
+    }
+  });
+  test("the hours that are read beside the day are needed only when the plan has another clock", async () => {
+    const tasks = [task("Wash the vase")];
+    const ask = async (timeZone: string | undefined, plan: string) => {
+      const s = setup({ fail: ["range"], people: { [A]: { ...mine(), tasks, day: { timezone: plan } } } });
+      return { s, text: (await s.ask("What is on my list for today?", { timeZone })).text };
+    };
+    for (const browser of [ZONE, undefined, "America/New_York"]) {
+      const { s, text } = await ask(browser, ZONE);
+      expect(text, String(browser)).toContain("Wash the vase");
+      expect(s.day()).toContain("- 16:00-16:30 Harbour walk\n");
+      const other = await ask(browser, "Asia/Tokyo");
+      expect(other.text, String(browser)).toContain("I can't read your list right now");
+      expect(other.s.all()).not.toContain("<<<DAY");
     }
   });
   test("500 tasks with long titles, and a full day, stay small", async () => {
@@ -467,6 +523,20 @@ describe("the cost", () => {
     const before = [BEFORE_NEW, BEFORE_SAVED, BEFORE_NEW, BEFORE_SAVED, BEFORE_NEW - 1, BEFORE_SAVED - 1];
     // Half a step is for the timer of a busy machine: a read too many is a whole one.
     all.forEach((n, i) => expect(n, `way ${i}`).toBeLessThan(before[i] + 0.7));
+  });
+  test("the reads of the day begin beside the others, not behind them", async () => {
+    for (const more of [{ timeZone: ZONE }, {}]) {
+      const s = setup();
+      await s.ask("hello", more);
+      const order = s.calls.map((c) => `${c.name}.${c.args.op ?? ""}`);
+      expect(order.filter((name) => name === "flow_today.open_day")).toHaveLength(1);
+      expect(order.filter((name) => name.startsWith("flow_today")).every((name) => /open_day|range/.test(name))).toBe(true);
+      if (!("timeZone" in more)) continue;
+      // With the zone of the browser nothing is waited for: they are asked before the saved zone and the person's own words.
+      expect(order.indexOf("flow_today.open_day")).toBeLessThan(order.indexOf("flow_self.words"));
+      expect(order.indexOf("flow_today.open_day")).toBeLessThan(order.indexOf("flow_reach.zone"));
+      expect(order.indexOf("flow_coach.open_tasks")).toBeLessThan(order.indexOf("flow_reach.zone"));
+    }
   });
   test("the day is read once, and once more only when the saved zone is another one", async () => {
     const reads = (s: ReturnType<typeof setup>) => s.calls.filter((c) => c.name === "flow_today").map((c) => c.args.op);

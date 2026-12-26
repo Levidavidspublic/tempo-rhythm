@@ -12,6 +12,9 @@ export const coachReplies: Readonly<Record<string, string>> = {
 
 Object.assign(FAKE_REPLIES, coachReplies);
 
+/** A correction: "Actually, I prefer one thing on my list". Not "Actually, what is on my list?". */
+const CHANGE = /^actually,?\s+(?!what(?:['’]s| is| should)\b|how many\b|is\b)([\s\S]+)$/i;
+
 /**
  * The chat with memory. It reads the facts from the prompt, as a real model would, so an answer can only
  * use a fact that the server put there. "Remember that …", "Actually, …" and "Forget …" end with the block.
@@ -31,7 +34,7 @@ export function fakeMemoryReply(messages: readonly { role: string; content: stri
   if (cards) {
     const fact = askedToRemember(last);
     if (fact) return `I can keep that.${block({ remember: [{ content: fact, confidence: 0.9 }] })}`;
-    const change = /^actually,?\s+([\s\S]+)$/i.exec(last)?.[1];
+    const change = CHANGE.exec(last)?.[1];
     if (change)
       return `Thanks for telling me.${block({ remember: [{ content: change, replaces: closestFact(change, facts)?.tag, confidence: 0.9 }] })}`;
     const old = askedToForget(last);
@@ -46,11 +49,10 @@ export function fakeMemoryReply(messages: readonly { role: string; content: stri
  * A question about the list, in English or Hebrew. The answer is read from the prompt, as a real model would, so a test or
  * the walk sees whether the person's day reached the model. Null for every other question, and when no day was sent.
  */
-export function fakeDayReply(messages: readonly { role: string; content: string }[]): string | null {
+function fakeDayReply(messages: readonly { role: string; content: string }[]): string | null {
   const last = messages.findLast((m) => m.role === "user")?.content ?? "";
   const hebrew = /\p{Script=Hebrew}/u.test(last);
-  // Only a question. "Actually, I prefer one thing on my list" is for the memory.
-  const asked = !/\?\s*$/.test(last) ? null : /on my list|מה יש לי .*ברשימה/i.test(last) ? "list" : /do first today|לעשות קודם היום/i.test(last) ? "first" : /how many tasks|כמה משימות/i.test(last) ? "count" : null;
+  const asked = CHANGE.test(last) ? null : /on my list|מה יש לי .*ברשימה/i.test(last) ? "list" : /do first today|לעשות קודם היום/i.test(last) ? "first" : /how many tasks|כמה משימות/i.test(last) ? "count" : null;
   if (!asked) return null;
   const system = messages.filter((m) => m.role === "system").map((m) => m.content);
   if (system.includes(DAY_UNREAD)) return "I can't read your list right now. It is on the Today screen.";
@@ -72,4 +74,10 @@ export function fakeDayReply(messages: readonly { role: string; content: string 
   if (asked === "first") return hebrew ? `אפשר להתחיל עם ${first}.` : `Start with ${first}.`;
   const more = held && (hebrew ? ` ויש עוד ${held} במסך Today.` : ` There ${held === 1 ? "is" : "are"} ${held} more on the Today screen.`);
   return `${hebrew ? "ברשימה שלך להיום:" : "On your list for today:"} ${names.join(", ")}.${more || ""}`;
+}
+
+/** From the person's own rows. Something to keep, correct or forget comes first, whatever else its words speak of. */
+export function fakeOwnReply(messages: readonly { role: string; content: string }[]): string | null {
+  const memory = fakeMemoryReply(messages);
+  return memory?.includes("```tempo-memory") ? memory : (fakeDayReply(messages) ?? memory);
 }
