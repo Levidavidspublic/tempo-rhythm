@@ -1,39 +1,20 @@
 /* Night for the public pages. The shared token file has the day only, and the Workspace keeps its
-   night in components/flow/flow.css, on its own shell. These are the same values, letter for letter:
-   front.test.ts compares them. Twice, because "system" sets no attribute on <html>. */
-html[data-theme="dark"] :is(.front, .tf-page)[data-tempo-flow] {
-  color-scheme: dark;
-  --tp-ground: rgb(18 22 29);
-  --tp-paper: rgb(26 32 42);
-  --tp-input: rgb(30 37 49);
-  --tp-sunken: rgb(14 18 24);
-  --tp-hover: rgb(35 43 55);
-  --tp-ink: rgb(242 236 226);
-  --tp-ink-muted: rgb(196 188 176);
-  --tp-ink-subtle: rgb(192 183 170);
-  --tp-line: rgb(56 51 45);
-  --tp-line-strong: rgb(92 85 76);
-  --tp-line-control: rgb(127 118 105);
-  --tp-accent: rgb(157 183 216);
-  --tp-on-accent: rgb(18 22 29);
-  --tp-accent-wash: rgb(34 49 74);
-  --tp-seal: rgb(232 128 111);
-  --tp-on-seal: rgb(18 22 29);
-  --tp-sakura: rgb(231 163 184);
-  --tp-sakura-chip: rgb(58 39 48);
-  --tp-on-sakura-chip: rgb(242 198 207);
-  --tp-sakura-wash: rgb(58 39 48);
-  --tp-wave-wash: rgb(42 58 80);
-  --tp-done: rgb(143 192 156);
-  --tp-done-wash: rgb(31 45 35);
-  --tp-wood: rgb(201 176 138);
-  --tp-wood-dark: rgb(168 140 98);
-  --tp-glass: rgba(26, 32, 42, 0.86);
-  --tp-glass-solid: rgb(26 32 42);
-  --tp-scrim: rgba(0, 0, 0, 0.48);
+   night in components/flow/flow.css, on its own shell. These are the same values:
+   lib/public-words.test.ts compares the two lists, both ways. */
+/* Night: chosen by hand, or by the system when nothing is chosen. Tailwind writes the rules below out
+   for both, so there is one list. */
+@custom-variant night {
+  html[data-theme="dark"] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) & {
+      @slot;
+    }
+  }
 }
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme]) :is(.front, .tf-page)[data-tempo-flow] {
+:is(.front, .tf-page)[data-tempo-flow] {
+  @variant night {
     color-scheme: dark;
     --tp-ground: rgb(18 22 29);
     --tp-paper: rgb(26 32 42);

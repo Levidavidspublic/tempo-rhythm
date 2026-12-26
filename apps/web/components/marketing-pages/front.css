@@ -49,6 +49,7 @@
   background: url("../flow/art/paper.svg");
 }
 .front::after {
+  opacity: var(--front-wash, 1);
   background:
     radial-gradient(
       ellipse 360px 300px at 5% 8%,
@@ -61,12 +62,19 @@
       transparent 88%
     );
 }
-html[data-theme="dark"] .front::after {
-  opacity: 0.16;
+@custom-variant night {
+  html[data-theme="dark"] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) & {
+      @slot;
+    }
+  }
 }
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme]) .front::after {
-    opacity: 0.16;
+.front {
+  @variant night {
+    --front-wash: 0.16;
   }
 }
 .front :is(h1, h2, h3) {
@@ -103,9 +111,21 @@ html[data-theme="dark"] .front::after {
   color: var(--tp-ink-muted);
 }
 
-/* One row at every width: the mark, the theme and Sign in. */
+/* Large text makes the page longer, never wider: columns shrink and buttons take a second line. */
+.front [data-slot="button"] {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.front-hero, .front-contact, .front-coach, .front-join) > * {
+  min-width: 0;
+}
+
+/* One row at every width: the mark, the theme and Sign in. Only much larger text takes two. */
 .front-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 76px;
@@ -139,9 +159,11 @@ html[data-theme="dark"] .front::after {
 .front-hills {
   height: clamp(88px, 14vw, 190px);
   background: url("../flow/art/mountains.svg") bottom center / 100% 100% no-repeat;
+  mask-image: linear-gradient(#000 45%, transparent);
 }
 /* On a short page they stand at the foot of the screen. */
 .front-hills:last-child {
+  mask-image: none;
   position: absolute;
   inset: auto 0 0;
   z-index: -1;
@@ -374,7 +396,15 @@ html[data-theme="dark"] .front::after {
   flex-wrap: wrap;
   margin-inline-start: -16px;
 }
-@media (max-width: 859px) {
+@media (max-width: 360px) {
+  .front-head {
+    gap: 4px;
+  }
+  .front-head [data-slot="button"] {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 959px) {
   .front-links,
   .front-wide {
     display: none;

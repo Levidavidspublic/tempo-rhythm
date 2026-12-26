@@ -58,7 +58,10 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
     }
   }
 
-  return <WaitlistView lang="en" note={note} status={status} onSubmit={onSubmit} />;
+  /** An answer belongs to the address it was sent with. Typing another one takes it away. */
+  const onEdit = () => setStatus((now) => (now === "sending" ? now : "idle"));
+
+  return <WaitlistView lang="en" note={note} status={status} onSubmit={onSubmit} onEdit={onEdit} />;
 }
 
 export function WaitlistView({
@@ -66,11 +69,13 @@ export function WaitlistView({
   note,
   status,
   onSubmit,
+  onEdit,
 }: {
   lang: Lang;
   note: ReactNode;
   status: Status;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onEdit?: () => void;
 }) {
   const text = copy.en;
   // Leave the uncontrolled input editable while scripts load. A disabled
@@ -91,7 +96,15 @@ export function WaitlistView({
           maxWidth: "520px",
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: "1 1 260px" }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+            flex: "1 1 260px",
+            minWidth: "0",
+          }}
+        >
           <label
             htmlFor="tf-email-hero"
             style={{
@@ -114,7 +127,12 @@ export function WaitlistView({
             placeholder="you@example.com"
             required
             maxLength={254}
+            // Locked, not disabled, while it is sent: focus stays where it is.
+            readOnly={status === "sending"}
+            onChange={onEdit}
             style={{
+              width: "100%",
+              minWidth: "0",
               height: "48px",
               boxSizing: "border-box",
               padding: "0 16px",

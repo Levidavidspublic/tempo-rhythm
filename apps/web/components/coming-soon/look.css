@@ -1,6 +1,17 @@
 /* What the approved look asks of this page, on top of the design export: day and night, quiet
    sign-in, a header of one row, and nothing that repeats in a rhythm. The export's own stylesheet
    (export.generated.css) stays as it is, so this file comes after it. */
+/* The same variant as in ../marketing-pages/night.css. */
+@custom-variant night {
+  html[data-theme="dark"] & {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) & {
+      @slot;
+    }
+  }
+}
 .tf-page {
   --tf-glass: rgba(251, 249, 244, 0.58);
   --tf-glass-low: rgba(251, 249, 244, 0.66);
@@ -13,25 +24,10 @@
   --tf-glow: rgba(247, 243, 234, 0.97);
   --tf-band: var(--tp-accent);
   --tf-on-band: var(--tp-ground);
-  --tf-on-band-low: var(--tp-accent-wash);
+  --tf-on-band-low: var(--tp-ground);
 }
-html[data-theme="dark"] .tf-page {
-  --tf-glass: var(--tp-glass);
-  --tf-glass-low: var(--tp-glass);
-  --tf-rim: var(--tp-line);
-  --tf-gleam: transparent;
-  --tf-cast: rgba(0, 0, 0, 0.6);
-  --tf-hair: var(--tp-line);
-  --tf-sea: var(--tp-accent-wash);
-  --tf-sea-low: var(--tp-paper);
-  --tf-glow: rgba(242, 236, 226, 0.14);
-  --tp-wave-light: var(--tp-wave-wash);
-  --tf-band: var(--tp-accent-wash);
-  --tf-on-band: var(--tp-ink);
-  --tf-on-band-low: var(--tp-ink-muted);
-}
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme]) .tf-page {
+.tf-page {
+  @variant night {
     --tf-glass: var(--tp-glass);
     --tf-glass-low: var(--tp-glass);
     --tf-rim: var(--tp-line);
@@ -64,6 +60,12 @@ html[data-theme="dark"] .tf-page {
 }
 .tf-page .tf-petal[class] {
   opacity: 0.8;
+}
+/* No petal lies behind the words. */
+@media (max-width: 1199px) {
+  .tf-page .tf-petal[class] {
+    display: none;
+  }
 }
 
 .tf-page .tf-tab[data-slot] {
@@ -113,7 +115,22 @@ html[data-theme="dark"] .tf-page {
 .tf-launch #signin .tf-beta[class] {
   color: var(--tf-on-band);
 }
+/* Large text makes the page longer, never wider. */
+.tf-page :is(h1, h2, h3, p, li, label, a, button) {
+  overflow-wrap: break-word;
+}
+.tf-page [data-slot="button"] {
+  max-width: 100%;
+  white-space: normal;
+}
 @media (max-width: 640px) {
+  /* The first view holds the words, the field and the button. */
+  .tf-page #top > div:has(form) {
+    padding-top: 24px !important;
+  }
+  .tf-page #top .tf-wc-layer[class] {
+    opacity: 0.6;
+  }
   .tf-page .tf-inside > div {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -141,5 +158,22 @@ html[data-theme="dark"] .tf-page {
   }
   .tf-launch header .tf-beta[class] {
     padding-inline: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .tf-page #top[id] {
+    padding-top: 8px !important;
+  }
+  .tf-page #top > div:has(form) {
+    padding-top: 12px !important;
+  }
+  .tf-page #top h1[class] {
+    margin-top: 12px !important;
+    font-size: 34px !important;
+  }
+  .tf-page #top h1 + p[class] {
+    margin-block: 12px 16px !important;
+    font-size: 17px !important;
+    line-height: 1.5 !important;
   }
 }
