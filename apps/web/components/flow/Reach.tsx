@@ -111,7 +111,11 @@ export function CoachMessage({
 }) {
   const { cal } = useFlow();
   const { from, open, later } = said[item.kind];
-  // The sentence of a morning or a start names hours itself, as it was sent. One card has one clock.
+  // The morning summary includes wall times after each scheduled title.
+  const body = item.kind === "morning"
+    ? item.body.replace(/ at ([01]\d:[0-5]\d|2[0-3]:[0-5]\d)(?=[,.]| and |$)/g,
+        (_, at) => " at " + words(cal.timeZone).wall(at))
+    : item.body;
   const clock = item.kind === "morning" || item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
   return (
     <>
@@ -122,7 +126,7 @@ export function CoachMessage({
         </small>
       </div>
       <p dir="auto" className="reach-said">
-        {item.body}
+        {body}
       </p>
       <div className="line">
         <Button className="primary" onClick={() => answer("open")}>
