@@ -41,6 +41,7 @@ function FirstStep({ taskId, title, saved, remember }: {
   const [step, show] = useState<Step>();
   const gate = useHelpGate();
   const warning = gate.read(title);
+  const stuck = useRef<HTMLButtonElement>(null);
   const [help, setHelp] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const [asking, wait] = useState(false);
@@ -78,6 +79,7 @@ function FirstStep({ taskId, title, saved, remember }: {
             show(undefined);
           }
           setHelp(false);
+          requestAnimationFrame(() => stuck.current?.focus());
         }} />
       </Card>
     );
@@ -94,7 +96,7 @@ function FirstStep({ taskId, title, saved, remember }: {
           go("tracking");
         }}>{focus ? "Open current timer" : "Start"}</Button>
         {!mock && (
-          <Button className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
+          <Button ref={stuck} className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
         )}
       </div>
     </Card>

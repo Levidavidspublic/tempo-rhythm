@@ -59,6 +59,7 @@ function Stuck() {
 
   const title = tasks.find((task) => task._id === taskId)?.title ?? "";
   const gate = useHelpGate();
+  const field = useRef<HTMLInputElement>(null);
   const worried = gate.read(text, [title], title);
   const [closed, close] = useState(false);
   async function ask(nextDone: string[], nextTooBig: string[]) {
@@ -108,6 +109,7 @@ function Stuck() {
   const emergency = emergencyAnswer(step?.firstStep);
   function closeHelp() {
     gate.close(worried);
+    requestAnimationFrame(() => field.current?.focus());
     close(true);
     show(undefined);
   }
@@ -143,6 +145,7 @@ function Stuck() {
             />
           )}
           <Field
+            ref={field}
             label="What is in the way? (optional)"
             value={text}
             maxLength={1000}

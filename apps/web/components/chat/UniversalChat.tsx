@@ -260,6 +260,11 @@ export function UploadChips({ uploads }: { uploads: readonly UploadChip[] }) {
 export function UniversalChatView(props: UniversalChatViewProps) {
   const { t } = useLocale();
   const inputId = useId();
+  const wasHelping = useRef(false);
+  useEffect(() => {
+    if (wasHelping.current && !props.help) document.getElementById(inputId)?.focus();
+    wasHelping.current = !!props.help;
+  }, [inputId, props.help]);
   const { turns, busy, error, notice, input } = props;
   const fileRef = useRef<HTMLInputElement>(null);
   return (

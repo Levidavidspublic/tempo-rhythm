@@ -2058,6 +2058,7 @@ test("help panel before asking for a step on Today", async () => {
       await seen(panel.locator("a").first()).toHaveAttribute("href", "tel:101");
       await panel.getByText("Close").click();
       await seen(button("I'm stuck")).toBeVisible();
+      await seen(button("I'm stuck")).toBeFocused();
     }
     await close();
   }

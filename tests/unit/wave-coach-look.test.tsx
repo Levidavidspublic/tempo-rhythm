@@ -605,6 +605,7 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
         await check(phones.last()).toHaveAttribute("href", "tel:1201");
         await panel.getByText("Close", { exact: true }).click();
         await check(box).toHaveValue(text);
+        await check(box).toBeFocused();
         await check(panel).toHaveCount(0);
         if (screen === "jobs" || screen === "capture") await action.click();
         else await box.press("Enter");

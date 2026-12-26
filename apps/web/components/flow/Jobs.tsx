@@ -50,6 +50,7 @@ function JobList() {
   // "Who is doing what" opens this screen with one job's id.
   const { run, id: chosen } = useFlow();
   const gate = useHelpGate();
+  const returnTo = useRef<HTMLElement | null>(null);
   const [help, setHelp] = useState<Warning>();
   const [jobs, setJobs] = useState<Job[]>();
   const [cards, setCards] = useState<Proposal[]>([]);
@@ -141,11 +142,13 @@ function JobList() {
           if (warning) {
             event.preventDefault();
             event.stopPropagation();
+            const form = event.target;
+            returnTo.current = form.querySelector("input:focus, textarea:focus") ?? form.querySelector("textarea");
             setHelp(warning);
           }
         }}
       >
-        {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); }} />}
+        {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); returnTo.current?.focus(); }} />}
         <Form
           clear
           label="Plan this job"
