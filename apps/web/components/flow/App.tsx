@@ -34,6 +34,9 @@ import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Directory, entries, type Entry } from "./shell/Directory";
 
+// A pending receipt can add a task read even on screens that load tasks separately.
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
+
 const Find = lazy(() => import("./shell/Find"));
 
 type Props = {
@@ -224,7 +227,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
-          let data = key === "tasks" && ["today", "plan", "tasks", "project", "board"].includes(screen)
+          let data = key === "tasks" && plannedTaskScreens.has(screen)
             ? await plannedTasks(client, uid, mock)
             : await client.list(uid, key);
           if (key === "flow_items") {
