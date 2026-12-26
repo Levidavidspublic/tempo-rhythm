@@ -2424,30 +2424,67 @@ test("ProposalCard refusal never flashes Saved in the workspace", async () => {
   }));
 }, 30000);
 
-test("Tasks keeps all five views on one reachable row", async () => {
+for (const [width, twice] of [[320, false], [320, true], [390, false], [390, true]] as const) {
   for (const dir of ["ltr", "rtl"]) {
-    const { page, close } = await show({ path: "/tasks", letters: "own" }, 390);
-    try {
-      await page.locator(".tf").evaluate((el, direction) => el.setAttribute("dir", direction), dir);
-      const buttons = page.locator(".segmented button");
-      await seen(buttons).toHaveCount(5);
-      if (dir === "rtl") {
-        const labels = [routes.tasks, routes.priority, routes.energy, routes.checklists, routes.projects].map(r => r.he);
-        await buttons.evaluateAll((all, names) => all.forEach((el, i) => { el.textContent = names[i]; }), labels);
+    test(`Tasks keeps each view in the row at ${width} ${twice ? 200 : 100}% ${dir}`, async () => {
+      const { page, close } = await show({ path: "/tasks", letters: "own", twice }, width);
+      const row = page.locator(".segmented");
+      const buttons = row.getByRole("button");
+      const views = [routes.tasks, routes.priority, routes.energy, routes.checklists, routes.projects];
+      async function prepare() {
+        await seen(buttons).toHaveCount(5);
+        if (dir === "rtl") {
+          await row.evaluate((el, names) => {
+            el.closest(".tf")!.setAttribute("dir", "rtl");
+            el.querySelectorAll("button").forEach((button, i) => { button.textContent = names[i]; });
+          }, views.map(r => r.he));
+        }
       }
-      const boxes = await buttons.evaluateAll(all => all.map(el => el.getBoundingClientRect().toJSON()));
-      expect(boxes.map(b => b.top)).toEqual(boxes.map(() => boxes[0].top));
-      expect(boxes.every(b => b.height >= 44)).toBe(true);
-      expect(boxes[0].left > boxes[4].left).toBe(dir === "rtl");
-      for (const button of await buttons.all()) {
-        await button.scrollIntoViewIfNeeded();
-        await button.focus();
-        await seen(button).toBeInViewport({ ratio: 1 });
+      async function inside(index: number) {
+        await page.waitForFunction(i => {
+          const row = document.querySelector(".segmented")!;
+          const box = row.getBoundingClientRect();
+          const tab = row.querySelectorAll("button")[i].getBoundingClientRect();
+          if (tab.width > box.width) {
+            const start = getComputedStyle(row).direction === "rtl" ? "right" : "left";
+            return Math.abs(tab[start] - box[start]) <= 1;
+          }
+          return tab.left >= box.left - 1 && tab.right <= box.right + 1;
+        }, index, { timeout: 2000 });
+        expect(await page.evaluate(() => [document.documentElement.scrollWidth, scrollX, document.querySelector(".content")!.scrollLeft])).toEqual([width, 0, 0]);
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    } finally { await close(); }
+      try {
+        await prepare();
+        const boxes = await buttons.evaluateAll(all => all.map(el => el.getBoundingClientRect().toJSON()));
+        expect(boxes.map(b => b.top)).toEqual(boxes.map(() => boxes[0].top));
+        expect(boxes.every(b => b.height >= 44)).toBe(true);
+        expect(boxes[0].left > boxes[4].left).toBe(dir === "rtl");
+        await page.mouse.click(boxes[0].x + boxes[0].width / 2, boxes[0].y + boxes[0].height / 2);
+        await inside(0);
+        for (const [step, i] of [1, 2, 3, 4, 3, 2, 1, 0].entries()) {
+          await page.keyboard.press(step < 4 ? "Tab" : "Shift+Tab");
+          await seen(buttons.nth(i)).toBeFocused();
+          await inside(i);
+        }
+        for (const i of [3, 2, 1, 0]) {
+          await page.evaluate(path => (window as Win).go(path), views[i].path);
+          await seen(buttons.nth(i)).toHaveAttribute("aria-current", "page");
+          await prepare();
+          await inside(i);
+        }
+        // Press the exposed end of an oversized tab, without any test-driven scrolling.
+        await buttons.nth(1).evaluate(el => { el.style.minWidth = "120%"; });
+        const edge = (await row.boundingBox())!;
+        const wide = (await buttons.nth(1).boundingBox())!;
+        expect(wide.width).toBeGreaterThan(edge.width);
+        const x = dir === "rtl" ? wide.x + wide.width - 8 : wide.x + 8;
+        await page.mouse.click(x, wide.y + wide.height / 2);
+        await seen(buttons.nth(1)).toBeFocused();
+        await inside(1);
+      } finally { await close(); }
+    }, 45000);
   }
-}, 30000);
+}
 
 test("Tasks gives Quick add a full title row at 320 with tomorrow selected", async () => {
   const { page, close } = await show({ path: "/tasks", letters: "own" }, 320);
@@ -2483,10 +2520,14 @@ test("Next small step and board text and controls sit inside the card", async ()
   }
 }, 45000);
 
-test("the morning plan uses the ruler clock", async () => {
-  const reach = [{ kind: "morning", body: "One thing for today: Paint at 07:31. Shall we start there?", sentAt: Date.parse("2026-12-27T07:31:00+02:00") }];
-  const { page, close } = await show({ reach, locale: "en-US", mood: null }, 390);
+test("the morning card and From the coach preserve titles and unstructured times", async () => {
+  const body = "One thing for today: “Call at 14:30, then write at 15:30” at 07:31. Shall we start there?";
+  const item = { kind: "morning", body, sentAt: Date.parse("2026-12-27T07:31:00+02:00") };
+  const { page, close } = await show({ reach: [item, { ...item, state: "opened" }], locale: "en-US", mood: null }, 390);
   try {
-    await seen(page.locator(".reach-said")).toContainText("Paint at 7:31 AM", { timeout: 3000 });
+    await seen(page.locator(".reach-said")).toHaveText(body);
+    await page.evaluate(() => (window as Win).go("/notifications"));
+    await seen(page.locator(".reach-list .reach-said")).toHaveText(body);
+    await seen(page.locator(".reach-list small")).toContainText("7:31 AM");
   } finally { await close(); }
-}, 15000);
+}, 45000);

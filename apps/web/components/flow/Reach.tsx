@@ -102,6 +102,12 @@ function Pause({ settings, done }: { settings: ReachSettings; done: () => void }
   );
 }
 
+// The inbox supplies the sent sentence, not the scheduled entries. A time inside
+// it may be part of a title. Format only structured timestamps such as sentAt.
+function CoachBody({ item }: { item: ReachItem }) {
+  return <p dir="auto" className="reach-said">{item.body}</p>;
+}
+
 export function CoachMessage({
   item,
   answer,
@@ -111,11 +117,6 @@ export function CoachMessage({
 }) {
   const { cal } = useFlow();
   const { from, open, later } = said[item.kind];
-  // The morning summary includes wall times after each scheduled title.
-  const body = item.kind === "morning"
-    ? item.body.replace(/ at ([01]\d:[0-5]\d|2[0-3]:[0-5]\d)(?=[,.]| and |$)/g,
-        (_, at) => " at " + words(cal.timeZone).wall(at))
-    : item.body;
   const clock = item.kind === "morning" || item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
   return (
     <>
@@ -125,9 +126,7 @@ export function CoachMessage({
           <time dateTime={new Date(item.sentAt).toISOString()}>{clock}</time>
         </small>
       </div>
-      <p dir="auto" className="reach-said">
-        {body}
-      </p>
+      <CoachBody item={item} />
       <div className="line">
         <Button className="primary" onClick={() => answer("open")}>
           {open}
@@ -498,9 +497,7 @@ export function Notifications() {
                     {said[item.kind].from} · {when(item.sentAt)} · {states[item.state]}
                     {item.state === "snoozed" && ` at ${when(item.dueAt)}`}
                   </small>
-                  <p dir="auto" className="reach-said">
-                    {item.body}
-                  </p>
+                  <CoachBody item={item} />
                 </li>
               ))}
             </ul>

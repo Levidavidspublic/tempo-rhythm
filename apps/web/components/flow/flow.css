@@ -811,18 +811,20 @@
   color: var(--tp-ink-muted);
   border-radius: 8px;
 }
-/* The task views scroll within their group when the labels need more room. */
-.tf:is([data-screen="tasks"], [data-screen="priority"], [data-screen="energy"], [data-screen="checklists"]) .segmented {
-  max-inline-size: 100%;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  gap: var(--tp-space-1);
-}
-.tf:is([data-screen="tasks"], [data-screen="priority"], [data-screen="energy"], [data-screen="checklists"]) .segmented button {
-  flex: none;
-  min-height: 44px;
-  white-space: nowrap;
-  padding-inline: var(--tp-space-1);
+/* Keep the desktop spacing when the task views have room. */
+@media (max-width: 640px) {
+  .tf[data-tempo-flow] .segmented {
+    max-inline-size: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: var(--tp-space-1);
+  }
+  .tf[data-tempo-flow] .segmented button {
+    flex: none;
+    min-height: 44px;
+    white-space: nowrap;
+    padding-inline: var(--tp-space-1);
+  }
 }
 .tf .segmented :is([aria-pressed="true"], [aria-current="page"]) {
   background: var(--tp-paper);
