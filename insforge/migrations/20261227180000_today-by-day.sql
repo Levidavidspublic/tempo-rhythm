@@ -1,4 +1,4 @@
--- Undo: insforge/undo/today_by_day.sql. Match taskDay in lib/projects/board.ts.
+-- Undo: insforge/undo/20261227180000_today-by-day.sql. Match taskDay in lib/projects/board.ts.
 -- Only a deadline today overrides the planned day.
 create function public.task_day_bucket(planned date, deadline bigint, d date, zone text)
 returns text language sql stable set search_path = pg_catalog, pg_temp as $$
