@@ -746,15 +746,25 @@ export const steps: AreaStep[] = [
 			// Another person, with their own session. Their welcome screen belongs to their own walk, so only the address is used.
 			const [{ since }] = await w.rows`select (extract(epoch from clock_timestamp())*1000)::bigint as since`;
 			// Their own day: an earlier step may have left them on another clock, where it is already tomorrow.
-			const [saved] = await w.rows`select time_zone from user_preferences where user_id = ${w.other.id} and deleted_at is null`;
+			const [saved] = await w.rows`select time_zone from user_preferences where user_id = ${w.other.id} and deleted_at is null and zone_chosen`;
 			const theirDay = await w.page.evaluate((zone) => new Intl.DateTimeFormat("sv-SE", zone ? { timeZone: zone } : {}).format(), (saved?.time_zone as string | null) ?? null);
 			await w.rows`insert into tasks(user_id,title,status,priority,flexibility,do_on,created_at,updated_at) values(${w.other.id},${own},'todo','high','fixed',${theirDay}::date,1,1)`;
 			const leave = async () => {
 				await w.page.locator("header .exit").click();
 				await w.page.waitForURL(/\/sign-in/);
 			};
-			await leave();
-			try {
+			// Every part runs, also after a fault, so the next steps have the first person again. The first fault is the one that is told.
+			let fault: unknown;
+			const part = async (run: () => Promise<unknown>) => {
+				try {
+					await run();
+				} catch (error) {
+					if (fault === undefined) fault = error;
+					else console.log(`INFO ${w.width} after that fault: ${error}`);
+				}
+			};
+			await part(async () => {
+				await leave();
 				await w.signBackIn(true);
 				const theirs = await w.page.evaluate(async () => {
 					const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
@@ -762,15 +772,16 @@ export const steps: AreaStep[] = [
 					return (await r.json()) as { text: string };
 				});
 				assert(theirs.text?.includes(own) && !theirs.text.includes(first), `the other person heard: ${JSON.stringify(theirs).slice(0, 400)}`);
-			} finally {
-				await w.rows`update tasks set deleted_at = 1 where user_id = ${w.other.id} and title = ${own}`;
-				await w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title in (${first}, ${later})`;
-				await w.rows`delete from messages where user_id = ${w.other.id} and created_at >= ${since}`;
-				await w.rows`delete from conversations where user_id = ${w.other.id} and created_at >= ${since}`;
-				// Also after a fault: the next steps belong to the first person.
+			});
+			await part(() => w.rows`update tasks set deleted_at = 1 where user_id = ${w.other.id} and title = ${own}`);
+			await part(() => w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title in (${first}, ${later})`);
+			await part(() => w.rows`delete from messages where user_id = ${w.other.id} and created_at >= ${since}`);
+			await part(() => w.rows`delete from conversations where user_id = ${w.other.id} and created_at >= ${since}`);
+			await part(async () => {
 				if (!w.page.url().includes("/sign-in")) await leave();
-				await w.signBackIn();
-			}
+			});
+			await part(() => w.signBackIn());
+			if (fault !== undefined) throw fault;
 		},
 	},
 ];
