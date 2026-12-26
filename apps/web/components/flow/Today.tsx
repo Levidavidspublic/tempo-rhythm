@@ -144,9 +144,10 @@ export function Today() {
     // Even a matching day needs the version check. Another tab may have moved it.
     setChange(undefined);
     run(() => saveTodayTask(client, uid, mock, task, { doOn }), () => {
-      const due = task.dueAt == null ? "" : new Intl.DateTimeFormat("en-GB", {
-        timeZone: cal.timeZone, day: "numeric", month: "long",
-      }).format(task.dueAt);
+      const on = cal.dueDay(task);
+      const due = on && new Intl.DateTimeFormat("en-GB", {
+        timeZone: "UTC", day: "numeric", month: "long",
+      }).format(new Date(on));
       setChange({
         id: task._id, day, bring: !!doOn && doOn > day,
         message: !doOn && due ? "Still due " + due : doOn ? "Planned for " + dates.day(doOn) : "No date",
@@ -210,7 +211,7 @@ export function Today() {
     next: isNext && {
       id: isNext._id, title: isNext.title, priority: isNext.priority, status: isNext.status,
       picked: top.includes(isNext._id), dueAt: isNext.dueAt, minutes: isNext.timeEstimate,
-      timed: isNext.dueAt != null && isNext.dueAt > from && isNext.dueAt < to,
+      timed: !isNext.dueOn && isNext.dueAt != null && isNext.dueAt > from && isNext.dueAt < to,
     },
     items,
     ...(idea && { idea: {

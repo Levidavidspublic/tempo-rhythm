@@ -278,7 +278,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
   const text = usePlannerText("task:" + task._id, task.title, task.description ?? "", {
-    due: task.dueAt == null ? "" : cal.date(task.dueAt),
+    due: cal.dueDay(task) ?? "",
     duration: String(task.timeEstimate ?? ""),
     priority: task.priority,
     energy: task.energy ?? "",
@@ -301,7 +301,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
             description: value(d, "description") || null,
             status,
             completedAt: status === "done" ? (task.completedAt ?? Date.now()) : null,
-            dueAt: due ? cal.at(due) : null,
+            ...cal.dueChange(task, due),
             priority: value(d, "priority") as Level,
             energy: (value(d, "energy") as Level) || null,
             timeEstimate: Number(value(d, "duration")) || null,

@@ -597,19 +597,23 @@ export const steps: AreaStep[] = [
       await fits(w);
       await w.button("Discard").click();
       // What the pretend model says it got about labels, read back from the saved card.
-      const planned = async () => {
+      const checkPlan = async () => {
         const [task] = await w.rows`insert into tasks(user_id,title,status,priority,time_estimate,created_at,updated_at) values(${user.id},'Buy twine','todo','high',10,9,9) returning id`;
         try {
-          assert.equal((await call(w, "plan_day", { date: cal.date(), text: "Each morning I print labels. Say what you got about labels" })).status, 200);
-          return (await waiting(w)).map((card) => card.why).filter((why) => why?.startsWith("Got: "));
+          const { status, data } = await call(w, "plan_day", { date: cal.date(), text: "Each morning I print labels. Say what you got about labels" });
+          assert.equal(status, 200, "HTTP " + status + " planning labels");
+          const cards = await waiting(w);
+          const got = cards.map((card) => card.why).filter((why) => why?.startsWith("Got: "));
+          const right = "Got: I print 102 labels each morning";
+          const facts = got.map((why) => why === "Got:" ? "empty" : why?.includes("10²") ? "old" : why === right ? "correct" : "other");
+          assert.deepEqual(got, [right], `missing labels echo: got [${facts}], cards=${cards.length}, waiting=${data?.waiting === true}`);
         } finally {
           // Also after a failure, so the next steps find the day as it was.
           await w.rows`update flow_proposals set status = 'rejected' where user_id = ${user.id} and status = 'pending'`;
           await w.rows`update tasks set deleted_at = 1 where id = ${task.id}`;
         }
       };
-      const right = ["Got: I print 102 labels each morning"];
-      assert.deepEqual(await planned(), right);
+      await checkPlan();
       const clay = (n: number) => Array.from({ length: n }, (_, i) => `- Review clay number ${i + 1}`);
       await show(clay(200).join("\n"));
       await w.button("Save 200").click();
@@ -633,7 +637,7 @@ export const steps: AreaStep[] = [
       await w.button("Save 202").click();
       await page.getByText("Saved 202 memories").waitFor({ timeout: 60000 });
       await page.locator(ready).waitFor();
-      assert.deepEqual(await planned(), right);
+      await checkPlan();
       const rows = await live();
       assert(rows.includes("I print 102 labels each morning"));
       assert(!rows.includes("I print 10² labels each morning"));
@@ -1403,7 +1407,10 @@ export const steps: AreaStep[] = [
       assert(data.proposals.every((p: { kind: string; status: string }) => p.kind === "block" && p.status === "pending"));
       assert.equal(await count(w, "time_blocks"), blocks);
       for (const op of ["save_plan", "words", "memories"]) assert.equal((await call(w, op)).status, 400);
-      assert.equal((await call(w, "plan", { date: cal.date() })).data.skills[0]?.text, name);
+      const used = await call(w, "plan", { date: cal.date() });
+      assert.equal(used.status, 200, "HTTP " + used.status + " reading the plan");
+      const first = used.data.skills[0]?.text;
+      assert.equal(first, name, `missing planner skill: got ${first === undefined ? "none" : first === "Slow morning plan" ? "Slow morning plan" : "other"}, skills=${used.data.skills.length}`);
       for (const p of data.proposals) await area(w, "coach", "proposals.reject", { id: p.id });
       // A plan with no card left says nothing about what it used.
       assert.deepEqual((await call(w, "plan", { date: cal.date() })).data, { memories: [], skills: [] });

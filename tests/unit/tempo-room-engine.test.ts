@@ -623,3 +623,35 @@ test("concurrent unkeyed questions both save and both get an answer", async () =
   expect(first.results).toMatchObject([{ outcome: "reply" }]);
   expect(second.results).toMatchObject([{ outcome: "reply" }]);
 });
+
+for (const id of ["29087f09-2983-4960-9217-2663c12f1d2a", "29087f09-2983-4960-9217-2663b12f1d2a"]) {
+  test("identifier in a room app request reaches the permission check unchanged " + id, async () => {
+    const path = "tools.paper.find";
+    const values: unknown[] = [];
+    const inputs = [id, JSON.stringify({ page: id })];
+    for (const value of inputs) {
+      const w = world({ handles: ["coach"] });
+      Object.assign(w.agents[0], { version: 1, apps: [{ path, read: true, write: false }] });
+      const builtin = fakeAdapter({ replies: { coach: { kind: "final", text: "Looking it up.", call: { path, value } } } });
+      await postMessage(U, { room: ROOM, sender: human, body: "@coach find my garden page" }, {
+        db: async (name, args) => {
+          if (name === "room") return w.db(name, args);
+          if (name === "flow_rooms" && args.op === "_request") values.push((args.a as Input).value);
+          return { allowed: false };
+        },
+        tools: [{ path, field: "query", read: true }],
+        adapters: { builtin },
+      });
+    }
+    expect(values).toEqual(inputs);
+  });
+  test("identifier inside a room app result keeps its history " + id, () => {
+    const text = 'Found it.\n' + JSON.stringify({ page: id, title: "Garden" });
+    const prompt = roomPrompt({
+      contract: "tempo-room/v1", roomId: ROOM, to: "coach", from: { kind: "human", handle: "human" },
+      verb: "chat", text: "open it", brief: null, hop: 0,
+      history: [{ from: "coach", text }, { from: "human", text: "open it" }],
+    }, { handle: "coach", display_name: "Coach" });
+    expect(prompt.some((message) => message.content.includes(text))).toBe(true);
+  });
+}

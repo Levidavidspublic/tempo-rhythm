@@ -22,7 +22,7 @@ export type Phrase = {
   source: "user" | "derived";
   status: "accepted" | "proposed" | "rejected";
 };
-export type PlanRow = { id: string; title: string; dueAt: number };
+export type PlanRow = { id: string; title: string; dueAt: number; dueOn?: string };
 export type Details = {
   title: string;
   startMinute: number;
@@ -55,6 +55,8 @@ export type Fields = {
     flexibility?: "fixed" | "elastic" | null;
     doOn?: string | null;
     dueAt?: number | null;
+    /** The day, when only a day was chosen. Null: an hour was chosen, or nothing is known. */
+    dueOn?: string | null;
     completedAt?: number | null;
     projectId?: string | null;
     projectName?: string | null;

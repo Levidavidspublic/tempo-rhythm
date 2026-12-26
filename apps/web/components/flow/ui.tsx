@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -198,6 +199,20 @@ export function To({
     </Button>
   );
 }
+// Scroll only the view switcher. Native focus can leave a partly visible button clipped.
+function revealView(button: HTMLElement) {
+  const row = button.parentElement;
+  if (!row || row.scrollWidth <= row.clientWidth) return;
+  const box = row.getBoundingClientRect();
+  const tab = button.getBoundingClientRect();
+  const left = tab.left - box.left;
+  const right = tab.right - box.right;
+  const offset = tab.width > box.width
+    ? getComputedStyle(row).direction === "rtl" ? right : left
+    : Math.min(0, left) + Math.max(0, right);
+  row.scrollBy({ left: offset, behavior: "instant" });
+}
+
 export function Links({
   to,
   segmented = false,
@@ -208,16 +223,36 @@ export function Links({
   primary?: Screen;
 }) {
   const { screen: active } = useFlow();
+  const group = useRef<HTMLDivElement>(null);
+  const selected = segmented ? to.find(screen => screen === active) : undefined;
+  useLayoutEffect(() => {
+    const row = group.current;
+    if (!row || !selected) return;
+    const reveal = () => {
+      const button = row.querySelector<HTMLElement>("button:focus") ??
+        row.querySelector<HTMLElement>('button[aria-current="page"]');
+      if (button) revealView(button);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    for (const button of row.querySelectorAll("button")) observer.observe(button);
+    return () => observer.disconnect();
+  }, [selected]);
   const links = to.map((screen) => (
     <To
       key={screen}
       screen={screen}
+      onFocus={segmented ? event => revealView(event.currentTarget) : undefined}
       aria-current={active === screen ? "page" : undefined}
       className={primary === screen ? "primary" : undefined}
     />
   ));
   return segmented ? (
-    <ButtonGroup orientation="apart" className="segmented">
+    <ButtonGroup ref={group} orientation="apart" className="segmented" onClickCapture={event => {
+      const button = (event.target as Element).closest("button");
+      if (button) revealView(button);
+    }}>
       {links}
     </ButtonGroup>
   ) : (

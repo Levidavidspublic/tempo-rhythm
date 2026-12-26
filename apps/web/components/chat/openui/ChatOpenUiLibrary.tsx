@@ -21,6 +21,13 @@ const box = {
   minWidth: 0,
 } as const;
 
+function checklistDirection(text: string) {
+  const words = text.match(/\p{L}[\p{L}\p{M}]*/gu) ?? [];
+  const rtl = words.filter(word => /^[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(word)).length;
+  if (rtl * 2 === words.length) return "auto";
+  return rtl * 2 > words.length ? "rtl" : "ltr";
+}
+
 function ChecklistView({ title, items }: { title: string; items: readonly string[] }) {
   const titleId = useId();
   const list = items.slice(0, MAX_ITEMS);
@@ -30,6 +37,7 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
     <section
       className="tp-chat-card"
       data-component="ChatChecklist"
+      dir={checklistDirection([title, ...list].join(" "))}
       aria-labelledby={titleId}
       style={box}
     >
@@ -37,7 +45,7 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
         <strong id={titleId} dir="auto" style={{ overflowWrap: "anywhere" }}>
           {title}
         </strong>
-        <span className="tp-muted tp-small tp-num">
+        <span dir="ltr" className="tp-muted tp-small tp-num">
           {count}/{list.length}
         </span>
       </p>

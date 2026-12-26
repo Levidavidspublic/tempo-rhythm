@@ -34,6 +34,8 @@ declare
     $q$flow_capture(gen_random_uuid(),'list','{}')$q$,
     $q$flow_pages(gen_random_uuid(),'list','{}')$q$,
     $q$flow_pages(gen_random_uuid(),'save_tasks','{}','')$q$,
+    $q$flow_pages(gen_random_uuid(),'create_week','{}','','2026-12-28'::date)$q$,
+    $q$flow_pages(gen_random_uuid(),'from_template','{}','',gen_random_uuid())$q$,
     $q$flow_coach(gen_random_uuid(),'list','{}')$q$,
     $q$flow_reach(gen_random_uuid(),'list','{}')$q$,
     $q$flow_jobs(gen_random_uuid(),'list','{}')$q$,

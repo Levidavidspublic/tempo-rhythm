@@ -82,7 +82,7 @@ export function dayProposal(card: Proposal, planZone: string, preference: string
   // The shared editor reads wall fields from the stored payload and converts
   // a changed start with its calendar. Both must use the saved plan's zone.
   return {
-    proposal: { ...card, payload: preview.editorPayload, why },
+    proposal: { ...card, payload: preview.editorPayload, why: card.status === "rejected" ? card.why : why },
     cal: calendar(planZone),
     dayNote: planZone === preference ? undefined :
       `Your plan uses ${planZone} time and your setting is ${preference}. To move this to another day, accept it first, then move the block on your plan.`,
@@ -90,7 +90,8 @@ export function dayProposal(card: Proposal, planZone: string, preference: string
   };
 }
 
-function DayCard({ card, planZone, onEdit }: {
+function DayCard({ card, planZone, onEdit, onRefused }: {
+  onRefused: (card: Proposal) => void;
   card: Proposal;
   planZone: string;
   onEdit: (id: string, editing: boolean) => void;
@@ -150,12 +151,14 @@ function DayCard({ card, planZone, onEdit }: {
         {notice && <p role="alert">{notice}</p>}
       </>, form)}
       <Context.Provider value={{ ...flow, cal }}>
-        <ProposalCard area="today" proposal={proposal} />
+        <ProposalCard area="today" proposal={proposal} onRefused={onRefused} />
       </Context.Provider>
       {repair && (
-        <Button className="primary" onClick={() => run(() => callToday("accept_repaired_block", {
-          id: card.id,
-        }))}>Accept</Button>
+        <Button className="primary" onClick={() => run(async () => {
+          const out = await callToday<{ proposal?: Proposal }>("accept_repaired_block", { id: card.id });
+          if (out.proposal?.status === "rejected") onRefused(out.proposal);
+          return out;
+        })}>Accept</Button>
       )}
     </div>
   );
@@ -213,7 +216,11 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
       return next;
     });
   }, []);
-  const { cards, pending, canSuggest } = suggestionState(list, drafts, now);
+  // Only the Accept reply carries the refusal text. A list can omit the card or still show it pending.
+  const [refusals, setRefusals] = useState<Proposal[]>([]);
+  const refused = refusals.filter(p => p.from.id === "today:" + date);
+  const remaining = list.filter(p => !refused.some(r => r.id === p.id));
+  const { cards, pending, canSuggest } = suggestionState(remaining, drafts, now);
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
   useEffect(() => {
@@ -329,8 +336,9 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         </Button>
       )}
       {full && !pending && <p>There’s little room left. You can move a block to make space.</p>}
-      {state && cards.map((p) => (
-        <DayCard key={p.id} card={p} planZone={state.plan.timezone} onEdit={onEdit} />
+      {state && [...cards, ...refused].map((p) => (
+        <DayCard key={p.id} card={p} planZone={state.plan.timezone} onEdit={onEdit}
+          onRefused={card => setRefusals(old => [...old.filter(p => p.id !== card.id), card])} />
       ))}
     </section>
   );
