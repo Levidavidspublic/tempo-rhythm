@@ -1,3 +1,4 @@
+import { getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { build } from "bun";
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
@@ -14,10 +15,19 @@ const sent = (list: Locator) =>
   list.evaluate((el: HTMLButtonElement) => new FormData(el.form!).getAll(el.dataset.name!));
 
 test("Flow only restores unsaved work in the same account and tab", async () => {
+  const origin = "http://127.0.0.1";
   const built = await build({
     entrypoints: [`${import.meta.dir}/tab-fixture.tsx`],
     target: "browser",
-    define: { "process.env": '{"NODE_ENV":"production"}' },
+    minify: true, // This bundle is loaded on every navigation at both widths.
+    define: {
+      global: "globalThis",
+      "process.env": JSON.stringify({
+        NODE_ENV: "production",
+        NEXT_PUBLIC_INSFORGE_URL: origin,
+        NEXT_PUBLIC_INSFORGE_ANON_KEY: "fixture",
+      }),
+    },
     loader: { ".css": "text" },
     plugins: [
       {
@@ -77,12 +87,52 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       const page = await browser.newPage({
         viewport: { width, height: width === 390 ? 844 : 900 },
       });
-      const origin = "http://127.0.0.1";
+      const expiry = Buffer.from(JSON.stringify({ exp: 4_000_000_000 })).toString("base64url");
+      await page.context().addCookies([
+        { url: origin, name: getAccessTokenCookieName(), value: `fixture.${expiry}.fixture` },
+      ]);
       await page.route("**/*", (route) =>
         new URL(route.request().url()).origin === origin
           ? route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" })
           : route.abort()
       );
+      await page.route(origin + "/tab.js", (route) =>
+        route.fulfill({ contentType: "text/javascript", body: js })
+      );
+      // Quick add writes through the SDK. Flow reads the same account's rows on refresh.
+      await page.route(origin + "/api/database/records/tasks?*", async (route) => {
+        const request = route.request();
+        if (request.method() === "GET") {
+          const params = new URL(request.url()).searchParams;
+          const { client, uid } = active;
+          if (params.get("user_id") !== "eq." + uid || params.get("deleted_at") !== "is.null") {
+            return route.fulfill({ status: 403, json: { message: "Invalid task scope" } });
+          }
+          const cursor = params.get("id")?.replace(/^gt\./, "") ?? "";
+          const tasks = (await client.list(uid, "tasks"))
+            .filter((task) => task._id > cursor)
+            .sort((a, b) => a._id.localeCompare(b._id))
+            .slice(0, Number(params.get("limit")))
+            .map((task) => ({
+              id: task._id, title: task.title, status: task.status, do_on: task.doOn ?? null,
+              due_at: task.dueAt ?? null, waiting_for: null, project_id: task.projectId ?? null,
+              updated_at: task.updatedAt,
+            }));
+          return route.fulfill({ json: tasks });
+        }
+        if (request.method() !== "POST") return route.abort();
+        const row = request.postDataJSON();
+        const client = accounts.get(row.user_id);
+        if (!client || active.uid !== row.user_id) return route.fulfill({ status: 403, json: { message: "Unknown account" } });
+        const { id, title, status, priority, do_on: doOn } = row;
+        const task = { id, title, status, priority, doOn };
+        await client.create(row.user_id, "tasks", task);
+        return route.fulfill({
+          status: 201,
+          json: [{ id, title, status, do_on: doOn, due_at: row.due_at, waiting_for: null,
+            project_id: row.project_id, updated_at: row.updated_at }],
+        });
+      });
       await page.exposeFunction("invoke", (owner: string, name: string, args: unknown[]) => {
         const client = accounts.get(owner);
         if (!client || !Object.hasOwn(client, name)) throw Error("Unknown operation");
@@ -98,7 +148,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         await page.evaluate((id) => {
           Object.defineProperty(window, "fixtureOwner", { value: id });
         }, active.uid);
-        await page.addScriptTag({ type: "module", content: js });
+        await page.addScriptTag({ type: "module", url: origin + "/tab.js" });
         await page.locator(".content>fieldset").waitFor();
         expect(await page.evaluate(() => Reflect.get(window, "mountedOwner"))).toBe(active.uid);
       };

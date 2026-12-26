@@ -20,6 +20,7 @@ import {
   type Session,
   type Tables,
 } from "@/lib/insforge/flow/contract";
+import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
@@ -32,6 +33,9 @@ import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Directory, entries, type Entry } from "./shell/Directory";
+
+// A pending receipt can add a task read even on screens that load tasks separately.
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
 
 const Find = lazy(() => import("./shell/Find"));
 
@@ -214,6 +218,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     },
     []
   );
+  const readPlannedTasks = useCallback(() => plannedTasks(client, uid, mock), [client, uid, mock]);
   const load = useCallback(async () => {
     const seq = ++gen.current;
     const rows = {} as Tables;
@@ -223,7 +228,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
-          let data = await client.list(uid, key);
+          let data = key === "tasks" && plannedTaskScreens.has(screen)
+            ? await readPlannedTasks()
+            : await client.list(uid, key);
           if (key === "flow_items") {
             const kind =
               screen === "study"
@@ -255,7 +262,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
         report(e);
       }
     }
-  }, [client, uid, screen, path, valid, report]);
+  }, [client, uid, screen, path, valid, report, readPlannedTasks]);
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
@@ -381,6 +388,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     mock,
     exit: leave,
     client,
+    readPlannedTasks,
     prefs: pref ?? {},
     focus,
     setFocus,

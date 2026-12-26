@@ -130,6 +130,7 @@ export const steps: AreaStep[] = [
         await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
           values(${user.id},${title + width},'todo','high',${midnight + (i === 4 ? -3 : 0) * 86400000},${i},${i})`;
       }
+      await rows`update tasks set do_on=${shift(date, -3)} where user_id=${user.id} and title=${"Earlier" + width}`;
       const [hidden] =
         await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
@@ -463,21 +464,27 @@ export const steps: AreaStep[] = [
           await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier" + width}`
         )[0].due_at;
       const before = await due();
-      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
-        values(${user.id},'Changed','todo','high',${before},1,1) returning id`;
+      const planned = async () => (await rows`select do_on::text as day from tasks where user_id=${user.id} and title=${"Earlier" + width}`)[0].day;
+      const original = await planned();
+      assert(original);
+      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,do_on,created_at,updated_at)
+        values(${user.id},'Changed','todo','high',${before},${original},1,1) returning id`;
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
-      assert.equal(await due(), null);
+      assert.equal(await planned(), null);
+      assert.equal(await due(), before);
       await rows`update tasks set title='Edited',updated_at=updated_at+1 where id=${changed.id}`;
       await button("Undo start fresh").click();
       await expect(page.getByText("Couldn’t restore 1 task because it changed.")).toBeVisible();
-      const [edited] = await rows`select title,due_at from tasks where id=${changed.id}`;
+      const [edited] = await rows`select title,due_at,do_on from tasks where id=${changed.id}`;
       assert.equal(edited.title, "Edited");
-      assert.equal(edited.due_at, null);
+      assert.equal(edited.do_on, null);
+      assert.equal(edited.due_at, before);
       await page
         .locator(".day-later")
         .getByText("Earlier" + width, { exact: true })
         .waitFor({ state: "attached" });
+      assert.equal(await planned(), original);
       assert.equal(await due(), before);
     },
   },
@@ -1209,12 +1216,19 @@ export const steps: AreaStep[] = [
       const { date } = suggestionClocks.get(page)!;
       await rows`update day_plans set mood=4,mode='normal' where user_id=${user.id} and local_date=${date}`;
       const [habit] = await rows`insert into habits(user_id,name,cadence,created_at,updated_at) values(${user.id},${"Stretch" + width},'daily',1,1) returning id`;
+      // Earlier fixtures were due at midnight in a different zone. They may all be left over here.
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
+        values(${user.id},${"Read a page " + width},'todo','high',${date},1,1) returning id`;
       await page.route("**/api/flow/habits", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
-      await flow("today").catch(() => {});
-      await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
-      await expect(page.locator(".today-three li").first()).toBeVisible();
-      await expect(page.locator(".today-day")).toBeVisible();
-      await page.unroute("**/api/flow/habits");
+      try {
+        await flow("today").catch(() => {});
+        await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
+        await expect(page.locator(".today-three li").first()).toBeVisible();
+        await expect(page.locator(`[data-task="${task.id}"]`)).toHaveCount(1);
+        await expect(page.locator(".today-day")).toBeVisible();
+      } finally {
+        await page.unroute("**/api/flow/habits");
+      }
       await page.locator(".today-rest").getByRole("button", { name: "Reload", exact: true }).click();
       await expect(page.locator(".today-rest").getByText("Stretch" + width, { exact: true })).toBeVisible();
       await expect(page.locator(".today-rest").getByRole("alert")).toHaveCount(0);
@@ -1472,6 +1486,103 @@ export const steps: AreaStep[] = [
         await rows`update user_preferences set time_zone=${original} where user_id=${user.id}`;
         if (before) await rows`update day_plans set timezone=${before.timezone},top_task_ids=${before.top_task_ids}::uuid[]
           where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      }
+    },
+  },
+  {
+    name: "Quick add tomorrow, a brain dump today and a deadline that stays",
+    async run({ page, flow, rows, user, other, width, button, propose, api }) {
+      await flow("tasks");
+      const title = "Plant beans " + width;
+      const date = page.locator(".quick-add input[name=do]");
+      const today = await date.inputValue();
+      const tomorrow = shift(today, 1);
+      await page.getByLabel("Quick add", { exact: true }).fill(title);
+      await date.fill(tomorrow);
+      await button("Add task").click();
+      await page.locator("[data-task]").getByText(title, { exact: true }).waitFor();
+      const read = async () => (await rows`select id,do_on::text as day,due_at from tasks
+        where user_id=${user.id} and title=${title} and deleted_at is null`)[0];
+      const task = await read();
+      assert.equal(task.day, tomorrow);
+      assert.equal(task.due_at, null);
+      const dump = "Find a pot " + width;
+      const [card] = await propose([{ kind: "task", title: dump, payload: { title: dump, doOn: today },
+        confidence: 1, why: null }], { area: "capture", id: "today-plan" });
+      const accepted = await api("capture", "proposals.accept", { id: card.id });
+      assert.equal(accepted.status, 200);
+      const [saved] = await rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and id=${accepted.data.savedId}`;
+      assert.equal(saved.day, today);
+      assert.equal(saved.due_at, null);
+      await flow("plan");
+      await expect(page.locator("#plan-pick-" + accepted.data.savedId)).toHaveCount(1);
+      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(0);
+      await flow("today");
+      const line = page.locator('[data-task="' + task.id + '"]');
+      await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
+      await expect(line).toHaveCount(0);
+      await rows`update tasks set do_on=${today} where id=${task.id}`;
+      assert.equal((await read()).day, today);
+      await flow("today");
+      await expect(line).toBeVisible();
+      const due = calendar("UTC").at(shift(today, 3), "15:45");
+      await rows`update tasks set do_on=${shift(today, -1)},due_at=${due} where id=${task.id}`;
+      await flow("today");
+      await button("Left over from before").click();
+      await line.getByRole("button", { name: "Tomorrow", exact: true }).click();
+      await expect(line).toHaveCount(0);
+      assert.equal((await read()).day, tomorrow);
+      assert.equal(Number((await read()).due_at), due);
+      await page.locator("output").getByRole("button", { name: "Bring to today" }).click();
+      await expect(line).toBeVisible();
+      assert.equal((await read()).day, today);
+      assert.equal(Number((await read()).due_at), due);
+      const [privateDay] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${today}::text)) as day`;
+      for (const id of [task.id, accepted.data.savedId]) assert(!JSON.stringify(privateDay.day).includes(id));
+    },
+  },
+  {
+    name: "two tabs keep the first planning write and reject the stale one",
+    async run({ page, flow, rows, user }) {
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const cal = calendar(zone), today = cal.date(), yesterday = shift(today, -1);
+      const due = cal.at(yesterday, "11:15");
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+        values(${user.id},'Two tabs','todo','medium',${due},1,1) returning id`;
+      const read = async () => (await rows`select do_on::text as day,due_at,updated_at,status from tasks
+        where user_id=${user.id} and id=${task.id}`)[0];
+      const second = await page.context().newPage();
+      try {
+        for (const action of ["Tomorrow", "Bring to today", "No date", "Let it go"]) {
+          for (const clear of [false, true]) {
+            await rows`update tasks set do_on=${clear ? yesterday : null},updated_at=updated_at+1 where id=${task.id}`;
+            await flow("today");
+            await second.goto(page.url());
+            const control = (tab: Page, name: string) =>
+              tab.locator('[data-task="' + task.id + '"]').getByRole("button", { name, exact: true });
+            for (const tab of [page, second]) {
+              await tab.locator(ready).waitFor();
+              await tab.getByRole("button", { name: "Left over from before", exact: true }).click();
+              await control(tab, action).waitFor();
+            }
+            await control(second, clear ? "No date" : "Tomorrow").click();
+            await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
+            const saved = await read();
+            assert.equal(saved.day, clear ? null : shift(today, 1));
+            assert.equal(Number(saved.due_at), due);
+            await control(page, action).click();
+            await page.getByText("This record changed or expired. Reload to continue.").waitFor();
+            assert.deepEqual(await read(), saved);
+            await expect(page.locator(".saved")).toHaveCount(0);
+            // Recover from the intentional conflict before using the menu again.
+            await page.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
+            await page.locator(ready).waitFor();
+            await expect(page.locator("#flow-error")).toHaveCount(0);
+            await expect(page.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
+          }
+        }
+      } finally {
+        await second.close();
       }
     },
   },
