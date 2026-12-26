@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 19:51 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 20:18 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -36,9 +36,16 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS (walked on the link at 25a8d99, 26 Dec 15:30, one new invented person, real model, 10 answers; details in the LOG) 1 pass, 2 pass, 3 not tested (its messages come at their hours only), 4 pass, 5 pass, 6 pass, 7 pass, 8 pass, 9 pass, 10 pass (progress in the app), 11 part (a false key is refused with a clear sentence; a true key is not tried), 12 not on the link, 13 pass, 14 pass
 TEST LINK at 7bae554 since 18:54 on 26 Dec (the Coach knows the list, bring yourself in, train 97; guide not on it). Before that at 25a8d99 since 12:51 (the merged wave, the testers' version; private; same address and data, same mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+NEEDS AMIT one yes, typed by Amit in the lead's own chat: may the lead, for this plan, (a) ask CodeRabbit on the branches, (b) merge the approved parts into integration, (c) after Amit's label release-approved merge the release, and (d) raise the limit on model answers from $5 to $20 a day? Section 5 of tempo-run.md forbids these and says only Amit can lift it in the chat, not a note in the inbox. Building goes on meanwhile, and the parts are prepared.
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+20:18 (26 Dec) PLAN READ, docs/contracts/week-28-dec.md at 5984386f, merged into the wave (documents only, CodeRabbit APPROVED on that commit). The newer head c2a85d6f follows when it is approved. Cloudroom may start its rows as the plan says; row 34 now.
+  "PLAN MY DAY WITH ME" WORKS on the link with the real model (new invented person, midday in their zone): the server answered in 15.4 seconds, two cards that keep the person's own rules (nothing over lunch, 25 minutes at most), nothing saved before Accept. The 90 seconds without a plan of the first try are not explained; it is tried twice more before the goal is called passed.
+  "Bring yourself in": import, reload, the Coach uses it, Undo, Delete my account pass again.
+  fix/tempo-guide-base 794401f: Astra PASS. fix/tempo-elsewhere 8a6eeb0: Opus PASS, goes in the next train.
+  TRAIN 103 runs. The desktop is very busy (load over 50, other work goes first).
+  NOT STARTED, waits for Amit: merging parts into integration and release, and the $20 a day. See NEEDS AMIT.
 19:51 (26 Dec) TRAIN 101 STOPPED by the lead: three older test lines (tests/unit/tempo-wave3-base.test.tsx) still asked for the empty guide screen. The product code is not the cause. The lead's joined trial before the train had not run that file; the trial now runs every test file that names a changed file.
   FOR THE CLOUD LEAD: cloud/guide-keep 9c76be4 goes on as fix/tempo-guide-base 794401f, the same code plus those test lines. Astra's first look at the lines: FAIL 1 (a check had become weaker for three other areas), repaired, second look runs. Nothing to do for you.
   TRAIN 103 sent: agents-b-keep ed390ac, guide-base 794401f, words-keep a0490dc. Migrations, undo and all 41 SQL fixtures pass on the joined code.
