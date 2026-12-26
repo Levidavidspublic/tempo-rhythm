@@ -3,6 +3,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { Row } from "@/lib/insforge/flow/contract";
+import { dateWords } from "@/lib/projects/board";
 import { words } from "@/lib/time/words";
 import { Button, useFlow } from "../flow/ui";
 
@@ -70,7 +71,7 @@ export function TaskLine({ task, draw, finished, note, children }: {
   note?: string;
   children?: ReactNode;
 }) {
-  const { run, tick, cal } = useFlow();
+  const { run, tick, cal, day } = useFlow();
   const id = useId();
   const dates = words(cal.timeZone);
   const done = task.status === "done";
@@ -79,7 +80,7 @@ export function TaskLine({ task, draw, finished, note, children }: {
     : [
         note,
         task.timeEstimate != null && long(task.timeEstimate),
-        task.dueAt != null && dates.due(task.dueAt),
+        dateWords({ ...task, today: day, cal, compact: "today" }),
         task.flexibility === "fixed" && "Fixed",
       ].filter(Boolean);
   return (

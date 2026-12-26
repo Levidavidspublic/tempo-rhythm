@@ -11,6 +11,8 @@ import { Card } from "@/components/ui/card";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { dayLists } from "@/lib/projects/board";
+import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
 import { HabitStrip } from "./Life";
 import { BlockEditor, callToday, DayShape, savedStep, useDay } from "./Plan";
@@ -91,7 +93,7 @@ const added = 10 * 60000;
 let shownFull = "";
 
 export function Today() {
-  const { rows, day, cal, run, mock, focus, uid, go, update } = useFlow();
+  const { rows, day, cal, run, mock, focus, uid, go, client } = useFlow();
   const dates = words(cal.timeZone);
   const [opened] = useState(Date.now);
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
@@ -103,13 +105,27 @@ export function Today() {
   const [struck, strike] = useState<string[]>([]);
   const [message, showMessage] = useState(false);
   const [extra, showExtra] = useState(false);
+  const [change, setChange] = useState<{ id: string; day: string; message: string; bring: boolean }>();
   const [gone, letGo] = useState(false);
   const column = useOneColumn();
   const phone = usePhone();
 
   const active = rows.tasks.slice().sort(ordered).filter(open);
-  const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
-  const earlier = active.filter((r) => r.dueAt != null && cal.date(r.dueAt) < day);
+  const { current, earlier } = dayLists(active, day, cal);
+  const moved = change?.day === day && active.find((t) => t._id === change.id);
+  function schedule(task: Task, doOn: string | null) {
+    // Even a matching day needs the version check. Another tab may have moved it.
+    setChange(undefined);
+    run(() => saveTodayTask(client, uid, mock, task, { doOn }), () => {
+      const due = task.dueAt == null ? "" : new Intl.DateTimeFormat("en-GB", {
+        timeZone: cal.timeZone, day: "numeric", month: "long",
+      }).format(task.dueAt);
+      setChange({
+        id: task._id, day, bring: !!doOn && doOn > day,
+        message: !doOn && due ? "Still due " + due : doOn ? "Planned for " + dates.day(doOn) : "No date",
+      });
+    });
+  }
   const finished = rows.tasks
     .filter((r) => r.status === "done" && r.completedAt != null && cal.date(r.completedAt) === day)
     .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
@@ -167,7 +183,7 @@ export function Today() {
     next: isNext && {
       id: isNext._id, title: isNext.title, priority: isNext.priority, status: isNext.status,
       picked: top.includes(isNext._id), dueAt: isNext.dueAt, minutes: isNext.timeEstimate,
-      timed: isNext.dueAt != null && isNext.dueAt !== cal.startOfDay(cal.date(isNext.dueAt)),
+      timed: isNext.dueAt != null && isNext.dueAt > from && isNext.dueAt < to,
     },
     items,
     ...(idea && { idea: {
@@ -280,23 +296,20 @@ export function Today() {
             {!!earlier.length && (
               <Fold label="Left over from before" className="day-later">
                 <ul className="today-list">
-                  {earlier.map((task) => {
-                    const set = (fields: Partial<Task>) => run(() => update("tasks", task._id, fields), () => letGo(!!fields.status));
-                    return (
-                      <TaskLine key={task._id} task={task}>
-                        <div className="line">
-                          <Button className="link" onClick={() => set({ dueAt: from })}>Bring to today</Button>
-                          <Button className="link" onClick={() => set({ dueAt: to })}>Tomorrow</Button>
-                          <Button className="link" onClick={() => set({ dueAt: null })}>No date</Button>
-                          <Button className="link" onClick={() => set({ status: "cancelled" })}>Let it go</Button>
-                        </div>
-                      </TaskLine>
-                    );
-                  })}
+                  {earlier.map((task) => (
+                    <TaskLine key={task._id} task={task}>
+                      <div className="line">
+                        <Button className="link" onClick={() => schedule(task, day)}>Bring to today</Button>
+                        <Button className="link" onClick={() => schedule(task, shift(day, 1))}>Tomorrow</Button>
+                        <Button className="link" onClick={() => schedule(task, null)}>No date</Button>
+                        <Button className="link" onClick={() => run(() => saveTodayTask(client, uid, mock, task, { status: "cancelled" }), () => letGo(true))}>Let it go</Button>
+                      </div>
+                    </TaskLine>
+                  ))}
                 </ul>
-                {!mock && !undo && (
+                {!mock && !undo && earlier.some((task) => task.doOn) && (
                   <>
-                    <p className="quiet">Start fresh takes the dates off these tasks. You can undo for five minutes.</p>
+                    <p className="quiet">Start fresh clears past planned days. Deadlines stay. You can undo for five minutes.</p>
                     <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
                       Start fresh
                     </Button>
@@ -305,6 +318,14 @@ export function Today() {
               </Fold>
             )}
           </div>
+        )}
+        {change && moved && (
+          <output className="quiet">
+            {change.message}
+            {change.bring && !earlier.includes(moved) && (
+              <Button className="link" onClick={() => schedule(moved, day)}>Bring to today</Button>
+            )}
+          </output>
         )}
         {gone && <output className="quiet">Let go. You can find it under Cancelled in Tasks.</output>}
         {skipped > 0 && (

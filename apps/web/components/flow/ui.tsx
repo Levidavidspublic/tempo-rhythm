@@ -62,6 +62,7 @@ export type View = ReturnType<typeof operations> & {
   rows: Tables;
   uid: string;
   client: Backend;
+  readPlannedTasks: () => Promise<Tables["tasks"]>;
   account: Account;
   mock: boolean;
   day: string;
