@@ -26,6 +26,7 @@ import "./areas/rooms.css";
 import "./areas/updates.css";
 import "./areas/keys.css";
 import "./areas/guide.css";
+import "./areas/self.css";
 
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
