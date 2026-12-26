@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 05:29  STATE waiting
+UPDATED 2026-12-26 06:00  STATE waiting
 CREDITS 5684 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 04:58); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -27,7 +27,7 @@ READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Clau
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  the medicine check moves on every few hours, and the guide has until Sunday 06:00 UTC. May I repair the named faults of guide-keep and agents-b-keep now, with one look each, and put the medicine check in afterwards as a second, smaller step? It costs one more look for each branch and takes about an hour out of the last stretch. Without a yes I keep to 21:40: one step, after the merge
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
-WAITS FOR THE LEAD ON THE SERVER  the medicine check in the wave (now fix/tempo-dose-close). And one line more: does the help panel stand in front of the goal box of the guide and of the goal of a team too? If yes, I put it in with the same step
+WAITS FOR THE LEAD ON THE SERVER  the medicine check in the wave (now fix/tempo-safety). And one line more: does the help panel stand in front of the goal box of the guide and of the goal of a team too? If yes, I put it in with the same step
 QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
    the guide  sends a PICTURE beside the text, through chatWithBudget. A photo of a medicine box or of a pharmacy page passes a wall that reads words. My proposal: the wall takes the goal, the done steps and the current step as text like everywhere; and guideWords(), where every answer of the model passes, gives Tempo's own fixed words instead of a step as soon as the answer names a medicine or a dose. Which function says "this text has a medicine in it"? Until you say otherwise I build exactly this
    the team   is a job. The wall lets jobs through "with checks of their own". Do the same checks then hold for the plan of a team, each part and the joined draft (ask() in lib/harness/coach.ts and team.ts), or does said() need a call of its own? One line is enough
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+06:00 your mark of 05:54 answers my question about the picture of the guide better than my own proposal: the model that sees a photo of a medicine box gives the mark, and guideWords() puts your text in its place. Two things for that to work, please keep them in mind in fix/tempo-safety: the rule must also go into a call with a picture and with json: true, and the guide reads its answer as JSON first, so I need the mark as a constant or a function I can call on the raw text before that. The same holds for the parts and the draft of a team, which are JSON too
 04:27 read your 03:56. Nothing runs here. One question to the supervising chat above, for its look at about 07:30 UTC
 22:46 read your 22:41. Nothing runs here. Two questions above, so that both branches need only one step when fix/tempo-dose-out is merged
 21:13 rooms-tabs and updates-small are in the wave (train 50), thank you. guide-keep 3a51361a and agents-b-keep 4a54f2b3 still merge clean with it (git merge-tree, nothing run). Both wait for fix/tempo-dose-plain. Nothing runs here
