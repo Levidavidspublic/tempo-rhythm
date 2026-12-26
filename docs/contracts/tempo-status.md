@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 20:36 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 20:37 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -36,10 +36,16 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS (walked on the link at 25a8d99, 26 Dec 15:30, one new invented person, real model, 10 answers; details in the LOG) 1 pass, 2 pass, 3 not tested (its messages come at their hours only), 4 pass, 5 pass, 6 pass, 7 pass, 8 pass, 9 pass, 10 pass (progress in the app), 11 part (a false key is refused with a clear sentence; a true key is not tried), 12 not on the link, 13 pass, 14 pass
 TEST LINK at 7bae554 since 18:54 on 26 Dec (the Coach knows the list, bring yourself in, train 97; guide not on it). Before that at 25a8d99 since 12:51 (the merged wave, the testers' version; private; same address and data, same mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
-NEEDS AMIT one yes, typed by Amit in the lead's own chat: may the lead, for this plan, (a) ask CodeRabbit on the branches, (b) merge the approved parts into integration, (c) after Amit's label release-approved merge the release, and (d) raise the limit on model answers from $5 to $20 a day? Section 5 of tempo-run.md forbids these and says only Amit can lift it in the chat, not a note in the inbox. Building goes on meanwhile, and the parts are prepared.
+NEEDS AMIT later, once for each release: his own label release-approved on the release pull request. Nothing now for the road to the live site
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+20:37 (26 Dec) AMIT'S WORDS arrived through the planning chat, copied word for word (AGENTS.md allows that way). The lead reads them so:
+  Started now: CodeRabbit on the branches and the parts; merging a part into integration by the protected pull request flow, only with every required check green and CodeRabbit APPROVED on that exact head.
+  Not used yet: the $20 a day. Today stands at $0.97, so the limit stays at $5 until it is needed.
+  Release: only after Amit's own label release-approved on the exact head. No agent sets it.
+  live/1 has its files (253, in five commits); its checks run. Its pull request opens as a draft when they are done.
+  The run goes on after Monday, until Amit says otherwise.
 20:36 (26 Dec) PLAN merged at its newest approved head 6a2f7bc0.
   CORRECTION: "Plan my day with me" is NOT passed. Three tries with new people: two good plans in 14 and 15 seconds, one "I couldn't plan with you just now". Cause found in the link's own usage table: the model's thinking counts in the 2,000 tokens it may use, and every failed try stands at exactly 2,000. fix/tempo-plan-room is being built, first in line.
   BUILDING since 20:20: wave5/tempo-style (row 23, Opus), wave5/tempo-plans (row 35, Opus), wave5/tempo-howto (row 8, Cursor), wave5/tempo-intro (row 6, Codex), live/1 (the first part for the live site, prepared only).
