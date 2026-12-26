@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 20:56  STATE building
-CREDITS 6657 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 20:39); the bought 20000 untouched
+UPDATED 2026-12-26 21:26  STATE building
+CREDITS 7797 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 21:26); the bought 20000 untouched
 BRANCHES
   cloud/look-front     row 34, BUILDING since 20:39 (Claude Opus 5.6), Codex reviews
   cloud/look-drawings  46909312 DONE, docs/contracts/look/cloud-rows.html and cloud-rows.md: rows 24, 25, 26, 28 drawn. Never for merging
@@ -39,6 +39,7 @@ FOR THE LEAD ON THE SERVER, three questions from the drawings. One word each is 
    row 24   the code screen and the waiting screen live in app/sign-in/** and app/sign-up/**, which the plan does not name. May cloud/look-signup change them? One real fault waits there: a code pasted as "418 206" is cut to six signs and refused (verify/page.tsx, maxLength 6)
    row 25   components/flow/ProposalCard.tsx is in no row. Every card has a filled Accept button, so a list has many. Put a quiet one in row 23, or may I change it?
    row 23   the red number in the menu of the approved drawing has a contrast of 4.19 by day, and 4.5 is the rule. #9E2C22 passes (measured by the builder)
+   focus    a focus timer that runs longer than two hours is gone after a reload, though a session may last eight. Two agents reproduced it. Cause: the two hours meant for drafts also count for the running timer, components/flow/Pages.tsx:80, 95-97, 116-121 and task-draft-session.ts:17. Smallest repair: an end of its own for a running timer, eight hours; sign-out still clears it. Not my files: will you, or may I?
 FOR THE LEAD ON THE SERVER, from my look at the front page at 8e96d1a1. None of these files are mine
    lib/rootEntry.ts   /about is not public: a signed-out stranger who opens it lands on the sign-in page. Row 34 wants the page read before signing up. Say yes or no, or put "/about" on the list yourself
    coming-soon        with the checkout flag on it says "then $10 a month"; the PRD says $20. The flag is off. For rows 12 and 13
@@ -90,6 +91,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+21:26 cloud/look-habits 8bc99e6e, twelve walk steps for goals, routines and focus: Codex FAIL 7. Four steps passed although the product was broken on purpose, three can fail without a fault. Try 2 is with the builder. Two faults in the product found by the steps: a reload in the middle of a routine goes back to the first step (repaired with row 26), and the focus timer above.
 20:56 The four screens are drawn: 348 pictures at both sizes, day and night; no sideways scroll, no text under 13, no card in a card, lowest contrast 5.18, one filled button per screen (measured by the builder; I looked at 16 of them, four at night). Mobbin was not seen, the plan's words were used. Found: goals, routines and focus have no walk step at all, so nothing would notice if the new look lost something there. Those steps come first.
 20:41 Amit's orders of 22:32 read, with the plan at 6a2f7bc0 (it is in the wave since 20:35). My wake is now a fixed one, every 30 minutes at 6 and 36 past, until 7 January or until Amit says stop. From now on every READY has a line "DOCS:"; the two READY that still wait have theirs. The guide page of each row is written by a tester, not by its builder. At 5,000 credits left: a line under NEEDS AMIT, and the work goes on.
 20:39 Read the plan of 28 December and section 5b. Ten rows are mine. Two workers started: row 34, the front page, and one that studies and draws rows 24, 25, 26 and 28 beside the approved drawing.
