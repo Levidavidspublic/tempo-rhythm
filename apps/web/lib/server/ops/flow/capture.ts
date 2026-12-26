@@ -112,6 +112,12 @@ function anywhere(text: string, quote: unknown, flags = "gi"): Span[] {
   }));
 }
 
+/** Never a part of a word: the rest of it would stand alone. */
+const widen = (text: string, { start, end }: Span): Span => {
+  while (inWord(text, start)) start--;
+  while (inWord(text, end)) end++;
+  return { start, end };
+};
 const whole = (text: string, spans: Span[]) =>
   spans.filter((s) => !inWord(text, s.start) && !inWord(text, s.end));
 
@@ -131,51 +137,33 @@ function locate(text: string, quote: unknown): Span[] {
   return [whole(text, same), whole(text, any), same].find((spans) => spans.length) ?? any;
 }
 
-/** An unsure part without the saved words at its start and end. What a card saves in the middle stays in it. */
-function unsaved(text: string, part: Span, saved: Span[]): Span {
-  let { start, end } = part;
-  for (let before = -1; before !== end - start; ) {
-    before = end - start;
-    while (start < end && /[\s,;]/.test(text[start])) start++;
-    while (start < end && /[\s,;]/.test(text[end - 1])) end--;
-    for (const s of saved) {
-      if (s.start <= start && s.end > start) start = Math.min(s.end, end);
-      if (s.end >= end && s.start < end) end = Math.max(s.start, start);
-    }
+const LEAD = /^(?:[^\p{L}\p{N}]*(?:i|need|to|and|then|also|please|אני|צריכה?|ו?גם|ו?אז|בבקשה)(?![\p{L}\p{N}]))+[^\p{L}\p{N}]*/iu;
+const hasWord = (words: string) => /[\p{L}\p{N}]/u.test(words);
+/**
+ * The words of a part of the text that no card saves, as typed. `saved` has a 1 for each sign that stands in a title or a
+ * text of a card. Only a lead-in of small words goes, such as "need to" or "and", and not when the AI was unsure of it.
+ */
+function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: Span[]): string[] {
+  const parts: string[] = [];
+  for (let at = start; at < end; ) {
+    const from = at;
+    while (at < end && saved[at] === saved[from]) at++;
+    if (saved[from]) continue;
+    let part = text.slice(from, at);
+    const lead = LEAD.exec(part)?.[0] ?? "";
+    // The whole part may go only when a card's words come behind it, and "and" in front of other words behind such ones.
+    if (lead && !loose.some((s) => s.start < from + lead.trimEnd().length && s.end > from))
+      part = lead.length < part.length ? from === start ? part : part.replace(/^[\s,;]*(?:(?:and|then|also|ו?גם|ו?אז)\s+)+/i, "") : at < end ? "" : part;
+    parts.push(...part.split(/[,;]\s+/).filter(hasWord).map((p) => p.replace(/^[\s,;]+|[\s,;]+$/g, "")));
   }
-  return { start, end };
+  return parts;
 }
 
-/**
- * The words without a card, in the person's own words. A line or sentence without any card comes back whole.
- * From one that also holds a card come back: `loose`, the parts the AI quoted but made no card for, and each
- * part between commas that no card touches. A short part around the name of a card's project does not.
- * A card can quote more than it saves, so only the words in `saved` count as kept for a loose part.
- */
-function leftOver(text: string, covered: Span[], loose: Span[], projects: Span[], saved: Span[]) {
-  const meets = (part: Span) => (span: Span) => span.start < part.end && span.end > part.start;
-  const count = (words: string) => words.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
-  const unsure = whole(text, loose).map((s) => unsaved(text, s, saved));
-  return sentencesOf(text).flatMap((line) => {
-    if (!covered.some(meets(line))) return [line.text];
-    const back = unsure.filter(meets(line));
-    for (const hit of text.slice(line.start, line.end).matchAll(/(?:[^,;]|[,;](?!\s))+/g)) {
-      const part = { start: line.start + hit.index, end: line.start + hit.index + hit[0].length };
-      const name = projects.find(meets(part));
-      const onlyName = name && count(hit[0]) - count(text.slice(name.start, name.end)) <= 3;
-      if (!covered.some(meets(part)) && !onlyName) back.push(part);
-    }
-    // Letter by letter, so parts that overlap come back once.
-    let kept = "";
-    for (let i = line.start; i < line.end; i++) {
-      const here = { start: i, end: i + 1 };
-      kept += back.some(meets(here)) ? text[i] : "\n";
-    }
-    return kept
-      .split(/\n+/)
-      .map((part) => part.replace(/^[\s,;]+|[\s,;]+$/g, ""))
-      .filter((part) => count(part) > 0);
-  });
+/** Does the title have every word of the quote, as often as the quote? Marks and big letters do not count. */
+function holds(title: string, quote: string): boolean {
+  const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const has = list(title);
+  return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
 }
 
 const said = (quote: string) => {
@@ -187,10 +175,14 @@ const compact = (fields: Record<string, unknown>) =>
 
 const sureness = (raw: Record<string, unknown>) => (typeof raw.confidence === "number" ? raw.confidence : 0.7);
 
-/** So many letters of a sentence stand in a title, up to the end of a word. What is behind them is left over. */
-const fits = (sentence: string) => {
-  const space = sentence.lastIndexOf(" ", 499) + 1;
-  return sentence.length <= 500 ? sentence.length : space > 400 ? space : 500;
+/** So many letters of a sentence stand in a title, up to its last space there. Only a first word that is too long by itself is broken. */
+const fits = (sentence: string, longest = 500) => {
+  const space = sentence.lastIndexOf(" ", longest - 1) + 1;
+  return sentence.length <= longest ? sentence.length : space || longest;
+};
+const titled = (v: unknown) => {
+  const line = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  return clean(line.slice(0, fits(line, 200))).trim();
 };
 /**
  * No model gets these sentences. Each is a card of its own, made here, whole and as typed: a note when the dose is not as
@@ -208,7 +200,7 @@ function medicineCards(text: string) {
     from = end;
     const title = clean(quote.slice(0, fits(quote))).trim();
     if (items.length === MAX_CARDS) later.push(quote);
-    else if (kind) items.push({ kind: "page", title: words(quote, 200), payload: { title: words(quote, 200), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
+    else if (kind) items.push({ kind: "page", title: titled(quote), payload: { title: titled(quote), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
     else {
       items.push({ kind: "task", title, payload: { title }, confidence: 0.7, why: said(quote) });
       if (quote.length > fits(quote)) later.push(quote.slice(fits(quote)));
@@ -217,9 +209,14 @@ function medicineCards(text: string) {
   return { items, later, rest: rest + text.slice(from) };
 }
 
+/** "at\n8. Then" is no list: a number that begins a line is one only as 1, or behind the number before it. Every sign keeps its place. */
+const withoutFalseLists = (text: string) =>
+  text.replace(/\r?\n(?=[ \t]*(\d{1,3})[.)]\s)/g, (line, n: string) =>
+    n === "1" || new RegExp(`^[ \\t]*${Number(n) - 1}[.)]\\s`, "m").test(text) ? line : " ".repeat(line.length));
+
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
-  const own = medicineCards(text);
+  const own = medicineCards(withoutFalseLists(text));
   const answer = /[\p{L}\p{N}]/u.test(own.rest) ? await ask(own.rest) : '{"items":[]}';
   const { items, later } = readSplit(answer, own.rest, ctx, MAX_CARDS - own.items.length);
   return { items: [...own.items, ...items], later: [...own.later, ...later] };
@@ -229,8 +226,8 @@ export async function sortDump(text: string, ctx: SplitContext, ask: (rest: stri
 function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: SplitContext): ProposalItem {
   const { cal, today, projects } = ctx;
   // A title of the AI's that names a medicine goes.
-  const given = words(raw.title, 200);
-  const title = given && !namesMedicine(given) ? given : words(quote, 200);
+  const given = titled(raw.title);
+  const title = given && !namesMedicine(given) ? given : titled(quote);
   const confidence = Math.min(1, sureness(raw));
   const base = { title, confidence, why: said(quote) };
   const day = readDay(raw.day, today);
@@ -278,16 +275,18 @@ const saves = ({ kind, payload }: ProposalItem) =>
 
 /**
  * Turns the AI's answer into items to propose. Every item must quote words that are in the text.
- * Every line, and every unsure part of a line, without a card goes to `later`.
+ * Every word that no title and no text of a card saves goes to `later`.
  * An answer that is not about this text gives one task for each line.
  */
 export function readSplit(answer: string, text: string, ctx: SplitContext, room = MAX_CARDS) {
   const list = readJson(answer)?.items;
   const items: ProposalItem[] = [];
-  const covered: Span[] = [];
   const loose: Span[] = [];
-  const named: Span[] = [];
-  const saved: Span[] = [];
+  /** 1 for each sign that a card saves. */
+  const saved = new Uint8Array(text.length);
+  const keep = ({ start, end }: Span) => saved.fill(1, start, end);
+  /** Each card with the place of its words. */
+  const placed: { item: ProposalItem; at: Span }[] = [];
   const seen = new Map<string, Span[]>();
   let about = Array.isArray(list) && !list.length;
   for (const entry of Array.isArray(list) ? list : []) {
@@ -295,12 +294,13 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
     const spans = raw ? locate(text, raw.quote) : [];
     if (!raw || !spans.length) continue;
     about = true;
-    const quote = text.slice(spans[0].start, spans[0].end);
     if (sureness(raw) < SURE) {
       loose.push(...spans);
       continue;
     }
-    const item = toItem(raw, quote, text, ctx);
+    // A word that is typed twice is on one card once. So each card takes the first place that no other one has.
+    const at = widen(text, spans.find((s) => !placed.some((p) => p.at.start < s.end && p.at.end > s.start)) ?? spans[0]);
+    const item = toItem(raw, text.slice(at.start, at.end), text, ctx);
     const key = saves(item);
     const twin = seen.get(key);
     // Two quotes of the same words at one location are one suggestion. Two whole
@@ -310,38 +310,41 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
     const separate = twin && !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end));
     const repeated = twin && separate && item.kind !== "page" && line(twin[0]) && line(spans[0]) &&
       sameCaptureThing(text.slice(twin[0].start, twin[0].end), text.slice(spans[0].start, spans[0].end));
-    if ((separate && !repeated) || ((!twin || repeated) && items.length >= room)) {
-      loose.push(...spans);
-      continue;
-    }
-    if (!twin) {
-      seen.set(key, spans);
+    if ((separate && !repeated) || ((!twin || repeated) && items.length >= room)) continue;
+    if (!twin) seen.set(key, spans);
+    else if (repeated) twin.push(...spans);
+    else continue;
+    const again = !twin && item.kind !== "page" ? spans.filter(line).filter((s) => s.start !== at.start)[0] : undefined;
+    for (const place of again && line(at) && items.length + 1 < room ? [at, again] : [at]) {
       items.push(item);
-      if (item.kind !== "page" && spans.filter(line).length > 1 && items.length < room)
-        items.push(item);
-    } else if (repeated) {
-      twin.push(...spans);
-      items.push(item);
+      placed.push({ item, at: place });
+      // A note saves all of its quote. A task or an event saves the words of its title.
+      const kept = item.kind === "page" ? { start: 0, end: place.end - place.start } : titleIn(text.slice(place.start, place.end), item.title);
+      if (kept) keep({ start: place.start + kept.start, end: place.start + kept.end });
     }
-    covered.push(...spans);
-    named.push(...anywhere(text, raw.project));
-    // A note saves all of its quote. A task or an event saves the words of its title.
-    for (const { start, end } of spans) {
-      const kept = item.kind === "page" ? { start: 0, end: end - start } : titleIn(text.slice(start, end), item.title);
-      if (kept) saved.push({ start: start + kept.start, end: start + kept.end });
-    }
+    const project = item.payload.projectName ? whole(text, anywhere(text, raw.project)) : [];
+    if (project.length) keep(project[0]);
+  }
+  // A title is short. The other words of the quote stand in the description, unless the AI was unsure of some of them.
+  for (const { item, at } of placed) {
+    if (holds(item.title, text.slice(at.start, at.end).replace(LEAD, ""))) keep(at);
+    if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
+    if (whole(text, loose).some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;
+    item.payload.description ??= text.slice(at.start, at.end);
+    keep(at);
   }
   if (!about) {
-    const lines = sentencesOf(text);
+    const lines = sentencesOf(text).map((line) => line.text.replace(/\s+/g, " "));
     return {
       items: lines.slice(0, room).map((line): ProposalItem => {
-        const title = words(line.text, 200);
-        return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line.text) };
+        const title = titled(line);
+        return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line) };
       }),
-      later: lines.slice(room).map((line) => line.text),
+      later: lines.map((line, n) => (n < room ? line.slice(fits(line, 200)) : line)).filter(hasWord),
     };
   }
-  return { items, later: leftOver(text, covered, loose, named, saved) };
+  const later = sentencesOf(text).flatMap((s) => (saved.subarray(s.start, s.end).includes(1) ? unsaved(text, s, saved, loose) : [s.text]));
+  return { items, later };
 }
 
 /** The steps in an answer, or null when there are none to show. */

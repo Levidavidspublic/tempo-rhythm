@@ -26,12 +26,12 @@ import {
   type MemoryAnswer,
   memoryMessage,
   parseCoachContext,
+  ownMedicine,
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { conversationDose, conversationRoute } from "../../ai/crisis";
-import { sentencesApart } from "../../ai/dose-sentences";
 import { leaveMedicine, medicineFree, namesMedicine, sentencesIn, withoutMedicine } from "../../ai/dose";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { keepTaskLabel } from "../../ai/keep-task";
@@ -368,9 +368,9 @@ export async function chatOp(
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
-    const told = cards && !conversationDose(text, theirs) ? askedToRemember(text) : null;
-    const remember = sentencesApart(told ?? "").map((s) => ({ content: s.text, confidence: 0.9 }));
-    memory = splitMemory(`${own}\n\`\`\`tempo-memory\n${JSON.stringify({ remember })}\n\`\`\``, [], told ? text : "");
+    // The fact is read without an "OK?" behind it, which makes no question about a dose of it.
+    const told = cards && !conversationDose(ownMedicine(text) || text, theirs) ? askedToRemember(text) : null;
+    memory = splitMemory(own, [], told ? text : "");
   } else if (stuck) {
     out = tempo;
     const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {

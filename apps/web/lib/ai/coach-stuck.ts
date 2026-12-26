@@ -140,10 +140,8 @@ export async function stuckStep(
       const answer = await ask(messages);
       const found = parseStep(answer, used);
       if (found) return { firstStep: found.step, minutes: found.minutes, askNext: ASK_NEXT };
-      extra.push(
-        { role: "assistant", content: answer.slice(0, 1000) || "(empty)" },
-        { role: "user", content: "That is too long, not in the words and the order I gave you, already used, or not the JSON I asked for. Give one new, smaller step." }
-      );
+      // What was refused is not sent back: nobody has read it for a medicine.
+      extra.push({ role: "user", content: "Your first answer could not be used. Give one new, smaller step." });
     }
   } catch {
     // Budget, network or no provider: a small step of our own is still a step.

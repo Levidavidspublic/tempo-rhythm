@@ -59,6 +59,8 @@ export function PageCoach({
               });
               setCards([result.proposal]);
               setSaved(undefined);
+              // Refused: the request stays, and the card says why.
+              if (result.proposal.status === "rejected") return result;
               setAsk("");
             })
           }

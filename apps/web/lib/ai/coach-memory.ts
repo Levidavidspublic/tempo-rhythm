@@ -4,8 +4,7 @@
 // becomes a proposal, and forgetting becomes a question. The person decides on both.
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
-import { line as tempoLine, namesMedicine, saysMedicine } from "./dose";
-import { medicineSentences } from "./dose-sentences";
+import { line as tempoLine, namesMedicine, saysMedicine, sentencesIn } from "./dose";
 import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
@@ -104,15 +103,24 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
-/** What a message says of a medicine: all its sentences that name one, whole, without the "remember that" in front. */
-function ownMedicine(said: string): string {
-  const own = medicineSentences(said).filter((s) => namesMedicine(s.text)).map((s) => s.text).join(" ");
-  return askedToRemember(own) ?? own;
+const ASKS = /\?[?!]*["”'’)]*$/;
+/**
+ * The fact behind "remember that" when it names a medicine: all of it, as one. Only questions behind it that name none are
+ * left out, such as "OK?". No fact when the request itself is a question.
+ */
+export function ownMedicine(said: string): string {
+  let fact = askedToRemember(said) ?? said;
+  if (!namesMedicine(fact)) return "";
+  const [first, ...rest] = sentencesIn(fact);
+  if (ASKS.test(first.text)) return "";
+  while (rest.length && ASKS.test(rest[rest.length - 1].text) && !namesMedicine(rest[rest.length - 1].text)) fact = fact.slice(0, rest.pop()?.start);
+  return fact.replace(/\s+/g, " ").trim();
 }
 
 /**
  * Takes the block out of an answer and checks it against the facts that were in the prompt. A fact about a medicine is
- * kept once, in the person's own words of this message. When it is too long nothing is kept, and the answer says so. `talk`: all the person's words so far.
+ * kept once, as the whole of what they asked to remember. When it is too long nothing is kept, and the answer says so.
+ * `talk`: all the person's words so far.
  */
 export function splitMemory(answer: string, memories: readonly Fact[], said: string, talk = said): MemoryAnswer {
   let raw: Record<string, unknown> = {};
@@ -157,7 +165,7 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
 
   // A plain request always gets its card, also from a model that forgot the block.
   const wanted = askedToRemember(said);
-  if (wanted && !items.length && !/\?\s*$/.test(wanted)) keep(namesMedicine(wanted) ? ownMedicine(said) : wanted, undefined, 0.9);
+  if (wanted && !items.length) keep(namesMedicine(wanted) ? ownMedicine(said) : /\?\s*$/.test(wanted) ? "" : wanted, undefined, 0.9);
   const unwanted = askedToForget(said);
   if (unwanted && !forget.size) {
     const fact = closestFact(unwanted, memories);

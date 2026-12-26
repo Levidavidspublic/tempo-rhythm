@@ -3,29 +3,52 @@
 
 import { endsAt } from "./sentences";
 
+export { withoutOpenCard } from "../openui/chat-artifact";
+
 /** Takes away a block that was opened and never closed. */
 export function withoutOpenBlock(text: string): string {
-  const fences = [...text.matchAll(/^[ \t]*```/gm)];
+  const fences = [...text.matchAll(/^[ \t>]*```/gm)];
   return fences.length % 2 ? text.slice(0, fences[fences.length - 1].index).trimEnd() : text;
 }
 
-/** The same for a card only: also when nobody said that the answer was cut. */
-export function withoutOpenCard(text: string): string {
-  const at = text.toLowerCase().lastIndexOf("```openui");
-  return at >= 0 && !text.includes("```", at + 9) ? text.slice(0, at).trimEnd() : text;
+const QUOTED = /^[ \t]*(?:>[ \t]?)+/gm;
+const ITEM = /^[ \t]*(?:(?:[-*+•–—]|\d{1,3}[.)])(?:[ \t]+\[[ xX]?\])?|\[[ xX]?\])[ \t]/;
+/** What a line is, without the ">" of a quotation. */
+const kindOf = (line: string) => (!line.trim() ? "empty" : /^[ \t]*(?:#{1,6}[ \t]|\||```)/.test(line) ? "block" : ITEM.test(line) ? "item" : "words");
+/**
+ * The line breaks that are an end: at a heading, a row, a block or an empty line, and before an item. Behind an item too,
+ * unless the next line goes on with it: with an indent, a small letter, or after a comma or an abbreviation.
+ */
+function lineEnds(text: string): Set<number> {
+  const ends = new Set<number>();
+  const lines = text.replace(QUOTED, "").split("\n");
+  let [at, inItem] = [-1, false];
+  for (const [n, raw] of text.split("\n").entries()) {
+    at += raw.length + 1;
+    const [line, next] = [lines[n].trimEnd(), lines[n + 1]];
+    const kind = kindOf(line);
+    inItem = kind === "item" || (kind === "words" && inItem && !ends.has(at - raw.length - 1));
+    if (next === undefined) break;
+    const goesOn = /^(?:[ \t]|\p{Ll})/u.test(next) || line.endsWith(",") || (line.endsWith(".") && !endsAt(line, line.length - 1));
+    if (kind === "block" || kindOf(next) !== "words" || (inItem && !goesOn)) ends.add(at);
+  }
+  return ends;
 }
 
 /** Up to the last whole sentence, list line or block. Empty when there is none. */
 export function wholeSentences(answer: string): string {
   const text = withoutOpenBlock(answer);
   if (text !== answer && !text) return "";
+  // The marks of a quotation are spaces here, so every sign keeps its place.
+  const read = text.replace(QUOTED, (marks) => " ".repeat(marks.length));
+  const ends = lineEnds(text);
   let end = 0;
-  for (const hit of text.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0][0] !== "." || endsAt(text, hit.index)) end = hit.index + hit[0].length;
+  for (const hit of read.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? ends.has(hit.index) : hit[0][0] !== "." || endsAt(read, hit.index)) end = hit.index + hit[0].length;
   let out = (text === answer ? text.slice(0, end) : text).trimEnd();
   // A title, a bare number, or "Here is the list:" with nothing under it says nothing.
   for (let before = ""; before !== out; ) {
     before = out;
-    out = out.replace(/(?:^|\n)[ \t]*(?:#[^\n]*|\d{1,3}[.)]|[-*+•])$/, "").replace(/(?:^|(?<=[.!?…]\s)|(?<=\n))[^\n.!?…]*:$/, "").trimEnd();
+    out = out.replace(/(?:^|\n)[ \t>]*(?:#[^\n]*|(?:\d{1,3}[.)]|[-*+•–—])?(?:[ \t]*\[[ xX]?\])?)$/, "").replace(/(?:^|(?<=[.!?…]\s)|(?<=\n))[^\n.!?…]*:$/, "").trimEnd();
   }
   return out;
 }
