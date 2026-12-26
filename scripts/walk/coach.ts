@@ -78,6 +78,20 @@ function direct(w: AreaWalk) {
 
 export const steps: AreaStep[] = [
 	{
+		name: "open help without sending a message",
+		async run(w) {
+			await w.navigate("coach");
+			const button = w.button("Help is available");
+			await button.click();
+			const panel = w.page.getByRole("dialog", { name: "Help is available" });
+			for (const number of ["101", "1201"])
+				await expect(panel.getByRole("link", { name: number })).toHaveAttribute("href", "tel:" + number);
+			await fits(w);
+			await w.page.keyboard.press("Escape");
+			await expect(button).toBeFocused();
+		},
+	},
+	{
 		name: "help before any request in Coach and Chat",
 		async run(w) {
 			const calls: string[] = [];

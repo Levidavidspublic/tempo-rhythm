@@ -1,3 +1,4 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
@@ -470,19 +471,24 @@ export function StepAnswer({ text }: { text?: string }) {
   return <output dir="auto">{text && <><strong>Start here:</strong> <AnswerText text={text} /></>}</output>;
 }
 
-function BreakDown({ task }: { task: Task }) {
+export function BreakDown({ task }: { task: Task }) {
   const { run } = useFlow();
   const [level, setLevel] = useState("3");
   const [busy, setBusy] = useState(false);
+  const [modelFailed, setModelFailed] = useState(false);
   const [broken, show] = useState<Broken>();
   const { cards, change, load, failed } = useCards(false, task._id);
   // Not through run(): it would say "Saved", and this saves nothing.
   async function start() {
     setBusy(true);
     try {
-      show(await callFlow<Broken>("capture", "break_down", { taskId: task._id, level: Number(level) }));
+      setModelFailed(false);
+      const next = await callFlow<Broken>("capture", "break_down", { taskId: task._id, level: Number(level) });
+      if (!next.firstStep?.trim() || !Array.isArray(next.steps)) throw Error("Missing steps");
+      show(next);
       await load(true);
     } catch (error) {
+      setModelFailed(true);
       run(() => Promise.reject(error));
     } finally {
       setBusy(false);
@@ -501,6 +507,7 @@ function BreakDown({ task }: { task: Task }) {
           </Button>
         </div>
       )}
+      {modelFailed && <HelpDoor failure reveal />}
       <StepAnswer text={broken?.firstStep} />
       {broken && (
         <ol>

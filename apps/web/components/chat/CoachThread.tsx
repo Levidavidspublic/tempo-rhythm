@@ -1,3 +1,4 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -161,7 +162,36 @@ export function CoachThread({
   useEffect(() => {
     if (!empty) press(0);
   }, [empty]);
+  const failed = (!!props.error && phase === "Answer failed.") || !!last?.modelFailed;
+  // On a small phone the failure and its actions scroll with the answer.
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const phone = window.matchMedia("(max-width: 360px)");
+    const resize = () => setCompact(phone.matches);
+    resize();
+    phone.addEventListener("change", resize);
+    return () => phone.removeEventListener("change", resize);
+  }, []);
+  const inThread = compact && failed && !panel;
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
+  const feedback = (
+    <>
+      {phase && <output aria-live="polite">{phase}</output>}
+      {props.error && (
+        <div className="line" role="alert">
+          {props.error}
+          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {!busy && phase && retryable && (
+            <Button onClick={() => {
+              box.current?.focus();
+              onSend();
+            }}>Try again</Button>
+          )}
+        </div>
+      )}
+      {failed && panel !== "step" && <div className="line"><HelpDoor failure /></div>}
+    </>
+  );
   return (
     <>
     {props.help && <div className="coach-space">{props.help}</div>}
@@ -291,22 +321,11 @@ export function CoachThread({
         {props.uploading && <output>Adding a file…</output>}
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />
+        {inThread && feedback}
       </div>
       {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
       {coach.actionSaved && <output>Action saved.</output>}
-      {phase && <output aria-live="polite">{phase}</output>}
-      {props.error && (
-        <div className="line" role="alert">
-          {props.error}
-          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
-          {!busy && phase && retryable && (
-            <Button onClick={() => {
-              box.current?.focus();
-              onSend();
-            }}>Try again</Button>
-          )}
-        </div>
-      )}
+      {!inThread && feedback}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
       <form
         data-component="Composer"
@@ -366,6 +385,7 @@ export function CoachThread({
               onChange={(e) => props.onIntensity(e.target.value as Intensity)}
             />
           )}
+          {!failed && panel !== "step" && <HelpDoor />}
           {busy && phase ? (
             <Button
               key="stop"

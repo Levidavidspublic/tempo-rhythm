@@ -6,6 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { talkOf } from "@/lib/ai/dose";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
@@ -63,6 +64,7 @@ export type Turn = {
   role: "user" | "assistant";
   content: string;
   meta?: AnswerMeta;
+  modelFailed?: boolean;
   /** P09: the sources this answer cites. */
   sources?: SourceChip[];
   /** P11: the answer's OpenUI card. */
@@ -193,6 +195,7 @@ export type UniversalChatViewProps = {
   input: string;
   busy: boolean;
   error: string | null;
+  answerFailed?: boolean;
   notice?: string | null;
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
@@ -292,6 +295,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
             </p>
             {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
+            {turn.modelFailed && <HelpDoor failure />}
             {turn.role === "assistant" && turn.artifact ? (
               <LazyArtifact artifact={turn.artifact} />
             ) : null}
@@ -391,6 +395,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             </button>
           </div>
         </div>
+        {error && props.answerFailed && <HelpDoor failure />}
         {error ? (
           <p role="alert" className="tp-small" style={{ color: "var(--tp-danger)" }}>
             {error}
@@ -736,7 +741,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         }
       );
       if (request.current !== controller) return;
-      if (typeof out.text === "string" && out.meta) {
+      if (typeof out.text === "string" && out.text.trim() && out.meta) {
         setPhase("");
         gate.reset();
         setInput("");
@@ -749,6 +754,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             id: answerId,
             role: "assistant",
             content: String(out.text),
+            modelFailed: out.modelFailed === true,
             meta,
             sources: parseChips(out.sources),
             artifact: parseArtifact(out.artifact) ?? undefined,
@@ -895,6 +901,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           input={input}
           busy={busy}
           error={error}
+          answerFailed={phase === "Answer failed."}
           notice={notice}
           onModel={setModel}
           onIntensity={setIntensity}

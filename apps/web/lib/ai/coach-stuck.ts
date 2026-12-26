@@ -84,6 +84,9 @@ const SAFE = [
   { step: "Stand up, drink some water, and come back to it.", minutes: 2 },
 ];
 
+/** Only these local steps are used when the provider fails or neither reply is usable. */
+export const fallbackStep = (text?: string) => SAFE.some(({ step }) => step === text);
+
 const PROMPT = `The person is stuck and wants to begin. Give exactly one next step.
 - One physical action they can finish in two minutes or less. "Open the file" is good. "Work on the report" is too big.
 - One plain English sentence of 12 words or less. Never a list. No reason. No comma, no quotes, no Markdown, one period at the end.
