@@ -1,6 +1,10 @@
-import { BrandMark, Wordmark } from "@tempo/ui/brand";
+import "@tempo/ui/theme/tempo-flow-tokens.css";
+import "@/components/marketing-pages/front.css";
+import "@/components/marketing-pages/night.css";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Mark } from "@/components/marketing-pages/Mark";
+import { Button } from "@/components/ui/button";
 
 /**
  * Public contact page, linked from the landing footer.
@@ -18,47 +22,38 @@ const CONTACT_EMAIL = "amit@tempoflow.app";
 
 export default function ContactPage() {
   return (
-    // English-only page, like the landing: keep it left to right even when the app language is Hebrew.
-    <div className="min-h-screen bg-background text-foreground" dir="ltr" lang="en">
-      <nav className="mx-auto flex w-full max-w-[1240px] items-center px-6 py-6 md:px-8">
-        <Link href="/" className="flex items-center gap-3" aria-label="Tempo Flow home">
-          <BrandMark size={32} />
-          <Wordmark size={22} />
+    // English-only page, like the landing.
+    <div className="front" data-tempo-flow="" dir="ltr" lang="en">
+      <header className="front-wrap front-head">
+        <Link href="/" className="front-brand" aria-label="Tempo Flow home">
+          <Mark />
+          Tempo Flow
         </Link>
-      </nav>
+        <Button asChild variant="ghost" size="touch">
+          <Link href="/sign-in">Sign in</Link>
+        </Button>
+      </header>
 
-      <main className="mx-auto w-full max-w-[780px] px-6 pb-20 pt-6 md:px-8 md:pt-12">
-        <article className="rounded-2xl border border-border bg-card p-8 md:p-12">
-          <p className="font-mono text-caption font-semibold uppercase tracking-[0.16em] text-primary">
-            Contact
+      <main className="front-wrap front-contact">
+        <div className="front-prose">
+          <h1>Write to Amit.</h1>
+          <p className="front-lede">
+            Tempo Flow is a planner and coach for adults with ADHD, autism or learning disabilities.
+            It is built by one person. For a question, an idea, or something that broke, email Amit.
           </p>
-          <h1 className="mt-3 font-serif text-[clamp(2rem,4.4vw,2.75rem)] font-normal leading-tight tracking-tight">
-            Write to Amit.
-          </h1>
-          <div className="mt-4 space-y-4 font-serif text-h3 leading-relaxed text-muted-foreground">
-            <p>
-              Tempo Flow is built by one person. For a question, an idea, or something that broke,
-              email Amit.
-            </p>
-            <p>
-              Signed up and still waiting for approval? Amit approves each new account by hand. Once
-              you&apos;re in, signing in with the same email opens the app.
-            </p>
-          </div>
-          <a
-            href={`mailto:${CONTACT_EMAIL}`}
-            className="mt-8 inline-flex items-center justify-center whitespace-nowrap rounded-full bg-primary px-6 py-3.5 text-small font-medium text-primary-foreground hover:brightness-105"
-          >
-            {CONTACT_EMAIL}
-          </a>
-        </article>
-
-        <p className="mt-8 text-center text-small">
-          <Link href="/" className="text-primary hover:underline">
-            ← Back to the home page
-          </Link>
-        </p>
+          <Button asChild size="touch" className="my-6 px-6 py-3">
+            <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+          </Button>
+        </div>
+        <section className="front-sheet front-wait" aria-labelledby="wait-title">
+          <h2 id="wait-title">Signed up, and still waiting?</h2>
+          <p>
+            Amit approves each new account by hand. No email is sent when that happens. Come back and
+            sign in with the same email: once you&apos;re in, that opens the app.
+          </p>
+        </section>
       </main>
+      <div className="front-hills" aria-hidden="true" />
     </div>
   );
 }
