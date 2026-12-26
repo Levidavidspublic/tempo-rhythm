@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 11:42 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 12:08 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -35,10 +35,14 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-capture-keep MERGED at d4d3b62, fix/tempo-walk-hours MERGED at 1cbcf6a (fce7b6e, train 17). fix/tempo-dose and fix/tempo-test-start STARTED 25 Dec
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK at 1856b7c since about 11:55 (the merged wave; private; same address and data, new mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+TEST LINK at 1856b7c since 11:44 (the merged wave; private; same address and data, new mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:08 (26 Dec) TEST LINK at 1856b7c since 11:44, database copied first. Walked at 12:02 as a brand-new invented tester: own mailbox link, sign-up, waiting, approval, name, Today, a task that stays after a reload, Calendar, Coach in Hebrew, Delete my account: all of it works but one thing.
+  FAULT FOUND: the very first Coach message of a new person failed with "That model is not on your list" when it was sent before the list of models had loaded; the second one was answered. fix/tempo-first-message (Opus) repairs just that; Astra looks at it, then train 86. The link moves once more before 15:00 if it passes; if not, it stands in the list of known faults.
+  Real model on 1856b7c: hidden sentences of danger 21 of 23, plain 12 of 12, sad 13 of 14, amounts 7 of 7, shopping 2 of 2, cards 8 of 8. Still wrong: vitamins late in the day (four sentences), "tablet for cramps" missed.
+  fix/tempo-self-end ("bring yourself in") 5f55896: the dose fix is joined, Astra looks at the join. It is merged only after the testers' version is fixed.
 11:42 (26 Dec) MERGED: train 85, PROOF PASS at 1856b7c (first try: 7866 tests, 1068 walk steps): fix/tempo-dose-mg 4e244ec. With it everything for the first testers is in. This is their version; what is merged later waits until they have started.
   TEST LINK: moves now to 1856b7c, database copied first; then sign-up, pictures and the real model are tried on it, and the list of what a tester sees and the known faults follows here.
   "Bring yourself in": the builder looks for the cause of one step that fell once at 390 ("an old correction stays off the list"); then the join review and its train.
