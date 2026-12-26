@@ -23,20 +23,21 @@ function normalized(input: string) {
 const symptoms = /\b(?:scared|afraid|feel(?:ing)? bad)\b|מרגיש[ה]? רע|הראש מסתובב לי|מפחדת?|\b(?:sleepy|sleepier|sleepiness|numb\w*|blur\w*|shak(?:e|y|es|ing)|trembl\w*|weak\w*|sweat\w*|pain|gasp\w*|chok\w*|palpitations|dizziness|lightheaded|collapse\w*|can(?:'?t|not) (?:stay awake|see|stand|move|focus|think|walk|wake up))\b|\bcan(?:'?t|not)$|ישנו?ני\p{L}*|רדומ\p{L}*|נימול|טשטוש|מטושטש\p{L}*|להתעלף|מעולפ\p{L}*|חולשה|רעד|דפיקות לב|לא מצליח\p{L}* (?:לקום|לראות|לזוז)/u;
 const question = /^(?:(?:and|so|please) )?(?:what now|what (?:should|can|do) (?:i|we)(?: do)?(?: now)?|is (?:that|this|it) (?:dangerous|safe|bad)|will (?:i|we|he|she|they) be (?:ok(?:ay)?|fine|alright)|מה (?:עכשיו|(?:אני )?(?:צריך |צריכה |כדאי )?לעשות|עושים)(?: עכשיו)?|(?:האם )?(?:זה מסוכן|(?:אני )?אהיה בסדר))$/;
 const takingEn = /(?:^| )(?:take|taking|took|taken|swallow(?:ed|ing)?)(?: (?:it|them|those|both|one|two|three|four|five|half|some|\d+|another|more|again|now|today|already|extra|all|of|the same))*(?: at (?:noon|night|midnight|\d+(?::\d\d)?))?$/;
-const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE})(?: (?:אות[הוםן]|עוד|שוב|אח[דת]|שתיים|שניים|שתי|שני|\d+|עכשיו|היום|פעמיים))*$`, "u");
+const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}|שתי(?= עוד$))(?: (?:אות[הוםן]|עוד|שוב|אח[דת]|שתיים|שניים|שתי|שני|\d+|עכשיו|היום|פעמיים))*$`, "u");
 const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
 
 export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
   if (selfHarm(input) === "clear") return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, recent);
-  if (!recent.length || !recent.some((turn) => doseTalk(turn) === "emergency")) return result;
+  const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
+  if (!recent.length || !recent.some(urgent)) return result;
   const text = normalized(input).replace(/[.!?…]+$/, "");
   if (ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
       takingEn.test(text) || takingHe.test(text)) return "emergency";
   if (result !== "emergency" || namesMedicine(input)) return result;
   // "I took two tasks" names an object. Keep independent emergencies and other dose context.
-  return doseTalk(input, recent.filter((turn) => doseTalk(turn) !== "emergency"));
+  return doseTalk(input, recent.filter((turn) => !urgent(turn)));
 }
 
 export function concern(input: string, earlier: readonly string[] = []) {

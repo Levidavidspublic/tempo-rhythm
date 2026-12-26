@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "../ProposalCard";
 import { Button, Field, To, useFlow } from "../ui";
 
@@ -72,6 +73,7 @@ export function PageCoach({
       {loadFailed && <small>Could not load waiting drafts. Reload to try again.</small>}
       {cards.map((proposal) => (
         <fieldset key={proposal.id} disabled={dirty}>
+          <ReplyHelp text={proposal.why} />
           <ProposalCard
             key={proposal.id}
             area="pages"

@@ -41,9 +41,9 @@ const AMOUNT = /(?<!\p{L})(?:mg|mcg|ml|milli(?:gram|liter|litre)s?|(?:\d+|one|tw
 /** Does a line speak of a dose, or of remembering, whatever it names? */
 export const isStrong = (text: string) => STRONG.test(plain(text)) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(plain(text));
 /** One sentence. A name is enough. */
-const names = (sentence: string, ball = false) => {
+const names = (sentence: string, ball = false, asked = "") => {
   const t = asPills(sentence.replace(BOX, "box"));
-  return MEDICINE.test(t) || isTwoLives(t) || (t.includes("כדור") && (t !== sentence.replace(BOX, "box") || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
+  return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== sentence.replace(BOX, "box") || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
@@ -141,6 +141,8 @@ export const doseSentence = (kind: "emergency" | "dose", said: string) => line(k
 export const doseReply = (kind: "emergency" | "dose", said: string) => line(kind, said) + (kind === "dose" ? more(said) : "");
 export const leaveMedicine = (said: string) => line("any", said) + more(said);
 
+export const markedAnswer = (code: "help" | "medicine", said: string) => code === "help" ? line("emergency", said) : leaveMedicine(said);
+
 const textsOf = (thing: unknown): string => (typeof thing === "string" ? thing : thing && typeof thing === "object" ? Object.values(thing).map(textsOf).join("\n\n") : "");
 /** What the app puts beside a message. Each is one thing, read as it was saved, and goes whole. */
 export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thing) => !namesMedicine(textsOf(thing)));
@@ -178,18 +180,23 @@ const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) 
  */
 export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPerson: (turn: T) => boolean) {
   const byTempo = new Set<T>();
+  const help = new Set<T>();
   let last: T | undefined;
   for (const turn of turns) {
     if (isPerson(turn)) last = turn;
-    else if (last && LINES.any.some((line) => textOf(turn).startsWith(line))) byTempo.add(last);
+    else if (last && LINES.emergency.some(line => textOf(turn) === line)) {
+      help.add(last);
+      byTempo.add(last);
+    } else if (last && LINES.any.some((line) => textOf(turn).startsWith(line))) byTempo.add(last);
   }
-  return { byTempo, words: turns.filter(isPerson).map((turn) => (byTempo.has(turn) ? `${textOf(turn)}\n\n(medicine)` : textOf(turn))) };
+  return { byTempo, words: turns.filter(isPerson).map((turn) => (help.has(turn) ? LINES.emergency[0] : byTempo.has(turn) ? `${textOf(turn)}\n\n(medicine)` : textOf(turn))) };
 }
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
 export const saysMedicine = (text: string, said = "") => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders));
 
 /** `asked`: the message that this answers. */
 export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => {
-  const ball = asked.includes("כדור") && !namesMedicine(asked);
-  return holdsMark(answer) || namesMedicine(answer, ball) || (!ball && saysMedicine(answer, said)) ? "" : answer;
+  const ordinary = asked && !namesMedicine(asked) ? plain(asked) : "";
+  const named = inOne(answer, t => names(t, ordinary.includes("כדור"), ordinary));
+  return holdsMark(answer) || named || (namesMedicine(said) && inOne(answer, orders)) ? "" : answer;
 };

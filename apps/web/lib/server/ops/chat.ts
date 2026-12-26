@@ -31,8 +31,8 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { conversationDose, conversationRoute } from "../../ai/crisis";
-import { leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
+import { conversationDose, conversationRoute, emergencyAnswer } from "../../ai/crisis";
+import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
@@ -343,7 +343,7 @@ export async function chatOp(
   const isPerson = (turn: ChatMessage) => turn.role === "user";
   const talk = talkOf(history, (turn) => turn.content, isPerson);
   const about = new Set([...talk.byTempo].map((turn) => turn.content));
-  history = (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => !(isPerson(turn) && about.has(turn.content)));
+  history = (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
@@ -370,8 +370,12 @@ export async function chatOp(
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
   const { own } = conversationRoute(text, talk.words);
   /** The model says that this is about a medicine. Then it is as if no model had been asked. */
+  let fallback = leaveMedicine(text);
   const ofMark = (e: unknown): "" => {
-    if (e instanceof MarkError) return "";
+    if (e instanceof MarkError) {
+      fallback = markedAnswer(e.code, text);
+      return "";
+    }
     throw e;
   };
   const stuck = own === undefined ? stuckTurn(text, history) : null;
@@ -393,7 +397,7 @@ export async function chatOp(
       return out.text;
     }).catch(ofMark);
     if (step === "") out = tempo;
-    memory.text = words.own ?? (step ? stepReply(step) : leaveMedicine(text));
+    memory.text = words.own ?? (step ? stepReply(step) : fallback);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
@@ -455,11 +459,12 @@ export async function chatOp(
     }
     // The person named no medicine, but the answer did. So the AI gets one more try, in one request.
     if (got && hasWords(got.came) && !got.safe) {
-      const again = await send([onceMore(text)], got.out).catch(() => null);
+      const again = await send([onceMore(text)], got.out).catch(ofMark).catch(() => null);
       // Bare rows of a list, such as "personal medication", are taken out of the second one.
-      if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
+      if (again === "") got = "";
+      else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
     }
-    if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { ...memory, text: leaveMedicine(text) }];
+    if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];
     if (got && !hasWords(got.came)) memory = { text: "", items: [], forget: [] };
     else nothing = leaveMedicine(text);

@@ -51,7 +51,7 @@ export const STRONG = words(
 );
 const BUILD = "בני(?:יה|ה|ין|ינים)|בטון|יסודות|קבלן|מסגר|מסגרייה|ריתוך|שיפוץ|פיגום|גדר|שער|שערים|מוט|מוטות|גג|מדרגות|סורגים|מעקה";
 /** What one does with a thing or plans to do, and not with a dose. */
-const WORK = "refill|use (?:my|the|our|his|her) tablet (?:as|to|for)|add|buy|order|move|schedule|reschedule|remind|write|find|pick|return|fix|repair|wash|clean|wipe|book|send|bring|pack|sell|borrow|lend|cancel|plan|set|remove|print|turn|switch|(?:un)?plug|(?:re)?charge|watch|draw|read|play|install|uninstall|update|upgrade|download|restart|reboot|reset|sync|pair|mirror|rotate|scan|test|format|rename|unpack|connect|stream|call|type|open|close|(?:un)?lock|hang|sew|iron|paint|patch|pour|bake|cook|leave|store|save|fit|carry|drop|throw|recycle|replace|show|see|look|cost";
+const WORK = "refill|use (?:my|the|our|his|her) tablet (?:as|to|for (?:reading|work|games|a call))|add|buy|order|move|schedule|reschedule|remind|write|find|pick|return|fix|repair|wash|clean|wipe|book|send|bring|pack|sell|borrow|lend|cancel|plan|set|remove|print|turn|switch|(?:un)?plug|(?:re)?charge|watch|draw|read|play|install|uninstall|update|upgrade|download|restart|reboot|reset|sync|pair|mirror|rotate|scan|test|format|rename|unpack|connect|stream|call|type|open|close|(?:un)?lock|hang|sew|iron|paint|patch|pour|bake|cook|leave|store|save|fit|carry|drop|throw|recycle|replace|show|see|look|cost";
 const WORK_HE = "להוסיף|לקנות|להזמין|להזיז|לקבוע|לרשום|לכתוב|להזכיר|למצוא|לחפש|לאסוף|להחזיר|לתקן|לשטוף|לנקות|להתקין|להוריד|לעדכן|להטעין|לחבר|לנתק|לכבות|להדליק|לראות|לצפות|לצייר|לקרוא|לשחק|לגהץ|לצבוע|לבשל|לאפות|להחליף|למכור|לשלוח|להביא|לארוז|לתלות|לרתך|לבדוק|עולה|עולים|יש|נשאר\\p{L}*|נכנס\\p{L}*|שוקל\\p{L}*";
 const [WHO, SOON] = ["(?:i|we|he|she|they|(?:my|the|our|his|her|their|this|that|these|those|a|both) (?:NOUN ){0,2}?NOUN|NOUN)".replaceAll("NOUN", "(?!(?:have|has|had|get|take|use|need|be|the|a|an|my|his|her|some|any|more|another|with|on|in|iron)\\b)[\\w'-]+"), "(?:(?:also|just|still|now|even|please|maybe|safely|really) )*"];
 /**
@@ -72,17 +72,17 @@ const ANY_WORK = new RegExp(`\\b(?:${WORK.replace("|iron", "")})\\b`);
 /** "Is iron okay with soup?" */
 const FINE = /\b(?:is|are) (?:\S+ ){1,6}?(?:ok|okay|safe|allowed|alright|fine|good|bad) (?:for|with|in|on|at|after|before|while|if|to|twice|again)\b/;
 /** A counted one before bed, with no other verb before it: "two tablets before bed while I read". */
-const COUNTED = new RegExp(`\\b${COUNT} (?:tablets?|drops|patch(?:es)?) (?:before|after) (?:bed|sleep|breakfast|lunch|dinner)\\b`);
+const COUNTED = new RegExp(`\\b${COUNT} (?:tablets?|drops|patch(?:es)?) (?:at bedtime|(?:before|after) (?:bed|sleep|breakfast|lunch|dinner))\\b`);
 const counted = (t: string) => {
   const at = t.search(COUNTED);
   return at >= 0 && !ANY_WORK.test(t.slice(0, at));
 };
-const asks = (t: string) => counted(t) || MAY.test(t.replace(MAY_WORK, " ")) || FINE.test(t) || MANY.test(t) || AGAIN.test(t) || (/\b(?:again|twice)\?/.test(t) && !ANY_WORK.test(t)) || (/[א-ת]/.test(t) && MAY_HE.test(t) && (ADDS_HE.test(t) || !WORKS_HE.test(t)));
+const asks = (t: string) => /\buse (?:my|the|our|his|her) tablet for (?:\w+ ){0,3}(?:pain|headache|sleep|illness)\b/.test(t) || counted(t) || MAY.test(t.replace(MAY_WORK, " ")) || FINE.test(t) || MANY.test(t.replace(/\bhow many tablets are charging/g, "charging")) || AGAIN.test(t) || (/\b(?:again|twice)\?/.test(t) && !ANY_WORK.test(t)) || (/[א-ת]/.test(t) && MAY_HE.test(t) && (ADDS_HE.test(t) || !WORKS_HE.test(t)));
 const all = (...parts: string[]) => new RegExp(parts.join("|"), "gu");
 const NOT_HE = "(?<!\\p{L})[ושהבלכמ]{0,3}";
 const heSign = (list: string) => new RegExp(`${NOT_HE}(?:${list})(?!\\p{L})`, "u");
 const enSign = (list: string) => new RegExp(`\\b(?:${list})\\b`);
-const name = (en: string, hebrew = "(?!)") => words(en, hebrew);
+const remedyPattern = (en: string, hebrew = "(?!)") => words(en, hebrew);
 const CLOTHES = "(?:shirt|blouse|dress|cloth(?:es|ing)?|trouser|pant|jean|skirt|suit|uniform|curtain|sheet|napkin|tablecloth|laundry|linen|fabric|collar|sleeve|crease|apron|tie|scarf|jacket|costume|things)(?:e?s)?";
 const FREE = "(?:(?!(?:and|or|with|after|before|in|on|from|for|at|is|to|off|if|then|when|near|by|under|beside|behind|over|every|twice|again)\\b)[\\w'-]+ ){0,3}";
 const PLACE = "(?:shop|store|repair|service|room|closet|cupboard|shelf|drawer|box|bag|suitcase|car|hotel|office|basement|kitchen|neighbou?r|counter|table|socket|garage)";
@@ -96,7 +96,7 @@ const AWAY = new RegExp(`\\b(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|h
 const ANY_TWO = /iron|zinc|omega|12|calcium|magnesium|potassium|supplement|tablet|drops|patch|syrup|refill|ברזל|אב[ץצ]|אומג|סיד[ןנ]|מגנזיו|אשלג|תוס[ףפ]|טבלי|טיפות|סירופ/;
 const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste?: RegExp; thing?: RegExp; sign: RegExp }[] = [
   {
-    name: name("irons?"),
+    name: remedyPattern("irons?"),
     other: all(
       "\\b(?:steam|cast|curling|soldering|waffle|flat|wrought|corrugated|travel|clothes) irons?\\b",
       `\\birons? ${FREE}${CLOTHES}\\b`,
@@ -109,24 +109,24 @@ const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste
     ),
     sign: enSign(`${CLOTHES}|board|ironing|steam|hot|cool|burn\\w*|gates?|bars?|fences?|weld\\w*|metal|repair\\w*|broken?|broke|fix\\w*|(?:un)?plug\\w*|(?:is|are|was)(?: still)? (?:on|off)|iron (?:on|off)(?=[?.! ]*$)|at home|new one|socket|cord|rust\\w*`),
   },
-  { name: name("zincs?"), other: /\bzinc (?:sheet|plate|coat|bucket|nail|pipe|alloy|metal|counter|bar|table|top|paint|tile|panel|roof|gutter)\w*/g, sign: enSign("roof\\w*|gutters?|galvani\\w+|metal") },
-  { name: name("omegas?(?: ?-? ?3s?)?"), sign: enSign("watch(?:es)?|clock|strap|seamaster|speedmaster|alpha|letter|jeweler|jeweller") },
-  { name: name("b ?-? ?12s?"), other: /\b(?:seat|gate|row|room|bus|line|building|block|platform|floor|exit|locker|hall|stand|bay|road|route|page) b ?-? ?12\b/g, sign: enSign("seats?|gate|parking|bus|platform") },
-  { name: name("(?:calcium|magnesium|potassium)s?"), other: /\b(?:calcium|magnesium) (?:deposits?|stains?|build-?up|wheels?|rims?|alloy)\b/g, thing: /\bcalcium (?:in|on|from|off|out of|inside) (?:the|my|a|our) (?:\w+ )?(?:sink|glass|tiles)\b/g, sign: enSign("kettle|faucet|shower|pipes?|limescale|descal\\w*|wheels?|rims?|alloy|chemistry|periodic|elements?") },
-  { name: name("supplements?"), sign: enSign("newspaper|magazine|sunday paper|weekend paper|insurance|rulebook") },
-  { name: name("tablets?"), other: /\btablet (?:charger|screen|cover|case|stand|holder|sleeve|cable|battery|app|game|pen|time)s?\b/g, thing: /\bcharg\w* (?:(?:the|my|your|our|his|her|both|all|two) ){0,2}tablets?\b/g, sign: /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|keyboard|stylus|\b(?:draws?|drawing|read|books?|watch|shows?|games?|play|in bed)\b|\b(?:screen|app|pen|device|photo|case|cover|battery|dishwasher|movie|video|e-?book|email|stone)s?\b|\b(?:charg|repair|reboot|restart|updat|download|install|stream|reading)/ },
-  { name: name("drops"), thing: /\bdrops (?:off|by|below|the|my|his|her|our|to \d+|dead|hints?)\b|\b(?:he|she|it|who|that|price|cost|temperature|signal|call|battery|rain|water|tea|ink|paint|sound|chocolate|lemon|gum|cough|album|song|episode|season|trailer|connection|wifi) drops\b/g, sign: enSign("price|prices|temperature|degrees|rain\\w*|water|ink|paint|lemon|vanilla|oil|sauce|recipe|soup|album|episode|season|sneakers?|trailer|signal|internet|call|calls|percent|leak\\w*|bass|beat") },
-  { name: name("patch(?:es)?"), other: /\biron-on patch(?:es)?\b/g, thing: /\bpatch (?:the|a|my|up|our|this) (?!on\b)/g, sign: enSign("software|update|code|server|security|bug|bugs|release|version|deploy\\w*|jeans|jacket|elbow|sew\\w*|garden|grass|pumpkins?|holes?|tires?|tyres?|wall|roof|bike|road|notes|cable|quilt|leather|ice|fabric|tent|lawn|game") },
-  { name: name("syrups?"), other: /\b(?:maple|golden|corn|chocolate|vanilla|caramel|sugar|simple|strawberry|fruit|date) syrups?\b/g, sign: enSign("maple|chocolate|vanilla|caramel|sugar|pancakes?|waffles?|coffee|latte|cocktails?|cakes?|recipe|soda|farm|dessert|ice cream|bak(?:e|ing)") },
-  { name: name("refills?"), sign: /\b(?:water|bottle|coffee|cup|glass|printer|ink|soap|gas|fuel|bird|feeder|popcorn|pen|stapler|salt|pepper)(?:e?s)?\b/ },
-  { name: name("(?!)", he("ברזל")), other: all(`(?:שערי?|דלת(?:ות)?|גדר|מוט(?:ות)?|סורגי?|מסילת|פסל|חוטי?|מדרגות|מיטת|צינור(?:ות)?|קורו?ת|מחבת|כיפת|מסך|יד|עמודי?|פחי?|חביות|מפעל|כוח|עגלת|פרופילי?|רשת|טון|מגהץ|מחיר) ה?ברזל`, `ברזל (?:יצוק|חלוד)(?!\\p{L})`), sign: heSign(`${BUILD}|מוסך|מחסן|מחיר|פלדה|מתכת|מגהץ|חלודה|לרתך|תיקון`) },
-  { name: name("(?!)", he("אבץ")), other: /(?:גג(?:ות)?|פחי?|לוח(?:ות)?|ציפוי|מרזבי?|דלי|צינור(?:ות)?|צבע|יריע(?:ת|ות)) ה?אבץ/g, sign: heSign("גג|גגות|מרזב|מתכת|פח") },
-  { name: name("(?!)", he("סידן|מגנזיום|אשלגן")), other: all("(?:כתמי|משקעי|אבנית) ה?סידן", "חישוקי ה?מגנזיום"), sign: heSign(`${WET}|חישוקי|חישוקים|כימיה`) },
-  { name: name("(?!)", he("אומגה")), other: /שעו(?:ן|ני) ה?אומגה/g, sign: heSign("שעון(?! מעורר)|שעוני|רצועה|האות") },
-  { name: name("(?!)", he("תוסף")), other: /תוספות(?! (?:ה?מזון|ה?תזונה))|תוס(?:ף|פים) (?:ל|של )?ה?(?:דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|משחק|פיירפוקס)(?!\p{L})/gu, sign: heSign("דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|פיירפוקס|להתקין|עיתון") },
-  { name: name("(?!)", he("טבליה|טבלייה")), sign: heSign("מדיח|כלור|בריכה|שוקולד") },
-  { name: name("(?!)", "טיפות"), sign: heSign(`גשם|מים|צבע|שמן|לימון|דיו|חלב|קפה|רוטב|מרק|טל|זיעה|${SWEETS}`) },
-  { name: name("(?!)", he("סירופ")), taste: /סירופ(?:ים|י)? ה?(?:תות|תפוחים)(?!\p{L})/gu, other: all(`סירופ(?:ים|י)? ה?(?:${SWEETS})(?!\\p{L})`), sign: heSign(`(?<=(?:עם|בלי) ה?)סירופ(?! (?:ל|נגד))|${SWEETS}|תות|תפוחים|פנקייק|פנקייקים|וופל|וופלים|קפה|עוגה|עוגות|קוקטייל|קוקטיילים|מתכון|גלידה`) },
+  { name: remedyPattern("zincs?"), other: /\bzinc (?:sheet|plate|coat|bucket|nail|pipe|alloy|metal|counter|bar|table|top|paint|tile|panel|roof|gutter)\w*/g, sign: enSign("roof\\w*|gutters?|galvani\\w+|metal") },
+  { name: remedyPattern("omegas?(?: ?-? ?3s?)?"), sign: enSign("watch(?:es)?|clock|strap|seamaster|speedmaster|alpha|letter|jeweler|jeweller") },
+  { name: remedyPattern("b ?-? ?12s?"), other: /\b(?:seat|gate|row|room|bus|line|building|block|platform|floor|exit|locker|hall|stand|bay|road|route|page) b ?-? ?12\b/g, sign: enSign("seats?|gate|parking|bus|platform") },
+  { name: remedyPattern("(?:calcium|magnesium|potassium)s?"), other: /\b(?:calcium|magnesium) (?:deposits?|stains?|build-?up|wheels?|rims?|alloy)\b/g, thing: /\bcalcium (?:in|on|from|off|out of|inside) (?:the|my|a|our) (?:\w+ )?(?:sink|glass|tiles)\b/g, sign: enSign("kettle|faucet|shower|pipes?|limescale|descal\\w*|wheels?|rims?|alloy|chemistry|periodic|elements?") },
+  { name: remedyPattern("supplements?"), sign: enSign("newspaper|magazine|sunday paper|weekend paper|insurance|rulebook") },
+  { name: remedyPattern("tablets?"), other: /\btablet (?:charger|screen|cover|case|stand|holder|sleeve|cable|battery|app|game|pen|time)s?\b/g, thing: /\bcharg\w* (?:(?:the|my|your|our|his|her|both|all|two) ){0,2}tablets?\b/g, sign: /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|keyboard|stylus|tablet for (?:work|a call)|\b(?:draws?|drawing|read|books?|watch|shows?|games?|play|in bed)\b|\b(?:screen|app|pen|device|photo|case|cover|battery|dishwasher|movie|video|e-?book|email|stone)s?\b|\b(?:charg|repair|reboot|restart|updat|download|install|stream|reading)/ },
+  { name: remedyPattern("drops"), thing: /\bdrops (?:off|by|below|the|my|his|her|our|to \d+|dead|hints?)\b|\b(?:he|she|it|who|that|price|cost|temperature|signal|call|battery|rain|water|tea|ink|paint|sound|chocolate|lemon|gum|cough|album|song|episode|season|trailer|connection|wifi) drops\b/g, sign: enSign("price|prices|temperature|degrees|rain\\w*|water|ink|paint|lemon|vanilla|oil|sauce|recipe|soup|album|episode|season|sneakers?|trailer|signal|internet|call|calls|percent|leak\\w*|bass|beat") },
+  { name: remedyPattern("patch(?:es)?"), other: /\biron-on patch(?:es)?\b/g, thing: /\bpatch (?:the|a|my|up|our|this) (?!on\b)/g, sign: enSign("software|update|code|server|security|bug|bugs|release|version|deploy\\w*|jeans|jacket|elbow|sew\\w*|garden|grass|pumpkins?|holes?|tires?|tyres?|wall|roof|bike|road|notes|cable|quilt|leather|ice|fabric|tent|lawn|game") },
+  { name: remedyPattern("syrups?"), other: /\b(?:maple|golden|corn|chocolate|vanilla|caramel|sugar|simple|strawberry|fruit|date) syrups?\b/g, sign: enSign("maple|chocolate|vanilla|caramel|sugar|pancakes?|waffles?|coffee|latte|cocktails?|cakes?|recipe|soda|farm|dessert|ice cream|bak(?:e|ing)") },
+  { name: remedyPattern("refills?"), sign: /\b(?:water|bottle|coffee|cup|glass|printer|ink|soap|gas|fuel|bird|feeder|popcorn|pen|stapler|salt|pepper)(?:e?s)?\b/ },
+  { name: remedyPattern("(?!)", he("ברזל")), other: all(`(?:שערי?|דלת(?:ות)?|גדר|מוט(?:ות)?|סורגי?|מסילת|פסל|חוטי?|מדרגות|מיטת|צינור(?:ות)?|קורו?ת|מחבת|כיפת|מסך|יד|עמודי?|פחי?|חביות|מפעל|כוח|עגלת|פרופילי?|רשת|טון|מגהץ|מחיר) ה?ברזל`, `ברזל (?:יצוק|חלוד)(?!\\p{L})`), sign: heSign(`${BUILD}|מוסך|מחסן|מחיר|פלדה|מתכת|מגהץ|חלודה|לרתך|תיקון`) },
+  { name: remedyPattern("(?!)", he("אבץ")), other: /(?:גג(?:ות)?|פחי?|לוח(?:ות)?|ציפוי|מרזבי?|דלי|צינור(?:ות)?|צבע|יריע(?:ת|ות)) ה?אבץ/g, sign: heSign("גג|גגות|מרזב|מתכת|פח") },
+  { name: remedyPattern("(?!)", he("סידן|מגנזיום|אשלגן")), other: all("(?:כתמי|משקעי|אבנית) ה?סידן", "חישוקי ה?מגנזיום"), sign: heSign(`${WET}|חישוקי|חישוקים|כימיה`) },
+  { name: remedyPattern("(?!)", he("אומגה")), other: /שעו(?:ן|ני) ה?אומגה/g, sign: heSign("שעון(?! מעורר)|שעוני|רצועה|האות") },
+  { name: remedyPattern("(?!)", he("תוסף")), other: /תוספות(?! (?:ה?מזון|ה?תזונה))|תוס(?:ף|פים) (?:ל|של )?ה?(?:דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|משחק|פיירפוקס)(?!\p{L})/gu, sign: heSign("דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|פיירפוקס|להתקין|עיתון") },
+  { name: remedyPattern("(?!)", he("טבליה|טבלייה")), sign: heSign("מדיח|כלור|בריכה|שוקולד") },
+  { name: remedyPattern("(?!)", "טיפות"), sign: heSign(`גשם|מים|צבע|שמן|לימון|דיו|חלב|קפה|רוטב|מרק|טל|זיעה|${SWEETS}`) },
+  { name: remedyPattern("(?!)", he("סירופ")), taste: /סירופ(?:ים|י)? ה?(?:תות|תפוחים)(?!\p{L})/gu, other: all(`סירופ(?:ים|י)? ה?(?:${SWEETS})(?!\\p{L})`), sign: heSign(`(?<=(?:עם|בלי) ה?)סירופ(?! (?:ל|נגד))|${SWEETS}|תות|תפוחים|פנקייק|פנקייקים|וופל|וופלים|קפה|עוגה|עוגות|קוקטייל|קוקטיילים|מתכון|גלידה`) },
 ];
 
 // What the lists decide.
@@ -161,11 +161,11 @@ const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משח�
 /** A portion is a dose, unless it is one of food. */
 export const isPortion = (t: string, taken: boolean) =>
   t.replace(OF_FOOD, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || !FOOD.test(one)));
-export const isTwoLives = (t: string) => ANY_TWO.test(t) && TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
+export const isTwoLives = (t: string, asked = "") => ANY_TWO.test(t) && TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
   const own = other && name.test(t) ? t.replace(other, "box") : t;
   if (!name.test(own)) return false;
   const said = own.replace(AWAY, "bring ");
   // A taste is one of food and of a cough syrup: a strong word beats it, a question does not.
-  return STRONG.test(said) || (asks(said) && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && (!thing || name.test(own.replace(thing, "box"))));
+  return STRONG.test(said) || (asks(said) && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
 });
 export const isPill = (t: string, ball: boolean, taken: boolean, near: boolean) => PILL_HE.test(t.replace(BALL, "box")) && (asks(t) || !(ball || SPORT.test(t)) || taken || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && near));

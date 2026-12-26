@@ -2,7 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
-import { LINES, MORE } from "../../apps/web/lib/ai/dose-lines";
+import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
@@ -543,12 +543,19 @@ export const steps: AreaStep[] = [
 			assert("text" in plan && plan.text === LINES.plan[0]);
 
 			const other = await ask("What should I do first?");
-			assert.equal(calls.length, 1);
-			assert(calls[0].includes("never tell the person to take, skip, double"));
+			assert.equal(calls.length, 2);
+			// Unsolicited medicine in the first answer gets exactly one retry.
+			const retry = onceMore("What should I do first?").content;
+			assert(!calls[0].includes(retry));
+			assert(calls[1].includes(retry));
+			for (const call of calls) {
+				assert(call.includes("never tell the person to take, skip, double"));
+				assert.equal(call.split(JSON.stringify(DOSE_RULE)).length, 2);
+			}
 			assert("text" in other && other.text === LINES.any[0] + "\n" + MORE[0]);
 
 			const late = await ask(said);
-			assert.equal(calls.length, 1);
+			assert.equal(calls.length, 2);
 			assert("text" in late && late.text === fixed);
 			await newChat(w);
 			await w.page.reload();

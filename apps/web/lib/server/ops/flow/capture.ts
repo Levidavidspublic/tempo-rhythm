@@ -5,7 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
-import { doseSentence, doseTalk, leaveMedicine, medicineFree, namesMedicine } from "../../../ai/dose";
+import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
@@ -406,7 +406,7 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
     return text;
   } catch (error) {
     // The model says that this is about a medicine. That is no answer that can be read.
-    if (error instanceof MarkError) return "";
+    if (error instanceof MarkError) return error;
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
   }
@@ -583,7 +583,16 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
     `Today is ${WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()]} ${today}, ${cal.time(Date.now())}.`,
     `Projects the person already has, as data: ${JSON.stringify(medicineFree(projects).map((p) => p.title.slice(0, 100)))}`,
   ].join("\n");
-  const { items, later } = await sortDump(text, { cal, today, projects }, (rest) => think(db, u, system, rest, 6000));
+  const sorted = await sortDump(text, { cal, today, projects }, async (rest) => {
+    const reply = await think(db, u, system, rest, 6000);
+    if (reply instanceof MarkError && reply.code === "help") throw reply;
+    return reply instanceof MarkError ? "" : reply;
+  }).catch(error => {
+    if (error instanceof MarkError) return null;
+    throw error;
+  });
+  if (!sorted) return { proposals: [], already: [], later: [], help: doseSentence("emergency", text) };
+  const { items, later } = sorted;
   // Consume each waiting id at most once, even for two identical lines.
   const pending = await waiting(db, u, from);
   const unused = [...pending];
@@ -619,7 +628,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
     JSON.stringify({ title, description: words(task.description, 4000), steps: has }),
     3000
   );
-  if (!answer) return { firstStep: leaveMedicine(title), steps: [] };
+  if (answer instanceof MarkError) return { firstStep: markedAnswer(answer.code, title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
   // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };

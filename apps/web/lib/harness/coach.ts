@@ -1,7 +1,7 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
 import { wholeSentences } from "../ai/cut";
-import { conversationDose } from "../ai/crisis";
+import { emergencyAnswer, conversationDose } from "../ai/crisis";
 import { MarkError } from "../ai/dose-lines";
 import { doseSentence, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../ai/dose";
 import { personClock, withFreshClock, workClock } from "../ai/now";
@@ -32,7 +32,7 @@ function answer(value: unknown, limit: number) {
 const saidOf = ({ goal, doneWhen }: Work) => [goal, doneWhen].filter(Boolean).join("\n");
 /** A result or a page without what speaks of a medicine (lib/ai/dose.ts). It is never empty. */
 const checked = (text: string, work: Work) =>
-  withoutMedicine(text, { said: saidOf(work) }) || leaveMedicine(saidOf(work));
+  emergencyAnswer(text) ? text : withoutMedicine(text, { said: saidOf(work) }) || leaveMedicine(saidOf(work));
 
 export function parsePlan({ steps }: Input) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5) return fail("unavailable");
@@ -90,7 +90,11 @@ async function ask(
 /** `own` instead, when the model says that the work is about a medicine. A plan has no such words, so there it is a failed answer. */
 const askOr = (own: Input, ...args: Parameters<typeof ask>) =>
   ask(...args).catch((error) => {
-    if (error instanceof MarkError) return own;
+    if (error instanceof MarkError) {
+      if (error.code === "medicine") return own;
+      const help = doseSentence("emergency", String(args[4].goal));
+      return "result" in own ? { result: help } : { body: help, complete: true };
+    }
     throw error;
   });
 
@@ -124,6 +128,8 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
 export async function workStep(db: Rpc, work: Work) {
   if (conversationDose(saidOf(work)) === "emergency") return doseSentence("emergency", work.goal);
   const { owner, goal, doneWhen, plan, results } = work;
+  const help = results.find(text => emergencyAnswer(text));
+  if (help) return help;
   const context = await db("source_context", { u: owner, q: goal, a: { n: 4 } });
   const step = await askOr(
     { result: leaveMedicine(saidOf(work)) },
@@ -140,6 +146,8 @@ export async function workStep(db: Rpc, work: Work) {
 export async function mergeJob(db: Rpc, work: Work) {
   const { owner, goal, doneWhen, plan, results } = work;
   if (conversationDose(saidOf(work)) === "emergency") return { body: doseSentence("emergency", work.goal) };
+  const help = results.find(text => emergencyAnswer(text));
+  if (help) return { body: help };
   const review = await askOr(
     { complete: true, body: leaveMedicine(saidOf(work)) },
     db,
@@ -156,7 +164,7 @@ export async function mergeJob(db: Rpc, work: Work) {
   if (review.complete !== true) return fail("unavailable");
   const page = checked(answer(review.body, 12000), work);
   const dose = doseTalk(saidOf(work));
-  if (!dose) return { body: page };
+  if (emergencyAnswer(page) || !dose) return { body: page };
   // The page begins with Tempo's own sentence. For an emergency there is nothing else on it.
   const fixed = doseSentence(dose, saidOf(work));
   if (dose === "emergency" || page === leaveMedicine(saidOf(work))) return { body: fixed };

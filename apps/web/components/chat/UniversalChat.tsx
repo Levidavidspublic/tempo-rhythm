@@ -6,6 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { talkOf } from "@/lib/ai/dose";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -687,7 +688,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   // caret in the composer during typing, then focus the phone on Send.
   const [typing, setTyping] = useState(false);
   const [dismissed, dismiss] = useState<string>();
-  const earlier = turns.slice(-20).filter((turn) => turn.role === "user").map((turn) => turn.content);
+  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
   const gate = useHelpGate();
   const worried = gate.read(input, earlier);
   const helping = worried && dismissed !== input

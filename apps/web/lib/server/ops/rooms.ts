@@ -8,8 +8,8 @@ import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
 import { conversationDose, conversationRoute } from "../../ai/crisis";
-import { leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
-import { holdsMark } from "../../ai/dose-lines";
+import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
+import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
@@ -265,11 +265,13 @@ async function snapshot(u: string, room: string, db: Rpc): Promise<RoomSnapshot 
   };
 }
 
-const historyOf = (messages: readonly RoomMessage[]) =>
-  messages.slice(-HISTORY_SIZE).map((m) => ({
+const historyOf = (messages: readonly RoomMessage[]) => {
+  const { byTempo } = talkOf(messages, m => m.body, m => m.sender_kind === "human");
+  return messages.filter(m => !byTempo.has(m) && ![...LINES.any, ...LINES.emergency].some(line => m.body.startsWith(line))).slice(-HISTORY_SIZE).map((m) => ({
     from: m.sender_kind === "human" ? HUMAN : (m.sender_handle ?? m.sender_kind),
     text: m.body,
   }));
+};
 
 /** Posts a message and runs every agent it reaches. Never throws for an agent's failure. */
 export async function postMessage(
@@ -402,13 +404,14 @@ export type Skip = { rules?: boolean; hops?: boolean };
 function safeReply(reply: Reply, talks: string[][]): Reply {
   const own = talks.map((talk) => conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own);
   const kinds = talks.map((talk) => conversationDose(talk.at(-1) ?? "", talk.slice(0, -1)));
+  const mark = markOf(JSON.stringify(reply));
+  if (mark) return { kind: reply.kind === "progress" ? "progress" : "final", text: markedAnswer(mark === HELP_MARK || kinds.includes("emergency") ? "help" : "medicine", talks.at(-1)?.at(-1) ?? "") };
   const fixed = own[kinds.indexOf("emergency")] ?? own[kinds.indexOf("dose")] ?? own.find((text) => text);
   if (fixed) return { kind: reply.kind === "progress" ? "progress" : "final", text: fixed };
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  // An answer with the mark goes whole, with what it asks for.
-  if ([reply.text, call?.value ?? "", approval?.message ?? ""].some(holdsMark)) return { kind: reply.kind === "progress" ? "progress" : "final", text: leaveMedicine(last) };
+  if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
   const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last }) || leaveMedicine(last) : "");
   return {
     ...reply,
@@ -546,7 +549,10 @@ async function runAgent(
   try {
     if (!adapter) return await fail(`@${handle} cannot be reached from here yet.`);
     // About a medicine Tempo answers itself, so its own agent is not asked: safeReply puts the answer in.
-    const fixed = agent.kind === "builtin" && words.own !== undefined;
+    // Outside agents have their own progress and callback contract for direct requests.
+    // Never forward danger or a follow-up to a question already answered locally.
+    const fixed = words.own !== undefined && (agent.kind === "builtin" ||
+      LINES.emergency.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
     const answer: Reply = fixed
       ? { kind: "final", text: "" }
       : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);

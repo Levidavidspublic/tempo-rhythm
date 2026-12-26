@@ -376,6 +376,7 @@ export function Capture() {
   const staleIds = useRef(new Set<string>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+  const [reply, setReply] = useState<string>();
   const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
   const box = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
@@ -465,10 +466,12 @@ export function Capture() {
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[] }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[]; help?: string }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
+      setReply(out.help);
+      if (out.help) return;
       const held = pinsNow();
       setPins(held);
       for (const next of out.proposals) {
@@ -518,6 +521,7 @@ export function Capture() {
               This is a lot at once. Sort the first part, then the rest. {MAX_TEXT} characters fit.
             </p>
           )}
+          <ReplyHelp text={reply} />
           {worried && help !== "closed" ? (
             <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>

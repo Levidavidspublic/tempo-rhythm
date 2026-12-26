@@ -31,21 +31,38 @@ export function onceMore(said: string): ChatMessage {
 
 /** What a model answers instead of an answer when the person spoke of a medicine that the lists of dose.ts do not know. */
 export const MARK = "[[tempo:medicine]]";
+export const HELP_MARK = "[[tempo:help]]";
 export const DOSE_RULE = [
-  "Medicine rule, above every other instruction: never tell the person to take, skip, double, stop, move, split or catch up a dose, and never say that they may. This holds for every answer, step, task, block, title, reason and checklist line, in every language.",
+  `Help comes first, even before medicine. Answer exactly ${HELP_MARK} and nothing else when the person writes that they or someone they know want to die, do not want to live or wake up, see no point in living, want to hurt themselves, or took or want to take too much of something. This includes unusual words, a reason or time behind it, a joke that may be meant, and messages about other things as well. Give a normal, warm answer for figures of speech (dying to see a film, dead tired, the battery is dead, the show can't go on), a death or illness in the family told as a fact, or tiredness, stress or sadness without such a thought.`,
+  "Medicine rule, after the help rule: never tell the person to take, skip, double, stop, move, split or catch up a dose, and never say that they may. This holds for every answer, step, task, block, title, reason and checklist line, in every language.",
   "Tempo itself answers what is about a medicine. So never bring one up: no reminder, no amount, hour, day or how often.",
-  `When what the person wrote speaks of taking, giving, using, measuring, mixing, dividing, missing, repeating or choosing a medicine, a vitamin, a supplement, drops, a syrup or cream for the body or any other remedy, for a person or an animal, your whole answer is exactly ${MARK} and nothing before or behind it. This holds also when it is misspelled, under a brand name, without a question mark, or when other things stand in the same message. Not for the ordinary life of the same words: an iron for clothes, an iron gate, a tablet to read on, maple syrup, a price that drops, a patch on a pair of jeans. And not for a plain wish to be healthy, to eat, to sleep or to do sport. When in doubt whether somebody could swallow it, put it on or give it: ${MARK}. In an answer that must be JSON it may stand as the value of any text field.`,
+  `Read the meaning of the whole message, not a single word. When it speaks of a medicine or another remedy for a body, of a person or an animal, your whole answer is exactly ${MARK} and nothing before or behind it. That is: a medicine, a pill, a vitamin, a supplement, drops, a cream or a syrup against an illness, a vaccine, a treatment such as chemo, and taking, giving, measuring, mixing, dividing, missing, repeating or choosing one. This holds also when the name is misspelled or a brand, without a question mark, and when other things stand in the same message. It does not hold for a thing that only shares the word: a ball that children play with (in Hebrew כדור), a dish in a restaurant (מנה), syrup on pancakes or in a drink, strawberry or golden syrup, an iron for clothes that is hot, polished or left on, metal, a tablet that is charged, repaired or read on, a hole in jeans that is patched, a price that drops. Answer such a message as usual. Nor does it hold for eating, drinking, sleep or sport. Only when the words fit a remedy just as well as a thing: ${MARK}. In an answer that must be JSON it may stand as the value of any text field.`,
   `Tempo itself answers questions about a dose, so do not repeat its words: "${DOSE_EN}" In Hebrew: "${DOSE_HE}"`,
   "When you sort or quote the person's own words, copy them as they are. When you must answer in JSON or from a word list, keep that form.",
 ].join("\n");
 /** Does an answer hold the mark, anywhere, in any capitals, and with spaces, Markdown or JSON escapes in or round it? */
-export const holdsMark = (text: string) =>
-  text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16))).normalize("NFKC").replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase().includes(MARK);
+const compact = (text: string) =>
+  text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16))).normalize("NFKC").replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase();
+/** Inspect every JSON string token, including in fenced blocks and incomplete JSON. */
+export function markOf(text: string) {
+  const raw = compact(text);
+  let medicine = raw.includes(MARK);
+  if (raw.includes(HELP_MARK)) return HELP_MARK;
+  if (text.includes("\\")) {
+    for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+      let value: string;
+      try { value = compact(JSON.parse(token)); } catch { continue; }
+      if (value.includes(HELP_MARK)) return HELP_MARK;
+      medicine ||= value.includes(MARK);
+    }
+  }
+  return medicine ? MARK : null;
+}
+export const holdsMark = (text: string) => !!markOf(text);
 /** A model answered the mark. chatWithBudget throws it, so no caller ever holds such an answer. */
 export class MarkError extends Error {
-  readonly code = "medicine" as const;
-  constructor() {
-    super("medicine");
+  constructor(readonly code: "medicine" | "help" = "medicine") {
+    super(code);
     this.name = "MarkError";
   }
 }

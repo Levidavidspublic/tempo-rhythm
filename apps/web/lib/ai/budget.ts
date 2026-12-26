@@ -4,7 +4,7 @@
 // BYOK calls are recorded at cost 0 and never blocked.
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
-import { holdsMark, MarkError, stampDose } from "./dose-lines";
+import { HELP_MARK, markOf, MarkError, stampDose } from "./dose-lines";
 import { priceFor } from "./prices";
 import {
   buildChatBody,
@@ -183,7 +183,8 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
 
 /** The second layer: the model says that this is about a medicine. It was paid for, and nobody gets the answer. */
 function unmarked(out: ChatOutput): ChatOutput {
-  if (holdsMark(out.text)) throw new MarkError();
+  const mark = markOf(out.text);
+  if (mark) throw new MarkError(mark === HELP_MARK ? "help" : "medicine");
   return out;
 }
 

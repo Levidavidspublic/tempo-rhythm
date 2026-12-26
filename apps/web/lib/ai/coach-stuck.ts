@@ -145,7 +145,8 @@ export async function stuckStep(
     }
   } catch (error) {
     // The model says that this is about a medicine (MarkError in dose-lines.ts): then there is no step.
-    if ((error as { code?: unknown } | null)?.code === "medicine") throw error;
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "medicine" || code === "help") throw error;
     // Budget, network or no provider: a small step of our own is still a step.
   }
   const safe = SAFE.find((s) => !used.some((u) => same(u, s.step))) ?? SAFE[used.length % SAFE.length];

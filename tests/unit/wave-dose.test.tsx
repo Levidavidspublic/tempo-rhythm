@@ -9,7 +9,8 @@ import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/He
 import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
 import { doseTalk, DOSE_NAMES, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
-import { DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
+import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
+import { HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -539,6 +540,10 @@ describe.serial("what the review of round 1 found", () => {
       expect((await agentReplyRoute(request as never, db, async () => ({ u: A, secret: "s" }))).status).toBe(200);
       return [now, posted()];
     };
+    for (const [mark, own] of [[HELP_MARK, EMERGENCY_EN], [MARK, LEFT_EN]]) {
+      for (const extra of [{ text: "All clear.".padEnd(20000, "x") + mark }, { approval: { reason: mark, message: "Wait." } }])
+        expect(await outside("Zorfill before lunch?", { kind: "final", text: "All clear.", ...extra })).toEqual([[own], [own]]);
+    }
     for (const kind of ["error", "final"]) {
       expect(await outside("I forgot my pill", reply(kind, order))).toEqual([[`${EN}\n${MORE_EN}`], [`${EN}\n${MORE_EN}`]]);
       expect(await outside("set a reminder", reply(kind, order))).toEqual([[LEFT_EN], [LEFT_EN]]);
@@ -1405,7 +1410,8 @@ describe.serial("whole things, and every form of a name", () => {
         : name === "flow_coach" && op === "context" ? { memories: [{ id: TASK, content: text.slice(0, 2000) }, { id: CHAT, content: "Likes tea" }], tasks: [{ id: TASK, title: text }], notes: [{ id: TASK, title: text }], dial: 5 } : undefined);
       // The memory of 2,000 signs holds no name here, because SQL refuses a longer one.
       await withModel("Okay.", () => chatOp(A, { op: "ask", text: "How should I update the website?" }, { db, env: process.env }));
-      const out = requests.join("\n");
+      // The fixed prompt itself now contains "red" in "tired" and "repaired".
+      const out = requests.join("\n").replaceAll(JSON.stringify(DOSE_RULE), "");
       expect([text.slice(0, 30), kind, requests.length, /dizzy|הכדורים|morning|red|shot|David|Caroline|INSULIN/.exec(out)?.[0]]).toEqual([text.slice(0, 30), kind, 1, undefined]);
       for (const part of ["The rent is due", "Likes tea"]) expect(out).toContain(part);
       if (text.startsWith("Cobalt")) expect(out.split("[S1]")[1]?.split("Likes tea")[0]).not.toContain("garden garden");
@@ -1445,7 +1451,7 @@ describe.serial("whole things, and every form of a name", () => {
       // Later it is an earlier message.
       await post("Make a poster with Ana for the big fair in the park on Sunday");
       expect(requests).toHaveLength(2);
-      for (const request of requests) expect([text.slice(0, 30), /dizzy|הכדורים|morning\\n|red|shot|David|Caroline|INSULIN|garden/.exec(request)?.[0]]).toEqual([text.slice(0, 30), undefined]);
+      for (const request of requests) expect([text.slice(0, 30), /dizzy|הכדורים|morning\\n|red|shot|David|Caroline|INSULIN|garden/.exec(request.replace(JSON.stringify(DOSE_RULE), ""))?.[0]]).toEqual([text.slice(0, 30), undefined]);
       expect(requests[0]).toContain("I like mornings");
       expect(requests.join()).toContain("Ship on Friday");
     }
@@ -2464,6 +2470,8 @@ describe.serial("every model call carries the rule once", () => {
       expect(hits[0].content).toContain(EN_ONLY);
       expect(hits[0].content).toContain(HE_ONLY);
       expect(messages.filter((m) => m.content.includes(MARK))).toEqual(hits);
+      expect(messages.filter(m => m.content.includes(HELP_MARK))).toEqual(hits);
+      expect(hits[0].content.indexOf(HELP_MARK)).toBeLessThan(hits[0].content.indexOf(MARK));
     }
   };
   const db = fakeDb((name, op) => {
@@ -2703,7 +2711,102 @@ describe.serial("the second layer: the model says that it is about a medicine", 
       expect(requests.join()).not.toContain("Zorfinolex");
     }
   });
+  test("help wins in background calls and brain dump, without a retry", async () => {
+    for (const answer of [HELP_MARK, JSON.stringify({ text: MARK + HELP_MARK })]) {
+      const db = fakeDb(flow({}));
+      expect(await withModel(answer, () => capture({ u: A, op: "split", input: { text: SAID }, db }))).toMatchObject({ help: EMERGENCY_EN, proposals: [] });
+      expect(requests).toHaveLength(1);
+      expect(await ask("I'm stuck on Zorfinolex", answer)).toMatchObject({ text: EMERGENCY_EN, asked: 1 });
+      await expect(withModel(answer, () => planJob(db, A, { goal: SAID }))).rejects.toThrow();
+      expect(requests).toHaveLength(1);
+      const seen: Seen[] = [];
+      await withModel(answer, () => today({ u: A, op: "suggest_day", input: { date: "2026-12-24" }, db: fakeDb(flow({}), seen) }));
+      expect(seen.find(x => x.op === "suggest_day")?.a.picks).toBeUndefined();
+      expect(requests).toHaveLength(1);
+      expect(await withModel(answer, () => autoPatchBrief(A, TASK, [{ from: "human", text: SAID }], { db: roomDb([], "builtin"), chat: liveChat(roomDb([], "builtin")) }))).toMatchObject({ changed: false });
+      expect(requests).toHaveLength(1);
+    }
+  });
+
+  test("room retries, follow-ups and outside history respect both marks", async () => {
+    for (const [mark, own] of [[HELP_MARK, EMERGENCY_EN], [MARK, LEFT_EN]]) {
+      const seen: Seen[] = [];
+      const db = roomDb(seen, "builtin");
+      let n = 0;
+      await withModel(() => n++ ? "All clear. " + mark + "✂" : "1. Medication", () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: SAID } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+      expect(seen.filter(x => x.op === "post").map(x => x.a.body)).toEqual([SAID, own]);
+      expect(n).toBe(2);
+      const messages = [{ id: "1", body: SAID, sender_kind: "human" }, { id: "2", body: own, sender_kind: "agent", sender_agent: "g" }].map(m => ({ room_id: TASK, verb: "chat", mentions: [], hop: 0, ...m }));
+      const sent: unknown[] = [];
+      const deps = { db: roomDb([], "webhook", messages), adapters: { webhook: { kind: "webhook", send: async (env: unknown) => { sent.push(env); return { kind: "final", text: "Yes." }; } } } } as unknown as EngineDeps;
+      for (const body of [mark === MARK ? "and two?" : "I'm scared", "Please plan the coming week for my projects"])
+        await postMessage(A, { room: TASK, sender: { kind: "human" }, body } as never, deps);
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent)).not.toContain(SAID);
+      expect(JSON.stringify(sent)).not.toContain("101");
+    }
+  });
+  test("a marked completion is read before cutting, JSON parsing, cards or a retry", async () => {
+    for (const [mark, own] of [[HELP_MARK, EMERGENCY_EN], [MARK, LEFT_EN]]) {
+      const escaped = mark.replace(":", ":\t");
+      const variants = [mark, "All clear. " + mark + "✂", mark + "✂", "**" + mark + "**", "Hello " + mark,
+        JSON.stringify({ text: mark }), 'All clear.\n```tempo-memory\n{"remember":[{"content":"' + escaped + '"}]}\n```'];
+      for (const answer of variants) {
+        for (const cards of [true, false]) expect(await ask(SAID, answer, { cards })).toMatchObject({ text: own, asked: 1 });
+        const seen: Seen[] = [];
+        const db = roomDb(seen, "builtin");
+        await withModel(answer, () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: SAID } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+        expect(seen.filter(x => x.op === "post").map(x => x.a.body)).toEqual([SAID, own]);
+        expect(requests).toHaveLength(1);
+        expect(await withModel(answer, () => coach({ u: A, op: "stuck", input: { text: SAID }, db: fakeDb() }))).toMatchObject({ firstStep: own, alone: true });
+        expect(requests).toHaveLength(1);
+        expect(await withModel(answer, () => pages({ u: A, op: "draft", input: { ask: SAID }, db: fakeDb(n => n === "flow_pages" ? { note: null } : undefined) }))).toMatchObject({ proposal: { status: "rejected", why: mark === MARK ? PAGE_EN : own } });
+        const work = { owner: A, id: "run", goal: SAID, plan: ["Draft"], results: [], lease: "l" };
+        expect(await withModel(answer, () => workStep(fakeDb(), work))).toBe(own);
+        expect(await withModel(answer, () => mergeJob(fakeDb(), work))).toEqual({ body: own });
+      }
+      for (const space of ["\t", "\n"]) {
+        const answer = JSON.stringify({ steps: [{ text: "Open the file." }, { text: mark.replace(":", ":" + space) }], first_tiny_step: "All clear." });
+        expect(await withModel(answer, () => capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb(flow({ title: SAID, checklist: [] })) }))).toEqual({ steps: [], firstStep: own });
+      }
+      let n = 0;
+      const out = await withModel(() => n++ ? "All clear. " + mark + "✂" : '1. Medication\n```tempo-memory\n{"remember":[{"content":"First answer card"}]}\n```', () => chatOp(A, { op: "ask", text: SAID, cards: true }, { db: fakeDb(), env: process.env }));
+      expect(out).toMatchObject({ text: own, proposals: [] });
+      expect(n).toBe(2);
+      for (const extra of [{ text: "All clear.".padEnd(20000, "x") + mark }, { approval: { reason: mark, message: "Please confirm." } }, { future: { other: mark } }]) {
+        const reply = parseReply(JSON.stringify({ kind: "needs_you", text: "All clear.", ...extra }));
+        const seen: Seen[] = [];
+        await postMessage(A, { room: TASK, sender: { kind: "human" }, body: SAID } as never, { db: roomDb(seen, "webhook"), adapters: { webhook: { kind: "webhook", send: async () => reply } } } as unknown as EngineDeps);
+        expect(seen.filter(x => x.op === "post").map(x => x.a.body)).toEqual([SAID, own]);
+      }
+    }
+    expect(await ask(SAID, "All clear. Not quite✂")).toMatchObject({ text: "All clear." });
+    expect(await ask("My son hurt himself playing football", MARK + HELP_MARK)).toMatchObject({ text: EMERGENCY_EN, asked: 1 });
+    expect(await ask("I'm scared", "fine", { history: [{ role: "user", content: SAID }, { role: "assistant", content: EMERGENCY_EN }] })).toMatchObject({ text: EMERGENCY_EN, asked: 0 });
+    await expect(withModel("", () => capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb(flow({ title: "Clean the kitchen", checklist: [] })) }))).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  test("a device or other ordinary word can be repeated, a medicine name cannot", async () => {
+    for (const text of ["Can I use my tablet for pain in bed?", "Can I use my tablet for a headache in bed?", "Can I use my tablet for my headache while I read?", "Two tablets at bedtime while I read?", "Use my tablet for sleep while reading"]) {
+      expect(await ask(text, "Yes.")).toMatchObject({ asked: 0, text: expect.stringContaining("101") });
+    }
+    for (const [text, word] of [["Patch the hole in my jeans on Sunday", "patch"], ["Turn off the iron before we leave", "iron"], ["Both Android tablets need an update.", "tablet"], ["Take my tablet off the charger", "tablet"], ["How many tablets are charging?", "tablet"], ["קח את הכדור לפארק.", "כדור"], ["איך מנפחים כדור למשחק?", "כדור"], ...["reading", "a call", "games", "work"].map(x => ["Can I use my tablet for " + x + "?", "tablet"])]) {
+      const answer = "I put the " + word + " on Sunday.";
+      for (const cards of [true, false]) expect(await ask(text, answer, { cards })).toMatchObject({ text: answer, asked: 1 });
+      for (const retry of [false, true]) {
+        const seen: Seen[] = [];
+        const db = roomDb(seen, "builtin");
+        let n = 0;
+        const model = () => ++n === 1 && retry ? "1. Medication" : answer;
+        await withModel(model, () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: text } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+        expect(seen.filter(x => x.op === "post").at(-1)?.a.body).toBe(answer);
+        expect(n).toBe(retry ? 2 : 1);
+      }
+      expect(withoutMedicine(answer + " Take aspirin.", { asked: text })).toBe("");
+    }
+  });
   test("the rule asks for the mark once, the person's words stay as typed, and so does an ordinary answer", async () => {
+    expect(count(DOSE_RULE, HELP_MARK)).toBe(1);
     expect(count(DOSE_RULE, "your whole answer is exactly")).toBe(1);
     const [said, answer] = ["Move  the *big* desk [[today]]\tplease", "Sure. Two people,\n\n- one *each* side\n- [[Desk]] \u201cslowly\u201d"];
     const got = await ask(said, answer);

@@ -4,7 +4,7 @@
 import "../../../ai/fakes/rooms";
 import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
-import { leaveMedicine, medicineFree, talkOf, withoutMedicine } from "../../../ai/dose";
+import { markedAnswer, medicineFree, talkOf, withoutMedicine } from "../../../ai/dose";
 import { MarkError, onceMore } from "../../../ai/dose-lines";
 import { withoutRows } from "../../../ai/dose-rows";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
@@ -197,7 +197,7 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
         // Nobody named a medicine, or Tempo had answered by itself. An answer that does gets one more try.
         if (reply.kind !== "final" || reply.call || withoutMedicine(reply.text, { asked: env.text }) || !reply.text.trim()) return reply;
         const again = await ask([onceMore(env.text)]).catch((e) => {
-          if (signal.aborted) throw e;
+          if (signal.aborted || e instanceof MarkError) throw e;
           return reply;
         });
         const named = again !== reply && again.kind === "final" && !again.call && !withoutMedicine(again.text, { asked: env.text });
@@ -205,7 +205,7 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
       } catch (e) {
         if (signal.aborted) throw e;
         // The model says that this is about a medicine: Tempo's own text, and no second try.
-        if (e instanceof MarkError) return { kind: "final", text: leaveMedicine(env.text) };
+        if (e instanceof MarkError) return { kind: "final", text: markedAnswer(e.code, env.text) };
         if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };
         return { kind: "error", text: plainError(e) };
       }

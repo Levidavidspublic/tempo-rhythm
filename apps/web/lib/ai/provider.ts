@@ -3,6 +3,7 @@
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
+import { markOf } from "./dose-lines";
 import { wholeSentences } from "./cut";
 import { costOf, priceFor } from "./prices";
 
@@ -262,7 +263,7 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   const out = readCompletion(sent.json);
   return {
     ...out,
-    text: out.cut && !input.json ? wholeSentences(out.text) : out.text,
+    text: out.cut && !input.json ? markOf(out.text) ?? wholeSentences(out.text) : out.text,
     model,
     provider: ep.provider,
     costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),
