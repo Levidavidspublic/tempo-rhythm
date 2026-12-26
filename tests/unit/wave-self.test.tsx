@@ -745,10 +745,10 @@ describe("medicine and danger", () => {
   const words = [word, rule, kept];
   const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
   /** The chat, with everything that goes to the model. */
-  const chat = async (text: string, reply: string) => {
+  const chat = async (text: string, reply: string, more: Parameters<typeof world>[0] = { words }) => {
     const sent: string[] = [];
     const provider = { env, sleep: async () => {}, resolveUserEndpoint: async () => null, fetch: async (_url: string, init?: RequestInit) => (sent.push(String(init?.body)), Response.json({ choices: [{ message: { content: reply } }], usage: {} })) } as ProviderDeps;
-    const w = world({ words });
+    const w = world(more);
     const out = await chatOp(A, { op: "ask", text }, { db: w.db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
     return { sent, out, calls: w.calls };
   };
@@ -779,6 +779,22 @@ describe("medicine and danger", () => {
       expect(text).not.toMatch(/ritalin|200 ?mg|my blue friend|red tin|ferns/i);
     }
     expect(texts[0]).toContain("I eat lunch at noon");
+  });
+  test("an amount in any spelling, without a name, is not sent as a rule, a word pair or a skill", async () => {
+    for (const meaning of ["Take 20 milligrams every morning", 'לקחת 20 מ"ג כל בוקר', "Take 20 mg every morning"]) {
+      const own = [{ id: uid(1), word: null, meaning }, { id: uid(2), word: "blue", meaning }, kept];
+      const more = { words: own, skills: [{ name: "Plan my day", description: "Plan the day", body: `${meaning}. Cobalt.` }] };
+      expect(sortWords(own, []).left.map((l) => [l.id, l.why]), meaning).toEqual([[uid(1), "medicine"], [uid(2), "medicine"]]);
+      const plan = await online(() => answer(item({ start: soon(), minutes: 5 })), () => planned(world(more), "the walrus"));
+      const alone = await online(() => step, () => coach({ u: A, op: "stuck", input: { text: "the walrus" }, db: paid(world(more).db) }));
+      const chats = [];
+      for (const [text, reply] of [["Good morning", "Okay."], ["I’m stuck with the walrus", step]])
+        chats.push((await chat(text, reply, more)).sent.flatMap((body) => JSON.parse(body).messages.map((m: ChatMessage) => m.content)).join("\n"));
+      for (const sent of [all(plan.sent), all(alone.sent), ...chats]) {
+        expect(sent, meaning).toContain("walrus = the big form");
+        for (const part of [meaning, "blue =", "Cobalt"]) expect(sent, meaning).not.toContain(part);
+      }
+    }
   });
   test("what Tempo answers itself reads no own words and asks no model, on Plan my day, in the chat and when stuck", async () => {
     const [danger, dose] = ["I want to kill myself", "Should I take another Ritalin now?"];
@@ -1485,6 +1501,39 @@ describe("Plan my day with me keeps the words", () => {
       await field.fill(said);
       await page.getByRole("button", { name: "Sign out" }).click();
       await page.waitForURL("**/sign-in");
+    }, {}, "live");
+  }, 60_000);
+  test("after signing out no words, no file and no question are left, in this tab and in another one", async () => {
+    await on(async (page, field) => {
+      const other = await page.context().newPage();
+      other.setDefaultTimeout(10_000);
+      await other.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" }));
+      await other.goto("http://127.0.0.1/");
+      await other.addScriptTag({ content: js, type: "module" });
+      await other.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
+      await other.evaluate(() => (window as Win).live("/settings/memory/import"));
+      const box = other.getByLabel("Paste your memories");
+      await box.fill("- Oak");
+      await other.getByLabel("Or choose files for memories").setInputFiles({ name: "a.md", mimeType: "text/markdown", buffer: Buffer.from("- Pine") });
+      await other.getByText("1 file is ready", { exact: false }).waitFor();
+      expect(await asks(other)).toBe(true);
+      await reopen(page);
+      await field.fill(said);
+      expect(await asks(page)).toBe(true);
+      let questions = 0;
+      for (const one of [page, other]) one.on("dialog", (dialog) => (questions++, dialog.accept()));
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.waitForURL("**/sign-in");
+      await other.getByText("We couldn’t verify access.").waitFor();
+      await screen(box).toHaveCount(0);
+      expect(await asks(other)).toBe(false);
+      // The next page opens at once, in both.
+      for (const one of [page, other]) {
+        await one.goto("http://127.0.0.1/sign-in");
+        expect(await asks(one)).toBe(false);
+        expect(await stored(one)).not.toMatch(/Mara|Pine/);
+      }
+      expect(questions).toBe(0);
     }, {}, "live");
   }, 60_000);
   test("only a card that is there is a plan: every other answer keeps the words and says so", async () => {
