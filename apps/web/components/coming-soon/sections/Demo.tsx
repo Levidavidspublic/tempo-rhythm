@@ -215,7 +215,7 @@ export function Demo() {
                   flex: "none",
                 }}
               ></span>
-              Changed your mind? Take a yes back within five minutes.
+              Changed your mind? Undo an accepted card within five minutes.
             </li>
           </ul>
           {/* Off until ComingSoonEffects listens, so an early press is not lost. */}
@@ -303,13 +303,10 @@ export function Demo() {
               <div
                 className="tf-step-in"
                 style={{
-                  alignSelf: "flex-end",
-                  maxWidth: "440px",
-                  background: "var(--tp-accent)",
-                  color: "var(--tp-on-accent)",
-                  borderRadius: "18px 18px 4px 18px",
-                  padding: "14px 16px",
-                  fontSize: "16px",
+                  paddingBottom: "18px",
+                  borderBottom: "1px solid var(--tf-hair)",
+                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
+                  fontSize: "20px",
                   lineHeight: "1.5",
                 }}
               >
@@ -473,18 +470,7 @@ export function Demo() {
                   </svg>
                 </div>
                 <div
-                  style={{
-                    background: "var(--tf-glass-low)",
-                    WebkitBackdropFilter: "blur(14px) saturate(140%)",
-                    backdropFilter: "blur(14px) saturate(140%)",
-                    border: "1px solid var(--tf-rim)",
-                    boxShadow:
-                      "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
-                    borderRadius: "18px 18px 18px 4px",
-                    padding: "12px 14px",
-                    fontSize: "16px",
-                    color: "var(--tp-ink)",
-                  }}
+                  style={{ paddingTop: "12px", fontSize: "17px", lineHeight: "1.5", color: "var(--tp-ink)" }}
                 >
                   That's a lot for one head. Let's put it all down here first.
                 </div>
@@ -598,18 +584,7 @@ export function Demo() {
                   </svg>
                 </div>
                 <div
-                  style={{
-                    background: "var(--tf-glass-low)",
-                    WebkitBackdropFilter: "blur(14px) saturate(140%)",
-                    backdropFilter: "blur(14px) saturate(140%)",
-                    border: "1px solid var(--tf-rim)",
-                    boxShadow:
-                      "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
-                    borderRadius: "18px 18px 18px 4px",
-                    padding: "12px 14px",
-                    fontSize: "16px",
-                    color: "var(--tp-ink)",
-                  }}
+                  style={{ paddingTop: "12px", fontSize: "17px", lineHeight: "1.5", color: "var(--tp-ink)" }}
                 >
                   Six things, six cards. Here are three for today, if you say yes:
                 </div>
@@ -660,7 +635,7 @@ export function Demo() {
                   11:30
                 </span>
                 <span style={{ flex: "1" }}>Email Dana</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>10 min</span>
+                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>30 min</span>
               </div>
               <div
                 className="tf-step-in s4"
@@ -736,9 +711,7 @@ export function Demo() {
               <div
                 className="tf-step-in s2"
                 style={{
-                  borderRadius: "12px",
-                  background: "var(--tp-accent-wash)",
-                  padding: "14px 12px",
+                  padding: "6px 4px 0",
                   display: "flex",
                   gap: "12px",
                   alignItems: "center",
@@ -756,24 +729,21 @@ export function Demo() {
                   11:30
                 </span>
                 <span style={{ flex: "1", fontWeight: "600" }}>Email Dana</span>
-                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>Next up</span>
+                <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>Now, 30 min</span>
               </div>
               <div
                 className="tf-step-in s3"
                 style={{
-                  background: "var(--tp-paper)",
-                  boxShadow: "0 1px 2px var(--tf-hair),0 14px 28px -16px var(--tf-cast)",
-                  borderRadius: "16px",
-                  padding: "14px 16px",
-                  maxWidth: "360px",
-                  alignSelf: "flex-end",
+                  borderBottom: "1px solid var(--tf-hair)",
+                  padding: "0 4px 18px",
+                  marginInlineStart: "64px",
                 }}
               >
-                <div style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>Tempo · 11:28</div>
+                <div style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>Tempo · 11:30</div>
                 <div style={{ fontSize: "16px", color: "var(--tp-ink)", marginTop: "4px" }}>
-                  "Teapot on? Then Dana. Ten minutes, tops."
+                  "Teapot on? Then Dana. Start with hello."
                 </div>
-                <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "10px" }}>
                   <span
                     style={{
                       display: "inline-flex",
@@ -960,7 +930,7 @@ export function Demo() {
                     </g>
                   </svg>
                 </div>
-                "In 10 minutes" asks again later. No red, no streaks, no guilt.
+                "In 10 minutes" asks again later. No streaks, no guilt.
               </div>
             </div>
           </div>

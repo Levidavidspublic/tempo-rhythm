@@ -687,7 +687,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
           >
             Find your rhythm.
             <br />
-            <span style={{ color: "var(--tp-ink-subtle)" }}>Get things done. Don't burn out.</span>
+            <span style={{ color: "var(--tp-ink-muted)" }}>Get things done. Don't burn out.</span>
           </h1>
           <p
             className="tf-in"
@@ -922,7 +922,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                     color: "var(--tp-accent)",
                   }}
                 >
-                  Next up
+                  Now, 11:30
                 </div>
                 <div
                   style={{
@@ -935,7 +935,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                   Email Dana
                 </div>
                 <div style={{ fontSize: "15px", color: "var(--tp-ink-muted)", marginTop: "2px" }}>
-                  10 min
+                  30 min
                 </div>
               </div>
               <div
@@ -970,9 +970,9 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                     lineHeight: "1.4",
                   }}
                 >
-                  "Teapot on? Then Dana. Ten minutes, tops."
+                  "Teapot on? Then Dana. Start with hello."
                 </div>
-                <div style={{ fontSize: "15px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
+                <div style={{ fontSize: "15px", color: "var(--tp-ink-muted)", marginTop: "4px" }}>
                   Your words. Tempo just sends them.
                 </div>
               </div>

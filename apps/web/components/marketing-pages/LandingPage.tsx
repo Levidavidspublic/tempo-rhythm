@@ -86,6 +86,9 @@ export function LandingPage() {
           <Button asChild variant="ghost" size="touch">
             <a href="#letter">{nav.letter}</a>
           </Button>
+          <Button asChild variant="ghost" size="touch">
+            <a href="#pricing">{nav.pricing}</a>
+          </Button>
         </nav>
         <ThemeToggle />
         <Button asChild variant="ghost" size="touch">
@@ -233,6 +236,9 @@ export function LandingPage() {
       <footer className="front-wrap">
         <div className="front-foot">
           <nav aria-label={footer.label}>
+            <Button asChild variant="ghost" size="touch">
+              <a href="#pricing">{footer.pricing}</a>
+            </Button>
             <Button asChild variant="ghost" size="touch">
               <Link href="/privacy">{footer.privacy}</Link>
             </Button>

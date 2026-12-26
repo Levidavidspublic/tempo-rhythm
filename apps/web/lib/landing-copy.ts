@@ -10,8 +10,9 @@
  * - "Free during the beta" is the only price here, and Amit approves each account by hand.
  * - Sign-in is a six-digit code by email (components/auth/SignInForm.tsx), not a link.
  * - A brain dump gives at most 20 cards (MAX_CARDS in lib/server/ops/flow/capture.ts).
- * - Undo lasts five minutes. It is there for a card you accepted, a task you ticked and a thing
- *   you removed (lib/insforge/flow/operations.ts), not for the text you type on a page.
+ * - Undo is promised for one thing only: a card you accepted, for five minutes (ProposalCard.tsx).
+ *   A draft you save from the Coach's own box has none.
+ * - Find goes to the sections in components/flow/shell/places.ts, not to every screen.
  */
 import type { Lang } from "./i18n";
 
@@ -33,6 +34,7 @@ export type LandingCopy = {
     features: string;
     coach: string;
     letter: string;
+    pricing: string;
     signIn: string;
     join: string;
   };
@@ -72,6 +74,7 @@ export type LandingCopy = {
   footer: {
     label: string;
     tagline: string;
+    pricing: string;
     privacy: string;
     terms: string;
     contact: string;
@@ -91,6 +94,7 @@ const en: LandingCopy = {
     features: "What it does",
     coach: "The coach",
     letter: "Amit's letter",
+    pricing: "Pricing",
     signIn: "Sign in",
     join: "Join the free beta",
   },
@@ -102,7 +106,7 @@ const en: LandingCopy = {
     lede: "Tempo Flow is a planner and coach for adults with ADHD, autism or learning disabilities. Type everything that's on your mind. Tempo turns it into tasks, events and notes, and helps you start with one small step. Nothing goes on your list until you say yes.",
     note: "Free during the beta. No card and no password. Use it in the browser on a laptop or a phone.",
     dumpLabel: "Example: what you type",
-    dump: "Reply to Dana about Saturday. Dentist on Tuesday at 10. Pay the electricity bill before Sunday. The tax form is stressing me out.",
+    dump: "Reply to Dana about Saturday. Dentist on Tuesday at 10. Pay the electricity bill by Sunday. The tax form is stressing me out.",
     coachLabel: "Example: when you're stuck",
     coachBody: "Open the tax form and read the first line. Two minutes. That's all for now.",
     weekLabel: "Example: a habit",
@@ -154,15 +158,15 @@ const en: LandingCopy = {
       body: "Habits have no streak counter. A routine shows you one step at a time.",
     },
     find: {
-      title: "Find any screen",
-      body: "One box takes you to every screen.",
+      title: "Find a section",
+      body: "Type a few letters of its name and go there.",
       keys: "Ctrl K",
       macKeys: "⌘ K",
     },
   },
   coach: {
     title: "It suggests. You decide.",
-    lede: "Whatever the coach wants to add or remember comes as a card. Nothing is saved until you say yes, and you can take a yes back for five minutes.",
+    lede: "Whatever the coach wants to add or remember comes as a card. Nothing is saved until you say yes, and an accepted card has an Undo for five minutes.",
     points: [
       "You set how much it pushes, from 0 to 10.",
       "You can read, correct and forget everything it remembers about you.",
@@ -180,7 +184,7 @@ const en: LandingCopy = {
     title: "Why Tempo exists.",
     paragraphs: [
       "Tempo started as a tool I needed for my own brain. Most planners are made for people who already start, switch and remember on their own. When that is the hard part, a long list is one more thing to feel bad about.",
-      "So Tempo keeps your day on one calm page, sorts the mess with you, and has a coach that suggests changes. It changes nothing until you say yes, and you can undo it.",
+      "So Tempo keeps your day on one calm page, sorts the mess with you, and has a coach that suggests changes. It changes nothing until you say yes, and you can undo an accepted card for five minutes.",
       "It is a coach, not a therapist. It is also a small beta: I approve each account by hand, so I can listen and fix things fast.",
       "If it works for you, that is enough. The beta is free while it is open. If it does not fit, you can leave it there.",
     ],
@@ -199,6 +203,7 @@ const en: LandingCopy = {
   footer: {
     label: "Footer",
     tagline: "A coach, not a therapist.",
+    pricing: "Pricing",
     privacy: "Privacy",
     terms: "Terms",
     contact: "Contact",

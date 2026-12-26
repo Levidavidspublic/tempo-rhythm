@@ -46,7 +46,7 @@ export function Pledge({ launchOnly }: { launchOnly: boolean }) {
             } as CSSProperties
           }
         >
-          {launchOnly ? "No red “overdue”." : "No red badges."}
+          {launchOnly ? "No red “overdue”." : "No overdue counts."}
         </span>
         <span
           className="tf-stag tf-tex"
