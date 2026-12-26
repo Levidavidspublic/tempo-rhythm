@@ -254,7 +254,8 @@ async function makePerson(tx: SQL, email: string, role: "user" | "admin") {
 async function fillBusy(tx: SQL, userId: string, filled: string[], skipped: string[]) {
 	const now = Date.now();
 	const today = new Date();
-	const todayIso = isoDate(today);
+	// the day of the database, not of UTC: the two differ for some hours around midnight
+	const [{ day: todayIso }] = await tx`select current_date::text as day`;
 	const monday = mondayOf(today);
 
 	if (await tableExists(tx, "tasks")) {
