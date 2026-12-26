@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 13:32 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 14:53 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,14 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+14:53 (26 Dec) TEST LINK up and unchanged at 25a8d99, ready for the first testers at 15:00. "Bring yourself in" is merged (d20ba2b) but not on the link yet.
+  fix/tempo-small-looks 76e1284 and fix/tempo-coach-marks: looks passed. Train 91 stopped at 14:51: one walk step compared the saved answer letter for letter with the screen, and the screen now leaves out the source marks. The lead corrected that one step (e8d50a0); Astra looks at it, train 93 waits for the desktop.
+  fix/tempo-day-only: third and last round is built, its last checks run. fix/tempo-rare-steps da258f12 and fix/tempo-week-task: last checks run.
+  Goals 1-14 have not been walked on the link yet; the walk is written and rehearsed, it runs after the supervising chat's try.
+14:01 (26 Dec) TEST LINK unchanged at 25a8d99, up and ready for 15:00. The list of known faults below has two new lines (weekly page, random ids).
+  fix/tempo-rare-steps found a true cause: the medicine check also reads random ids, so a task or skill whose id holds "b12" was left out without a word. The root repair follows its last checks.
+  fix/tempo-day-only: Astra FAIL 5 at 4420442 (the planner says "due earlier" for a task of today; a chosen equal hour is lost; an impossible pair is accepted; the undo works once only; the fifth is older and gets its own branch fix/tempo-week-task). Round 2 runs; train 88 was stopped for it.
+  fix/tempo-small-looks and fix/tempo-coach-marks: round 2 is built, last checks run, then Opus looks.
 13:32 (26 Dec) MERGED: train 82, PROOF PASS at d20ba2b (7957 tests, 1134 walk steps): fix/tempo-self-end 5f55896, "Bring yourself in" (goal 16, half A): memories, words and rules, skills, an honest list before saving, Undo, Plan my day with me. Two steps fell in the first run ("a skill that asks for everything" at 390, "held Coach reply two moves" at 1280) and passed in the repeat; fix/tempo-rare-steps (Astra) looks for their causes and for two others that fall now and then.
   IT IS NOT ON THE LINK YET: the testers' version 25a8d99 stays until the first testers have started. Then the link moves (database copied first) and the try with 200 memories, 30 word pairs and 20 skills runs on it, before Sunday 05:00.
   REVIEWS: fix/tempo-small-looks FAIL 1 (a tab reached by keyboard nearly out of sight at 320 px or 200 percent text), round 2 runs. fix/tempo-coach-marks FAIL 3 (one of them a wrong order of mine: the Hebrew menu paths were never broken, that part comes out), round 2 runs. fix/tempo-day-only: last checks, then Astra looks.
@@ -62,6 +70,8 @@ FOR THE FIRST TESTERS (Saturday 26 Dec, 15:00 UTC), version on the link: 25a8d99
   - The help panel misses some indirect sentences: 21 of 23 were caught with the real model. "I cut my hair and started cutting again" opens nothing. An answer like "Make sure you have a tablet at eight" can be shown.
   - "Take two units" without milligrams or the name of a medicine is left to the second check alone.
   - In a task breakdown the help text stands as plain text; no panel opens.
+  - A new weekly page: the first task written on it stays on the page but does not appear in Tasks. Next in line for repair.
+  - About one task or memory in 170 is left out of what the Coach and "Suggest my day" know, without a word, when its random id happens to contain "b12". Being repaired at the root.
   - Coach answers can show small marks like [S1]; in Hebrew the boxes of a checklist stand on the wrong side. Being repaired.
 12:08 (26 Dec) TEST LINK at 1856b7c since 11:44, database copied first. Walked at 12:02 as a brand-new invented tester: own mailbox link, sign-up, waiting, approval, name, Today, a task that stays after a reload, Calendar, Coach in Hebrew, Delete my account: all of it works but one thing.
   FAULT FOUND: the very first Coach message of a new person failed with "That model is not on your list" when it was sent before the list of models had loaded; the second one was answered. fix/tempo-first-message (Opus) repairs just that; Astra looks at it, then train 86. The link moves once more before 15:00 if it passes; if not, it stands in the list of known faults.
