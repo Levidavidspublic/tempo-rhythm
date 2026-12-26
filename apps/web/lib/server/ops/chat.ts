@@ -316,8 +316,9 @@ export async function chatOp(
     return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
   const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
   const models = await listModels(u, deps);
-  const pick =
-    typeof a.model === "string" && a.model ? models.find((m) => m.id === a.model) : models[0];
+  // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
+  const chosen = typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
+  const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
   if (!pick)
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
