@@ -346,7 +346,7 @@ function reasonIn(error: unknown): TestReason {
   return /model|permission/i.test(text) ? "model" : "unclear";
 }
 
-/** Yes only for a real answer: whole, readable, with a choice in it and no error. An empty text is a real answer. */
+/** Yes only for an answer that a chat can read (readCompletion in provider.ts). An empty text is a real answer. */
 function read(text: string | null): TestResult {
   const no = (reason: TestReason): TestResult => ({ ok: false, reason });
   if (text === null) return no("unclear");
@@ -362,7 +362,8 @@ function read(text: string | null): TestResult {
   const first = Array.isArray(choices) ? choices[0] : null;
   const wrong = error ?? first?.error;
   if (wrong !== undefined && wrong !== null) return no(reasonIn(wrong));
-  return !Array.isArray(json) && first && typeof first === "object" ? { ok: true } : no("unclear");
+  const readable = typeof first?.message?.content === "string" || (first?.finish_reason === "length" && (first.message?.content ?? null) === null);
+  return !Array.isArray(json) && readable ? { ok: true } : no("unclear");
 }
 
 /** The Test button: one 1-token request. Never returns the key or the provider's reply text. */
