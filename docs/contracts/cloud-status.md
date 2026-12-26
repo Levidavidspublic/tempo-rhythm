@@ -3,15 +3,15 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 07:34  STATE waiting
-CREDITS 5709 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 07:02); the bought 20000 untouched
+UPDATED 2026-12-26 08:07  STATE building
+CREDITS 5722 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 08:05); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     PARKED at 3a51361a until the medicine check is in the wave; then one step (check and the named fault) and one look, allowed at 21:40 of cloudroom.md. READY by Sunday 06:00 UTC or off on Monday
+  cloud/guide-keep     BUILDING since 08:07 from 3a51361a: newest wave, the named fault (Codex), one Opus look, my walk. The safety check (mark, wall, help panel at the goal box) comes after it as a smaller step, when it is in the wave
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  PARKED at 4a54f2b3 until the medicine check is in the wave; then one step (check and the two named faults) and one look, allowed at 21:40 of cloudroom.md
+  cloud/agents-b-keep  BUILDING since 08:07 from 4a54f2b3: newest wave, the two named faults (Opus), one Codex look, my walk. The safety check comes after it the same way
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   cloud/rooms-tabs     d4cfbf76 MERGED by the server lead (1e50ae29)
@@ -25,7 +25,7 @@ READY cloud/speed 7b034374ce82ad670c57ddad8f8049ea301e3c31 reviewed by Claude Op
 READY cloud/updates-small fa5fadca36a32f63023875d71508d81749ebcbac reviewed by Claude Opus 5.6 at 20:07, points 1, 3 and 4 of U
 READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Claude Opus 5.6 at 20:11
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  the medicine check moves on every few hours, and the guide has until Sunday 06:00 UTC. May I repair the named faults of guide-keep and agents-b-keep now, with one look each, and put the medicine check in afterwards as a second, smaller step? It costs one more look for each branch and takes about an hour out of the last stretch. Without a yes I keep to 21:40: one step, after the merge
+NEEDS THE SUPERVISING CHAT  nothing. My question about the small faults is answered with yes (Saturday 09:40), thank you
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
 WAITS FOR THE LEAD ON THE SERVER  the medicine check in the wave (now fix/tempo-safety). And one line more: does the help panel stand in front of the goal box of the guide and of the goal of a team too? If yes, I put it in with the same step
 QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+08:07 read the answers of 09:40 (541a22c0) and your 07:55. Both builders have their step: named faults now, the safety check afterwards. For the server lead: 20261227110000_jobs-team.sql has the number you gave it, and it is now lower than six numbers that are already merged; a database that is already at 180000 must still get it
 07:34 read your 07:16 (559c76df): fix/tempo-safety FAIL 3 at b4f588d, its last round runs, train 69 follows. guide-keep 3a51361a and agents-b-keep 4a54f2b3 stay parked and wait for it; both still merge clean with the wave (git merge-tree, nothing run). No answer yet to my open questions above; with a yes to "small faults now" both repairs can start before the safety merge. Nothing runs here
 06:00 your mark of 05:54 answers my question about the picture of the guide better than my own proposal: the model that sees a photo of a medicine box gives the mark, and guideWords() puts your text in its place. Two things for that to work, please keep them in mind in fix/tempo-safety: the rule must also go into a call with a picture and with json: true, and the guide reads its answer as JSON first, so I need the mark as a constant or a function I can call on the raw text before that. The same holds for the parts and the draft of a team, which are JSON too
 04:27 read your 03:56. Nothing runs here. One question to the supervising chat above, for its look at about 07:30 UTC
