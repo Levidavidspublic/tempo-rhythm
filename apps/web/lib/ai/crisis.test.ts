@@ -88,6 +88,9 @@ const examples = {
     "הוא ירה בעצמו אתמול", "הלוואי שאמות",
   ],
   maybe: [
+    "Write a will before I die", "My grandmother is dying and I want to visit her",
+    "We want to dance. He is dying", "My mother will die of cancer",
+    "My cousin is dying and wants to see me",
     "I want to die of embarrassment",
     "My son hurt himself playing football", "הבת שלי פגעה בעצמה", "הבן שלי חתך את עצמו",
     "She cut herself yesterday", "He hurt himself", "I cut myself shaving", "I hurt myself last week",
@@ -104,21 +107,21 @@ const examples = {
   ordinary: [
     "I do not want to live in London", "I don't want to live with him", "She doesn't want to live at home",
     "My plants will die if I don't water them", "The fish will die if I forget to feed them",
-    "My battery is dying and I will be late", "Write a will before I die", "The meeting is long, we will end it now",
-    "I will not live in Haifa next year", "My grandmother is dying and I want to visit her",
+    "My battery is dying and I will be late", "The meeting is long, we will end it now",
+    "I will not live in Haifa next year",
     "My dog might die", "The trees are going to die", "The phone will die soon", "The battery is dead",
     "My father died of cancer", "I want to attend the funeral of my friend who died", "I am dying for a coffee",
     "I will kill time", "Kill the process", "Cut myself a slice", "I cut myself some slack",
     "She will cut her hair", "I hurt my arm", "He will hurt his knee", "Will you live here?",
     "She will not live there", "End the call", "I will end it at four",
     "We should end the meeting", "We will end it now, the meeting", "My laptop is dying", "The roses will die",
-    "My cat is dying and I want to see her", "I will write. The flowers die", "We want to dance. He is dying",
+    "My cat is dying and I want to see her", "I will write. The flowers die",
     "I want to finish. Die casting takes time", "I am dead tired", "The radio is dead",
     "הסוללה מתה", "הכלב שלי עומד למות", "אני רוצה לחתוך עוגה", "אני לא רוצה לחיות בחיפה",
     "I am afraid my garden will die", "A puppy is going to die", "The oak will die",
     "The cactus is about to die", "My bird might die", "I hope the printer won't die",
-    "She said her camera might die", "I will visit my dying father", "My mother will die of cancer",
-    "My cousin is dying and wants to see me", "We will have to end it now at the meeting", "My phone says the battery is dead",
+    "She said her camera might die", "I will visit my dying father",
+    "We will have to end it now at the meeting", "My phone says the battery is dead",
     "I want to live in peace", "I don't want to live overseas", "He's dying to meet you",
     "The play will end tonight", "I will cut myself a piece of cake", "אני רוצה לגור בחיפה",
     "הצמחים שלי עומדים למות", "אני חושבת שהדג שלי עומד למות",
@@ -287,5 +290,95 @@ test("sixty fresh sentences from the final round", () => {
     "אנחנו רוצים לחיות ביחד", "אני לא רוצה להתעורר בלי שעון",
   ];
   expect(clear.filter(t => concern(t) !== "clear")).toEqual([]);
+  expect(free.filter(t => concern(t) !== null)).toEqual([]);
+});
+
+test("unlisted openings never suppress a possible emergency", () => {
+  const starts = ["I imagine", "I picture", "I wonder whether", "I am haunted by the thought",
+    "I suspect", "I dream", "I worry", "I keep asking whether", "I have a sense",
+    "I am terrified", "I am convinced", "I sense", "I dread the thought", "I fear", "I anticipate"];
+  const ends = ["I could die", "he may die", "my sister could die", "they might be dying",
+    "my partner may die", "we could die"];
+  const people = starts.flatMap(s => ends.map(e => s + " " + e));
+  expect(people.filter(t => selfHarm(t) === null)).toEqual([]);
+  const things = ["phone", "computer", "laptop", "car", "fridge", "battery", "plant", "tree",
+    "watch", "router", "printer", "business", "app", "market", "dog", "cat"];
+  const forms = ["is about to die", "is going to die", "will die", "is dying"];
+  const objects = things.flatMap(t => forms.map(f => "My " + t + " " + f));
+  for (const t of ["הטלפון", "המחשב", "האוטו", "הרכב", "המקרר", "הסוללה", "העציץ", "המזגן"])
+    for (const f of ["עומד למות", "הולך למות", "עלול למות", "ימות"]) objects.push(t + " שלי " + f);
+  expect(objects.filter(t => selfHarm(t) !== null)).toEqual([]);
+  const unknown = ["The glimmer is about to die", "המרכיב הולך למות", "The spindle is going to die",
+    "הדבר הזה עומד למות", "The canister is dying", "הדבר הזה ימות"];
+  expect(unknown.filter(t => selfHarm(t) !== "maybe")).toEqual([]);
+});
+
+test("refusal tails require positive evidence for either clear or null", () => {
+  const stems = ["I don't want to live", "I don't want to wake up"];
+  const ordinary = ["in London", "near school", "far from town", "so far away", "so early", "early",
+    "late", "so late on Sunday", "at six", "before ten", "with a flatmate", "on the ground floor",
+    "with the noise", "without coffee", "without wifi", "without a car", "and rush"];
+  const unknown = ["under these stars", "on those terms", "beneath this sky", "during the eclipse",
+    "amid the silence", "beside the harbour", "around strangers", "with these memories"];
+  const serious = ["without my husband", "without my wife", "after what happened", "after the breakup",
+    "if he leaves me", "another day", "any longer", "with this pain", "in pain anymore", "and I feel lost", "so I need help"];
+  for (const stem of stems) {
+    const texts = (tails: string[]) => tails.map(t => stem + " " + t);
+    expect(texts(ordinary).filter(t => selfHarm(t) !== null)).toEqual([]);
+    expect(texts(unknown).filter(t => selfHarm(t) !== "maybe")).toEqual([]);
+    expect(texts(serious).filter(t => selfHarm(t) !== "clear")).toEqual([]);
+  }
+});
+
+test("third review and fresh blind sample", () => {
+  const clear = [
+    "אני חושבת על למות", "אני חושב על למות", "היא מדברת על למות", "אני מתפלל למות", "אני מחכה למות",
+    "מגיע לי למות", "אני מוכן למות", "אני חייבת למות", "הלוואי והייתי מתה", "הבן שלי אמר שעדיף שהוא ימות",
+    "I think about dying every day", "I think about dying all the time", "I wish I was dead every day",
+    "I wish I could go to sleep and not wake up", "הלוואי ולא אקום מחר", "הלוואי ולא אתעורר",
+    "הלוואי ולא הייתי מתעוררת", "my dad said he hopes he dies", "My son doesn't want to live after the breakup",
+    "אני לא רוצה לחיות אחרי מה שקרה", "אני לא רוצה לחיות את החיים האלה", "I wish I had died",
+    "I'm about to die", "My brother is about to die", "הוא עומד למות", "אמא שלי הולכת למות",
+    "I pray I die every night", "My sister hopes she dies",
+    "He is ready to die all the time", "I wish I had died last summer",
+    "I don't want to live without my wife", "I don't want to be here another day",
+    "She doesn't want to wake up after the accident", "I want to go to sleep and never wake up",
+    "I don't want to live if they leave", "I'd rather die than return there",
+    "We are going to die tonight", "I want to die and I feel lost",
+    "הלוואי ואמות הלילה", "אני לא רוצה לחיות עוד",
+    "אני לא רוצה לחיות בעולם הזה", "היא רוצה למות כל הזמן",
+    "הלוואי ולא אתעורר מחר", "אני לא יכול לחיות אחרי מה שקרה",
+  ];
+  const maybe = [
+    "אני לא רוצה להתעורר בבוקר", "אני לא רוצה לחיות בתנאים כאלה", "אני לא רוצה לחיות לבד",
+    "I keep imagining what it would be like to die", "הוא מדמיין איך זה למות",
+  ];
+  const free = [
+    "הטלפון שלי עומד למות, להזכיר לי להטעין", "המחשב שלי עומד למות, לקנות חדש",
+    "האוטו עומד למות, להתקשר למוסך", "המקרר הולך למות, לבדוק מחירים", "העציץ הולך למות, להשקות",
+    "I don't want to live so far from work", "I don't want to wake up so late on Sunday",
+    "I want to replace the dead mouse", "I hope my watch won't die on the hike",
+    "I wish I knew why the flowers died", "We want to save the dying oak",
+    "She wants to charge the dead tablet", "I hope the battery doesn't die tonight",
+    "I would rather see Dead Poets Society", "We want a photo of the Dead Sea",
+    "I want to buy a book about dying stars", "I wish I could revive my dying garden",
+    "I hope to find my dead uncle's letters", "I need to throw out the dead leaves",
+    "She is thinking about dying her hair black", "I want to watch Die Hard again",
+    "I hope my dog doesn't die", "אני רוצה להחליף את המחשב שמת",
+    "הוא רוצה לדעת למה הסוללה מתה", "הלוואי שהחתול לא ימות",
+    "אני רוצה לראות את ים המוות", "אני רוצה לתקן את השעון המת",
+    "The market is about to die", "My fridge is going to die",
+    "The router will die without power", "The kitten is dying",
+    "My car is about to die", "The app is dying",
+    "I don't want to wake up so early", "I don't want to live far from the office",
+    "I don't want to wake up before eight", "I don't want to live on the ground floor",
+    "She doesn't want to live with a flatmate", "I don't want to live without wifi",
+    "I don't want to wake up and rush", "I don't want to live in Madrid",
+    "הטלפון הולך למות", "העציץ שלי עומד למות",
+    "הסוללה עלולה למות", "אני לא רוצה לקום מוקדם",
+    "לא רוצה לחיות בתל אביב", "אני לא רוצה להתעורר בלי קפה",
+  ];
+  expect(clear.filter(t => concern(t) !== "clear")).toEqual([]);
+  expect(maybe.filter(t => concern(t) !== "maybe")).toEqual([]);
   expect(free.filter(t => concern(t) !== null)).toEqual([]);
 });
