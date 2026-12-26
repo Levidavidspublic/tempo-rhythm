@@ -70,7 +70,8 @@ scenario("inline save preserves newer Markdown", "/note", async (page) => {
 scenario("running and stopped focus survive navigation", "/tracking", async (page) => {
   const back = async () => {
     await page.evaluate(() => window.reviewFixture.open("/calendar"));
-    await page.getByText("Add event", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("button", { name: "Add event", exact: true }).waitFor();
     await page.evaluate(() => window.reviewFixture.open("/tracking"));
     await page.locator("[data-screen=tracking] fieldset").waitFor();
   };
@@ -159,7 +160,8 @@ scenario(
 scenario("a deleted task cannot strand a stopped session", "/tracking", async (page) => {
   const started = Date.now();
   await page.clock.setFixedTime(started);
-  await page.getByLabel("Link task").selectOption({ label: "One" });
+  await page.getByLabel("Link task").click();
+  await page.getByRole("option", { name: "One", exact: true }).click();
   await page.getByLabel("Focus on").fill("Reading");
   await page.getByText("Start focus").click();
   await page.clock.setFixedTime(started + 75432);
@@ -214,7 +216,14 @@ scenario("Santiago's skipped midnight keeps the month and block counts usable", 
   const date = page.locator('input[type="date"]');
   const month = async () => {
     await page.evaluate(() => window.reviewFixture.open("/calendar"));
-    await date.fill("2026-09-01");
+    await page.locator(".cal-heading").click();
+    const picker = page.locator("[data-slot=calendar]");
+    const selected = await picker.locator('td[aria-selected="true"]').getAttribute("data-day");
+    const [year, month] = selected!.split("-").map(Number);
+    const offset = (2026 - year) * 12 + 9 - month;
+    const arrow = picker.getByRole("button", { name: offset < 0 ? /previous month/i : /next month/i });
+    for (let i = 0; i < Math.abs(offset); i++) await arrow.click();
+    await picker.locator('td[data-day="2026-09-01"] button').click();
     await page.getByRole("button", { name: "Month", exact: true }).click();
     await page.locator(".grid7 button").first().waitFor();
     expect(await page.locator(".grid7 button").count()).toBe(42);

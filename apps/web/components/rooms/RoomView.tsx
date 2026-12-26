@@ -2,11 +2,14 @@
 // Room screens (contract P14): one room. Messages, the agents with their status, and the message box.
 // While a message or a yes / no is out, the screen checks the room every 2 seconds so "Working" and replies show up.
 // Cards that wait for a yes (P15) show under the agents. The room brief (P16) is at the top.
+import { talkOf } from "@/lib/ai/dose";
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { type Brief, type BriefEdit, normalizeBrief } from "@/lib/rooms/brief";
 import { type ApprovalRow, itemFromApproval, type NeedsYouItem } from "@/lib/rooms/needs-you";
+import { didNotCome } from "@/lib/ai/cut";
 import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
 import { AgentStrip } from "./AgentStrip";
 import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
@@ -16,6 +19,23 @@ import { RoomBrief } from "./RoomBrief";
 import { RoomComposer } from "./RoomComposer";
 
 export const POLL_MS = 2000;
+
+// Approval and receipt are separate system messages with the same change ID.
+export function roomReceipts(messages: RoomMessage[], now: number, seen: Map<string, number>) {
+  const open = new Map<string, RoomMessage>();
+  for (const m of messages) {
+    const id = (m.artifact as { changeId?: string } | null)?.changeId;
+    if (m.sender_kind !== "system" || !id) continue;
+    if (m.body.startsWith("Approved · ")) open.set(id, m);
+    else open.delete(id); // Both confirmation and failure end the wait.
+  }
+  const late = new Set([...open.values()].filter((m) => now - (seen.get(m.id) ?? now) >= 60_000));
+  const note = "\nNo confirmation yet. Check the app before trying again.";
+  return {
+    waiting: open.size > late.size,
+    messages: late.size ? messages.map((m) => late.has(m) ? { ...m, body: m.body + note } : m) : messages,
+  };
+}
 
 export type RoomInfo = {
   id: string;
@@ -32,6 +52,7 @@ export type RoomViewBodyProps = {
   busy?: boolean;
   error?: string | null;
   initialDraft?: string;
+  onSaved?: () => void;
   onStop: (handle: string) => void;
   onSend: (text: string) => Promise<boolean> | boolean;
   /** Cards in this room that wait for a yes (P15). */
@@ -41,7 +62,7 @@ export type RoomViewBodyProps = {
   onDecide?: (item: NeedsYouItem, decision: Decision) => void;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
   brief?: Brief | null;
-  onSaveBrief?: (edit: BriefEdit) => Promise<boolean>;
+  onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
 };
 
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
@@ -55,6 +76,10 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const { t } = useLocale();
   const id = useId();
   const { room, agents, messages } = props;
+  // The post can succeed even when a room agent times out or returns no words.
+  const last = messages.at(-1);
+  const modelFailed = agents.some(a => a.status === "failed" || a.status === "offline") ||
+    (last?.sender_kind === "agent" && last.body === didNotCome(last.body));
   return (
     <div
       data-component="RoomView"
@@ -69,7 +94,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           <h1 className="tp-pagehead__title" dir="auto" style={{ overflowWrap: "anywhere" }}>
             {room.title}
           </h1>
-          {room.purpose ? (
+          {room.purpose && !props.onSaveBrief ? (
             <p
               className="tp-pagehead__sub"
               dir="auto"
@@ -81,9 +106,18 @@ export function RoomViewBody(props: RoomViewBodyProps) {
         </div>
       </header>
       {props.onSaveBrief ? (
-        <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
+        <details open className="room-brief">
+          <summary>Shared brief</summary>
+          <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
+        </details>
       ) : null}
-      <AgentStrip agents={agents} stopping={props.stopping} onStop={props.onStop} />
+      <AgentStrip
+        roomId={room.id}
+        onSaved={room.archived_at ? undefined : props.onSaved}
+        agents={agents}
+        stopping={props.stopping}
+        onStop={props.onStop}
+      />
       {props.approvals && props.approvals.length > 0 && props.onDecide ? (
         <section
           aria-labelledby={`${id}-needs`}
@@ -145,8 +179,9 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                   dir="auto"
                   style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
                 >
-                  {m.body}
+                  {m.sender_kind === "human" ? m.body : <AnswerText text={m.body} />}
                 </span>
+                {m.sender_kind !== "human" && <ReplyHelp text={m.body} />}
               </li>
             ))}
           </ol>
@@ -156,9 +191,11 @@ export function RoomViewBody(props: RoomViewBodyProps) {
         <p className="tp-small tp-muted">{t("rooms.archived")}</p>
       ) : (
         <RoomComposer
+          earlier={talkOf(messages, m => m.body, m => m.sender_kind === "human").words}
           agents={agents}
           busy={props.busy}
           error={props.error}
+          modelFailed={modelFailed}
           initialValue={props.initialDraft}
           onSend={props.onSend}
         />
@@ -177,29 +214,35 @@ type Loaded = {
 
 export function RoomScreen({ id }: { id: string }) {
   const { t } = useLocale();
+  const [seen, setSeen] = useState(() => new Map<string, number>());
   const [data, setData] = useState<Loaded | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string[]>([]);
   const alive = useRef(true);
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
     try {
       const [out, aps] = await Promise.all([
         roomsApi({ op: "get", room: id }),
         roomsApi({ op: "approvals", room: id }).catch(() => ({ approvals: [] })),
       ]);
-      if (!alive.current) return;
+      if (!alive.current || generation.current !== request) return;
       if (!out.room) {
         setState("missing");
         return;
       }
       const room = out.room as RoomInfo;
+      const messages = Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [];
+      const at = performance.now();
+      setSeen((prev) => new Map(messages.map((m) => [m.id, prev.get(m.id) ?? at])));
       setData({
         room,
         agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
-        messages: Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [],
+        messages,
         brief: normalizeBrief(out.brief),
         approvals: (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
           itemFromApproval(a, room.title)
@@ -207,35 +250,71 @@ export function RoomScreen({ id }: { id: string }) {
       });
       setState("ready");
     } catch {
-      if (alive.current) setState((s) => (s === "ready" ? s : "error"));
+      if (alive.current && generation.current === request)
+        setState((s) => (s === "ready" ? s : "error"));
     }
   }, [id]);
 
   useEffect(() => {
     alive.current = true;
+    const refresh = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", refresh);
     void load();
     return () => {
       alive.current = false;
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [load]);
 
   const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
+  const [now, setNow] = useState(0);
+  const { waiting, messages } = roomReceipts(data?.messages ?? [], now, seen);
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
   useEffect(() => {
-    if (!busy && !working && !anyBusy) return;
-    const timer = setInterval(() => void load(), POLL_MS);
+    if (!busy && !working && !anyBusy && !waiting) return;
+    const timer = setInterval(() => {
+      if (waiting) setNow(performance.now());
+      void load();
+    }, POLL_MS);
     return () => clearInterval(timer);
-  }, [busy, working, anyBusy, load]);
+  }, [busy, working, anyBusy, waiting, load]);
+
+  const pendingSend = useRef<{ room: string; body: string; requestId: string; edited: boolean } | null>(null);
+  // Seeing the message clears the warning. A retry still needs the same ID.
+  useEffect(() => {
+    const draft = pendingSend.current;
+    if (!draft) return;
+    if (draft.room !== id) {
+      pendingSend.current = null;
+      setError(null);
+    } else if (error && data?.messages.some((m) => "request_id" in m && m.request_id === draft.requestId)) {
+      setError(null);
+    }
+  }, [data, error, id]);
 
   const send = async (text: string) => {
     setBusy(true);
     setError(null);
     try {
-      const pending = roomsApi({ op: "post", room: id, body: text });
+      const field = document.querySelector<HTMLTextAreaElement>(
+        `[data-room-id="${CSS.escape(id)}"] [data-component="RoomComposer"] textarea`
+      );
+      if (pendingSend.current?.room !== id || pendingSend.current.body !== text) {
+        const draft = { room: id, body: text, requestId: crypto.randomUUID(), edited: false };
+        pendingSend.current = draft;
+        // The first edit ends this retry, even if the same words come back.
+        field?.addEventListener("input", () => {
+          draft.edited = true;
+          if (pendingSend.current === draft) pendingSend.current = null;
+        }, { once: true });
+      }
+      const sending = pendingSend.current;
+      const pending = roomsApi({ op: "post", room: id, body: text, requestId: sending.requestId });
       setTimeout(() => void load(), 300);
       const out = await pending;
-      if (out.ok === false) throw new Error(String(out.error ?? "not_sent"));
-      return true;
+      if (out.ok !== true) throw new Error(String(out.error ?? "not_sent"));
+      if (pendingSend.current === sending) pendingSend.current = null;
+      return !sending.edited && field?.value.trim() === text;
     } catch {
       setError(t("rooms.sendError"));
       return false;
@@ -245,9 +324,13 @@ export function RoomScreen({ id }: { id: string }) {
     }
   };
 
-  const saveBrief = async (edit: BriefEdit) => {
+  const saveBrief = async (edit: BriefEdit, version?: number) => {
     try {
-      const out = await roomsApi({ op: "brief_save", room: id, ...edit });
+      const out = await roomsApi({ op: "brief_save", room: id, version, ...edit });
+      if (out.error === "stale") {
+        const latest = await roomsApi({ op: "brief_get", room: id });
+        return normalizeBrief(latest.brief) ?? false;
+      }
       return out.ok === true;
     } catch {
       return false;
@@ -268,7 +351,7 @@ export function RoomScreen({ id }: { id: string }) {
     }
   };
 
-  if (state === "loading")
+  if (state === "loading" || (state === "ready" && data?.room.id !== id))
     return (
       <output className="tp-small tp-muted" style={{ display: "block" }}>
         {t("rooms.loading")}
@@ -287,9 +370,11 @@ export function RoomScreen({ id }: { id: string }) {
     );
   return (
     <RoomViewBody
+      key={id}
+      onSaved={() => void load()}
       room={data.room}
       agents={data.agents}
-      messages={data.messages}
+      messages={messages}
       stopping={stopping}
       busy={busy}
       error={error}

@@ -1,8 +1,23 @@
-import { useState } from "react";
-import { usePlannerText } from "./Pages";
-import { type Details, type Level, type Row, uuid } from "@/lib/insforge/flow/contract";
-import { calendar, clock, minutes, shift, validDay, week } from "@/lib/insforge/flow/dates";
-import { Button, Empty, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
+import { FieldLabel } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
+import { editEvent } from "@/lib/calendar/editEvent";
+import {
+  confirmDraft,
+  verifyDraft,
+  invalidTime,
+  removedDraft,
+  ScheduleNotice,
+  skippedTime,
+} from "../calendar/useSchedule";
+import { Planner, DraftComparison, SeparateSave, type EventProps } from "../calendar/Planner";
+import "./areas/calendar.css";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { words, zoneLabel } from "@/lib/time/words";
+import { Drafts, usePlannerText } from "./Pages";
+import { callToday, BlockEditor, Plan, useDay } from "./Plan";
+import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
+import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
@@ -10,6 +25,104 @@ function duringDay(cal: ReturnType<typeof calendar>, day: string) {
   const start = cal.startOfDay(day);
   const end = cal.startOfDay(shift(day, 1));
   return (b: Block) => b.startsAtMs < end && b.endsAtMs > start;
+}
+
+export function dragMinutes(pixels: number) {
+  return Math.round(pixels / 24) * 15;
+}
+
+function Movable({
+  item,
+  cal,
+  children,
+}: {
+  item: Block | EventRow;
+  cal: ReturnType<typeof calendar>;
+  children: ReactNode;
+}) {
+  const { run, mock, failure } = useFlow();
+  const origin = useRef<number | null>(null);
+  const [offset, preview] = useState(0);
+  const [editing, edit] = useState(false);
+  const [staleMove, markStale] = useState(false);
+  const [moved, saved] = useState(false);
+  const start = item.startsAtMs;
+  if (mock || start == null) return children;
+  const duration = (item.endsAtMs ?? start + 1800000) - start;
+  const next = start + offset * 60000;
+  const move = (startsAtMs: number) =>
+    callToday("move", {
+      kind: "localDate" in item ? "block" : "event",
+      id: item._id,
+      version: item.updatedAt,
+      startsAtMs,
+      endsAtMs: startsAtMs + duration,
+    }).catch((error) => {
+      markStale(reason(error) === "stale");
+      throw error;
+    });
+  function finish() {
+    edit(false);
+    saved(true);
+  }
+  return (
+    <div className="day-item" data-move-id={item._id}>
+      <div className="line">
+        {children}
+        <Button
+          aria-label={"Move " + item.title}
+          aria-expanded={editing}
+          className="day-handle"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            origin.current = e.clientY;
+            saved(false);
+          }}
+          onPointerMove={(e) => {
+            if (origin.current !== null && e.isPrimary)
+              preview(dragMinutes(e.clientY - origin.current));
+          }}
+          onPointerCancel={() => {
+            origin.current = null;
+            preview(0);
+          }}
+          onPointerUp={(e) => {
+            if (origin.current === null || !e.isPrimary) return;
+            const minutes = dragMinutes(e.clientY - origin.current);
+            origin.current = null;
+            preview(0);
+            if (minutes) run(() => move(start + minutes * 60000), finish);
+            else edit(!editing);
+          }}
+          onClick={(e) => {
+            if (!e.detail) edit(!editing);
+          }}
+        >
+          {offset ? words(cal.timeZone).time(next) : "↕ Move"}
+        </Button>
+      </div>
+      {editing && (
+        <Form
+          label="Move time"
+          after={finish}
+          submit={async (data) => move(cal.at(cal.date(start), value(data, "start")))}
+        >
+          <Field
+            type="time"
+            name="start"
+            required
+            label="New start"
+            defaultValue={cal.time(start)}
+          />
+        </Form>
+      )}
+      {staleMove && failure === "stale" && (
+        <p role="alert">The time changed in another tab. Reload to see the new time.</p>
+      )}
+      {moved && !failure && <output>Time moved.</output>}
+    </div>
+  );
 }
 
 export function Agenda({
@@ -21,144 +134,101 @@ export function Agenda({
   edit?: (r: EventRow) => void;
   block?: (b: Block) => void;
 }) {
-  const { cal: current, rows, go } = useFlow();
+  const { cal: current, rows, go, mock } = useFlow();
   // A saved plan keeps its original day and wall times after a preference change.
   const zone = block && rows.day_plans.find((plan) => plan.localDate === day)?.timezone;
   const cal = zone ? calendar(zone) : current;
+  const dates = words(cal.timeZone);
+  const labelled = (text: string) => zoneLabel(text, cal.timeZone, current.timeZone);
   const events = rows.calendar_events
     .filter((e) => cal.intersects(e, day))
     .sort((a, b) => (a.startsAtMs ?? 0) - (b.startsAtMs ?? 0));
   const blocks = rows.time_blocks
     .filter(block ? (b) => b.localDate === day : duringDay(cal, day))
     .sort((a, b) => a.startsAtMs - b.startsAtMs);
-  if (!events.length && !blocks.length)
-    return <Empty>No plans yet.</Empty>;
+  if (!events.length && !blocks.length) return <Empty>No plans yet.</Empty>;
   return (
     <>
+      {!mock && (blocks.length > 0 || events.some((e) => e.startsAtMs != null)) && (
+        <small>Drag Move up or down by 15 minutes, or tap to choose a time.</small>
+      )}
       {events.map((e) => (
-        <Button key={e._id} className="text" onClick={() => (edit ? edit(e) : go("calendar"))}>
-          <small dir="auto">
-            {e.startsAtMs != null ? cal.time(e.startsAtMs) : "All day"}
-          </small>
-          <bdi>{e.title}</bdi>
-        </Button>
+        <Movable key={e._id} item={e} cal={cal}>
+          <Button className="text grow" onClick={() => (edit ? edit(e) : go("calendar"))}>
+            <small dir="auto">
+              {e.startsAtMs != null ? labelled(dates.when(e.startsAtMs)) : "All day"}
+            </small>
+            <bdi>{e.title}</bdi>
+          </Button>
+        </Movable>
       ))}
       {blocks.map((b) => (
-        <Button
-          className="text"
-          key={b._id}
-          onClick={() => (block ? block(b) : go("plan", b.localDate))}
-        >
-          <small dir="ltr">
-            {cal.time(b.startsAtMs)} – {cal.time(b.endsAtMs)}
-          </small>
-          <bdi>{b.title}</bdi> ·{" "}
-          {b.status === "done"
-            ? "Done"
-            : b.status === "skipped"
-              ? "Skipped"
-              : "Planned"}
-        </Button>
+        <Movable key={b._id} item={b} cal={cal}>
+          <Button
+            className="text grow"
+            onClick={() => (block ? block(b) : go("plan", b.localDate))}
+          >
+            <small dir="ltr">{labelled(dates.range(b.startsAtMs, b.endsAtMs))}</small>
+            <bdi>{b.title}</bdi> ·{" "}
+            {b.status === "done" ? "Done" : b.status === "skipped" ? "Skipped" : "Planned"}
+          </Button>
+        </Movable>
       ))}
     </>
   );
 }
-export function Calendar() {
-  const { screen, day: today, id, prefs, cal, rows } = useFlow();
-  const [day, set] = useState(id && validDay(id) ? id : today);
-  const [mode, view] = useState("day");
-  const [event, edit] = useState<EventRow | null>();
-  const [block, schedule] = useState<Block | null>();
-  const plan = screen === "plan";
-  const localDate = new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "full",
-    timeZone: "UTC",
-  });
-  const describe = (day: string) => localDate.format(new Date(day));
-  const month = `${day.slice(0, 7)}-01`;
-  const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
-  const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));
-  const move = (n: number) =>
-    set(
-      mode === "month"
-        ? `${(n > 0 ? shift(month, 32) : shift(month, -1)).slice(0, 7)}-01`
-        : shift(day, n * (mode === "week" ? 7 : 1))
-    );
+function DayPlan({ day, children }: { day: string; children: ReactNode }) {
+  const { mood, proposals, small } = useDay(day);
   return (
     <>
-      {!plan && (
-        <div className="segmented">
-          {Object.entries({
-            day: "Day",
-            week: "Week",
-            month: "Month",
-          }).map(([k, label]) => (
-            <Button aria-pressed={mode === k} key={k} onClick={() => view(k)}>
-              {label}
-            </Button>
-          ))}
-        </div>
+      {mood}
+      {small || (
+        <>
+          {proposals}
+          {children}
+        </>
       )}
+    </>
+  );
+}
+
+export function Calendar() {
+  const { screen, uid } = useFlow();
+  return screen === "plan" ? <PlanScreen /> : <Planner key={uid} EventEditor={EventEditor} />;
+}
+function PlanScreen() {
+  const { day: today, id, cal } = useFlow();
+  const [day, set] = useState(id && validDay(id) ? id : today);
+  const [block, schedule] = useState<Block | null>();
+  return (
+    <>
       <div className="line date-nav">
-        <Button onClick={() => move(-1)}>Previous</Button>
+        <Button onClick={() => set(shift(day, -1))}>Previous</Button>
         <Field
           type="date"
           label="Date"
           value={day}
           onChange={(e) => {
-            if (e.target.value) set(e.target.value);
+            if (validDay(e.target.value)) set(e.target.value);
           }}
         />
-        <Button onClick={() => move(1)}>Next</Button>
+        <Button onClick={() => set(shift(day, 1))}>Next</Button>
       </div>
-      {mode !== "day" && (
-        <div className="grid7">
-          {days.slice(0, 7).map((d) => (
-            <small key={d}>
-              {new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(
-                new Date(d)
-              )}
-            </small>
-          ))}
-          {days.map((d) => {
-            const count =
-              rows.calendar_events.filter((e) => cal.intersects(e, d)).length +
-              rows.time_blocks.filter(duringDay(cal, d)).length;
-            return (
-              <Button
-                key={d}
-                aria-pressed={day === d}
-                aria-label={`${describe(d)} · ${count}`}
-                aria-current={d === today ? "date" : undefined}
-                onClick={() => set(d)}
-              >
-                {Number(d.slice(-2))}
-                {count > 0 && <small>• {count}</small>}
-              </Button>
-            );
-          })}
-        </div>
-      )}
-      <div className={plan ? "plan-layout" : "stack"}>
-        {plan && <Plan key={day} day={day} />}
-        <section>
-          <h2>
-            <time dateTime={day}>{describe(day)}</time>
-          </h2>
-          <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
-          <div className="line">
-            {plan ? (
+      <DayPlan key={day} day={day}>
+        <div className="plan-layout">
+          <Plan key={day} day={day} />
+          <section>
+            <h2>
+              <time dateTime={day}>{words(cal.timeZone).day(day)}</time>
+            </h2>
+            <Agenda day={day} block={schedule} />
+            <div className="line">
               <Button onClick={() => schedule(null)}>Schedule block</Button>
-            ) : (
-              <Button className="primary" onClick={() => edit(null)}>
-                Add event
-              </Button>
-            )}
-            <To screen={plan ? "calendar" : "plan"} id={day} />
-          </div>
-        </section>
-      </div>
-      {event !== undefined && <EventEditor event={event} day={day} close={() => edit(undefined)} />}
+              <To screen="calendar" id={day} />
+            </div>
+          </section>
+        </div>
+      </DayPlan>
       {block !== undefined && (
         <BlockEditor block={block} day={day} close={() => schedule(undefined)} />
       )}
@@ -167,301 +237,293 @@ export function Calendar() {
 }
 function EventEditor({
   event: e,
+  scope,
   day,
   close,
-}: {
-  event: EventRow | null;
-  day: string;
-  close: () => void;
-}) {
-  const { cal, run, remove, create, update } = useFlow();
-  const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
-  const text = usePlannerText("event:" + (e?._id ?? day), e?.title, "", {
-    mode: e?.startDate ? "All day" : "Timed",
-    start,
-    startTime: e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00",
-    end: e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : start),
-    endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
-  });
+  save,
+  acknowledge,
+  tell,
+  busy,
+  message,
+}: EventProps) {
+  const { cal, run, remove, create, update, uid, mock, client } = useFlow();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const drafts = useContext(Drafts);
+  const key = "form:" + scope;
+  const entry = drafts?.pages.get(key);
+  const [removed, setRemoved] = useState(() => !e && !!entry?.base.title);
+  const [id, setId] = useState(() => (removed ? uuid() : e?._id || entry?.inline || uuid()));
+  const version = useRef(e?.updatedAt);
+  const automaticEnd = useRef(!e && !entry);
+  const [canSeparate, offerSeparate] = useState(false);
+  const [conflict, compare] = useState<EventRow>();
+  function defaults(row?: EventProps["event"]) {
+    const start = row?.startDate ?? (row?.startsAtMs != null ? cal.date(row.startsAtMs) : day);
+    return {
+      mode: row?.startDate ? "All day" : "Timed",
+      start,
+      startTime: row?.startsAtMs != null ? cal.time(row.startsAtMs) : "09:00",
+      end: row?.endDate ?? (row?.endsAtMs != null ? cal.date(row.endsAtMs) : start),
+      endTime: row?.endsAtMs != null ? cal.time(row.endsAtMs) : "",
+    };
+  }
+  const text = usePlannerText(scope, e?.title, "", defaults(e));
+  // usePlannerText keeps live fields locally. Persist only forms with new
+  // words, and retain the same create id through edits, Back and reload.
+  useLayoutEffect(() => {
+    if (!drafts || !entry) return;
+    if (!entry.title.trim() || entry.title === entry.base.title) drafts.pages.delete(key);
+    else entry.inline = id;
+    drafts.flush();
+  }, [drafts, key, id, entry]);
+  // Preserve the exact instant when a title-only edit falls in a repeated hour.
+  function instant(day: string, time: string, original?: number | null) {
+    if (original != null && day === cal.date(original) && time === cal.time(original))
+      return original;
+    if (!validDay(day) || !time) return fail("validation");
+    try {
+      return cal.at(day, time);
+    } catch {
+      throw new ScheduleNotice(skippedTime);
+    }
+  }
   const all = text.fields.mode === "All day";
-  const finish = () => { text.clear(); close(); };
-  if (text.review) return <Sheet close={close} label="Event">{text.review}</Sheet>;
+  const finish = () => {
+    if (!mounted.current) return;
+    text.clear();
+    close();
+  };
+  function dismiss() {
+    if (drafts?.pages.has(key)) {
+      const discard = window.confirm(
+        removed
+          ? "Discard your changes? Cancel keeps this editor open."
+          : "Discard your changes? Cancel keeps a draft for the next time you open this event."
+      );
+      if (discard) text.clear();
+      else if (removed) return;
+    }
+    close();
+  }
+  if (text.review && !removed)
+    return (
+      <Sheet close={dismiss} label="Event">
+        {text.review}
+      </Sheet>
+    );
   return (
-    <Sheet close={close} label="Event">
-      <Form
-        after={finish}
-        submit={(d) => {
-          const start = value(d, "start"),
-            end = value(d, "end"),
-            time = value(d, "endTime");
-          const fields = {
-            title: value(d, "title"),
-            startDate: all ? start : null,
-            endDate: all ? end : null,
-            startsAtMs: all ? null : cal.at(start, value(d, "startTime")),
-            endsAtMs: !all && time ? cal.at(end, time) : null,
-          };
-          return e ? update("calendar_events", e._id, fields) : create("calendar_events", fields);
+    <Sheet close={dismiss} label="Event">
+      <form
+        onInvalid={(ev) => {
+          if ((ev.target as HTMLInputElement).name !== "title") {
+            ev.preventDefault();
+            tell(invalidTime);
+          }
+        }}
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          if (conflict) return;
+          const element = ev.currentTarget;
+          const d = new FormData(element);
+          save(async () => {
+            const start = value(d, "start"),
+              end = value(d, "end"),
+              time = value(d, "endTime");
+            const fields = {
+              title: value(d, "title"),
+              startDate: all ? start : null,
+              endDate: all ? end : null,
+              startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
+              endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
+            };
+            if (
+              !fields.title ||
+              !validDay(start) ||
+              !validDay(end) ||
+              (all
+                ? end <= start
+                : fields.endsAtMs == null
+                  ? end !== start
+                  : fields.endsAtMs <= fields.startsAtMs!)
+            )
+              return fail("validation");
+            const creating = version.current === undefined;
+            const current = await verifyDraft(
+              () =>
+                version.current === undefined
+                  ? create("calendar_events", fields, id)
+                  : mock
+                    ? update("calendar_events", id, fields)
+                    : editEvent(uid, id, version.current, fields),
+              async () => (await client.list(uid, "calendar_events")).find((row) => row._id === id),
+              fields,
+              version.current,
+              uid,
+              id,
+              (wasRemoved) => {
+                version.current = undefined;
+                offerSeparate(false);
+                setRemoved(wasRemoved);
+                setId(uuid());
+              },
+              (row) => {
+                if (!creating) {
+                  offerSeparate(false);
+                  compare(row);
+                  return "This changed in another tab";
+                }
+                offerSeparate(true);
+                version.current = row.updatedAt;
+                return (
+                  "Already saved as “" +
+                  row.title +
+                  "” (" +
+                  Object.values(defaults(row)).join(" · ") +
+                  "). Save again to apply your changes to that event."
+                );
+              }
+            );
+            offerSeparate(false);
+            // A length editor can reopen before the range refresh completes.
+            if (!creating) acknowledge({ ...current, id: current._id, version: current.updatedAt });
+            await confirmDraft(drafts, key, id, element, d, async () => {
+              version.current = current.updatedAt;
+              // Keep the live editor's defaults stable. A reopened draft compares
+              // against the version we just wrote, including after a reload.
+              const newer = drafts?.pages.get(key);
+              if (drafts && newer?.inline === id) {
+                drafts.pages.set(key, {
+                  ...newer,
+                  base: {
+                    title: current.title,
+                    body: "",
+                    schedule: JSON.stringify(defaults(current)),
+                  },
+                });
+                drafts.flush();
+              }
+            });
+          }, finish);
         }}
       >
-        {text.notice}
-        <Field label="Title" required name="title" {...text.title} />
-        <label>
-          <input type="checkbox" checked={all} onChange={() => {
-            const { start, end } = text.fields;
-            // All-day dates have an exclusive end. Preserve the same days on a toggle.
-            const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
-            text.change({ mode: all ? "Timed" : "All day", end: nextEnd < start ? start : nextEnd });
-          }} />
-          All day
-        </label>
-        <div className="tiles" key={String(all)}>
-          <Field
-            name="start"
-            type="date"
-            required
-            label="Starts"
-            {...text.field("start")}
+        {conflict ? (
+          <DraftComparison
+            saved={{ title: conflict.title, times: Object.values(defaults(conflict)).map(words(cal.timeZone).wall).join(" · ") }}
+            title={<Field label="Title" name="title" value={text.title.value} readOnly />}
+            times={Object.values(text.fields).map(words(cal.timeZone).wall).join(" · ")}
+            keep={() => {
+              version.current = conflict.updatedAt;
+              compare(undefined);
+            }}
+            useSaved={finish}
           />
-          {!all && (
-            <Field
-              name="startTime"
-              type="time"
-              required
-              label="Start time"
-              {...text.field("startTime")}
-            />
-          )}
-          <Field
-            name="end"
-            type="date"
-            required
-            label={all ? "Ends before" : "Ends"}
-            {...text.field("end")}
+        ) : (
+          <>
+            {text.notice}
+            <Field label="Title" required name="title" {...text.title} />
+            <FieldLabel>
+              <Checkbox
+                checked={all}
+                onCheckedChange={() => {
+                  const { start, end } = text.fields;
+                  // All-day dates have an exclusive end. Preserve the same days on a toggle.
+                  const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
+                  text.change({
+                    mode: all ? "Timed" : "All day",
+                    end: nextEnd < start ? start : nextEnd,
+                  });
+                }}
+              />
+              All day
+            </FieldLabel>
+            <div className="tiles cal-event-times" key={String(all)}>
+              <Field
+                name="start"
+                type="date"
+                required
+                label="Starts"
+                value={text.fields.start}
+                onChange={(ev) => {
+                  const start = ev.target.value;
+                  text.change(
+                    automaticEnd.current &&
+                      !all &&
+                      !text.fields.endTime &&
+                      text.fields.end === text.fields.start
+                      ? { start, end: start }
+                      : { start }
+                  );
+                }}
+              />
+              {!all && (
+                <Field
+                  name="startTime"
+                  type="time"
+                  required
+                  label="Start time"
+                  {...text.field("startTime")}
+                />
+              )}
+              <Field
+                name="end"
+                type="date"
+                required
+                label={all ? "Ends before" : "Ends"}
+                value={text.fields.end}
+                onChange={(ev) => {
+                  automaticEnd.current = false;
+                  text.change({ end: ev.target.value });
+                }}
+              />
+              {!all && (
+                <Field
+                  name="endTime"
+                  type="time"
+                  label="End time (optional)"
+                  {...text.field("endTime")}
+                />
+              )}
+            </div>
+          </>
+        )}
+        {removed && (
+          <>
+            {e && <p>This changed in another tab</p>}
+            <p role="alert">{removedDraft}</p>
+          </>
+        )}
+        {message &&
+          message !== removedDraft &&
+          (conflict || message !== "This changed in another tab") && <p role="alert">{message}</p>}
+        {conflict && <p>Close and reopen to decide later.</p>}
+        <Button type="submit" className="primary" disabled={busy || !!conflict}>
+          Save
+        </Button>
+        {canSeparate && (
+          <SeparateSave
+            busy={busy}
+            choose={() => {
+              version.current = undefined;
+              setId(uuid());
+              offerSeparate(false);
+              tell("");
+            }}
           />
-          {!all && (
-            <Field
-              name="endTime"
-              type="time"
-              label="End time (optional)"
-              {...text.field("endTime")}
-            />
-          )}
-        </div>
-      </Form>
-      {e && (
+        )}
+      </form>
+      {e && !removed && !conflict && (
         <Button
           className="remove"
           onClick={() => run(() => remove("calendar_events", e._id), finish)}
         >
           Remove event
         </Button>
-      )}
-    </Sheet>
-  );
-}
-function Plan({ day }: { day: string }) {
-  const { rows, cal, create, update } = useFlow();
-  const plan = rows.day_plans.find((p) => p.localDate === day);
-  const intention = usePlannerText("plan:" + day, plan?.intention ?? "", "", {
-    energy: plan?.energy ?? "medium",
-    top: (plan?.topTaskIds ?? []).join(","),
-  });
-  const selected = intention.fields.top.split(",").filter(Boolean);
-  if (intention.review) return intention.review;
-  const ids = selected.filter((id) => rows.tasks.some((task) => task._id === id));
-  return (
-    <section>
-      <Form
-        label="Commit plan"
-        after={intention.clear}
-        submit={(d) => {
-          const fields = {
-            localDate: day,
-            timezone: plan?.timezone ?? cal.timeZone,
-            intention: value(d, "aim"),
-            topTaskIds: ids,
-            energy: value(d, "energy") as Level,
-            status: "committed" as const,
-            committedAt: Date.now(),
-          };
-          return plan ? update("day_plans", plan._id, fields) : create("day_plans", fields);
-        }}
-      >
-        {intention.notice}
-        <Field label="Intention" name="aim" {...intention.title} />
-        <Select
-          name="energy"
-          label="Energy"
-          items={levels}
-          {...intention.field("energy")}
-        />
-        <h3>Top three</h3>
-        {rows.tasks
-          .filter((r) => r.status === "todo" || r.status === "in_progress" || ids.includes(r._id))
-          .map((r) => (
-            <label key={r._id} dir="auto">
-              <input
-                type="checkbox"
-                checked={ids.includes(r._id)}
-                disabled={!ids.includes(r._id) && ids.length >= 3}
-                onChange={(e) =>
-                  intention.change({
-                    top: (e.target.checked ? [...ids, r._id] : ids.filter((id) => id !== r._id)).join(","),
-                  })
-                }
-              />
-              {r.title}
-            </label>
-          ))}
-        {!rows.tasks.length && <To screen="tasks" />}
-      </Form>
-    </section>
-  );
-}
-function BlockEditor({
-  day,
-  block: b,
-  close,
-}: {
-  day: string;
-  block: Block | null;
-  close: () => void;
-}) {
-  const { client, uid, rows, cal, run } = useFlow();
-  const date = b?.localDate ?? day;
-  const zone = rows.day_plans.find((plan) => plan.localDate === date)?.timezone ?? cal.timeZone;
-  const [id] = useState(uuid);
-  const text = usePlannerText("block:" + (b?._id ?? day), b?.title, "", {
-    time: clock(b?.startMinute ?? 540),
-    minutes: String(b?.durationMinutes ?? 25),
-    kind: b?.kind ?? "focus",
-    link: b?.taskId ?? b?.habitId ?? "",
-  });
-  const kind = text.fields.kind as Details["kind"];
-  const finish = () => { text.clear(); close(); };
-  if (text.review) return <Sheet close={close} label="Time block">{text.review}</Sheet>;
-  return (
-    <Sheet close={close} label="Time block">
-      <Form
-        after={finish}
-        submit={(d) => {
-          const time = value(d, "time"),
-            durationMinutes = Number(value(d, "minutes")),
-            startsAtMs = calendar(zone).at(date, time),
-            link = value(d, "link");
-          const fields = {
-            title: value(d, "title"),
-            startMinute: minutes(time),
-            durationMinutes,
-            startsAtMs,
-            endsAtMs: startsAtMs + durationMinutes * 60000,
-            kind,
-          };
-          return client.writeTimeBlock(
-            uid,
-            b
-              ? { action: "edit", id: b._id, version: b.updatedAt, ...fields }
-              : {
-                  action: "create",
-                  localDate: day,
-                  id,
-                  ...fields,
-                  ...(link && (kind === "task" ? { taskId: link } : { habitId: link })),
-                }
-          );
-        }}
-      >
-        {text.notice}
-        <Field label="Title" required name="title" {...text.title} />
-        <Field
-          name="time"
-          type="time"
-          label={`Start (${zone})`}
-          required
-          {...text.field("time")}
-        />
-        <Field
-          name="minutes"
-          type="number"
-          min={5}
-          max={720}
-          required
-          label="Minutes"
-          {...text.field("minutes")}
-        />
-        <Select
-          label="Kind"
-          disabled={!!(b?.habitId || b?.taskId)}
-          items={{
-            focus: "Focus",
-            task: "Task",
-            habit: "Habit",
-            break: "Break",
-            other: "Other",
-          }}
-          value={kind}
-          onChange={(e) => text.change({ kind: e.target.value, link: "" })}
-        />
-        {!b && (kind === "task" || kind === "habit") && (
-          <Select
-            label="Link"
-            name="link"
-            {...text.field("link")}
-            items={{
-              "": "—",
-              ...Object.fromEntries(
-                kind === "habit"
-                  ? rows.habits.map((h) => [h._id, h.name])
-                  : rows.tasks.map((r) => [r._id, r.title])
-              ),
-            }}
-          />
-        )}
-      </Form>
-      {b && (
-        <div className="line">
-          {(["done", "skipped", "planned"] as const).map((status) => (
-            <Button
-              key={status}
-              onClick={() =>
-                run(
-                  () =>
-                    client.writeTimeBlock(uid, {
-                      id: b._id,
-                      version: b.updatedAt,
-                      action: "status",
-                      status,
-                    }),
-                  close
-                )
-              }
-            >
-              {status === "done"
-                ? "Finish"
-                : status === "skipped"
-                  ? "Skip"
-                  : "Reopen"}
-            </Button>
-          ))}
-          <Button
-            className="remove"
-            onClick={() => {
-              if (confirm("Remove this block permanently?"))
-                run(
-                  () =>
-                    client.writeTimeBlock(uid, {
-                      action: "remove",
-                      id: b._id,
-                      version: b.updatedAt,
-                    }),
-                  finish
-                );
-            }}
-          >
-            Remove
-          </Button>
-        </div>
       )}
     </Sheet>
   );

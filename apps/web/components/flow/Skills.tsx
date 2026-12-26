@@ -1,9 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Field } from "./ui";
+import { callSelf } from "@/lib/self/client";
 import { requestConnection } from "./Connections";
 
 type Skill = { id: string; name: string; description: string; enabled: boolean };
+/** What a skill says. It is only text here: nothing in it runs. */
+function SkillText({ id }: { id: string }) {
+  const [text, set] = useState("Loading…");
+  useEffect(() => {
+    let live = true;
+    callSelf<{ body: string }>("skill", { id }).then(
+      (out) => live && set(out.body),
+      () => live && set("Couldn’t open this skill. Try again.")
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: long text scrolls, so the keyboard must reach it
+    <p className="self-text" dir="auto" tabIndex={0}>
+      {text}
+    </p>
+  );
+}
 export function Skills() {
+  const [opened, open] = useState("");
   const [list, set] = useState<Skill[]>([]);
   const [busy, lock] = useState(false);
   const [filter, search] = useState("");
@@ -40,6 +62,7 @@ export function Skills() {
     <section className="paper stack">
       <h2>Skills</h2>
       <p>Import SKILL.md files or a ZIP of skill folders. Reimporting a name updates that skill.</p>
+      <p className="quiet">A skill is advice for the coach. It can never save, send or decide something for you.</p>
       <Field
         type="file"
         multiple
@@ -66,7 +89,11 @@ export function Skills() {
           <article key={x.id}>
             <h3>{x.name}</h3>
             <p>{x.description}</p>
+            {opened === x.id && <SkillText id={x.id} />}
             <div className="line">
+              <Button aria-expanded={opened === x.id} onClick={() => open(opened === x.id ? "" : x.id)}>
+                {opened === x.id ? "Close" : "Open"}
+              </Button>
               <Button
                 aria-pressed={x.enabled}
                 disabled={busy}

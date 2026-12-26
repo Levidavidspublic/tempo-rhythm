@@ -1,5 +1,7 @@
 import { createAdminClient } from "@insforge/sdk";
+import { accessRpc, serverWork } from "../access/db";
 import { normalizeSignInEmail } from "../email-link-sign-in";
+import type { Rpc } from "../server/ops/connect";
 import { betaAllowlist } from "../surface";
 
 export type BetaIdentity = {
@@ -67,5 +69,18 @@ export async function approveBetaTester(
       .or("is_active.is.true,is_active.is.null");
   } catch {
     // Keep the verified session pending. Never forward provider errors or account details.
+  }
+}
+
+/**
+ * Server only, after a verified code. Lets a waiting account in when an admin pre-approved its email on the Approvals
+ * screen. SQL reads the verified email itself and never opens a declined account. A failure leaves the person waiting.
+ */
+export async function admitPreapproved(identity: BetaIdentity, db: Rpc = accessRpc): Promise<void> {
+  if (!identity || betaAccess(identity) !== "pending") return;
+  try {
+    await serverWork(db, "admit", { id: identity.user.id });
+  } catch {
+    // Still waiting. The next sign-in tries again, and an admin can approve by hand.
   }
 }

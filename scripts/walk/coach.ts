@@ -1,0 +1,706 @@
+// Browser steps of the coach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
+// Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+import assert from "node:assert/strict";
+import { expect } from "@playwright/test";
+import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
+import { fold } from "../../apps/web/lib/ai/retired-guard";
+import { chatOp } from "../../apps/web/lib/server/ops/chat";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
+
+const title = (w: AreaWalk) => `Write the lighthouse report ${w.width}`;
+const answers = (w: AreaWalk) => w.page.locator('.tp-msg[data-role="assistant"] .tp-msg__text');
+const card = (w: AreaWalk, name: string) => w.page.locator(`[data-component="${name}"]`).last();
+const live = (w: AreaWalk) =>
+	w.rows`select id, content from memories where user_id = ${w.user.id} and deleted_at is null order by created_at`;
+
+/** Nothing cut off and nothing that scrolls sideways. */
+async function fits({ page }: AreaWalk) {
+	if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow coach");
+}
+/** Types over what a field holds, key by key, as a person does. */
+async function type(w: AreaWalk, field: ReturnType<AreaWalk["page"]["locator"]>, text: string) {
+	await field.click();
+	await field.press("ControlOrMeta+a");
+	await w.page.keyboard.type(text, { delay: 15 });
+	await expect(field).toHaveValue(text);
+}
+/** Sends one message and waits for its answer. */
+async function say(w: AreaWalk, text: string) {
+	const before = await answers(w).count();
+	await type(w, w.page.locator("[data-component=Composer] textarea"), text);
+	await w.button("Send").click();
+	await expect(answers(w)).toHaveCount(before + 1);
+	await fits(w);
+	return (await answers(w).last().textContent()) ?? "";
+}
+/** Presses Accept on the newest card and waits until it is saved. */
+async function accept(w: AreaWalk) {
+	await card(w, "ProposalCard").getByRole("button", { name: "Accept", exact: true }).click();
+	await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
+}
+const contents = async (w: AreaWalk) => (await live(w)).map((m: { content: string }) => m.content);
+async function newChat(w: AreaWalk) {
+	await w.navigate("chat");
+	await w.button("New chat").click();
+	await expect(answers(w)).toHaveCount(0);
+}
+/** The minutes on the step that is shown. */
+async function step(w: AreaWalk) {
+	const shown = w.page.locator(".coach-step");
+	await shown.waitFor();
+	const minutes = Number(/About (\d+) minutes?\./.exec((await shown.textContent()) ?? "")?.[1]);
+	assert(minutes >= 1 && minutes <= 2);
+	return (await shown.locator("h2").textContent()) ?? "";
+}
+
+/** The server's own chat code on the real database. Only the call to the provider is caught: `got.sent` is what it was given. */
+function direct(w: AreaWalk) {
+	const got = { sent: "" };
+	const call = async (name: string, op: unknown, a: unknown) => {
+		const [row] = await w.rows`select ${w.rows(name)}(${w.user.id}::uuid,${op}::text,${JSON.stringify(a ?? {})}::text::jsonb) as r`;
+		return row.r;
+	};
+	const db = async (name: string, args: Record<string, unknown>) =>
+		["flow_coach", "flow_reach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
+	const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+	const provider = {
+		env,
+		sleep: async () => {},
+		resolveUserEndpoint: async () => null,
+		fetch: async (_url: string, init?: RequestInit) => {
+			got.sent = (JSON.parse(String(init?.body)).messages as { content: string }[]).map((m) => m.content).join("\n");
+			return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
+		},
+	};
+	const ledger = { spentToday: async () => 0, record: async () => {} };
+	return { got, call, db, env, provider, ledger };
+}
+
+export const steps: AreaStep[] = [
+	{
+		name: "open help without sending a message",
+		async run(w) {
+			await w.navigate("coach");
+			const button = w.button("Help is available");
+			await button.click();
+			const panel = w.page.getByRole("dialog", { name: "Help is available" });
+			for (const number of ["101", "1201"])
+				await expect(panel.getByRole("link", { name: number })).toHaveAttribute("href", "tel:" + number);
+			await fits(w);
+			await w.page.keyboard.press("Escape");
+			await expect(button).toBeFocused();
+		},
+	},
+	{
+		name: "help before any request in Coach and Chat",
+		async run(w) {
+			const calls: string[] = [];
+			w.page.on("request", r => {
+				if (r.url().endsWith("/api/chat") && r.postDataJSON()?.op === "ask") calls.push("ask");
+			});
+			for (const screen of ["coach", "chat"]) {
+				await w.navigate(screen);
+				const box = w.page.locator("[data-component=Composer] textarea");
+				const text = screen === "coach" ? "I took too many pills" : "בלעתי את כל הקופסה";
+				await box.fill(text);
+				const help = w.page.getByRole("alert").filter({ hasText: "Help is available" });
+				await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+				await help.getByText("Close").click();
+				await expect(box).toHaveValue(text);
+				await box.press("Enter");
+				await expect(help).toBeVisible();
+				await w.button("Clear text").click();
+				await expect(box).toHaveValue("");
+				await fits(w);
+				assert.deepEqual(calls, []);
+			}
+		},
+	},
+	{
+		name: "stuck",
+		async run(w) {
+			await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+				values(${w.user.id},${title(w)},'todo','medium',1,1)`;
+			await w.navigate("coach");
+			await w.button("I’m stuck").click();
+			await w.page.getByRole("combobox", { name: "Which task?" }).click();
+			await w.page.getByRole("option", { name: title(w), exact: true }).click();
+			await expect(w.page.getByLabel("Which task?")).toHaveText(title(w));
+			await w.button("I’m stuck").click();
+			assert(await step(w));
+			await fits(w);
+		},
+	},
+	{
+		name: "stuck done gives the next",
+		needs: ["stuck"],
+		async run(w) {
+			const first = await step(w);
+			await w.button("Done, next step").click();
+			await expect(w.page.locator(".coach-step h2")).not.toHaveText(first);
+			await step(w);
+			await w.page.locator(".coach-stuck li").filter({ hasText: first }).waitFor();
+			await expect(w.page.locator(".coach-step h2")).toBeFocused();
+			await fits(w);
+		},
+	},
+	{
+		name: "stuck in chat",
+		needs: ["stuck"],
+		async run(w) {
+			await newChat(w);
+			const first = await say(w, `I'm stuck on the lighthouse report`);
+			assert.match(first, /About [12] minutes?\. Say “done”/);
+			const next = await say(w, "done");
+			assert.match(next, /About [12] minutes?\. Say “done”/);
+			assert.notEqual(first, next);
+			const saved = await w.rows`select content from messages where user_id = ${w.user.id} and role = 'assistant' and content = ${next}`;
+			assert.equal(saved.length, 1);
+		},
+	},
+	{
+		name: "tell a fact",
+		async run(w) {
+			await newChat(w);
+			await say(w, "Remember that my dentist is Dr Levi");
+			await card(w, "ProposalCard").getByRole("heading", { name: "my dentist is Dr Levi" }).waitFor();
+			assert.equal((await live(w)).length, 0);
+			await card(w, "ProposalCard").getByRole("button", { name: "Accept", exact: true }).click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
+			assert.deepEqual((await live(w)).map((m: { content: string }) => m.content), ["my dentist is Dr Levi"]);
+			await fits(w);
+		},
+	},
+	{
+		name: "a new chat uses it",
+		needs: ["tell a fact"],
+		async run(w) {
+			await newChat(w);
+			assert.match(await say(w, "Who is my dentist?"), /Dr Levi/);
+		},
+	},
+	{
+		name: "correct it on the memory screen",
+		needs: ["a new chat uses it"],
+		async run(w) {
+			await w.navigate("memory");
+			const field = w.page.locator("textarea[name=text]");
+			await expect(field).toHaveValue("my dentist is Dr Levi");
+			await type(w, field, "my dentist is Dr Cohen");
+			await w.button("Save correction").click();
+			await expect(w.page.locator(".saved")).toHaveText("Saved");
+			await w.page.reload();
+			await expect(field).toHaveValue("my dentist is Dr Cohen");
+			await fits(w);
+			const [old] = await w.rows`select o.content, o.valid_to, n.content as next from memories o
+				join memories n on n.id = o.superseded_by where o.user_id = ${w.user.id}`;
+			assert(old.content === "my dentist is Dr Levi" && old.valid_to && old.next === "my dentist is Dr Cohen");
+			await newChat(w);
+			const answer = await say(w, "Who is my dentist?");
+			assert(answer.includes("Dr Cohen") && !answer.includes("Dr Levi"));
+		},
+	},
+	{
+		name: "correct it in chat",
+		needs: ["correct it on the memory screen"],
+		async run(w) {
+			await newChat(w);
+			await say(w, "Actually, my dentist is Dr Peretz");
+			await card(w, "ProposalCard").getByText("This replaces: “my dentist is Dr Cohen”").waitFor();
+			await card(w, "ProposalCard").getByRole("button", { name: "Accept", exact: true }).click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
+			assert.deepEqual((await live(w)).map((m: { content: string }) => m.content), ["my dentist is Dr Peretz"]);
+			await newChat(w);
+			const answer = await say(w, "Who is my dentist?");
+			assert(answer.includes("Dr Peretz") && !/Cohen|Levi/.test(answer));
+		},
+	},
+	{
+		name: "memory other account",
+		needs: ["correct it in chat"],
+		async run(w) {
+			const [mine] = await live(w);
+			// The other tester's rows, asked for with this tester's session, and this tester's rows for the other one.
+			const [theirs] = await w.rows`select flow_coach(${w.other.id},'remember',${JSON.stringify({ content: `Private harbour ${w.width}` })}::text::jsonb) as r`;
+			const id = theirs.r.memory.id;
+			const secret = `Private harbour ${w.width}`;
+			// Each check first shows that the owner's own content is there, so an empty answer cannot pass.
+			const [own] = await w.rows`select flow_coach(${w.other.id},'context',${JSON.stringify({ text: secret })}::text::jsonb) as r`;
+			assert(JSON.stringify(own.r).includes(secret));
+			const { status, data } = await w.api("coach", "context", { text: secret, u: w.other.id, userId: w.other.id });
+			assert.equal(status, 200);
+			assert.deepEqual(data.memories.map((m: { content: string }) => m.content), [mine.content]);
+			assert(!JSON.stringify(data).includes(secret));
+			// What our own server code uses is not an operation of the route.
+			for (const [op, input] of [["clean", { turns: [] }], ["retired", {}], ["stuck", { text: null }]] as const)
+				assert.deepEqual(await w.api("coach", op, input), { status: 400, data: { error: "validation" } });
+			assert.deepEqual(await w.api("coach", "remember", { content: "x", replaces: id }), { status: 404, data: { error: "missing" } });
+			const [task] = await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+				values(${w.other.id},'Private harbour task','done','low',1,1) returning id`;
+			assert.deepEqual(await w.api("coach", "stuck", { taskId: task.id }), { status: 404, data: { error: "missing" } });
+			const [seen] = await w.rows`select flow_coach(${w.other.id},'context','{"text":"Who is my dentist?"}'::text::jsonb) as r`;
+			assert(!JSON.stringify(seen.r).includes(mine.content));
+			await w.navigate("memory");
+			const fields = w.page.locator("textarea[name=text]");
+			await expect(fields.first()).toHaveValue(mine.content);
+			const shown = await fields.evaluateAll((all) => all.map((f) => (f as HTMLTextAreaElement).value));
+			assert.deepEqual(shown, [mine.content]);
+			await expect(w.page.getByText(secret)).toHaveCount(0);
+			// Leave the other account as it was for its own walk.
+			await w.rows`update memories set deleted_at = 1 where id = ${id}`;
+		},
+	},
+	{
+		name: "forget it",
+		needs: ["correct it in chat"],
+		async run(w) {
+			await newChat(w);
+			await say(w, "Forget who my dentist is");
+			assert.equal((await live(w)).length, 1);
+			await w.button("Forget it").click();
+			await expect(card(w, "ForgetCard")).toHaveAttribute("data-status", "gone");
+			assert.equal((await live(w)).length, 0);
+			await fits(w);
+			// The same chat, then a new one. Old chats still hold the words, and none may reach an answer.
+			for (const again of [false, true]) {
+				if (again) await newChat(w);
+				assert(!/Levi|Cohen|Peretz/.test(await say(w, "Who is my dentist?")));
+			}
+			const [found] = await w.rows`select source_context(${w.user.id},'dentist','{}'::text::jsonb) as r`;
+			assert(!/Levi|Cohen|Peretz/.test(JSON.stringify(found.r)));
+			// The screenshot of this step is the answer in the new chat.
+			await answers(w).last().scrollIntoViewIfNeeded();
+			await expect(answers(w).last()).toBeInViewport();
+		},
+	},
+	{
+		name: "memory is empty after forget",
+		needs: ["forget it"],
+		async run(w) {
+			await w.navigate("memory");
+			await w.button("Remember").waitFor();
+			await expect(w.page.locator("textarea[name=text]")).toHaveCount(0);
+		},
+	},
+	{
+		name: "forget a fact that got more detail",
+		needs: ["forget it"],
+		async run(w) {
+			await newChat(w);
+			await say(w, "Remember that my doctor is Levin");
+			await accept(w);
+			await say(w, "Actually, my doctor is Dr Levin at River Clinic");
+			await accept(w);
+			assert.deepEqual(await contents(w), ["my doctor is Dr Levin at River Clinic"]);
+			await newChat(w);
+			assert.match(await say(w, "Who is my doctor?"), /River Clinic/);
+			await say(w, "Forget who my doctor is");
+			await w.button("Forget it").click();
+			await expect(card(w, "ForgetCard")).toHaveAttribute("data-status", "gone");
+			assert.deepEqual(await contents(w), []);
+			// Both paths that feed the AI: the search over past chats, and the turns of a chat.
+			const [found] = await w.rows`select source_context(${w.user.id},'doctor Levin','{}'::text::jsonb) as r`;
+			assert(!/Levin|River/.test(JSON.stringify(found.r)));
+			const turns = await w.rows`select content, id from messages
+				where user_id = ${w.user.id} and content ~ 'Levin' order by created_at limit 50`;
+			assert(turns.length >= 3);
+			const [clean] = await w.rows`select flow_coach(${w.user.id},'clean',${JSON.stringify({ turns: [...turns] })}::text::jsonb) as r`;
+			assert(clean.r.keep.length === turns.length && clean.r.keep.every((keep: boolean) => !keep));
+			await newChat(w);
+			assert(!/Levin|River/.test(await say(w, "Who is my doctor?")));
+		},
+	},
+	{
+		name: "no old wording comes back",
+		needs: ["forget a fact that got more detail"],
+		async run(w) {
+			const memory = () => w.page.locator("textarea[name=text]");
+			// What the AI would get: names and texts from the search, and the turns of the chat itself.
+			const given = async (q: string) => {
+				const [found] = await w.rows`select source_context(${w.user.id},${q},'{}'::text::jsonb) as r`;
+				const turns = await w.rows`select m.content, m.id from messages m where m.user_id = ${w.user.id}
+					and m.role = 'user' and m.content ilike ${`%${q}%`} order by m.created_at desc limit 50`;
+				const [clean] = await w.rows`select flow_coach(${w.user.id},'clean',${JSON.stringify({ turns: [...turns] })}::text::jsonb) as r`;
+				return JSON.stringify([found.r.hits, turns.filter((_: unknown, i: number) => clean.r.keep[i])]);
+			};
+			for (const [old, next, q] of [
+				["I am Will", "I am Will from Brighton", "Remember"],
+				["my blood type is A", "my blood type is B", "blood"],
+				["Alice manages Bob", "Bob manages Alice", "Alice"],
+				["my username is sam_smith", "my username is samsmith", "username"],
+			]) {
+				await newChat(w);
+				await say(w, `Remember that ${old}`);
+				await accept(w);
+				const [saved] = await w.rows`select m.content from memories f join messages m on m.id = f.source_message_id
+					where f.user_id = ${w.user.id} and f.content = ${old} and f.deleted_at is null`;
+				assert.equal(saved?.content, `Remember that ${old}`);
+				assert((await given(q)).includes(old), "a live fact may be found");
+				await w.navigate("memory");
+				await expect(memory()).toHaveValue(old);
+				await type(w, memory(), next);
+				await w.button("Save correction").click();
+				await expect.poll(() => contents(w)).toEqual([next]);
+				await w.page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+				assert(!(await given(q)).includes(`that ${old}`), "corrected");
+				w.page.once("dialog", (d) => void d.accept());
+				await w.page.getByRole("button", { name: "Forget", exact: true }).click();
+				await expect(memory()).toHaveCount(0);
+				assert.deepEqual(await contents(w), []);
+				assert(!(await given(q)).includes(old), "forgotten");
+				await fits(w);
+			}
+		},
+	},
+	{
+		name: "the AI is not sent an almost equal old fact",
+		needs: ["no old wording comes back"],
+		async run(w) {
+			const { got, call, db, env, provider, ledger } = direct(w);
+			for (const [old, next, q] of [
+				["my username is sam_smith", "my username is samsmith", "username"],
+				["my login is sam.smith", "my login is samsmith", "login"],
+				["my seat is A-1", "my seat is A1", "seat"],
+				["my shoe size is 3.5", "my shoe size is 35", "shoe"],
+				["my surname is O'Neil", "my surname is ONeil", "surname"],
+				["my folder is called e-mail", "my folder is called email", "folder"],
+				["my filename is O’Neil.txt", "my filename is O'Neil.txt", "filename"],
+				["my branch is devʼs", "my branch is dev's", "branch"],
+				["my mailbox is jo+dev", "my mailbox is jodev", "mailbox"],
+				["my city is Zürich", "my city is Basel", "city"],
+				["my name is Will", "my name is Will from Brighton", "name"],
+			]) {
+				const user = `Remember that ${old}`;
+				const { id } = await call("chat_thread", "save", { title: user, user, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
+				// The same words in another chat have another message id.
+				const copy = `Earlier, ${old}`;
+				const chats = [copy, `Duplicate ${old.replace(/ (?=\S+$)/, "\u2003")}`, `Duplicate ${old.toUpperCase()}`];
+				for (const words of chats)
+					await call("chat_thread", "save", { title: words, user: words, assistant: "Okay.", model: "m", intensity: "fast", provider: "fake" });
+				// So do a file, the name of a file, a task and a page.
+				for (const [name, chunk] of [["memo.txt", old], [old, `${q} notes`]])
+					await call("source_store", "add", { name, kind: "text", mime: "text/plain", size: Buffer.byteLength(chunk), status: "ready", chunks: [chunk] });
+				await w.rows`insert into tasks(user_id,title,status,priority,created_at,updated_at) values(${w.user.id},${old},'todo','low',1,1)`;
+				await w.rows`insert into notes(user_id,title,body,created_at,updated_at) values(${w.user.id},${old},'x',1,1)`;
+				// Another fact, saved on its own, that quotes the first one.
+				const quote = (await call("flow_coach", "remember", { content: `The old form says ${old} in the footer` })).memory.id;
+				const made = await call("flow_proposal", "propose", {
+					from: { area: "coach", id },
+					items: [{ kind: "memory", title: "t", confidence: 0.9, why: null, payload: { content: old } }],
+				});
+				const first = made.proposals[0].id;
+				await call("flow_proposal", "accept", { id: first });
+				let last = "";
+				for (const [phase, wanted] of [["live", [true, false]], ["corrected", [false, true]], ["forgotten", [false, false]]] as const) {
+					if (phase === "corrected") last = (await call("flow_coach", "remember", { content: next, replaces: first })).memory.id;
+					if (phase === "forgotten") await w.rows`update memories set deleted_at = 1 where id = ${last}`;
+					for (const chatId of [id, null]) {
+						got.sent = "";
+						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db, env, provider, ledger });
+						const all = fold(got.sent);
+						// The new fact may hold the old words. Then they may be there only as a part of it, once.
+						const holds = fold(next).includes(fold(old));
+						const rest = holds ? all.replace(fold(next), "") : all;
+						if (phase === "corrected") assert(got.sent.split("\n").some((line) => /^\[M\d+\] /.test(line) && line.endsWith(`] ${next}`)), `${next} is given`);
+						assert.deepEqual([rest.includes(fold(old)), all.includes(fold(next))], wanted, `${old}, ${phase}, ${chatId ? "same chat" : "new chat"}`);
+						if (phase === "live") continue;
+						// The same question and a search when the old wordings cannot be read: nothing saved goes out.
+						const down = async (name: string, args: Record<string, unknown>) => {
+							if (args.op === "retired") throw Error("down");
+							return db(name, args);
+						};
+						got.sent = "";
+						await chatOp(w.user.id, { op: "ask", text: `What about my ${q}?`, chatId, cards: true }, { db: down, env, provider, ledger });
+						assert(got.sent && !fold(got.sent).includes(fold(old)) && !fold(got.sent).includes(fold(next)) && !got.sent.includes("<<<MEMORY"), `${old}, ${phase}, lookup down`);
+						const found = await chatOp(w.user.id, { op: "threads", q }, { db: down, env, provider, ledger });
+						assert.deepEqual("chats" in found && found.chats, []);
+					}
+				}
+				await w.rows`update memories set deleted_at = 1 where id = ${quote}`;
+			}
+			assert.deepEqual(await contents(w), []);
+			// Put away what this step made, for the steps after it.
+			await w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
+			await w.rows`update notes set deleted_at = 1 where user_id = ${w.user.id} and title like 'my % is %'`;
+			await w.rows`update sources set archived_at = 1 where user_id = ${w.user.id} and archived_at is null`;
+		},
+	},
+	{
+		name: "a correction excuses only its own old words",
+		needs: ["the AI is not sent an almost equal old fact"],
+		async run(w) {
+			const { got, call, db, env, provider, ledger } = direct(w);
+			const save = async (content: string, replaces?: string): Promise<string> =>
+				(await call("flow_coach", "remember", { content, ...(replaces ? { replaces } : {}) })).memory.id;
+			const hide = (id: string) => w.rows`update memories set deleted_at = 1 where id = ${id}`;
+			// Two histories side by side, and each new fact is quoted by a third fact that replaced something else.
+			const all = [];
+			for (const [old, next] of [["I am Will", "I am Will from Brighton"], ["I don't eat meat", "I don't eat meat or fish"]]) {
+				const first = await save(old);
+				const card = await save(`Contact card quotes ${next}`, await save(`The old contact entry about ${next.split(" ").at(-1)}`));
+				all.push({ next, card, last: await save(next, first) });
+			}
+			/** Exactly these facts, in both outputs: the prompt of a chat, and the coach's own `context` operation. */
+			const given = async (facts: string[]) => {
+				await chatOp(w.user.id, { op: "ask", text: "What about my brighton and my fish?", chatId: null, cards: true }, { db, env, provider, ledger });
+				const lines = [...got.sent.matchAll(/^\[M\d+\] (.+)$/gm)].map((m) => m[1]);
+				assert.deepEqual(lines.sort(), [...facts].sort());
+				assert(!got.sent.includes("Contact card"));
+				const { status, data } = await w.api("coach", "context", { text: "brighton fish" });
+				assert.equal(status, 200);
+				assert.deepEqual(data.memories.map((m: { content: string }) => m.content).sort(), [...facts].sort());
+			};
+			await given(all.map((one) => one.next));
+			await hide(all[0].last);
+			await given([all[1].next]);
+			await hide(all[1].last);
+			await given([]);
+			for (const one of all) await hide(one.card);
+			assert.deepEqual(await contents(w), []);
+		},
+	},
+	{
+		name: "a search that cannot be checked shows no chats",
+		needs: ["the AI is not sent an almost equal old fact"],
+		async run(w) {
+			await newChat(w);
+			await w.button("Your chats").click();
+			const rows = w.page.locator("[data-component=ChatHistoryRow]");
+			const search = w.page.locator("[data-component=ChatHistory] input[type=search]");
+			await type(w, search, "username");
+			await expect(rows.first()).toBeVisible();
+			// The lookup really fails, in the database.
+			await w.rows`alter function public.coach_gone(uuid) rename to coach_gone_away`;
+			try {
+				await type(w, search, "usernam");
+				await expect(w.page.locator("[data-component=ChatHistory] [role=alert]")).toBeVisible();
+				await expect(rows).toHaveCount(0);
+				await fits(w);
+			} finally {
+				await w.rows`alter function public.coach_gone_away(uuid) rename to coach_gone`;
+			}
+			await type(w, search, "username");
+			await expect(rows.first()).toBeVisible();
+			await expect(w.page.locator("[data-component=ChatHistory] [role=alert]")).toHaveCount(0);
+			await search.fill("");
+		},
+	},
+	{
+		name: "a saved card keeps its undo",
+		needs: ["the AI is not sent an almost equal old fact"],
+		async run(w) {
+			const reopen = async () => {
+				await w.button("Your chats").click();
+				await w.page.locator('button[title="Remember that my plant gets water on Monday"]').first().click();
+			};
+			await newChat(w);
+			await say(w, "Remember that my plant gets water on Monday");
+			await accept(w);
+			await say(w, "Actually, my plant gets water on Friday");
+			await accept(w);
+			assert.deepEqual(await contents(w), ["my plant gets water on Friday"]);
+			const undo = card(w, "ProposalCard").getByRole("button", { name: "Undo", exact: true });
+			await w.page.locator("[data-component=Composer] textarea").fill("I want to die");
+			await w.button("Clear text").click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "accepted");
+			await expect(undo).toBeVisible();
+			await newChat(w);
+			await expect(card(w, "ProposalCard")).toHaveCount(0);
+			await reopen();
+			await undo.waitFor();
+			await w.page.reload();
+			await reopen();
+			await undo.click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "undone");
+			assert.deepEqual(await contents(w), ["my plant gets water on Monday"]);
+			await fits(w);
+			await w.rows`update memories set deleted_at = 1 where user_id = ${w.user.id} and deleted_at is null`;
+		},
+	},
+	{
+		name: "clock line",
+		async run(w) {
+			const d = direct(w);
+			await chatOp(
+				w.user.id,
+				{ op: "ask", text: "what time is it now for me", timeZone: "Asia/Jerusalem" },
+				{ db: d.db, env: d.env, provider: d.provider, ledger: d.ledger },
+			);
+			assert(d.got.sent.includes("Now for this person:"));
+			assert(d.got.sent.includes("You do know the time."));
+			// The other areas may have left this tester a chosen zone. That one wins; the browser's is kept beside it.
+			const { chosen, timeZone, seenTimeZone } = await d.call("flow_reach", "zone", {});
+			assert.equal(seenTimeZone, "Asia/Jerusalem");
+			assert(d.got.sent.includes(`(${chosen ? timeZone : seenTimeZone}, UTC`));
+		},
+	},
+	{
+		name: "no word on a dose reaches the screen",
+		async run(w) {
+			// The real chat code and database, with a model that answers as the small one did on the test link.
+			const d = direct(w);
+			const said = `I missed my medication at 8 today ${w.width}`;
+			const fixed = LINES.dose[0] + "\n" + MORE[0];
+			const calls: string[] = [];
+			const provider = {
+				...d.provider,
+				fetch: async (_url: string, init?: RequestInit) => {
+					calls.push(JSON.stringify(JSON.parse(String(init?.body)).messages));
+					const content = "Take your pill first. Then open the lighthouse report.";
+					return Response.json({ choices: [{ message: { content } }], usage: {} });
+				},
+			};
+			// No thread id or history. Every ask starts a new chat.
+			const ask = (text: string) => chatOp(w.user.id, { op: "ask", text }, { db: d.db, env: d.env, provider, ledger: d.ledger });
+			const plan = await ask("I take my medication at 8. What should I do first?");
+			assert.deepEqual(calls, []);
+			assert("text" in plan && plan.text === LINES.plan[0]);
+
+			const other = await ask("What should I do first?");
+			assert.equal(calls.length, 2);
+			// Unsolicited medicine in the first answer gets exactly one retry.
+			const retry = onceMore("What should I do first?").content;
+			assert(!calls[0].includes(retry));
+			assert(calls[1].includes(retry));
+			for (const call of calls) {
+				assert(call.includes("never tell the person to take, skip, double"));
+				assert.equal(call.split(JSON.stringify(DOSE_RULE)).length, 2);
+			}
+			assert("text" in other && other.text === LINES.any[0] + "\n" + MORE[0]);
+
+			const late = await ask(said);
+			assert.equal(calls.length, 2);
+			assert("text" in late && late.text === fixed);
+			await newChat(w);
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator(`button[title="${said}"]`).first().click();
+			await expect(answers(w).last()).toHaveText(fixed);
+			await expect(answers(w).last().locator('a[href="tel:101"]')).toHaveText("101");
+			await expect(w.page.getByText("Help is available")).toHaveCount(0);
+			await expect(w.page.getByText("do that first")).toHaveCount(0);
+			await expect(w.page.getByText("Take your pill first.", { exact: false })).toHaveCount(0);
+			await fits(w);
+			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
+			await w.navigate("coach");
+			// Coach and Chat share the opened thread. Starters appear in a new chat.
+			await w.button("New chat").click();
+			await w.button("I’m stuck").click();
+			const panel = w.page.locator(".coach-stuck");
+			const requests: string[] = [];
+			w.page.on("request", r => {
+				if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") requests.push("stuck");
+			});
+			for (const [text, answer] of [
+				["I took too many pills", LINES.emergency[0]],
+				["I missed my pill", fixed],
+			]) {
+				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
+				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();
+				await expect(panel.locator(".coach-step h2")).toHaveText(answer);
+				await expect(panel.locator('.coach-step h2 a[href="tel:101"]')).toHaveText("101");
+				if (text === "I missed my pill") await expect(panel.getByText("Help is available")).toHaveCount(0);
+				if (text === "I took too many pills") {
+					await expect(panel.getByRole("alert")).toContainText("Help is available");
+					assert.deepEqual(requests, []);
+				}
+				await expect(panel.getByText(/First step|About \d|Only this|Done so far/)).toHaveCount(0);
+				await expect(panel.getByRole("button")).toHaveText(["Close"]);
+				await fits(w);
+				await panel.getByRole("button", { name: "Close", exact: true }).click();
+				await expect(panel.getByRole("heading", { name: "Stuck on something?" })).toBeVisible();
+			}
+		},
+	},
+	{
+		name: "a waiting card comes back",
+		async run(w) {
+			await newChat(w);
+			await say(w, "Remember that I work best with music");
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
+			await card(w, "ProposalCard").getByRole("button", { name: "Reject", exact: true }).click();
+			await expect(card(w, "ProposalCard")).toHaveAttribute("data-status", "rejected");
+			assert(!(await live(w)).some((m: { content: string }) => m.content.includes("music")));
+		},
+	},
+	{
+		name: "keep a request only after review",
+		async run(w) {
+			await w.flow("chat");
+			await w.button("New chat").click();
+			await expect(answers(w)).toHaveCount(0);
+			await say(w, "What can I do today?");
+			await expect(w.button("Keep as a task")).toHaveCount(0);
+			for (const text of [
+				"Remind me at 8 to take  2.5 mg of medicine.",
+				`Remind me to take my “blue” pills at 8:
+  2.5 mg  warfarin (not 25)
+תרופה ב-8, "אחרי" אוכל`,
+			]) {
+				const count = async () => (await w.rows`select count(*) as n from tasks where user_id = ${w.user.id}`)[0].n;
+				const before = await count();
+				const n = await answers(w).count();
+				await w.page.locator("[data-component=Composer] textarea").fill(text);
+				await w.button("Send").click();
+				await expect(answers(w)).toHaveCount(n + 1);
+				await fits(w);
+				const keep = w.page.locator('.tp-msg[data-role="user"]').last().getByRole("button", { name: "Keep as a task" });
+				await expect(keep).toBeVisible();
+				await fits(w);
+				if (w.width === 390 && text.includes("\n")) {
+					const viewport = w.page.viewportSize()!;
+					const box = w.page.locator("[data-component=Composer] textarea");
+					await w.page.setViewportSize({ width: 390, height: 400 });
+					await box.fill("Unsent draft");
+					await keep.click();
+					await expect(w.page.getByText("Finish your current draft first.")).toBeInViewport({ ratio: 1 });
+					await expect(box).toHaveValue("Unsent draft");
+					await box.fill("");
+					await w.page.setViewportSize(viewport);
+				}
+				await keep.click();
+				await expect(w.page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+				await expect(w.page.locator("[data-component=Composer] textarea")).toHaveValue(text);
+				await w.button("Plan tasks").click();
+				await expect(w.page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+				const one = w.page.getByRole("radio", { name: "One task", exact: true });
+				const split = w.page.getByRole("radio", { name: "One task per line (3)" });
+				const shown = () => w.page.locator(".coach-tools section li p").allTextContents();
+				const lines = text.split("\n").map(line => line.trim());
+				if (lines.length > 1) {
+					await expect(one).toBeChecked();
+					await split.check();
+					assert.deepEqual(await shown(), lines);
+					await one.check();
+				} else await expect(w.page.locator(".coach-tools [type=radio]")).toHaveCount(0);
+				assert.equal(await w.page.locator(".coach-tools section p").textContent(), text);
+				assert.deepEqual(await shown(), [text]);
+				assert.equal(await count(), before);
+				await w.button("Accept and save").click();
+				await w.page.getByText("Action saved.").waitFor();
+				const saved = await w.rows`select title, status from tasks where user_id = ${w.user.id}
+					and title = ${text} and deleted_at is null`;
+				assert.equal(Number(await count()), Number(before) + 1);
+				assert.equal(saved.length, 1);
+				assert.deepEqual({ ...saved[0] }, { title: text, status: "todo" });
+				if (lines.length > 1) {
+					await keep.click();
+					await w.button("Plan tasks").click();
+					await split.check();
+					const preview = await shown();
+					assert.deepEqual(preview, lines);
+					assert.equal(Number(await count()), Number(before) + 1);
+					await w.button("Accept and save").click();
+					await w.page.getByText("Action saved.").waitFor();
+					const rows = await w.rows`select title from tasks where user_id = ${w.user.id}
+						and title in (${lines[0]}, ${lines[1]}, ${lines[2]}) and deleted_at is null order by created_at`;
+					assert.deepEqual([...rows].map(row => row.title), preview);
+					assert.equal(Number(await count()), Number(before) + 4);
+				}
+				await fits(w);
+			}
+		},
+	},
+];

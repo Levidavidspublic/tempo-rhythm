@@ -11,6 +11,8 @@ const cert = process.env.NODE_EXTRA_CA_CERTS!;
 const server = await fixture(
 	readFileSync(cert, "utf8"),
 	readFileSync(cert.replace(/\.crt$/, ".key"), "utf8"),
+	undefined,
+	process.env.INSFORGE_API_KEY,
 );
 const browser = await chromium.launch();
 const page = await browser.newPage({
@@ -66,7 +68,7 @@ async function login(name: string, lang = "en") {
 		return;
 	}
 	await page.locator(".tf input[name=name]").fill("Owner " + name);
-	await expect(page.locator(".tf select[name=locale]")).toHaveCount(0);
+	await expect(page.locator(".tf :is([name=locale], [data-name=locale])")).toHaveCount(0);
 	await page.locator(".tf button[type=submit]").click();
 	await page.locator("[data-screen=today] fieldset").waitFor();
 }

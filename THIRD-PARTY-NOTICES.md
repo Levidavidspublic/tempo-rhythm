@@ -1,6 +1,8 @@
 # Third-Party Notices
 
-Tempo Flow ships under the Business Source License 1.1 (see `LICENSE`).
+Tempo Flow ships under the MIT License (see `LICENSE`).
+Exception: `apps/mobile` started from someone else's template. The MIT License
+does not cover that folder, and it will be replaced.
 The distributed application bundles the third-party packages listed below.
 Each entry names the package, the version in `bun.lock` at the time of writing,
 its SPDX license identifier, and where the full license text lives.
@@ -129,6 +131,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/vercel-labs/json-render
 - Used by: packages/ui/package.json
 
+### @milkdown/kit
+
+- Version: 7.26.1
+- License: MIT
+- Source: https://github.com/Milkdown/milkdown
+- Used by: apps/web/package.json
+- Notes: Copyright (c) 2020-present Mirone. The page editor (docs/contracts/tempo-wave.md). Used unmodified.
+
 ### @openuidev/react-lang
 
 - Version: 1.0.1
@@ -170,7 +180,7 @@ section here. Add the entry in the same PR that adds the dependency.
 
 ### @radix-ui/react-dialog
 
-- Version: 1.1.15
+- Version: 1.3.6
 - License: MIT
 - Source: https://radix-ui.com/primitives
 - Used by: apps/web/package.json
@@ -251,6 +261,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - License: MIT
 - Source: https://github.com/lukeed/clsx
 - Used by: apps/web/package.json, apps/mobile/package.json
+
+### cmdk
+
+- Version: 1.1.1
+- License: MIT
+- Source: https://github.com/pacocoursey/cmdk
+- Used by: apps/web/package.json
+- Notes: The list behind shadcn/ui's command part. Uses Radix.
 
 ### compression
 
@@ -399,12 +417,28 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/panel-ui/PanelUI
 - Used by: apps/web/components/panelui/kpi.tsx, apps/web/components/panelui/day-grid.tsx (each file keeps the attribution header)
 
+### radix-ui
+
+- Version: 1.9.1
+- License: MIT
+- Source: https://github.com/radix-ui/primitives
+- Used by: apps/web/package.json
+- Notes: The one primitive base of the parts in apps/web/components/ui. Pulls in the @radix-ui/* packages, all MIT, and @floating-ui/*, MIT.
+
 ### react
 
 - Version: 19.1.0
 - License: MIT
 - Source: https://react.dev/
 - Used by: apps/web/package.json, apps/mobile/package.json
+
+### react-day-picker
+
+- Version: 10.0.3
+- License: MIT
+- Source: https://github.com/gpbl/react-day-picker
+- Used by: apps/web/package.json
+- Notes: The month behind shadcn/ui's calendar part. Pulls in date-fns and @date-fns/tz, both MIT.
 
 ### react-dom
 
@@ -484,6 +518,14 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://docs.swmansion.com/react-native-worklets
 - Used by: apps/mobile/package.json
 
+### react-resizable-panels
+
+- Version: 4.28.1
+- License: MIT
+- Source: https://github.com/bvaughn/react-resizable-panels
+- Used by: apps/web/package.json
+- Notes: shadcn/ui's resizable part.
+
 ### remark-gfm
 
 - Version: 4.0.1
@@ -491,6 +533,23 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/remarkjs/remark-gfm
 - Used by: apps/web/package.json
 - Notes: GFM (tables, task lists, strikethrough, autolinks) for the read view (OVERNIGHT-RUN.md decision 2).
+
+### shadcn/ui
+
+- Version: registry style new-york for Tailwind v4, copied 2026-12-24 with shadcn 4.24.1
+- License: MIT
+- Copyright: Copyright (c) 2023 shadcn
+- Source: https://github.com/shadcn-ui/ui
+- Used by: apps/web/components/ui
+- Modifications: restyled with Tempo's own tokens, sizes and focus ring; floating parts open inside the Workspace; `combobox.tsx`, `date-picker.tsx` and `portal.ts` are ours, put together from these parts.
+
+### sonner
+
+- Version: 2.0.8
+- License: MIT
+- Source: https://github.com/emilkowalski/sonner
+- Used by: apps/web/package.json
+- Notes: shadcn/ui's toast part.
 
 ### styled-jsx
 
@@ -513,9 +572,72 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/heroui-inc/tailwind-variants
 - Used by: apps/web/package.json (PanelUI's KPI and Day Grid, apps/web/components/panelui)
 
+### vaul
+
+- Version: 1.1.2
+- License: MIT
+- Source: https://github.com/emilkowalski/vaul
+- Used by: apps/web/package.json
+- Notes: shadcn/ui's drawer part. Uses Radix.
+
+### web-push
+
+- Version: 4.0.0
+- License: MPL-2.0
+- Source: https://github.com/web-push-libs/web-push
+- Used by: apps/web/package.json
+- Notes: Copyright 2015 Marco Castelluccio. Browser notifications, on the server only. Used unmodified. MPL-2.0: a change to one of its own files must be published under MPL-2.0. Source at the link above.
+
 ### zod
 
 - Version: 4.3.6
 - License: MIT
 - Source: https://github.com/colinhacks/zod
 - Used by: package.json, packages/ui/package.json, packages/utils/package.json
+
+### @fullcalendar/react
+
+7.2.0 · MIT · FullCalendar Standard, including DayGrid.
+
+### @fullcalendar/core
+
+7.2.0 · MIT · FullCalendar Standard.
+
+### @full-ui/headless-calendar
+
+7.2.0 · MIT · FullCalendar Standard.
+
+### temporal-polyfill
+
+1.0.9 · MIT · FullCalendar peer dependency.
+
+### temporal-spec
+
+1.0.1 · Apache-2.0 · Temporal types. See https://www.apache.org/licenses/LICENSE-2.0.
+
+### temporal-utils
+
+1.0.5 · MIT · Temporal helpers.
+
+MIT License
+
+Copyright (c) 2026 Adam Shaw
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

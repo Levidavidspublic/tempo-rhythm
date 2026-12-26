@@ -17,6 +17,7 @@ import {
   spokenText,
   stopSpeaking,
 } from "../../apps/web/components/chat/ReadAloudButton";
+import { answerWords } from "../../apps/web/lib/sources/search";
 import { UniversalChatView } from "../../apps/web/components/chat/UniversalChat";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { DEFAULT_MODEL_ID } from "../../apps/web/lib/ai/models";
@@ -105,8 +106,10 @@ describe("play and stop", () => {
 
   test("source tags and Markdown marks are not read out", () => {
     const { api, spoken } = fakeSpeech();
-    expect(spokenText("**Plan** for today [S1] [S2]\n\n- `walk`")).toBe("Plan for today - walk");
-    speak("a1", "[S1]", "en", api);
+    const sources = [{ ref: "S1" }, { ref: "S2" }];
+    expect(spokenText(answerWords("**Plan** for today [S1] [S2]\n\n- `walk`", sources))).toBe("Plan for today - walk");
+    expect(spokenText(answerWords("[S7] [", sources))).toBe("[S7] [");
+    speak("a1", answerWords("[S1]", sources), "en", api);
     expect(spoken).toHaveLength(0);
   });
 });

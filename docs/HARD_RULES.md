@@ -41,8 +41,8 @@ If you believe you need one of these, open an issue first with the specific just
 
 ## 3. License boundary rules
 
-- Tempo Flow ships under Business Source License 1.1, converting to Apache 2.0 four years after each versioned release.
-- **Do not add dependencies with licenses that restrict our ability to ship under BSL 1.1 or convert to Apache 2.0.** AGPL-licensed code is not acceptable as a direct dependency in the main application. LGPL dynamic linking is acceptable. MIT / BSD / Apache / MPL are all fine. ISC, Unlicense, CC0 are fine.
+- Tempo Flow ships under the MIT License (Amit, 2026-12-24).
+- **Do not add dependencies with licenses that restrict our ability to ship under MIT.** AGPL-licensed code is not acceptable as a direct dependency in the main application. LGPL dynamic linking is acceptable. MIT / BSD / Apache / MPL are all fine. ISC, Unlicense, CC0 are fine.
 - **Preserve copyright headers** in any file copied or adapted from another project.
 - **Never commit code from another project without verifying the license.** When in doubt, write it yourself.
 

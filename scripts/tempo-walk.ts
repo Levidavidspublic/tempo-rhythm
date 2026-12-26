@@ -1,18 +1,105 @@
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
-import { SQL } from "bun";
+//   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
+//   TEMPO_WALK_AREAS=today,coach bun scripts/tempo-walk.ts  sign in, then only these areas' steps
+// Each tree sets its own ports, so two trees can run on one machine:
+//   TEMPO_WALK_WEB_PORT (3219; the older shell uses the next port), TEMPO_WALK_PG_PORT (55432),
+//   TEMPO_WALK_INSFORGE_PORT (47119), TEMPO_WALK_CONVEX_PORT (47120).
+import { randomInt } from "node:crypto";
+import { SQL, serve } from "bun";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, expect, type Browser } from "@playwright/test";
-import { betaScreens, routes, type Screen } from "../apps/web/components/flow/routes";
-import { fixture } from "../tests/e2e/flow-insforge";
+import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
+import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
+import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
+import { readable } from "../packages/utils/src/tempo-schemas";
+
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea])];
+type WalkArea = FlowArea | (typeof wave3Areas)[number];
+
+/** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
+export type AreaWalk = {
+	/** Independent login for sign-out checks. The caller closes its context. */
+	signedInTab: (existing?: Page) => Promise<Page>;
+	failInsforge: (fault: "insforge" | "account_gate" | null) => void;
+	page: Page;
+	/** 1280 or 390. */
+	width: number;
+	/** The Workspace address, without a path. */
+	beta: string;
+	/** The signed-in tester, and an approved tester who must never see their data. */
+	user: { id: string; email: string };
+	other: { id: string; email: string };
+	signBackIn: (otherAccount?: boolean) => Promise<void>;
+	/** Opens a path and waits until the screen is ready. */
+	flow: (path: string) => Promise<void>;
+	/** Opens a screen from the menu, as a person would. */
+	navigate: (screen: Screen) => Promise<void>;
+	/** The first button with exactly this name. */
+	button: (name: string) => ReturnType<Page["getByRole"]>;
+	/** Reads saved rows back from the database: rows`select title from tasks where user_id = ${user.id}`. */
+	rows: SQL;
+	/** POST /api/flow/<area> from the browser, with the tester's own session. */
+	api: (area: WalkArea, op: string, input?: Record<string, unknown>) => Promise<{ status: number; data: any }>;
+	/** Puts proposals in front of the tester, as the server would after an AI answer. */
+	propose: (items: ProposalItem[], from?: Proposal["from"]) => Promise<Proposal[]>;
+	/** Wakes the coach. Pass a time to move the clock. */
+	tick: (now?: number) => Promise<{ status: number; data: any }>;
+};
+export type AreaStep = {
+	name: string;
+	/** Names of earlier steps of this area that must have passed. */
+	needs?: string[];
+	run: (walk: AreaWalk) => Promise<unknown>;
+};
+
+function port(name: string, fallback: number) {
+	const value = Number(process.env[name] || fallback);
+	if (!Number.isInteger(value) || value < 1024 || value > 65534) throw Error("requires a port number in " + name);
+	return value;
+}
+const ports = {
+	web: port("TEMPO_WALK_WEB_PORT", 3219),
+	pg: port("TEMPO_WALK_PG_PORT", 55432),
+	insforge: port("TEMPO_WALK_INSFORGE_PORT", 47119),
+	convex: port("TEMPO_WALK_CONVEX_PORT", 47120),
+};
+const wanted = (process.env.TEMPO_WALK_AREAS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const unknown = wanted.filter((name) => !walkAreas.some((area) => area === name));
+if (unknown.length) throw Error("requires known areas in TEMPO_WALK_AREAS, not " + unknown.join(", "));
+const areaSteps: { area: WalkArea; label: string; step: AreaStep }[] = [];
+for (const area of walkAreas) {
+	if (wanted.length && !wanted.includes(area)) continue;
+	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
+	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
+}
+// Several walks beside each other, each with a part of the steps (docs/contracts/ci/run.sh). Without them, nothing changes.
+//   TEMPO_WALK_BASIC=1       every step except those of the areas
+//   TEMPO_WALK_SLICE=1/2     with TEMPO_WALK_AREAS: only this part of their steps
+//   TEMPO_WALK_WIDTHS=390    only this width
+//   TEMPO_WALK_REPORT=file   writes the results there too, for a program that decides
+//   TEMPO_WALK_BUILD_ONLY=1  makes the build and stops; TEMPO_WALK_BUILT=1 uses that build, on the same ports
+if (process.env.TEMPO_WALK_BASIC) {
+	if (wanted.length) throw Error("requires TEMPO_WALK_BASIC or TEMPO_WALK_AREAS, not both");
+	areaSteps.length = 0;
+}
+if (process.env.TEMPO_WALK_SLICE) {
+	const [part, parts] = process.env.TEMPO_WALK_SLICE.split("/").map(Number);
+	if (!wanted.length || !(part >= 1 && part <= parts)) throw Error("requires TEMPO_WALK_AREAS and a slice such as 1/2");
+	const size = Math.ceil(areaSteps.length / parts);
+	areaSteps.splice(0, areaSteps.length, ...areaSteps.slice((part - 1) * size, part * size));
+}
+const widths = (process.env.TEMPO_WALK_WIDTHS ?? "1280,390").split(",").map(Number);
+if (!widths.length || widths.some((w) => w !== 1280 && w !== 390)) throw Error("requires 1280, 390 or both in TEMPO_WALK_WIDTHS");
 
 const root = mkdtempSync(join(tmpdir(), "tempo-walk-"));
 const output = join("playwright-report", root.split("/").at(-1)!);
 mkdirSync(output, { recursive: true });
 const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool) : tool);
 const service = crypto.randomUUID();
+const cronSecret = crypto.randomUUID();
 const env = {
 	PATH: process.env.PATH,
 	HOME: root,
@@ -20,12 +107,31 @@ const env = {
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
-	NEXT_PUBLIC_INSFORGE_URL: "https://127.0.0.1:47119",
+	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
-	NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:47120",
+	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
 	AI_PROVIDER: "fake",
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
 };
+/** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
+function failure(error: unknown) {
+	if (!(error instanceof Error)) return "UI assertion failed";
+	const message = error.message.replaceAll(/\x1b\[[0-9;]*m/g, "");
+	if (/^(HTTP |redirect |diagnostics |missing |overflow )/.test(message)) return message;
+	// "waitFor: Timeout 30000ms exceeded" or "expect(locator).toHaveCount(expected) failed".
+	const call = /^([a-zA-Z.]+): Timeout/.exec(message)?.[1] ?? /\)\.((?:not\.)?to[A-Z][a-zA-Z]+)\(/.exec(message)?.[1];
+	const target = /^\s*(?:-\s*waiting for|Locator:)\s*(.+)$/m.exec(message)?.[1].slice(0, 160);
+	const lines = [...(error.stack ?? "").matchAll(/scripts\/((?:walk\/)?[a-z-]+\.ts):(\d+)/g)].map((m) => `${m[1]}:${m[2]}`);
+	return [
+		/time(?:d )?out/i.test(message) ? "timed out" : "UI assertion failed",
+		call && "in " + call,
+		target && "on " + target,
+		// The line that failed first, then the lines of the step that led to it.
+		lines.length && "at " + [...new Set(lines)].slice(0, 3).join(" < "),
+	]
+		.filter(Boolean)
+		.join(" ");
+}
 function run(...cmd: string[]) {
 	const result = Bun.spawnSync(cmd, { env, stdout: "pipe", stderr: "pipe" });
 	if (!result.success)
@@ -41,14 +147,14 @@ async function database() {
 		"-l",
 		root + "/pg.log",
 		"-o",
-		`-k '${root}' -h '' -p 55432`,
+		`-k '${root}' -h '' -p ${ports.pg}`,
 		"-w",
 		"start",
 	);
 	const connect = (database: string) =>
 		new SQL({
 			adapter: "postgres",
-			path: root + "/.s.PGSQL.55432",
+			path: `${root}/.s.PGSQL.${ports.pg}`,
 			username: "postgres",
 			database,
 			max: 1,
@@ -74,15 +180,402 @@ async function database() {
 	}
 }
 
-const beta = "http://localhost:3219",
-	app = "http://localhost:3220";
+// The local InsForge and the older login, on this tree's ports. It is the same stand-in as
+// tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
+// read, write, grant, function and row rule runs in the disposable Postgres.
+const serviceFunctions = new Set([
+	"room",
+	"connect_job",
+	"connect_tokens",
+	"connect_library",
+	"connect_needs_you",
+	"ai_budget",
+	"ai_key",
+	"chat_thread",
+	"chat_extras",
+	"source_store",
+	"source_context",
+	"source_vector_search",
+	"flow_proposal",
+	"flow_access",
+	...walkAreas.map((area) => "flow_" + area),
+]);
+const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
+const functions = new Set([
+	"flow_ensure_profile",
+	"flow_add_plan",
+	"flow_save_linked",
+	"flow_archive",
+	"flow_connection_status",
+	"flow_approvals",
+	"flow_decide_approval",
+	"flow_write_time_block",
+	"write_time_block",
+	"mark_notification_read",
+	"mark_all_notifications_read",
+	"has_complimentary_premium",
+]);
+function identifier(value: string) {
+	assert(/^[a-z][a-z_0-9]*$/.test(value));
+	return '"' + value + '"';
+}
+
+async function fixture(cert: string, key: string, cluster: string, service: string) {
+	const db = new SQL({
+		adapter: "postgres",
+		path: `${cluster}/.s.PGSQL.${ports.pg}`,
+		database: "tempo_test",
+		username: "postgres",
+		max: 8,
+	});
+	const [config] = await db`show data_directory`;
+	assert.equal(config.data_directory, cluster + "/data");
+	const users = new Map<
+		string,
+		{ id: string; email: string; emailVerified: boolean }
+	>();
+	const sessions = new Map<string, string>();
+	const inbox = new Map<string, string>();
+	const errors: string[] = [];
+	const executed = new Set<string>();
+	const run = crypto.randomUUID();
+	for (const name of ["a", "b", "pending", "admin", "target"]) {
+		const id = crypto.randomUUID();
+		const email = name + "-" + run + "@example.invalid";
+		users.set(name, { id, email, emailVerified: true });
+		await db`insert into auth.users(id,email,email_verified) values(${id},${email},true)`;
+		if (name !== "pending" && name !== "target")
+			await db`update public.account_gate set approval_status='approved' where user_id=${id}`;
+		if (name === "admin")
+			await db`update public.account_gate set role='admin' where user_id=${id}`;
+		await db`delete from public.profiles where user_id=${id}`;
+	}
+
+	function issue(id: string) {
+		const payload = Buffer.from(
+			JSON.stringify({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }),
+		).toString("base64url");
+		const token = "e30." + payload + "." + crypto.randomUUID();
+		sessions.set(token, id);
+		return token;
+	}
+
+	async function query(
+		uid: string,
+		url: URL,
+		method: string,
+		body: Record<string, unknown>,
+		admin = false,
+	) {
+		const name = url.pathname.split("/").at(-1)!;
+		const params: string[] = [];
+		function bind(v: unknown) {
+			params.push(typeof v === "string" ? v : JSON.stringify(v));
+			return "$" + params.length;
+		}
+		let sql: string;
+		if (url.pathname.startsWith("/api/database/rpc/")) {
+			assert((admin ? serviceFunctions : functions).has(name));
+			const args = Object.entries(body).map(
+				([k, v]) =>
+					identifier(k) +
+					" => " +
+					bind(v) +
+					(typeof v === "object" ? "::text::jsonb" : ""),
+			);
+			sql =
+				"select to_json(public." +
+				identifier(name) +
+				"(" +
+				args.join(",") +
+				")) as result";
+		} else {
+			assert(
+				url.pathname.startsWith("/api/database/records/") && tables.has(name),
+			);
+			const table = "public." + identifier(name);
+			const columns = (url.searchParams.get("select") ?? "")
+				.split(",")
+				.map(identifier)
+				.join(",");
+			const filters: string[] = [];
+			for (const [k, v] of url.searchParams) {
+				if (["select", "order", "limit"].includes(k)) continue;
+				const field = identifier(k);
+				if (v === "is.null") filters.push(field + " is null");
+				else {
+					assert(v.startsWith("eq.") || v.startsWith("gt."));
+					filters.push(
+						field + (v.startsWith("gt.") ? " > " : " = ") + bind(v.slice(3)),
+					);
+				}
+			}
+			const where = filters.length ? " where " + filters.join(" and ") : "";
+			const keys = Object.keys(body).map(identifier).join(",");
+			const values = () =>
+				"(select " +
+				keys +
+				" from json_populate_record(null::" +
+				table +
+				"," +
+				bind(body) +
+				"::text::json))";
+			let stmt: string;
+			if (method === "GET") {
+				stmt = "select " + columns + " from " + table + where;
+				if (url.searchParams.has("order")) {
+					assert.equal(url.searchParams.get("order"), "id.asc");
+					stmt += " order by id";
+				}
+				if (url.searchParams.has("limit"))
+					stmt += " limit " + bind(url.searchParams.get("limit"));
+			} else if (method === "POST") {
+				stmt =
+					"insert into " +
+					table +
+					" (" +
+					keys +
+					") " +
+					values() +
+					" returning " +
+					columns;
+			} else {
+				assert(method === "PATCH" && filters.length > 0);
+				stmt =
+					"update " +
+					table +
+					" set (" +
+					keys +
+					") = " +
+					values() +
+					where +
+					" returning " +
+					columns;
+			}
+			sql =
+				"with rows as (" +
+				stmt +
+				") select coalesce(json_agg(rows),'[]'::json) as result from rows";
+		}
+		return db.begin(async (tx) => {
+			if (admin) {
+				await tx`set local role project_admin`;
+				const [row] = await tx.unsafe(sql, params);
+				return row.result;
+			}
+			await tx`set local role authenticated`;
+			await tx`select set_config('request.jwt.claim.sub',${uid},true), set_config('request.jwt.claim.role','authenticated',true)`;
+			const [row] = await tx.unsafe(sql, params);
+			executed.add(name);
+			return row.result;
+		});
+	}
+
+	// The full shell requires two matching sessions. Only an existing approved
+	// OTP session can obtain its local counterpart. No app cookies are injected by Playwright.
+	const paired = new Map<string, string>();
+	for (const { id } of users.values())
+		await db`update account_gate set legacy_convex_id=${"local-" + id} where user_id=${id}`;
+	const legacy = serve({
+		hostname: "127.0.0.1",
+		port: ports.convex,
+		async fetch(req) {
+			const path = new URL(req.url).pathname;
+			if (
+				path === "/pair" &&
+				req.headers.get("host") === new URL(legacyOrigin).host
+			) {
+				const token = req.headers
+					.get("cookie")
+					?.match(/(?:^|; )insforge_access_token=([^;]+)/)?.[1];
+				const id = token && sessions.get(token);
+				if (
+					!id ||
+					!(
+						await db`select 1 from account_gate where user_id=${id} and approval_status='approved' and is_active is not false and deleted_at is null`
+					).length
+				)
+					return new Response("Denied", { status: 403 });
+				const iat = Math.floor(Date.now() / 1000);
+				const jwt =
+					"e30." +
+					Buffer.from(
+						JSON.stringify({ sub: id, iat, exp: iat + 3600 }),
+					).toString("base64url") +
+					"." +
+					crypto.randomUUID();
+				paired.set(jwt, token);
+				const headers = new Headers({ "Cache-Control": "no-store" });
+				for (const [k, v] of [
+					["JWT", jwt],
+					["RefreshToken", crypto.randomUUID()],
+				])
+					headers.append(
+						"Set-Cookie",
+						"__convexAuth" +
+							k +
+							"=" +
+							v +
+							"; HttpOnly; Path=/; SameSite=Strict",
+					);
+				return new Response("Local identity paired", { headers });
+			}
+			if (path !== "/api/query" || req.method !== "POST")
+				return new Response(null, { status: 404 });
+			const token = paired.get(
+				req.headers.get("authorization")?.slice(7) ?? "",
+			);
+			const user =
+				token &&
+				[...users.values()].find((u) => u.id === sessions.get(token));
+			const { path: query } = await req.json();
+			if (
+				!user ||
+				!["auth:isAuthenticated", "users:getCurrentUser"].includes(query)
+			)
+				return new Response(null, { status: 403 });
+			return Response.json({
+				status: "success",
+				value:
+					query === "auth:isAuthenticated"
+						? true
+						: {
+								...user,
+								_id: "local-" + user.id,
+								isActive: true,
+								approvalStatus: "approved",
+							},
+			});
+		},
+	});
+	let fault: "insforge" | "account_gate" | null = null;
+	const server = serve({
+		hostname: "127.0.0.1",
+		port: ports.insforge,
+		tls: { cert, key },
+		async fetch(req) {
+			const url = new URL(req.url);
+			const headers = {
+				"Access-Control-Allow-Origin": req.headers.get("origin") === app ? app : beta,
+				"Access-Control-Allow-Headers":
+					req.headers.get("access-control-request-headers") ||
+					"authorization,content-type",
+				"Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+			};
+			const json = (value: unknown, status = 200) =>
+				Response.json(value, { headers, status });
+			if (fault === "insforge" || (fault === "account_gate" && url.pathname === "/api/database/records/account_gate"))
+				return json({}, 503);
+			if (req.method === "OPTIONS")
+				return new Response(null, { headers, status: 204 });
+			try {
+				const body = await req.json().catch(() => ({}));
+				if (url.pathname === "/api/auth/email/send-otp") {
+					inbox.set(body.email, String(randomInt(1000000)).padStart(6, "0"));
+					return json({ success: true });
+				}
+				if (url.pathname === "/api/auth/sessions" && req.method === "POST") {
+					const user = [...users.values()].find((u) => u.email === body.email);
+					if (
+						!user ||
+						body.method !== "otp" ||
+						!inbox.has(body.email) ||
+						body.otp !== inbox.get(body.email)
+					)
+						return json({}, 401);
+					inbox.delete(body.email);
+					return json({
+						user,
+						accessToken: issue(user.id),
+						refreshToken: crypto.randomUUID(),
+					});
+				}
+				const token = req.headers.get("authorization")?.slice(7) ?? "";
+				if (
+					token === service &&
+					url.pathname.startsWith("/api/database/rpc/") &&
+					req.method === "POST"
+				)
+					return json(await query("", url, req.method, body, true));
+				const user = [...users.values()].find(
+					(u) => u.id === sessions.get(token),
+				);
+				if (!user) return json({ message: "signed out" }, 401);
+				if (url.pathname === "/api/auth/sessions/current") {
+					if (req.method === "DELETE") sessions.delete(token);
+					return json({ user });
+				}
+				if (url.pathname === "/api/auth/logout") {
+					sessions.delete(token);
+					return json({ success: true });
+				}
+				if (req.method === "POST" && url.pathname === "/api/database/records/tasks" &&
+					req.headers.get("x-walk-throttle") === body.id)
+					return json({ message: "Please wait", id: body.id }, 429);
+				const result = await query(user.id, url, req.method, body);
+				return json(
+					req.headers.get("accept")?.includes("vnd.pgrst.object")
+						? result[0]
+						: result,
+				);
+			} catch (error) {
+				const message =
+					req.method +
+					" " +
+					url.pathname +
+					" " +
+					(error as Error).name;
+				errors.push(message);
+				console.error(message);
+				return json({ message: "fixture database error" }, 400);
+			}
+		},
+	});
+	return {
+		failInsforge(next: typeof fault) { fault = next; },
+		db,
+		inbox,
+		users,
+		issue,
+		errors,
+		executed,
+		functions,
+		// RoomComposer sends chat only. A local rule makes real mentions need a decision.
+		async requireApproval(uid: string, room: string) {
+			const [row] =
+				await db`select public.room(${uid},'rule_add',${JSON.stringify({ room, from_handle: "*", to_handle: "coach", verbs: ["chat"], needs_approval: true })}::text::jsonb) as result`;
+			assert(row.result.ok);
+		},
+		async close() {
+			legacy.stop(true);
+			server.stop(true);
+			await db.close();
+		},
+	};
+}
+
+const beta = `http://localhost:${ports.web}`,
+	app = `http://localhost:${ports.web + 1}`,
+	legacyOrigin = `http://localhost:${ports.convex}`;
 // Visit every fixed destination in the member palette, including the desktop rail.
 const destinations = [...betaScreens].filter(
 	(key) => key !== "onboarding" && !routes[key].path.includes(":"),
 );
-const screens = destinations.map((key) => routes[key].path.slice(1));
-const steps = [
+/** Screens that a pending account gets 404 for. */
+const hidden: Screen[] = ["chat", "jobs", "rooms", "room", "needsYou", "agentMap", "aiKeys", "guide"];
+// Some are also steps of the older shell below, so here they get their own names.
+const menuLabel = (key: Screen) => (hidden.includes(key) ? "menu " + routes[key].path.slice(1) : routes[key].path.slice(1));
+const screens = destinations.map(menuLabel);
+const steps = wanted.length ? [
+	"sign-in",
+	"verify",
+	"login",
+	"onboarding",
+	...areaSteps.map((s) => s.label),
+] : [
 	"pending",
+	"pending chat and jobs",
+	"pending wave 3",
 	"replay form",
 	"sign-in",
 	"verify",
@@ -98,9 +591,20 @@ const steps = [
 	"edit note",
 	...screens,
 	"beta chat",
+	"beta chat answer",
 	"beta rooms",
+	"beta create room",
+	"beta room reload",
+	"beta room from the list",
+	"beta room other account",
 	"beta needs-you",
 	"beta settings/ai-keys",
+	"wave 3 unknown op",
+	"proposal accept",
+	"proposal undo",
+	"proposal other account",
+	...areaSteps.map((s) => s.label),
+	"tick",
 	"OTP alone",
 	"paired identity",
 	"chat",
@@ -124,13 +628,26 @@ const steps = [
 	"protected page",
 	"diagnostics",
 ];
+// TEMPO_WALK_LIST=1 names every step and runs none, so that a split walk can prove that nothing was left out.
+if (process.env.TEMPO_WALK_LIST) {
+	console.log(widths.flatMap((w) => steps.map((s) => `${w} ${s}`)).join("\n"));
+	process.exit(0);
+}
 const reports = new Map<string, string>();
 const diagnostics: string[] = [];
+// TEMPO_WALK_REPORT=<file> gets one line for each result, and nothing a step prints itself. Its last line, END and
+// the exit code, is written after everything is closed: a walk without it was killed.
+function note(text: string) {
+	if (process.env.TEMPO_WALK_REPORT) appendFileSync(process.env.TEMPO_WALK_REPORT, text + "\n");
+}
 function report(key: string, status: string) {
 	reports.set(key, status);
 	const [state, reason] = status.split(" | ");
 	console.log(state + " " + key + (reason ? " — " + reason : ""));
+	note(state + " " + key);
 }
+/** Accepted proposal per tester, so the second walk can try the first one's. */
+const proposed = new Map<string, string>();
 type LocalServer = Awaited<ReturnType<typeof fixture>>;
 let server: LocalServer | undefined;
 let browser: Browser | undefined;
@@ -146,7 +663,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		});
 		ctx.setDefaultTimeout(15000);
 		await ctx.route("**/*", (r) =>
-			[app, beta, "http://localhost:47120", env.NEXT_PUBLIC_INSFORGE_URL].includes(
+			[app, beta, legacyOrigin, env.NEXT_PUBLIC_INSFORGE_URL].includes(
 				new URL(r.request().url()).origin,
 			)
 				? r.continue()
@@ -174,6 +691,17 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return p;
 	};
 	const page = await context();
+	// Bun can stall reading chunked gzip through Playwright's request client.
+	// Keep Chromium's own compression negotiation unchanged.
+	const requestHeaders = { "accept-encoding": "identity" };
+	/** A same-origin POST with the browser's own cookies. */
+	async function post(path: string, body: Record<string, unknown>) {
+		const response = await page.request.post(beta + path, {
+			headers: { ...requestHeaders, "content-type": "application/json", "x-tempo-session": "1" },
+			data: body,
+		});
+		return { status: response.status(), data: await response.json().catch(() => null) };
+	}
 	const replay = await context();
 	const button = (name: string, p = page) => p.getByRole("button", { name, exact: true }).first();
 	const step = async (label: string, action: () => Promise<unknown>, ...required: string[]) => {
@@ -184,19 +712,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		try {
 			await action();
 		} catch (e) {
-			const message = e instanceof Error ? e.message : "";
-			result =
-				"FAIL | " +
-				(/^(HTTP |redirect |diagnostics |missing |overflow )/.test(message)
-					? message
-					: message.includes("Timeout")
-						? "timed out waiting for UI"
-						: "UI assertion failed");
+			result = "FAIL | " + failure(e);
 		}
 		const shot = label === "used code" || label === "replay form" ? replay : page;
 		try {
 			await shot.screenshot({
-				path: join(output, prefix.trim() + "-" + label.replaceAll(/[ /]/g, "-") + ".jpg"),
+				path: join(output, prefix.trim() + "-" + label.replaceAll(/[^a-z0-9.-]+/gi, "-") + ".jpg"),
 				mask: [shot.locator("#otp-code,#aik-key,[data-testid=aik-hint]")],
 				quality: 82,
 				timeout: 10000,
@@ -221,8 +742,55 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await open(path);
 		await ready();
 	}
+	const user = server.users.get(name)!;
+	const other = server.users.get(name === "a" ? "b" : "a")!;
+	async function proposeAs(id: string, items: ProposalItem[], from: Proposal["from"] = { area: "coach", id: null }) {
+		const [row] = await server.db`select public.flow_proposal(${id}, 'propose', ${JSON.stringify({ items, from })}::text::jsonb) as result`;
+		if (!row.result.proposals) throw Error("missing proposals: " + row.result.error);
+		return row.result.proposals as Proposal[];
+	}
+	const area: AreaWalk = {
+		failInsforge: server.failInsforge,
+		async signedInTab(existing) {
+			const tab = existing ?? await context();
+			await submit(tab, await request(tab, name));
+			await tab.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+			return tab;
+		},
+		page,
+		width,
+		beta,
+		user,
+		other,
+		async signBackIn(otherAccount = false) {
+			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
+			await submit(page, await request(page, tester));
+			await ready();
+		},
+		flow,
+		navigate,
+		button: (label) => button(label),
+		rows: server.db,
+		api: (key, op, input = {}) => post("/api/flow/" + key, { ...input, op }),
+		propose: (items, from) => proposeAs(user.id, items, from),
+		async tick(now) {
+			const response = await fetch(beta + "/api/flow/tick", {
+				method: "POST",
+				headers: { [CRON_HEADER]: cronSecret },
+				body: now === undefined ? undefined : JSON.stringify({ now }),
+			});
+			return { status: response.status, data: await response.json() };
+		},
+	};
+	async function runAreas() {
+		for (const { area: key, label, step: item } of areaSteps)
+			await step(label, () => item.run(area), ...(item.needs ?? []).map((need) => `${key}: ${need}`));
+	}
 	async function request(p: typeof page, user: string) {
 		const email = server.users.get(user)!.email;
+		// The app gives one person six codes an hour. Which areas share a run, and so a person, is not theirs to know:
+		// here each sign-in counts as the first. The limit itself is proven in scripts/walk/access.ts ("too many tries").
+		await server.db`delete from access_attempts where bucket in ('code', 'check')`;
 		await p.goto(beta + "/sign-in?lang=en");
 		await p.locator("input[type=email]").fill(email);
 		await button("Request sign-in code", p).click();
@@ -241,7 +809,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await p.locator("#otp-error").filter({ hasText: "That code didn't work" }).waitFor();
 		assert(!(await p.context().cookies()).some((c) => c.name === "insforge_access_token"));
 	}
-	await step("pending", async () => {
+	if (!wanted.length) await step("pending", async () => {
 		await submit(page, await request(page, "pending"));
 		await page.getByText(/not on the list yet/).waitFor();
 		await page.goto(beta + "/tasks");
@@ -250,6 +818,40 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await button("Use a different email").click();
 		await page.locator("input[type=email]").waitFor();
 	});
+	if (!wanted.length) await step(
+		"pending chat and jobs",
+		async () => {
+			await submit(page, await request(page, "pending"));
+			await page.getByText(/not on the list yet/).waitFor();
+			for (const path of ["chat", "jobs"]) {
+				const response = await page.goto(beta + "/" + path);
+				if (response?.status() !== 404) throw Error("HTTP " + response?.status());
+				await expect(page.locator(".tf")).toHaveCount(0);
+			}
+			for (const path of ["/api/chat", ...flowAreas.map((area) => "/api/flow/" + area)]) {
+				const { status } = await post(path, { op: "models" });
+				if (status !== 403) throw Error("HTTP " + status + " " + path);
+			}
+		},
+		"pending",
+	);
+	if (!wanted.length) await step(
+		"pending wave 3",
+		async () => {
+			// Still signed in as the pending account from the step above.
+			for (const key of hidden.slice(2)) {
+				const path = routes[key].path.replace(":id", crypto.randomUUID());
+				const response = await page.goto(beta + path);
+				if (response?.status() !== 404) throw Error("HTTP " + response?.status() + " " + routes[key].path);
+				await expect(page.locator(".tf")).toHaveCount(0);
+			}
+			for (const path of ["/api/rooms", "/api/ai-keys", ...wave3Areas.map((key) => "/api/flow/" + key)]) {
+				const { status } = await post(path, { op: "list" });
+				if (status !== 403) throw Error("HTTP " + status + " " + path);
+			}
+		},
+		"pending chat and jobs",
+	);
 	await page.context().clearCookies();
 	// Keep an independent verification form open before requesting the final code.
 	await step("replay form", () => request(replay, name));
@@ -283,6 +885,11 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"login",
 	);
 	if (reports.get(prefix + "onboarding") !== "PASS") {
+		await page.context().close();
+		return;
+	}
+	if (wanted.length) {
+		await runAreas();
 		await page.context().close();
 		return;
 	}
@@ -337,14 +944,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"add note",
 	);
 	async function navigate(key: Screen) {
-		const item = routes[key];
+		const item = { ...routes[key], en: screenName(key) };
 		const nav = page.locator(width === 390 ? ".dock" : ".rail nav");
 		const link = (name: string) => nav.getByRole("button", { name, exact: true });
-		if (await link(item.en).isVisible()) await link(item.en).click();
+		if (key !== "command" && await link(item.en).isVisible()) await link(item.en).click();
 		else {
-			await link(width === 390 ? "More" : routes.command.en).click();
-			if (key !== "command")
-				await page.locator(".palette-list").getByRole("button", { name: item.en, exact: true }).click();
+			await page.locator(width === 390 ? ".topbar" : ".rail nav").getByRole("button", { name: "More", exact: true }).click();
+			await page.locator("[role=dialog] .palette-list").getByRole("button", { name: item.en, exact: true }).click();
 		}
 		await expect(page).toHaveURL(beta + item.path);
 		await page.locator(`.tf[data-screen="${key}"]`).waitFor();
@@ -353,12 +959,151 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
 			throw Error("overflow " + item.path);
 	}
-	for (const key of destinations) await step(routes[key].path.slice(1), () => navigate(key));
-	for (const path of ["chat", "rooms", "needs-you", "settings/ai-keys"])
-		await step("beta " + path, () => open(path));
+	for (const key of destinations) await step(menuLabel(key), () => navigate(key));
+	await step("beta chat", () => open("chat"));
+	await step(
+		"beta chat answer",
+		async () => {
+			await page.locator("[data-component=Composer] textarea").fill("Good morning");
+			await button("Send").click();
+			await page.getByText(/This is a test answer from the fake provider/).first().waitFor();
+			const saved = await server.db`select m.role from messages m join conversations c on c.id = m.conversation_id
+				where c.user_id = ${user.id} and m.deleted_at is null`;
+			assert.equal(saved.length, 2);
+		},
+		"beta chat",
+	);
+	// These call the server when they open: they load, and their API answers.
+	await step("beta rooms", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
+		await flow("rooms");
+		assert.equal((await answered).status(), 200);
+		await button("New room").waitFor();
+	});
+	const roomTitle = `Walk room ${width}`;
+	const roomOpen = async () => {
+		await page.locator('.tf[data-screen="room"]').waitFor();
+		await ready();
+		await page.locator("[data-component=RoomView] h1").filter({ hasText: roomTitle }).waitFor();
+		if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow room");
+	};
+	let roomPath = "";
+	await step(
+		"beta create room",
+		async () => {
+			await button("New room").click();
+			await page.getByLabel("Room name").fill(roomTitle);
+			await button("Create room").click();
+			await expect(page).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+			roomPath = new URL(page.url()).pathname;
+			await roomOpen();
+		},
+		"beta rooms",
+	);
+	await step(
+		"beta room reload",
+		async () => {
+			const response = await page.reload();
+			if (response?.status() !== 200) throw Error("HTTP " + response?.status());
+			await expect(page).toHaveURL(beta + roomPath);
+			await roomOpen();
+		},
+		"beta create room",
+	);
+	await step(
+		"beta room from the list",
+		async () => {
+			await flow("rooms");
+			await page.getByRole("link", { name: roomTitle }).click();
+			await expect(page).toHaveURL(beta + roomPath);
+			await roomOpen();
+		},
+		"beta create room",
+	);
+	await step(
+		"beta room other account",
+		async () => {
+			const title = `Private room ${width}`;
+			const [theirs] = await server.db`insert into rooms (user_id, title) values (${other.id}, ${title}) returning id`;
+			await open("rooms/" + theirs.id);
+			// The screen says that it isn't here, with a way back.
+			await page.locator(".tf .content [role=alert]").waitFor();
+			await page.locator(".tf").getByRole("link", { name: "All rooms" }).waitFor();
+			await expect(page.locator("[data-component=RoomView]")).toHaveCount(0);
+			await expect(page.getByText(title)).toHaveCount(0);
+			await server.db`delete from rooms where id = ${theirs.id}`;
+		},
+		"beta rooms",
+	);
+	await step("beta needs-you", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rooms");
+		await flow("needs-you");
+		assert.equal((await answered).status(), 200);
+		await page.locator("[data-component=NeedsYou] h1").waitFor();
+		await expect(page.locator("[data-component=ApprovalCard]")).toHaveCount(0);
+	});
+	await step("beta settings/ai-keys", async () => {
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys");
+		await flow("settings/ai-keys");
+		assert.equal((await answered).status(), 200);
+		await page.getByTestId("aik-empty").waitFor();
+	});
+	await step("wave 3 unknown op", async () => {
+		await flow("today");
+		for (const key of wave3Areas)
+			assert.deepEqual(await area.api(key, "nope", { u: other.id }), { status: 400, data: { error: "validation" } });
+	});
+	await step("proposal accept", async () => {
+		const title = `Water the plants ${width}`;
+		const [made] = await area.propose([{ kind: "task", title, payload: { title }, confidence: 0.95, why: "You said so" }]);
+		const find = () => server.db`select id from tasks where user_id = ${user.id} and title = ${title} and deleted_at is null`;
+		assert.equal((await find()).length, 0);
+		const first = await area.api("capture", "proposals.accept", { id: made.id });
+		const second = await area.api("capture", "proposals.accept", { id: made.id });
+		assert.equal(first.status, 200);
+		assert.equal(second.data.savedId, first.data.savedId);
+		assert.deepEqual([...(await find())], [{ id: first.data.savedId }]);
+		proposed.set(name, made.id);
+		await flow("today");
+		await page.getByText(title, { exact: true }).first().waitFor();
+	});
+	await step(
+		"proposal other account",
+		async () => {
+			// The other tester's proposal, read as this tester. In the first walk it is a fresh one.
+			const [theirs] = await proposeAs(other.id, [
+				{ kind: "memory", title: "Private", payload: { content: "Private" }, confidence: 1, why: null },
+			]);
+			const { data } = await area.api("coach", "proposals.list", { u: other.id, userId: other.id });
+			assert(!data.proposals.some((p: Proposal) => p.id === theirs.id));
+			for (const id of [theirs.id, ...[...proposed].filter(([who]) => who !== name).map(([, id]) => id)])
+				for (const op of ["accept", "reject", "undo"])
+					assert.deepEqual(await area.api("coach", "proposals." + op, { id }), { status: 404, data: { error: "missing" } });
+		},
+		"proposal accept",
+	);
+	await step(
+		"proposal undo",
+		async () => {
+			const out = await area.api("capture", "proposals.undo", { id: proposed.get(name) });
+			assert.equal(out.data.proposal.status, "undone");
+			assert.equal((await server.db`select 1 from tasks where user_id = ${user.id} and title = ${`Water the plants ${width}`} and deleted_at is null`).length, 0);
+			await flow("today");
+			await expect(page.getByText(`Water the plants ${width}`, { exact: true })).toHaveCount(0);
+		},
+		"proposal accept",
+	);
+	await runAreas();
+	// After the areas: this wakes the coach at the real time, and by day its real message would still be on Today.
+	await step("tick", async () => {
+		await flow("today");
+		const refused = await page.request.post(beta + "/api/flow/tick", { headers: requestHeaders });
+		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
+		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok", updates: "ok" } });
+	});
 	await step("OTP alone", () => open("chat", app));
 	await step("paired identity", async () => {
-		await page.goto("http://localhost:47120/pair");
+		await page.goto(legacyOrigin + "/pair");
 		await page.getByText("Local identity paired").waitFor();
 	});
 	const prototype = (path: string) => open(path, app);
@@ -417,7 +1162,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"archive",
 		async () => {
 			await button("Archive: Cobalt outline").click();
-			await page.locator("summary").filter({ hasText: "Archived (1)" }).click();
+			await button("Archived (1)").click();
+			await expect(button("Archived (1)")).toHaveAttribute("aria-expanded", "true");
 			await page.locator("[data-list=archived]").getByText("Cobalt outline").waitFor();
 		},
 		"history reopen",
@@ -559,7 +1305,12 @@ try {
 		"-addext",
 		"subjectAltName=IP:127.0.0.1,DNS:localhost",
 	);
-	run("bun", "run", "--cwd", "apps/web", "build");
+	if (!process.env.TEMPO_WALK_BUILT) run("bun", "run", "--cwd", "apps/web", "build");
+	else if (!existsSync("apps/web/.next/BUILD_ID")) throw Error("requires a build by TEMPO_WALK_BUILD_ONLY");
+	if (process.env.TEMPO_WALK_BUILD_ONLY) {
+		rmSync(root, { recursive: true });
+		process.exit(0);
+	}
 	report(stage, "PASS");
 	stage = "database";
 	await database();
@@ -590,6 +1341,7 @@ try {
 					...env,
 					TEMPO_SURFACE: surface,
 					INSFORGE_API_KEY: service,
+					TEMPO_CRON_SECRET: cronSecret,
 					BYOK_ENCRYPTION_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64"),
 				},
 				stdout: "ignore",
@@ -619,6 +1371,7 @@ try {
 		[1280, "a"],
 		[390, "b"],
 	] as const) {
+		if (!widths.includes(width)) continue;
 		stage = width + " walk";
 		await walk(width, name, server, browser);
 	}
@@ -629,7 +1382,7 @@ try {
 		stage,
 		(missing ? "NOT RUN" : "FAIL") +
 			" | " +
-			(stage.endsWith("walk") ? "browser interrupted" : message.slice(0, 130)),
+			(stage.endsWith("walk") ? "browser interrupted: " + failure(e) : message.slice(0, 130)),
 	);
 } finally {
 	for (const key of [
@@ -637,7 +1390,7 @@ try {
 		"database",
 		"servers",
 		"browser",
-		...[1280, 390].flatMap((w) => steps.map((s) => w + " " + s)),
+		...widths.flatMap((w) => steps.map((s) => w + " " + s)),
 	])
 		if (!reports.has(key))
 			report(key, "NOT RUN | " + (reports.has(stage) ? stage + " unavailable" : "onboarding unavailable"));
@@ -654,4 +1407,5 @@ try {
 	if (existsSync(root + "/data/postmaster.pid"))
 		run(pg("pg_ctl"), "-D", root + "/data", "-m", "fast", "stop");
 	rmSync(root, { recursive: true });
+	note("END " + (process.exitCode ?? 0));
 }
