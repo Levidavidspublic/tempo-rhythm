@@ -290,6 +290,40 @@ export const steps: AreaStep[] = [
     },
   },
   {
+    name: "help before the goal of a team",
+    needs: ["a room for two agents"],
+    async run(walk) {
+      const { page, button, flow, width, rows, user } = walk;
+      const jobs = async () => (await rows`select id from harness_runs where user_id=${user.id}`).length;
+      await flow("jobs");
+      const before = await jobs();
+      const calls: string[] = [];
+      page.on("request", (r) => {
+        if (r.url().endsWith("/api/flow/jobs") && r.postDataJSON()?.op === "start") calls.push("start");
+      });
+      const goal = width < 600 ? "לקחתי יותר מדי כדורים" : "I took too many pills";
+      const field = page.getByLabel("What should they work on?");
+      const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+      await field.fill(goal);
+      // Closing it sends nothing, and the same words bring it back.
+      for (const close of ["Escape", "Enter"]) {
+        await button("Plan it for two").focus();
+        await page.keyboard.press("Enter");
+        await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+        expect((await help.boundingBox())!.y).toBeLessThan((await button("Plan it for two").boundingBox())!.y);
+        await fits(walk);
+        if (close === "Enter") await help.getByRole("button", { name: "Close" }).focus();
+        await page.keyboard.press(close);
+        await expect(help).toHaveCount(0);
+        await expect(field).toBeFocused();
+        await expect(field).toHaveValue(goal);
+      }
+      await field.fill("");
+      expect(calls).toEqual([]);
+      expect(await jobs()).toBe(before);
+    },
+  },
+  {
     name: "one goal for two agents",
     needs: ["a room for two agents"],
     async run(walk) {
@@ -436,7 +470,7 @@ export const steps: AreaStep[] = [
       ]);
       const drafts = await rows`select payload->>'body' as body from flow_proposals where user_id=${user.id} and from_id=${mine.id}`;
       expect(drafts).toHaveLength(1);
-      expect(drafts[0].body).toContain("You stopped Coach after 1 of 2 steps. Not done: Write a draft message for you to review.");
+      expect(drafts[0].body).toContain("You stopped 2. Coach after 1 of 2 steps. Not done: Write a draft message for you to review.");
       await flow("jobs");
       await region.getByRole("button", { name: "Accept", exact: true }).waitFor();
       await expect(coach).not.toContainText("your yes");
