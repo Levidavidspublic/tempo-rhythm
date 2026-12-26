@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 20:18 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 20:36 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -40,6 +40,11 @@ NEEDS AMIT one yes, typed by Amit in the lead's own chat: may the lead, for this
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+20:36 (26 Dec) PLAN merged at its newest approved head 6a2f7bc0.
+  CORRECTION: "Plan my day with me" is NOT passed. Three tries with new people: two good plans in 14 and 15 seconds, one "I couldn't plan with you just now". Cause found in the link's own usage table: the model's thinking counts in the 2,000 tokens it may use, and every failed try stands at exactly 2,000. fix/tempo-plan-room is being built, first in line.
+  BUILDING since 20:20: wave5/tempo-style (row 23, Opus), wave5/tempo-plans (row 35, Opus), wave5/tempo-howto (row 8, Cursor), wave5/tempo-intro (row 6, Codex), live/1 (the first part for the live site, prepared only).
+  TRAIN 103 runs, slowly: the desktop had a load of over 50 from other work until 20:20. Three steps about time zones timed out there; they run again before anyone calls it a fault.
+  Model answers today: $0.97 of the $5.
 20:18 (26 Dec) PLAN READ, docs/contracts/week-28-dec.md at 5984386f, merged into the wave (documents only, CodeRabbit APPROVED on that commit). The newer head c2a85d6f follows when it is approved. Cloudroom may start its rows as the plan says; row 34 now.
   "PLAN MY DAY WITH ME" WORKS on the link with the real model (new invented person, midday in their zone): the server answered in 15.4 seconds, two cards that keep the person's own rules (nothing over lunch, 25 minutes at most), nothing saved before Accept. The 90 seconds without a plan of the first try are not explained; it is tried twice more before the goal is called passed.
   "Bring yourself in": import, reload, the Coach uses it, Undo, Delete my account pass again.
