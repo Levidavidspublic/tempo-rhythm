@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 08:38 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 09:18 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,12 @@ TEST LINK at a trial of 540847e since about 07:24 (fix/tempo-safety, not merged;
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+09:18 (26 Dec) MERGED: train 76, PROOF PASS at 9b8ac6c (7706 tests, 1066 walk steps at both widths): fix/tempo-safety-last 8b7892a (medicine questions never reach a model; words of danger open the help panel everywhere) and fix/tempo-walk-pick 2e9bf78. One test timed out in the first try (ProposalCard refusal, 16.5 s) and passed in the second whole run; it is on the follow-up list.
+  Train 77 runs since 09:16: fix/tempo-help-end 1f9ca80 (Coach and "I'm stuck" always show a small quiet "Help is available"; Opus PASS).
+  "Bring yourself in": fix/tempo-self-end cb124cd has Astra's PASS; it meets the safety work in three AI files, so Opus joins the two now and Astra looks at the join only.
+  fix/tempo-first-look: Astra FAIL 9 (small screen faults, one of them older). Round 2 runs, forty minutes. "No hour where only a day was chosen" is taken out: it needs a stored field; the known "1:00 AM" stays for the first testers.
+  Order now: train 77, first-look if it passes by 12:00, bring yourself in (wanted by Sunday 05:00).
+  TEST LINK: still 540847e, a trial, not merged; it goes to the merged commit after train 77.
 08:38 (26 Dec) Train 71 (fix/tempo-safety-last 8b7892a, fix/tempo-walk-pick 2e9bf78) was refused at 08:35 on one line. In the first try the test server of tests/unit/tempo-demo-people did not start (the run before it had just been stopped by the lead); the second whole run of all tests exits 0 and every walk part that fell once passed when repeated, but the check counts the failed start as "a test that did not run the second time". Nothing was merged by hand.
   Train 75 runs since 08:37 with the same two and fix/tempo-help-door 6fcd1bb: one run for everything that must be in before the first tester.
   fix/tempo-help-door: second look FAIL 1 (one word rule had become too narrow), repaired; Opus takes the third look beside the train, it merges only with a PASS.

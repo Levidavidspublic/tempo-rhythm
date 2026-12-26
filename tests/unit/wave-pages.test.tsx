@@ -1,7 +1,11 @@
 // Tests of the pages area. Its wave 1 branch adds to this file.
 import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "@playwright/test";
 import { pagesReplies } from "../../apps/web/lib/ai/fakes/pages";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
+import { launchChrome } from "./launch-chrome";
 
 test("pages sends its operations to its own SQL function, for the owner it was given", async () => {
 	const calls: unknown[] = [];
@@ -586,3 +590,78 @@ for (const source of ["page", "web", "plain"]) {
 		}
 	}
 }
+
+test("a refused draft keeps the request, shows why and never says Saved", async () => {
+	const web = join(import.meta.dir, "../../apps/web");
+	const dir = mkdtempSync(join(web, ".wave-pages-refused-"));
+	const file = join(dir, "fixture.tsx");
+	// The real workspace with the page coach in it. Only its records are local.
+	writeFileSync(
+		file,
+		`
+		import { createRoot } from "react-dom/client";
+		import { LocaleProvider } from "@/components/providers/LocaleProvider";
+		import { ThemeProvider } from "@/components/providers/ThemeProvider";
+		import { uuid } from "@/lib/insforge/flow/contract";
+		import { practice } from "@/lib/insforge/flow/practice";
+		import { Workspace } from "@/components/flow/App";
+		const { client, account, signOut } = practice();
+		const uid = account.user.id;
+		account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
+		const note = await client.create(uid, "notes", { id: uuid(), title: "Garden", body: "Water plants" });
+		createRoot(document.body).render(<LocaleProvider><ThemeProvider>
+			<Workspace session={{ status: "approved", client, account }} mock={false} path={"/notes/" + note} exit={signOut} invalidate={signOut} />
+		</ThemeProvider></LocaleProvider>);
+		`,
+	);
+	const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+	rmSync(dir, { recursive: true });
+	if (!built.success) throw Error(built.stderr.toString());
+	const browser = await launchChrome({ executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync), args: ["--no-sandbox"] });
+	try {
+		const page = await browser.newPage();
+		page.setDefaultTimeout(8000);
+		const calls: string[] = [];
+		await page.route("**/*", async (route) => {
+			const request = route.request();
+			if (request.url() === "http://127.0.0.1/") return route.fulfill({ contentType: "text/html", body: "<body></body>" });
+			if (!request.url().endsWith("/api/flow/pages")) return route.abort();
+			const { op, ...input } = request.postDataJSON() as { op: string; ask: string; noteId: string };
+			if (op !== "draft") return route.fulfill({ json: { proposals: [] } });
+			// The operation of the server, with a database that only knows this page.
+			const json = await pages({
+				u: "owner",
+				op,
+				input,
+				db: async (name, args) => {
+					calls.push(name);
+					if (name === "flow_pages") return { note: { id: input.noteId, title: "Garden", body: "Water plants" } };
+					if (name === "ai_budget") return {};
+					return { proposals: ((args.a as { items: object[] }).items ?? []).map((item) => ({ ...item, id: target, status: "pending" })) };
+				},
+			});
+			return route.fulfill({ json: json as object });
+		});
+		await page.goto("http://127.0.0.1/");
+		await page.addScriptTag({ type: "module", content: built.stdout.toString() });
+		const field = page.getByLabel("Ask the coach");
+		const ask = "Add insulin to my checklist and remind me to call Ruth.";
+		await field.fill(ask);
+		await page.getByRole("button", { name: "Draft change" }).click();
+		const card = page.locator("[data-component=ProposalCard]");
+		await card.getByText("This page names a medicine, so I leave it as you wrote it.").waitFor();
+		await page.locator("fieldset[aria-busy=false]").first().waitFor();
+		expect(await field.inputValue()).toBe(ask);
+		expect(await card.innerText()).toContain("101");
+		expect(await page.locator("output.saved").count()).toBe(0);
+		expect(calls).toEqual(["flow_pages"]);
+		// The same words without the medicine are a draft as before.
+		await field.fill("Remind me to call Ruth.");
+		await page.getByRole("button", { name: "Draft change" }).click();
+		await page.getByRole("button", { name: "Accept", exact: true }).waitFor();
+		expect(await field.inputValue()).toBe("");
+		expect(await page.locator("output.saved").count()).toBe(1);
+	} finally {
+		await browser.close();
+	}
+}, 60000);

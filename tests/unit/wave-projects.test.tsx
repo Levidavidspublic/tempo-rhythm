@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Drafts, openDrafts } from "../../apps/web/components/flow/Pages";
-import { Tasks } from "../../apps/web/components/flow/Tasks";
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { StepAnswer, Tasks } from "../../apps/web/components/flow/Tasks";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import { operations } from "../../apps/web/lib/insforge/flow/operations";
@@ -796,4 +797,15 @@ describe.skipIf(!pg)("saved state on a real local Postgres", () => {
     expect(back.waiting_for).toBeNull();
     await db`reset role`;
   });
+});
+
+test("an emergency during task breakdown gives help instead of a first step", () => {
+  for (const text of LINES.emergency) {
+    const html = renderToStaticMarkup(createElement(StepAnswer, { text }));
+    expect(html).toContain("Help is available");
+    expect(html).toContain('href="tel:101"');
+    expect(html).toContain('href="tel:1201"');
+    expect(html).not.toContain("Start here:");
+  }
+  expect(renderToStaticMarkup(createElement(StepAnswer, { text: "Open the window." }))).toContain("Start here:");
 });

@@ -4,6 +4,9 @@
 import "../../../ai/fakes/rooms";
 import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
+import { markedAnswer, medicineFree, talkOf, withoutMedicine } from "../../../ai/dose";
+import { MarkError, onceMore } from "../../../ai/dose-lines";
+import { withoutRows } from "../../../ai/dose-rows";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
 import { plainError } from "../../../ai/provider";
@@ -75,11 +78,15 @@ export function roomPrompt(
     },
     { role: "user", content: `<room-brief>${escapeTags(brief)}</room-brief>` },
   ];
-  for (const h of env.history.slice(0, -1)) {
+  const before = env.history.slice(0, -1);
+  const { byTempo } = talkOf(before, (h) => h.text, (h) => h.from === "human");
+  for (const h of medicineFree(before).filter((h) => !byTempo.has(h))) {
     out.push({ role: "user", content: `<room from="@${h.from}">${escapeTags(h.text)}</room>` });
   }
   out.push({
     role: "user",
+    // A person's words were read before this agent is asked. Another agent's words were not.
+    ...(env.from.kind === "human" && { own: escapeTags(env.text) }),
     content: `<room from="@${env.from.handle}" verb="${env.verb}">${escapeTags(env.text)}</room>`,
   });
   return out;
@@ -172,16 +179,33 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
     kind: "builtin",
     async send(env, { signal, agent }): Promise<Reply> {
       try {
-        const out = await opts.chat({
-          userId: opts.userId,
-          intensity: "fast",
-          messages: roomPrompt(env, agent, opts.tools, opts.fake),
-          json: !!agent.apps?.length,
-          signal,
+        const messages = roomPrompt(env, agent, opts.tools, opts.fake);
+        let once: ChatInput["once"];
+        const ask = async (more: ChatMessage[] = []) => {
+          const out = await opts.chat({
+            once,
+            userId: opts.userId,
+            intensity: "fast",
+            messages: [messages[0], ...more, ...messages.slice(1)],
+            json: !!agent.apps?.length,
+            signal,
+          });
+          once = out;
+          return modelReply(out.text, agent.apps);
+        };
+        const reply = await ask();
+        // Nobody named a medicine, or Tempo had answered by itself. An answer that does gets one more try.
+        if (reply.kind !== "final" || reply.call || withoutMedicine(reply.text, { asked: env.text }) || !reply.text.trim()) return reply;
+        const again = await ask([onceMore(env.text)]).catch((e) => {
+          if (signal.aborted || e instanceof MarkError) throw e;
+          return reply;
         });
-        return modelReply(out.text, agent.apps);
+        const named = again !== reply && again.kind === "final" && !again.call && !withoutMedicine(again.text, { asked: env.text });
+        return named ? { ...again, text: withoutRows(again.text) || again.text } : again;
       } catch (e) {
         if (signal.aborted) throw e;
+        // The model says that this is about a medicine: Tempo's own text, and no second try.
+        if (e instanceof MarkError) return { kind: "final", text: markedAnswer(e.code, env.text) };
         if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };
         return { kind: "error", text: plainError(e) };
       }
