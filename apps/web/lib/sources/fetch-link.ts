@@ -2,15 +2,16 @@
 // - https only, default port, no user name or password in the link.
 // - Every host is resolved and checked against private, loopback, link-local, metadata and other
 //   non-public ranges before connecting, and again after each redirect (3 redirects at most).
+// - The connection goes to the addresses that were checked. The name is not looked up a second time,
+//   so an answer that changes in between (DNS rebinding) leads nowhere.
 // - 10 seconds for the whole fetch, 2 MB at most, only web pages and plain text.
 // - No cookies or credentials are sent. Redirects are followed by hand, never by fetch.
 // - HTML becomes plain text: scripts, styles and other non-text parts are removed.
-// Known gap (UNKNOWN in the status file): fetch resolves the host again when it connects, so a
-// DNS answer that changes between this check and the connect (DNS rebinding) is not fully closed.
-// Closing it needs a connection pinned to the checked address (an undici dispatcher), which is
-// not a dependency here yet.
 import { lookup } from "node:dns/promises";
+import { request } from "node:https";
 import { isIP } from "node:net";
+import { pipeline, Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 export const LINK_MAX_BYTES = 2 * 1024 * 1024;
 export const LINK_TIMEOUT_MS = 10_000;
@@ -54,7 +55,8 @@ export const ALLOWED_LINK_TYPES = new Set([
 
 export type Resolver = (host: string) => Promise<string[]>;
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
-export type LinkDeps = { resolve?: Resolver; fetcher?: Fetcher; timeoutMs?: number };
+/** `connect` makes the sender for the checked addresses of one hop. A `fetcher` stands in for all of them. */
+export type LinkDeps = { resolve?: Resolver; fetcher?: Fetcher; connect?: (addresses: readonly string[]) => Fetcher; timeoutMs?: number };
 
 export type LinkResult =
   | {
@@ -216,12 +218,12 @@ function hostOf(url: URL): string {
 export const resolveHost: Resolver = async (host) =>
   (await lookup(host, { all: true, verbatim: true })).map((a) => a.address);
 
-/** Refuses the host when it is, or resolves to, any non-public address. */
-async function checkHost(url: URL, resolve: Resolver): Promise<void> {
+/** Refuses the host when it is, or resolves to, any non-public address. Gives the addresses it checked. */
+async function checkHost(url: URL, resolve: Resolver): Promise<string[]> {
   const host = hostOf(url);
   if (isIP(host)) {
     if (isBlockedAddress(host)) throw new LinkStop("blocked_address");
-    return;
+    return [host];
   }
   let addresses: string[];
   try {
@@ -231,6 +233,73 @@ async function checkHost(url: URL, resolve: Resolver): Promise<void> {
   }
   if (addresses.length === 0) throw new LinkStop("dns_failed");
   if (addresses.some(isBlockedAddress)) throw new LinkStop("blocked_address");
+  return addresses;
+}
+
+const UNPACK: Record<string, () => NodeJS.ReadWriteStream> = {
+  gzip: createGunzip,
+  "x-gzip": createGunzip,
+  deflate: createInflate,
+  br: createBrotliDecompress,
+};
+
+/** The answer as fetch gives it. Only the headers that are read here. */
+function answerOf(res: Readable & { statusCode?: number; headers: Record<string, unknown> }): Response {
+  const status = res.statusCode ?? 0;
+  const headers = new Headers();
+  for (const name of ["content-type", "content-length", "location"]) {
+    const value = res.headers[name];
+    if (typeof value === "string") headers.set(name, value);
+  }
+  if (status === 204 || status === 205 || status === 304) {
+    res.resume();
+    return new Response(null, { status, headers });
+  }
+  // Nothing packed is asked for. Some servers send it all the same.
+  const packed = String(res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+  const unpack = UNPACK[packed];
+  if (!unpack && packed !== "identity" && packed !== "") throw new TypeError("unknown encoding");
+  const body = unpack ? (pipeline(res, unpack(), () => {}) as unknown as Readable) : res;
+  return new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, { status, headers });
+}
+
+/**
+ * A fetch that connects to these checked addresses and to nothing else. The name in the link stays for the certificate
+ * and the Host header. It never follows a redirect: the caller checks the next address first.
+ */
+export function fetchFrom(addresses: readonly string[]): Fetcher {
+  // The older kind first: not every server has a way out for the newer one.
+  const found = addresses.map((address) => ({ address, family: isIP(address) })).sort((a, b) => a.family - b.family);
+  return (link, init) =>
+    new Promise((resolve, reject) => {
+      const url = new URL(link);
+      const host = hostOf(url);
+      const req = request(
+        {
+          hostname: host,
+          port: url.port || 443,
+          path: url.pathname + url.search,
+          method: init.method,
+          headers: { ...Object.fromEntries(new Headers(init.headers)), host: url.host, "accept-encoding": "identity", connection: "close" },
+          servername: isIP(host) ? "" : host,
+          lookup: (_name, options, done) =>
+            options.all ? done(null, found) : done(null, found[0].address, found[0].family),
+          // Its own connection, never one that was opened for another address.
+          agent: false,
+          signal: init.signal ?? undefined,
+        },
+        (res) => {
+          try {
+            resolve(answerOf(res));
+          } catch (error) {
+            req.destroy();
+            reject(error);
+          }
+        }
+      );
+      req.on("error", reject);
+      req.end();
+    });
 }
 
 // ---------- Body ----------
@@ -321,29 +390,62 @@ const DROP_TAGS = [
   "canvas",
   "title",
 ];
+/** Never closed in any page, so nothing stands inside. */
+const VOID_TAGS = new Set(["embed"]);
+/** `<svg/>` is closed by itself in every page, `<script/>` only in XHTML. */
+const SELF_CLOSING = new Set(["svg", "math"]);
 const BLOCK_TAGS =
   /<\/?(?:p|div|section|article|main|header|footer|nav|aside|h[1-6]|ul|ol|table|tr|blockquote|pre|figure|figcaption|dl|dt|dd|hr|address|details|summary)\b[^>]*>/gi;
 
-/** Small HTML-to-text: title plus readable text, one blank line between blocks. */
-export function htmlToText(html: string): { title: string; text: string } {
+/** The first element of this name from `at` on. `inner` is null when it is never closed. */
+function elementAt(s: string, tag: string, at: number, xhtml: boolean) {
+  const open = new RegExp(`<${tag}\\b`, "gi");
+  open.lastIndex = at;
+  const start = open.exec(s)?.index;
+  if (start === undefined) return null;
+  const from = s.indexOf(">", start) + 1;
+  if (!from) return { start, end: s.length, inner: null };
+  if (VOID_TAGS.has(tag) || (s[from - 2] === "/" && (xhtml || SELF_CLOSING.has(tag)))) return { start, end: from, inner: "" };
+  const close = new RegExp(`</${tag}\\s*>`, "gi");
+  close.lastIndex = from;
+  const last = close.exec(s);
+  return last ? { start, end: close.lastIndex, inner: s.slice(from, last.index) } : { start, end: s.length, inner: null };
+}
+
+/** Takes these elements out. One that is never closed goes to the end, so the search for a closing tag fails once at most. */
+function withoutElements(s: string, tag: string, xhtml: boolean): string {
+  let [out, at] = ["", 0];
+  for (let el = elementAt(s, tag, at, xhtml); el; el = elementAt(s, tag, at, xhtml)) {
+    out += `${s.slice(at, el.start)} `;
+    at = el.end;
+  }
+  return out + s.slice(at);
+}
+
+/** For rules that end in ">". Behind the last one there is nothing to find, and looking there takes the square of the time. */
+function inTags(s: string, change: (tags: string) => string): string {
+  const end = s.lastIndexOf(">") + 1;
+  return change(s.slice(0, end)) + s.slice(end);
+}
+
+/** Small HTML-to-text: title plus readable text, one blank line between blocks. Work in proportion to the size. */
+export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
   let s = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
-  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(s);
-  const title = titleMatch
-    ? decodeEntities(titleMatch[1].replace(/<[^>]*>/g, " "))
+  const inner = elementAt(s, "title", 0, xhtml)?.inner;
+  const title = inner
+    ? decodeEntities(inTags(inner, (t) => t.replace(/<[^>]*>/g, " ")))
         .replace(/\s+/g, " ")
         .trim()
     : "";
-  for (const tag of DROP_TAGS) {
-    s = s.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, "gi"), " ");
-    // An element that is never closed: drop everything after it.
-    s = s.replace(new RegExp(`<${tag}\\b[\\s\\S]*$`, "i"), " ");
-  }
-  s = s
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<li\b[^>]*>/gi, "\n\n- ")
-    .replace(BLOCK_TAGS, "\n\n")
-    .replace(/<\/?(?:td|th)\b[^>]*>/gi, " ")
-    .replace(/<\/?[a-z!?][^>]*>/gi, " ");
+  for (const tag of DROP_TAGS) s = withoutElements(s, tag, xhtml);
+  s = inTags(s, (t) =>
+    t
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<li\b[^>]*>/gi, "\n\n- ")
+      .replace(BLOCK_TAGS, "\n\n")
+      .replace(/<\/?(?:td|th)\b[^>]*>/gi, " ")
+      .replace(/<\/?[a-z!?][^>]*>/gi, " ")
+  );
   s = decodeEntities(s)
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters on purpose
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
@@ -373,7 +475,7 @@ async function drop(res: Response) {
 /** Fetches one link under the rules above. Never throws. */
 export async function fetchLink(raw: string, deps: LinkDeps = {}): Promise<LinkResult> {
   const resolve = deps.resolve ?? resolveHost;
-  const fetcher: Fetcher = deps.fetcher ?? ((u, init) => fetch(u, init));
+  const connect = deps.connect ?? fetchFrom;
   const first = parseLinkUrl(raw);
   if (typeof first === "string") return failure(first);
 
@@ -390,9 +492,10 @@ export async function fetchLink(raw: string, deps: LinkDeps = {}): Promise<LinkR
   try {
     let url = first;
     for (let hop = 0; ; hop++) {
-      await race(checkHost(url, resolve));
+      const addresses = await race(checkHost(url, resolve));
+      const send = deps.fetcher ?? connect(addresses);
       const res = await race(
-        fetcher(url.toString(), {
+        send(url.toString(), {
           method: "GET",
           redirect: "manual",
           credentials: "omit",
@@ -438,7 +541,7 @@ export async function fetchLink(raw: string, deps: LinkDeps = {}): Promise<LinkR
       const decoded = decodeBody(bytes, contentType);
       const page =
         mime === "text/html" || mime === "application/xhtml+xml"
-          ? htmlToText(decoded)
+          ? htmlToText(decoded, mime === "application/xhtml+xml")
           : { title: "", text: decoded.replace(/\r\n?/g, "\n").trim() };
       if (!page.text) throw new LinkStop("empty");
       return {
@@ -457,5 +560,7 @@ export async function fetchLink(raw: string, deps: LinkDeps = {}): Promise<LinkR
     return failure("network");
   } finally {
     clearTimeout(timer);
+    // Whatever is still open is closed, also a page that was not read to its end.
+    controller.abort();
   }
 }
