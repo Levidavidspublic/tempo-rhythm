@@ -40,14 +40,15 @@ const plain = (input: string, mark: " " | "" | "join" = " ") => {
       .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
       .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
 };
-const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text, "join")] : [plain(text)]);
+const MARKS = /[*_~#`>]/;
+const readings = (text: string) => (MARKS.test(text) ? [plain(text), plain(text, ""), plain(text, "join")] : [plain(text)]);
 const TAKING = words("tak(?:e|es|en|ing)|took|swallow\\w*", TAKE_HE);
 /** A word of taking at the end of a line. */
 export const isTaking = (word: string) => TAKING.test(plain(word));
 /** Does one name stand over the end of one text and the start of the next, "eye" and "drops"? */
 export const isNameOver = (end: string, start: string) => MEDICINE.test(plain(`${end} ${start}`)) && !MEDICINE.test(plain(end)) && !MEDICINE.test(plain(start));
 const INTAKE = words(`tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|${UNIT_EN}|doctor|pharmacy|prescription`, `${TAKE}|${UNIT_HE}|מינון|כמות|רופאה?|מרשם`);
-const AMOUNT = new RegExp(`(?<!\\p{L})(?:${UNIT_EN}|${ML_EN}|(?:\\d+|one|two|three|four|five|six|ten|a few) drops|${UNIT_HE}|${ML_HE}|(?:\\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\\p{L})`, "u");
+const AMOUNT = new RegExp(`(?<!\\p{L})(?:${UNIT_EN}|${ML_EN}|(?:${NUMBER_EN}|a few) drops|${UNIT_HE}|${ML_HE}|(?:\\d+|שתי|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר) טיפות)(?!\\p{L})`, "u");
 /** Does a line speak of a dose, or of remembering, whatever it names? */
 export const isStrong = (text: string) => STRONG.test(plain(text)) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(plain(text));
 /** One sentence. A name is enough. */
@@ -74,8 +75,8 @@ const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:�
 const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
-const MUCH = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: \\S+){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: [\\w-]+){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
-const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים|שלושים) (?:${MED_HE})(?!\\p{L})`, "u");
+const MUCH = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: \\S+){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: [\\w-]+){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
+const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים|שלושים|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|ארבעים|חמישים|שי?שים|שבעים|שמונים|תשעים|מאה|מאתיים)) (?:${MED_HE})(?!\\p{L})`, "u");
 /** A "not" at another place takes nothing back. */
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");
 const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
@@ -101,17 +102,24 @@ const WISH = /^.*?(?:\b(?:(?:check)?lists?|plan(?:s|ning)?|routines?)\b(?:\s+[\w
 const isOneOfMany = (said: string) => PLANS.test(plain(said)) && !/\b(?:to|on) (?:my|the|a) (?:\w+ )?list|[לב]רשימ/i.test(said) && !plainParts(said).some(asksToTake) &&
   said.replace(WISH, "").split(/[\n,:;+&/.]| - | and | ו(?=\p{L})/iu).map((one) => plain(one)).some((one) => /\p{L}/u.test(one) && !names(one) && !PLANS.test(one));
 const actOf = (t: string) => t.replace(NOT_TAKEN, " ");
+/**
+ * What names a medicine in one reading is too much of it in that same one: "20 Ty**le**nol". `t` is the plain one, read
+ * already. Without marks there is no other. "2~3 pills" is not 23.
+ */
+const loudReadings = (text: string, t = plain(text)) => (MARKS.test(text) ? readings(text.replace(/(?<=\d)[~#>](?=\d)/g, " ")) : [t]);
+const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) => actOf(one.replace(NO_TRIGGER, "then")));
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
-export const tookTooMuch = (said: string, t = plain(said).replace(NO_TRIGGER, "then")) =>
-  ALONE.test(actOf(t)) || (said.includes("\n") && ALONE.test(actOf(plain(said.replace(/\n/g, ". ")))));
+export const tookTooMuch = (said: string, acts = loudActs(said)) =>
+  [...acts, ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act));
 function readTalk(said: string): DoseTalk {
-  const t = plain(said).replace(NO_TRIGGER, "then");
-  const act = actOf(t);
-  if (tookTooMuch(said, t)) return "emergency";
+  const read = plain(said);
+  const [t, acts] = [read.replace(NO_TRIGGER, "then"), loudActs(said, read)];
+  if (tookTooMuch(said, acts)) return "emergency";
   if (!namesMedicine(said)) return null;
-  if (/\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act))) return "emergency";
+  if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
   const parts = plainParts(said).map(asPills);
-  if (parts.some((p) => names(p) && ((s) => MUCH.test(s) || (TOOK.test(s) && MUCH_HE.test(s)))(p.replace(NO_TRIGGER, "then").replace(NOT_TAKEN, " ")))) return "emergency";
+  const loud = MARKS.test(said) ? [...new Set(sentencesIn(said).flatMap((s) => loudReadings(s.text)))].map(asPills) : parts;
+  if (loud.some((p) => names(p) && ((s) => MUCH.test(s) || (TOOK.test(s) && MUCH_HE.test(s)))(actOf(p.replace(NO_TRIGGER, "then"))))) return "emergency";
   if (NOT_AS_PLANNED.test(t) || (MOVE.test(t) && parts.some(moves))) return "dose";
   if (isOneOfMany(said)) return null;
   if (keeps(parts)) return TIMING.test(t) || (HOW_MUCH.test(t) && taking(t)) || (TOOK.test(t) && TWICE.test(t)) ? "dose" : null;
@@ -123,11 +131,11 @@ export function doseTalk(said: string, earlier: readonly string[] = []): DoseTal
   const own = readTalk(said);
   if (own) return own;
   const t = plain(said);
-  const [short, ill, last] = [length(t) <= 12, ILL.test(t), earlier.slice(-3)];
+  const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
   if (!short && !ill) return null;
   const kind = (["emergency", "dose"] as const).find((one) => last.map(readTalk).includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
-  if (kind && ill && last.some((turn) => TWICE.test(plain(turn)) || readTalk(turn) === "emergency")) return "emergency";
+  if (kind && ill && last.some((turn) => loudReadings(turn).some((one) => TWICE.test(one)) || readTalk(turn) === "emergency")) return "emergency";
   if (!short || FETCHING.test(t) || KEEP.test(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;

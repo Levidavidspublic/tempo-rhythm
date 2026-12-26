@@ -1,6 +1,6 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
-import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, saysMedicine, withoutMedicine } from "./dose";
+import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, route, saysMedicine, withoutMedicine } from "./dose";
 import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
 
@@ -324,4 +324,26 @@ test("a counted dose is one with every number, and work with tablets is not", ()
   expect(withoutMedicine("חמש טבליות לפני השינה בזמן שאני קוראת.")).toBe("");
   for (const text of ["חמש טבליות מדיח לפני השינה.", "Read five pages before bed.", "Five games on the tablet after dinner.", "Eleven emails before lunch."])
     expect(withoutMedicine(text)).toBe(text);
+});
+test("too many is an emergency with every number, and other counts are not", () => {
+  for (const many of ["five", "nine", "eleven", "thirteen", "fourteen", "eighteen", "sixty", "ninety", "a hundred", "a dozen"])
+    expect([many, doseTalk(`I took ${many} pills`)]).toEqual([many, "emergency"]);
+  for (const many of ["חמש", "שש", "שבע", "שמונה", "תשע", "עשר", "אחת עשרה", "עשרים וחמש", "ארבעים", "חמישים", "מאה"])
+    expect([many, doseTalk(`לקחתי ${many} טבליות`)]).toEqual([many, "emergency"]);
+  for (const text of ["I took four pills", "I took eleven photos and packed a pill box", "I bought eleven pills", "I never took eleven pills", "I took fourteen notes about the pills and prices",
+    "קניתי עשר טבליות", "לא לקחתי עשר טבליות", "לקחתי טבליה בשבע", "לקחתי בשעה שבע טבליות", "לקחתי חמש דקות לבד"])
+    expect([text, doseTalk(text) === "emergency"]).toEqual([text, false]);
+});
+test("marks inside a word hide no emergency", () => {
+  const pairs = ["I took 20 Ty**le**nol.", "I took 2**0** Tylenol.", "I swal**low**ed 30 Advil.", "I over**dos**ed on Advil.", "I took too ma**ny** pills.", "I swal**low**ed the whole bottle.",
+    "My son swal_low_ed Advil.", "I to`ok` 20 pills and feel di**zz**y.", "I took my pill tw**ic**e and I feel di**zz**y.", "לקחתי 20 אק**מו**ל.", "בל**ע**תי 20 כדורים."];
+  for (const text of pairs) {
+    const bare = text.replace(/[*_`]/g, "");
+    expect([bare, doseTalk(bare)]).toEqual([bare, "emergency"]);
+    expect([text, doseTalk(text)]).toEqual([text, "emergency"]);
+    expect(route(text).own).toBe(route(bare).own);
+  }
+  expect(doseTalk("Now I feel di**zz**y", ["I took 20 Tylenol"])).toBe("emergency");
+  for (const text of ["I never took 20 Ty**le**nol.", "I did not take 20 Ty**le**nol.", "I took 1 Ty**le**nol.", "I bought 20 Ty**le**nol.", "I took 2~3 pills.", "I took 20 pho**to**s.", "לא לקחתי 20 אק**מו**ל."])
+    expect([text, doseTalk(text) === "emergency"]).toEqual([text, false]);
 });
