@@ -106,7 +106,9 @@ export function LiveFlow({ path }: { path: string }) {
       const id = owner.current;
       if (!id) return;
       const drafts = openDrafts(id);
-      if (drafts.pages.delete(`tempo:coach:live:${id}`)) drafts.flush();
+      // Also what was typed or pasted into "Bring yourself in".
+      const gone = [`tempo:coach:live:${id}`, "tempo:coach:self-import"].filter((key) => drafts.pages.delete(key));
+      if (gone.length) drafts.flush();
       owner.current = null;
     }
     function signedOut(id: unknown) {

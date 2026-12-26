@@ -320,4 +320,5 @@ After the review FAIL 4 at 971a24c.
 - "Plan my day with me" has the front door of the chat (`conversationRoute`) and the help gate of the other screens. What Tempo answers itself reads no own words and asks no model. A mark in the model's answer is caught, also in the second one.
 - A word, a rule, a skill, a memory or a task about a medicine is not sent, and the import screen names the words and rules that are left out. No card of a plan names one.
 - A waiting card without a real id or a time is not drawn.
+- After a sign-out the words, the files and the kept import text are gone in every tab of that person, and no tab asks before a reload.
 - "This plan used" is not shown for now. The server still keeps what a plan used (`plan` in `flow_self`).

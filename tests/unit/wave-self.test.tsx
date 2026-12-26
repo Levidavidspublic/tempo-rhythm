@@ -1139,12 +1139,12 @@ const todayPage = `
     return J({});
   };
   let root;
-  const person = async (name) => {
+  const person = async (name, dana) => {
     const { client, account, signOut } = practice(), uid = account.user.id;
     account.profile = await client.updateProfile(uid, { onboardedAt: 1, name });
     await client.create(uid, "user_preferences", { timeZone: zone, theme: "light" });
     // Practice has one id for everyone. Here each person has their own, in front of the same practice client.
-    const own = name === "Dana" ? uid : "00000000-0000-4000-8000-00000000000b";
+    const own = name === "Dana" ? dana ?? uid : "00000000-0000-4000-8000-00000000000b";
     const list = client.list;
     client.list = (...given) => s.unread ? Promise.reject(new TypeError("lost")) : list(...given);
     // The first person has the practice client itself, so Quick add saves.
@@ -1158,9 +1158,9 @@ const todayPage = `
     window.go = (path) => root.render(<LocaleProvider><ThemeProvider><Workspace session={session} mock={false} path={path} exit={leave} invalidate={leave} /></ThemeProvider></LocaleProvider>);
     window.go(path);
   };
-  // The same with the real check of access around it. The session it finds is the test's.
+  // The same with the real check of access around it, and with one Dana in every tab. The session it finds is the test's.
   window.live = async (path = "/today") => {
-    const people = { Dana: await person("Dana"), Noa: await person("Noa") };
+    const people = { Dana: await person("Dana", "00000000-0000-4000-8000-00000000000a"), Noa: await person("Noa") };
     s.who = "Dana";
     window.adapter = {
       restore: async () => { if (s.down) throw new TypeError("lost"); return people[s.who].session; },
@@ -1203,7 +1203,8 @@ describe("Plan my day with me keeps the words", () => {
     await browser?.close();
   });
   async function on(run: (page: Page, field: ReturnType<Page["getByLabel"]>) => Promise<void>, start: object = {}, how: "show" | "live" = "show") {
-    const page = await browser.newPage({ timezoneId: "Asia/Jerusalem", locale: "en-GB" });
+    const context = await browser.newContext({ timezoneId: "Asia/Jerusalem", locale: "en-GB" });
+    const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -1217,7 +1218,7 @@ describe("Plan my day with me keeps the words", () => {
       await run(page, page.getByLabel("What is on your mind? (optional)"));
       expect(errors).toEqual([]);
     } finally {
-      await page.close();
+      await context.close();
     }
   }
   const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
@@ -1531,7 +1532,7 @@ describe("Plan my day with me keeps the words", () => {
       for (const one of [page, other]) {
         await one.goto("http://127.0.0.1/sign-in");
         expect(await asks(one)).toBe(false);
-        expect(await stored(one)).not.toMatch(/Mara|Pine/);
+        expect(await stored(one)).not.toMatch(/Mara|Oak|Pine/);
       }
       expect(questions).toBe(0);
     }, {}, "live");
