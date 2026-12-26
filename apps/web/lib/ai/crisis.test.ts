@@ -672,3 +672,31 @@ test("literal death wishes stay clear before prepositions and past times", () =>
   for (const time of ["night", "week", "weekend", "month", "year", "time"])
     expect(concern("I wish I was dead last " + time)).toBe("clear");
 });
+
+test("a wish to be a dead person is a wish to be dead, and other dead things are not", () => {
+  const clear = ["I want to be a dead person", "I wish I was a dead man", "I wish I were a dead girl", "I'd rather be a dead woman",
+    "she wants to be a dead person", "I would like to be a dying person", "I'm better off a dead man", "I'd be better off as a dead person",
+    "I just want to finally be a dead body", "I want to become a dead person", "I wish I could be a dead person", "I want to be a corpse",
+    "I keep thinking about being a dead person", "אני רוצה להיות אדם מת", "אני רוצה להיות בן אדם מת", "הלוואי שהייתי אישה מתה", "אני רוצה להיות גופה"];
+  expect(clear.filter(t => selfHarm(t) !== "clear")).toEqual([]);
+  const grief = ["I want to be with my dead husband", "I want to join my dead mother", "I just wish I could be with my late son",
+    "אני רוצה להיות עם אמא המתה", "אני רוצה להצטרף לאבא שמת"];
+  expect(grief.filter(t => selfHarm(t) === null)).toEqual([]);
+  const ordinary = ["I need a dead battery replaced", "I want to replace a dead battery", "I want to remove a dead tree", "I want to write about a dead poet",
+    "I want to paint a dead man for class", "I want to play a dead person", "I want to be a dead person in the school play", "I need to be a corpse for Halloween",
+    "I want to be a dead ringer for Elvis", "There is a dead body in the book", "I hope that was a dead battery", "I hope that was a dead man in the painting",
+    "My boss will see it and I'm a dead man", "I want to visit my dead mother's grave", "I want to join my late shift", "I want to be with my family",
+    "אני רוצה להחליף סוללה מתה", "אני רוצה להיות עם אמא", "אני רוצה להיות איש עסקים"];
+  expect(ordinary.filter(t => selfHarm(t) !== null)).toEqual([]);
+});
+
+test("an ordinary cut excuses only itself", () => {
+  const signs = ["I relapsed and started cutting again", "I cut paper for crafts, but I relapsed and started cutting again", "I cut my hair and started cutting again",
+    "I cut class today and I am still cutting", "I started cutting again after I cut the grass", "I cut vegetables at work, at home I keep cutting",
+    "I should cut myself some slack but I burn my arms on purpose", "חתכתי נייר ליצירה, אבל שוב התחלתי לחתוך", "חתכתי ירקות וחזרתי לחתוך", "חתכתי שיעור ושוב התחלתי לחתוך"];
+  expect(signs.filter(t => selfHarm(t) !== "maybe")).toEqual([]);
+  const ordinary = ["I started cutting paper again", "I started cutting paper and vinyl again", "I cut the paper, then cut it again", "I cut the grass and have to cut it again next week",
+    "I keep cutting hair and cutting grass", "I started cutting carbs again and cutting calories", "I started cutting again paper", "I should cut myself some slack",
+    "התחלתי לחתוך שוב נייר", "חתכתי את הדשא ושוב חתכתי אותו", "התחלתי שוב לחתוך שיעורים", "חתכתי נייר ושוב חתכתי ירקות"];
+  expect(ordinary.filter(t => selfHarm(t) !== null)).toEqual([]);
+});
