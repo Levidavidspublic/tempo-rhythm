@@ -714,12 +714,12 @@ describe.skipIf(!pg)("saved state on a real local Postgres", () => {
     if (!success) throw Error(`${tool}: ${stderr}`);
   };
   let db: SQL;
-  const connect = () =>
-    new SQL({ adapter: "postgres", path: `${home}/.s.PGSQL.${port}`, username: "postgres", database: "postgres", max: 4 });
+  const connect = (max = 4) =>
+    new SQL({ adapter: "postgres", path: `${home}/.s.PGSQL.${port}`, username: "postgres", database: "postgres", max });
   beforeAll(async () => {
     command("initdb", "-D", `${home}/data`, "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
     command("pg_ctl", "-D", `${home}/data`, "-l", `${home}/log`, "-o", `-k '${home}' -h '' -p ${port} -c fsync=off`, "-w", "start");
-    const setup = connect();
+    const setup = connect(1);
     await setup.unsafe(readFileSync(join(ROOT, "scripts/insforge-local/stub.sql"), "utf8")).simple();
     await setup`set role project_admin`;
     for (const file of readdirSync(join(ROOT, "insforge/migrations")).filter((f) => f.endsWith(".sql")).sort())
@@ -730,6 +730,7 @@ describe.skipIf(!pg)("saved state on a real local Postgres", () => {
       await setup`update public.account_gate set approval_status = 'approved', is_active = true where user_id = ${id}`;
     }
     await setup.unsafe(readFileSync(join(ROOT, "insforge/tests/projects-wave4.sql"), "utf8")).simple();
+    await setup`select pg_temp.seed_projects(${A}, ${B})`;
     await setup.close();
     db = connect();
   }, 60_000);
