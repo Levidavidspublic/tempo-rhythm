@@ -1,7 +1,8 @@
 -- Undo for 20261228100000_tasks-due-day.sql. The two can follow each other any number of times.
 -- due_at was always written too, so every task keeps its moment. It can show an hour again, as before.
--- The chosen days are written down in a table that nothing reads and only its owner, project_admin, can open.
--- A later migration does not bring them back. The rows go with their task, and so with the account.
+-- Only the current rollback is eligible for recovery. Keep older snapshots
+-- for inspection, never for inferring a day from an ordinary timestamp.
+lock table public.flow_proposals, public.tasks in access exclusive mode;
 create table if not exists public.tasks_due_day_undone (
   task_id uuid not null,
   user_id uuid not null,
@@ -13,8 +14,22 @@ create table if not exists public.tasks_due_day_undone (
 );
 alter table public.tasks_due_day_undone enable row level security;
 revoke all on public.tasks_due_day_undone from public, anon, authenticated;
+alter table public.tasks_due_day_undone add column if not exists restore boolean not null default true;
+update public.tasks_due_day_undone set restore=false where restore;
 insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
   select id,user_id,due_on,due_at from public.tasks where due_on is not null;
+
+-- Old validators understand dueAt only. Save the original payload alongside
+-- the live decision. The view follows the table even if lead_proposals.sql
+-- later renames it, so a rejection during rollback cannot be resurrected.
+alter table public.flow_proposals add column if not exists due_payload_undo jsonb;
+update public.flow_proposals set due_payload_undo=payload,payload=payload-'dueOn'
+  where kind='task' and status='pending' and payload ? 'dueOn';
+create or replace view public.named_day_decisions as
+  select id,user_id,kind,title,payload,confidence,why,from_area,from_id,status,saved_id,
+    undo_until,created_at,updated_at,due_payload_undo
+  from public.flow_proposals where due_payload_undo is not null;
+revoke all on public.named_day_decisions from public,anon,authenticated;
 
 drop trigger tasks_due_day_1_named on public.tasks;
 drop trigger tasks_due_day_2 on public.tasks;
