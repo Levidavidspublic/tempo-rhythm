@@ -2,11 +2,14 @@
 // Room screens (contract P14): one room. Messages, the agents with their status, and the message box.
 // While a message or a yes / no is out, the screen checks the room every 2 seconds so "Working" and replies show up.
 // Cards that wait for a yes (P15) show under the agents. The room brief (P16) is at the top.
+import { talkOf } from "@/lib/ai/dose";
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { type Brief, type BriefEdit, normalizeBrief } from "@/lib/rooms/brief";
 import { type ApprovalRow, itemFromApproval, type NeedsYouItem } from "@/lib/rooms/needs-you";
+import { didNotCome } from "@/lib/ai/cut";
 import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
 import { AgentStrip } from "./AgentStrip";
 import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
@@ -73,6 +76,10 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const { t } = useLocale();
   const id = useId();
   const { room, agents, messages } = props;
+  // The post can succeed even when a room agent times out or returns no words.
+  const last = messages.at(-1);
+  const modelFailed = agents.some(a => a.status === "failed" || a.status === "offline") ||
+    (last?.sender_kind === "agent" && last.body === didNotCome(last.body));
   return (
     <div
       data-component="RoomView"
@@ -172,8 +179,9 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                   dir="auto"
                   style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
                 >
-                  {m.body}
+                  {m.sender_kind === "human" ? m.body : <AnswerText text={m.body} />}
                 </span>
+                {m.sender_kind !== "human" && <ReplyHelp text={m.body} />}
               </li>
             ))}
           </ol>
@@ -183,9 +191,11 @@ export function RoomViewBody(props: RoomViewBodyProps) {
         <p className="tp-small tp-muted">{t("rooms.archived")}</p>
       ) : (
         <RoomComposer
+          earlier={talkOf(messages, m => m.body, m => m.sender_kind === "human").words}
           agents={agents}
           busy={props.busy}
           error={props.error}
+          modelFailed={modelFailed}
           initialValue={props.initialDraft}
           onSend={props.onSend}
         />

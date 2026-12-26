@@ -2,7 +2,9 @@
 // Room screens (contract P14): the message box. Typing @ opens the list of agents in the room;
 // Up / Down move, Enter or Tab adds `@handle `, Escape closes it. Enter sends, Shift+Enter is a new line.
 // Layout follows the mention references in the universal chat spec; the look is Tempo's own classes.
-import { type KeyboardEvent, type Ref, useEffect, useId, useRef, useState } from "react";
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   activeMention,
@@ -14,11 +16,13 @@ import {
 
 export type RoomComposerViewProps = {
   value: string;
+  help?: ReactNode;
   /** Null when the @ list is closed. */
   options: readonly MentionAgent[] | null;
   active: number;
   busy?: boolean;
   error?: string | null;
+  modelFailed?: boolean;
   textareaRef?: Ref<HTMLTextAreaElement>;
   onChange: (value: string, caret: number) => void;
   onCaret: (caret: number) => void;
@@ -43,6 +47,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
       }}
       style={{ display: "grid", gap: "var(--tp-space-2, 8px)", minWidth: 0, position: "relative" }}
     >
+      {props.help}
       <label className="tp-sr-only" htmlFor={`${id}-input`}>
         {t("rooms.message")}
       </label>
@@ -132,6 +137,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
           </button>
         </div>
       </div>
+      {(error || props.modelFailed) && <HelpDoor failure reveal />}
       {error ? (
         <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
           {error}
@@ -142,9 +148,11 @@ export function RoomComposerView(props: RoomComposerViewProps) {
 }
 
 export type RoomComposerProps = {
+  earlier?: readonly string[];
   agents: readonly MentionAgent[];
   busy?: boolean;
   error?: string | null;
+  modelFailed?: boolean;
   /** Starting text (tests and drafts). The caret starts at its end. */
   initialValue?: string;
   /** Sends the text. Resolve true to clear the box. */
@@ -152,12 +160,16 @@ export type RoomComposerProps = {
 };
 
 export function RoomComposer({
+  earlier,
   agents,
   busy,
   error,
+  modelFailed,
   initialValue = "",
   onSend,
 }: RoomComposerProps) {
+  const gate = useHelpGate();
+  const [help, setHelp] = useState(false);
   const [value, setValue] = useState(initialValue);
   const [caret, setCaret] = useState(initialValue.length);
   const [active, setActive] = useState(0);
@@ -181,16 +193,20 @@ export function RoomComposer({
     const agent = options?.[index];
     if (!agent || !mention) return;
     const next = insertMention(value, mention, caret, agent.handle);
+    gate.reset();
     setValue(next.text);
     setCaret(next.caret);
     setActive(0);
     setMoveCaret(next.caret);
   };
 
+  const warning = gate.read(value, earlier);
   const send = async () => {
     const text = value.trim();
     if (!text || busy) return;
+    if (warning) return setHelp(true);
     if (await onSend(text)) {
+      gate.reset();
       setValue("");
       setCaret(0);
       setDismissedAt(null);
@@ -199,13 +215,17 @@ export function RoomComposer({
 
   return (
     <RoomComposerView
+      help={help && warning && <Help hint={warning.hint} close={() => { gate.close(warning); setHelp(false); ref.current?.focus(); }} />}
       value={value}
       options={options}
       active={safeActive}
       busy={busy}
       error={error}
+      modelFailed={modelFailed}
       textareaRef={ref}
       onChange={(v, c) => {
+        gate.reset();
+        setHelp(false);
         setValue(v);
         setCaret(c);
         setActive(0);

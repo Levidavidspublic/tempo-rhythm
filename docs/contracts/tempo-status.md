@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 07:55 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 09:40 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -35,10 +35,26 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-capture-keep MERGED at d4d3b62, fix/tempo-walk-hours MERGED at 1cbcf6a (fce7b6e, train 17). fix/tempo-dose and fix/tempo-test-start STARTED 25 Dec
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK at a trial of 540847e since about 07:24 (fix/tempo-safety, not merged; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+TEST LINK at b999a46 since about 09:45 (the merged wave; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+09:40 (26 Dec) MERGED: train 77, PROOF PASS at b999a46 (20 minutes): fix/tempo-help-end 1f9ca80, Coach and "I'm stuck" always show a small quiet "Help is available". With it the three conditions for the safety work hold. The measured numbers and the known misses stand in docs/specs/tempo-wave/dose.md.
+  TEST LINK: moves now to b999a46, the merged wave, database copied first, new mailbox key; then the real model is measured again on it.
+  Running: fix/tempo-first-look round 2 (Opus), the join of "bring yourself in" with the safety work (Opus).
+09:18 (26 Dec) MERGED: train 76, PROOF PASS at 9b8ac6c (7706 tests, 1066 walk steps at both widths): fix/tempo-safety-last 8b7892a (medicine questions never reach a model; words of danger open the help panel everywhere) and fix/tempo-walk-pick 2e9bf78. One test timed out in the first try (ProposalCard refusal, 16.5 s) and passed in the second whole run; it is on the follow-up list.
+  Train 77 runs since 09:16: fix/tempo-help-end 1f9ca80 (Coach and "I'm stuck" always show a small quiet "Help is available"; Opus PASS).
+  "Bring yourself in": fix/tempo-self-end cb124cd has Astra's PASS; it meets the safety work in three AI files, so Opus joins the two now and Astra looks at the join only.
+  fix/tempo-first-look: Astra FAIL 9 (small screen faults, one of them older). Round 2 runs, forty minutes. "No hour where only a day was chosen" is taken out: it needs a stored field; the known "1:00 AM" stays for the first testers.
+  Order now: train 77, first-look if it passes by 12:00, bring yourself in (wanted by Sunday 05:00).
+  TEST LINK: still 540847e, a trial, not merged; it goes to the merged commit after train 77.
+08:38 (26 Dec) Train 71 (fix/tempo-safety-last 8b7892a, fix/tempo-walk-pick 2e9bf78) was refused at 08:35 on one line. In the first try the test server of tests/unit/tempo-demo-people did not start (the run before it had just been stopped by the lead); the second whole run of all tests exits 0 and every walk part that fell once passed when repeated, but the check counts the failed start as "a test that did not run the second time". Nothing was merged by hand.
+  Train 75 runs since 08:37 with the same two and fix/tempo-help-door 6fcd1bb: one run for everything that must be in before the first tester.
+  fix/tempo-help-door: second look FAIL 1 (one word rule had become too narrow), repaired; Opus takes the third look beside the train, it merges only with a PASS.
+  "Bring yourself in": fix/tempo-self-end e42438e is built (Opus): the five points repaired, joined with the newest wave; an invented person with 200 memories, 30 word pairs and 20 skills is in within 2 to 5 seconds. Astra looks at it.
+  fix/tempo-first-look: its last checks run, then Astra's look.
+  Still to come before the first tester: train 75, then fix/tempo-first-look if it passes by 12:00.
+  TEST LINK: as before, 540847e, a trial, not merged; it goes to the merged commit after train 75.
 07:55 (26 Dec) SAFETY: fix/tempo-safety is closed after its third look (FAIL 2, both small); fix/tempo-safety-last 8b7892a repairs exactly those two: Opus second look PASS, no must fix, no should fix (30,480 crossed answers, none let through that was stopped before). Train 71 runs with it and with fix/tempo-walk-pick 2e9bf78 (Cursor Grok PASS). One Coach step fell once there at 1280 and passed at 390; the desktop repeats it, twice = real.
   The supervising chat agreed to the two layers with three conditions. They are built as fix/tempo-help-door 9ec5c32 (Astra): 47 plain sentences in English and Hebrew caught by the word rules alone, the way to help beside every answer that did not come, a quiet button "Help is available" always in Coach and "I'm stuck". Opus looks at it; train 73 follows. No tester before both are merged.
   fix/tempo-first-look also takes: a task with only a day shows no hour; its walk still runs, then Astra's look and train 72.

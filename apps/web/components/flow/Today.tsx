@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";
@@ -31,23 +33,30 @@ export async function askForStep(taskId: string, send = fetch): Promise<Step> {
 }
 
 /** The one open thing: its small step, Start and "I'm stuck". */
-function FirstStep({ taskId, saved, remember }: {
+function FirstStep({ taskId, title, saved, remember }: {
+  title: string;
   taskId: string;
   saved?: string | null;
   remember: (text: string) => void;
 }) {
   const { focus, setFocus, go, run, mock } = useFlow();
   const [step, show] = useState<Step>();
+  const gate = useHelpGate();
+  const warning = gate.read(title);
+  const stuck = useRef<HTMLButtonElement>(null);
+  const [help, setHelp] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
   const [asking, wait] = useState(false);
   const { firstStep, minutes } = step ?? {
-    firstStep: saved || "Open it and look at it. You can stop after that.",
+    firstStep: (emergencyAnswer(saved) ? null : saved) || "Open it and look at it. You can stop after that.",
     minutes: 2,
   };
   async function ask() {
+    if (warning) return setHelp(true);
     wait(true);
     try {
       const reply = await askForStep(taskId);
-      remember(reply.firstStep);
+      if (!emergencyAnswer(reply.firstStep)) remember(reply.firstStep);
       show(reply);
     } catch (error) {
       // Preserve the Workspace session and access error handling.
@@ -60,10 +69,27 @@ function FirstStep({ taskId, saved, remember }: {
       wait(false);
     }
   }
+  const answer = step?.firstStep ?? (dismissed !== saved ? saved : null);
+  if (help || emergencyAnswer(answer)) {
+    return (
+      <Card className="day-start gap-3 px-4 py-3.5">
+        {!help && <p dir="auto"><AnswerText text={answer} /></p>}
+        <Help hint={help ? warning?.hint : undefined} close={() => {
+          if (help) gate.close(warning);
+          if (!help) {
+            dismiss(saved ?? undefined);
+            show(undefined);
+          }
+          setHelp(false);
+          requestAnimationFrame(() => stuck.current?.focus());
+        }} />
+      </Card>
+    );
+  }
   return (
     <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
       <div className="grow">
-        <p><b>One small step:</b> <bdi>{firstStep}</bdi></p>
+        <p><b>One small step:</b> <bdi><AnswerText text={firstStep} /></bdi></p>
         <small>{minutes === 1 ? "1 minute" : "2 minutes"}. That’s all for now.</small>
       </div>
       <div className="line">
@@ -72,7 +98,7 @@ function FirstStep({ taskId, saved, remember }: {
           go("tracking");
         }}>{focus ? "Open current timer" : "Start"}</Button>
         {!mock && (
-          <Button className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
+          <Button ref={stuck} className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
         )}
       </div>
     </Card>
@@ -168,8 +194,8 @@ export function Today() {
 
   const first = state?.tasks[0];
   const target = first && rows.tasks.find((t) => t._id === first.id);
-  const step = (task: Pick<Task, "_id" | "checklist">) => (
-    <FirstStep key={day + task._id} taskId={task._id}
+  const step = (task: Pick<Task, "_id" | "title" | "checklist">) => (
+    <FirstStep key={day + task._id} taskId={task._id} title={task.title}
       remember={(text) => remember({ day, taskId: task._id, text })}
       saved={(hint?.day === day && hint.taskId === task._id && hint.text) || savedStep(state?.blocks, task._id) ||
         task.checklist?.find((s) => !s.completed)?.text} />
@@ -237,7 +263,7 @@ export function Today() {
       <div className="today-main today-small">
         {mood}
         <CoachSays resting={!first}>{word}</CoachSays>
-        {steps(first && step(target ?? { _id: first.id }))}
+        {steps(first && step(target ?? { _id: first.id, title: first.title }))}
         {(opens || arrived.length > 0) && (
           <div className="line today-waiting">
             {opens && (

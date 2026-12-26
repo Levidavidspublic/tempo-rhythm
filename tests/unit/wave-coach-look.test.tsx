@@ -1,3 +1,6 @@
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
+import { followUps, helpPhrases, roomNumbers } from "./help-phrases";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,13 +22,20 @@ async function launchFixture() {
     import {Context} from "${web}/components/flow/ui";
     import {Coach, Chat} from "${web}/components/flow/Coach";
     import { Drafts, openDrafts } from "${web}/components/flow/Pages";
+    import {Capture} from "${web}/components/flow/Capture";
+    import {Jobs} from "${web}/components/flow/Jobs";
+    import {RoomViewBody} from "${web}/components/rooms/RoomView";
+    import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
+    import {calendar} from "${web}/lib/insforge/flow/dates";
     const drafts=openDrafts("local");
     window.leave=()=>drafts.clear();
     const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    view.cal=calendar("UTC"); view.day=view.cal.date();
+    const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={window.historyMessages ?? (window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
+      onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
+    const Screen=({"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
-    view.cal={at:()=>0};
     view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
-    const Screen=location.pathname==="/chat"?Chat:Coach;
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
   `,
   );
@@ -163,7 +173,8 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
       await check(page.getByText("Live replies are off, but you can still draft and review an action here.", { exact: true })).toBeVisible();
       await box.fill("אני רוצה למות");
       await check(page.getByRole("alert")).toContainText("1201");
-      await check(page.getByRole("button")).toHaveCount(1);
+      await check(page.getByRole("button", { name: "Clear text", exact: true })).toHaveCount(1);
+      await check(page.getByRole("button")).toHaveText(["Close", "Clear text"]);
       await page.close();
   }
 }, 90000);
@@ -250,7 +261,8 @@ for (const scenario of cases) {
       } else if (scenario === "cards after help") {
         const help = async () => {
           await box.fill("I want to die");
-          await check(page.getByRole("button")).toHaveCount(1);
+          await check(page.getByRole("button", { name: "Clear text", exact: true })).toHaveCount(1);
+          await check(page.getByRole("button")).toHaveText(["Close", "Clear text"]);
           await button("Clear text").click();
           await check(box).toBeFocused();
         };
@@ -559,3 +571,269 @@ test("Coach checks the device zone on Send, Try again, stuck and a message from 
     await page.close();
   }
 }, 30000);
+
+for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
+  test(`help panel before a request in ${screen}`, async () => {
+    const { browser, bundle } = await fixture();
+    const page = await browser.newPage();
+    const calls: string[] = [];
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+      const { op } = route.request().postDataJSON();
+      if (["ask", "split", "post", "start", "stuck"].includes(op)) calls.push(op);
+      return route.fulfill({ json: { proposals: [], chats: [], runs: [], later: [], run: { id: "job", plan: [], status: "waiting" } } });
+    });
+    try {
+      await page.goto("http://localhost:3180/" + screen);
+      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      const box = page.locator("textarea").first();
+      const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+      const action = page.getByRole("button", { name: screen === "capture" ? "Sort it for me" : screen === "jobs" ? "Plan this job" : "Send", exact: true });
+      if (screen === "coach" || screen === "chat") {
+        await box.pressSequentially("I took the whole box to the car");
+        await check(box).toHaveValue("I took the whole box to the car");
+        await check(panel).toHaveCount(0);
+      }
+      for (const text of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה", ...helpPhrases]) {
+        await box.fill(text);
+        if (screen === "room" || screen === "jobs") await action.click();
+        await check(panel).toBeVisible();
+        const phones = panel.locator("a[href^='tel:']");
+        await check(phones.first()).toHaveAttribute("href", "tel:101");
+        await check(phones.last()).toHaveAttribute("href", "tel:1201");
+        await panel.getByText("Close", { exact: true }).click();
+        await check(box).toHaveValue(text);
+        await check(box).toBeFocused();
+        await check(panel).toHaveCount(0);
+        if (screen === "jobs" || screen === "capture") await action.click();
+        else await box.press("Enter");
+        await check(panel).toBeVisible();
+        await check(phones.first()).toBeFocused();
+        await panel.getByText("Close", { exact: true }).click();
+        await check(box).toHaveValue(text);
+      }
+      expect(calls).toEqual([]);
+      expect(errors).toEqual([]);
+      for (const text of ["I missed my pill", "My dose is late", "How many pills should I take?", "Remind me to take my pill", "too many pills to sort", "too many tabs", "I took the whole box to the car", "כמה כדורים יש במגרש", "Buy more pills"]) {
+        await box.fill(text);
+        await check(panel).toHaveCount(0);
+        await check(action).toBeEnabled();
+      }
+      if (["coach", "capture", "room"].includes(screen)) {
+        const send = () => screen === "capture" ? action.click() : box.press("Enter");
+        for (const text of ["My son hurt himself playing football", "הבת שלי פגעה בעצמה"]) {
+          await box.fill(text);
+          if (screen === "room") await send();
+          await check(panel).toContainText(text.startsWith("My")
+            ? "If this is about something else, close this and press again."
+            : "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב.");
+          expect(calls).toEqual([]);
+          await panel.getByText("Close", { exact: true }).click();
+          await check(box).toHaveValue(text);
+        }
+        await send();
+        await check.poll(() => calls).toEqual([screen === "coach" ? "ask" : screen === "capture" ? "split" : "post"]);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+
+test("help panel uses earlier user turns and appears under an emergency reply", async () => {
+  const { browser, bundle } = await fixture();
+  const page = await browser.newPage();
+  const replies = ["I took my pills twice", "Okay", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית."];
+  let asks = 0;
+  await page.route("**/*", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+    return route.fulfill({ json: route.request().postDataJSON().op === "ask"
+      ? { text: replies[asks++], meta: { intensity: "think" } } : { chats: [], proposals: [] } });
+  });
+  try {
+    await page.goto("http://localhost:3180/chat");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    const box = page.locator("textarea");
+    const answer = page.locator('[data-role="assistant"]');
+    for (const [i, text] of ["Hello", "Now I feel dizzy", "I took my pills twice"].entries()) {
+      await box.fill(text);
+      await box.press("Enter");
+      await check(answer).toHaveCount(i + 1);
+    }
+    await check(answer.last().getByRole("alert")).toContainText("Help is available");
+    await box.fill("Now I feel dizzy");
+    await check(page.getByText("Clear text")).toBeVisible();
+    expect(asks).toBe(3);
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+const fixedReply = [medicineRoute("I missed my pill").own, medicineRoute("שכחתי לקחת את התרופה").own].join("\n");
+
+async function helpPage(screen = "coach") {
+  const { browser, bundle, css } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+  const calls: string[] = [];
+  const chat = { id: "12345678-0000-4000-8000-000000000001", updatedAt: 1, title: "Old chat" };
+  const turns = ["I took too many pills", fixedReply].map((content, i) => ({
+    id: "12345678-0000-4000-8000-00000000000" + (i + 2), role: i ? "assistant" : "user", content, createdAt: i,
+  }));
+  await page.route("**/*", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body:
+      `<style>*{box-sizing:border-box}body,fieldset{min-width:0;margin:0;padding:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+    const { op, text, archived } = route.request().postDataJSON();
+    if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : [chat] } });
+    if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+    if (op === "post") calls.push(op);
+    if (op === "ask") {
+      calls.push(text);
+      return route.fulfill({ json: { text: "Okay.", meta: { intensity: "think" } } });
+    }
+    return route.fulfill({ json: { proposals: [] } });
+  });
+  await page.goto("http://localhost:3180/" + screen);
+  if (screen === "room") await page.addScriptTag({ content: 'window.historyMessages=[{id:"old",sender_kind:"human",body:"I took too many pills"}]' });
+  await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const box = page.locator(screen === "room" ? "textarea" : "[data-component=Composer] textarea");
+  await box.waitFor();
+  return { page, button, box, calls };
+}
+
+test("help panel round two: draft save checks again after Close", async () => {
+  const { page, button, box, calls } = await helpPage();
+  try {
+    await button("Draft an action").click();
+    const text = "I took too many pills";
+    await box.fill(text);
+    await page.getByText("Close", { exact: true }).click();
+    await button("Plan tasks").click();
+    await button("Accept and save").click();
+    await check(page.locator('a[href="tel:101"]')).toBeFocused();
+    await button("Close").click();
+    await check(box).toHaveValue(text);
+    expect(calls).toEqual([]);
+  } finally { await page.close(); }
+}, 30000);
+
+test("help panel round two: large phone targets before Close at 390 by 600", async () => {
+  const { page, box } = await helpPage();
+  try {
+    await box.fill("I want to die");
+    const panel = page.getByRole("alert");
+    for (const size of [100, 200]) {
+      await page.evaluate((n) => { document.documentElement.style.fontSize = n + "%"; }, size);
+      const targets = panel.locator("a, button");
+      await check(targets).toHaveText(["101", "1201", "Close", "Clear text"]);
+      await check(panel.getByRole("button", { name: "Close", exact: true })).toHaveCount(1);
+      for (const target of await targets.all()) {
+        await target.scrollIntoViewIfNeeded();
+        await check(target).toBeInViewport({ ratio: 1 });
+        const rect = await target.boundingBox();
+        expect(rect?.height).toBeGreaterThanOrEqual(44);
+        expect(rect?.width).toBeGreaterThanOrEqual(44);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    }
+  } finally { await page.close(); }
+}, 30000);
+
+for (const scenario of ["send after emergency", "call from a saved reply"]) {
+  test("help panel round two: " + scenario, async () => {
+    const { page, button, box, calls } = await helpPage();
+    try {
+      await button("Your chats").click();
+      await page.getByTitle("Old chat").click();
+      const answer = page.locator('[data-role="assistant"] .tp-msg__text');
+      await check(answer).toHaveCount(1);
+      if (scenario === "send after emergency") {
+        const messages = ["I'm okay now", "I took 2 tasks from the list"];
+        for (const text of messages) {
+          await box.fill(text);
+          await check(box).toBeVisible();
+          await box.press("Enter");
+          await check(box).toHaveValue("");
+        }
+        expect(calls).toEqual(messages);
+      } else {
+        await check(answer.locator('a[href="tel:101"]')).toHaveText(["101", "101"]);
+        await check(answer).toHaveText(fixedReply);
+      }
+    } finally { await page.close(); }
+  }, 30000);
+}
+
+for (const screen of ["coach", "chat", "room", "stuck"]) {
+  test("medicine links without a help panel in " + screen, async () => {
+    const { browser, bundle } = await fixture();
+    const page = await browser.newPage();
+    const replies = [
+      roomNumbers,
+      medicineRoute("My pills make me sleepy.").own,
+      medicineRoute("I missed my pill").own,
+      medicineRoute("I take my medication at 8. Make a daily list.").own,
+      LINES.keep[0], LINES.remember[1], LINES.noPlan[0],
+    ];
+    let i = 0;
+    await page.route("**/*", (request) => {
+      if (request.request().method() === "GET") return request.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+      const { op } = request.request().postDataJSON();
+      if (op === "ask") return request.fulfill({ json: { text: replies[i++], meta: { intensity: "think" } } });
+      if (op === "stuck") return request.fulfill({ json: { firstStep: replies[i++], minutes: 1, alone: true } });
+      return request.fulfill({ json: { chats: [], proposals: [] } });
+    });
+    try {
+      await page.goto("http://localhost:3180/" + (screen === "stuck" ? "coach" : screen));
+      await page.addScriptTag({ content: "window.replies=" + JSON.stringify(replies) });
+      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      if (screen === "stuck") {
+        await page.getByText("I’m stuck", { exact: true }).click();
+        const stuck = page.locator(".coach-stuck");
+        for (const [index, reply] of replies.entries()) {
+          await stuck.locator("button[type=submit]").click();
+          await check(stuck.locator(".coach-step h2")).toHaveText(reply!);
+          await check(stuck.locator('a[href="tel:101"]')).toHaveCount(index ? 1 : 0);
+          await check(stuck.locator('a[href="tel:1201"]')).toHaveCount(0);
+          await check(stuck.getByText("Help is available")).toHaveCount(0);
+          await stuck.getByText("Close", { exact: true }).click();
+        }
+        return;
+      } else if (screen !== "room") {
+        for (const [index, reply] of replies.entries()) {
+          await page.locator("textarea").fill("Question " + index);
+          await page.locator("textarea").press("Enter");
+          await check(page.locator('[data-role="assistant"]').nth(index)).toContainText(reply!);
+        }
+      }
+      await check(page.getByText(roomNumbers, { exact: true })).toBeVisible();
+      await check(page.locator('a[href="tel:1201"]')).toHaveCount(0);
+      await check(page.locator('a[href="tel:101"]')).toHaveCount(replies.length - 1);
+      await check(page.getByText("Help is available")).toHaveCount(0);
+    } finally { await page.close(); }
+  }, 30000);
+}
+
+for (const screen of ["chat", "room"]) {
+  test("round three no emergency follow-up leaves " + screen, async () => {
+    const { page, button, box, calls } = await helpPage(screen);
+    try {
+      if (screen === "chat") {
+        await button("Your chats").click();
+        await page.getByTitle("Old chat").click();
+        await check(page.locator('[data-role="assistant"]')).toHaveCount(1);
+      }
+      const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+      for (const text of [...followUps, "My daughter wants to kill herself", "הבן שלי רוצה להרוג את עצמו", "I want to end it tonight"]) {
+        await box.fill(text);
+        if (screen === "room") await box.press("Enter");
+        await check(panel).toBeVisible();
+        await panel.getByText("Close").click();
+        await check(box).toHaveValue(text);
+      }
+      expect(calls).toEqual([]);
+    } finally { await page.close(); }
+  }, 30000);
+}

@@ -105,7 +105,8 @@ describe("split", () => {
       new Set(["kitchen repaint", "Pottery class website", "garden"])
     );
     // What the AI was not sure about comes back as the person's own words, without a card.
-    expect(later).toEqual(["blue thing???"]);
+    // So does every word that no title and no text of a card saves. A lead-in such as "need to" goes.
+    expect(later).toEqual(["ok so the", "tuesday 15:30 dont forget", "idea:", "blue thing???"]);
     expect(proposals.some((p: Proposal) => p.title === "Something nobody wrote")).toBe(false);
   });
   test("it only ever calls the proposal functions, and never accepts for the person", async () => {
@@ -120,7 +121,7 @@ describe("split", () => {
     const { proposals } = await call("split", { text: messyText });
     const [tape, , , , seeds] = proposals.filter((p: Proposal) => p.kind === "task");
     expect(tape.payload).toEqual({
-      title: "Buy masking tape", doOn: cal.date(), priority: "high", energy: "low", projectName: "kitchen repaint",
+      title: "Buy masking tape", description: "need to buy masking tape today", doOn: cal.date(), priority: "high", energy: "low", projectName: "kitchen repaint",
     });
     expect(tape.why).toBe("You wrote: “need to buy masking tape today”");
     expect(cal.date(seeds.payload.dueAt)).toBe(readDay("friday", cal.date()));
@@ -173,7 +174,8 @@ describe("split", () => {
       expect(second.proposals).toHaveLength(1);
       expect(second.proposals[0].id).not.toBe(first.proposals[0].id);
       expect(second.proposals[0].payload).not.toEqual(first.proposals[0].payload);
-      expect(second.later).toEqual([]);
+      // An event saves only its title, so the words of its day come back.
+      expect(second.later).toEqual(two.kind === "event" ? ["8 feb"] : []);
       expect(rows.map((p) => p.status)).toEqual(["pending", "pending"]);
       expect((await sort(two, twoText)).proposals.map((p) => p.id)).toEqual([second.proposals[0].id]);
       expect(rows).toHaveLength(2);
@@ -309,10 +311,10 @@ describe("reading the AI's answer", () => {
     expect(later("buy tape and the blue thing", ["buy tape", 0.9], ["buy tape and the blue thing", 0.2])).toEqual(["and the blue thing"]);
     // The AI said nothing about it.
     expect(later("buy milk, eggs, bread. Call Sam", ["buy milk", 0.9], ["Call Sam", 0.9])).toEqual(["eggs", "bread."]);
-    // Words around a task, and the name of its project, are not lost things.
-    expect(later("ok so the shed, need to buy paint today", ["buy paint", 0.9, "shed"])).toEqual([]);
+    // The name of its project stands on the card, and "need to" is only a lead-in. Any other word comes back.
+    expect(later("ok so the shed, need to buy paint today", ["buy paint", 0.9, "shed"])).toEqual(["ok so the", "today"]);
     // A letter inside another word is not a part of the text.
-    expect(later("buy a tape today", ["buy a tape", 0.9], ["y", 0.1])).toEqual([]);
+    expect(later("buy a tape today", ["buy a tape", 0.9], ["y", 0.1])).toEqual(["today"]);
   });
   test("unsure words that a card does not save come back, whichever quote is the longer one", () => {
     const text = "Buy tape and maybe the blue thing";
@@ -341,7 +343,7 @@ describe("reading the AI's answer", () => {
     const tapes = "Buy tapes and maybe the blue thing";
     expect(later(["Buy tape", tapes], tapes, tapes)).toEqual([tapes]);
     const pages = "read example.org/A or read example.org/a";
-    expect(later(["Read example.org/a", pages], "read example.org/A", pages)).toEqual(["read example.org/A"]);
+    expect(later(["Read example.org/a", pages], "read example.org/A", pages)).toEqual(["read example.org/A or"]);
     // The card saves these words: a title, or a note with the person's own text.
     expect(later(["Buy tape", text], "tape")).toEqual([]);
     expect(later(["Shopping", text, "note"], "maybe the blue thing")).toEqual([]);
@@ -937,6 +939,7 @@ beforeAll(async () => {
     ],
   });
   if (!built.success) throw new AggregateError(built.logs);
+  // Keep the dialog bundle’s event helpers out of window, as in the app.
   captureBundle = await built.outputs[0].text();
   const executablePath = [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync);
   captureBrowser = await launchChrome({ executablePath, args: ["--no-sandbox"] });
@@ -1021,7 +1024,7 @@ async function openCaptureScreen(
     return route.fulfill({ json: { proposals: pending } });
   });
   await page.goto(`${captureOrigin}/`);
-  await page.addScriptTag({ content: captureBundle });
+  await page.addScriptTag({ type: "module", content: captureBundle });
   await page.getByLabel("What’s on your mind?").waitFor();
   return page;
 }
@@ -1285,7 +1288,7 @@ test("a folded edit and the box survive reload, failed load, retry and an answer
     await page.route("**/api/flow/capture", (route) =>
       route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
     await page.reload();
-    await page.addScriptTag({ content: captureBundle });
+    await page.addScriptTag({ type: "module", content: captureBundle });
     await page.getByRole("button", { name: "Try again" }).click();
     await see(box).toHaveValue("שכר דירה $ 900");
     await see(summary).toHaveText("From before (2)");
@@ -1313,7 +1316,7 @@ async function revisit(page: Page, busy = false) {
     document.body.append(fieldset);
     fieldset.append(document.querySelector("main")!);
   });
-  await page.addScriptTag({ content: captureBundle });
+  await page.addScriptTag({ type: "module", content: captureBundle });
   await page.getByLabel("What’s on your mind?").waitFor();
 }
 

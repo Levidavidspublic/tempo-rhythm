@@ -3,9 +3,10 @@ import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
-import { crisis } from "./Personal";
+import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, To, useFlow } from "./ui";
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 
 export type CaptureDraft = {
   text: string;
@@ -287,6 +288,7 @@ function Cards({
               </label>
             )}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            <ReplyHelp text={p.why} quoted />
           </li>
         ))}
       </ul>
@@ -315,6 +317,7 @@ function FromBefore({
             {notes[p.id] && <p>{notes[p.id]}</p>}
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            <ReplyHelp text={p.why} quoted />
           </li>
         ))}
       </ul>
@@ -365,6 +368,7 @@ export function Capture() {
     }
     updateCard(next);
   }
+  const [modelFailed, setModelFailed] = useState(false);
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
@@ -374,7 +378,11 @@ export function Capture() {
   const staleIds = useRef(new Set<string>());
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
-  const worried = crisis(text);
+  const [reply, setReply] = useState<string>();
+  const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const gate = useHelpGate();
+  const worried = gate.read(text);
   const tooLong = text.length > MAX_TEXT;
   const [entryStart] = useState(() => cal.startOfDay(day));
   const grouped = groupCards(cards, result, entryStart);
@@ -450,19 +458,25 @@ export function Capture() {
   }
   // Not through run(): it would say "Saved", and sorting saves nothing.
   function trySort() {
+    if (worried) return setHelp("send");
     if (stopForOpenCard()) return;
     void sort();
   }
   async function sort() {
     setPins(pinsNow());
     setResult([]);
+    setModelFailed(false);
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[] }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[]; help?: string; modelFailed?: boolean }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
+      setReply(out.help);
+      if (out.help) return;
+      if (!Array.isArray(out.later) || !Array.isArray(out.proposals)) fail("unavailable");
+      setModelFailed(!!out.modelFailed);
       const held = pinsNow();
       setPins(held);
       for (const next of out.proposals) {
@@ -474,6 +488,7 @@ export function Capture() {
       setResult(ids);
       setSorted({ ids, later: out.later });
     } catch (error) {
+      setModelFailed(true);
       run(() => Promise.reject(error));
     } finally {
       setSorting(false);
@@ -488,6 +503,8 @@ export function Capture() {
     });
   }
   function edit(next: string) {
+    gate.reset();
+    setHelp("typing");
     set(next);
     setSorted(undefined);
   }
@@ -497,6 +514,7 @@ export function Capture() {
         <section className="capture">
           <p className="quiet">Everything. Any order. Fragments are fine.</p>
           <Area
+            ref={box}
             label="What’s on your mind?"
             rows={8}
             value={text}
@@ -509,17 +527,13 @@ export function Capture() {
               This is a lot at once. Sort the first part, then the rest. {MAX_TEXT} characters fit.
             </p>
           )}
-          {worried ? (
-            <div role="alert">
-              <h2>Help is available</h2>
-              <p>
-                If you are in danger or thinking of hurting yourself, contact your local emergency
-                number now. Reach out to someone you trust. In Israel, call 101 for an emergency or
-                1201 for emotional support.
-              </p>
+          <ReplyHelp text={reply} />
+          {modelFailed && <HelpDoor failure />}
+          {worried && help !== "closed" ? (
+            <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
-            </div>
+            </Help>
           ) : (
             !mock && (
               <div className="capture-sort">
@@ -612,7 +626,12 @@ export function Capture() {
         {!!decided.length && (
           <section>
             <h2>Earlier decisions</h2>
-            {decided.map((p) => <ProposalCard key={p.id} proposal={p} area="capture" onChange={change} />)}
+            {decided.map((p) => (
+              <div key={p.id}>
+                <ProposalCard proposal={p} area="capture" onChange={change} />
+                <ReplyHelp text={p.why} quoted />
+              </div>
+            ))}
             {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
           </section>
         )}
