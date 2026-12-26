@@ -549,6 +549,102 @@ describe("the guide in a browser", () => {
     expect(looks[1].current).toBeNull();
     await p.close();
   }, 12000);
+  test.each([
+    ["Look again", "Done, next"],
+    ["Done, next", "Look again"],
+  ])("queued %s then %s confirms once at the original deadline", async (first, second) => {
+    const { p, looks } = await shared();
+    await button(p, first).click();
+    await p.getByText(/again in a moment/).waitFor();
+    await p.clock.runFor(6000);
+    await button(p, second).click();
+    expect(looks.length).toBe(1);
+    await p.clock.runFor(5000);
+    await p.waitForTimeout(200);
+    expect(looks.length).toBe(2);
+    expect(looks[1].done).toEqual([nameStep]);
+    expect(looks[1].current).toBeNull();
+    await p.clock.runFor(11000);
+    expect(looks.length).toBe(2);
+    await p.close();
+  });
+  test("queued look is cancelled by Stop even after confirmation", async () => {
+    const { p, looks } = await shared();
+    await button(p, "Look again").click();
+    await button(p, "Done, next").click();
+    await p.getByText(/again in a moment/).waitFor();
+    await button(p, "Stop sharing").click();
+    await p.clock.runFor(22000);
+    expect(looks.length).toBe(1);
+    expect(await button(p, "Share a window").isEnabled()).toBe(true);
+    await p.close();
+  });
+  test("pending looks and retries disable the actions and keep Stop focused through an error", async () => {
+    const { p } = await shared();
+    const requests: Input[] = [];
+    for (const retry of [false, true]) {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await p.route("**/api/flow/guide", async (r) => {
+        requests.push(r.request().postDataJSON());
+        await wait;
+        if (!retry) return r.fulfill({ status: 503, json: { error: "unavailable" } });
+        return r.fulfill({ json: { sees: "Form", step: emailStep, finished: false } });
+      });
+      await p.clock.fastForward(11000);
+      const action = button(p, retry ? "Try again" : "Look again");
+      expect(await action.isEnabled()).toBe(true);
+      await action.click();
+      await p.getByText("Looking now…").waitFor();
+      for (const name of retry ? ["Try again"] : ["Done, next", "Look again"]) {
+        const control = button(p, name);
+        expect(await control.isVisible()).toBe(true);
+        expect(await control.ariaSnapshot()).toContain("[disabled]");
+        await control.evaluate((el: HTMLButtonElement) => el.click());
+      }
+      expect(await button(p, "Stop sharing").evaluate((el) => el === document.activeElement)).toBe(true);
+      await p.clock.runFor(11000);
+      expect(requests.length).toBe(retry ? 2 : 1);
+      release();
+      await p.getByText(retry ? emailStep : /service is busy/).waitFor();
+    }
+    expect(requests[1].done).toEqual([]);
+    expect(requests[1].current).toBe(nameStep);
+    expect(await button(p, "Done, next").isEnabled()).toBe(true);
+    expect(await button(p, "Look again").isEnabled()).toBe(true);
+    await p.close();
+  });
+  test.each([390, 1280])("Hebrew step and reminder align to the right at %d", async (width) => {
+    const { p } = await screen(width);
+    await p.getByLabel("What do you want to do?").fill("הרשמה");
+    const reply = JSON.parse(guideReplies["tool:guide-name-he"]);
+    await p.route("**/api/flow/guide", (r) => r.fulfill({ json: reply }));
+    if (width === 1280) await button(p, "Share a window").click();
+    else
+      await p.locator("input[capture]").setInputFiles({
+        name: "form.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(part(blank).data, "base64"),
+      });
+    await p.getByText(reply.step).waitFor();
+    const lines = await p.locator(".guide-scene h2, .guide-scene h2 + *").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const first = range.getClientRects()[0];
+        return {
+          rtl: getComputedStyle(node).direction === "rtl",
+          right: Math.abs(node.parentElement!.getBoundingClientRect().right - first.right) < 1,
+          top: first.top,
+        };
+      }),
+    );
+    expect(lines.map(({ rtl, right }) => rtl && right)).toEqual([true, true]);
+    expect(lines[1].top).toBeGreaterThan(lines[0].top);
+    await p.close();
+  });
   test("a request for a clearer picture can be retried without confirming the step", async () => {
     const { p, looks } = await shared();
     const unclear = JSON.parse(guideReplies["tool:guide-unknown"]);
@@ -790,6 +886,8 @@ describe("the guide in a browser", () => {
       ).toEqual(["ended", "ended"]);
       expect(await p.getByText(nameStep).count()).toBe(0);
       expect(looks).toHaveLength(1);
+      if (stop === "Stop sharing" || stop === "browser")
+        expect(await button(p, "Share a window").isEnabled()).toBe(true);
       expect(await p.evaluate(() => (window as any).calls)).toEqual(["share"]);
       await p.close();
     }, 9000);
