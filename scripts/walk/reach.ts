@@ -158,7 +158,10 @@ export const steps: AreaStep[] = [
 			assert.equal(sent.length, 1);
 			assert.equal(sent[0].kind, "evening");
 			assert(sent[0].body.includes(title));
-			await inEvening(walk, sent[0].id, () => expect(card(walk).locator(".reach-said")).toHaveText(sent[0].body));
+			await inEvening(walk, sent[0].id, async () => {
+				await expect(card(walk).locator(".reach-said")).toHaveText(sent[0].body);
+				await fits(walk);
+			});
 			// Three moments, three rows, in that day.
 			const day = await walk.rows`select kind from coach_outreach where user_id = ${walk.user.id} and sent_at >= ${at(2, "00:00")} and sent_at < ${at(3, "00:00")}`;
 			assert.deepEqual(day.map((r: { kind: string }) => r.kind).sort(), ["evening", "morning", "start"]);

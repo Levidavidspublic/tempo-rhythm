@@ -172,20 +172,45 @@ describe("F2 the hours fill the sheet", () => {
   }, 30000);
 });
 
+/** Which painted numbers touch "Now". What is painted comes from the text and its real clipping, not from any flag. */
+const touching = (page: Page) => page.evaluate(() => {
+  const now = (document.querySelector(".cal-now span") as HTMLElement).getBoundingClientRect();
+  const painted = [...document.querySelectorAll<HTMLElement>(".cal-hour span")].flatMap((el) => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const [t, b, css] = [text.getBoundingClientRect(), el.getBoundingClientRect(), getComputedStyle(el)];
+    let [left, top, right, bottom] = [t.left, t.top, t.right, t.bottom];
+    const clip = (x: number, y: number) => {
+      left = Math.max(left, b.left + x);
+      top = Math.max(top, b.top + y);
+      right = Math.min(right, b.right - x);
+      bottom = Math.min(bottom, b.bottom - y);
+    };
+    if (css.overflow !== "visible") clip(0, 0);
+    const inset = /^inset\(([\d.]+)%\)$/.exec(css.clipPath);
+    if (inset) clip((b.width * Number(inset[1])) / 100, (b.height * Number(inset[1])) / 100);
+    return right - left <= 1 || bottom - top <= 1 ? [] : [{ name: el.textContent, left, top, right, bottom }];
+  });
+  return {
+    touch: painted.filter((b) => b.bottom > now.top && b.top < now.bottom && b.right > now.left && b.left < now.right).map((b) => b.name),
+    count: painted.length,
+  };
+});
+
 describe("F3 Now and the numbers of the hours", () => {
+  test("the check sees a number that is painted under Now, whatever its flag says", async () => {
+    const page = await show("/calendar", sizes[0], { now: "06:00" });
+    expect((await touching(page)).touch).toEqual([]);
+    await page.addStyleTag({ content: ".tf .cal .cal-hour span[data-covered=true]{width:max-content;height:auto;overflow:visible;clip-path:none}" });
+    expect((await touching(page)).touch).toEqual(["6 AM"]);
+    await page.close();
+  }, 30000);
   for (const [size, theme] of sizes.flatMap((s) => [[s, "light"], [s, "dark"]] as const))
     test(`never touch, and no other number goes, at ${size[0]} in ${theme}`, async () => {
       for (const locale of ["en-US", "en-GB"])
         for (const now of ["06:00", "06:08", "06:15", "06:22", "06:26", "06:40", "06:52", "06:58"]) {
           const page = await show("/calendar", size, { now, locale, theme });
-          const found = await page.evaluate(() => {
-            const now = (document.querySelector(".cal-now span") as HTMLElement).getBoundingClientRect();
-            const hours = [...document.querySelectorAll<HTMLElement>(".cal-hour span:not([data-covered=true])")];
-            return {
-              touch: hours.filter((el) => { const b = el.getBoundingClientRect(); return b.bottom > now.top && b.top < now.bottom && b.right > now.left && b.left < now.right; }).map((el) => el.textContent),
-              count: hours.length,
-            };
-          });
+          const found = await touching(page);
           expect([locale, now, found.touch]).toEqual([locale, now, []]);
           expect(found.count).toBeGreaterThanOrEqual(23);
           await page.close();
@@ -341,6 +366,7 @@ describe("F5 one clock on one card", () => {
       const card = page.locator(".reach-card");
       await seen(card).toContainText(body);
       expect((await card.innerText()).match(/\d{1,2}:\d\d( [AP]M)?/g)).toHaveLength(1);
+      expect(await card.locator("time").innerText()).toBe("");
       await page.close();
     }
   }, 30000);

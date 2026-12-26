@@ -112,7 +112,7 @@ export function CoachMessage({
   const { cal } = useFlow();
   const { from, open, later } = said[item.kind];
   // The sentence of a morning or a start names hours itself, as it was sent. One card has one clock.
-  const clock = item.kind === "morning" ? "This morning" : item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
+  const clock = item.kind === "morning" || item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
   return (
     <>
       <div className="line">
