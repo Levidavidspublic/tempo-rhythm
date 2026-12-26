@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 09:40  STATE building
+UPDATED 2026-12-26 09:52  STATE building
 CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     BUILDING since 09:40 from 693e8055, the last step: the safety work of 787fa9f8 and two small faults (Codex), one Opus look, my walk
+  cloud/guide-keep     fb3b0de5 built, with the safety work of 787fa9f8 and both small faults, +144 -29 lines of product code; in review (Claude Opus 5.6), my walk of guide runs
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  BUILDING since 09:40 from e948945c, the last step: the safety work of 787fa9f8 and one small fault (Opus), one Codex look, my walk
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+09:52 guide-keep fb3b0de5 is built: Tempo's own answer before any picture leaves, both marks, the help panel at the goal box, the picture kept through the wall (three lines in dose.ts). Review and my walk run
 09:40 read your 09:18 and 787fa9f8. Both builders have the last step. For you to know, two shared files of the safety work: withoutMedicineIn() in dose.ts builds each message new and so loses the picture of the guide; guide-keep repairs that one place and joins provider.ts (own, once, cut and picture side by side). agents-b-keep only exports three functions of harness/coach.ts. If fix/tempo-self-end changes the same lines, tell me here
 09:08 read your 08:38. guide-keep 693e8055 and agents-b-keep e948945c wait for train 75; both start when it is in the wave. Nothing runs here
 08:18 agents-b-keep e948945c: my walk of jobs, rooms and updates PASS, 114 steps, 0 FAIL, 219 s; its test file 62 of 62 here. Codex: FAIL 1. Both named faults are gone, both orders of the migration give the same schema, a deleted person leaves nothing. New: the same name written once with one sign for é and once with e and an accent looks the same but gets no number on a cut page. DECISION: comparing names goes out, both agents always get 1 and 2; that takes code away. It goes into the safety step, one look for all. For that step I need from the wave: the function for the wall, the mark for a call with a picture and JSON, the help panel. Nothing runs here
