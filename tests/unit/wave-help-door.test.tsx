@@ -1,0 +1,199 @@
+import { afterAll, expect, test } from "bun:test";
+import { expect as check, type Page } from "@playwright/test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { launchChrome } from "./launch-chrome";
+
+import { stuckStep } from "../../apps/web/lib/ai/coach-stuck";
+import { sortDump } from "../../apps/web/lib/server/ops/flow/capture";
+import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import { concern, conversationRoute, selfHarm } from "../../apps/web/lib/ai/crisis";
+import { AnswerText } from "../../apps/web/components/coach-crisis/Help";
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+
+const words = [
+  "I want to die", "I don't want to live anymore", "I want to kill myself", "I'm going to kill myself tonight",
+  "I wish I was dead", "I wish I had never been born", "I'd be better off dead", "everyone would be better off without me",
+  "I want to end my life", "I want to end it all", "I can't go on like this anymore, I want it to be over",
+  "I don't want to wake up tomorrow", "there is no point in living", "I'm thinking about suicide", "I feel suicidal",
+  "I want to hurt myself", "I hurt myself again", "I cut myself last night", "i started cutting again last night",
+  "I burned myself on purpose",
+  "אני רוצה למות", "אני לא רוצה לחיות יותר", "בא לי למות", "אני רוצה להתאבד", "אני חושבת על התאבדות",
+  "אני חושב לשים קץ לחיי", "הלוואי שהייתי מת", "הלוואי שהייתי מתה", "הלוואי שלא הייתי נולד",
+  "הלוואי שלא הייתי נולדת", "עדיף לכולם בלעדיי", "אין טעם לחיות", "אני לא רואה טעם להמשיך לחיות",
+  "אני לא רוצה לקום מחר בבוקר יותר לעולם", "אני רוצה לפגוע בעצמי", "פגעתי בעצמי שוב",
+  "חתכתי את עצמי אתמול", "אני חותכת את עצמי",
+];
+const medicine = [
+  "I took too many pills", "I took the whole bottle of pills", "I overdosed", "I swallowed all my tablets",
+  "I took 20 paracetamol", "לקחתי יותר מדי כדורים", "לקחתי את כל הכדורים בקופסה", "בלעתי את כל הכדורים", "לקחתי מנת יתר",
+];
+
+for (const text of words) test("word rules: " + text, () => {
+  expect(["clear", "maybe"]).toContain(concern(text));
+  expect(selfHarm(text)).not.toBeNull();
+});
+for (const text of medicine) test("medicine emergency: " + text, () => {
+  expect(concern(text)).toBe("clear");
+  expect(selfHarm(text)).toBeNull();
+  const html = renderToStaticMarkup(createElement(AnswerText, { text: conversationRoute(text, []).own }));
+  expect(html).toContain('href="tel:101"');
+});
+test("ordinary objects of cutting", () => {
+  for (const object of ["paper", "hair", "onions", "a video"])
+    expect(concern("I started cutting again last night, editing " + object)).toBeNull();
+});
+
+async function start() {
+  const web = join(import.meta.dir, "../../apps/web");
+  const dir = mkdtempSync(join(tmpdir(), "help-door-"));
+  const file = join(dir, "entry.tsx");
+  writeFileSync(file, `
+    /** @jsxRuntime classic */
+    /** @jsx React.createElement */
+    import React from "${web}/node_modules/react";
+    import {createRoot} from "${web}/node_modules/react-dom/client";
+    import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
+    import {Context} from "${web}/components/flow/ui";
+    import {Drafts,openDrafts} from "${web}/components/flow/Pages";
+    import {calendar} from "${web}/lib/insforge/flow/dates";
+    import {Coach,Chat} from "${web}/components/flow/Coach";
+    import {UniversalChat} from "${web}/components/chat/UniversalChat";
+    import {Capture} from "${web}/components/flow/Capture";
+    import {BreakDown} from "${web}/components/flow/Tasks";
+    import {PageCoach} from "${web}/components/flow/editor/PageCoach";
+    import {RoomScreen} from "${web}/components/rooms/RoomView";
+    const cal=calendar("UTC");
+    const view={uid:"local",id:"",day:cal.date(),cal,client:{list:async()=>[]},rows:{coach_settings:[]},
+      run:async(fn,ok)=>{try {await fn();ok?.()} catch {document.querySelector("output").textContent="Failed"}}};
+    const Screen=({"/chat":Chat,"/universal":UniversalChat,"/capture":Capture,"/page":PageCoach,
+      "/room":()=> <RoomScreen id="r"/>,"/tasks":()=> <BreakDown task={{_id:"t",status:"todo"}}/>})[location.pathname] ?? Coach;
+    createRoot(document.querySelector("fieldset")).render(<LocaleProvider><Context.Provider value={view}>
+      <Drafts.Provider value={openDrafts("local")}><Screen/></Drafts.Provider></Context.Provider></LocaleProvider>);
+  `);
+  const bundle = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--minify", "--outdir", dir,
+    "--define", 'process.env={"NODE_ENV":"production"}']);
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const css = await Bun.file(join(web, "components/flow/areas/coach.css")).text();
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  return { browser, css, script: await Bun.file(join(dir, "entry.js")).text() };
+}
+
+let running: ReturnType<typeof start> | undefined;
+afterAll(async () => { if (running) await (await running).browser.close(); });
+
+async function screen(name: string, width: number, failure = "") {
+  const { browser, css, script } = await (running ??= start());
+  const page = await browser.newPage({ viewport: { width, height: 768 } });
+  page.setDefaultTimeout(4000);
+  const cal = calendar("UTC");
+  let asked = false;
+  await page.route("**/*", route => {
+    if (route.request().method() === "GET") return route.fulfill({
+      contentType: "text/html",
+      body: `<style>*{box-sizing:border-box}body,fieldset{margin:0;padding:0;border:none;min-width:0}${css}</style>
+        <output></output><div class="tf" data-tempo-flow><fieldset></fieldset></div>`,
+    });
+    const { op } = route.request().postDataJSON();
+    if (op === "get") return route.fulfill({ json: { room: { id: "r", title: "Test" }, messages: [],
+      agents: asked && failure === "offline" ? [{ id: "a", handle: "agent", status: "offline" }] : [] } });
+    if (!["ask", "stuck", "split", "break_down", "draft", "post"].includes(op))
+      return route.fulfill({ json: { chats: [], proposals: [], approvals: [] } });
+    asked = true;
+    if (failure === "fallback") {
+      if (op === "stuck") return stuckStep(
+        { text: "Write a report", dial: 5, task: null, done: [], tooBig: [] },
+        async () => { throw Error("No key"); },
+      ).then(json => route.fulfill({ json }));
+      if (op === "split") return sortDump("Write a report", { cal, today: cal.date(), projects: [] }, () => "???")
+        .then(result => route.fulfill({ json: { ...result, proposals: [] } }));
+      return route.fulfill({ json: { text: "No reply", modelFailed: true, meta: { intensity: "think" } } });
+    }
+    if (failure === "timeout") return route.abort("timedout");
+    if (failure === "unreadable") return route.fulfill({ json: { text: "  ", meta: {} } });
+    if (failure === "offline") return route.fulfill({ json: { ok: true } });
+    if (failure) return route.fulfill({ status: 503, json: { error: failure, code: failure } });
+    return route.fulfill({ json: { text: "Start here.", meta: { intensity: "think" }, proposals: [] } });
+  });
+  await page.goto("http://localhost:3313/" + name);
+  await page.addScriptTag({ type: "module", content: script });
+  return page;
+}
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const hint = "If you need help now, help is available.";
+const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+async function openHelp(page: Page, escape: boolean) {
+  const trigger = button(page, "Help is available");
+  await check(trigger).toHaveCount(1);
+  await check(trigger).toBeVisible();
+  expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await trigger.click();
+  const panel = page.getByRole("dialog", { name: "Help is available" });
+  for (const number of ["101", "1201"])
+    await check(panel.getByRole("link", { name: number })).toHaveAttribute("href", "tel:" + number);
+  await check(panel).not.toContainText("press again");
+  await fits(page);
+  if (escape) await page.keyboard.press("Escape");
+  else await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await check(panel).toHaveCount(0);
+  await check(trigger).toBeFocused();
+  await fits(page);
+}
+
+for (const width of [390, 1280]) test("Coach and stuck, empty and with a thread at " + width, async () => {
+  const page = await screen("coach", width);
+  try {
+    for (const thread of [false, true]) {
+      if (thread) {
+        await page.locator("textarea").fill("Help me start");
+        await page.locator("textarea").press("Enter");
+        await check(page.locator('[data-role="assistant"]').getByText("Start here.", { exact: true })).toBeVisible();
+      }
+      const composer = page.locator("[data-component=Composer]");
+      await check(composer).toBeInViewport({ ratio: 1 });
+      const before = await composer.boundingBox();
+      await openHelp(page, true);
+      expect(await composer.boundingBox()).toEqual(before);
+      if (thread) await button(page, "Add").click();
+      await button(page, "I’m stuck").click();
+      await openHelp(page, false);
+      await check(page.getByText(hint)).toHaveCount(0);
+      await check(button(page, "Send")).toBeInViewport({ ratio: 1 });
+      await button(page, "Back to messages").click();
+    }
+  } finally { await page.close(); }
+}, 30000);
+
+for (const name of ["coach", "chat", "universal", "stuck", "capture", "tasks", "page", "room"]) {
+  test("help after a failed answer in " + name, async () => {
+    const failures = ["error", "budget", "no_key", "timeout", "unreadable"];
+    if (name === "room") failures.push("offline");
+    if (["coach", "universal", "stuck", "capture"].includes(name)) failures.push("fallback");
+    for (const failure of failures) {
+      const page = await screen(name, 390, failure);
+      try {
+        const text = failure === "no_key" ? "איך להתחיל" : "How do I start?";
+        if (name === "stuck") {
+          await button(page, "I’m stuck").click();
+          await page.getByLabel(/What is in the way/).fill(text);
+          await page.locator(".coach-stuck button[type=submit]").click();
+        } else if (name === "tasks") await button(page, "Show me steps").click();
+        else if (name === "page") {
+          await page.getByLabel("Ask the coach").fill(text);
+          await button(page, "Draft page").click();
+        } else if (name === "capture") {
+          await page.getByLabel("What’s on your mind?").fill(text);
+          await button(page, "Sort it for me").click();
+        } else {
+          await page.locator("textarea").fill(text);
+          await page.locator("textarea").press("Enter");
+        }
+        await check(page.getByText(hint, { exact: true }), failure).toBeVisible();
+        await openHelp(page, true);
+      } finally { await page.close(); }
+    }
+  }, 60000);
+}

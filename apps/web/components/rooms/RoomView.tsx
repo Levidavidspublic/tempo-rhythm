@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { type Brief, type BriefEdit, normalizeBrief } from "@/lib/rooms/brief";
 import { type ApprovalRow, itemFromApproval, type NeedsYouItem } from "@/lib/rooms/needs-you";
+import { didNotCome } from "@/lib/ai/cut";
 import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
 import { AgentStrip } from "./AgentStrip";
 import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
@@ -75,6 +76,10 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const { t } = useLocale();
   const id = useId();
   const { room, agents, messages } = props;
+  // The post can succeed even when a room agent times out or returns no words.
+  const last = messages.at(-1);
+  const modelFailed = agents.some(a => a.status === "failed" || a.status === "offline") ||
+    (last?.sender_kind === "agent" && last.body === didNotCome(last.body));
   return (
     <div
       data-component="RoomView"
@@ -190,6 +195,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           agents={agents}
           busy={props.busy}
           error={props.error}
+          modelFailed={modelFailed}
           initialValue={props.initialDraft}
           onSend={props.onSend}
         />

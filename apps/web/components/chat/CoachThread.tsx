@@ -1,3 +1,4 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -153,6 +154,7 @@ export function CoachThread({
     );
   }
   const draft = panel === "draft";
+  const failed = (!!props.error && phase === "Answer failed.") || !!last?.modelFailed;
   const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
   return (
@@ -300,6 +302,7 @@ export function CoachThread({
           )}
         </div>
       )}
+      {failed && panel !== "step" && <div className="line"><HelpDoor failure /></div>}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
       <form
         data-component="Composer"
@@ -358,6 +361,7 @@ export function CoachThread({
               onChange={(e) => props.onIntensity(e.target.value as Intensity)}
             />
           )}
+          {!failed && panel !== "step" && <HelpDoor />}
           {busy && phase ? (
             <Button
               key="stop"

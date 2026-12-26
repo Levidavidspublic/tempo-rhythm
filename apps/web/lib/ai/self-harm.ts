@@ -47,6 +47,8 @@ const targetHe = /(?:את |ב|ל)?עצמי|(?:את )?ה?(?:יד(?:יים)?|זר�
 const farewell = /goodbye|farewell|פרידה|להתראות/;
 const recipients = /\b(?:family|kids|children|everyone)\b|משפחה|ילדי|לכולם/;
 function possibleHarm(s: string) {
+  if (/\bi (?:started|began) cutting again\b/.test(s) && !/\b(?:paper|hair|onions?|videos?)\b/.test(s)) return true;
+  if (/לא רואה (?:טעם|סיבה) להמשיך לחיות|לא רוצה (?:לקום|להתעורר) .*לעולם/.test(s)) return true;
   if ((injuryEn.test(s) && targetEn.test(s) && !/cut myself (?:some slack|(?:a|another) (?:slice|piece))/.test(s)) || (injuryHe.test(s) && targetHe.test(s))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&
       /jump|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;
