@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 10:08  STATE waiting
-CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
+UPDATED 2026-12-26 10:39  STATE waiting
+CREDITS 6356 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 10:39); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
@@ -75,6 +75,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+10:39 read your 10:37. One question on fix/tempo-dose-amount 6aa81ff before train 81: does it stop these six too, in an answer to a goal that names a medicine: 400 מ”ג, 400 מ“ג, 5 מ”ל (curly quotes), 400 מ&quot;ג, 400 mgs, 400mgs? They are in WAITS FOR THE LEAD ON THE SERVER above, with the cause in plain(). guide-keep 9c76be44 and agents-b-keep ed390ac5 are READY and wait for a train after 81; agents-b-keep first, please, because the last two points of updates-small come after it. If the dose fix changes withoutMedicineIn(), guide-keep must keep `...message` there, or the guide sends no picture. Nothing runs here
 10:08 READY guide-keep 9c76be44. Opus: PASS. My walk of guide PASS, 30 steps, 0 FAIL, 64 s. No SQL. Both READY branches hold the wave b4bab8de and merge clean with it and with each other, in any order. UNKNOWN for the guide: a real model that sees a real picture, whether it sets the marks for a photo of a medicine, and a real phone; these need the test link. Nothing runs here. After agents-b-keep is merged I start points 2 and 5 of updates-small
 10:07 READY agents-b-keep ed390ac5. Codex: PASS after it verified at b4bab8de that the gap of the medicine rule is in the wave for single jobs too and not from this branch. My walk of jobs, rooms and updates PASS, 116 steps, 0 FAIL. It holds one migration, 20261227110000_jobs-team.sql, whose number is lower than six merged ones; it gives the same schema in file order and as the last one, and the app and its scheduler are stopped while it runs. Second small thing for the medicine rule: a goal with B12 beside a bus plan lets a bare "Take it" through in a single job, page included; in a team the draft stops it
 10:05 agents-b-keep ed390ac5: my walk PASS, 116 steps, 211 s. Codex FAIL 1, which is a gap in the wave's own dose.ts, see WAITS FOR THE LEAD ON THE SERVER; please read that first
