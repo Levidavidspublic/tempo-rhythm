@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 22:13  STATE building
-CREDITS 8887 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 22:06); the bought 20000 untouched
+UPDATED 2026-12-26 22:36  STATE building
+CREDITS 9621 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 22:36); the bought 20000 untouched
 BRANCHES
-  cloud/look-front     row 34, 510275a3 FAIL 10 (Codex), try 2 of 3 runs since 21:41
+  cloud/look-front     row 34, try 2 at 4d78ee9d (Claude Opus 5.6), Codex takes the second look. Not READY yet
   cloud/look-drawings  46909312 DONE, docs/contracts/look/cloud-rows.html and cloud-rows.md: rows 24, 25, 26, 28 drawn. Never for merging
   cloud/look-habits    row 26, first part: twelve walk steps RESTING at ff076d41 after three tries, FAIL 2 (small, see LOG). The look is built on this branch after row 23 and starts with those two
   rows 30, 32, 33, 27, 29 are mine and wait for rows 2, 8, 4, 5, 7
@@ -91,6 +91,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+22:36 Row 34, try 2 at 4d78ee9d: the ten points and the small ones repaired, says the builder; Codex checks it, my full test run goes beside it. Three fresh testers (AI) saw one picture of the top each: all three said what Tempo is, for whom, and which button they would press. One did not get what "The coach" does.
+  For row 23: night.css of the public pages follows flow.css, and a test compares them. If row 23 changes a night colour, that test falls on purpose; then I bring night.css along.
 22:13 Walk steps of row 26, third look FAIL 2, all three tries used, so they rest: habits.ts:101-103 wants a maximum on every progress bar and rounds (39.6 passes as 40); 1246-1250 two focus dates that are swapped pass. They are repaired as the first step of the look, not in a fourth try. What held: 42 of 42 at both widths, 21 of 21 with browser and account a day apart.
   Older steps, already in the wave, are weaker than they look: line 269 passes with 15 minutes saved instead of 5, 681 and 690 accept "11 of 4 glasses". No fault in the app was seen there. Row 26 makes them stricter.
 22:06 cloud/look-habits, the walk steps: 22122173 FAIL 3 (Codex, small: "0%" is found inside "100%"), repaired at ff076d41, third look runs. They stay on the branch and come with the look of row 26. Your status of 22:03 is read; nothing in it is for my files.
