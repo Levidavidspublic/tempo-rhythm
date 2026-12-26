@@ -186,7 +186,7 @@ function details({ kind, payload: p }: Proposal, cal: Cal) {
         : kind === "memory"
           ? [text(p.sector)]
           : [
-              typeof p.dueAt === "number" && `due ${moment(p.dueAt, cal)}`,
+              typeof p.dueAt === "number" && `due ${text(p.dueOn) || moment(p.dueAt, cal)}`,
               typeof p.timeEstimate === "number" && `${p.timeEstimate} min`,
               p.priority && `${text(p.priority)} priority`,
               p.energy && `${text(p.energy)} energy`,
@@ -217,9 +217,11 @@ export function ProposalCard({
   proposal: given,
   area,
   onChange,
+  onRefused,
 }: {
   proposal: Proposal;
   area: FlowArea;
+  onRefused?: (proposal: Proposal) => void;
   onChange?: (proposal: Proposal, savedId?: string) => void;
 }) {
   const { run, cal } = useFlow();
@@ -242,7 +244,8 @@ export function ProposalCard({
     });
     setProposal(out.proposal);
     edit(false);
-    onChange?.(out.proposal, out.savedId);
+    if (op === "accept" && out.proposal.status === "rejected") onRefused?.(out.proposal);
+    else onChange?.(out.proposal, out.savedId);
     return out;
   }
   const line = details(proposal, cal);

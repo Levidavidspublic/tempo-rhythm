@@ -6,6 +6,7 @@ import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
+import { answerWords } from "@/lib/sources/search";
 import { keepTaskLabel } from "@/lib/ai/keep-task";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
 import { LazyArtifact } from "./LazyArtifact";
@@ -293,7 +294,7 @@ export function CoachThread({
             >
               <MessageContent>
                 <p className="tp-msg__text" dir="auto">
-                  {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
+                  {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
@@ -309,7 +310,7 @@ export function CoachThread({
                         ].filter(Boolean).join(" · ")}
                       </span>
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}
-                      <ReadAloudButton id={turn.id} text={turn.content} />
+                      <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
                     </div>
                   </>
                 )}

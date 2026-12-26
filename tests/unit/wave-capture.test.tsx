@@ -287,7 +287,7 @@ describe("reading the AI's answer", () => {
       "pay rent"
     ).items;
     expect(item).toMatchObject({ title: "pay rent", confidence: 0.7 });
-    expect(item.payload).toEqual({ title: "pay rent", doOn: "2027-01-07", dueAt: cal.at("2027-01-07") });
+    expect(item.payload).toEqual({ title: "pay rent", doOn: "2027-01-07", dueAt: cal.at("2027-01-07"), dueOn: "2027-01-07" });
   });
   test("no line is lost: every line has a card or comes back", () => {
     const text = "* call mum\n* fix the tap\n???\n* something odd. Buy tea!";

@@ -403,7 +403,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       if (proposal === "tasks")
                         return client.addPlan(
                           uid,
-                          titles.map((title, i) => ({ id: ids[i], title, dueAt: cal.at(day) }))
+                          titles.map((title, i) => ({ id: ids[i], title, ...cal.onlyDay(day) }))
                         );
                       if (proposal === "notes")
                         return create(

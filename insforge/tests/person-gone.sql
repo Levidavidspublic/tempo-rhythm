@@ -195,6 +195,11 @@ begin
       select imported,u,'word',id from public.self_words where user_id=u;
     insert into public.self_plans(user_id,local_date,memories,skills,proposals,created_at)
       values(u,current_date,'{}','{}','{}',1);
+    -- insforge/undo/tasks_due-day.sql writes the chosen days down in a table of its own. A deleted person leaves that too.
+    if to_regclass('public.tasks_due_day_undone') is not null then
+      insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
+        select id,user_id,current_date,1 from public.tasks where user_id=u limit 1;
+    end if;
     -- insforge/undo/self_1-import.sql sets these tables aside with their rows. A deleted person leaves those too.
     foreach live in array array['self_imports','self_words','self_items','self_plans']::name[] loop
       for aside in select oid::regclass as relation,oid from pg_class where relnamespace='public'::regnamespace and relkind='r'

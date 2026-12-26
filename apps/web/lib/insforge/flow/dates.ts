@@ -22,6 +22,9 @@ export function isoMonday(key: string) {
 export const clock = (minute: number) =>
   [Math.floor(minute / 60), minute % 60].map((v) => String(v).padStart(2, "0")).join(":");
 export const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/** For the model: a deadline seen from the day that is planned. SQL gives its date (dueDay of flow_today). */
+export const dueWord = (dueDay: string | null | undefined, today: string) =>
+  dueDay ? (dueDay === today ? "today" : dueDay < today ? "earlier" : "later") : null;
 export function calendar(timeZone: string) {
   const fmt = new Intl.DateTimeFormat("sv-SE", {
     timeZone,
@@ -64,6 +67,14 @@ export function calendar(timeZone: string) {
     }
     return high;
   }
+  /** What to save when the person chose only a day. dueAt stays for everything that reads a moment. */
+  const onlyDay = (day: string) => ({ dueAt: startOfDay(day), dueOn: day });
+  /** The day a task must be done by. A stored day is that day in every time zone. */
+  const dueDay = (task: { dueAt?: number | null; dueOn?: string | null }) =>
+    task.dueOn ?? (task.dueAt == null ? null : date(task.dueAt));
+  /** For a form that only has a day: what to save, and nothing when the person left it as it was shown. */
+  const dueChange = (task: { dueAt?: number | null; dueOn?: string | null }, day: string) =>
+    day === (dueDay(task) ?? "") ? {} : day ? onlyDay(day) : { dueAt: null, dueOn: null };
   function intersects(e: Row<"calendar_events">, day: string, end = shift(day, 1)) {
     if (e.startDate && e.endDate) return e.startDate < end && e.endDate > day;
     return (
@@ -72,5 +83,5 @@ export function calendar(timeZone: string) {
       (e.endsAtMs != null ? e.endsAtMs > startOfDay(day) : e.startsAtMs >= startOfDay(day))
     );
   }
-  return { timeZone, date, time, at, startOfDay, intersects };
+  return { timeZone, date, time, at, startOfDay, onlyDay, dueDay, dueChange, intersects };
 }

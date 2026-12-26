@@ -353,6 +353,11 @@
   justify-content: flex-end;
   overflow: clip;
 }
+@media (max-width: 370px) {
+  .tf[data-tempo-flow] .today-main > form.line > label {
+    flex-basis: 100%;
+  }
+}
 .tf[data-tempo-flow] .today-main > form.line input {
   flex: none;
   height: 44px;

@@ -153,6 +153,8 @@ describe("F2 the hours fill the sheet", () => {
       for (const view of size[0] === 390 ? ["Day", "3 days"] : ["Day", "3 days", "Week"]) {
         await button(page, view).click();
         await seen(page.locator(".cal")).toHaveAttribute("data-view", view);
+        // The hours of the new view are drawn anew. A quick machine asked before they stood there.
+        await page.locator(".cal-scroll").waitFor();
         const at = await page.evaluate(() => {
           const grid = document.querySelector(".cal-scroll") as HTMLElement;
           const sheet = (document.querySelector(".content") as HTMLElement).getBoundingClientRect();

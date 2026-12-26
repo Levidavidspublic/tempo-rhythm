@@ -684,7 +684,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             {task.timeEstimate
               ? task.timeEstimate + " min"
               : task.dueAt
-                ? clock.due(task.dueAt)
+                ? clock.due(task.dueAt, task.dueOn)
                 : "25 min"}
           </span>
         </Button>
