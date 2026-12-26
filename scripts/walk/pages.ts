@@ -995,6 +995,44 @@ const keepSteps: AreaStep[] = [
 
 export const steps: AreaStep[] = [
 	{
+		name: "Template retry after commit",
+		async run({ flow, rows, user, page, button, width }) {
+			const title = "Retry template " + width;
+			const body = tempoFence(newTaskBlock(title));
+			const [template] = await rows`insert into templates(user_id,name,period_type,body,created_at,updated_at)
+				values(${user.id},${title},'none',${body},1,1) returning id`;
+			const path = "templates/run/" + template.id;
+			const read = () => rows`select n.id, p.task_id from notes n left join page_tasks p on n.id=p.note_id
+				where n.user_id=${user.id} and n.title=${title}`;
+			const tasks = () => rows`select id from tasks where user_id=${user.id} and title=${title}`;
+			await flow(path);
+			let sent;
+			await page.route("**/api/flow/pages", async route => {
+				sent = route.request().postDataJSON();
+				await route.fetch({ headers: { ...route.request().headers(), "accept-encoding": "identity" } });
+				await route.abort();
+			}, { times: 1 });
+			await button("Create page").click();
+			await page.getByText(/complete this request. Please retry/).waitFor();
+			const first = await read();
+			expect(first).toHaveLength(1);
+			expect(Array.from(await tasks())).toEqual([{ id: first[0].task_id }]);
+			await expect(page.getByLabel("Page title", { exact: true })).not.toBeEditable();
+			await expect(page.getByText(/Retrying uses the original title and date/)).toBeVisible();
+			const retry = page.waitForRequest(r => r.url().endsWith("/api/flow/pages"));
+			await button("Create page").click();
+			await page.locator(".milkdown .page-tempo").waitFor();
+			expect(await read()).toEqual(first);
+			expect(Array.from(await tasks())).toEqual([{ id: first[0].task_id }]);
+			expect((await retry).postDataJSON()).toEqual(sent);
+			await flow(path);
+			await button("Create page").dblclick();
+			await page.locator(".milkdown .page-tempo").waitFor();
+			expect(await read()).toHaveLength(2);
+			expect(await tasks()).toHaveLength(2);
+		},
+	},
+	{
 		name: "First weekly task",
 		async run(area) {
 			const { flow, rows, user, page, button, width } = area;

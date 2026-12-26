@@ -10,7 +10,9 @@ import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (op === "save_tasks" || op === "from_template" || op === "create_week") {
-    const { noteId, body, title, dueAt, dueOn, before, date } = input;
+    const { noteId, body, title, dueAt, dueOn, before, date, attemptId } = input;
+    if (op === "from_template" && attemptId !== undefined &&
+        (typeof attemptId !== "string" || !validId(attemptId) || before !== "")) return fail("validation");
     if (op === "create_week" && (typeof date !== "string" || !validDay(date) ||
         week(date) !== date || before !== "" || noteId != null)) return fail("validation");
     if ((op === "save_tasks" && (typeof noteId !== "string" || !validId(noteId))) || typeof body !== "string" ||
@@ -31,6 +33,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
     });
     const result = await flowSql((name, args) => db(name, {
       ...args, previous_body: before, ...(op === "create_week" && { week_start: date }),
+      ...(op === "from_template" && attemptId !== undefined && { attempt_id: attemptId }),
     }),
       "flow_pages", u, op, { noteId, title, body, tasks, dueAt, ...(dueOn != null && { dueOn }) });
     if (op !== "create_week" || typeof result.current !== "string") return result;

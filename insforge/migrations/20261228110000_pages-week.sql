@@ -30,3 +30,28 @@ begin
   return result;
 end $$;
 revoke execute on function public.flow_pages(uuid,text,jsonb,text,date) from public, anon, authenticated;
+
+-- A template run uses its attempt ID as the page ID. The original four
+-- argument function still handles older clients without an attempt ID.
+create function public.flow_pages(u uuid, op text, a jsonb, previous_body text, attempt_id uuid)
+returns jsonb language plpgsql set search_path = pg_catalog, pg_temp as $$
+declare
+  stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
+  result jsonb;
+begin
+  if u is null or op is distinct from 'from_template' or previous_body is distinct from ''
+      or attempt_id is null then raise invalid_parameter_value; end if;
+  perform pg_advisory_xact_lock(hashtextextended(u::text, 127));
+  insert into public.notes(id,user_id,title,body,page_type,created_at,updated_at)
+    values(attempt_id,u,a->>'title','','plain',stamp,stamp)
+    on conflict (id) do nothing;
+  if not found then
+    if not exists (select from public.notes where id=attempt_id and user_id=u and deleted_at is null)
+      then return '{"error":"missing"}'; end if;
+    return jsonb_build_object('saved',true,'noteId',attempt_id);
+  end if;
+  result := public.flow_pages(u,'save_tasks',a || jsonb_build_object('noteId',attempt_id),previous_body);
+  if result->>'saved' is distinct from 'true' then raise exception 'template save failed'; end if;
+  return result;
+end $$;
+revoke execute on function public.flow_pages(uuid,text,jsonb,text,uuid) from public, anon, authenticated;
