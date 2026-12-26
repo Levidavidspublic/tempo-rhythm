@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 18:00 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 18:22 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,9 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+18:22 (26 Dec) Train 98 stopped by the lead at 18:19, nothing merged: one unit test of rare-steps still gave the Coach its tasks the old way, and the branch reads them from the day. No fault of the app. Joined with the wave and the test corrected (fix/tempo-coach-ask 15de878; 653 tests of the three files pass); Astra looks at the join beside train 100, which runs since 18:21. PASS moves the link.
+  LEAD ERROR: the joined code was not tried with the tests of both sides before the train. From now on it is.
+  Train 101 (agents-b-keep, guide-keep) waits; its joined code passes types, lint, scans, the team's tests, the guide's, the medicine and the coach tests.
 18:00 (26 Dec) TRAIN 97 MERGED (wave 04a9eb6), every check true: small-looks, coach-marks, day-end, week-task, rare-steps, view-wait. A task with only a day keeps that day and shows no hour; the first press on a weekly page saves its tasks; source marks leave the sentences.
   fix/tempo-coach-list 6acd1e2: Astra's third look FAIL 1, only in the pretend model of the tests. PARKED by the rule of three tries; its follow-up fix/tempo-coach-ask 38dc91b (one pattern and its test) has Astra's PASS and runs in train 98. Then the link moves.
   Train 99 (agents-b-keep, guide-keep) waits behind it; types, lint, scans and the team's 73 tests pass on the joined code.
