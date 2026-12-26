@@ -9,8 +9,8 @@ export function Closing({ trial }: { trial: ReactNode }) {
       style={{
         position: "relative",
         overflow: "hidden",
-        background: "var(--tp-accent)",
-        color: "var(--tp-ground)",
+        background: "var(--tf-band)",
+        color: "var(--tf-on-band)",
       }}
     >
       <svg
@@ -137,7 +137,7 @@ export function Closing({ trial }: { trial: ReactNode }) {
           <path
             d="M0 46 C60 34 110 28 170 38 C220 46 250 30 300 26 C360 22 400 40 460 36 C520 32 560 24 600 30"
             fill="none"
-            stroke="var(--tp-ground)"
+            stroke="var(--tf-on-band)"
             strokeWidth="1.6"
             opacity=".7"
           />
@@ -164,7 +164,7 @@ export function Closing({ trial }: { trial: ReactNode }) {
               fontSize: "clamp(32px,4.4vw,52px)",
               lineHeight: "1.1",
               margin: "0",
-              color: "var(--tp-ground)",
+              color: "var(--tf-on-band)",
             }}
           >
             Your brain deserves better than another to-do list.
@@ -173,12 +173,12 @@ export function Closing({ trial }: { trial: ReactNode }) {
             style={{
               fontSize: "18px",
               lineHeight: "1.6",
-              color: "var(--tp-accent-wash)",
+              color: "var(--tf-on-band-low)",
               margin: "14px 0 0",
               maxWidth: "52ch",
             }}
           >
-            We're letting people in slowly, so the coach gets to know each of you. Pour the tea and
+            We're letting people in slowly, so we can listen and fix things fast. Pour the tea and
             save your spot.
           </p>
           <div style={{ marginTop: "26px", display: "flex", flexWrap: "wrap", gap: "12px" }}>
@@ -191,8 +191,8 @@ export function Closing({ trial }: { trial: ReactNode }) {
                 minHeight: "48px",
                 padding: "0 22px",
                 borderRadius: "999px",
-                background: "var(--tp-ground)",
-                color: "var(--tp-accent)",
+                background: "var(--tf-on-band)",
+                color: "var(--tf-band)",
                 fontWeight: "600",
                 textDecoration: "none",
               }}
@@ -224,7 +224,7 @@ export function Closing({ trial }: { trial: ReactNode }) {
                 inset: "-28% -32%",
                 borderRadius: "50%",
                 background:
-                  "radial-gradient(closest-side,rgba(247,243,234,.97) 0%,rgba(247,243,234,.97) 40%,rgba(247,243,234,0) 100%)",
+                  "radial-gradient(closest-side,var(--tf-glow) 0%,var(--tf-glow) 40%,transparent 100%)",
                 opacity: ".96",
               }}
             ></div>

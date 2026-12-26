@@ -1,6 +1,8 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { dirFor, type Lang } from "@/lib/i18n";
 
 type Status = "idle" | "sending" | "joined" | "error" | "limited";
@@ -101,7 +103,7 @@ export function WaitlistView({
           >
             {text.email}
           </label>
-          <input
+          <Input
             id="tf-email-hero"
             className="tf-field"
             name="email"
@@ -130,7 +132,7 @@ export function WaitlistView({
           <label htmlFor="tf-company-hero">{text.company}</label>
           <input id="tf-company-hero" name="company" type="text" tabIndex={-1} autoComplete="off" />
         </div>
-        <button
+        <Button
           type="submit"
           className="tf-shine"
           disabled={!ready || status === "sending"}
@@ -149,7 +151,7 @@ export function WaitlistView({
           }}
         >
           {text.join}
-        </button>
+        </Button>
       </form>
       <p id="tf-waitlist-consent" style={{ color: "var(--tp-ink-muted)" }}>
         {text.consent}

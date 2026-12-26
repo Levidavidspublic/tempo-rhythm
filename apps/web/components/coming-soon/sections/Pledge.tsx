@@ -8,11 +8,11 @@ export function Pledge({ launchOnly }: { launchOnly: boolean }) {
       <div
         className="tf-glass tf-reveal"
         style={{
-          background: "rgba(251,249,244,.66)",
+          background: "var(--tf-glass-low)",
           WebkitBackdropFilter: "blur(14px) saturate(140%)",
           backdropFilter: "blur(14px) saturate(140%)",
-          border: "1px solid rgba(255,255,255,.7)",
-          boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+          border: "1px solid var(--tf-rim)",
+          boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
           borderRadius: "20px",
           padding: "28px 32px",
           display: "flex",

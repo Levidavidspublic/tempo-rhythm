@@ -1,6 +1,7 @@
 // Ported from the design export (public-coming-soon.html). Markup is the export's, converted to JSX;
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties, ReactNode } from "react";
+import { Mark } from "@/components/marketing-pages/Mark";
 
 export function Hero({ waitlist }: { waitlist: ReactNode }) {
   return (
@@ -640,22 +641,20 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
             style={
               {
                 "--i": "0",
-                background: "rgba(251,249,244,.66)",
+                background: "var(--tf-glass-low)",
                 WebkitBackdropFilter: "blur(14px) saturate(140%)",
                 backdropFilter: "blur(14px) saturate(140%)",
-                border: "1px solid rgba(255,255,255,.7)",
+                border: "1px solid var(--tf-rim)",
                 boxShadow:
-                  "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+                  "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "8px",
                 borderRadius: "999px",
                 padding: "6px 14px",
                 margin: "0",
-                fontFamily: "'IBM Plex Mono',monospace",
-                fontSize: "13px",
-                letterSpacing: ".08em",
-                textTransform: "uppercase",
+                fontWeight: "600",
+                fontSize: "15px",
                 color: "var(--tp-accent)",
               } as CSSProperties
             }
@@ -703,8 +702,9 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               } as CSSProperties
             }
           >
-            Brain-dump everything. Tempo turns it into one next step, plans the day around your
-            energy, and nudges you in your own words. Kind by default. Built for ADHD brains.
+            Tempo Flow is a planner and coach for adults with ADHD, autism or learning disabilities.
+            Type everything that's on your mind. Tempo turns it into tasks and events, helps you plan
+            the day, and gives you one small step to start with.
           </p>
           <div className="tf-in" style={{ "--i": "3" } as CSSProperties}>
             {waitlist}
@@ -757,12 +757,12 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               <div
                 className="tf-glass"
                 style={{
-                  background: "rgba(251,249,244,.58)",
+                  background: "var(--tf-glass)",
                   WebkitBackdropFilter: "blur(18px) saturate(150%)",
                   backdropFilter: "blur(18px) saturate(150%)",
-                  border: "1px solid rgba(255,255,255,.75)",
+                  border: "1px solid var(--tf-rim)",
                   boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
+                    "inset 0 1px 0 var(--tf-gleam),0 24px 48px -24px var(--tf-cast),0 2px 6px -2px var(--tf-hair)",
                   position: "absolute",
                   inset: "8%",
                   borderRadius: "50%",
@@ -900,12 +900,12 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               <div
                 className="tf-glass tf-float"
                 style={{
-                  background: "rgba(251,249,244,.58)",
+                  background: "var(--tf-glass)",
                   WebkitBackdropFilter: "blur(18px) saturate(150%)",
                   backdropFilter: "blur(18px) saturate(150%)",
-                  border: "1px solid rgba(255,255,255,.75)",
+                  border: "1px solid var(--tf-rim)",
                   boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
+                    "inset 0 1px 0 var(--tf-gleam),0 24px 48px -24px var(--tf-cast),0 2px 6px -2px var(--tf-hair)",
                   position: "absolute",
                   top: "4%",
                   left: "-6%",
@@ -917,11 +917,9 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               >
                 <div
                   style={{
-                    fontFamily: "'IBM Plex Mono',monospace",
-                    fontSize: "13px",
-                    letterSpacing: ".06em",
+                    fontWeight: "600",
+                    fontSize: "15px",
                     color: "var(--tp-accent)",
-                    textTransform: "uppercase",
                   }}
                 >
                   Next up
@@ -936,19 +934,19 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                 >
                   Email Dana
                 </div>
-                <div style={{ fontSize: "14px", color: "var(--tp-ink-muted)", marginTop: "2px" }}>
-                  10 min · draft ready
+                <div style={{ fontSize: "15px", color: "var(--tp-ink-muted)", marginTop: "2px" }}>
+                  10 min
                 </div>
               </div>
               <div
                 className="tf-glass tf-float f2"
                 style={{
-                  background: "rgba(251,249,244,.58)",
+                  background: "var(--tf-glass)",
                   WebkitBackdropFilter: "blur(18px) saturate(150%)",
                   backdropFilter: "blur(18px) saturate(150%)",
-                  border: "1px solid rgba(255,255,255,.75)",
+                  border: "1px solid var(--tf-rim)",
                   boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
+                    "inset 0 1px 0 var(--tf-gleam),0 24px 48px -24px var(--tf-cast),0 2px 6px -2px var(--tf-hair)",
                   position: "absolute",
                   bottom: "-9%",
                   right: "-4%",
@@ -959,32 +957,8 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <svg
-                    role="img"
-                    aria-label="Tempo Flow"
-                    viewBox="0 0 32 32"
-                    style={{
-                      width: "22px",
-                      height: "22px",
-                      flex: "none",
-                      display: "inline-block",
-                      verticalAlign: "middle",
-                    }}
-                  >
-                    <rect width="32" height="32" rx="7" fill="var(--tp-seal)" />
-                    <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-ground)" />
-                    <rect
-                      x="5.8"
-                      y="25"
-                      width="20.4"
-                      height="2.6"
-                      rx="1.2"
-                      fill="var(--tp-ground)"
-                    />
-                    <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-seal)" />
-                    <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
-                  </svg>
-                  <span style={{ fontSize: "13px", color: "var(--tp-ink-muted)" }}>
+                  <Mark size={22} label="Tempo Flow" />
+                  <span style={{ fontSize: "15px", color: "var(--tp-ink-muted)" }}>
                     Tempo · now
                   </span>
                 </div>
@@ -998,26 +972,26 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                 >
                   "Teapot on? Then Dana. Ten minutes, tops."
                 </div>
-                <div style={{ fontSize: "13px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
+                <div style={{ fontSize: "15px", color: "var(--tp-ink-subtle)", marginTop: "4px" }}>
                   Your words. Tempo just sends them.
                 </div>
               </div>
               <div
                 className="tf-glass tf-float f3 tf-chip"
                 style={{
-                  background: "rgba(251,249,244,.66)",
+                  background: "var(--tf-glass-low)",
                   WebkitBackdropFilter: "blur(14px) saturate(140%)",
                   backdropFilter: "blur(14px) saturate(140%)",
-                  border: "1px solid rgba(255,255,255,.7)",
+                  border: "1px solid var(--tf-rim)",
                   boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+                    "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
                   position: "absolute",
                   top: "58%",
                   left: "-14%",
                   borderRadius: "999px",
                   padding: "8px 14px",
                   zIndex: "4",
-                  fontSize: "14px",
+                  fontSize: "15px",
                   fontWeight: "600",
                   color: "var(--tp-ink)",
                   display: "flex",
@@ -1036,7 +1010,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
                 ></span>
                 <span
                   dir="ltr"
-                  style={{ fontFamily: "'IBM Plex Mono',monospace", fontWeight: "500" }}
+                  style={{ fontVariantNumeric: "tabular-nums" }}
                 >
                   16:00
                 </span>
@@ -1063,11 +1037,11 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
           style={
             {
               "--i": "4",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "999px",
               padding: "10px 16px",
               display: "flex",
@@ -1096,11 +1070,11 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
           style={
             {
               "--i": "5",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "999px",
               padding: "10px 16px",
               display: "flex",
@@ -1129,11 +1103,11 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
           style={
             {
               "--i": "6",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "999px",
               padding: "10px 16px",
               display: "flex",
@@ -1155,7 +1129,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
               flex: "none",
             }}
           ></span>
-          Nudges that sound like a friend.
+          Nudges in your own words.
         </li>
       </ul>
       <div aria-hidden="true" style={{ position: "relative", height: "260px", marginTop: "-40px" }}>

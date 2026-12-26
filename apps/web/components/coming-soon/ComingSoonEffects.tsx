@@ -2,14 +2,11 @@
 
 import { useEffect } from "react";
 
-const DEMO_STEPS = 3;
-const DEMO_INTERVAL_MS = 5200;
-
 /**
  * The behaviour of the design export's inline script, kept the same:
  * - cards with .tf-play start their scene once, when they scroll into view;
  * - the pointer moves the layered art a few pixels (fine pointers only);
- * - the three demo tabs switch on click and step on their own until a tab is clicked.
+ * - the three demo tabs switch on click. They never move by themselves.
  * Motion is skipped under prefers-reduced-motion. Renders nothing.
  */
 export function ComingSoonEffects() {
@@ -76,11 +73,8 @@ export function ComingSoonEffects() {
 
     const panels = root.querySelectorAll<HTMLElement>("[data-step]");
     const tabs = root.querySelectorAll<HTMLElement>("[data-go]");
-    let step = 1;
-    let manual = false;
     /** Shows one demo step and marks its tab as selected. */
     const go = (next: number) => {
-      step = next;
       for (const panel of panels) {
         panel.hidden = Number(panel.dataset.step) !== next;
       }
@@ -89,21 +83,9 @@ export function ComingSoonEffects() {
       }
     };
     for (const tab of tabs) {
-      /** A tab click selects its step and stops the automatic advance. */
-      const onClick = () => {
-        manual = true;
-        go(Number(tab.dataset.go));
-      };
+      const onClick = () => go(Number(tab.dataset.go));
       tab.addEventListener("click", onClick);
       cleanups.push(() => tab.removeEventListener("click", onClick));
-    }
-    if (!reduce && panels.length > 0) {
-      const timer = window.setInterval(() => {
-        if (!manual) {
-          go((step % DEMO_STEPS) + 1);
-        }
-      }, DEMO_INTERVAL_MS);
-      cleanups.push(() => window.clearInterval(timer));
     }
 
     return () => {

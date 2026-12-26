@@ -2,7 +2,19 @@
 // colours are the export's tokens (--tp-*). Change the design in the export first, then here.
 import type { CSSProperties } from "react";
 
-export function Compare() {
+const INSIDE = [
+  ["Made for", "Adults with ADHD, autism or learning disabilities."],
+  [
+    "Brain dump",
+    "One messy pile becomes a card for each task, event and note. You say yes or no to each one.",
+  ],
+  ["Nudges", "Tempo can write first, in a sentence you wrote yourself. You choose the hours."],
+  ["Memory", "It remembers what you agree to. You can read it, correct it and forget it."],
+  ["In one place", "Tasks, calendar, pages, habits and a coach."],
+] as const;
+
+/** What the Workspace does today. Each line is checked against components/flow/**. */
+export function Inside() {
   return (
     <section
       style={{ position: "relative", maxWidth: "1200px", margin: "0 auto", padding: "88px 24px" }}
@@ -81,18 +93,6 @@ export function Compare() {
             filter="url(#tf-wb)"
           />
         </svg>
-        <p
-          style={{
-            fontFamily: "'IBM Plex Mono',monospace",
-            fontSize: "13px",
-            letterSpacing: ".08em",
-            textTransform: "uppercase",
-            color: "var(--tp-accent)",
-            margin: "0",
-          }}
-        >
-          Compare
-        </p>
         <h2
           className="tf-tex"
           style={{
@@ -102,7 +102,7 @@ export function Compare() {
             lineHeight: "1.15",
             letterSpacing: "-.01em",
             color: "var(--tp-ink)",
-            margin: "12px 0 0",
+            margin: "0",
           }}
         >
           Why not just use ChatGPT, Notion or Todoist?
@@ -118,488 +118,32 @@ export function Compare() {
           }}
         >
           They're great tools. They're just not built around a brain that knows what to do and still
-          can't start.
+          can't start. This is what Tempo does today:
         </p>
       </div>
       <div
         className="tf-glass tf-reveal"
         style={{
-          background: "rgba(251,249,244,.58)",
+          background: "var(--tf-glass)",
           WebkitBackdropFilter: "blur(18px) saturate(150%)",
           backdropFilter: "blur(18px) saturate(150%)",
-          border: "1px solid rgba(255,255,255,.75)",
+          border: "1px solid var(--tf-rim)",
           boxShadow:
-            "inset 0 1px 0 rgba(255,255,255,.85),0 24px 48px -24px rgba(31,58,95,.38),0 2px 6px -2px rgba(28,27,25,.08)",
+            "inset 0 1px 0 var(--tf-gleam),0 24px 48px -24px var(--tf-cast),0 2px 6px -2px var(--tf-hair)",
           marginTop: "28px",
           borderRadius: "20px",
-          padding: "12px",
-          overflowX: "auto",
+          padding: "8px 28px",
         }}
       >
-        <table
-          style={{
-            width: "100%",
-            minWidth: "860px",
-            borderCollapse: "collapse",
-            fontFamily: "'Source Sans 3',sans-serif",
-          }}
-        >
-          <caption
-            style={{
-              position: "absolute",
-              width: "1px",
-              height: "1px",
-              overflow: "hidden",
-              clip: "rect(0 0 0 0)",
-            }}
-          >
-            How Tempo compares with ChatGPT, Notion, Todoist and NotePlan
-          </caption>
-          <thead>
-            <tr>
-              <td></td>
-              <th
-                scope="col"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
-                  fontWeight: "500",
-                  fontSize: "19px",
-                  background: "var(--tp-accent)",
-                  color: "var(--tp-on-accent)",
-                  borderRadius: "12px 12px 0 0",
-                }}
-              >
-                Tempo
-              </th>
-              <th
-                scope="col"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
-                  fontWeight: "500",
-                  fontSize: "19px",
-                  color: "var(--tp-ink)",
-                }}
-              >
-                ChatGPT
-              </th>
-              <th
-                scope="col"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
-                  fontWeight: "500",
-                  fontSize: "19px",
-                  color: "var(--tp-ink)",
-                }}
-              >
-                Notion
-              </th>
-              <th
-                scope="col"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
-                  fontWeight: "500",
-                  fontSize: "19px",
-                  color: "var(--tp-ink)",
-                }}
-              >
-                Todoist
-              </th>
-              <th
-                scope="col"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontFamily: "'Newsreader Opsz',Newsreader,serif",
-                  fontWeight: "500",
-                  fontSize: "19px",
-                  color: "var(--tp-ink)",
-                }}
-              >
-                NotePlan
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="tf-stag" style={{ "--i": "0" } as CSSProperties}>
-              <th
-                scope="row"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontSize: "15px",
-                  fontWeight: "600",
-                  color: "var(--tp-ink)",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  minWidth: "200px",
-                }}
-              >
-                Made for ADHD, autistic and dyslexic brains
-              </th>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  background: "rgba(31,58,95,.08)",
-                  fontWeight: "600",
-                  color: "var(--tp-accent)",
-                }}
-              >
-                ✓ Built for it
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                General assistant
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                General workspace
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                General task app
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                General planner
-              </td>
-            </tr>
-            <tr className="tf-stag" style={{ "--i": "1" } as CSSProperties}>
-              <th
-                scope="row"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontSize: "15px",
-                  fontWeight: "600",
-                  color: "var(--tp-ink)",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  minWidth: "200px",
-                }}
-              >
-                Brain dump → a plan for today
-              </th>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  background: "rgba(31,58,95,.08)",
-                  fontWeight: "600",
-                  color: "var(--tp-accent)",
-                }}
-              >
-                ✓ One flow, onto your day
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Writes a list you copy over
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Agents can, once you build the workspace
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Breaks a task into subtasks
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Turns voice notes into notes
-              </td>
-            </tr>
-            <tr className="tf-stag" style={{ "--i": "2" } as CSSProperties}>
-              <th
-                scope="row"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontSize: "15px",
-                  fontWeight: "600",
-                  color: "var(--tp-ink)",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  minWidth: "200px",
-                }}
-              >
-                Nudges you first, in your own words
-              </th>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  background: "rgba(31,58,95,.08)",
-                  fontWeight: "600",
-                  color: "var(--tp-accent)",
-                }}
-              >
-                ✓ Your words, at the right time
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Mostly waits for you to ask
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Reminders you set
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Reminders you set
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Reminders you set
-              </td>
-            </tr>
-            <tr className="tf-stag" style={{ "--i": "3" } as CSSProperties}>
-              <th
-                scope="row"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontSize: "15px",
-                  fontWeight: "600",
-                  color: "var(--tp-ink)",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  minWidth: "200px",
-                }}
-              >
-                Remembers your life
-              </th>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  background: "rgba(31,58,95,.08)",
-                  fontWeight: "600",
-                  color: "var(--tp-accent)",
-                }}
-              >
-                ✓ Notes, people, patterns
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                ✓ Memory
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Your pages and databases
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Your tasks
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Your notes
-              </td>
-            </tr>
-            <tr className="tf-stag" style={{ "--i": "4" } as CSSProperties}>
-              <th
-                scope="row"
-                style={{
-                  padding: "14px 12px",
-                  textAlign: "start",
-                  fontSize: "15px",
-                  fontWeight: "600",
-                  color: "var(--tp-ink)",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  minWidth: "200px",
-                }}
-              >
-                Notes, tasks, calendar and coach in one place
-              </th>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  background: "rgba(31,58,95,.08)",
-                  fontWeight: "600",
-                  color: "var(--tp-accent)",
-                }}
-              >
-                ✓ All four
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Chat first
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                ✓ Notes, tasks, calendar
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                Tasks first
-              </td>
-              <td
-                style={{
-                  padding: "14px 12px",
-                  fontSize: "15px",
-                  lineHeight: "1.4",
-                  borderTop: "1px solid rgba(28,27,25,.08)",
-                  color: "var(--tp-ink-muted)",
-                }}
-              >
-                ✓ Notes, tasks, calendar
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <dl className="tf-inside">
+          {INSIDE.map(([name, words]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{words}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-      <p style={{ fontSize: "13px", color: "var(--tp-ink-subtle)", margin: "12px 0 0" }}>
-        Based on each product's public pages and help docs, checked 8 Nov 2026. Products change;
-        tell us if we got one wrong.
-      </p>
     </section>
   );
 }
