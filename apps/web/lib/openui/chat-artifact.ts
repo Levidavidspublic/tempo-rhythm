@@ -10,7 +10,16 @@ export const MAX_FALLBACK_CHARS = 2000;
 
 export type ChatArtifact = { kind: "openui"; program: string; fallback: string };
 
-const FENCE = /```[ \t]*openui\b[ \t]*\r?\n?([\s\S]*?)```/gi;
+/**
+ * The one pattern for a card: its fence in any spelling, the program, and the closing fence when there is one. The fence of
+ * a next card closes nothing. It can stand in a quotation.
+ */
+const CARD = /(?:^[ \t>]+)?(`{3,}|~{3,})[ \t]*openui\b[ \t]*\r?\n?((?:(?!\1|(?:`{3,}|~{3,})[ \t]*openui\b)[\s\S])*)(\1[`~]*(?![ \t]*openui\b))?/gim;
+/** A card without an end is no card. */
+export function withoutOpenCard(text: string): string {
+  const out = text.replace(CARD, (card, _fence, _body, end) => (end ? card : ""));
+  return out === text ? text : out.trimEnd();
+}
 const STRING = /"((?:[^"\\\n]|\\.)*)"/g;
 
 /** The words inside a program, one per line: what the screen shows when it cannot draw it. */
@@ -40,8 +49,8 @@ function tidy(text: string): string {
 export function splitArtifact(answer: string): { text: string; artifact: ChatArtifact | null } {
   let artifact: ChatArtifact | null = null;
   const long: string[] = [];
-  const text = answer.replace(FENCE, (_all, body: string) => {
-    const program = body.trim();
+  const text = withoutOpenCard(answer).replace(CARD, (_all, _fence, body: string) => {
+    const program = body.replace(/^[ \t]*>[ \t]?/gm, "").trim();
     if (program.length > MAX_PROGRAM_CHARS) long.push(fallbackText(program));
     else if (program) artifact ??= { kind: "openui", program, fallback: fallbackText(program) };
     return "";

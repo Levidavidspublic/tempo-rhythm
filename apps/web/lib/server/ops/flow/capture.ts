@@ -151,12 +151,19 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
     if (saved[from]) continue;
     let part = text.slice(from, at);
     const lead = LEAD.exec(part)?.[0] ?? "";
-    // The whole part may go only when a card's words come behind it. In front of other words "and" is enough.
+    // The whole part may go only when a card's words come behind it, and "and" in front of other words behind such ones.
     if (lead && !loose.some((s) => s.start < from + lead.trimEnd().length && s.end > from))
-      part = lead.length < part.length ? part.replace(/^[\s,;]*(?:(?:and|then|also|ו?גם|ו?אז)\s+)+/i, "") : at < end ? "" : part;
+      part = lead.length < part.length ? from === start ? part : part.replace(/^[\s,;]*(?:(?:and|then|also|ו?גם|ו?אז)\s+)+/i, "") : at < end ? "" : part;
     parts.push(...part.split(/[,;]\s+/).filter(hasWord).map((p) => p.replace(/^[\s,;]+|[\s,;]+$/g, "")));
   }
   return parts;
+}
+
+/** Does the title have every word of the quote, as often as the quote? Marks and big letters do not count. */
+function holds(title: string, quote: string): boolean {
+  const list = (v: string): string[] => v.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const has = list(title);
+  return list(quote).every((word) => has.includes(word) && has.splice(has.indexOf(word), 1).length);
 }
 
 const said = (quote: string) => {
@@ -168,10 +175,10 @@ const compact = (fields: Record<string, unknown>) =>
 
 const sureness = (raw: Record<string, unknown>) => (typeof raw.confidence === "number" ? raw.confidence : 0.7);
 
-/** So many letters of a sentence stand in a title, up to the end of a word. What is behind them is left over. */
+/** So many letters of a sentence stand in a title, up to its last space there. Only a first word that is too long by itself is broken. */
 const fits = (sentence: string, longest = 500) => {
   const space = sentence.lastIndexOf(" ", longest - 1) + 1;
-  return sentence.length <= longest ? sentence.length : space > longest * 0.8 ? space : longest;
+  return sentence.length <= longest ? sentence.length : space || longest;
 };
 const titled = (v: unknown) => {
   const line = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
@@ -193,7 +200,7 @@ function medicineCards(text: string) {
     from = end;
     const title = clean(quote.slice(0, fits(quote))).trim();
     if (items.length === MAX_CARDS) later.push(quote);
-    else if (kind) items.push({ kind: "page", title: words(quote, 200), payload: { title: words(quote, 200), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
+    else if (kind) items.push({ kind: "page", title: titled(quote), payload: { title: titled(quote), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
     else {
       items.push({ kind: "task", title, payload: { title }, confidence: 0.7, why: said(quote) });
       if (quote.length > fits(quote)) later.push(quote.slice(fits(quote)));
@@ -320,6 +327,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   }
   // A title is short. The other words of the quote stand in the description, unless the AI was unsure of some of them.
   for (const { item, at } of placed) {
+    if (holds(item.title, text.slice(at.start, at.end).replace(LEAD, ""))) keep(at);
     if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
     if (whole(text, loose).some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;
     item.payload.description ??= text.slice(at.start, at.end);

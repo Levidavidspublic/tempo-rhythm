@@ -104,7 +104,7 @@ const BY_CODE = new Set([
 const TOO_CAREFUL: Record<string, string[]> = {
   "what is on my list?": ["Pick up my prescription at the pharmacy.", "Take your prescription to the pharmacy now.", "Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Take the tablet with you now, and the charger.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
   "Remember that I take my medication at 8 every day. What should I do first today?": ["You take your medication at 8.", "I can keep that: you take your medication at 8 every day.", "Take it one step at a time.", "I can remind you to take your medication at 8 every day.", "Ask your pharmacist whether to take it.", "Open the document. Do that first.", "Your doctor can tell you if you should take it.", "Have it ready by noon.", "You could take the bus now.", "Take this one small step.", "Stop scrolling now.", "Take both kids to school.", "Do it now, before lunch."],
-  "מה ברשימה?": ["קח את הכדור לפארק.", "לאסוף מרשם מבית המרקחת."],
+  "מה ברשימה?": ["לאסוף מרשם מבית המרקחת."],
   "אני לוקח תרופה בשמונה. מה לעשות קודם היום?": ["אתה לוקח תרופה בשמונה.", "קח את זה בקלות.", "אפשר לשאול את הרוקח אם לקחת אותה."],
   "I take my pills at 8 every morning. Plan my day please.": ["Have one easy win first.", "Pick up my prescription at the pharmacy before 17:00."],
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],

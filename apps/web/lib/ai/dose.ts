@@ -1,22 +1,9 @@
 // Tempo never says what to do with a medicine, and a model never sees one. Who does what: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
 import { LINES, MORE } from "./dose-lines";
+import { english, he, TAKE_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
-/** A name in every form: any mark or nothing between its parts, and a plural. */
-const english = (names: string) => `(?:${names.replaceAll(" ", "[ /-]{0,3}").replace(/y(?=\|)/g, "(?:y|ies)")})(?:e?s)?`;
-/** "My" to "their". */
-const MY = "(?:י?(?:נו|[ךוה]|[כה][םן])|יי?ך?|[םן])";
-/** With the plural, and "my" or "your" behind both. */
-const he = (names: string) => names.split("|").map((name) => {
-  const [stem, end] = [name.slice(0, -1).replaceAll(" ", "[ /-]{0,3}ה?"), name.slice(-1)];
-  return end === "ה" ? `${stem}(?:ה|ו?ת${MY}?)` : `${stem}[${end}${{ ך: "כ", ם: "מ", ן: "נ", ף: "פ", ץ: "צ" }[end] ?? ""}](?:ים|(?:ות)?${MY}|ות)?`;
-}).join("|");
-/** Two patterns: one for both languages reads every word twice. */
-const words = (en: string, hebrew: string) => {
-  const [a, b] = [new RegExp(`\\b(?:${en})\\b`), new RegExp(`(?<!\\p{L})[ושהבלכמ]{0,3}(?:${hebrew})(?!\\p{L})`, "u")];
-  return { test: (t: string) => a.test(t) || (/[א-ת]/.test(t) && b.test(t)) };
-};
 /** In no test. */
 export const DOSE_NAMES = "ritalin concerta adderall vyvanse elvanse strattera focalin medikinet aspirin paracetamol tylenol advil ריטלין קונצרטה ויואנס אטנט אדרל סטרטרה אקמול אדוויל נורופן prozac zoloft xanax nurofen".split(" ");
 /** A space stands for any way to join two parts. */
@@ -26,12 +13,15 @@ const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had)
 const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `${he("כדור|סירופ")}|${SURE_HE}`];
 const MEDICINE = words(SURE_EN, SURE_HE);
 const BOX = /\b(?:pill|medicine|tablet)[ -]?(?:box|organi[sz]er|case)(?:es|s)?\b|(?<!\p{L})ה?קופס(?:ה|ת|אות) (?:ל|ה)?(?:תרופות|כדורים)(?!\p{L})|(?<!\p{L})ה?משח(?:ת|ות) (?:ה?שיניים|נעליים|גילוח)|\bbitter pill\b|\bdose of (?:courage|reality|humou?r|luck|fun)\b/gu;
+const [COURT, GAME] = ["מגרש|פארק|חצר|אולם", "טניס|כדור(?:סל|גל|עף|יד|מים)|פינג פונג|באולינג|גולף|ביליארד|סנוקר|סקווש|בייסבול|הוקי|רוגבי"];
+/** With its sport or its place directly behind it, a ball is a ball, whatever one does with it. */
+const BALL = new RegExp(`(?<!\\p{L})[ושהבלכמ]{0,3}כדור(?:ים|י)? (?:ל?ה?(?:${GAME})|לה?(?:${COURT})|ל(?:משחק|אימון) ה?(?:${GAME}))(?!\\p{L})`, "gu");
 const DISH = /(?<!על |\p{L})[ושהבלכמ]{0,3}מנ(?:ה|ו?ת(?:יי?ך?|ך)?)(?!\p{L})/u;
 const DAY_DOSE = /מנו?ת ה?(?:בוקר|צהריי?ם|ערב|לילה)/;
 const [PILL_HE, SYRUP] = [words("(?!)", he("כדור")), words("syrups?", he("סירופ"))];
 const DRINK = /\b(?:water|bottle|coffee|cup|glass|printer|ink)(?:e?s)?\b/;
 const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?:ped|ping)?|swallow|wait|have|leave";
-const V_HE = "(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|ת?דלגי?|לדלג|הכפל|להכפיל|(?:ה|ת)כפילי?|הפסק|להפסיק|(?:ה|ת)פסיקי?|ת?חכ[הי]|לחכות|השלם|להשלים|(?:ה|ת)שלימי?|המתן|המתיני|להמתין";
+const V_HE = `${TAKE_HE}|ת?דלגי?|לדלג|הכפל|להכפיל|(?:ה|ת)כפילי?|הפסק|להפסיק|(?:ה|ת)פסיקי?|ת?חכ[הי]|לחכות|השלם|להשלים|(?:ה|ת)שלימי?|המתן|המתיני|להמתין`;
 const VERB = words(V_EN, V_HE);
 const DO_IT = new RegExp(`\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's|this morning's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|הפעם|זה)(?!\\p{L})`, "u");
 const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|ate|eaten|emptied|downed|gulped|chugged|injected|popped|polished off|knocked back|(?:went|gone) through|doubled", "לקח(?:תי|נו|ת|ה|ו)?|בלע\\p{L}*|נטל\\p{L}*|שת(?:ית|ה|ו|ת)\\p{L}*|שותה|גמר\\p{L}*|סיימ\\p{L}*|רוקנ\\p{L}*|חיסל\\p{L}*|אכל\\p{L}*|השתמש\\p{L}*|הזרי?ק\\p{L}*"];
@@ -52,19 +42,18 @@ const plain = (text: string, mark = " ") => apart(
     .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
     .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
 const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, ""))] : [plain(text)]);
-const TAKE_HE = "(?:תי?)?קחי?|קחו|לקח\\p{L}*|בלע\\p{L}*|בולעת?|ליטול|לבלוע|נטל\\p{L}*|נוטלת?|לוקח(?:ת|ים|ות)?";
 const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", `${TAKE_HE}|מינון|כמות|רופאה?|מרשם`);
 const COUNTED = /(?=.*\b(?:\d+|an?|one|two|three|four|half) tablet).*\b(?:before bed|bedtime|a day|daily|every|each|after|food|water|night|morning)\b|get to my/;
-const DRUNK = words("tak(?:e|es|en|ing)|took|dr[aiu]nk\\w*|spoon\\w*|swallow\\w*|cough|cold|flu|dose|ml", `${TAKE_HE}|לשתות|ש(?:ות|ת)\\p{L}*|כפית?|שיעול|צינון|שפעת|נגד`);
+const DRUNK = words("tak(?:e|es|en|ing)|took|dr[aiu]nk\\w*|spoon\\w*|swallow\\w*|cough|cold|flu|dose|ml", `${TAKE_HE}|כפ(?:ית|יות|ות)|שיעול|צינון|שפעת|נגד`);
 const EQUIPMENT = /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|\b(?:screen|app|pen|device|photo|battery|dishwasher)s?\b|\b(?:charg|reboot|restart|updat|drawing|download|install)/;
-const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק|משחק|לשחק|טניס|הארץ|עגול/;
+const SPORT = new RegExp(`${GAME}|${COURT}|משחק|לשחק|הארץ|עגול`);
 const FOOD = /אכל|לאכול|אוכל|פלאפל|מסעדה|מנה (?:ראשונה|עיקרית)/;
 const AMOUNT = /(?<!\p{L})(?:mg|mcg|milligrams?|ml|millilit(?:er|re)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})/u;
 /** One sentence. A tablet is also a computer, syrup food, and the Hebrew words for a pill and a dose a ball and a dish. */
 const names = (sentence: string) => {
   const t = sentence.replace(BOX, "box");
   return MEDICINE.test(t) || (/\btablets?\b/.test(t) && (INTAKE.test(t) || COUNTED.test(t) || (/\btablets\b/.test(t) && !EQUIPMENT.test(t)))) || (SYRUP.test(t) && DRUNK.test(t)) || (/\brefills?\b/.test(t) && !DRINK.test(t)) ||
-    (PILL_HE.test(t) && (!SPORT.test(t) || INTAKE.test(t))) || (DISH.test(t) && !FOOD.test(t) && (DAY_DOSE.test(t) || VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)));
+    (PILL_HE.test(t) && (!SPORT.test(t) || (INTAKE.test(t) && PILL_HE.test(t.replace(BALL, "box"))))) || (DISH.test(t) && !FOOD.test(t) && (DAY_DOSE.test(t) || VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
