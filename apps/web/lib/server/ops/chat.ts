@@ -31,6 +31,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
+import { NO_HEALTH } from "../../ai/dose-lines";
 import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, withoutMedicine } from "../../ai/dose";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
@@ -348,7 +349,7 @@ export async function chatOp(
         deps: provider,
       }
     );
-  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
+  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied" | "lostCard">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   const cards = a.cards === true;
@@ -410,24 +411,38 @@ export async function chatOp(
       memoryMessage(known),
       contextMessage(found),
     ].filter((content) => content !== null);
-    try {
-      out = await call({
+    // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).
+    const said = [...theirs, text].join("\n");
+    const send = async (more: ChatMessage[] = []) => {
+      const reply = await call({
         messages: [
           ...system.map((content) => ({ role: "system" as const, content })),
+          ...more,
           ...history,
           { role: "user", content: text, own: text },
         ],
       });
+      const read = splitMemory(reply.text, known.memories, cards ? text : "", said);
+      const came = withoutOpenCard(read.text);
+      const safe = withoutMedicine(came, { asked: text });
+      return { read, came, safe, lost: hasWords(came) && (!safe || came !== read.text || reply.lostCard === true), out: reply };
+    };
+    let got: Awaited<ReturnType<typeof send>>;
+    try {
+      got = await send();
     } catch (e) {
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
     }
-    // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).
-    const said = [...theirs, text].join("\n");
-    memory = splitMemory(out.text, known.memories, cards ? text : "", said);
-    const came = withoutOpenCard(memory.text);
-    memory.text = withoutMedicine(came);
-    if (!hasWords(came)) memory = { text: "", items: [], forget: [] };
+    // The person named no medicine, but the answer did, or its card did not come through. So the AI gets one more try.
+    if (got.lost) {
+      // `own`: the wall would take this line, because it says what to leave out.
+      const again = await send([{ role: "system", content: NO_HEALTH, own: NO_HEALTH }]).catch(() => null);
+      if (again && hasWords(again.came) && (again.safe || !got.safe)) got = again;
+    }
+    out = got.out;
+    memory = { ...got.read, text: got.safe };
+    if (!hasWords(got.came)) memory = { text: "", items: [], forget: [] };
     else nothing = leaveMedicine(text);
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;

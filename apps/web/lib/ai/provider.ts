@@ -3,7 +3,7 @@
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
-import { wholeSentences } from "./cut";
+import { wholeSentences, withoutOpenCard } from "./cut";
 import { costOf, priceFor } from "./prices";
 
 export type Intensity = "fast" | "think" | "super";
@@ -38,6 +38,8 @@ export type ChatOutput = {
   priceKnown: boolean;
   /** The model ran out of room. A plain answer then ends at its last whole sentence; JSON is left as it came. */
   cut?: boolean;
+  /** A card in it had no end and is gone. */
+  lostCard?: true;
 };
 
 export type IntensitySettings = {
@@ -261,6 +263,7 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   return {
     ...out,
     text: out.cut && !input.json ? wholeSentences(out.text) : out.text,
+    ...(out.cut && withoutOpenCard(out.text) !== out.text && { lostCard: true as const }),
     model,
     provider: ep.provider,
     costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),

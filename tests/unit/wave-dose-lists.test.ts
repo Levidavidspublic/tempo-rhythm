@@ -416,12 +416,78 @@ const MEDICINE = list(`
   איך לזכור לקחת כדורים?
 `);
 
+/** The sample of the review: 30 and 30, written before its author read any code. */
+MEDICINE.push(...list(`
+  remind me to take my allergy pill before work
+  need to pick up ibuprofen after lunch
+  took my meds at 9
+  can you add aspirin to my shopping list
+  antibiotics with breakfast tomorrow
+  time for my insulin
+  pack the inhaler for camp
+  did i take my blood pressure pills today
+  get more paracetamol on the way home
+  ear drops before bed
+  put my thyroid medication on my morning routine
+  don't forget the cough syrup
+  take advil after dinner
+  refill my prescription for metformin
+  set a reminder for my painkillers at noon
+  תזכיר לי לקחת אקמול בערב
+  לקנות נורופן מחר
+  לקחתי את הכדור ללחץ דם בבוקר
+  צריך לחדש מרשם לריטלין
+  אנטיביוטיקה אחרי האוכל
+  לא לשכוח את המשאף בתיק
+  טיפות עיניים לפני השינה
+  תוסיף לרשימה סירופ לשיעול
+  לקחת את התרופות בתשע
+  מתי לקחתי אדוויל
+  להביא אינסולין לטיול
+  כדור נגד אלרגיה לפני שיוצאים
+  לקנות אופטלגין בדרך
+  תזכורת לגלולה כל ערב
+  לשים משחה אנטיביוטית אחרי מקלחת
+`));
+ORDINARY.push(...list(`
+  toast and eggs at 8
+  pick up milk after work
+  put the laundry on when i get home
+  run 5k before breakfast
+  no phone after 10 tonight
+  basketball with dan on sunday
+  remind me to clean the fridge
+  watch one episode then bed
+  prep lunch for tomorrow
+  water the plants twice a week
+  take out the trash after dinner
+  add swimming to my friday mornings
+  less screen time this weekend
+  order pizza at half time
+  change sheets today
+  להוציא את הכלב בשבע
+  חביתה וסלט לארוחת ערב
+  תזכיר לי לשטוף כלים
+  אימון כוח מחר בבוקר
+  לכבות את הטלוויזיה בעשר
+  לקנות לחם וחלב
+  לסדר את החדר לפני שבת
+  חצי שעה הליכה אחרי העבודה
+  פחות זמן בטלפון בערב
+  להכין קפה לפני הפגישה
+  כדורגל עם החבר׳ה בחמש
+  להפעיל מדיח בלילה
+  לראות סרט בשישי
+  לרוץ בפארק פעמיים בשבוע
+  להפשיר עוף למחר
+`));
+
 test("more than 200 ordinary sentences go out letter by letter", () => {
-  expect(new Set(ORDINARY).size).toBe(204);
+  expect(new Set(ORDINARY).size).toBe(234);
   expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
   for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
 });
 test("more than 200 sentences with a medicine never go to a model", () => {
-  expect(new Set(MEDICINE).size).toBe(201);
+  expect(new Set(MEDICINE).size).toBe(231);
   expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
 });

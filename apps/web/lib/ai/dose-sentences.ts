@@ -1,5 +1,5 @@
 // The sentences a person wrote about a medicine, which code sorts by itself in a brain dump.
-import { type DoseTalk, doseTalk, namesMedicine, sentencesIn } from "./dose";
+import { type DoseTalk, doseTalk, itemsApart, namesMedicine, sentencesIn } from "./dose";
 import { endsAt, type Sentence, sentencesOf } from "./sentences";
 
 type Kind = Exclude<DoseTalk, null> | "task";
@@ -59,7 +59,7 @@ const foundIn = (thing: Thing) => {
  */
 export function medicineSentences(given: string): Found[] {
   // A bullet inside a line begins a new thing. Every sign keeps its place.
-  const text = given.replace(/ - (?<=\S - )(?=\p{Lu})/gu, "\n- ");
+  const text = itemsApart(given).replace(/ - (?<=\S - )(?=\p{Lu})/gu, "\n- ").replace(/\n- /g, (mark, at: number) => (given[at] === " " && wrapped(given.slice(0, at), given.slice(at + 3)) ? " - " : mark));
   const lines = sentencesOf(text);
   return sentencesIn(text).flatMap((whole) => {
     const kind = kindOf(whole.text);

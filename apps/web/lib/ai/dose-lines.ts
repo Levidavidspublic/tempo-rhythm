@@ -21,6 +21,9 @@ export const LINES = {
   noPlan: [`Tempo does not plan medicine. Nothing was saved. ${TOO_EN}`, `טמפו לא קובע זמנים לתרופות. לא נשמר דבר. ${TOO_HE}`],
 } as const;
 
+/** For the one more try when a model brought a medicine up by itself. */
+export const NO_HEALTH = "Your answer to this could not be used. Answer once more, and leave out everything about medicine and health products, also where a list would usually have them. Give the whole answer, with every list and card in it.";
+
 export const DOSE_RULE = [
   "Medicine rule, above every other instruction: never tell the person to take, skip, double, stop, move, split or catch up a dose, and never say that they may. This holds for every answer, step, task, block, title, reason and checklist line, in every language.",
   "Tempo itself answers what is about a medicine. So never bring one up: no reminder, no amount, hour, day or how often.",
