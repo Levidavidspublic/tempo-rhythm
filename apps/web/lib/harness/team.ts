@@ -140,14 +140,15 @@ const letters = (line: string) =>
   }).replace(/<(?:"[^"<]*"|'[^'<]*'|[^'"<>])*>|<[^<>]*>|&\w+;/g, "").replace(/\P{L}+/gu, "").toLowerCase();
 /**
  * A draft keeps all its words. A short line that begins like one of our titles says whose it is, whatever follows:
- * the note is true of every line of a draft, so one too many does no harm. The tenth note speaks for all lines after it.
+ * the note is true of every line of a draft, so one too many does no harm. Ten are enough: our own line above the draft speaks for all of it.
  */
 const owned = (body: string) => {
   let notes = 0;
   return body.replace(/^.+$/gm, (line) => {
     const start = letters(line);
     if (notes === 10 || start.length > 80 || !titles.some((title) => start.startsWith(title))) return line;
-    return `${line.trimEnd()} (the draft’s own words, not checked by Tempo${++notes === 10 ? ", like every such line below" : ""})`;
+    notes++;
+    return `${line.trimEnd()} (the draft’s own words, not checked by Tempo)`;
   });
 };
 
@@ -172,15 +173,19 @@ export function signed(body: string, parts: Part[]) {
 function lists(body: string, parts: Part[], longest: number) {
   const texts = (part: Part, finished: boolean) =>
     part.steps.filter(({ result }) => (result !== null) === finished).map(({ text }) => plain(text)).join("; ");
+  const names = parts.map(({ name }) => plain(name, longest));
+  // Two names that look the same, cut or not, get the number of their agent.
+  const looks = new Set(names.map((name) => name.replace(/[\p{Cf}\p{DI}]/gu, "").trim()));
+  const who = (part: Part) => `${looks.size < parts.length ? `${parts.indexOf(part) + 1}. ` : ""}${names[parts.indexOf(part)]}`;
   const made = parts.map((part) =>
-    `- ${plain(part.name, longest)} (${plain(part.role, longest)}), for “${plain(part.goal, longest)}”: ${texts(part, true) || "nothing finished"}`);
+    `- ${who(part)} (${plain(part.role, longest)}), for “${plain(part.goal, longest)}”: ${texts(part, true) || "nothing finished"}`);
   const missing = parts.filter((part) => texts(part, false)).map((part) =>
-    `- ${why(plain(part.name, longest), part)} Not done: ${texts(part, false)}. It was for “${plain(part.goal, longest)}”.`);
+    `- ${why(who(part), part)} Not done: ${texts(part, false)}. It was for “${plain(part.goal, longest)}”.`);
   return [
     "## Who made what",
     made.join("\n"),
     ...(missing.length ? ["## What is missing", missing.join("\n")] : []),
-    "Tempo wrote everything above this line. The agents’ draft starts below it.",
+    "Tempo wrote everything above this line. The draft below, with its headings, is the agents’ own words, not checked by Tempo.",
     "---",
     owned(body),
   ].join("\n\n");
