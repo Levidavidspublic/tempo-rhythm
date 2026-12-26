@@ -555,4 +555,4 @@ None of the three pages names a coach that plans the week with you. That does no
 2. What the first testers see on day one, and what he wants to ask them.
 3. Which of his agents Tempo directs first.
 4. What the $50 plan gives before live voice works, and whether the $1 trial stays.
-5. Gate G-1 (§13.4) is not passed: no training is in writing, EU hosting is not there. The written DeepInfra agreement (§7) is still UNKNOWN. Real testers and his own import both meet them.
+5. Gate G-1 (§13.4) is not passed. DeepInfra's published terms (sections 5 and 7(b)) do promise not to train on the data and not to keep it. EU hosting is not established. The written DeepInfra agreement (§7) is still UNKNOWN. Real testers and his own import both meet them.

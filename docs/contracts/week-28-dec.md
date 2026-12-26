@@ -106,7 +106,7 @@ R  one false: nothing moves. After the merge: roll back in Hostinger, docs/RELEA
 - **Do not push to a branch while its review runs.** Tried on #2338: a push in the middle ended the review without a verdict, and the message became "Review skipped". Take the review of the exact head, or ask again.
 - **Push often.** Every finished branch goes to GitHub at once, and `tempo-status.md` gets one line for each approval: part, head, number of findings, time.
 - The yes for going live is the one of 24 December (`tempo-weekend-loop.md`, step G), with all its conditions. **Two steps stay Amit's, for each release:** the `release-approved` label and the last merge.
-- **Before the first real tester:** question 5 has an answer, and the names of the keys on the live site are checked (SET or UNSET, never a value).
+- **Before the first real tester:** gate G-1 is passed or changed in writing by Amit (question 5), and the names of the keys on the live site are checked (SET or UNSET, never a value).
 
 ## 3. The rows
 

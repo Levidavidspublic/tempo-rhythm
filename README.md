@@ -41,7 +41,7 @@ bun run typecheck
 bun run test
 ```
 
-This checks the code. The names of the settings the app needs are in `.env.example`. A guide to run your own Tempo with one command is being built: see rows 16 and 17 of the [build plan](./docs/contracts/week-28-dec.md).
+This checks the code. The names of the web app's settings are in `apps/web/.env.example`, the others in `.env.example`. A guide to run your own Tempo with one command is being built: see rows 16 and 17 of the [build plan](./docs/contracts/week-28-dec.md).
 
 - See [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) for the full four-mode contract and [docs/SHIP_STATE.md](docs/SHIP_STATE.md) for what's shipped vs planned.
 
