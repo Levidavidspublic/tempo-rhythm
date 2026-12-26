@@ -1,5 +1,4 @@
 "use client";
-import { answerContent } from "@/components/chat/answer";
 // A saved OpenUI artifact under a chat answer (contract P11). Drawn with the chat library when the
 // program reads cleanly; otherwise (or if drawing throws) the fallback text is shown instead.
 import { Renderer } from "@openuidev/react-lang";
@@ -52,7 +51,7 @@ export function ChatArtifactView({ artifact }: { artifact: ChatArtifact }) {
           <p className="tp-small tp-muted">{t("uc.artifactFallback")}</p>
           {artifact.fallback ? (
             <p dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-              {answerContent(artifact.fallback)}
+              {artifact.fallback}
             </p>
           ) : null}
         </>

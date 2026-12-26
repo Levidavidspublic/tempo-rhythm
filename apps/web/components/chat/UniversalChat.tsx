@@ -9,7 +9,6 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { talkOf } from "@/lib/ai/dose";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { answerWords } from "./answer";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -33,7 +32,7 @@ import {
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
-import { parseChips, type SourceChip } from "@/lib/sources/search";
+import { answerWords, parseChips, type SourceChip } from "@/lib/sources/search";
 import { LazyArtifact } from "./LazyArtifact";
 import { CoachThread, type CoachTools } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
@@ -293,7 +292,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           <div key={turn.id} className="tp-msg" data-role={turn.role}>
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
-              {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
+              {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
             </p>
             {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
             {turn.modelFailed && <HelpDoor failure />}
@@ -309,7 +308,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                 data-component="AnswerActions"
                 style={{ display: "flex", flexWrap: "wrap", gap: "var(--tp-space-2, 8px)" }}
               >
-                <ReadAloudButton id={turn.id} text={turn.content} />
+                <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
               </div>
             ) : null}
           </div>
@@ -746,7 +745,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setPhase("");
         gate.reset();
         setInput("");
-        announce(answerWords(out.text));
+        const sources = parseChips(out.sources);
+        const words = answerWords(out.text, sources);
+        announce(words);
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [
@@ -757,7 +758,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             content: String(out.text),
             modelFailed: out.modelFailed === true,
             meta,
-            sources: parseChips(out.sources),
+            sources,
             artifact: parseArtifact(out.artifact) ?? undefined,
           },
         ]);
@@ -771,7 +772,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             },
           ]);
         if (!session || session.completed(true))
-          maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
+          maybeAutoRead(readAloud, answerId, words, speechLang);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);

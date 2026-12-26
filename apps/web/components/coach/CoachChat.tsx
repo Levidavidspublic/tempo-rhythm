@@ -2,7 +2,6 @@
 
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { Component, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { answerContent, answerWords } from "@/components/chat/answer";
 import { CrisisResourcesCard } from "@/components/coach-crisis/CrisisResourcesCard";
 import { useCrisisGuard } from "@/components/coach-crisis/useCrisisGuard";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -356,7 +355,7 @@ export function CoachConversation({
   const voice = useVoiceCall({
     conversationId,
     send: sendSpoken,
-    latestReply: lastAssistant ? { id: lastAssistant._id, content: answerWords(lastAssistant.content) } : null,
+    latestReply: lastAssistant ? { id: lastAssistant._id, content: lastAssistant.content } : null,
     replyInFlight: inFlightUntil !== null,
   });
 
@@ -434,12 +433,12 @@ export function CoachConversation({
         >
           <span className="tp-msg__who">{message.role === "user" ? t("coachChat.you") : t("coach.name")}</span>
           <p className="tp-msg__text" dir="auto">
-            {message.role === "assistant" ? answerContent(message.content) : message.content}
+            {message.content}
           </p>
         </div>
         {onPage && message.role === "assistant" ? (
           <div className="tp-coach-msg-actions" aria-live="off">
-            <CopyReply text={answerWords(message.content)} onResult={announceCopy} />
+            <CopyReply text={message.content} onResult={announceCopy} />
           </div>
         ) : null}
         {message.role === "assistant" ? <CoachSources content={message.content} sources={message.sources} /> : null}

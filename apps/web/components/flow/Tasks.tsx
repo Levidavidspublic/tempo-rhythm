@@ -1,5 +1,4 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { answerContent } from "@/components/chat/answer";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
@@ -411,7 +410,7 @@ export function StepsCard({ proposal, onChange }: { proposal: Proposal; onChange
       <div>
         <small>Steps for a task</small>
         <h3 dir="auto">{proposal.title}</h3>
-        {proposal.why && <p className="quiet" dir="auto">{answerContent(proposal.why)}</p>}
+        {proposal.why && <p className="quiet">{proposal.why}</p>}
       </div>
       {draft ? (
         <Form label="Save and accept" submit={() => decide("accept", { payload: editedSteps(proposal, draft) })}>
@@ -449,7 +448,7 @@ export function StepsCard({ proposal, onChange }: { proposal: Proposal; onChange
         <ol>
           {stepsOf(proposal).map((step) => (
             <li key={step.id} dir="auto">
-              {answerContent(step.text)}
+              {step.text}
             </li>
           ))}
         </ol>
@@ -514,7 +513,7 @@ export function BreakDown({ task }: { task: Task }) {
         <ol>
           {broken.steps.map((step, i) => (
             <li key={`${i} ${step.text}`} dir="auto">
-              {answerContent(step.text)}{" "}
+              {step.text}{" "}
               <small>
                 {step.minutesLow === step.minutesHigh ? step.minutesLow : `${step.minutesLow} to ${step.minutesHigh}`} min
               </small>

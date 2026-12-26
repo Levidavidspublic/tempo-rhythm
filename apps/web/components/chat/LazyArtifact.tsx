@@ -1,5 +1,4 @@
 "use client";
-import { answerContent } from "@/components/chat/answer";
 import { lazy, Suspense } from "react";
 import type { ChatArtifact } from "@/lib/openui/chat-artifact";
 
@@ -8,7 +7,7 @@ function SavedText({ artifact }: { artifact: ChatArtifact }) {
   return (
     <section className="tp-chat-artifact" data-component="ChatArtifact" data-renderer="text">
       <p dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-        {answerContent(artifact.fallback)}
+        {artifact.fallback}
       </p>
     </section>
   );

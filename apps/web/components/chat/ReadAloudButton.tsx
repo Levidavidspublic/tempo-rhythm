@@ -3,7 +3,6 @@
 // The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
 // this device only. Nothing here calls a server or a paid voice service.
-import { answerWords } from "./answer";
 import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -66,9 +65,9 @@ export function pickVoice(
   return voices.find((v) => match(v) && v.default) ?? voices.find(match) ?? null;
 }
 
-/** The text to say: no [S1] source tags, no Markdown marks, single spaces. */
+/** The text to say: no Markdown marks, single spaces. */
 export function spokenText(text: string): string {
-  return answerWords(text)
+  return text
     .replace(/[*_`#>|~]/g, "")
     .replace(/\s+/g, " ")
     .trim();

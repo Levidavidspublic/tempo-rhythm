@@ -1,5 +1,4 @@
 "use client";
-import { answerContent } from "@/components/chat/answer";
 import { Checkbox } from "@/components/ui/checkbox";
 // OpenUI component library for chat answers (contract P11; universal chat spec §4).
 // Three plain components: Checklist, Card and Table. They only show text; none of them links out
@@ -22,6 +21,13 @@ const box = {
   minWidth: 0,
 } as const;
 
+function checklistDirection(text: string) {
+  const words = text.match(/\p{L}[\p{L}\p{M}]*/gu) ?? [];
+  const rtl = words.filter(word => /^[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(word)).length;
+  if (rtl * 2 === words.length) return "auto";
+  return rtl * 2 > words.length ? "rtl" : "ltr";
+}
+
 function ChecklistView({ title, items }: { title: string; items: readonly string[] }) {
   const titleId = useId();
   const list = items.slice(0, MAX_ITEMS);
@@ -31,13 +37,13 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
     <section
       className="tp-chat-card"
       data-component="ChatChecklist"
-      dir="auto"
+      dir={checklistDirection([title, ...list].join(" "))}
       aria-labelledby={titleId}
       style={box}
     >
       <p style={{ display: "flex", gap: 8, justifyContent: "space-between", margin: 0 }}>
-        <strong id={titleId} style={{ overflowWrap: "anywhere" }}>
-          {answerContent(title)}
+        <strong id={titleId} dir="auto" style={{ overflowWrap: "anywhere" }}>
+          {title}
         </strong>
         <span dir="ltr" className="tp-muted tp-small tp-num">
           {count}/{list.length}
@@ -72,7 +78,7 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
                   textDecoration: done[i] ? "line-through" : undefined,
                 }}
               >
-                {answerContent(item)}
+                {item}
               </span>
             </label>
           </li>
@@ -96,10 +102,10 @@ const Card = defineComponent({
   component: ({ props }) => (
     <section className="tp-chat-card" data-component="ChatCard" style={box}>
       <strong dir="auto" style={{ overflowWrap: "anywhere" }}>
-        {answerContent(props.title)}
+        {props.title}
       </strong>
       <p dir="auto" style={{ whiteSpace: "pre-wrap", margin: "var(--tp-space-2, 8px) 0 0" }}>
-        {answerContent(props.body)}
+        {props.body}
       </p>
     </section>
   ),
@@ -121,7 +127,7 @@ const Table = defineComponent({
         <div style={{ overflowX: "auto", maxWidth: "100%" }}>
           <table style={{ borderCollapse: "collapse", width: "100%" }}>
             <caption dir="auto" style={{ textAlign: "start", fontWeight: 600 }}>
-              {answerContent(props.title)}
+              {props.title}
             </caption>
             <thead>
               <tr>
@@ -132,7 +138,7 @@ const Table = defineComponent({
                     dir="auto"
                     style={{ textAlign: "start", padding: 4 }}
                   >
-                    {answerContent(c)}
+                    {c}
                   </th>
                 ))}
               </tr>
@@ -142,7 +148,7 @@ const Table = defineComponent({
                 <tr key={`r${r}`}>
                   {columns.map((_, c) => (
                     <td key={`c${c}`} dir="auto" style={{ padding: 4, overflowWrap: "anywhere" }}>
-                      {answerContent(row[c] ?? "")}
+                      {row[c] ?? ""}
                     </td>
                   ))}
                 </tr>

@@ -1,16 +1,16 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { answerContent } from "@/components/chat/answer";
+import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
 
 const target = { minWidth: 44, minHeight: 44 };
 const phoneStyle = { ...target, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", textDecoration: "underline" };
 
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
-export function AnswerText({ text }: { text?: string | null }) {
+export function AnswerText({ text, sources }: { text?: string | null; sources?: readonly SourceChip[] }) {
   return text?.split(/(\n)/).map((line, row) => {
-    if (!phoneLine(line)) return answerContent(line);
+    if (!phoneLine(line)) return sources?.length ? answerWords(line, sources) : line;
     return line.split(/\b(101|1201)\b/g).map((part, index) => index % 2
       ? <a key={row + "-" + index} href={`tel:${part}`} style={phoneStyle}>{part}</a>
       : part);
