@@ -1,4 +1,4 @@
-import { helpPhrases } from "./help-phrases";
+import { followUps, helpPhrases, ordinaryReplies, roomNumbers } from "./help-phrases";
 // Tempo never tells anyone what to do with a dose. A fake model gives the bad answers; every test goes through the
 // operation that the screen calls, and reads what would be on the screen or in the database.
 import { describe, expect, test } from "bun:test";
@@ -1095,12 +1095,12 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     const out = (await coach({ u: A, op: "stuck", input: { text, ...(task && { taskId: TASK }), timeZone: "Asia/Jerusalem" }, db })) as { firstStep: string; alone?: true; note?: string };
     return { step: out.firstStep, alone: out.alone, note: out.note, asked: sent.length };
   });
-  const room = (body: string, reply: string) => {
+  const room = (body: string, reply: string, earlier: string[] = []) => {
     const posts: string[] = [];
     const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
     const db = fakeDb((name, op, a) => {
       if (!name.includes("room")) return undefined;
-      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [] };
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: earlier.map((body, i) => ({ id: "old" + i, sender_kind: "human", body })) };
       if (op !== "post") return { ok: true };
       if (a.sender_kind === "agent") posts.push(String(a.body));
       return { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } };
@@ -1110,6 +1110,18 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       return { posts, asked: sent.length };
     });
   };
+  test("round three chat and room share the last three human messages", async () => {
+    const earlier = ["I took too many pills", "hello", "thanks"];
+    const history = earlier.flatMap(content => [{ role: "user", content }, { role: "assistant", content: "Okay." }]);
+    for (const text of [...followUps, ...ordinaryReplies]) {
+      const urgent = followUps.includes(text);
+      const expected = urgent ? help(text) : roomNumbers;
+      expect([text, crisis(text, earlier)]).toEqual([text, urgent]);
+      expect(await ask(text, roomNumbers, { history })).toMatchObject({ text: expected, asked: urgent ? 0 : 1 });
+      expect(await room(text, roomNumbers, earlier)).toEqual({ posts: [expected], asked: urgent ? 0 : 1 });
+    }
+    expect(crisis("I feel dizzy now", [...earlier, "hello"])).toBe(false);
+  });
   test("all of them in “I'm stuck”, and a chosen medicine task stays without a step", async () => {
     for (const [said] of FIXED) expect([said, await stuck(said)]).toMatchObject([said, { alone: true, asked: 0 }]);
     for (const said of KEPT) expect([said, await stuck(said)]).toEqual([said, { step: keep(said), alone: true, asked: 0 }]);
@@ -1440,5 +1452,17 @@ test("help panel stays closed for callable medicine footers", () => {
     expect(html).toContain('href="tel:101"');
     expect(html).not.toContain("Help is available");
     expect(emergencyAnswer(text, true)).toBe(false);
+  }
+});
+
+test("round three only fixed text can link a number", () => {
+  for (const text of [roomNumbers, "Call 101 now. מספר החירום 101. Reference 1010.", "Please call 1201."]) {
+    expect(renderToStaticMarkup(createElement(AnswerText, { text }))).toBe(text);
+  }
+  for (const fixed of [EMERGENCY_EN, EMERGENCY_HE, EN, HE, ANY_EN, ANY_HE, OUT_EN, OUT_HE]) {
+    const html = renderToStaticMarkup(createElement(AnswerText, { text: fixed + "\n\n" + roomNumbers }));
+    expect(html.endsWith(roomNumbers)).toBe(true);
+    expect(html.match(/tel:101/g)).toHaveLength(1);
+    expect(html.match(/tel:1201/g) ?? []).toHaveLength(fixed.includes("1201") ? 1 : 0);
   }
 });

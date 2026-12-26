@@ -1,4 +1,4 @@
-import { helpPhrases } from "./help-phrases";
+import { helpPhrases, roomNumbers } from "./help-phrases";
 // The look of Today: the coach's word, three things, one small step and the wooden rule.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -345,7 +345,7 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, zone = "Asia/Jerusalem" }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, stepReply, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -393,7 +393,7 @@ const fixture = `
           await c.writeTimeBlock(uid, { action: "edit", id: b.id, version: b.version, title: row.title, kind: row.kind, startMinute: 0, durationMinutes: row.durationMinutes, startsAtMs: b.startsAtMs, endsAtMs: b.endsAtMs }); return J({});
         }
       }
-      if (u.endsWith("/coach")) return J({ firstStep: "Find the envelope.", minutes: 1 });
+      if (u.endsWith("/coach")) return J({ firstStep: stepReply ?? "Find the envelope.", minutes: 1 });
       if (u.endsWith("/habits")) return J(habits ?? { day, items: empty ? [] : [{ id: "h", version: 1, name: "Walk", cadence: "daily", amount: null, unit: null, part: null, days: null, after: null, history: {} }], removed: [], keep: null, seen: null, mood: null, blocks: [] });
       if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? (window.state.reach ?? reach).map((r, i) => r && ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
       return J({});
@@ -1724,3 +1724,12 @@ test("help panel before asking for a step on Today", async () => {
   }
   expect(failures).toEqual([]);
 }, 60000);
+
+test("round three Today leaves room and bus numbers as text", async () => {
+  const { page, button, close } = await show({ stepReply: roomNumbers });
+  try {
+    await button("I'm stuck").click();
+    await seen(page.locator(".day-start")).toContainText(roomNumbers);
+    await seen(page.locator('.day-start a[href^="tel:"]')).toHaveCount(0);
+  } finally { await close(); }
+}, 30000);

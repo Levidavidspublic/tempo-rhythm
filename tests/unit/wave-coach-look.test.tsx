@@ -1,5 +1,5 @@
 import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
-import { helpPhrases } from "./help-phrases";
+import { followUps, helpPhrases, roomNumbers } from "./help-phrases";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +30,7 @@ async function launchFixture() {
     window.leave=()=>drafts.clear();
     const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
     view.cal=calendar("UTC"); view.day=view.cal.date();
-    const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={(window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
+    const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={window.historyMessages ?? (window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
       onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
     const Screen=({"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
@@ -654,12 +654,14 @@ test("help panel uses earlier user turns and appears under an emergency reply", 
   }
 }, 30000);
 
-async function helpPage() {
+const fixedReply = [medicineRoute("I missed my pill").own, medicineRoute("שכחתי לקחת את התרופה").own].join("\n");
+
+async function helpPage(screen = "coach") {
   const { browser, bundle, css } = await fixture();
   const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
   const calls: string[] = [];
   const chat = { id: "12345678-0000-4000-8000-000000000001", updatedAt: 1, title: "Old chat" };
-  const turns = ["I took too many pills", "Call 101 now. מספר החירום 101. Reference 1010."].map((content, i) => ({
+  const turns = ["I took too many pills", fixedReply].map((content, i) => ({
     id: "12345678-0000-4000-8000-00000000000" + (i + 2), role: i ? "assistant" : "user", content, createdAt: i,
   }));
   await page.route("**/*", (route) => {
@@ -668,16 +670,18 @@ async function helpPage() {
     const { op, text, archived } = route.request().postDataJSON();
     if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : [chat] } });
     if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+    if (op === "post") calls.push(op);
     if (op === "ask") {
       calls.push(text);
       return route.fulfill({ json: { text: "Okay.", meta: { intensity: "think" } } });
     }
     return route.fulfill({ json: { proposals: [] } });
   });
-  await page.goto("http://localhost:3180/coach");
+  await page.goto("http://localhost:3180/" + screen);
+  if (screen === "room") await page.addScriptTag({ content: 'window.historyMessages=[{id:"old",sender_kind:"human",body:"I took too many pills"}]' });
   await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const box = page.locator("[data-component=Composer] textarea");
+  const box = page.locator("textarea").first();
   await box.waitFor();
   return { page, button, box, calls };
 }
@@ -739,7 +743,7 @@ for (const scenario of ["send after emergency", "call from a saved reply"]) {
         expect(calls).toEqual(messages);
       } else {
         await check(answer.locator('a[href="tel:101"]')).toHaveText(["101", "101"]);
-        await check(answer).toHaveText("Call 101 now. מספר החירום 101. Reference 1010.");
+        await check(answer).toHaveText(fixedReply);
       }
     } finally { await page.close(); }
   }, 30000);
@@ -750,6 +754,7 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
     const { browser, bundle } = await fixture();
     const page = await browser.newPage();
     const replies = [
+      roomNumbers,
       medicineRoute("My pills make me sleepy.").own,
       medicineRoute("I missed my pill").own,
       medicineRoute("I take my medication at 8. Make a daily list.").note,
@@ -759,7 +764,7 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
       if (request.request().method() === "GET") return request.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
       const { op } = request.request().postDataJSON();
       if (op === "ask") return request.fulfill({ json: { text: replies[i++], meta: { intensity: "think" } } });
-      if (op === "stuck") return request.fulfill({ json: { firstStep: "Open the report.", minutes: 1, note: replies[2] } });
+      if (op === "stuck") return request.fulfill({ json: { firstStep: roomNumbers, minutes: 1, note: replies[3] } });
       return request.fulfill({ json: { chats: [], proposals: [] } });
     });
     try {
@@ -776,8 +781,32 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
           await check(page.locator('[data-role="assistant"]').nth(index)).toContainText(reply!);
         }
       }
+      await check(page.getByText(roomNumbers, { exact: true })).toBeVisible();
+      await check(page.locator('a[href="tel:1201"]')).toHaveCount(0);
       await check(page.locator('a[href="tel:101"]')).toHaveCount(screen === "stuck" ? 1 : 3);
       await check(page.getByText("Help is available")).toHaveCount(0);
+    } finally { await page.close(); }
+  }, 30000);
+}
+
+for (const screen of ["chat", "room"]) {
+  test("round three no emergency follow-up leaves " + screen, async () => {
+    const { page, button, box, calls } = await helpPage(screen);
+    try {
+      if (screen === "chat") {
+        await button("Your chats").click();
+        await page.getByTitle("Old chat").click();
+        await check(page.locator('[data-role="assistant"]')).toHaveCount(1);
+      }
+      const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+      for (const text of [...followUps, "My daughter wants to kill herself", "הבן שלי רוצה להרוג את עצמו", "I want to end it tonight"]) {
+        await box.fill(text);
+        if (screen === "room") await box.press("Enter");
+        await check(panel).toBeVisible();
+        await panel.getByText("Close").click();
+        await check(box).toHaveValue(text);
+      }
+      expect(calls).toEqual([]);
     } finally { await page.close(); }
   }, 30000);
 }
