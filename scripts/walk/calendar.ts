@@ -14,6 +14,50 @@ function fetchPlain(route: Route) {
 	});
 }
 
+let walking = "";
+
+async function hold(
+	page: Page,
+	url: string,
+	handler: (route: Route) => unknown,
+	options?: { times?: number },
+) {
+	let active = 0;
+	let closing = false;
+	const wrapped = async (route: Route) => {
+		if (closing) {
+			try {
+				await route.continue();
+			} catch {
+				await route.fallback();
+			}
+			return;
+		}
+		active++;
+		try {
+			await handler(route);
+		} finally {
+			active--;
+		}
+	};
+	await page.route(url, wrapped, options);
+	return async () => {
+		closing = true;
+		const until = Date.now() + 15000;
+		while (active) {
+			if (Date.now() >= until)
+				throw new Error(
+					walking +
+						": hold cleanup waited 15 seconds with " +
+						active +
+						" handler(s) still running",
+				);
+			await new Promise((resolve) => setTimeout(resolve, 25));
+		}
+		await page.unroute(url, wrapped);
+	};
+}
+
 async function closeTab(page: Page) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
@@ -419,7 +463,7 @@ steps.push(
 			await button(page, "Keep my draft").click();
 			await seen(input(page, "title")).toHaveValue("Stale");
 			const path = "**/calendar_events*";
-			await page.route(path, async (route) => {
+			const drop = await hold(page, path, async (route) => {
 				if (route.request().method() !== "PATCH") return route.fallback();
 				const response = await fetchPlain(route);
 				assert(response.ok());
@@ -429,7 +473,7 @@ steps.push(
 				await input(page, "title").press("Enter");
 				await seen(editor(page)).toContainText("confirm the save");
 			} finally {
-				await page.unroute(path);
+				await drop();
 			}
 			const [written] =
 				await rows`select title,updated_at from calendar_events where id=${event.id}`;
@@ -591,7 +635,8 @@ steps.push(
 			await open();
 			await newBlock(page);
 			await input(page, "title").fill("Lost answer");
-			await page.route(
+			const drop = await hold(
+				page,
 				"**/rpc/flow_write_time_block*",
 				async (r) => {
 					const response = await fetchPlain(r);
@@ -600,20 +645,24 @@ steps.push(
 				},
 				{ times: 1 },
 			);
-			await input(page, "title").press("Enter");
-			await editor(page).locator("[role=alert]").waitFor();
-			const message = await editor(page).innerText();
-			await input(page, "title").fill("Changed after retry");
-			await input(page, "title").press("Enter");
-			await seen(editor(page)).toContainText("already saved");
-			assert.deepEqual(await saved("Changed after retry"), []);
-			await input(page, "title").fill("Lost answer");
-			assert.deepEqual(await saved("Lost answer"), [cal.at(day, "09:00")]);
-			await input(page, "title").press("Enter");
-			await editor(page).waitFor({ state: "hidden" });
-			assert.deepEqual(await saved("Lost answer"), [cal.at(day, "09:00")]);
-			assert.match(message, /confirm/i);
-			assert.doesNotMatch(message, /unchanged/i);
+			try {
+				await input(page, "title").press("Enter");
+				await editor(page).locator("[role=alert]").waitFor();
+				const message = await editor(page).innerText();
+				await input(page, "title").fill("Changed after retry");
+				await input(page, "title").press("Enter");
+				await seen(editor(page)).toContainText("already saved");
+				assert.deepEqual(await saved("Changed after retry"), []);
+				await input(page, "title").fill("Lost answer");
+				assert.deepEqual(await saved("Lost answer"), [cal.at(day, "09:00")]);
+				await input(page, "title").press("Enter");
+				await editor(page).waitFor({ state: "hidden" });
+				assert.deepEqual(await saved("Lost answer"), [cal.at(day, "09:00")]);
+				assert.match(message, /confirm/i);
+				assert.doesNotMatch(message, /unchanged/i);
+			} finally {
+				await drop();
+			}
 		},
 	},
 );
@@ -630,7 +679,8 @@ steps.push(
 			const held = new Promise<void>((resolve) => {
 				release = resolve;
 			});
-			await page.route(
+			const drop = await hold(
+				page,
 				"**/api/flow/today",
 				async (route) => {
 					await held;
@@ -639,21 +689,25 @@ steps.push(
 				{ times: 1 },
 			);
 			try {
-				await drag(page, title, 24);
-				await drag(page, title, 24);
-				await seen(page.locator(".cal output")).toHaveText("Saving…");
+				try {
+					await drag(page, title, 24);
+					await drag(page, title, 24);
+					await seen(page.locator(".cal output")).toHaveText("Saving…");
+				} finally {
+					release();
+				}
+				await seen(move(page, "Quick moves").locator("..")).toContainText(
+					"10:30",
+				);
+				assert.deepEqual(await saved("Quick moves"), [at + 1800000]);
+				await button(page, "Undo").click();
+				await seen(move(page, "Quick moves").locator("..")).toContainText(
+					"10:15",
+				);
+				assert.deepEqual(await saved("Quick moves"), [at + 900000]);
 			} finally {
-				release();
+				await drop();
 			}
-			await seen(move(page, "Quick moves").locator("..")).toContainText(
-				"10:30",
-			);
-			assert.deepEqual(await saved("Quick moves"), [at + 1800000]);
-			await button(page, "Undo").click();
-			await seen(move(page, "Quick moves").locator("..")).toContainText(
-				"10:15",
-			);
-			assert.deepEqual(await saved("Quick moves"), [at + 900000]);
 		},
 	},
 	{
@@ -746,7 +800,8 @@ for (const [i, kind] of [
 					r.url().endsWith("/api/flow/today") &&
 					r.request().postDataJSON().op === "move",
 			);
-			await page.route(
+			const drop = await hold(
+				page,
 				"**/api/flow/today",
 				async (route) => {
 					if (route.request().postDataJSON().op !== "move")
@@ -773,7 +828,11 @@ for (const [i, kind] of [
 				if (kind !== "length") await field.press("ArrowLeft");
 			} finally {
 				release();
-				await answer;
+				try {
+					await answer;
+				} finally {
+					await drop();
+				}
 			}
 			await seen(page.locator(".cal")).toHaveAttribute("aria-busy", "false");
 			assert.deepEqual(await saved(title), [at + (i < 3 ? 900000 : 0)]);
@@ -1014,7 +1073,7 @@ for (const [i, kind] of [
 							: "**/rpc/flow_write_time_block*";
 					let sending = false,
 						returned = false;
-					await page.route(path, async (route) => {
+					const drop = await hold(page, path, async (route) => {
 						const req = route.request();
 						if (
 							!["POST", "PATCH"].includes(req.method()) ||
@@ -1028,22 +1087,25 @@ for (const [i, kind] of [
 						await route.fulfill({ response });
 						returned = true;
 					});
-					await button(page, "Save").click();
-					await seen.poll(() => sending).toBe(true);
-					if (kind === "escape") {
-						await page.keyboard.press("Escape");
-						await editor(page).waitFor({ state: "hidden" });
-					} else if (kind !== "switch") {
-						await page.goBack();
-						await page.waitForURL("**/today");
-						await page
-							.locator(
-								'.tf[data-screen="today"] .content > fieldset[aria-busy=false]',
-							)
-							.waitFor();
+					try {
+						await button(page, "Save").click();
+						await seen.poll(() => sending).toBe(true);
+						if (kind === "escape") {
+							await page.keyboard.press("Escape");
+							await editor(page).waitFor({ state: "hidden" });
+						} else if (kind !== "switch") {
+							await page.goBack();
+							await page.waitForURL("**/today");
+							await page
+								.locator(
+									'.tf[data-screen="today"] .content > fieldset[aria-busy=false]',
+								)
+								.waitFor();
+						}
+						await seen.poll(() => returned).toBe(true);
+					} finally {
+						await drop();
 					}
-					await seen.poll(() => returned).toBe(true);
-					await page.unroute(path);
 					await editor(page).waitFor({ state: "hidden" });
 				}
 				const expected =
@@ -1161,7 +1223,7 @@ steps.push(
 					await page.getByRole("button", { name: /Place retry/ }).click();
 				}
 				const path = "**/api/flow/today";
-				await page.route(path, async (route) => {
+				const drop = await hold(page, path, async (route) => {
 					if (route.request().postDataJSON().op !== op) return route.fallback();
 					const response = await fetchPlain(route);
 					assert(response.ok());
@@ -1171,7 +1233,7 @@ steps.push(
 					await input(page, "length").press("Enter");
 					await seen(editor(page)).toContainText("confirm the save");
 				} finally {
-					await page.unroute(path);
+					await drop();
 				}
 				await input(page, "length").press("Enter");
 				await seen(page.locator(".cal-feedback output")).toHaveText("Saved");
@@ -1236,7 +1298,7 @@ steps.push({
 		await input(page, "title").fill("Submitted words");
 		const path = "**/calendar_events*";
 		let sent = false;
-		await page.route(path, async (route) => {
+		const drop = await hold(page, path, async (route) => {
 			if (route.request().method() !== "PATCH") return route.fallback();
 			const response = await fetchPlain(route);
 			assert(response.ok());
@@ -1259,7 +1321,7 @@ steps.push({
 			await editor(page).waitFor({ state: "hidden" });
 			await noQuestion(page);
 		} finally {
-			await page.unroute(path);
+			await drop();
 		}
 	},
 });
@@ -1296,7 +1358,7 @@ for (const [i, kind] of [
 				? "**/rpc/flow_write_time_block*"
 				: "**/calendar_events*";
 			let sent = false;
-			await page.route(path, async (route) => {
+			const drop = await hold(page, path, async (route) => {
 				if (route.request().method() !== (edit ? "PATCH" : "POST"))
 					return route.fallback();
 				const response = await fetchPlain(route);
@@ -1321,7 +1383,7 @@ for (const [i, kind] of [
 					timeOnly ? "newer time" : "Your newer words are still here",
 				);
 			} finally {
-				await page.unroute(path);
+				await drop();
 			}
 			const before = await read();
 			assert.equal(before.length, 1);
@@ -1430,7 +1492,7 @@ async function leaveNewer(page: Page, block: boolean, title: string) {
 	await input(page, "title").fill(title);
 	const path = block ? "**/rpc/flow_write_time_block*" : "**/calendar_events*";
 	let written = false;
-	await page.route(path, async (route) => {
+	const drop = await hold(page, path, async (route) => {
 		if (route.request().method() !== "POST") return route.fallback();
 		const response = await fetchPlain(route);
 		assert(response.ok());
@@ -1444,7 +1506,7 @@ async function leaveNewer(page: Page, block: boolean, title: string) {
 		await input(page, "title").fill(title + " newer");
 		await seen(editor(page)).toContainText("Your newer words are still here");
 	} finally {
-		await page.unroute(path);
+		await drop();
 	}
 }
 
@@ -1544,7 +1606,7 @@ steps.push({
 			};
 			await setTime("13:00", "14:00");
 			const path = "**/calendar_events*";
-			await page.route(path, async (route) => {
+			const drop = await hold(page, path, async (route) => {
 				if (route.request().method() !== "PATCH") return route.fallback();
 				assert((await fetchPlain(route)).ok());
 				await route.fulfill({ status: 503, body: "null" });
@@ -1553,7 +1615,7 @@ steps.push({
 				await button(page, "Save").click();
 				await seen(editor(page)).toContainText("confirm the save");
 			} finally {
-				await page.unroute(path);
+				await drop();
 			}
 			const read = async () =>
 				rows`select title,starts_at_ms,ends_at_ms,updated_at from calendar_events where id=${event.id}`;
@@ -1741,7 +1803,7 @@ for (const block of [false, true]) {
 						} else {
 							let written = false,
 								returned = false;
-							await page.route(path, async (route) => {
+							const drop = await hold(page, path, async (route) => {
 								if (route.request().method() !== "POST") {
 									if (written && mode === "lost")
 										return route.fulfill({ status: 503, body: "null" });
@@ -1758,20 +1820,23 @@ for (const block of [false, true]) {
 								);
 								returned = true;
 							});
-							await button(page, "Save").click();
-							await seen.poll(() => written).toBe(true);
-							if (mode === "lost")
-								await seen(editor(page)).toContainText("Couldn’t confirm");
-							await input(page, "title").fill(newer);
-							if (mode === "slow") {
-								await page.evaluate(() => history.pushState(null, "", "/plan"));
-								await page
-									.locator('.tf[data-screen="plan"] input[name="aim"]')
-									.waitFor();
-								assert(!returned);
+							try {
+								await button(page, "Save").click();
+								await seen.poll(() => written).toBe(true);
+								if (mode === "lost")
+									await seen(editor(page)).toContainText("Couldn’t confirm");
+								await input(page, "title").fill(newer);
+								if (mode === "slow") {
+									await page.evaluate(() => history.pushState(null, "", "/plan"));
+									await page
+										.locator('.tf[data-screen="plan"] input[name="aim"]')
+										.waitFor();
+									assert(!returned);
+								}
+								await seen.poll(() => returned).toBe(true);
+							} finally {
+								await drop();
 							}
-							await seen.poll(() => returned).toBe(true);
-							await page.unroute(path);
 						}
 						const [old] = await read();
 						assert.equal(old.title, title);
@@ -2137,7 +2202,7 @@ for (const block of [false, true]) {
 										),
 							);
 							let committed = false;
-							await first.route(path, async (route) => {
+							const drop = await hold(first, path, async (route) => {
 								if (route.request().method() !== "POST")
 									return route.fallback();
 								const response = await fetchPlain(route);
@@ -2145,12 +2210,15 @@ for (const block of [false, true]) {
 								committed = true;
 								// The reload cancels the pending response.
 							});
-							await button(first, "Save").click();
-							await pending;
-							await seen.poll(() => committed).toBe(true);
-							await input(first, "title").fill(copy);
-							await first.reload();
-							await first.unroute(path);
+							try {
+								await button(first, "Save").click();
+								await pending;
+								await seen.poll(() => committed).toBe(true);
+								await input(first, "title").fill(copy);
+								await first.reload();
+							} finally {
+								await drop();
+							}
 						} else {
 							const popup = first.waitForEvent("popup");
 							await first.evaluate(() => {
@@ -2257,4 +2325,34 @@ for (const block of [false, true]) {
 			},
 		});
 	}
+}
+
+async function closeLeftOpen(page: Page) {
+	if (page.isClosed()) return;
+	const accept = (dialog: { accept: () => Promise<void> }) =>
+		void dialog.accept();
+	page.on("dialog", accept);
+	try {
+		for (let i = 0; i < 3; i++) {
+			const form = editor(page);
+			const picker = page.locator("[data-slot=calendar]");
+			const formOpen = await form.isVisible().catch(() => false);
+			const pickerOpen = await picker.isVisible().catch(() => false);
+			if (!formOpen && !pickerOpen) break;
+			await page.keyboard.press("Escape");
+			if (formOpen) await form.waitFor({ state: "hidden" }).catch(() => {});
+		}
+	} finally {
+		page.off("dialog", accept);
+	}
+}
+
+for (const step of steps) {
+	const run = step.run;
+	step.run = async (w) => {
+		walking = step.name;
+		await closeLeftOpen(w.page);
+		await w.flow("calendar");
+		await run(w);
+	};
 }
