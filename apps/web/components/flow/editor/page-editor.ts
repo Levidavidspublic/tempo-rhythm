@@ -4,6 +4,7 @@ import { commonmark, emphasisStarInputRule, emphasisUnderscoreInputRule, strongI
 import { strikethroughInputRule, gfm, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { newBlockId } from "../../../lib/editor/markdown-model";
+import { closeHistory } from "@milkdown/kit/prose/history";
 import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { $node, $remark, replaceAll, getMarkdown } from "@milkdown/kit/utils";
@@ -40,7 +41,7 @@ const tempo = $node("tempo", () => ({
   },
   toDOM: node => ["div", { "data-tempo": node.attrs.payload }],
   parseDOM: [{
-    tag: "div[data-tempo]",
+    tag: "[data-tempo]",
     getAttrs: dom => ({ payload: dom.getAttribute("data-tempo") }),
   }],
 }));
@@ -65,6 +66,9 @@ function taskView(payload: string, tick?: (id: string) => void) {
       // confirmed, and leave the old value intact if the write failed.
       event.preventDefault();
       tick?.(id);
+    });
+    label.addEventListener("mousedown", event => {
+      if (document.activeElement === label.closest(".ProseMirror")) event.preventDefault();
     });
     label.append(box, data.title);
     dom.append(label);
@@ -109,11 +113,36 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
     return state.tr.insertText(text);
 
   const nested = $from.depth > 1;
-  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text))) return null;
+  const item = nested && $from.node(-1).type.name === "list_item" ? $from.node(-1) : null;
+  if (!rich && !text.includes("json tempo") && !(nested && /[\r\n]/.test(text)) && !item) return null;
   const content = rich?.content ?? parse(text).content;
-  let tasks = false;
-  content.descendants(node => { if (node.type.name === "tempo") tasks = true; });
-  if (!tasks && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+  const task = hasTask(content);
+  const lists = item && content.content.some(isList);
+  if (!lists && !task && !(nested && content.childCount > 1 && content.firstChild?.type.name === "heading")) return null;
+
+  // Deleting an entire list can also remove its wrapper or move the caret
+  // up to its parent. Replace complete siblings in place in that case.
+  const items = lists && !task && content.childCount === 1 ? content.firstChild!.content : null;
+  if (items && !state.selection.empty) {
+    const { $to } = state.selection;
+    const range = $from.blockRange($to, isList);
+    if (range && $from.pos === range.start + 2 && $to.pos === range.end - 2) {
+      const tr = state.tr.replaceWith(range.start, range.end, items);
+      return tr.setSelection(Selection.near(tr.doc.resolve(range.start + items.size), -1));
+    }
+  }
+
+  // Deleting selected words leaves the caret beside the remaining text.
+  // Whole selected lines leave an empty item, which the paste replaces.
+  const tr = state.tr.deleteSelection();
+  const pos = tr.selection.$from;
+  const inItem = pos.depth > 1 && pos.node(-1).type.name === "list_item";
+  const empty = inItem && pos.node(-1).childCount === 1 && !pos.parent.content.size;
+  if (items && inItem) {
+    const at = pos.parentOffset ? pos.after(-1) : pos.before(-1);
+    tr.replaceWith(at, empty ? pos.after(-1) : at, items);
+    return tr.setSelection(Selection.near(tr.doc.resolve(at + items.size), -1));
+  }
 
   const taken = new Set<string>();
   state.doc.descendants(node => {
@@ -135,10 +164,26 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
     taken.add(fresh);
     return node.type.create({ payload: JSON.stringify({ ...JSON.parse(payload), id: fresh }) });
   });
-  const tr = state.tr.deleteSelection();
-  const pos = tr.selection.$from;
   const fragment = Fragment.from(blocks);
   if (pos.depth <= 1) return tr.replaceSelection(new Slice(fragment, 0, 0));
+
+  // Mixed blocks need their own space between two lists. Keep children
+  // with their parent and omit the empty item left by a replacement.
+  // In a tight parent item a paragraph would reopen as part of the
+  // previous line. Lift it with the list, just like a task below.
+  const lift = task || content.content.some(node => node.type.name === "paragraph");
+  if (lists && inItem && (!lift || pos.depth === 3)) {
+    const list = pos.node(-2);
+    const start = pos.start(-2);
+    const at = (pos.parentOffset ? pos.after(-1) : pos.before(-1)) - start;
+    const end = empty ? pos.after(-1) - start : at;
+    const parts = [...blocks];
+    if (at) parts.unshift(list.cut(0, at));
+    if (end < list.content.size) parts.push(list.cut(end));
+    tr.replaceWith(pos.before(-2), pos.after(-2), parts);
+    const caret = (at ? start + at + 1 : start - 1) + fragment.size;
+    return tr.setSelection(Selection.near(tr.doc.resolve(caret), -1));
+  }
 
   // Leave the enclosing item intact, splitting its list before later items.
   let at = pos.after(1);
@@ -153,25 +198,105 @@ export function pagePaste(state: EditorState, text: string, rich: Slice | null,
 export function hasTask(content: Fragment) {
   let found = false;
   content.descendants(node => {
-    if (node.type.name !== "tempo") return;
-    const [part] = parseTempoBlocks("```json tempo\n" + node.attrs.payload + "\n```");
-    if (part?.kind === "valid" && part.block.type === "task") found = true;
+    // All Tempo atoms need root placement, even unrecognised payloads.
+    if (node.type.name === "tempo") found = true;
   });
   return found;
 }
 
-function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void) {
-  const cut = new Set<string>();
+// Milkdown reads task state from the list item. Translate native inputs
+// before ProseMirror discards form controls, keeping nested items separate.
+export function checklistHTML(html: string) {
+  if (!/<input\b|aria-checked|font-family:\s*monospace/i.test(html)) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  // Chromium copies a standalone inline <code> as a monospace span.
+  const span = template.content.querySelector("span");
+  if (span?.style.fontFamily === "monospace" && !span.childElementCount &&
+      span.parentNode === template.content && template.content.childElementCount === 1) {
+    const code = document.createElement("code");
+    code.textContent = span.textContent;
+    span.replaceWith(code);
+  }
+  const boxes = 'input[type="checkbox"], [role="checkbox"][aria-checked]';
+  for (const box of template.content.querySelectorAll<HTMLElement>(boxes)) {
+    if (box.closest("[data-tempo]")) continue;
+    let item = box.closest("li");
+    if (!item) {
+      const line = box.closest("p,div") ?? box.closest("label");
+      if (!line || box.closest("table") || line.querySelectorAll(boxes).length !== 1 ||
+          line.querySelector("address,article,aside,blockquote,details,dialog,div,dl,fieldset,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,main,nav,ol,p,pre,section,table,ul")) continue;
+      const list = document.createElement("ul");
+      line.replaceWith(list);
+      item = list.appendChild(document.createElement("li"));
+      item.append(line);
+    }
+    for (const image of item.querySelectorAll('img[alt="checked" i], img[alt="unchecked" i]'))
+      if (image.closest("li") === item) image.remove();
+    item.dataset.itemType = "task";
+    item.dataset.checked = String(box instanceof HTMLInputElement ? box.checked : box.getAttribute("aria-checked") === "true");
+    item.dataset.listType = item.parentElement?.tagName === "OL" ? "ordered" : "bullet";
+    if (box instanceof HTMLInputElement) box.remove();
+  }
+  return template.innerHTML;
+}
+
+function isList(node: Node) {
+  return node.type.name === "bullet_list" || node.type.name === "ordered_list";
+}
+
+export function checklistSelection(slice: Slice, { $from, $to }: Selection) {
+  // A text selection never owns its containing item, even from Home to End.
+  if ($from.sameParent($to) && $from.parent.type.name === "paragraph") {
+    const inline = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
+    return new Slice(inline, 0, 0);
+  }
+  // Start at the shared list so copying nested siblings omits their ancestors.
+  const list = $from.node($from.sharedDepth($to.pos));
+  if (isList(list)) {
+    let items = $from.doc.slice($from.pos, $to.pos).content;
+    // An open ancestor containing only a sublist contributes no line of its own.
+    while (items.firstChild?.childCount === 1 && isList(items.firstChild.firstChild!)) {
+      items = items.firstChild.firstChild!.content.append(items.cut(items.firstChild.nodeSize));
+    }
+    return new Slice(Fragment.from(list.copy(items)), 0, 0);
+  }
+  return slice;
+}
+
+// Keep the normal Markdown and HTML handlers for inline text. At the root,
+// close a list together with its neighbouring blocks so neither open end
+// can merge into the paragraph or heading at the caret.
+export function clipboardPaste(...args: Parameters<typeof pagePaste>) {
+  const handled = pagePaste(...args);
+  if (handled) return handled;
+  const [state, text, rich, , parse] = args;
+  const { $from } = state.selection;
+  if ($from.depth !== 1 || !["paragraph", "heading"].includes($from.parent.type.name)) return null;
+  const content = rich?.content ?? parse(text).content;
+  return content.content.some(isList) ? state.tr.replaceSelection(new Slice(content, 0, 0)) : null;
+}
+
+function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   let plain = false;
+  let localCut: string | undefined;
   return {
+    transformCopied: (slice: Slice, view: EditorView) => checklistSelection(slice, view.state.selection),
+    transformPastedHTML: checklistHTML,
     handleDOMEvents: {
-      copy() { cut.clear(); return false; },
-      cut(view: EditorView) {
-        cut.clear();
-        view.state.selection.content().content.descendants(node => {
-          if (node.type.name === "tempo") cut.add(node.attrs.payload);
-        });
-        return false;
+      cut(view: EditorView, event: ClipboardEvent) {
+        const slice = view.state.selection.content();
+        if (!event.clipboardData || !view.editable || !hasTask(slice.content)) return false;
+        // The editor can unmount between cut and paste. Carry the intent
+        // alongside ProseMirror's normal HTML, never on a copy or drag.
+        const { dom, text } = view.serializeForClipboard(slice);
+        event.clipboardData.setData("text/html", dom.innerHTML);
+        event.clipboardData.setData("text/plain", text);
+        localCut = newBlockId();
+        event.clipboardData.setData("application/x-tempo-cut", localCut);
+        event.preventDefault();
+        view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
+        return true;
       },
     },
     transformPasted(slice: Slice, _view: EditorView, asText: boolean) {
@@ -189,7 +314,20 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
       if (!data || !view.editable || view.state.selection.$from.parent.type.spec.code) return false;
       const text = data.getData("text/plain");
       const rich = !plain && data.getData("text/html") ? slice : null;
-      const tr = pagePaste(view.state, text, rich, cut, parse);
+      const cut = new Set<string>();
+      const transfer = data.getData("application/x-tempo-cut");
+      if (rich && transfer) {
+        rich.content.descendants(node => {
+          if (node.type.name !== "tempo") return;
+          const id = blockId(node.attrs.payload);
+          // Imported notes may already contain the same block id. Within
+          // this editor only the live document can claim its original.
+          if (id && (transfer === localCut || !claimed?.(id))) cut.add(node.attrs.payload);
+        });
+      }
+      // Even a rapid cut and paste must undo in two separate steps.
+      view.dispatch(closeHistory(view.state.tr));
+      const tr = clipboardPaste(view.state, text, rich, cut, parse);
       if (tr) {
         view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
         return true;
@@ -201,7 +339,7 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
 
 export const pageMarkdown = getMarkdown();
 
-export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void) {
+export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   const editor = Editor.make()
     .config(ctx => {
       ctx.set(defaultValueCtx, body);
@@ -235,7 +373,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
-      ...taskClipboard(text => ctx.get(parserCtx)(text), refuse),
+      ...taskClipboard(text => ctx.get(parserCtx)(text), refuse, claimed),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,
       nodeViews: {
@@ -351,13 +489,42 @@ function units(doc: Node) {
   return result;
 }
 
-export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void) {
-  const editor = await createPageEditor(body, root, change, tick, refuse).create();
+export async function mountPage(body: string, root: HTMLElement, change: (value: string) => void, tick: (id: string) => void, refuse: (y: number) => void, claimed?: (id: string) => boolean) {
+  const editor = await createPageEditor(body, root, change, tick, refuse, claimed).create();
   const view = editor.action(ctx => ctx.get(editorViewCtx));
   return {
     destroy: () => editor.destroy(),
     add: (check: boolean) => appendBlock(editor, check),
     load(value: string, previous: string | null) {
+      // A tick from another view is not an edit to undo. Patch attributes
+      // in place, preserving selection, empty paragraphs and history.
+      if (previous !== null) {
+        const before = parseTempoBlocks(previous);
+        const after = parseTempoBlocks(value);
+        const patches = new Map<string, string>();
+        if (before.length === after.length && after.every((part, i) => {
+          const old = before[i];
+          if (part.source === old.source) return true;
+          if (part.kind !== "valid" || old.kind !== "valid" || part.block.type !== "task" ||
+              old.block.type !== "task" || part.block.id !== old.block.id) return false;
+          patches.set(part.block.id, part.source.trimEnd().split(/\r?\n/).slice(1, -1).join("\n"));
+          return true;
+        })) {
+          const { doc, tr } = view.state;
+          doc.forEach((node, pos) => {
+            if (node.type.name !== "tempo") return;
+            const id = blockId(node.attrs.payload);
+            if (id && patches.has(id)) {
+              tr.setNodeAttribute(pos, "payload", patches.get(id));
+              patches.delete(id);
+            }
+          });
+          if (!patches.size) {
+            view.dispatch(tr.setMeta("addToHistory", false));
+            return;
+          }
+        }
+      }
       // The page picker and task button append Markdown. Insert parsed nodes
       // so even an empty paragraph before a task remains available to type in.
       if (previous !== null && value.startsWith(previous + "\n")) {
@@ -376,14 +543,10 @@ export async function mountPage(body: string, root: HTMLElement, change: (value:
         return el instanceof HTMLElement && !el.hidden ? el.getBoundingClientRect().top - top : null;
       });
     },
-    move(from: number, to: number, dropY?: number) {
+    move(from: number, to: number) {
       const { doc, tr } = view.state;
       const blocks = units(doc);
       if (!blocks[from] || !blocks[to] || from === to) return;
-      if (dropY !== undefined && hasTask(Fragment.from(blocks[from].node))) {
-        refuse(dropY);
-        return false;
-      }
       blocks.splice(to, 0, ...blocks.splice(from, 1));
       const next: Node[] = [];
       let previous: Node | undefined;

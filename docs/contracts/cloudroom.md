@@ -48,6 +48,8 @@ Each row is one branch from the newest wave commit. The files of a row are in no
 | `cloud/agents-b` | Goal 16, half B: tempo-wave.md section 11b. First a report: which part of B works today with jobs, rooms and updates, proved with the fake model. Then only what is missing | Claude / Codex | named in that report, agreed in `cloud-status.md` before the first line of code; migrations `20261227110000` to `110900` |
 
 | `cloud/rooms-small` | The two faults the cloud lead found at 12:26: after a server restart an agent is not "working" for ever and Stop stops it; the same request sent twice saves one message and one answer | Codex / Claude | `lib/server/ops/rooms.ts`, its tests, `scripts/walk/rooms.ts` (steps added), `components/rooms/RoomView.tsx` (only `send`), migration `20261227130000_rooms-once.sql` with its undo |
+| `cloud/rooms-tabs` | Two tabs press Approve at the same moment: both show that the change is confirmed | Codex / Claude | `components/rooms/RoomView.tsx`, its test, `scripts/walk/rooms.ts` (steps added) |
+| `cloud/updates-small` | The five points under U | Codex / Claude | `components/flow/AgentMap.tsx`, `components/flow/Jobs.tsx`, `lib/updates/**`, `lib/server/ops/flow/updates.ts`, `lib/ai/fakes/updates.ts`, `tests/unit/wave-updates.test.tsx`, `scripts/walk/updates.ts`, migration `20261227140000_updates-small.sql` with its undo, `insforge/tests/updates-wave3.sql` |
 
 **First of all: the review of `fix/tempo-fast-checks` at `69535a82`** (12:35). A Codex reviewer, reading only, with one question: can a step or a test go missing, or count as passed, without having run? Its files: `scripts/tempo-walk.ts` and `docs/contracts/ci/run.sh`. PASS: write `READY fix/tempo-fast-checks 69535a82 reviewed by ...`. FAIL: the exact case, and the supervising chat repairs it.
 
@@ -60,6 +62,13 @@ Each row is one branch from the newest wave commit. The files of a row are in no
 **C, brain dump**
 1. A number directly before a price reads as another price: `rent March 1 $900` and `rent March 1: $900` are the same thought, `buy 2 €30 tickets` and `buy 2€ 30 tickets` are not. `capture.ts`, the line that takes the space out.
 2. Old cards that nobody answered pile up. Today's cards come first, older ones are folded under "From before", closed, with their number. None is lost and none is answered by the app.
+
+**U, job updates** (was `fix/tempo-updates-small` of the lead)
+1. The walk step "no job disappears" makes 23 jobs straight in the database. Two stopped in the same millisecond are ordered by id, then the step fails. Show that this is the cause first, then give each job its own later time. Every check of the step stays.
+2. "This job no longer exists.." has two full stops. One. Its walk line changes with it.
+3. A room agent whose status is written again with the same value did not begin to rest again: "Resting since" keeps the first moment. If that is not saved, the row says "Last update" with the time.
+4. A room agent that is added and answers before the first tick gets one "done" update at that tick. An answer from before it was added says nothing, and nothing is told twice.
+5. A finished job opened from "Who is doing what" shows its draft card also when it is older than the first 200 proposals: ask for the proposal of that job by its id. Only the person's own.
 
 ## 4. How a branch goes
 
@@ -140,3 +149,15 @@ LOG <time> <what happened, with the command that proves it>
 - **17:05, `cloud/guide-keep`.** Yes, from `abc458b4`, with your four rules. Conditions: the fixed line stands in the words of the app in both languages and does not come from the model; (b) also counts a video that starts later; (c) the picture is made new on the server from its pixels, or its metadata is taken out before anything else sees it. One builder, one review, at most two tries. Not in for testers on Monday if it is not READY by Sunday 06:00 UTC: then the guide stays switched off, and that is fine.
 - **17:05, `cloud/agents-b-keep`.** Yes to both. (a) The rule stands in the first line of the migration and of the undo, and in tempo-run.md: the app and its scheduler are stopped while it runs. The live site has none of these tables yet, so nothing can be under way there the first time. (b) 6, 7 and 8 only, then the check of `dose.ts`. At most two tries.
 - **17:05, deleting a person.** Looked at the hosted database, permissions only: 15 of the 38 tables that point to a person refuse the deletion there too. The lead repairs it in `fix/tempo-person-gone`; no cloud branch touches it. A new table of yours that points to a person must not take DELETE from its owner; test it by deleting an invented person.
+- **18:00, `fix/tempo-fast-checks`.** `b094acf78e031d3b61031192c888e23eec031d3a` holds the wave of 15:44: `tree()` and `wenv()` word for word from the wave, everything else as you passed it. Compare these two and write READY for this commit; no other look is needed.
+- **18:00, `cloud/guide-keep`.** Yes, one more try, with your smaller guide: it looks when sharing starts and when the person presses "Done, next", never by itself, and the fixed line stands under every step. It is simpler and sends no picture nobody asked for. `watch.ts` goes to `_to_delete`.
+- **18:00, `cloud/agents-b-keep`.** Yes, one more very small try: at most ten lines get the note, the tenth speaks for the rest; test it with a report of 9,000 characters against the 12,000 of the database.
+- **18:00, until Saturday 21:00.** The supervising chat looks in at 21:30 and at 09:30. For a third try of the same kind on another branch you need no yes: allowed when what is left is one fault, the repair takes code away or is under 30 lines, and touches no database. Write it in the LOG.
+- **21:40, `cloud/guide-keep` and `cloud/agents-b-keep`.** Yes to both, as you propose: when the medicine check is in the wave, open each branch once, take the check in, repair the named faults in the same step, one look each. For the guide the time is Sunday 06:00 UTC, as before.
+- **21:40, `cloud/rooms-tabs`.** Yes, start now. **`cloud/updates-small`** too: the lead gives it to you and starts nothing there. If `agents-b-keep` holds `Jobs.tsx`, points 2 and 5 come after it.
+- **21:40, thank you for finding the gzip fault.** I see the repair in the walk already.
+- **21:40, so that nothing waits at night.** The next look of this chat is Saturday 09:30. Until then you may start by yourself a small branch that you and the lead on the server both want, when it holds no file of another open branch, changes no database, and has a builder and a reviewer from two companies. Write the row under AGREED FILES in cloud-status.md; I put it in here afterwards.
+- **Saturday 09:40, `guide-keep` and `agents-b-keep`.** Yes: repair the named faults now, one look each, and put the safety check in afterwards as a second, smaller step with a small look. Take the newest wave in first; Today, Calendar, Projects and the menu are new since your base.
+- **Saturday 09:40, a photo with a medicine on it.** Yes, as you propose: the text of the person goes through the wall like everywhere, and Tempo's own fixed words replace a step as soon as the answer names a medicine or a dose. The fixed mark of the second layer (fix/tempo-safety) belongs into this call too, because the model sees the picture and the word lists do not.
+- **Saturday 09:40, the goal box of the guide and the goal of a team.** Yes, the help panel stands in front of both, with the function the lead names. Same step.
+- The guide is not needed for the first testers. No hurry that costs a look.

@@ -7,20 +7,23 @@
 import { randomInt } from "node:crypto";
 import { SQL, serve } from "bun";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
-import { betaScreens, routes, type Screen } from "../apps/web/components/flow/routes";
+import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "habits" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
+	/** Independent login for sign-out checks. The caller closes its context. */
+	signedInTab: (existing?: Page) => Promise<Page>;
+	failInsforge: (fault: "insforge" | "account_gate" | null) => void;
 	page: Page;
 	/** 1280 or 390. */
 	width: number;
@@ -29,6 +32,7 @@ export type AreaWalk = {
 	/** The signed-in tester, and an approved tester who must never see their data. */
 	user: { id: string; email: string };
 	other: { id: string; email: string };
+	signBackIn: (otherAccount?: boolean) => Promise<void>;
 	/** Opens a path and waits until the screen is ready. */
 	flow: (path: string) => Promise<void>;
 	/** Opens a screen from the menu, as a person would. */
@@ -71,6 +75,24 @@ for (const area of walkAreas) {
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
 	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
 }
+// Several walks beside each other, each with a part of the steps (docs/contracts/ci/run.sh). Without them, nothing changes.
+//   TEMPO_WALK_BASIC=1       every step except those of the areas
+//   TEMPO_WALK_SLICE=1/2     with TEMPO_WALK_AREAS: only this part of their steps
+//   TEMPO_WALK_WIDTHS=390    only this width
+//   TEMPO_WALK_REPORT=file   writes the results there too, for a program that decides
+//   TEMPO_WALK_BUILD_ONLY=1  makes the build and stops; TEMPO_WALK_BUILT=1 uses that build, on the same ports
+if (process.env.TEMPO_WALK_BASIC) {
+	if (wanted.length) throw Error("requires TEMPO_WALK_BASIC or TEMPO_WALK_AREAS, not both");
+	areaSteps.length = 0;
+}
+if (process.env.TEMPO_WALK_SLICE) {
+	const [part, parts] = process.env.TEMPO_WALK_SLICE.split("/").map(Number);
+	if (!wanted.length || !(part >= 1 && part <= parts)) throw Error("requires TEMPO_WALK_AREAS and a slice such as 1/2");
+	const size = Math.ceil(areaSteps.length / parts);
+	areaSteps.splice(0, areaSteps.length, ...areaSteps.slice((part - 1) * size, part * size));
+}
+const widths = (process.env.TEMPO_WALK_WIDTHS ?? "1280,390").split(",").map(Number);
+if (!widths.length || widths.some((w) => w !== 1280 && w !== 390)) throw Error("requires 1280, 390 or both in TEMPO_WALK_WIDTHS");
 
 const root = mkdtempSync(join(tmpdir(), "tempo-walk-"));
 const output = join("playwright-report", root.split("/").at(-1)!);
@@ -426,6 +448,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			});
 		},
 	});
+	let fault: "insforge" | "account_gate" | null = null;
 	const server = serve({
 		hostname: "127.0.0.1",
 		port: ports.insforge,
@@ -441,6 +464,8 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			};
 			const json = (value: unknown, status = 200) =>
 				Response.json(value, { headers, status });
+			if (fault === "insforge" || (fault === "account_gate" && url.pathname === "/api/database/records/account_gate"))
+				return json({}, 503);
 			if (req.method === "OPTIONS")
 				return new Response(null, { headers, status: 204 });
 			try {
@@ -484,6 +509,9 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 					sessions.delete(token);
 					return json({ success: true });
 				}
+				if (req.method === "POST" && url.pathname === "/api/database/records/tasks" &&
+					req.headers.get("x-walk-throttle") === body.id)
+					return json({ message: "Please wait", id: body.id }, 429);
 				const result = await query(user.id, url, req.method, body);
 				return json(
 					req.headers.get("accept")?.includes("vnd.pgrst.object")
@@ -504,6 +532,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 		},
 	});
 	return {
+		failInsforge(next: typeof fault) { fault = next; },
 		db,
 		inbox,
 		users,
@@ -599,12 +628,23 @@ const steps = wanted.length ? [
 	"protected page",
 	"diagnostics",
 ];
+// TEMPO_WALK_LIST=1 names every step and runs none, so that a split walk can prove that nothing was left out.
+if (process.env.TEMPO_WALK_LIST) {
+	console.log(widths.flatMap((w) => steps.map((s) => `${w} ${s}`)).join("\n"));
+	process.exit(0);
+}
 const reports = new Map<string, string>();
 const diagnostics: string[] = [];
+// TEMPO_WALK_REPORT=<file> gets one line for each result, and nothing a step prints itself. Its last line, END and
+// the exit code, is written after everything is closed: a walk without it was killed.
+function note(text: string) {
+	if (process.env.TEMPO_WALK_REPORT) appendFileSync(process.env.TEMPO_WALK_REPORT, text + "\n");
+}
 function report(key: string, status: string) {
 	reports.set(key, status);
 	const [state, reason] = status.split(" | ");
 	console.log(state + " " + key + (reason ? " — " + reason : ""));
+	note(state + " " + key);
 }
 /** Accepted proposal per tester, so the second walk can try the first one's. */
 const proposed = new Map<string, string>();
@@ -651,10 +691,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return p;
 	};
 	const page = await context();
+	// Bun can stall reading chunked gzip through Playwright's request client.
+	// Keep Chromium's own compression negotiation unchanged.
+	const requestHeaders = { "accept-encoding": "identity" };
 	/** A same-origin POST with the browser's own cookies. */
 	async function post(path: string, body: Record<string, unknown>) {
 		const response = await page.request.post(beta + path, {
-			headers: { "content-type": "application/json", "x-tempo-session": "1" },
+			headers: { ...requestHeaders, "content-type": "application/json", "x-tempo-session": "1" },
 			data: body,
 		});
 		return { status: response.status(), data: await response.json().catch(() => null) };
@@ -707,11 +750,23 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return row.result.proposals as Proposal[];
 	}
 	const area: AreaWalk = {
+		failInsforge: server.failInsforge,
+		async signedInTab(existing) {
+			const tab = existing ?? await context();
+			await submit(tab, await request(tab, name));
+			await tab.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+			return tab;
+		},
 		page,
 		width,
 		beta,
 		user,
 		other,
+		async signBackIn(otherAccount = false) {
+			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
+			await submit(page, await request(page, tester));
+			await ready();
+		},
 		flow,
 		navigate,
 		button: (label) => button(label),
@@ -886,14 +941,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"add note",
 	);
 	async function navigate(key: Screen) {
-		const item = routes[key];
+		const item = { ...routes[key], en: screenName(key) };
 		const nav = page.locator(width === 390 ? ".dock" : ".rail nav");
 		const link = (name: string) => nav.getByRole("button", { name, exact: true });
-		if (await link(item.en).isVisible()) await link(item.en).click();
+		if (key !== "command" && await link(item.en).isVisible()) await link(item.en).click();
 		else {
-			await link(width === 390 ? "More" : routes.command.en).click();
-			if (key !== "command")
-				await page.locator(".palette-list").getByRole("button", { name: item.en, exact: true }).click();
+			await page.locator(width === 390 ? ".topbar" : ".rail nav").getByRole("button", { name: "More", exact: true }).click();
+			await page.locator("[role=dialog] .palette-list").getByRole("button", { name: item.en, exact: true }).click();
 		}
 		await expect(page).toHaveURL(beta + item.path);
 		await page.locator(`.tf[data-screen="${key}"]`).waitFor();
@@ -1040,7 +1094,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	// After the areas: this wakes the coach at the real time, and by day its real message would still be on Today.
 	await step("tick", async () => {
 		await flow("today");
-		const refused = await page.request.post(beta + "/api/flow/tick");
+		const refused = await page.request.post(beta + "/api/flow/tick", { headers: requestHeaders });
 		if (refused.status() !== 404) throw Error("HTTP " + refused.status());
 		for (let i = 0; i < 2; i++) assert.deepEqual(await area.tick(), { status: 200, data: { ok: true, reach: "ok", jobs: "ok", updates: "ok" } });
 	});
@@ -1248,7 +1302,12 @@ try {
 		"-addext",
 		"subjectAltName=IP:127.0.0.1,DNS:localhost",
 	);
-	run("bun", "run", "--cwd", "apps/web", "build");
+	if (!process.env.TEMPO_WALK_BUILT) run("bun", "run", "--cwd", "apps/web", "build");
+	else if (!existsSync("apps/web/.next/BUILD_ID")) throw Error("requires a build by TEMPO_WALK_BUILD_ONLY");
+	if (process.env.TEMPO_WALK_BUILD_ONLY) {
+		rmSync(root, { recursive: true });
+		process.exit(0);
+	}
 	report(stage, "PASS");
 	stage = "database";
 	await database();
@@ -1309,6 +1368,7 @@ try {
 		[1280, "a"],
 		[390, "b"],
 	] as const) {
+		if (!widths.includes(width)) continue;
 		stage = width + " walk";
 		await walk(width, name, server, browser);
 	}
@@ -1327,7 +1387,7 @@ try {
 		"database",
 		"servers",
 		"browser",
-		...[1280, 390].flatMap((w) => steps.map((s) => w + " " + s)),
+		...widths.flatMap((w) => steps.map((s) => w + " " + s)),
 	])
 		if (!reports.has(key))
 			report(key, "NOT RUN | " + (reports.has(stage) ? stage + " unavailable" : "onboarding unavailable"));
@@ -1344,4 +1404,5 @@ try {
 	if (existsSync(root + "/data/postmaster.pid"))
 		run(pg("pg_ctl"), "-D", root + "/data", "-m", "fast", "stop");
 	rmSync(root, { recursive: true });
+	note("END " + (process.exitCode ?? 0));
 }

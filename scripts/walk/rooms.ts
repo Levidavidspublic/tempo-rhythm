@@ -130,7 +130,7 @@ export const steps: AreaStep[] = [
       await expect(page.locator('[data-sender="agent"]').filter({ hasText: "From paper, as it came." })).toHaveCount(1);
       for (const op of ["decide", "decide_job"]) {
         const res = await page.request.post(beta + "/api/rooms", {
-          headers: { "x-tempo-session": "1" },
+          headers: { "accept-encoding": "identity", "x-tempo-session": "1" },
           data: { op, id, decision: "approved" },
         });
         expect((await res.json()).ok).toBe(false);
@@ -289,4 +289,373 @@ export const steps: AreaStep[] = [
       await fits(walk);
     },
   },
+  {
+    name: "reload after interrupted turns and stop the other agent",
+    needs: ["reload and check the other account"],
+    async run(walk) {
+      const { page, rows, user, width, beta } = walk;
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      // What remains in Postgres when the process exits. Only one deadline has passed.
+      await rows`update room_agents set status='working', turns=jsonb_build_object(gen_random_uuid()::text,
+        clock_timestamp()+case when handle='coach' then interval '-1 second' else interval '55 seconds' end)
+        where user_id=${user.id} and room_id=${id}`;
+      await page.goto(beta + "/rooms/" + id);
+      const stop = page.locator('[data-handle="conductor"] [data-action="stop"]');
+      await stop.waitFor();
+      await page.getByText("@coach did not answer. You can ask again.", { exact: true }).waitFor();
+      await expect(page.locator('[data-handle="coach"] [data-status="offline"]')).toBeVisible();
+      const stopped = page.waitForResponse((r) =>
+        r.url() === beta + "/api/rooms" && r.request().postDataJSON()?.op === "stop");
+      await stop.click();
+      expect(await (await stopped).json()).toEqual({ stopped: 1 });
+      await expect(stop).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('[data-status="working"]')).toHaveCount(0);
+      await expect(page.getByText("Stopped @conductor.", { exact: true })).toHaveCount(1);
+      await fits(walk);
+    },
+  },
+  {
+    name: "concurrent post, lost response and a deliberate repeat",
+    needs: ["an agent without apps keeps braces in the answer"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${"Draft " + width}`;
+      const body = "@coach שלום write a thank-you template.";
+      const send = async (requestId: string) => {
+        const res = await page.request.post(beta + "/api/rooms", {
+          headers: { "accept-encoding": "identity", "x-tempo-session": "1" },
+          data: { op: "post", room: id, body, requestId },
+        });
+        expect(res.ok()).toBe(true);
+        return res.json();
+      };
+      const read = () => rows`select sender_kind,body from room_messages
+        where user_id=${user.id} and room_id=${id} order by created_at`;
+      const before = (await read()).length;
+      const key = crypto.randomUUID();
+      const [a, b] = await Promise.all([send(key), send(key)]);
+      expect(a).toMatchObject({ ok: true, message: { body } });
+      expect(b).toEqual(a);
+      expect(await send(key)).toEqual(a);
+      expect((await read()).slice(before)).toMatchObject([{ sender_kind: "human", body }, { sender_kind: "agent" }]);
+      expect((await send(crypto.randomUUID())).message.id).not.toBe(a.message.id);
+      expect((await read()).slice(before).map((m) => m.sender_kind)).toEqual(["human", "agent", "human", "agent"]);
+    },
+  },
+  {
+    name: "retry the draft once after a lost receipt, then type the same message",
+    needs: ["concurrent post, lost response and a deliberate repeat"],
+    async run(walk) {
+      const { page, button, rows, user, width, beta } = walk;
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${"Draft " + width}`;
+      await page.goto(beta + "/rooms/" + id);
+      const body = "@coach More seeds שלום";
+      const field = page.getByRole("textbox", { name: "Message", exact: true });
+      const sent: string[] = [];
+      const release = Promise.withResolvers<void>();
+      const retry = Promise.withResolvers<void>();
+      const url = beta + "/api/rooms";
+      await page.route(url, async (route) => {
+        const data = route.request().postDataJSON();
+        // Exercise a retry before the first poll can show the saved message.
+        if (data.op === "get" && sent.length === 1) await retry.promise;
+        if (data.op !== "post") return route.continue();
+        sent.push(data.requestId);
+        if (sent.length === 2) retry.resolve();
+        if (sent.length === 5) await release.promise;
+        if (sent.length === 6) return route.fulfill({ json: { ok: false } });
+        if (sent.length !== 1 && sent.length !== 4) return route.continue();
+        // Commit on the real server, but replace the response before the screen sees it.
+        const response = await route.fetch({
+          headers: { ...route.request().headers(), "accept-encoding": "identity" },
+        });
+        expect((await response.json()).ok).toBe(true);
+        await route.fulfill({ json: { ok: false } });
+      });
+      try {
+        const answers = page.locator('[data-sender="agent"]');
+        await field.fill(body);
+        const before = await answers.count();
+        await button("Send").click();
+        await page.locator('[data-component="RoomComposer"] [role="alert"]').waitFor();
+        await expect(field).toHaveValue(body);
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        await expect(answers).toHaveCount(before + 1);
+        expect(sent[0]).toMatch(/^[0-9a-f-]{36}$/);
+        expect(sent[1]).toBe(sent[0]);
+        await field.fill(body);
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        await expect(answers).toHaveCount(before + 2);
+        expect(sent).toHaveLength(3);
+        expect(sent[2]).not.toBe(sent[0]);
+        const saved = await rows`select body from room_messages where user_id=${user.id}
+          and room_id=${id} and sender_kind='human' and body=${body}`;
+        expect(saved).toHaveLength(2);
+        await field.fill(body);
+        await button("Send").click();
+        await expect(answers).toHaveCount(before + 3);
+        await expect(page.locator('[data-component="RoomComposer"] [role="alert"]')).toHaveCount(0);
+        await expect(field).toHaveValue(body);
+        await field.fill("");
+        await field.fill(body);
+        await button("Send").click();
+        await field.fill("Next question שלום");
+        release.resolve();
+        await expect(answers).toHaveCount(before + 4);
+        expect(sent[4]).not.toBe(sent[3]);
+        await expect(button("Send")).toBeEnabled();
+        await expect(field).toHaveValue("Next question שלום");
+        // Even without a visible receipt, clearing and retyping ends the retry.
+        await button("Send").click();
+        await page.locator('[data-component="RoomComposer"] [role="alert"]').waitFor();
+        await field.fill("");
+        await field.fill("Next question שלום");
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        expect(sent[6]).not.toBe(sent[5]);
+        await fits(walk);
+      } finally {
+        retry.resolve();
+        release.resolve();
+        await page.unroute(url);
+      }
+    },
+  },
+  ...[false, true].map((slow): AreaStep => ({
+    name: slow ? "retry a visible question while the agent is working" : "retry a visible question after a lost receipt",
+    needs: ["concurrent post, lost response and a deliberate repeat"],
+    async run({ page, button, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${"Draft " + width}`;
+      await page.goto(beta + "/rooms/" + id);
+      const field = page.getByRole("textbox", { name: "Message", exact: true });
+      const body = slow ? "@coach Slow seeds שלום" : "@coach Visible seeds שלום";
+      const sent: string[] = [];
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let pending: Promise<unknown> | undefined;
+      const url = beta + "/api/rooms";
+      await page.route(url, async (route) => {
+        const data = route.request().postDataJSON();
+        if (data.op !== "post") return route.continue();
+        sent.push(data.requestId);
+        if (sent.length > 1) return route.continue();
+        if (slow) {
+          // The first request keeps running after the gateway gives up. Only
+          // the fake agent waits. All reads and the retry go to the web server.
+          const { roomsOp } = await import("../../apps/web/lib/server/ops/rooms");
+          pending = roomsOp(user.id, data, {
+            db: async (_, { u, op, a }) =>
+              (await rows`select room(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result,
+            adapters: { builtin: {
+              kind: "builtin",
+              async send() {
+                started.resolve();
+                await release.promise;
+                return { kind: "final", text: "Slow reply שלום" };
+              },
+            } },
+          });
+          await Promise.race([started.promise, pending]);
+        } else {
+          const response = await route.fetch({
+            headers: { ...route.request().headers(), "accept-encoding": "identity" },
+          });
+          expect((await response.json()).ok).toBe(true);
+        }
+        await route.fulfill({ json: { ok: false } });
+      });
+      try {
+        await field.fill(body);
+        const answers = page.locator('[data-sender="agent"]');
+        const before = await answers.count();
+        const humans = await page.locator('[data-sender="human"]').count();
+        await button("Send").click();
+        const question = page.locator('[data-sender="human"]').getByText(body, { exact: true });
+        await expect(question).toHaveCount(1);
+        if (slow) await expect(page.locator('[data-handle="coach"] [data-status="working"]')).toBeVisible();
+        await expect(answers).toHaveCount(slow ? before : before + 1);
+        await expect(field).toHaveValue(body);
+        await expect(button("Send")).toBeEnabled();
+        await expect(page.locator('[data-component="RoomComposer"] [role="alert"]')).toHaveCount(0);
+        await button("Send").click();
+        await expect(field).toHaveValue("");
+        release.resolve();
+        await pending;
+        await expect(answers).toHaveCount(before + 1);
+        await expect(question).toHaveCount(1);
+        expect(sent).toEqual([sent[0], sent[0]]);
+        expect(sent[0]).toMatch(/^[0-9a-f-]{36}$/);
+        const saved = await rows`select sender_kind from room_messages
+          where user_id=${user.id} and room_id=${id} order by created_at`;
+        expect(saved.filter((m) => m.sender_kind === "agent")).toHaveLength(before + 1);
+        expect(saved.filter((m) => m.sender_kind === "human")).toHaveLength(humans + 1);
+      } finally {
+        release.resolve();
+        await pending;
+        await page.unroute(url);
+      }
+    },
+  })),
+  {
+    name: "both tabs see a receipt saved after the second tab reloaded",
+    needs: ["reload and check the other account"],
+    async run({ page, button, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const url = beta + "/api/flow/rooms";
+      const headers = { "accept-encoding": "identity" };
+      await page.setExtraHTTPHeaders(headers);
+      await page.goto(beta + "/rooms/" + id);
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("@conductor propose that line again.");
+      await button("Send").click();
+      await button("Approve").waitFor();
+      const tab = await page.context().newPage();
+      const writing = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let writes = 0;
+      try {
+        await tab.setExtraHTTPHeaders(headers);
+        await tab.goto(page.url());
+        const second = tab.getByRole("button", { name: "Approve", exact: true });
+        await second.waitFor();
+        const receipt = "The app confirmed the change.";
+        const before = await tab.getByText(receipt, { exact: true }).count();
+        const approved = tab.getByText(/Approved · @conductor/);
+        const decisions = await approved.count();
+        // Hold the winning request between the two real database commits.
+        const { answerChange } = await import("../../apps/web/lib/server/ops/room-apps");
+        await page.route(url, async (route) => {
+          const input = route.request().postDataJSON();
+          if (input.op !== "answer_change") return route.continue();
+          const json = await answerChange({
+            u: user.id,
+            tools: [{ path: "tools.paper.append", field: "line", read: false }],
+            db: async (_, { u, op, a }) =>
+              (await rows`select flow_rooms(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result,
+            async send() {
+              writes++;
+              writing.resolve();
+              await release.promise;
+              return "Paper received the line.";
+            },
+          }, input);
+          await route.fulfill({ json });
+        });
+        await tab.route(url, async (route) => {
+          await writing.promise;
+          await route.continue({ headers: { ...route.request().headers(), ...headers } });
+        });
+        await Promise.all([button("Approve").click(), second.click()]);
+        await expect(approved).toHaveCount(decisions + 1);
+        await expect(second).toHaveCount(0);
+        await expect(tab.locator('[data-status="working"]')).toHaveCount(0);
+        await expect(tab.getByText(receipt, { exact: true })).toHaveCount(before);
+        release.resolve();
+        await expect(page.getByText(receipt, { exact: true })).toHaveCount(before + 1);
+        await expect(tab.getByText(receipt, { exact: true })).toHaveCount(before + 1);
+        expect(writes).toBe(1);
+      } finally {
+        writing.resolve();
+        release.resolve();
+        await page.unroute(url);
+        await tab.close();
+      }
+    },
+  },
+  {
+    name: "keep Stop available across the gap between approved turns",
+    needs: ["reload and check the other account"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const tab = await page.context().newPage();
+      const done = Promise.withResolvers<void>();
+      let decisions = 0;
+      let second = false;
+      try {
+        await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
+        await tab.route(beta + "/api/rooms", async (route) => {
+          const { op } = route.request().postDataJSON();
+          if (op === "decide") {
+            decisions++;
+            await done.promise;
+            return route.fulfill({ json: { ok: true } });
+          }
+          if (op === "approvals") return route.fulfill({ json: { approvals: decisions ? [] : [
+            { id: "rule", room_id: id, reason: "instruct", payload: { from: "human", to: "conductor" } },
+          ] } });
+          const agent = (handle: string, working: boolean) => ({
+            id: handle, room_id: id, handle, display_name: handle, status: working ? "working" : "idle",
+          });
+          return route.fulfill({ json: {
+            room: { id, title: title(width) },
+            agents: [agent("conductor", false), agent("coach", second)],
+            messages: decisions ? [{ id: "reply", sender_kind: "agent", sender_handle: "conductor", body: "@coach continue" }] : [],
+          } });
+        });
+        await tab.goto(beta + "/rooms/" + id);
+        await tab.getByRole("button", { name: "Approve", exact: true }).click();
+        await tab.getByText("@coach continue", { exact: true }).waitFor();
+        await expect(tab.locator('[data-component="ApprovalCard"], [data-status="working"]')).toHaveCount(0);
+        second = true;
+        await expect(tab.locator('[data-handle="coach"] [data-action="stop"]')).toBeVisible();
+        expect(decisions).toBe(1);
+      } finally {
+        done.resolve();
+        await tab.close();
+      }
+    },
+  },
+  ...[-1, 1].map((hours): AreaStep => ({
+    name: `receipt waits use time in this tab with the clock ${hours} hour off`,
+    needs: ["reload and check the other account"],
+    async run({ page, rows, user, width, beta }) {
+      const [{ id }] = await rows`select id from rooms where user_id=${user.id} and title=${title(width)}`;
+      const tab = await page.context().newPage();
+      const created_at = new Date().toISOString();
+      const note = (key: string, body: string) => ({
+        id: key, created_at, body, sender_kind: "system", artifact: { changeId: key[0] },
+      });
+      const messages = [note("a", "Approved · @coach · paper append")];
+      try {
+        await tab.setExtraHTTPHeaders({ "accept-encoding": "identity" });
+        // The walk session itself lasts one hour. Skew the room clock after
+        // sign-in but before delivering the first approval to the screen.
+        const skew = (offset: number) => tab.evaluate((ms) => {
+          Date.now = () => new Date().getTime() + ms;
+        }, offset);
+        let first = true;
+        await tab.route(beta + "/api/rooms", async (route) => {
+          if (first && route.request().postDataJSON().op === "get") {
+            first = false;
+            await skew(hours * 3600000);
+          }
+          await route.fulfill({ json: { room: { id, title: title(width) }, messages, approvals: [] } });
+        });
+        await tab.goto(beta + "/rooms/" + id);
+        const late = tab.getByText(/No confirmation yet/);
+        await tab.getByText(/Approved · @coach/).waitFor();
+        await expect(late).toHaveCount(0);
+        const advance = (ms: number) => tab.evaluate((n) => {
+          const now = performance.now.bind(performance);
+          performance.now = () => now() + n;
+        }, ms);
+        await advance(30000);
+        messages.push(note("b", "Approved · @conductor · paper append"));
+        await expect(tab.getByText(/Approved · @conductor/)).toBeVisible();
+        await advance(30000);
+        await expect(late).toHaveCount(1);
+        await expect(late).toContainText("@coach");
+        await advance(30000);
+        await expect(late).toHaveCount(2);
+        messages.push(note("a-receipt", "The app confirmed the change."));
+        await skew(0); // Returning to the tab also rechecks the session.
+        await tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect(late).toHaveCount(1);
+        await expect(late).toContainText("@conductor");
+      } finally {
+        await tab.close();
+      }
+    },
+  })),
 ];

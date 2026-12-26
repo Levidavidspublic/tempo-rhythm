@@ -115,6 +115,23 @@ export function toSql(url: URL, method: string, body: Record<string, unknown>) {
 	return { sql: `with rows as (${statement}) select coalesce(json_agg(rows),'[]'::json) as result from rows`, params };
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** The one id of DELETE /api/auth/users, or null. The app deletes one person at a time, so more is a mistake. */
+export const idIn = ({ userIds }: Record<string, unknown>): string | null =>
+	Array.isArray(userIds) && userIds.length === 1 && typeof userIds[0] === "string" && UUID.test(userIds[0]) ? userIds[0] : null;
+
+/**
+ * Deletes a person as InsForge does: the real row of auth.users. It uses the role that owns Tempo's tables and nothing
+ * stronger, so the cascade is really tried. The access walk uses it too. Gives the address, if there was one.
+ */
+export async function deletePerson(db: SQL, id: string): Promise<string | undefined> {
+	return db.begin(async (tx) => {
+		await tx`set local role project_admin`;
+		const [gone] = await tx`delete from auth.users where id = ${id} returning email`;
+		return gone?.email;
+	});
+}
+
 type User = { id: string; email: string; email_verified: boolean };
 
 export async function makeInsforge(db: SQL, inbox: Inbox, service: string, log: (line: string) => void) {
@@ -183,6 +200,14 @@ export async function makeInsforge(db: SQL, inbox: Inbox, service: string, log: 
 				if (!email || typeof body.password !== "string" || !body.password) return json({}, 400);
 				const user = await withPassword(email, body.password);
 				return user ? json({ user: publicUser(user), accessToken: null }) : json({}, 409);
+			}
+			if (route === "DELETE /api/auth/users") {
+				if (token !== service) return json({}, 403);
+				const id = idIn(body);
+				if (!id) return json({}, 400);
+				const gone = await deletePerson(db, id);
+				await db`delete from link.sessions where user_id = ${id} and not exists (select 1 from auth.users where id = ${id})`;
+				return json({ message: "Users deleted successfully", deletedCount: gone ? 1 : 0 });
 			}
 			if (route === "POST /api/auth/sessions") {
 				const email = addressIn(body.email);

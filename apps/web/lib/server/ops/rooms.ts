@@ -6,6 +6,7 @@
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
+import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
 import {
@@ -50,6 +51,7 @@ export type Envelope = {
   contract: "tempo-room/v1";
   roomId: string;
   to: string;
+  turnId?: string;
   from: { kind: "human" | "agent"; handle: string };
   verb: RoomVerb;
   text: string;
@@ -170,16 +172,15 @@ const asReason = (v: unknown, fallback: ApprovalReason): ApprovalReason =>
 
 // ---------- in-flight calls, so Stop can abort them ----------
 
-type Running = { u: string; control: AbortController; handle: string };
+type Running = { u: string; control: AbortController; handle: string; turnId: string };
 const inFlight = new Map<string, Set<Running>>();
 
-function track(u: string, roomId: string, control: AbortController, handle: string) {
+function track(roomId: string, entry: Running) {
   let set = inFlight.get(roomId);
   if (!set) {
     set = new Set();
     inFlight.set(roomId, set);
   }
-  const entry = { u, control, handle };
   set.add(entry);
   return () => {
     set.delete(entry);
@@ -214,6 +215,7 @@ export type EngineDeps = {
 };
 
 export type PostInput = {
+  requestId?: string;
   room: string;
   sender: { kind: "human" | "agent"; handle: string };
   verb?: RoomVerb;
@@ -233,6 +235,7 @@ export type PostResult =
   | {
       ok: true;
       message: RoomMessage;
+      replayed?: true;
       ignored: string[];
       results: TargetOutcome[];
       /** Agent-to-agent follow-ups started by a reply's own @mentions. */
@@ -268,12 +271,21 @@ export async function postMessage(
   if (snap.room.archived_at) return { ok: false, error: "archived" };
   const hop = input.sender.kind === "agent" ? (input.parentHop ?? 0) + 1 : 0;
   const { known, unknown } = parseMentions(input.body, snap.agents);
+  // Keyed sends reserve the first turns in the same commit as the message.
+  const turns = input.requestId
+    ? Object.fromEntries(
+        pickTargets(snap, known, input.sender)
+          .filter((a) => !needsApproval(snap.rules, HUMAN, a.handle, input.verb ?? "chat"))
+          .map((a) => [a.id, crypto.randomUUID()])
+      )
+    : undefined;
   // 1. Save the message.
   const saved = await roomCall(
     u,
     "post",
     {
       room: input.room,
+      ...(turns && { turns, request_id: input.requestId }),
       sender_kind: input.sender.kind,
       sender_handle: input.sender.kind === "agent" ? input.sender.handle : null,
       verb: input.verb ?? "chat",
@@ -286,8 +298,10 @@ export async function postMessage(
   );
   const message = saved.message as RoomMessage | null;
   if (!message) return { ok: false, error: (saved.error as string) ?? "not_saved" };
+  if (saved.replayed)
+    return { ok: true, message, replayed: true, ignored: [], results: [], followUps: [] };
   snap.messages.push(message);
-  return dispatch(u, snap, message, input.sender, known, unknown, hop, deps);
+  return dispatch(u, snap, message, input.sender, known, unknown, hop, deps, turns);
 }
 
 type Sender = { kind: "human" | "agent"; handle: string };
@@ -306,15 +320,27 @@ function roomTools(ctx: RunCtx) {
   const { u, snap, message, deps } = ctx;
   const room = snap.room.id;
   return {
-    setStatus: (handle: string, status: string) =>
-      roomCall(u, "set_status", { room, handle, status }, deps.db),
+    clearWaiting: (handle: string) =>
+      roomCall(u, "set_status", { room, handle, status: "idle", from_status: "waiting" }, deps.db),
     system: (body: string) =>
       roomCall(u, "post", { room, sender_kind: "system", verb: "report", body }, deps.db),
-    approval: async (reason: ApprovalReason, payload: Input, jobId?: string | null) => {
+    approval: async (
+      reason: ApprovalReason,
+      payload: Input,
+      jobId?: string | null,
+      turn?: Turn
+    ) => {
       const out = await roomCall(
         u,
         "approval_add",
-        { room, message_id: message.id, reason, payload, connect_job_id: jobId ?? null },
+        {
+          room,
+          message_id: message.id,
+          reason,
+          payload,
+          connect_job_id: jobId ?? null,
+          ...(turn && { ...turn, status: "waiting" }),
+        },
         deps.db
       );
       return ((out.approval as Input | null)?.id as string) ?? null;
@@ -322,17 +348,54 @@ function roomTools(ctx: RunCtx) {
   };
 }
 
+type Turn = { handle: string; turn_id: string };
+
+// The local controller only saves work. Postgres owns the turn, including
+// when Stop or a new question reached another server.
+async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
+  const { u, deps, snap } = ctx;
+  const room = snap.room.id;
+  const turn = { handle: agent.handle, turn_id: reserved ?? crypto.randomUUID() };
+  const renew = () => deps.db("room", { u, op: "heartbeat", a: { room, ...turn } });
+  const initial = { room, ...turn, agent_id: agent.id, status: "working" };
+  const start = reserved ? await renew() : await roomCall(u, "set_status", initial, deps.db);
+  if (start.ok === false) return null;
+  const control = new AbortController();
+  const untrack = track(room, { u, control, handle: agent.handle, turnId: turn.turn_id });
+  const beat = setInterval(() => {
+    void renew()
+      .then((out) => {
+        if (out.ok === false) control.abort();
+      })
+      .catch(() => undefined);
+  }, 15000);
+  const close = () => {
+    clearInterval(beat);
+    untrack();
+  };
+  const report = (status: string, body: string) => {
+    const notice = { room, ...turn, status, sender_kind: "system", verb: "report", body };
+    return roomCall(u, "post", notice, deps.db);
+  };
+  return { turn, control, close, report };
+}
+
 /** What a person already said yes to: skip that gate when the card's call runs (P15). */
 export type Skip = { rules?: boolean; hops?: boolean };
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
-async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise<TargetOutcome> {
+async function runAgent(
+  ctx: RunCtx,
+  agent: RoomAgent,
+  skip: Skip = {},
+  reserved?: string
+): Promise<TargetOutcome> {
   const { u, snap, message, sender, hop, deps } = ctx;
   const { db } = deps;
   const room = snap.room.id;
   const verb = message.verb;
   const from = sender.kind === "agent" ? sender.handle : HUMAN;
-  const { setStatus, system, approval } = roomTools(ctx);
+  const { system, approval } = roomTools(ctx);
   const handle = agent.handle;
   const removed = async (): Promise<TargetOutcome> => {
     const text = `@${handle} was removed before it answered.`;
@@ -363,16 +426,16 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     return { handle, outcome: "approval", reason: "hop_limit", approvalId };
   }
   const adapter = deps.adapterFor ? deps.adapterFor(agent) : deps.adapters[agent.kind];
-  if (!adapter) {
-    await setStatus(handle, "failed");
-    const text = `@${handle} cannot be reached from here yet.`;
-    await system(text);
-    return { handle, outcome: "failed", text };
-  }
   // 6. Working; call with the brief and the last 20 messages.
-  await setStatus(handle, "working");
-  const control = new AbortController();
-  const untrack = track(u, room, control, handle);
+  const stopped: TargetOutcome = { handle, outcome: "stopped", text: "Stopped." };
+  const active = await beginTurn(ctx, agent, reserved);
+  if (!active) return reserved ? stopped : removed();
+  const { control, turn, close, report } = active;
+  const fail = async (
+    text: string,
+    outcome: "failed" | "offline" = "failed"
+  ): Promise<TargetOutcome> =>
+    (await report(outcome, text)).error === "stopped" ? stopped : { handle, outcome, text };
   const limit = deps.timeoutMs ? deps.timeoutMs(agent) : agent.timeout_s * 1000;
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -385,6 +448,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
   aborted.catch(() => undefined);
   const env: Envelope = {
     contract: "tempo-room/v1",
+    turnId: turn.turn_id,
     roomId: room,
     to: handle,
     from: { kind: sender.kind, handle: from },
@@ -396,14 +460,14 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
     taskId: message.task_id,
   };
   try {
+    if (!adapter) return await fail(`@${handle} cannot be reached from here yet.`);
     const reply = await Promise.race([
       adapter.send(env, { signal: control.signal, agent }),
       aborted,
     ]);
-    clearTimeout(timer);
+    if (!reply.call) clearTimeout(timer);
     // 7. Save the reply.
     if (reply.kind === "needs_you") {
-      await setStatus(handle, "waiting");
       const reason = asReason(reply.approval?.reason, "send");
       const approvalId = await approval(
         reason,
@@ -412,34 +476,39 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
           message: (reply.approval?.message ?? reply.text).slice(0, 2000),
           request_id: reply.approval?.requestId ?? null,
         },
-        reply.approval?.jobId
+        reply.approval?.jobId,
+        turn
       );
+      if (!approvalId) return stopped;
       return { handle, outcome: "approval", reason, approvalId };
     }
     if (reply.kind === "progress") {
-      // The agent took it and will answer later (webhook 202). Status stays "working".
+      // A webhook 202 now waits for a signed callback, without a worker lease.
+      const wait = await roomCall(
+        u,
+        "set_status",
+        { room, ...turn, status: "working", phase: "callback" },
+        db
+      );
+      if (wait.ok === false) return stopped;
       return { handle, outcome: "reply", message: null, reply };
     }
-    if (reply.kind === "error") {
-      await setStatus(handle, "failed");
-      const text = (reply.text || `@${handle} hit a problem.`).slice(0, 2000);
-      await system(text);
-      return { handle, outcome: "failed", text };
-    }
+    if (reply.kind === "error")
+      return await fail((reply.text || `@${handle} hit a problem.`).slice(0, 2000));
     let body = (reply.text || "(empty reply)").slice(0, 20000);
     if (reply.call) {
       try {
-        const note = await appCall(
+        const call = appCall(
           { u, db, tools: deps.tools ?? [] },
           { roomId: room, handle, version: agent.version, messageId: message.id, apps: agent.apps },
           reply.call
         );
-        body = body.slice(0, 10000) + "\n" + note;
-      } catch {
-        if ((await setStatus(handle, "failed")).ok === false) return removed();
-        const text = `@${handle} could not use that app. Check its access and connection.`;
-        await system(text);
-        return { handle, outcome: "failed", text };
+        const note = await Promise.race([aborted, call]);
+        clearTimeout(timer);
+        body = `${body.slice(0, 10000)}\n${note}`;
+      } catch (error) {
+        if (control.signal.aborted) throw error;
+        return await fail(`@${handle} could not use that app. Check its access and connection.`);
       }
     }
     const onward = parseMentions(reply.text, snap.agents).known.filter((h) => h !== handle);
@@ -450,6 +519,7 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
         room,
         sender_kind: "agent",
         sender_handle: handle,
+        ...turn,
         verb: "report",
         body,
         mentions: onward,
@@ -459,26 +529,16 @@ async function runAgent(ctx: RunCtx, agent: RoomAgent, skip: Skip = {}): Promise
       db
     );
     if (posted.error === "unknown_sender") return removed();
-    await setStatus(handle, "idle");
+    if (posted.error === "stopped") return stopped;
     return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply };
   } catch {
     clearTimeout(timer);
-    if (timedOut) {
-      await setStatus(handle, "offline");
-      const text = noReplyText(handle, agent.timeout_s);
-      await system(text);
-      return { handle, outcome: "offline", text };
-    }
-    if (control.signal.aborted) {
-      await setStatus(handle, "idle");
-      return { handle, outcome: "stopped", text: "Stopped." };
-    }
-    await setStatus(handle, "failed");
-    const text = `@${handle} hit a problem and stopped. Try again.`;
-    await system(text);
-    return { handle, outcome: "failed", text };
+    if (timedOut) return await fail(noReplyText(handle, agent.timeout_s), "offline");
+    if (control.signal.aborted) return stopped;
+    return await fail(`@${handle} hit a problem and stopped. Try again.`);
   } finally {
-    untrack();
+    clearTimeout(timer);
+    close();
   }
 }
 
@@ -491,14 +551,15 @@ async function dispatch(
   known: string[],
   unknown: string[],
   hop: number,
-  deps: EngineDeps
+  deps: EngineDeps,
+  turns?: Record<string, string>
 ): Promise<PostResult> {
   const ctx: RunCtx = { u, snap, message, sender, hop, deps };
   // Mentioned agents run in parallel.
   const targets = pickTargets(snap, known, sender);
   if (sender.kind === "human" && !targets.length && !known.length)
     await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
-  const results = await Promise.all(targets.map((a) => runAgent(ctx, a)));
+  const results = await Promise.all(targets.map((a) => runAgent(ctx, a, {}, turns?.[a.id])));
   const followUps = await passOn(u, snap, results, deps);
   return { ok: true, message, ignored: unknown, results, followUps };
 }
@@ -551,27 +612,17 @@ export async function stopRoom(
   deps: Pick<EngineDeps, "db" | "adapters">,
   handle?: string
 ): Promise<{ stopped: number }> {
-  const running = [...(inFlight.get(room) ?? [])].filter(
-    (r) => r.u === u && (!handle || r.handle === handle)
-  );
-  for (const r of running) r.control.abort(new DOMException("Stopped", "AbortError"));
-  if (!handle)
+  if (!isUuid(room) || !isUuid(u)) throw new RoomInputError("bad_room");
+  const out = await deps.db("room", { u, op: "stop", a: { room, handle } });
+  const turns = out.turns as string[];
+  for (const r of inFlight.get(room.toLowerCase()) ?? [])
+    if (r.u === u && turns.includes(r.turnId))
+      r.control.abort(new DOMException("Stopped", "AbortError"));
+  if (!handle && turns.length)
     await Promise.all(
       Object.values(deps.adapters).map((a) => a?.stop?.(room).catch(() => undefined))
     );
-  if (running.length > 0)
-    await roomCall(
-      u,
-      "post",
-      {
-        room,
-        sender_kind: "system",
-        verb: "report",
-        body: handle ? `Stopped @${handle}.` : "Stopped.",
-      },
-      deps.db
-    );
-  return { stopped: running.length };
+  return { stopped: turns.length };
 }
 
 // ---------- Needs you: approve or decline a card (contract P15) ----------
@@ -643,7 +694,7 @@ export async function decideApproval(
     hop: typeof p.hop === "number" ? p.hop : message.hop,
     deps,
   };
-  const { setStatus, system } = roomTools(ctx);
+  const { clearWaiting, system } = roomTools(ctx);
   const done = (results: TargetOutcome[] = [], followUps: PostResult[] = []): DecideResult => ({
     ok: true,
     decision: input.decision,
@@ -658,7 +709,7 @@ export async function decideApproval(
       );
       if (job) await deps.jobs.decline(u, job).catch(() => false);
     }
-    if (agent && agent.status === "waiting") await setStatus(agent.handle, "idle");
+    if (agent && agent.status === "waiting") await clearWaiting(agent.handle);
     await system(declinedText(handle));
     return done();
   }
@@ -673,40 +724,42 @@ export async function decideApproval(
       await system("This Executor job is no longer waiting. Check Executor before trying again.");
       return done();
     }
-    if (agent) await setStatus(agent.handle, "working");
-    const after = await jobs.run(u, job).catch(() => null);
-    const who = agent?.handle ?? null;
-    if (after?.state === "done") {
-      if (who)
-        await roomCall(
-          u,
-          "post",
-          {
-            room: ap.room_id,
-            sender_kind: "agent",
-            sender_handle: who,
-            verb: "report",
-            body: (after.result ?? "Done.").slice(0, 20000),
-            hop: Math.min(message.hop + 1, 100),
-          },
-          deps.db
-        );
-      else await system((after.result ?? "Done.").slice(0, 2000));
-      if (who) await setStatus(who, "idle");
-    } else if (after?.state === "needs you") {
+    const active = agent ? await beginTurn(ctx, agent) : null;
+    if (agent && !active) return done();
+    const after = await jobs
+      .run(u, job)
+      .catch(() => null)
+      .finally(() => active?.close());
+    // The decision was claimed once. Stop can end its turn, but cannot undo
+    // an external action. Save the receipt even when no agent can claim it.
+    const turn = active && { ...active.turn, phase: "job" };
+    if (after?.state === "needs you") {
       await roomTools(ctx).approval(
         "send",
         {
-          from: who ?? job.path,
+          from: agent?.handle ?? job.path,
           message: (after.result ?? "Executor needs a yes.").slice(0, 2000),
         },
-        job.id
+        job.id,
+        turn ?? undefined
       );
-      if (who) await setStatus(who, "waiting");
     } else {
-      if (who) await setStatus(who, "failed");
-      await system(
-        (after?.result ?? "No confirmed result. Check Executor before trying again.").slice(0, 2000)
+      const succeeded = after?.state === "done";
+      const fallback = succeeded ? "Done." : "No confirmed result. Check Executor before trying again.";
+      await roomCall(
+        u,
+        "post",
+        {
+          room: ap.room_id,
+          ...turn,
+          status: succeeded ? "idle" : "failed",
+          sender_kind: succeeded && agent ? "agent" : "system",
+          sender_handle: succeeded && agent ? agent.handle : null,
+          verb: "report",
+          body: (after?.result || fallback).slice(0, 20000),
+          hop: Math.min(message.hop + 1, 100),
+        },
+        deps.db
       );
     }
     return { ok: true, decision: "approved", results: [], followUps: [], job: after };
@@ -894,7 +947,8 @@ export function liveAdapters(
   db: Rpc,
   env: Record<string, string | undefined> = process.env
 ) {
-  const chat = liveChat(db, env);
+  const send = liveChat(db, env);
+  const chat: BriefChat = (input) => send({ ...input, messages: withSaveRule(input.messages) });
   return {
     builtin: builtinAdapter({ userId: u, chat, fake: isFakeMode(env), tools: reviewedTools(env) }),
     executor: executorAdapter({ userId: u, db }),
@@ -938,10 +992,14 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       throw new RoomInputError("bad_body");
     const verb = a.verb ?? "chat";
     if (!(ROOM_VERBS as readonly unknown[]).includes(verb)) throw new RoomInputError("bad_verb");
+    if (a.requestId !== undefined && !isUuid(a.requestId))
+      throw new RoomInputError("bad_request_id");
+    if (a.requestId && a.body.length > 20000) throw new RoomInputError("bad_body");
     const out = await postMessage(
       u,
       {
         room: a.room,
+        requestId: a.requestId,
         sender: { kind: "human", handle: HUMAN },
         verb: verb as RoomVerb,
         body: a.body,
@@ -950,13 +1008,14 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       deps
     );
     // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
-    if (out.ok && deps.briefChat) {
+    if (out.ok && deps.briefChat && !out.replayed) {
       const patched = await autoPatchBrief(u, a.room, roundMessages(out), {
         db: deps.db,
         chat: deps.briefChat,
       });
-      return { ...out, brief: patched.brief } as unknown as Input;
+      if (!a.requestId) return { ...out, brief: patched.brief } as unknown as Input;
     }
+    if (out.ok && a.requestId) return { ok: true, message: out.message };
     return out as unknown as Input;
   }
   if (op === "brief_save") {
@@ -1047,32 +1106,21 @@ export async function agentReplyRoute(
     const reply = parseReply(raw);
     if (!reply) return json({}, 400);
     if (reply.kind === "progress") return json({ ok: true });
+    if (head.turnId !== undefined && !isUuid(head.turnId)) return json({}, 400);
+    const error = reply.kind === "error";
     await roomCall(
       found.u,
       "post",
-      reply.kind === "error"
-        ? {
-            room,
-            sender_kind: "system",
-            verb: "report",
-            body: reply.text || `@${from} hit a problem.`,
-          }
-        : {
-            room,
-            sender_kind: "agent",
-            sender_handle: from,
-            verb: "report",
-            body: reply.text || "(empty reply)",
-          },
-      db
-    );
-    await roomCall(
-      found.u,
-      "set_status",
       {
         room,
         handle: from,
-        status: reply.kind === "error" ? "failed" : reply.kind === "needs_you" ? "waiting" : "idle",
+        turn_id: head.turnId,
+        phase: "callback",
+        status: error ? "failed" : reply.kind === "needs_you" ? "waiting" : "idle",
+        sender_kind: error ? "system" : "agent",
+        sender_handle: error ? null : from,
+        verb: "report",
+        body: reply.text || (error ? `@${from} hit a problem.` : "(empty reply)"),
       },
       db
     );

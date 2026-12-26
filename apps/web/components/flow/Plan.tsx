@@ -1,5 +1,9 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { MoodPick } from "@/components/today/MoodPick";
+import { Struck } from "@/components/today/TaskLine";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   type Proposal,
   type Details,
@@ -7,6 +11,7 @@ import {
   type Row,
   uuid,
 } from "@/lib/insforge/flow/contract";
+import { dateWords, dayLists } from "@/lib/projects/board";
 import { words, zoneLabel } from "@/lib/time/words";
 import { calendar, minutes } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -24,8 +29,9 @@ export function callToday<T = Record<string, unknown>>(op: string, input: Record
   return callFlow<T>("today", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
 }
 
+type DayBlock = { taskId: string | null; firstStep: string | null; status: string };
 type DayState = {
-  blocks: { taskId: string | null; firstStep: string | null; status: string }[];
+  blocks: DayBlock[];
   tasks: { id: string; title: string }[];
   plan: { date: string; timezone: string; doneKeys: string[]; mood: number | null; mode: "normal" | "small"; undoUntil: number | null };
   load: { minutes: number; limit: number };
@@ -155,8 +161,13 @@ function DayCard({ card, planZone, onEdit }: {
   );
 }
 
-export function useDay(date: string, hint?: { taskId: string; text: string }) {
-  const { mock, rows, run, day: today, cal } = useFlow();
+/** The saved first step of a task on this day. */
+export const savedStep = (blocks: DayBlock[] | undefined, taskId: string) =>
+  blocks?.find((b) => b.taskId === taskId && b.status !== "skipped" && b.firstStep)?.firstStep;
+
+/** `chosen` hears that a feeling was picked. `editing`: another form is open on the screen, so a small day waits until it is closed. */
+export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
+  const { mock, rows, run, day: today, cal, screen } = useFlow();
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [list, setList] = useState<Proposal[]>([]);
@@ -179,7 +190,13 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
     if (mock || !rows.tasks) return;
     let active = true;
     Promise.all([
-      callToday<DayState>("open_day", { date }),
+      callToday<DayState>("open_day", { date }).then(async (day) => {
+        if (day.plan.timezone === zone) return day;
+        // The plan keeps the clock it was made with. A block near midnight can be today on this screen and
+        // another day on the plan. `range` reads the same day on the screen's clock, so its first step shows too.
+        const here = await callToday<{ blocks: DayBlock[] }>("range", { from: date, to: date }).catch(() => null);
+        return here ? { ...day, blocks: [...here.blocks, ...day.blocks] } : day;
+      }),
       callToday<Cards>("proposals.list", { from: { area: "coach", id: "today:" + date } }),
     ])
       .then(([day, list]) => {
@@ -188,7 +205,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
         failed(false);
         setNow(Date.now());
         setList(list.proposals.filter(p => p.status !== "pending" ||
-          (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today)));
+          (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today &&
+            (!p.payload.taskId || day.tasks.some((task) => task.id === p.payload.taskId)))));
       })
       .catch(() => {
         if (active) failed(true);
@@ -224,48 +242,49 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
     return () => clearTimeout(timer);
   }, [undo]);
   const [saving, setSaving] = useState<{ key: string; done: boolean }>();
-  const small = state?.plan.date === date && state.plan.mode === "small";
+  // Until the new day is read, the screen stays as it is. An open form is never closed by a small day.
+  const isSmall = state?.plan.mode === "small";
+  const busy = drafts.size > 0 || editing;
+  const small = isSmall && !busy;
+  const loading = !mock && !state && !error;
   function onStep(key: string, done: boolean) {
+    const date = state?.plan.date;
     run(async () => {
       setSaving({ key, done });
       try {
         const { doneKeys } = await callToday<{ doneKeys: string[] }>("set_step", { date, key, done });
-        set((prev) => prev?.plan.date === date ? { ...prev, plan: { ...prev.plan, doneKeys } } : prev);
+        set((prev) => prev && prev.plan.date === date ? { ...prev, plan: { ...prev.plan, doneKeys } } : prev);
       } finally {
         setSaving(undefined);
       }
     });
   }
-  const mood = !mock && (
-    <section className="day-mood">
-      <h2>How are you feeling?</h2>
-      <div className="day-scale">
-        {[1, 2, 3, 4, 5].map((n) => (
-          <Button
-            key={n}
-            disabled={n <= 2 && drafts.size > 0}
-            aria-label={"Mood " + n}
-            aria-pressed={state?.plan.mood === n}
-            onClick={() => run(() => callToday("set_mood", { date, mood: n }))}
-          >
-            {n}
-          </Button>
-        ))}
-      </div>
-      <small>
-        {drafts.size > 0
-          ? "Save or cancel your edits before choosing 1 or 2."
+  const feeling = (about?: ReactNode) => !mock && (
+    <MoodPick
+      about={about}
+      mood={state?.plan.mood ?? null}
+      editing={busy}
+      warn={error || busy}
+      note={
+        busy
+          ? isSmall
+            ? "Your small day begins when you save or cancel your edits."
+            : "Save or cancel your edits before choosing very low or low."
           : error
-          ? "Couldn’t load your mood. Try again."
-          : small
-            ? "Small day · Choose 3 or higher for the full plan."
-            : "1 or 2 keeps it small. 3 to 5 shows the full plan."}
-      </small>
-    </section>
+            ? "Couldn’t load your mood. Try again."
+            : isSmall
+              ? "Small day · Choose okay or higher for the full plan."
+              : "Very low or low keeps it small. The other three show the full plan."
+      }
+      choose={(n) => {
+        chosen?.();
+        run(() => callToday("set_mood", { date, mood: n }));
+      }}
+    />
   );
-  const proposals = !mock && !small && today === date && (
+  const proposals = !mock && today === date && (
     <section className="day-ideas">
-      <h2>Three main things</h2>
+      <h2>{screen === "today" ? "Ideas for your day" : "Three main things"}</h2>
       {state && (
         <small>
           {state.load.minutes} min planned, including breaks · Aim for {state.load.limit} min or
@@ -274,7 +293,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
       )}
       {canSuggest && (
         <Button
-          className="primary"
+          className={screen === "today" ? undefined : "primary"}
           onClick={() =>
             run(async () => {
               const result = await callToday<Cards>("suggest_day", { date });
@@ -291,20 +310,40 @@ export function useDay(date: string, hint?: { taskId: string; text: string }) {
       ))}
     </section>
   );
-  return {
-    mood, proposals, undo, state,
-    small: small && (
+  const steps = (first?: ReactNode) =>
+    state && (
       <SmallSteps
-        firstSteps={state.tasks.slice(0, 3).map(t =>
-          hint?.taskId === t.id ? hint.text : state.blocks.find(b => b.taskId === t.id && b.status !== "skipped" && b.firstStep)?.firstStep)}
+        firstSteps={state.tasks.slice(0, 3).map((t) =>
+          hint?.taskId === t.id ? hint.text : savedStep(state.blocks, t.id))}
         titles={state.tasks.map((t) => t.title)}
         taskIds={state.tasks.map((t) => t.id)}
         doneKeys={state.plan.doneKeys}
         saving={saving}
         onStep={onStep}
-      />
-    ),
+      >
+        {first}
+      </SmallSteps>
+    );
+  return {
+    mood: feeling(), feeling, proposals, undo, state, loading, steps, isSmall,
+    /** The first idea that waits for a yes. */
+    idea: cards.find((p) => p.status === "pending"),
+    // Before the day is known there is only its shape: never the full page for a moment.
+    small: loading ? <DayShape /> : small && steps(),
   };
+}
+
+/** The shape of the page while the day is read. */
+export function DayShape() {
+  return (
+    <div className="day-shape">
+      <output className="sr-only">Loading your day…</output>
+      <Skeleton className="h-14" />
+      {[0, 1, 2].map((n) => (
+        <Skeleton key={n} className="h-11" />
+      ))}
+    </div>
+  );
 }
 
 type StepProps = {
@@ -314,40 +353,61 @@ type StepProps = {
   doneKeys: string[];
   saving?: { key: string; done: boolean };
   onStep: (key: string, done: boolean) => void;
+  /** What stands under the first one: its step, with Start. */
+  children?: ReactNode;
 };
 
-export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onStep }: StepProps) {
+/** One small thing. The other two are one press away. */
+export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onStep, children }: StepProps) {
   const defaults = ["Take a sip of water", "Rest your eyes for a moment", "Take one slow breath"];
+  const [more, show] = useState(false);
+  const [drawn, draw] = useState<string>();
+  const id = useId();
   return (
-    <section className="hero">
-      <h2>Three small things</h2>
-      <p>Pick any one. It’s fine to stop there.</p>
+    <section className="small-day">
+      <h2>One small thing</h2>
       <ol className="small-steps">
         {defaults.map((step, i) => {
           const key = taskIds?.[i] ?? step;
-          const done = doneKeys.includes(key);
+          const done = saving?.key === key ? saving.done : doneKeys.includes(key);
           return (
-            <li key={key}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={saving?.key === key ? saving.done : done}
-                  onChange={(e) => onStep(key, e.target.checked)}
-                />
-                <span>
-                  {titles[i] ? <><bdi>{titles[i]}</bdi>: {firstSteps?.[i] || "two minutes to start"}</> : step}
-                  {saving?.key === key ? " · Saving…" : done && " · Done for today"}
-                </span>
-              </label>
-              {taskIds?.[i] && (
-                <To screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
-                  Open task
-                </To>
-              )}
+            <li key={key} hidden={i > 0 && !more}>
+              <div className="small-step">
+                <label htmlFor={id + i}>
+                  <Checkbox
+                    id={id + i}
+                    checked={done}
+                    onCheckedChange={(next) => {
+                      draw(next === true ? key : undefined);
+                      onStep(key, next === true);
+                    }}
+                  />
+                  <span>
+                    <Struck done={done} draw={drawn === key}>
+                      {!titles[i] ? step : i === 0 && children ? <bdi>{titles[i]}</bdi> : (
+                        <><bdi>{titles[i]}</bdi>: {firstSteps?.[i] || "two minutes to start"}</>
+                      )}
+                    </Struck>
+                    {saving?.key === key ? " · Saving…" : done && " · Done for today"}
+                  </span>
+                </label>
+                {taskIds?.[i] && (
+                  <To className="link" screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
+                    Open task
+                  </To>
+                )}
+              </div>
+              {i === 0 && children}
             </li>
           );
         })}
       </ol>
+      <p className="quiet">
+        {more ? "Pick any one. " : ""}It’s fine to stop there.{" "}
+        <Button className="link" aria-expanded={more} onClick={() => show(!more)}>
+          {more ? "Show only the first" : "Pick another small thing"}
+        </Button>
+      </p>
     </section>
   );
 }
@@ -355,16 +415,17 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
 type Block = Row<"time_blocks">;
 export function Plan({ day }: { day: string }) {
   const { rows, cal, create, update } = useFlow();
-  const dates = words(cal.timeZone);
   const plan = rows.day_plans.find((p) => p.localDate === day);
   const intention = usePlannerText("plan:" + day, plan?.intention ?? "", "", {
     energy: plan?.energy ?? "medium",
     top: (plan?.topTaskIds ?? []).join(","),
   });
-  const selected = intention.fields.top.split(",").filter(Boolean);
+  const openTasks = rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress");
+  const ids = intention.fields.top.split(",").filter((id) => openTasks.some((r) => r._id === id));
   if (intention.review) return intention.review;
-  const available = rows.tasks.filter((r) => r.dueAt == null || cal.date(r.dueAt) >= day);
-  const ids = selected.filter((id) => available.some((task) => task._id === id));
+  const { current, earlier, future } = dayLists(openTasks, day, cal);
+  // A saved pick stays checked until the person removes it, even after a day change.
+  const available = [...current, ...earlier.filter((r) => ids.includes(r._id)), ...future.filter((r) => ids.includes(r._id))];
   return (
     <section>
       <Form
@@ -387,19 +448,17 @@ export function Plan({ day }: { day: string }) {
         <Field label="Intention" name="aim" {...intention.title} />
         <Select name="energy" label="Energy" items={levels} {...intention.field("energy")} />
         <h3>Top three</h3>
-        {available
-          .filter((r) => r.status === "todo" || r.status === "in_progress" || ids.includes(r._id))
-          .map((r) => (
-            <label key={r._id} dir="auto">
-              <input
-                type="checkbox"
+        {available.map((r) => (
+            <label key={r._id} htmlFor={`plan-pick-${r._id}`} dir="auto" className="plan-choice">
+              <Checkbox
+                id={`plan-pick-${r._id}`}
                 aria-labelledby={`plan-title-${r._id}`}
-                aria-describedby={r.dueAt != null ? `plan-due-${r._id}` : undefined}
+                aria-describedby={r.doOn || r.dueAt != null ? `plan-due-${r._id}` : undefined}
                 checked={ids.includes(r._id)}
                 disabled={!ids.includes(r._id) && ids.length >= 3}
-                onChange={(e) =>
+                onCheckedChange={(checked) =>
                   intention.change({
-                    top: (e.target.checked
+                    top: (checked === true
                       ? [...ids, r._id]
                       : ids.filter((id) => id !== r._id)
                     ).join(","),
@@ -407,7 +466,7 @@ export function Plan({ day }: { day: string }) {
                 }
               />
               <span id={`plan-title-${r._id}`}>{r.title}</span>
-              {r.dueAt != null && <small id={`plan-due-${r._id}`}> · {dates.due(r.dueAt)}</small>}
+              {(r.doOn || r.dueAt != null) && <small id={`plan-due-${r._id}`}> · {dateWords({ ...r, today: cal.date(), cal, compact: "list" })}</small>}
             </label>
           ))}
         {!rows.tasks.length && <To screen="tasks" />}
@@ -435,6 +494,9 @@ export function BlockEditor({
     link: b?.taskId ?? b?.habitId ?? "",
   });
   const kind = text.fields.kind as Details["kind"];
+  const { current, earlier, future } = dayLists(
+    rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress"), date, cal
+  );
   const finish = () => {
     text.clear();
     close();
@@ -511,7 +573,7 @@ export function BlockEditor({
               ...Object.fromEntries(
                 kind === "habit"
                   ? rows.habits.map((h) => [h._id, h.name])
-                  : rows.tasks.map((r) => [r._id, r.title])
+                  : [...current, ...earlier, ...future].map((r) => [r._id, r.title])
               ),
             }}
           />
