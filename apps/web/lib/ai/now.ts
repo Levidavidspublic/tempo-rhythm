@@ -18,6 +18,19 @@ For these requests also say: Tempo will not ring at that time. For a sound, set 
 A card you give is a suggestion to accept. In a room with an app, you may ask for approval of an app request.
 Then help as usual.`;
 
+/** How the message about the person's day begins (coach-day.ts), and what stands in its place when the day is not known. */
+export const DAY_PREFIX = "Between the DAY markers is this person's own list and day";
+export const DAY_UNREAD =
+  "This person's list and day could not be read just now. When they ask about their list, their tasks or their day, say honestly that you can't read the list right now, and that it stands on the Today screen. Never guess what is on it.";
+/** The line that names the day in that message. */
+export const dayLine = (ms: number, zone: string) => `# Day: ${wall(ms, zone).replace(/, [^,]*$/, "")} (${zone})`;
+/** One request has one date. A day that is not the day of the clock line, or is in another zone, is not told. */
+export function dayOfClock(content: string, clock: string): string {
+  if (!content.startsWith(DAY_PREFIX)) return content;
+  const [, date, zone] = /^Now for this person: (.+), \d\d:\d\d \(([^,()]+), /.exec(clock) ?? [];
+  return content.split("\n").includes(`# Day: ${date} (${zone})`) ? content : DAY_UNREAD;
+}
+
 /** Only replies to people. Room agents have a persona but no clock. */
 export function withSaveRule(messages: ChatMessage[], label: string | null = null): ChatMessage[] {
   const clock = messages.findIndex((m) => m.role === "system" && m.content.startsWith(CLOCK_PREFIX));
@@ -228,7 +241,7 @@ function rowOf(out: Record<string, unknown>): SavedZone {
  * The clock of one thing a person started. The browser's zone is saved once, at the first line, so a late retry
  * never writes over what another tab said since. The time is read again for every line.
  */
-export function personClock(db: ClockDb, u: string, browser: unknown): () => Promise<string> {
+export function personClock(db: ClockDb, u: string, browser: unknown): (() => Promise<string>) & { zone: () => Promise<{ zone: string; known: boolean }> } {
   let sent = presentZone(browser);
   let kept: Promise<unknown> | undefined;
   const keep = async () => {
@@ -241,13 +254,18 @@ export function personClock(db: ClockDb, u: string, browser: unknown): () => Pro
       // The zone row is still read below.
     }
   };
-  return async () => {
+  const read = async () => {
     kept ??= keep();
     await kept;
     const row = await db("flow_reach", { u, op: "zone", a: {} }).then(rowOf, () => ({}));
-    const { zone, known } = pickZone(row, sent);
+    return pickZone(row, sent);
+  };
+  const line = async () => {
+    const { zone, known } = await read();
     return nowLine(Date.now(), zone, known);
   };
+  /** The zone of the line, for what else is told about this person's day. */
+  return Object.assign(line, { zone: read });
 }
 
 /** Jobs with no browser. The claim says which zone, and whether it is known. */
@@ -257,7 +275,9 @@ export function workClock(timeZone: unknown, known?: boolean): string {
 }
 
 export function stampClock(messages: ChatMessage[], line: string): ChatMessage[] {
-  const rest = messages.filter((m) => !(m.role === "system" && m.content.startsWith(CLOCK_PREFIX)));
+  const rest = messages
+    .filter((m) => !(m.role === "system" && m.content.startsWith(CLOCK_PREFIX)))
+    .map((m) => (m.role === "system" ? { ...m, content: dayOfClock(m.content, line) } : m));
   const first = rest.findIndex((m) => m.role === "system");
   if (first < 0) return [{ role: "system", content: line }, ...rest];
   return [...rest.slice(0, first + 1), { role: "system", content: line }, ...rest.slice(first + 1)];
