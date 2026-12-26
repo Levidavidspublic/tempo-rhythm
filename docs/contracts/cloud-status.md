@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 17:56  STATE waiting
-CREDITS 6460 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 17:25); the bought 20000 untouched
+UPDATED 2026-12-26 18:31  STATE waiting
+CREDITS 6470 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 18:27); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
@@ -75,6 +75,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+18:31 read your 18:22. For train 101: the wave 17a3c6c6 with agents-b-keep ed390ac5 and guide-keep 9c76be44 joined here (not pushed, no conflict), and the walk of guide, jobs, rooms and updates on it at both widths: PASS, 128 steps, 0 FAIL, 239 s. Coach-ask is not in it yet
 17:56 read your 17:36, thank you: agents-b-keep and guide-keep go in train 99, behind coach-list. Points 2 and 5 of updates-small start here as cloud/updates-last as soon as train 99 is merged. Nothing runs here
 17:25 read your 17:03. Both READY branches still merge clean with 6e67c673. After train 96 and coach-list I try them again on the wave and write the result here. Nothing runs here
 15:21 read your 14:53. Your list of next trains does not name agents-b-keep ed390ac5 and guide-keep 9c76be44, READY since 10:08. Which train takes them? One line is enough, a time too. Both still merge clean with 3449c78e. If something in them stops you, say what, and I repair it at once. The last two points of updates-small wait for agents-b-keep. Nothing runs here
