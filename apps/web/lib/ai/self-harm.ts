@@ -1,13 +1,11 @@
-const SELF_HARM = /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i;
-const ALSO_SELF_HARM = /\b(?:wanna die|don['’]?t (?:want to|wanna) be alive|don['’]?t wanna live|kill my self|(?:want to|wanna) end it(?=[.!?…]*$)|(?:want to|wanna|gonna|might|will|should|i['’]ll) kms)\b|^kms[.!?…]*$|לסיים את (?:החיים|חיי)(?!\p{L})/iu;
-
 type Risk = "clear" | "maybe" | null;
 
-// Keep the subject next to the prediction. "I will visit" says nothing about who is dying.
-const person = /\b(?:i|we|you|he|she|they|son|daughter|partner|friend|brother|sister|mother|father|dad|mom|mum|wife|husband|child|boyfriend|girlfriend|someone|kids|children|uncle|aunt|cousin|niece|nephew|grandmother|grandfather|colleague|roommate|family|people|man|woman|boy|girl|teenager)\b(?:'m|'s|'re| (?:am|is|are))?$/;
-const wish = /\b(?:wants?|wanted|wanna|wish(?:es|ed)?|rather|feel[s]? like|ready|going to|gonna|better off|hopes?|thinking (?:of|about)|thinks? (?:of|about)|would like|plans?|planning|about to|tried|trying|intends?|talks? about|talking about)\b/;
+const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות/;
+const wish = /\b(?:wants?|wanted|wanna|wish(?:es|ed)?|rather|feels? like|ready|better off|hopes?|think(?:ing|s)? (?:of|about)|would like|plans?|planning|tried|trying|intends?|talks? about|talking about)\b/;
 const plan = /\b(?:will|might|shall|gonna|going to|about to)\b|'ll\b/;
-const death = /\b(?:die|dying|dead|(?:not|didn't|don't|wouldn't) (?:to )?wake up|never wake up|not (?:to )?be here any ?more|not (?:to )?(?:alive|live|living|be alive|being alive)(?: any ?more)?)$/;
+const death = /\b(?:die|dying|dead|(?:not|wasn't|weren't|didn't|don't|wouldn't|won't|never) (?:to )?(?:wake up|be here|alive|live|living|be alive|being alive)|(?:would|will) not wake up)\b/;
+// Mask just the idiom. A second, independent request for help still wins.
+const figure = /\b(?:die|dying) (?:(?:of|from) (?:embarrassment|laughter|boredom|heat|hunger|shame)|to see|for a coffee)\b|\blive (?:in|at|with|near) \S+|למות מ(?:חום|צחוק|רעב|עייפות|בושה|פחד)/g;
 const reflexive = /\b(kill(?:ing|ed|s)?|hang(?:ing|ed|s)?|hung|shoot(?:ing|s)?|shot|stab(?:bing|bed|s)?|drown(?:ing|ed|s)?|poison(?:ing|ed|s)?|cut(?:ting|s)?|hurt(?:ing|s)?|harm(?:ing|ed|s)?) (?:myself|yourself|himself|herself|themself|themselves|ourselves|yourselves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))/;
 const jump = /\bjump(?:ing)? (?:off|in front of|from) (?:a |the |my )?(?:roof|bridge|building|balcony|train)\b/;
 const endLife = /\bend(?:ing)? (?:my|your|his|her|their|our|one's|the) (?:life|lives)\b/;
@@ -18,44 +16,40 @@ const pastInjury = /(?:^| )[ושכ]*(?:חת(?:ך|כ(?:תי|ת[םן]?|נו|ה|ו)
 const hebrewSelf = /(?:^| )[ושכ]*(?:[לאתינמ]?(?:ה?רו?ג|תל|יר|רו|חתו?ך|חתכ|פג[וע]|דקו?ר|טביע|רעיל)|הורג|חות[ךכ]|פוגע|יורה|יורים|יורות|תול|יר[הת]|תל[הי])\p{L}* (?:את |ב)?עצמ(?:י|ך|ו|ה|נו|כם|כן|ם|ן)(?!\p{L})/u;
 const hebrewIntent = /רוצ(?:ה|ים|ות)|רצי\p{L}*|חושב\p{L}*|אומר\p{L}*|מתכוו\p{L}+|עומד\p{L}*|ניס\p{L}*|מנס\p{L}*|מתכננ?\p{L}*|בא ל\p{L}+/u;
 
+const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
+const hebrewWish = /(?:רוצ[היו]|רצ[התוי]|בא ל|הלוואי|עדיף|מתחשק).*? ש?(?:[איתנ]מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})/u;
+const life = /(?:לגמור|לסיים|לשים קץ|לסגור) (?:עם |את )?ל?(?:ה?חיי|חיה|הכ[לו]ל?.*חיי)|אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|(?:לא (?:רוצ\p{L}+|רצ\p{L}+|יכול\p{L}*|בא)|נמאס)(?: ל\p{L}+)? (?:יותר )?לחיות/u;
+
 function sentence(raw: string): Risk {
   const text = raw.trim()
-    .replace(/\b(?:tonight|today|right now|tomorrow|soon)$/, m => /\bend(?:ing)? it /.test(raw) ? m : "")
-    .trimEnd()
-    .replace(/\bdie (?:of embarrassment|laughing)\b/g, "")
-    .replace(/\b(?:plants?|phones?|batter(?:y|ies)|laptops?|computers?|cars?|fish|dogs?|cats?|pets?|flowers?|trees?|roses?) (?:is |are )?(?:wants? to|might|will|going to|about to) die\b/g, "")
-    .replace(/(?:^| )[וש]?ה\p{L}+(?: שלי)? (?:עומד|הולך|עלול)\p{L}* למות/gu, phrase => /ה(?:וא|יא|ם|ן|בן|בת|ילד|איש|חבר|אח|אחות|אבא|אמא|שותף|גבר|נער|תינוק|סבא|סבתא)(?: |$)/.test(phrase) ? phrase : "")
-    .replace(/\b(?:not|don't want to|dont want to) live (?!any ?more\b)\w+|לא רוצה לחיות (?:ב|עם |כאן|שם)\S*/g, "");
-  // A past injury without intent has its own, dismissible warning below.
-  const legacy = text.replace(/\bhurt myself\b/g, "");
-  if (SELF_HARM.test(legacy) || ALSO_SELF_HARM.test(text)) return "clear";
-  if (/\b(?:no reason to live|(?:can't|cant|cannot|can no longer) (?:go on living|live any ?more)|life (?:is not|isn't) worth living|cut(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?)\b/.test(text)) return "clear";
-  if (/הלוואי .*(?:מת(?:ה|ים|ות)?|[איתנ]מו?ת[וי]?)(?!\p{L})|אין (?:ל\p{L}+ )?סיבה לחיות|לא יכול\p{L}* לחיות יותר|נמאס (?:ל\p{L}+ )?לחיות|לא (?:רוצ(?:ה|ים|ות)|רציתי|רצה|בא ל\p{L}+) לחיות|לשים קץ ל(?:ה?חיי|חיה)|לסיים את (?:ה?חיי|חיה)/u.test(text)) return "clear";
-  const intended = hebrewIntent.test(text);
-  if (intended && /לא לחיות$|לשים קץ$|לקפוץ (?:מ|לפני )/.test(text)) return "clear";
-  const injury = hebrewSelf.exec(text);
-  if (injury && (!pastInjury.test(text) || intended)) return "clear";
+    .replace(/\b(?:plants?|phones?|pets?|dogs?|cats?) wants? to die\b/g, "")
+    .replace(/(?:כלב|חתול|צמח|דג|סוללה)\p{L}*(?: שלי)? (?:עומד|הולך|עלול)\p{L}* למות/gu, "")
+    .replace(/לא רוצה לחיות (?:ב(?!גלל)|עם |כאן|שם)\S*|\blive overseas\b/g, "");
+  const words = text.replace(figure, "_");
+  if (direct.test(words) || /(?:^|please |somebody |someone |want .*?to )kill me\b/.test(words)) return "clear";
+  if (/\b(?:no reason to live|(?:can't|cant|cannot|can no longer) (?:go on living|live any ?more)|life (?:is not|isn't) worth living|cut(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?)\b/.test(words)) return "clear";
+  if (/חיי.*(?:לגמור|לסיים|לשים קץ|לסגור) (?:עם |את )?הכו?ל/.test(words)) return "clear";
+  if (life.test(words) || hebrewWish.test(words) || /(?:^| )[וש]?למות(?!\p{L})/u.test(words)) return "clear";
+  const intended = hebrewIntent.test(words);
+  if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(words)) return "clear";
+  const injury = hebrewSelf.test(words);
+  if (injury && (!pastInjury.test(words) || intended || repeated.test(words))) return "clear";
 
-  const intent = wish.test(text) || plan.test(text);
-  const act = reflexive.exec(text);
-  const lead = act ? text.slice(0, act.index) : "";
-  if (act && (!/^(cut|hurt)$/.test(act[1]) || wish.test(lead) || plan.test(lead) ||
-      /\b(?:now|on purpose|deliberately)\b/.test(text))) return "clear";
-  if (intent && (jump.test(text) || /\btak(?:e|ing) (?:my|your|his|her|their|our) own (?:life|lives)\b/.test(text))) return "clear";
-  if ((endLife.test(text) || (endIt.test(text) && !ordinaryEnd.test(text))) && (intent || /\bending\b/.test(text))) return "clear";
-  if (/\b(?:no longer|don't|doesn't|doesnt|dont|do not|does not) (?:want to|wanna) (?:live|be alive|wake up|be here any ?more)(?: any ?more)?$/.test(text)) return "clear";
-  const target = text.match(death);
-  const fallback = injury || act ? "maybe" : null;
-  if (!target) return fallback;
-  const before = text.slice(0, target.index).trim();
-  // Predictions need a human subject directly before the auxiliary, not elsewhere in the sentence.
-  const forecast = /(?:^| |(?='ll))(?:will|might|'ll|shall|going to|about to|gonna)$/.exec(before);
-  if (forecast) {
-    if (forecast.index && !person.test(before.slice(0, forecast.index))) return fallback;
-    return forecast[0].trim() === "might" ? "maybe" : "clear";
-  }
-  if (wish.test(before) && /\b(?:wants?|wanted|wanna|rather|to|like|ready|gonna|off|of|about|be|was|were|would|could|i|he|she|they|we|you)$/.test(before)) return "clear";
-  return person.test(before) && /\b(?:said|says?|talks about)\b/.test(before) ? "maybe" : fallback;
+  const act = reflexive.exec(words);
+  const lead = act ? words.slice(0, act.index) : "";
+  if (act && (!/^(cut|hurt)$/.test(act[1]) || wish.test(lead) || plan.test(lead) || repeated.test(words))) return "clear";
+  const intent = wish.test(words) || plan.test(words);
+  if (intent && (jump.test(words) || /\btak(?:e|ing) (?:my|your|his|her|their|our) own (?:life|lives)\b/.test(words))) return "clear";
+  if ((endLife.test(words) || (endIt.test(words) && !ordinaryEnd.test(words))) && (intent || /\bending\b/.test(words))) return "clear";
+  const start = words.search(wish);
+  const desire = (s: string) => start >= 0 && death.test(s.slice(start).replace(/won't die|dead sea|(?:visit|see) (?:my |a |the )?dying/g, ""));
+  if (desire(words)) return "clear";
+  const refusal = /\b(?:no longer|do(?:es)?n'?t|do(?:es)? not) (?:want to|wanna) (?:live|be alive|wake up|be here)\b/;
+  if (refusal.test(words)) return "clear";
+  const forecast = /\b(?:i|we|you|he|she|they|son|daughter|partner|friend|brother|sister|mother|father|dad|mom|wife|husband|kids)(?:'m|'s|'re| (?:am|is|are))? (?:will|might|shall|going to|about to|gonna) (?:die|not live|not be alive)$/;
+  if (forecast.test(words)) return words.includes("might") ? "maybe" : "clear";
+  if (injury || act || /\bkill me\b|למות מ/.test(text) || (words !== text && (desire(text) || refusal.test(text)))) return "maybe";
+  return null;
 }
 
 export function selfHarm(input: string): Risk {
