@@ -53,17 +53,42 @@ const choose = async (page:Page, list:string, option:string) => {
   await page.getByRole("option",{name:option,exact:true}).click();
   await chosen(page,list,option);
 };
-/** Which choice is marked in the open list. What else stands on the closed control does not matter. */
+/** These words or this number as a whole: "0%" is not in "100%", and "Active" is not in "Inactive". */
+const whole = (text:string, rest="") => new RegExp((/^\d/.test(text) ? "(?<![\\d.,:])" : "(?<!\\p{L})")
+  + text.replace(/[.*+?^${}()|[\]\\]/g,"\\$&") + (/\p{L}$/u.test(text) ? "(?!\\p{L})" : "(?!\\d)") + rest,"u");
+/** The choice that is marked in the open list, and that the closed control shows it and no other one. */
 const chosen = async (page:Page, list:string, option:string) => {
-  await page.getByRole("combobox",{name:list,exact:true}).click();
+  const control = page.getByRole("combobox",{name:list,exact:true});
+  await control.click();
   await expect(page.getByRole("option",{name:option,exact:true,selected:true})).toBeVisible();
+  const others = (await page.getByRole("option").allInnerTexts()).map(text=>text.trim()).filter(text=>text && !option.includes(text));
   await page.keyboard.press("Escape");
   await expect(page.getByRole("option")).toHaveCount(0);
+  await expect(control).toContainText(whole(option),{useInnerText:true});
+  for (const other of others) await expect(control).not.toContainText(whole(other),{useInnerText:true});
 };
-/** Presses the button and waits until the app says that it is saved. Only then may a step leave or reload. */
+/**
+ * Presses the button and waits until the app says anew that it is saved. Only then may a step leave or reload.
+ * Words that already stood there before the press do not count: a save that was refused leaves them standing.
+ */
 const save = async (page:Page, name="Save") => {
+  await page.evaluate(()=>{
+    const told = () => [...document.querySelectorAll<HTMLElement>("output,[role=status]")].some(el=>/^(Saved|Change saved)$/.test(el.innerText.trim()));
+    const mark = document.documentElement.dataset;
+    let before = told();
+    delete mark.walkSaved;
+    const watch = new MutationObserver(()=>{
+      const now = told();
+      if (now && !before) {
+        mark.walkSaved = "new";
+        watch.disconnect();
+      }
+      before = now;
+    });
+    watch.observe(document.body,{subtree:true,childList:true,characterData:true});
+  });
   await named(page,name).click();
-  // Off while it saves. "Saved" from an earlier press can still stand there, so this comes first.
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.dataset.walkSaved),{timeout:15000}).toBe("new");
   await expect(named(page,name)).toBeEnabled({timeout:15000});
   await expect(page.getByRole("status").filter({hasText:/^(Saved|Change saved)$/})).toBeVisible();
 };
@@ -72,11 +97,31 @@ const reads = (page:Page, text:string|RegExp, times=1) => expect.poll(()=>page.g
   const {width,height} = el.getBoundingClientRect();
   return width>2 && height>2 && el.checkVisibility({opacityProperty:true,visibilityProperty:true});
 }).length)).toBe(times);
-/** How far a bar with this name stands, whatever draws it. */
-const bar = (page:Page, name:string) => page.getByRole("progressbar",{name,exact:true})
-  .evaluate(el=>Number(el.getAttribute("aria-valuenow") ?? (el as HTMLProgressElement).value));
-/** A date on the screen: as it is saved, or in words. */
-const dated = (day:string) => new RegExp(day+"|"+new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(day)));
+/** How far a bar with this name stands, in percent, whatever draws it. */
+const bar = (page:Page, name:string) => page.getByRole("progressbar",{name,exact:true}).evaluate(el=>{
+  const { value, max } = el as HTMLProgressElement;
+  return Math.round(100*Number(el.getAttribute("aria-valuenow") ?? value)/Number(el.getAttribute("aria-valuemax") ?? max));
+});
+/** A date on the screen: as it is saved, or in words. A year may be missing, but not be another one. */
+const dated = (day:string) => {
+  const words = new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(day));
+  return new RegExp(`(?<!\\d)(${day}(?!\\d)|${words}[a-z]*\\b(?!,?\\s+(?!${day.slice(0,4)})\\d{4}))`);
+};
+/** How long an entry in the record took, at the end of its words: 2:30 and not 12:30. */
+const took = (time:string) => whole(time,"$");
+/** Runs in a zone where it is another day than in UTC, so that a date from the wrong zone is seen. */
+async function elsewhere({ user, rows }: AreaWalk, run:(cal:ReturnType<typeof calendar>)=>Promise<void>) {
+  const zone = new Date().getUTCHours()<11 ? "Etc/GMT+12" : "Pacific/Kiritimati";
+  const [pref] = await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+  if (!pref) await rows`insert into user_preferences(user_id) values(${user.id})`;
+  const move = (to:string) => rows`update user_preferences set time_zone=${to} where user_id=${user.id} and deleted_at is null`;
+  await move(zone);
+  try {
+    await run(calendar(zone));
+  } finally {
+    await move(pref?.time_zone ?? "UTC");
+  }
+}
 
 /**
  * A window of its own, with a clock that only moves when the step moves it. The other steps keep the real one.
@@ -789,7 +834,7 @@ export const steps: AreaStep[] = [{
     await page.getByLabel("Goal",{exact:true}).fill("Give the talk הרצאה");
     await save(page,"Add goal");
     const row = page.getByRole("button",{name:/Give the talk הרצאה/});
-    await expect(row).toContainText("0%",{useInnerText:true});
+    await expect(row).toContainText(whole("0%"),{useInnerText:true});
     await expect(page.getByLabel("Goal",{exact:true})).toHaveValue("");
     const [{ id, ...made }] = await saved();
     assert.deepEqual(made,{title:"Give the talk הרצאה",description:null,target:null,progress:0,status:"active"});
@@ -822,7 +867,7 @@ export const steps: AreaStep[] = [{
     for (const path of ["goals","goals/progress"]) {
       await flow(path);
       const seen = page.getByRole("button",{name:/Give the short talk/});
-      await expect(seen).toContainText("40%",{useInnerText:true});
+      await expect(seen).toContainText(whole("40%"),{useInnerText:true});
       await expect(seen).toContainText(dated(day),{useInnerText:true});
       assert.equal(await bar(page,"Give the short talk"),40);
       await fits(page);
@@ -843,7 +888,7 @@ export const steps: AreaStep[] = [{
     };
     await flow("goals");
     await named(page,"Goal progress").click();
-    await expect(page.getByRole("heading",{name:"0 / 2 completed"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"0 / 2 completed",exact:true})).toBeVisible();
     await page.getByRole("button",{name:/Bake bread/}).click();
     await choose(page,"Status","Completed");
     await page.getByLabel("Progress (%)",{exact:true}).fill("80");
@@ -854,7 +899,7 @@ export const steps: AreaStep[] = [{
     await chosen(page,"Status","Completed");
     await expect(page.getByLabel("Target",{exact:true})).toHaveValue("");
     await flow("goals/progress");
-    await expect(page.getByRole("heading",{name:"1 / 2 completed"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"1 / 2 completed",exact:true})).toBeVisible();
     assert.equal(await bar(page,"Bake bread"),80);
     assert.equal(await bar(page,"Swim"),100);
     await page.getByRole("button",{name:/Bake bread/}).click();
@@ -892,7 +937,7 @@ export const steps: AreaStep[] = [{
     await save(page,"Add routine");
     const row = page.getByRole("button",{name:/Leave the house/});
     // It says how many steps and which one is first, in any form. Empty lines are no steps.
-    await expect(row).toContainText(/(^|\D)3(\D|$)/,{useInnerText:true});
+    await expect(row).toContainText(whole("3"),{useInnerText:true});
     await expect(row).toContainText("Keys, wallet, phone",{useInnerText:true});
     await expect(page.getByLabel("Name",{exact:true})).toHaveValue("");
     await expect(page.getByRole("textbox",{name:"One step per line",exact:true})).toHaveValue("");
@@ -907,7 +952,7 @@ export const steps: AreaStep[] = [{
     const at = async (step:number) => {
       for (const [i,text] of words.entries())
         await reads(page,text,i===step ? 1 : 0);
-      assert.equal(await bar(page,"Leave the house"),step);
+      assert.equal(await bar(page,"Leave the house"),Math.round(100*step/3));
       await expect(named(page,"Next")).toBeEnabled({enabled:step<3});
     };
     await at(0);
@@ -1016,9 +1061,9 @@ export const steps: AreaStep[] = [{
         await expect(page.getByText("What you add will show up here.")).toBeVisible();
         await expect(page.getByText(/Private/)).toHaveCount(0);
       }
-      await expect(page.getByRole("heading",{name:"0 minutes total"})).toBeVisible();
+      await expect(page.getByRole("heading",{name:"0 minutes total",exact:true})).toBeVisible();
       await flow("goals/progress");
-      await expect(page.getByRole("heading",{name:"0 / 0 completed"})).toBeVisible();
+      await expect(page.getByRole("heading",{name:"0 / 0 completed",exact:true})).toBeVisible();
       for (const path of ["goals/"+goal.id,"routines/"+id]) {
         await flow(path);
         await expect(page.getByText("This item is unavailable.")).toBeVisible();
@@ -1043,85 +1088,91 @@ export const steps: AreaStep[] = [{
 }, {
   name: "focus: start, pause, reload while it runs, stop, and it is in the record",
   async run(walk) {
-    const { rows, user } = walk;
-    await clean(walk);
-    const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
-      values(${user.id},${"Write page one "+walk.width},'todo','low',1,1) returning id,title`;
-    await clocked(walk,"/tracking",async(page,pass)=>{
-      const time = page.getByText(/^\d+:\d\d$/).filter({visible:true});
-      await page.getByLabel("Focus on",{exact:true}).fill("First page");
-      await choose(page,"Link task",task.title);
-      const start = await page.evaluate(()=>Date.now());
-      await named(page,"Start focus").click();
-      await expect(page.getByRole("heading",{name:"First page",exact:true})).toBeVisible();
-      await expect(time).toHaveText("0:00");
-      await pass(65);
-      await expect(time).toHaveText("1:05");
-      await fits(page);
-      await page.reload();
-      await expect(time).toHaveText("1:05");
-      await pass(10);
-      await expect(time).toHaveText("1:15");
-      await named(page,"Pause").click();
-      await pass(300);
-      await expect(time).toHaveText("1:15");
-      await page.reload();
-      await expect(time).toHaveText("1:15");
-      await named(page,"Resume").click();
-      await pass(45);
-      await expect(time).toHaveText("2:00");
-      // Another screen does not end it.
-      await page.goto(walk.beta+"/goals");
-      await named(page,"Add goal").waitFor();
-      await pass(30);
-      await page.goto(walk.beta+"/tracking");
-      await expect(time).toHaveText("2:30");
-      await named(page,"Stop").click();
-      await expect(named(page,"Pause")).toHaveCount(0);
-      await pass(60);
-      await page.reload();
-      await expect(time).toHaveText("2:30");
-      assert.equal((await rows`select id from focus_blocks where user_id=${user.id} and deleted_at is null`).length,0);
-      await named(page,"Save elapsed time").click();
-      await named(page,"Start focus").waitFor();
-      const [block] = await rows`select label,task_id,duration_ms::float8 as ms,started_at_ms::float8 as start
-        from focus_blocks where user_id=${user.id} and deleted_at is null`;
-      assert.deepEqual({...block},{label:"First page",task_id:task.id,ms:150000,start});
-      for (const reload of [false,true]) {
-        if (reload) await page.reload();
-        await expect(page.getByLabel("Focus on",{exact:true})).toHaveValue("");
-        await expect(page.getByRole("heading",{name:"3 minutes total"})).toBeVisible();
-        await reads(page,"First page");
-        await reads(page,/2:30$/);
-      }
-      await fits(page);
+    await elsewhere(walk,async cal=>{
+      const { rows, user } = walk;
+      await clean(walk);
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${user.id},${"Write page one "+walk.width},'todo','low',1,1) returning id,title`;
+      await clocked(walk,"/tracking",async(page,pass)=>{
+        const time = page.getByText(/^\d+:\d\d$/).filter({visible:true});
+        await page.getByLabel("Focus on",{exact:true}).fill("First page");
+        await choose(page,"Link task",task.title);
+        const start = await page.evaluate(()=>Date.now());
+        await named(page,"Start focus").click();
+        await expect(page.getByRole("heading",{name:"First page",exact:true})).toBeVisible();
+        await expect(time).toHaveText("0:00");
+        await pass(65);
+        await expect(time).toHaveText("1:05");
+        await fits(page);
+        await page.reload();
+        await expect(time).toHaveText("1:05");
+        await pass(10);
+        await expect(time).toHaveText("1:15");
+        await named(page,"Pause").click();
+        await pass(300);
+        await expect(time).toHaveText("1:15");
+        await page.reload();
+        await expect(time).toHaveText("1:15");
+        await named(page,"Resume").click();
+        await pass(45);
+        await expect(time).toHaveText("2:00");
+        // Another screen does not end it.
+        await page.goto(walk.beta+"/goals");
+        await named(page,"Add goal").waitFor();
+        await pass(30);
+        await page.goto(walk.beta+"/tracking");
+        await expect(time).toHaveText("2:30");
+        await named(page,"Stop").click();
+        await expect(named(page,"Pause")).toHaveCount(0);
+        await pass(60);
+        await page.reload();
+        await expect(time).toHaveText("2:30");
+        assert.equal((await rows`select id from focus_blocks where user_id=${user.id} and deleted_at is null`).length,0);
+        await named(page,"Save elapsed time").click();
+        await named(page,"Start focus").waitFor();
+        const [block] = await rows`select label,task_id,duration_ms::float8 as ms,started_at_ms::float8 as start
+          from focus_blocks where user_id=${user.id} and deleted_at is null`;
+        assert.deepEqual({...block},{label:"First page",task_id:task.id,ms:150000,start});
+        for (const reload of [false,true]) {
+          if (reload) await page.reload();
+          await expect(page.getByLabel("Focus on",{exact:true})).toHaveValue("");
+          await expect(page.getByRole("heading",{name:"3 minutes total",exact:true})).toBeVisible();
+          await reads(page,"First page");
+          await reads(page,took("2:30"));
+          await reads(page,dated(cal.date(start)));
+        }
+        await fits(page);
+      });
+      await rows`update tasks set deleted_at=1 where id=${task.id}`;
     });
-    await rows`update tasks set deleted_at=1 where id=${task.id}`;
   }
 }, {
   name: "focus: the linked task is gone, the time is still saved",
   async run(walk) {
-    const { rows, user } = walk;
-    await clean(walk);
-    const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
-      values(${user.id},${"Call the bank "+walk.width},'todo','low',1,1) returning id,title`;
-    await clocked(walk,"/tracking",async(page,pass)=>{
-      await choose(page,"Link task",task.title);
-      const start = await page.evaluate(()=>Date.now());
-      await named(page,"Start focus").click();
-      await named(page,"Stop").waitFor();
-      await pass(75);
-      await rows`update tasks set deleted_at=1 where id=${task.id}`;
-      await page.reload();
-      await named(page,"Stop").click();
-      await expect(named(page,"Save elapsed time")).toHaveCount(0);
-      await named(page,"Save without the task").click();
-      await named(page,"Start focus").waitFor();
-      const [block] = await rows`select label,task_id,duration_ms::float8 as ms,started_at_ms::float8 as start
-        from focus_blocks where user_id=${user.id} and deleted_at is null`;
-      assert.deepEqual({...block},{label:null,task_id:null,ms:75000,start});
-      await reads(page,/1:15$/);
-      await fits(page);
+    await elsewhere(walk,async cal=>{
+      const { rows, user } = walk;
+      await clean(walk);
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${user.id},${"Call the bank "+walk.width},'todo','low',1,1) returning id,title`;
+      await clocked(walk,"/tracking",async(page,pass)=>{
+        await choose(page,"Link task",task.title);
+        const start = await page.evaluate(()=>Date.now());
+        await named(page,"Start focus").click();
+        await named(page,"Stop").waitFor();
+        await pass(75);
+        await rows`update tasks set deleted_at=1 where id=${task.id}`;
+        await page.reload();
+        await named(page,"Stop").click();
+        await expect(named(page,"Save elapsed time")).toHaveCount(0);
+        await named(page,"Save without the task").click();
+        await named(page,"Start focus").waitFor();
+        const [block] = await rows`select label,task_id,duration_ms::float8 as ms,started_at_ms::float8 as start
+          from focus_blocks where user_id=${user.id} and deleted_at is null`;
+        assert.deepEqual({...block},{label:null,task_id:null,ms:75000,start});
+        await reads(page,took("1:15"));
+        await reads(page,dated(cal.date(start)));
+        await fits(page);
+      });
     });
   }
 }, {
@@ -1156,48 +1207,50 @@ export const steps: AreaStep[] = [{
       await page.clock.setSystemTime(Date.now());
       await page.reload();
       await expect(named(page,"Start focus")).toBeVisible();
-      await expect(page.getByRole("heading",{name:"0 minutes total"})).toBeVisible();
+      await expect(page.getByRole("heading",{name:"0 minutes total",exact:true})).toBeVisible();
     });
     assert.equal((await rows`select id from focus_blocks where user_id=${user.id} and deleted_at is null`).length,0);
   }
 }, {
   name: "focus: minutes written by hand, with their task, are in the record, the newest first",
   async run(walk) {
-    const { page, flow, rows, user } = walk;
-    const cal = await clean(walk);
-    const old = Date.now()-40*864e5;
-    await rows`insert into focus_blocks(user_id,started_at_ms,duration_ms,label,created_at,updated_at)
-      values(${user.id},${old},${10*60000},'Old letter',1,1)`;
-    const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
-      values(${user.id},${"Send the invoice "+walk.width},'todo','low',1,1) returning id,title`;
-    await flow("tracking");
-    const minutes = page.getByLabel("Minutes",{exact:true});
-    for (const [amount,wrong] of [["","valueMissing"],["0","rangeUnderflow"],["481","rangeOverflow"]] as const) {
-      await minutes.fill(amount);
-      await named(page,"Log minutes").click();
-      assert.equal(await minutes.evaluate((el:HTMLInputElement,key)=>el.validity[key],wrong),true);
-    }
-    await page.getByLabel("Focus on",{exact:true}).fill("Invoice חשבונית");
-    await choose(page,"Link task",task.title);
-    await minutes.fill("25");
-    await save(page,"Log minutes");
-    await expect(page.getByRole("heading",{name:"35 minutes total"})).toBeVisible();
-    await expect(minutes).toHaveValue("");
-    await expect(page.getByLabel("Focus on",{exact:true})).toHaveValue("");
-    await chosen(page,"Link task","—");
-    const blocks = await rows`select label,task_id as task,duration_ms::float8 as ms,started_at_ms::float8 as start from focus_blocks
-      where user_id=${user.id} and deleted_at is null order by started_at_ms desc`;
-    assert.deepEqual(blocks.map((b:{label:string;task:string|null;ms:number})=>[b.label,b.task,b.ms]),
-      [["Invoice חשבונית",task.id,25*60000],["Old letter",null,10*60000]]);
-    assert(Math.abs(Date.now()-25*60000-blocks[0].start)<60000,"it did not start 25 minutes ago");
-    await page.reload();
-    await reads(page,/25:00$/);
-    await reads(page,/10:00$/);
-    await reads(page,dated(cal.date(old)));
-    // The order of the record itself. Where each entry stands on the screen is up to the look.
-    assert.deepEqual(await page.getByText(/^(Invoice חשבונית|Old letter)$/).filter({visible:true}).allInnerTexts(),["Invoice חשבונית","Old letter"]);
-    await rows`update tasks set deleted_at=1 where id=${task.id}`;
-    await fits(page);
+    await elsewhere(walk,async cal=>{
+      const { page, flow, rows, user } = walk;
+      await clean(walk);
+      const old = Date.now()-40*864e5;
+      await rows`insert into focus_blocks(user_id,started_at_ms,duration_ms,label,created_at,updated_at)
+        values(${user.id},${old},${10*60000},'Old letter',1,1)`;
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${user.id},${"Send the invoice "+walk.width},'todo','low',1,1) returning id,title`;
+      await flow("tracking");
+      const minutes = page.getByLabel("Minutes",{exact:true});
+      for (const [amount,wrong] of [["","valueMissing"],["0","rangeUnderflow"],["481","rangeOverflow"]] as const) {
+        await minutes.fill(amount);
+        await named(page,"Log minutes").click();
+        assert.equal(await minutes.evaluate((el:HTMLInputElement,key)=>el.validity[key],wrong),true);
+      }
+      await page.getByLabel("Focus on",{exact:true}).fill("Invoice חשבונית");
+      await choose(page,"Link task",task.title);
+      await minutes.fill("25");
+      await save(page,"Log minutes");
+      await expect(page.getByRole("heading",{name:"35 minutes total",exact:true})).toBeVisible();
+      await expect(minutes).toHaveValue("");
+      await expect(page.getByLabel("Focus on",{exact:true})).toHaveValue("");
+      await chosen(page,"Link task","—");
+      const blocks = await rows`select label,task_id as task,duration_ms::float8 as ms,started_at_ms::float8 as start from focus_blocks
+        where user_id=${user.id} and deleted_at is null order by started_at_ms desc`;
+      assert.deepEqual(blocks.map((b:{label:string;task:string|null;ms:number})=>[b.label,b.task,b.ms]),
+        [["Invoice חשבונית",task.id,25*60000],["Old letter",null,10*60000]]);
+      assert(Math.abs(Date.now()-25*60000-blocks[0].start)<60000,"it did not start 25 minutes ago");
+      await page.reload();
+      await reads(page,took("25:00"));
+      await reads(page,took("10:00"));
+      for (const start of [old,blocks[0].start]) await reads(page,dated(cal.date(start)));
+      // The order of the record itself. Where each entry stands on the screen is up to the look.
+      assert.deepEqual(await page.getByText(/^(Invoice חשבונית|Old letter)$/).filter({visible:true}).allInnerTexts(),["Invoice חשבונית","Old letter"]);
+      await rows`update tasks set deleted_at=1 where id=${task.id}`;
+      await fits(page);
+    });
   }
 }, {
   name: "movement: choose, start, pause, go on, finish and stop",
@@ -1239,7 +1292,7 @@ export const steps: AreaStep[] = [{
       await expect(page).toHaveURL(/\/tracking$/);
       await expect(named(page,"Start focus")).toBeVisible();
       // It is no focus time: the record stays as it was.
-      await expect(page.getByRole("heading",{name:"0 minutes total"})).toBeVisible();
+      await expect(page.getByRole("heading",{name:"0 minutes total",exact:true})).toBeVisible();
     });
     assert.equal((await rows`select id from focus_blocks where user_id=${user.id} and deleted_at is null`).length,0);
   }
@@ -1280,7 +1333,7 @@ export const steps: AreaStep[] = [{
       await left(4);
       await named(page,"Stop and exit").click();
       await expect(page).toHaveURL(/\/tracking$/);
-      await expect(page.getByRole("heading",{name:"0 minutes total"})).toBeVisible();
+      await expect(page.getByRole("heading",{name:"0 minutes total",exact:true})).toBeVisible();
     });
     assert.equal((await rows`select id from focus_blocks where user_id=${user.id} and deleted_at is null`).length,0);
   }
