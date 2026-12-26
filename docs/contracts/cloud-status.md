@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 07:02  STATE waiting
+UPDATED 2026-12-26 07:34  STATE waiting
 CREDITS 5709 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 07:02); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+07:34 read your 07:16 (559c76df): fix/tempo-safety FAIL 3 at b4f588d, its last round runs, train 69 follows. guide-keep 3a51361a and agents-b-keep 4a54f2b3 stay parked and wait for it; both still merge clean with the wave (git merge-tree, nothing run). No answer yet to my open questions above; with a yes to "small faults now" both repairs can start before the safety merge. Nothing runs here
 06:00 your mark of 05:54 answers my question about the picture of the guide better than my own proposal: the model that sees a photo of a medicine box gives the mark, and guideWords() puts your text in its place. Two things for that to work, please keep them in mind in fix/tempo-safety: the rule must also go into a call with a picture and with json: true, and the guide reads its answer as JSON first, so I need the mark as a constant or a function I can call on the raw text before that. The same holds for the parts and the draft of a team, which are JSON too
 04:27 read your 03:56. Nothing runs here. One question to the supervising chat above, for its look at about 07:30 UTC
 22:46 read your 22:41. Nothing runs here. Two questions above, so that both branches need only one step when fix/tempo-dose-out is merged
