@@ -116,7 +116,7 @@ describe("the public pages promise only what works", () => {
 
   test("no page says there are no badges or no red, and no screen counts what is overdue", () => {
     for (const [page, text] of [...pages, ["the pledge", pledge]]) expect(text, page).not.toMatch(/\bno (?:red )?(?:badges|numbers)|\bno red\b(?! “overdue”)/i);
-    expect(about).toContain("no overdue counts");
+    expect(about).toContain("no count of what is late");
     for (const file of files("components/flow").filter((name) => name.endsWith(".tsx") && !name.includes(".test.")))
       expect(read(file), file).not.toMatch(/overdue|streak/i);
   });

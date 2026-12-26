@@ -373,7 +373,7 @@ export const en = {
   "ab.why.p3": "The coach can suggest tasks, a time in your day, or a draft for a page. It never saves one without showing you first.",
   "ab.pr.title": "What we promise",
   "ab.p1.t": "Calm by default",
-  "ab.p1.b": "No streaks and no overdue counts. One next step at a time.",
+  "ab.p1.b": "No streaks, and no count of what is late. One next step at a time.",
   "ab.p2.t": "You decide",
   "ab.p2.b": "The coach suggests. You accept, edit or reject. Nothing changes behind your back.",
   "ab.p3.t": "You can take it back",
