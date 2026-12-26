@@ -24,3 +24,23 @@ test("a new or changed task between reads never takes a missing or stale planned
   memoryStore.task(a, { updatedAt: 3 });
   await expect(plannedTasks(client, uid, false, liveStore(uid, true))).rejects.toMatchObject({ code: "stale" });
 });
+
+test("a slow or refused planning read never returns the snapshot alone", async () => {
+  const uid = uuid(), id = uuid();
+  const client = { list: async () => [{ _id: id, updatedAt: 1 }] } as unknown as Backend;
+  const store = liveStore(uid, true);
+  memoryStore.task(id, { userId: uid, updatedAt: 1, doOn: "2026-12-28" });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let drawn = false;
+  const result = plannedTasks(client, uid, false, {
+    async tasks() { await held; return store.tasks(); },
+  }).then(rows => { drawn = true; return rows; });
+  await Bun.sleep(0);
+  expect(drawn).toBe(false);
+  release();
+  expect((await result)[0].doOn).toBe("2026-12-28");
+  await expect(plannedTasks(client, uid, false, {
+    async tasks() { throw new Error("read refused"); },
+  })).rejects.toThrow("read refused");
+});

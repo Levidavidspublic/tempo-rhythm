@@ -1204,9 +1204,10 @@ test("Quick add keeps short day words on one phone line and names the full date"
     for (const [date, text] of [["27", "Today"], ["28", "Tomorrow"], ["30", "30 Dec"]]) {
       if (date !== "27") {
         await trigger.click();
-        await page.locator("button[data-day]").filter({ hasText: new RegExp("^" + date + "$") }).first().click();
+        await page.locator(`[data-slot=calendar] td[data-day="2026-12-${date}"] button`).click();
       }
       await seen(trigger).toHaveText(text);
+      expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await seen(trigger).toHaveAccessibleName(new RegExp(date + " December 2026"));
       expect((await form.boundingBox())!.height).toBeLessThanOrEqual(52);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1258,6 +1259,26 @@ test("Commit plan shows and preserves picks outside today in their saved order",
   await seen(page.getByRole("checkbox", { name: "Other" })).toHaveCount(0);
   await button("Commit plan").click();
   await seen.poll(readPlan).toMatchObject({ status: "committed", topTaskIds: before.topTaskIds });
+  await close();
+}, 60000);
+
+test("A finished pick frees a slot and is omitted when committing the open picks", async () => {
+  const { page, button, close } = await show({ empty: true, path: "/plan", picks: [0, 1, 2], matrix: [
+    { title: "Finished", status: "done", completedAt: at("08:00") },
+    { title: "Past", doOn: shift(day, -1), dueAt: null },
+    { title: "Later", doOn: shift(day, 1), dueAt: null },
+    { title: "Third" },
+  ] });
+  const readPlan = () => page.evaluate(() => (window as Win).readPlan());
+  const before = await readPlan();
+  await seen(page.getByRole("checkbox", { name: "Finished" })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Third" }).check();
+  await button("Commit plan").click();
+  await seen.poll(readPlan).toMatchObject({ status: "committed" });
+  const saved = await readPlan();
+  expect(saved.topTaskIds).toHaveLength(3);
+  expect(saved.topTaskIds.slice(0, 2)).toEqual(before.topTaskIds.slice(1));
+  expect(saved.topTaskIds).not.toContain(before.topTaskIds[0]);
   await close();
 }, 60000);
 
