@@ -2,6 +2,8 @@ import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
+import { dateWords, taskDay } from "@/lib/projects/board";
+import { plannedTasks } from "@/lib/projects/store";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { Timer } from "./Life";
@@ -331,7 +333,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       try {
         const [notes, tasks] = await Promise.all([
           foreground ? client.list(uid, "notes") : rows.notes,
-          daily ? client.list(uid, "tasks") : undefined,
+          daily ? plannedTasks(client, uid, mock) : undefined,
         ]);
         if (generation === current)
           update({ base: rows, note: notes.find(n => n._id === noteId), tasks });
@@ -587,8 +589,8 @@ export function MarkdownEditor({
   );
 }
 function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
-  const { cal, run, tick } = useFlow();
-  const today = tasks.filter(task => task.dueAt != null && cal.date(task.dueAt) === date && task.status !== "cancelled");
+  const { cal, day, run, tick } = useFlow();
+  const today = tasks.filter(task => task.status !== "cancelled" && taskDay(task, day, cal).day === date);
   if (!today.length) return null;
   return (
     <section>
@@ -600,6 +602,9 @@ function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
         }}>
           <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
           <bdi>{task.title}</bdi>
+          {task.dueAt != null && cal.date(task.dueAt) !== date && (
+            <small>{dateWords({ dueAt: task.dueAt, today: day, cal, compact: "list" })}</small>
+          )}
         </label>
       ))}
     </section>
