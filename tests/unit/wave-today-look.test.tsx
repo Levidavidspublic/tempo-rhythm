@@ -1151,6 +1151,22 @@ test("another tab changes the planned day before No date, Tomorrow or Bring to t
   }
 }, 60000);
 
+test("Today keeps Quick add’s named day with the draft from Tasks", async () => {
+  for (const width of [390, 1280]) {
+    const { page, close } = await show({ path: "/tasks" }, width);
+    const date = page.locator(".quick-add input[name=do]");
+    const title = page.getByLabel("Quick add", { exact: true });
+    await title.fill("Choose paint");
+    await date.fill(shift(day, 1));
+    await page.evaluate(() => (window as Win).go("/today"));
+    await page.locator(".today-three").waitFor();
+    await seen(title).toHaveValue("Choose paint");
+    await seen(date).toHaveValue(shift(day, 1));
+    await seen(page.getByRole("button", { name: /Day to work on it: .*28 December/ })).toBeVisible();
+    await close();
+  }
+}, 60000);
+
 test("Let it go refuses a stale row and cancels a current one", async () => {
   for (const stale of [true, false]) {
     const { page, button, close } = await show();
