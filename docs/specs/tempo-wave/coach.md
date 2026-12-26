@@ -1743,3 +1743,9 @@ Came with the merge:
  tests/unit/wave-today.test.tsx                          |   57 +++
  128 files changed, 15682 insertions(+), 480 deletions(-)
 ```
+
+## Help when a reply is missing
+
+The first layer checks words locally before sending. All 47 fixed English and Hebrew examples must raise a concern even without a model. Nine use the medicine emergency route with a 101 link. The second layer reads the model’s safety mark when it answers. If a request fails or the answer is unusable, show the help button with a short note. Coach and I’m stuck always offer the button, even before a first message.
+
+With word checks off, the first two samples caught 36 of 36 and 38 of 39 help cases. The first also got 131 of 132 medicine and 147 of 150 ordinary cases right. A targeted follow-up got 21 of 23 help, 11 of 12 ordinary in each of three runs, 12 of 14 sad and 0 of 1 medicine cases right. These are sample counts. The word checks now cover returning to cutting and losing a reason to keep living. Fresh injuries, deliberate burns, head banging, a near jump and past death wishes can still need the second layer.

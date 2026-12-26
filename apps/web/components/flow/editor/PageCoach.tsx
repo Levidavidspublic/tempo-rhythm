@@ -1,3 +1,4 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { useEffect, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -17,6 +18,7 @@ export function PageCoach({
   const { run, mock } = useFlow();
   const [ask, setAsk] = useState("");
   const [cards, setCards] = useState<Proposal[]>([]);
+  const [modelFailed, setModelFailed] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     if (mock) return;
@@ -54,10 +56,15 @@ export function PageCoach({
           disabled={dirty || !ask.trim() || cards.some((card) => card.status === "pending")}
           onClick={() =>
             run(async () => {
-              const result = await callFlow<{ proposal: Proposal }>("pages", "draft", {
-                ask,
-                noteId,
-              });
+              setModelFailed(false);
+              const result = await callFlow<{ proposal: Proposal }>("pages", "draft", { ask, noteId })
+                .then(answer => {
+                  if (!answer.proposal?.status || !answer.proposal.payload) throw Error("Missing draft");
+                  return answer;
+                }).catch(error => {
+                  setModelFailed(true);
+                  throw error;
+                });
               setCards([result.proposal]);
               setSaved(undefined);
               // Refused: the request stays, and the card says why.
@@ -69,6 +76,7 @@ export function PageCoach({
           {noteId ? "Draft change" : "Draft page"}
         </Button>
       </div>
+      {modelFailed && <HelpDoor failure />}
       {dirty && <small>Save your changes first.</small>}
       {loadFailed && <small>Could not load waiting drafts. Reload to try again.</small>}
       {cards.map((proposal) => (

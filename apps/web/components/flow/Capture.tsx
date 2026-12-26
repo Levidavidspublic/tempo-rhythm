@@ -6,6 +6,7 @@ import { Drafts, type SessionDrafts } from "./Pages";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, To, useFlow } from "./ui";
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 
 export type CaptureDraft = {
   text: string;
@@ -367,6 +368,7 @@ export function Capture() {
     }
     updateCard(next);
   }
+  const [modelFailed, setModelFailed] = useState(false);
   const [sorting, setSorting] = useState(false);
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
@@ -463,15 +465,18 @@ export function Capture() {
   async function sort() {
     setPins(pinsNow());
     setResult([]);
+    setModelFailed(false);
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[]; help?: string }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[]; help?: string; modelFailed?: boolean }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
       setReply(out.help);
       if (out.help) return;
+      if (!Array.isArray(out.later) || !Array.isArray(out.proposals)) fail("unavailable");
+      setModelFailed(!!out.modelFailed);
       const held = pinsNow();
       setPins(held);
       for (const next of out.proposals) {
@@ -483,6 +488,7 @@ export function Capture() {
       setResult(ids);
       setSorted({ ids, later: out.later });
     } catch (error) {
+      setModelFailed(true);
       run(() => Promise.reject(error));
     } finally {
       setSorting(false);
@@ -522,6 +528,7 @@ export function Capture() {
             </p>
           )}
           <ReplyHelp text={reply} />
+          {modelFailed && <HelpDoor failure />}
           {worried && help !== "closed" ? (
             <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
