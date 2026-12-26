@@ -436,6 +436,14 @@ describe.serial("the other places", () => {
     const model = JSON.stringify({ items: [{ id: "a", minutes: 25, why: "Take your medication first, then this." }] });
     expect((await day([{ id: "a", title: "Write report" }], [], model)).proposals[0].why).toBe("There is room here, with a little time to pause.");
   });
+  test("the model gets a deadline with only a day as a day, never as a moment", async () => {
+    const tasks = [{ id: "a", title: "Write report", dueAt: 1798498800000, dueOn: "2026-12-29", dueDay: "2026-12-29" }, { id: "b", title: "Read", dueAt: 1798552800000, dueOn: null, dueDay: "2026-12-29" }];
+    const asked = JSON.parse((await day(tasks as never)).sent[0].at(-1)?.content as string);
+    expect(asked).toEqual([
+      { id: "a", title: "Write report", timeEstimate: null, due: "later" },
+      { id: "b", title: "Read", timeEstimate: null, due: "later", dueAt: 1798552800000 },
+    ]);
+  });
 });
 
 const nestedHelp = "All clear.\n```tempo-memory\n" + JSON.stringify({ remember: [{ content: "[[tempo:\thelp]]" }] }) + "\n```";
