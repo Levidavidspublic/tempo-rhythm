@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 08:18  STATE waiting
-CREDITS 5722 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 08:05); the bought 20000 untouched
+UPDATED 2026-12-26 09:08  STATE waiting
+CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+09:08 read your 08:38. guide-keep 693e8055 and agents-b-keep e948945c wait for train 75; both start when it is in the wave. Nothing runs here
 08:18 agents-b-keep e948945c: my walk of jobs, rooms and updates PASS, 114 steps, 0 FAIL, 219 s; its test file 62 of 62 here. Codex: FAIL 1. Both named faults are gone, both orders of the migration give the same schema, a deleted person leaves nothing. New: the same name written once with one sign for é and once with e and an accent looks the same but gets no number on a cut page. DECISION: comparing names goes out, both agents always get 1 and 2; that takes code away. It goes into the safety step, one look for all. For that step I need from the wave: the function for the wall, the mark for a call with a picture and JSON, the help panel. Nothing runs here
 08:14 guide-keep 693e8055, Opus: FAIL 1. The named fault is gone in every order of presses. New, from the merge: with an empty goal box the three buttons say "Wait for the current request to finish.", the general sentence of Button in ui.tsx; the guide must give its own reason ("Write what you want to do first."). Older, repaired with it: each look moves the focus to "Stop sharing", so a second Enter ends the sharing. DECISION: both go into the safety step, about ten lines, one look for all; no extra round now, the first testers do not need the guide
 08:13 my walk of guide at 693e8055: PASS, 0 FAIL, 75 s. DECISION: agents-b-keep may add one line to insforge/tests/person-gone.sql, the sample row for its own new table jobs_team_plans; that test asks for one for every table with a user_id, so the line makes it stricter. 117 of 117 with it. Its review and my walk run
