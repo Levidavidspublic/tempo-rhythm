@@ -94,9 +94,23 @@ export const steps: AreaStep[] = [
 			await page.keyboard.press("Enter");
 			const low = page.getByRole("option", { name: "Low", exact: true });
 			await low.waitFor();
-			await expect(page.getByRole("option", { name: "High", exact: true })).toBeFocused();
+			const focused = async (name: "High" | "Low") => {
+				const option = page.getByRole("option", { name, exact: true });
+				await expect(option).toBeFocused().catch(async () => {
+					const actual = await page.evaluate(() => {
+						const el = document.activeElement as HTMLElement | null;
+						return el?.dataset.slot === "select-item" ? el.dataset.value : el?.dataset.slot ?? el?.tagName;
+					});
+					throw Error(`missing focus on ${name}: got ${actual}`);
+				});
+			};
+			await focused("High");
+			// A late layout change can move the selected row out from under the pointer.
+			const selected = page.getByRole("option", { name: "High", exact: true });
+			await selected.dispatchEvent("pointerout", { pointerType: "mouse" });
+			await focused("High");
 			await page.keyboard.press("End");
-			await expect(low).toBeFocused();
+			await focused("Low");
 			await page.keyboard.press("Enter");
 			await expect(priority).toHaveText("Low");
 			const energy = sheet.getByRole("combobox", { name: "Energy", exact: true });

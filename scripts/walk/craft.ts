@@ -21,6 +21,8 @@ async function holdReply(tab: Page, saving: boolean) {
   let writes = 0;
   let release!: () => void;
   let delivered = false;
+  let status = 0;
+  let saved: boolean | undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const url = saving ? "**/api/database/rpc/flow_add_plan*" : "**/api/chat";
   await tab.route(url, async (route) => {
@@ -28,11 +30,20 @@ async function holdReply(tab: Page, saving: boolean) {
     if (req.method() !== "POST" || (!saving && req.postDataJSON().op !== "ask"))
       return route.fallback();
     writes++;
-    const [response] = await Promise.all([route.fetch(), gate, Bun.sleep(3100)]);
+    const hold = Promise.all([gate, Bun.sleep(3100)]);
+    // As in the walk runner, keep chunked gzip out of Bun's Playwright request client.
+    // Only the intercepted request changes. The browser keeps its own headers.
+    const response = await route.fetch({ headers: { ...req.headers(), "accept-encoding": "identity" } });
+    status = response.status();
+    if (!saving) {
+      const body = await response.json().catch(() => null);
+      if (typeof body?.saved === "boolean") saved = body.saved;
+    }
+    await hold;
     await route.fulfill({ response });
     delivered = true;
   });
-  return { writes: () => writes, release, delivered: () => delivered };
+  return { writes: () => writes, release, delivered: () => delivered, result: () => ({ status, saved }) };
 }
 
 export const steps: AreaStep[] = [
@@ -247,10 +258,22 @@ export const steps: AreaStep[] = [
           if (saving) {
             await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
           } else {
-            await expect.poll(async () => (await rows`select id from messages where user_id=${user.id} and conversation_id in
-              (select conversation_id from messages where user_id=${user.id} and content=${words})`).length).toBe(2);
+            let roles: string[] = [];
+            await expect.poll(async () => {
+              const turns = await rows`select role from messages where user_id=${user.id} and conversation_id in
+                (select conversation_id from messages where user_id=${user.id} and content=${words}) order by role`;
+              roles = turns.map(({ role }: { role: string }) => role);
+              return roles;
+            }).toEqual(["assistant", "user"]).catch(() => {
+              const { status, saved } = held.result();
+              throw Error(`missing Coach turns: HTTP ${status || "pending"}, saved=${saved}, roles=[${roles}], delivered=${held.delivered()}`);
+            });
           }
-          await expect.poll(held.delivered).toBe(true);
+          await expect.poll(held.delivered).toBe(true).catch(() => {
+            const { status, saved } = held.result();
+            throw Error(`missing Coach delivery after commit: HTTP ${status || "pending"}, saved=${saved}, requests=${held.writes()}`);
+          });
+          if (!saving) expect(held.result()).toEqual({ status: 200, saved: true });
           if (await text.isHidden()) {
             if (!saving && !way.startsWith("stop"))
               await expect(button("Coach panel")).toHaveAttribute("aria-description", "Coach answered");
