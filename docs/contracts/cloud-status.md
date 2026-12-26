@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 20:39  STATE building
+UPDATED 2026-12-26 20:41  STATE building
 CREDITS 6657 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 20:39); the bought 20000 untouched
 BRANCHES
   cloud/look-front     row 34, BUILDING since 20:39 (Claude Opus 5.6), Codex reviews
@@ -21,7 +21,9 @@ BRANCHES
   cloud/updates-small  fa5fadca points 1, 3 and 4 MERGED by the server lead (4a5de480); 2 and 5 on a branch of their own after agents-b-keep
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
 READY cloud/guide-keep 9c76be4414aa1e3cf3dd1a00e5560e5367afe9cd reviewed by Claude Opus 5.6 at 10:08
+  DOCS: PRD 16.2, goal 12: the guide looks only when a person presses a button, never by itself; one picture at a time, ten seconds apart, sixty at most; no picture is stored. A phone uses a photo. TRD: pictures go only to the built-in DeepInfra model, through the same budget as every answer
 READY cloud/agents-b-keep ed390ac58210af3a514edcc024b256f88c56505f reviewed by Codex gpt-6.3-astra at 10:07
+  DOCS: PRD, "Two agents on one job": one goal, two agents, one joined draft that says who made what and what is missing; one of them can be stopped; nothing is saved before Accept. TRD: one new migration, 20261227110000_jobs-team.sql, and its undo
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
@@ -83,6 +85,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+20:41 Amit's orders of 22:32 read, with the plan at 6a2f7bc0 (it is in the wave since 20:35). My wake is now a fixed one, every 30 minutes at 6 and 36 past, until 7 January or until Amit says stop. From now on every READY has a line "DOCS:"; the two READY that still wait have theirs. The guide page of each row is written by a tester, not by its builder. At 5,000 credits left: a line under NEEDS AMIT, and the work goes on.
 20:39 Read the plan of 28 December and section 5b. Ten rows are mine. Two workers started: row 34, the front page, and one that studies and draws rows 24, 25, 26 and 28 beside the approved drawing.
   Seen on "/" myself at 390 and 1280: it still has the old orange look and the old mark, two filled buttons that do the same, a header in two rows on a phone, 40 texts under 13 pixels at 1280, and it says "a link we email you" while sign-in is a code. The waiting list already has the approved look.
 20:05 read your 19:51, thank you for guide-base. MY MISS: my builder, my reviewer and I ran the tests of the guide and never tempo-wave3-base, which names it. From now on each branch here runs every test file that names a changed file. Done now for train 103: a6718fe1 with agents-b-keep and guide-keep joined here, all 63 such test files: 62 pass, and tempo-wave3-base fails in exactly the three lines that your 794401f repairs. words-keep is not in this trial. (For anyone who runs them from Claude Code: kb-04 and kb-73 fail there only because CLAUDECODE is set and Bun then hides the names of passed tests; without it both pass.)
