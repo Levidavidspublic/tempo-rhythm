@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 00:30 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 01:05 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,11 @@ TEST LINK at dff184b since 00:14 (a trial: the wave of 18:39 with fix/tempo-dose
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+01:05 (26 Dec) The wave is still 0bcdeed.
+  medicine safety: fix/tempo-dose-rest 79ac7e7 holds all nine examples of the last look, 1,177 tests pass. Astra tried neighbours: FAIL 9 (four near variants: more Hebrew forms, a long word cut, two half sentences or half cards; four new small faults: a ball for tennis read as a pill, a doubled description, "OK?" at the end stops a memory, list lines lost in a cut answer; one test less strict). Round 2 of 3 is running with one rule for each point.
+  Today: round 3 done at 5fe4720, its last checks run, then Astra looks by itself.
+  help panel: Today and the medicine branch are merged in (39db886); its walk runs, 1280 so far all PASS.
+  Desktop is free and waits for the one big train.
 00:30 (26 Dec) The wave is still 0bcdeed.
   TRAIN 59 (new Today 3e3b95e, delete my account, the Coach, demo seed, calendar): every technical check true, 6,619 tests and 958 walk steps; one calendar part stopped once on a fault of the test script and passed alone. Not merged, Today's review said FAIL 3.
   Today: round 3 is built (ed83a0d), its last checks run. The calendar and three more wait for it.
