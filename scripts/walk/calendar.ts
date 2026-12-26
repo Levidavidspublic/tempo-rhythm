@@ -25,17 +25,16 @@ async function hold(
 	handler: (route: Route) => unknown,
 	options?: { times?: number },
 ) {
+	// Removing the last page route makes Playwright continue in-flight requests,
+	// including range reads already passed to the walk's context handler.
+	// Keep that handler in the chain and scope this override to its own tab.
+	const context = page.context();
+	let remaining = options?.times ?? Infinity;
 	let active = 0;
-	let closing = false;
 	const wrapped = async (route: Route) => {
-		if (closing) {
-			try {
-				await route.continue();
-			} catch {
-				await route.fallback();
-			}
-			return;
-		}
+		if (!remaining || route.request().frame().page() !== page)
+			return route.fallback();
+		remaining--;
 		active++;
 		try {
 			await handler(route);
@@ -43,31 +42,39 @@ async function hold(
 			active--;
 		}
 	};
-	await page.route(url, wrapped, options);
+	await context.route(url, wrapped);
 	return async () => {
-		closing = true;
-		const until = Date.now() + 15000;
-		while (active) {
-			if (Date.now() >= until)
-				throw new Error(
-					walking +
-						": hold cleanup waited 15 seconds with " +
-						active +
-						" handler(s) still running",
-				);
-			await new Promise((resolve) => setTimeout(resolve, 25));
+		remaining = 0;
+		try {
+			const until = Date.now() + 15000;
+			while (active) {
+				if (Date.now() >= until)
+					throw new Error(
+						walking +
+							": hold cleanup waited 15 seconds with " +
+							active +
+							" handler(s) still running",
+					);
+				await new Promise((resolve) => setTimeout(resolve, 25));
+			}
+		} finally {
+			await context.unroute(url, wrapped);
 		}
-		await page.unroute(url, wrapped);
 	};
 }
 
 async function closeTab(page: Page) {
+	if (page.isClosed()) return;
 	// Capture the caller now. A stack created inside the timer loses the step.
 	const timeout = new Error("Calendar tab close timed out after 15 seconds");
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		await Promise.race([
-			page.close(),
+			(async () => {
+				await page.waitForLoadState("load");
+				await page.unrouteAll({ behavior: "wait" });
+				await page.close();
+			})(),
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(() => reject(timeout), 15000);
 			}),
@@ -611,7 +618,7 @@ steps.push(
 			const { open, seed, saved } = await openDay(w, 52);
 			const at = await seed("Refresh me");
 			await open();
-			await page.route("**/api/flow/today", async (r) =>
+			const drop = await hold(page, "**/api/flow/today", async (r) =>
 				r.request().postDataJSON().op === "range"
 					? r.fulfill({ status: 200, body: "null" })
 					: r.fallback(),
@@ -626,7 +633,7 @@ steps.push(
 					editor(page).getByRole("button", { name: "Try again" }),
 				).toBeVisible({ timeout: 2000 });
 			} finally {
-				await page.unroute("**/api/flow/today");
+				await drop();
 			}
 			await button(page, "Try again").click();
 			await seen(button(page, "Try again")).toHaveCount(0);
@@ -1185,7 +1192,7 @@ steps.push(
 			const path = "**/calendar_events*";
 			let checking = true;
 			const ids: string[] = [];
-			await page.route(path, async (route) => {
+			const drop = await hold(page, path, async (route) => {
 				const req = route.request();
 				// A refused create keeps its ID only when verification also fails.
 				// The SDK retries 503 reads. Hold the failure through all attempts.
@@ -1217,7 +1224,7 @@ steps.push(
 				assert.deepEqual(ids, [entries[0].id, entries[0].id]);
 				await noQuestion(page);
 			} finally {
-				await page.unroute(path);
+				await drop();
 			}
 		},
 	},
@@ -1732,7 +1739,7 @@ steps.push({
 			await input(page, "title").fill("Check preserved");
 			await rows`update calendar_events set updated_at=2,title='Their version' where id=${old.id}`;
 			const path = "**/calendar_events*";
-			await page.route(path, (route) =>
+			const drop = await hold(page, path, (route) =>
 				route.request().method() === "GET"
 					? route.fulfill({ status: 503, body: "null" })
 					: route.fallback(),
@@ -1744,7 +1751,7 @@ steps.push({
 				await seen(editor(page)).not.toContainText("removed");
 				assert.deepEqual(await pageDrafts(page), ["form:event:" + old.id]);
 			} finally {
-				await page.unroute(path);
+				await drop();
 			}
 			const [current] =
 				await rows`select title,updated_at from calendar_events where id=${old.id}`;
@@ -2229,13 +2236,17 @@ for (const block of [false, true]) {
 										),
 							);
 							let committed = false;
+							const reloaded = Promise.withResolvers<void>();
 							const drop = await hold(first, path, async (route) => {
 								if (route.request().method() !== "POST")
 									return route.fallback();
 								const response = await fetchPlain(route);
 								assert(response.ok());
 								committed = true;
-								// The reload cancels the pending response.
+								// Keep the acknowledgement pending until reload cancels
+								// the request. Never send the committed POST again.
+								await reloaded.promise;
+								await route.abort("aborted");
 							});
 							try {
 								await button(first, "Save").click();
@@ -2244,6 +2255,7 @@ for (const block of [false, true]) {
 								await input(first, "title").fill(copy);
 								await first.reload();
 							} finally {
+								reloaded.resolve();
 								await drop();
 							}
 						} else {
