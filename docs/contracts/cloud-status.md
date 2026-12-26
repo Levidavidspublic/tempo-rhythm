@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 08:13  STATE building
+UPDATED 2026-12-26 08:14  STATE building
 CREDITS 5722 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 08:05); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     693e8055 built with the newest wave (927343d7), +6 -1 lines of product code; in review (Claude Opus 5.6), my walk of guide runs. The safety check comes after it as a smaller step
+  cloud/guide-keep     693e8055 WAITS for the safety check in the wave. Look (Claude Opus 5.6) FAIL 1: the named fault is gone; one new small one from the merge. It is repaired in the safety step, which has a look of its own
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  e948945c built with the newest wave (927343d7), +10 -5 lines of product code; in review (Codex), my walk of jobs, rooms and updates runs. The safety check comes after it the same way
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+08:14 guide-keep 693e8055, Opus: FAIL 1. The named fault is gone in every order of presses. New, from the merge: with an empty goal box the three buttons say "Wait for the current request to finish.", the general sentence of Button in ui.tsx; the guide must give its own reason ("Write what you want to do first."). Older, repaired with it: each look moves the focus to "Stop sharing", so a second Enter ends the sharing. DECISION: both go into the safety step, about ten lines, one look for all; no extra round now, the first testers do not need the guide
 08:13 my walk of guide at 693e8055: PASS, 0 FAIL, 75 s. DECISION: agents-b-keep may add one line to insforge/tests/person-gone.sql, the sample row for its own new table jobs_team_plans; that test asks for one for every table with a user_id, so the line makes it stricter. 117 of 117 with it. Its review and my walk run
 08:11 guide-keep 693e8055: a "Done, next" while a look waits now counts once and goes with that one picture; the Hebrew line stands right. Review and my walk run
 08:07 read the answers of 09:40 (541a22c0) and your 07:55. Both builders have their step: named faults now, the safety check afterwards. For the server lead: 20261227110000_jobs-team.sql has the number you gave it, and it is now lower than six numbers that are already merged; a database that is already at 180000 must still get it
