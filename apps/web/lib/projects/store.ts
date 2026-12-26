@@ -396,14 +396,17 @@ export async function plannedTasks(
   return fail("stale");
 }
 
-export async function planTask(client: Backend, uid: string, mock: boolean, task: Task, doOn: string | null) {
+export async function saveTodayTask(
+  client: Backend, uid: string, mock: boolean, task: Task,
+  patch: { doOn: string | null } | { status: "cancelled" },
+) {
   if (mock || isPractice(client)) {
     const current = (await client.list(uid, "tasks")).find((row) => row._id === task._id);
     if (!current || current.updatedAt !== task.updatedAt) fail("stale");
-    await client.update(uid, "tasks", task._id, { doOn });
-    memoryStore.task(task._id, { userId: uid, doOn });
+    await client.update(uid, "tasks", task._id, patch);
+    if ("doOn" in patch) memoryStore.task(task._id, { userId: uid, doOn: patch.doOn });
     return;
   }
   if (!sdk()) fail("unavailable");
-  await saveTask(liveStore(uid, false), task._id, task.updatedAt, { doOn });
+  await saveTask(liveStore(uid, false), task._id, task.updatedAt, patch);
 }

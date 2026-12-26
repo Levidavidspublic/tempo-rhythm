@@ -12,7 +12,7 @@ import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { dayLists } from "@/lib/projects/board";
-import { planTask } from "@/lib/projects/store";
+import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
 import { HabitStrip } from "./Life";
 import { BlockEditor, callToday, DayShape, savedStep, useDay } from "./Plan";
@@ -93,7 +93,7 @@ const added = 10 * 60000;
 let shownFull = "";
 
 export function Today() {
-  const { rows, day, cal, run, mock, focus, uid, go, update, client } = useFlow();
+  const { rows, day, cal, run, mock, focus, uid, go, client } = useFlow();
   const dates = words(cal.timeZone);
   const [opened] = useState(Date.now);
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
@@ -116,7 +116,7 @@ export function Today() {
   function schedule(task: Task, doOn: string | null) {
     // Even a matching day needs the version check. Another tab may have moved it.
     setChange(undefined);
-    run(() => planTask(client, uid, mock, task, doOn), () => {
+    run(() => saveTodayTask(client, uid, mock, task, { doOn }), () => {
       const due = task.dueAt == null ? "" : new Intl.DateTimeFormat("en-GB", {
         timeZone: cal.timeZone, day: "numeric", month: "long",
       }).format(task.dueAt);
@@ -302,7 +302,7 @@ export function Today() {
                         <Button className="link" onClick={() => schedule(task, day)}>Bring to today</Button>
                         <Button className="link" onClick={() => schedule(task, shift(day, 1))}>Tomorrow</Button>
                         <Button className="link" onClick={() => schedule(task, null)}>No date</Button>
-                        <Button className="link" onClick={() => run(() => update("tasks", task._id, { status: "cancelled" }), () => letGo(true))}>Let it go</Button>
+                        <Button className="link" onClick={() => run(() => saveTodayTask(client, uid, mock, task, { status: "cancelled" }), () => letGo(true))}>Let it go</Button>
                       </div>
                     </TaskLine>
                   ))}
