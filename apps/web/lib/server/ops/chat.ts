@@ -28,7 +28,8 @@ import {
   splitMemory,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
-import { personClock, withFreshClock } from "../../ai/now";
+import { keepTaskLabel } from "../../ai/keep-task";
+import { personClock, withFreshClock, withSaveRule } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -318,9 +319,16 @@ export async function chatOp(
   const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
+  const cards = a.cards === true;
   const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
     chatWithBudget(
-      { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, ...input },
+      {
+        userId: u,
+        model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id,
+        intensity,
+        ...input,
+        messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
+      },
       {
         ledger: deps.ledger ?? rpcLedger(deps.db),
         deps: provider,
@@ -329,7 +337,6 @@ export async function chatOp(
   let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
-  const cards = a.cards === true;
   const stuck = stuckTurn(text, history);
   if (stuck) {
     out = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };

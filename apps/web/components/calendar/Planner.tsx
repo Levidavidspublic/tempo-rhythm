@@ -1,0 +1,1029 @@
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type ComponentType,
+} from "react";
+import { flushSync } from "react-dom";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
+import { Drafts, type SessionDrafts } from "../flow/Pages";
+import { callToday } from "../flow/Plan";
+import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
+import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { words } from "@/lib/time/words";
+import {
+  datesFor,
+  duration,
+  gaps,
+  itemsOn,
+  minute,
+  moveInput,
+  placement,
+  planTime,
+  views,
+  type Item,
+  type Mode,
+  type Range,
+} from "@/lib/calendar/schedule";
+import { Timeline } from "./Timeline";
+import { useDrag } from "./useDrag";
+import {
+  verifyDraft,
+  invalidTime,
+  skippedTime,
+  removedDraft,
+  checkFailed,
+  changedDuringSave,
+  confirmDraft,
+  ScheduleNotice,
+  useSchedule,
+} from "./useSchedule";
+
+const Month = lazy(() => import("./Month").then((m) => ({ default: m.Month })));
+
+type Task = Row<"tasks">;
+type EventRow = Omit<Row<"calendar_events">, "createdAt">;
+function asEvent(item?: Item): EventRow | undefined {
+  if (!item || item.localDate) return;
+  return { ...item, _id: item.id, updatedAt: item.version };
+}
+export type EventProps = {
+  day: string;
+  event: EventRow | null;
+  scope: string;
+  close: () => void;
+  save: ReturnType<typeof useSchedule>["save"];
+  tell: (message: string) => void;
+  acknowledge: ReturnType<typeof useSchedule>["acknowledge"];
+  message: string;
+  busy: boolean;
+};
+type Block = Row<"time_blocks">;
+function blockBase(block?: Block) {
+  return {
+    title: block?.title ?? "",
+    body: "",
+    schedule:
+      block &&
+      JSON.stringify([block.localDate, block.startsAtMs, block.durationMinutes, block.updatedAt]),
+  };
+}
+
+export function DraftComparison({
+  saved,
+  title,
+  times,
+  keep,
+  useSaved,
+}: {
+  saved: { title: string; times: string };
+  title: ReactNode;
+  times: string;
+  keep: () => void;
+  useSaved: () => void;
+}) {
+  return (
+    <section>
+      <h3>The saved text changed</h3>
+      <p>Saved</p>
+      <p dir="auto">{saved.title}</p>
+      <p>{saved.times}</p>
+      <p>Your draft</p>
+      <div dir="auto">{title}</div>
+      <p>{times}</p>
+      <div className="line">
+        <Button onClick={keep}>Keep my draft</Button>
+        <Button onClick={useSaved}>Use saved text</Button>
+      </div>
+    </section>
+  );
+}
+
+// Commit the choice before requestSubmit runs native constraint validation.
+// Even an invalid form must never target the original row again.
+export function SeparateSave({ choose, busy }: { choose: () => void; busy: boolean }) {
+  return (
+    <Button
+      type="button"
+      disabled={busy}
+      onClick={(event) => {
+        const form = event.currentTarget.form;
+        flushSync(choose);
+        form?.requestSubmit();
+      }}
+    >
+      Save as a new one
+    </Button>
+  );
+}
+
+type Draft = {
+  copy?: "offer" | "separate";
+  existing?: Block;
+  compare?: boolean;
+  id: string;
+  at: number;
+  item?: Item;
+  task?: Task;
+  length: number;
+};
+const phoneQuery = "(max-width: 760px)";
+const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(phoneQuery).matches;
+
+export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps> }) {
+  const { uid, day: today, id, cal, prefs, client, mock, rows, go } = useFlow();
+  const [phone, resize] = useState(isPhone);
+  const storage = "tempo-calendar-view:" + uid;
+  const [view, setView] = useState<Mode>(() => {
+    try {
+      const saved = localStorage.getItem(storage);
+      return views.find((v) => v === saved) ?? "Day";
+    } catch {
+      return "Day";
+    }
+  });
+  const mode = phone && view === "Week" ? "Day" : view;
+  const [day, choose] = useState(id && validDay(id) ? id : today);
+  const drafts = useContext(Drafts);
+  const [draft, edit] = useState<Draft & { key: string; restored?: Record<string, string> }>();
+  const newButton = useRef<HTMLButtonElement>(null);
+  const [event, setEvent] = useState<Pick<EventProps, "event" | "scope">>();
+  // An archived edit has no event button to reopen it. Offer the words
+  // through New on its day without leaving an inaccessible dirty form.
+  const removedEdits = useRef<SessionDrafts["pages"]>(new Map());
+  async function openEvent(row?: EventRow | null) {
+    const current = changeEditor();
+    if (row === undefined) return setEvent(undefined);
+    offer(undefined);
+    const scope = "event:" + (row?._id ?? day);
+    const key = "form:" + scope;
+    if (!row && drafts) {
+      const saved = drafts.pages.get(key) ?? removedEdits.current.get(day);
+      if (saved) {
+        try {
+          row =
+            (await client.list(uid, "calendar_events")).find((r) => r._id === saved.inline) ?? null;
+        } catch {
+          if (current()) tell(checkFailed);
+          return;
+        }
+        if (!current()) return;
+        if (!drafts.pages.has(key)) {
+          removedEdits.current.delete(day);
+          drafts.pages.set(key, saved);
+        }
+      }
+    }
+    setEvent({ event: row, scope });
+  }
+  const [creating, create] = useState(false);
+  const [picker, pick] = useState(false);
+  const [summary, summarize] = useState("");
+  const [undo, offer] = useState<{ restore: () => void }>();
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => offer(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+  const [sheet, open] = useState(false);
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const media = window.matchMedia?.(phoneQuery);
+    const update = () => resize(isPhone());
+    media?.addEventListener("change", update);
+    const timer = setInterval(() => tick(Date.now()), 30000);
+    return () => {
+      media?.removeEventListener("change", update);
+      clearInterval(timer);
+    };
+  }, []);
+  const first = prefs.weekStartsOn ?? 1;
+  const dates = datesFor(day, mode, first);
+  const {
+    data,
+    busy,
+    save,
+    message,
+    tell,
+    retry,
+    loadFailed,
+    refreshing,
+    acknowledge,
+    earlierError,
+    dismissError,
+    afterMove,
+    changeEditor,
+  } = useSchedule(dates[0], dates[dates.length - 1]);
+  const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, data?.items ?? [])]));
+  const clock = words(cal.timeZone);
+  const zone = (date: string) =>
+    data?.plans.find((p) => p.localDate === date)?.timezone ?? cal.timeZone;
+  // The workspace supplies the complete event list, even outside the current view.
+  const timeZone = cal.timeZone;
+  useEffect(() => {
+    const cal = calendar(timeZone);
+    if (!drafts) return;
+    let removed = false;
+    let confirmed = false;
+    for (const [key, saved] of drafts.pages) {
+      if (key.startsWith("calendar:")) {
+        // Old time-only sheets used item ids here. Only New Block uses a day.
+        if (!validDay(key.slice("calendar:".length)) || !saved.title.trim())
+          drafts.pages.delete(key);
+        else if (
+          rows.time_blocks.some(
+            (b) =>
+              b._id === saved.inline &&
+              b.title === saved.title.trim() &&
+              saved.fields?.date === cal.date(b.startsAtMs) &&
+              saved.fields.time === cal.time(b.startsAtMs) &&
+              Number(saved.fields.length) === b.durationMinutes
+          )
+        ) {
+          drafts.pages.delete(key);
+          confirmed = true;
+        }
+      }
+      if (!key.startsWith("form:event:")) continue;
+      const scope = key.slice("form:event:".length);
+      const isNew = validDay(scope);
+      const row = rows.calendar_events.find((r) => r._id === (isNew ? saved.inline : scope));
+      if (!isNew && !row) {
+        if (saved.fields?.start && saved.title.trim())
+          removedEdits.current.set(saved.fields.start, saved);
+        drafts.pages.delete(key);
+        removed = true;
+      } else if (
+        row &&
+        row.title === saved.title.trim() &&
+        saved.fields &&
+        (row.startDate
+          ? saved.fields.mode === "All day" &&
+            saved.fields.start === row.startDate &&
+            saved.fields.end === row.endDate
+          : saved.fields.mode === "Timed" &&
+            row.startsAtMs != null &&
+            saved.fields.start === cal.date(row.startsAtMs) &&
+            saved.fields.startTime === cal.time(row.startsAtMs) &&
+            (row.endsAtMs == null
+              ? !saved.fields.endTime
+              : saved.fields.end === cal.date(row.endsAtMs) &&
+                saved.fields.endTime === cal.time(row.endsAtMs)))
+      ) {
+        drafts.pages.delete(key);
+        confirmed = true;
+      } else if (!saved.title.trim() || saved.title === saved.base.title) {
+        drafts.pages.delete(key);
+      }
+    }
+    drafts.flush();
+    if (removed) tell("An event was removed. Open New event on its day to recover your words.");
+    else if (confirmed) tell("Saved");
+  }, [drafts, rows.calendar_events, rows.time_blocks, tell, timeZone]);
+
+  async function begin(next: Draft) {
+    const current = changeEditor();
+    summarize("");
+    const key = "calendar:" + cal.date(next.at);
+    const saved = next.item || next.task ? undefined : drafts?.pages.get(key);
+    if (!saved) return edit({ ...next, key });
+    // A drag can have changed the row since the workspace snapshot.
+    let existing: Block | undefined;
+    try {
+      existing = (await client.list(uid, "time_blocks")).find((row) => row._id === saved.inline);
+    } catch {
+      if (current()) tell(checkFailed);
+      return;
+    }
+    if (!current()) return;
+    if (!existing && saved.base.schedule) {
+      saved.inline = uuid();
+      saved.base = blockBase();
+      drafts?.flush();
+      tell(removedDraft);
+    }
+    const compare =
+      !!existing &&
+      (saved.base.title !== existing.title || saved.base.schedule !== blockBase(existing).schedule);
+    edit({ ...next, key, restored: saved.fields, id: saved.inline, existing, compare });
+  }
+  function blockFields(row: Block) {
+    return {
+      title: row.title,
+      date: cal.date(row.startsAtMs),
+      time: cal.time(row.startsAtMs),
+      length: String(row.durationMinutes),
+    };
+  }
+  function chooseBlock(keep: boolean) {
+    if (!draft?.existing) return;
+    const saved = drafts?.pages.get(draft.key);
+    if (!keep) drafts?.pages.delete(draft.key);
+    else if (saved) saved.base = blockBase(draft.existing);
+    drafts?.flush();
+    edit({
+      ...draft,
+      compare: false,
+      restored: keep ? draft.restored : blockFields(draft.existing),
+    });
+    tell("");
+  }
+  function close() {
+    if (!draft) return;
+    changeEditor();
+    const keep =
+      (draft.compare || (draft.copy && drafts?.pages.has(draft.key))) &&
+      !window.confirm(
+        "Discard your changes? Cancel keeps a draft for the next time you open this block."
+      );
+    if (!keep && !draft.item && !draft.task) {
+      drafts?.pages.delete(draft.key);
+      drafts?.flush();
+    }
+    edit(undefined);
+  }
+  function navigate(step: number) {
+    const month = day.slice(0, 7) + "-01";
+    choose(
+      mode === "Month"
+        ? shift(month, step > 0 ? 32 : -1).slice(0, 7) + "-01"
+        : shift(day, step * dates.length)
+    );
+  }
+  // A second drag can begin before the first acknowledgement has painted.
+  // Rebase only gestures on our own acknowledged version, never a sheet edit.
+  const previous = useRef<{ before: Item; after: Item } | undefined>(undefined);
+  function move(
+    item: Item,
+    at: number,
+    length: number,
+    drag = false,
+    restoring = false,
+    checkForm?: (saved: Item) => void
+  ) {
+    save(
+      async () => {
+        offer(undefined);
+        const last = previous.current;
+        if (drag && last?.before.id === item.id && last.before.version === item.version) {
+          at += last.after.startsAtMs! - item.startsAtMs!;
+          length += duration(last.after) - duration(item);
+          item = last.after;
+        }
+        const input = moveInput(item, at, length);
+        if (!mock) {
+          if (item.localDate) {
+            const sourceZone = zone(item.localDate);
+            const target = calendar(sourceZone).date(at);
+            const targetZone = data?.plans.find((p) => p.localDate === target)?.timezone;
+            if (targetZone && targetZone !== sourceZone)
+              throw new ScheduleNotice(
+                "Can’t move this block from " +
+                  sourceZone +
+                  " to a day planned in " +
+                  targetZone +
+                  "."
+              );
+          }
+          const { item: after } = await callToday<{ item: Item }>("move", input).catch(
+            async (error) => {
+              if (drag || restoring || reason(error) !== "stale") throw error;
+              const row = (
+                await client.list(uid, item.localDate ? "time_blocks" : "calendar_events")
+              ).find((r) => r._id === item.id);
+              if (!row || row.startsAtMs !== at || row.endsAtMs !== input.endsAtMs) throw error;
+              return { item: { ...item, ...row, id: item.id, version: row.updatedAt } };
+            }
+          );
+          if (after.startsAtMs !== at)
+            throw new ScheduleNotice("Saved at a different time: " + clock.when(after.startsAtMs!));
+          acknowledge(after);
+          previous.current = { before: item, after };
+          checkForm?.(after);
+          if (!restoring)
+            offer({ restore: () => move(after, item.startsAtMs!, duration(item), false, true) });
+          return;
+        }
+        if (!item.localDate)
+          return client.update(uid, "calendar_events", item.id, {
+            startsAtMs: at,
+            endsAtMs: input.endsAtMs,
+          });
+        const row = rows.time_blocks.find((b) => b._id === item.id);
+        if (!row) return fail("missing");
+        return client.writeTimeBlock(uid, {
+          action: "edit",
+          id: item.id,
+          version: item.version,
+          title: item.title,
+          kind: row.kind,
+          startMinute: minutes(cal.time(at)),
+          durationMinutes: length,
+          startsAtMs: at,
+          endsAtMs: input.endsAtMs,
+        });
+      },
+      () => {
+        if (
+          !drag ||
+          mode === "Month" ||
+          (!dates.includes(cal.date(at)) && cal.date(at + length * minute - 1) !== day)
+        )
+          choose(cal.date(at));
+        if (!drag && !restoring) close();
+      },
+      "move",
+      item.id
+    );
+  }
+  function plan(task: Task, date: string, point?: number) {
+    offer(undefined);
+    open(false);
+    const length = Math.min(720, Math.max(5, task.timeEstimate || 25));
+    const after = point ?? Math.max(Date.now(), cal.at(date, "09:00"));
+    const at = placement(
+      cal,
+      date,
+      gaps(cal, date, data?.items ?? []),
+      length,
+      Math.ceil(after / (15 * minute)) * 15 * minute
+    );
+    if (at === undefined) {
+      tell("No room left on this day. Choose another day.");
+      return;
+    }
+    begin({ id: uuid(), at, task, length });
+  }
+  const { handlers, preview } = useDrag(cal, move, plan);
+  function add(date: string, at = cal.at(date, "09:00")) {
+    offer(undefined);
+    begin({ id: uuid(), at, length: 30 });
+  }
+  function submit(element: HTMLFormElement, d: Draft) {
+    const form = new FormData(element);
+    const date = value(form, "date"),
+      time = value(form, "time"),
+      length = Number(value(form, "length"));
+    if (
+      !validDay(date) ||
+      !Number.isInteger(length) ||
+      (asEvent(d.item) ? length < 1 : length < 5 || length > 720) ||
+      (!d.item && !d.task && !value(form, "title"))
+    ) {
+      tell(invalidTime);
+      return;
+    }
+    let at = d.at;
+    try {
+      if (cal.date(at) !== date || cal.time(at) !== time) at = cal.at(date, time);
+    } catch {
+      tell(skippedTime);
+      return;
+    }
+    function checkTime(item: Item) {
+      if (!changedDuringSave(element, form)) return;
+      edit((live) => (live === d ? { ...live, item, at, length } : live));
+      throw new ScheduleNotice("The earlier version was saved. Your newer time is still here.");
+    }
+    if (d.item) {
+      move(d.item, at, length, false, false, checkTime);
+      return;
+    }
+    save(
+      async () => {
+        offer(undefined);
+        const plans = await client.list(uid, "day_plans");
+        const local = planTime(cal, at, plans);
+        if (!local.zone)
+          throw new ScheduleNotice(
+            "This day was planned in " +
+              local.conflict +
+              ". That time falls on a different day there. Choose another time."
+          );
+        const { startMinute } = local;
+        if (d.task && !mock) {
+          const current = await callToday<Range>("range", { from: date, to: date });
+          const free = gaps(cal, date, [...current.events, ...current.blocks]);
+          const blocks = await client.list(uid, "time_blocks");
+          if (
+            blocks.some(
+              (b) =>
+                b.taskId === d.task?._id &&
+                b.status !== "skipped" &&
+                b.startsAtMs === at &&
+                b.durationMinutes === length
+            )
+          )
+            return;
+          if (
+            placement(cal, date, free, length, at) !== at ||
+            blocks.some((b) => b.taskId === d.task?._id && b.status !== "skipped")
+          )
+            return fail("stale");
+          const { block } = await callToday<{ block: Item }>("block_from_task", {
+            date: local.date,
+            taskId: d.task._id,
+            startMinute,
+            durationMinutes: length,
+          });
+          if (block.startsAtMs !== at) {
+            throw new ScheduleNotice("Saved at a different time: " + clock.when(block.startsAtMs!));
+          }
+          checkTime(block);
+          return;
+        }
+        const details = {
+          title: d.task?.title ?? value(form, "title"),
+          kind: d.task ? ("task" as const) : ("focus" as const),
+          startMinute,
+          durationMinutes: length,
+          startsAtMs: at,
+          endsAtMs: at + length * minute,
+        };
+        const read = async () =>
+          (await client.list(uid, "time_blocks")).find((row) => row._id === d.id);
+        const key = "calendar:" + cal.date(d.at);
+        function adopt(existing?: Block, id = d.id, compare = false, copy?: Draft["copy"]) {
+          const saved = drafts?.pages.get(key);
+          if (!compare && copy !== "offer" && saved?.inline === d.id) {
+            saved.inline = id;
+            saved.base = blockBase(existing);
+            drafts?.flush();
+          }
+          const restored = Object.fromEntries(new FormData(element)) as Record<string, string>;
+          edit((live) => (live === d ? { ...live, existing, id, compare, restored, copy } : live));
+        }
+        const row = await verifyDraft(
+          async () => {
+            if (!d.existing)
+              return client.writeTimeBlock(uid, {
+                action: "create",
+                id: d.id,
+                localDate: local.date,
+                taskId: d.task?._id,
+                ...details,
+              });
+            let version = d.existing.updatedAt;
+            if (local.date !== d.existing.localDate && !mock) {
+              const { item } = await callToday<{ item: Item }>("move", {
+                kind: "block",
+                id: d.id,
+                version,
+                startsAtMs: at,
+                endsAtMs: details.endsAtMs,
+              });
+              version = item.version;
+              if (item.startsAtMs !== at)
+                throw new ScheduleNotice(
+                  "Saved at a different time: " + clock.when(item.startsAtMs!)
+                );
+            }
+            return client.writeTimeBlock(uid, { action: "edit", id: d.id, version, ...details });
+          },
+          read,
+          { ...details, localDate: local.date },
+          d.existing?.updatedAt,
+          uid,
+          d.id,
+          () => adopt(undefined, uuid()),
+          (current) => {
+            adopt(current, d.id, !!d.existing, d.existing ? undefined : "offer");
+            return d.existing
+              ? "This changed in another tab"
+              : "The block was already saved as “" +
+                  current.title +
+                  "” at " +
+                  clock.when(current.startsAtMs) +
+                  ". Save again to apply your changes to that block.";
+          }
+        );
+        if (d.existing) acknowledge({ ...row, id: row._id, version: row.updatedAt });
+        if (!d.task) await confirmDraft(drafts, key, d.id, element, form, async () => adopt(row));
+      },
+      () => {
+        choose(date);
+        close();
+      }
+    );
+  }
+  function render(item: Item, compact = false) {
+    const at = item.startsAtMs;
+    const eventRow = asEvent(item);
+    const label =
+      at == null ? "All day" : cal.time(at) + " to " + cal.time(at + duration(item) * minute);
+    if (at == null)
+      return (
+        <Button className="text" onClick={() => eventRow && openEvent(eventRow)}>
+          All day · {item.title}
+        </Button>
+      );
+    const show = (details = false) => {
+      // A click can land before the move response or its React render.
+      afterMove(item.id, () => {
+        const last = previous.current?.after;
+        const fresh = last?.id === item.id && last.version > item.version ? last : item;
+        if (details) return openEvent(asEvent(fresh));
+        begin({ id: uuid(), at: fresh.startsAtMs!, item: fresh, length: duration(fresh) });
+      });
+    };
+    return (
+      <div data-move-id={item.id} className="cal-item" data-compact={compact}>
+        <Button
+          className="text cal-move"
+          title={item.title + " · " + label}
+          aria-label={item.localDate ? "Open " + item.title + " in Plan" : "Edit " + item.title}
+          {...handlers({ item }, () => (item.localDate ? go("plan", item.localDate) : show(true)))}
+        >
+          <bdi>{item.title}</bdi>
+          <span className={compact ? "sr-only" : ""}>
+            {label}
+            {item.status ? " · " + item.status : ""}
+          </span>
+        </Button>
+        {mode !== "3 days" && mode !== "Month" && mode !== "List" && (
+          <Button
+            className="quiet-button cal-grip"
+            aria-label={"Move " + item.title}
+            {...handlers({ item, handle: true }, show)}
+          >
+            ⠿
+          </Button>
+        )}
+        <Button
+          className="quiet-button cal-pull"
+          title={
+            mode === "List" || mode === "Month" ? "Move to another day" : "Move or change length"
+          }
+          aria-label={"Move or change length of " + item.title}
+          {...handlers({ item, resize: true, handle: mode === "3 days" }, show)}
+        >
+          ↕
+        </Button>
+      </div>
+    );
+  }
+  const panel = (
+    <>
+      {data?.tasks.length ? (
+        <p>
+          {phone ? "Choose a task to see a free time." : "Drag a task onto a day or choose one."}
+        </p>
+      ) : null}
+      {data?.tasks.map((task) => (
+        <Button className="cal-task" key={task._id} {...handlers({ task }, () => plan(task, day))}>
+          <bdi>{task.title}</bdi>
+          <span>
+            {task.timeEstimate
+              ? task.timeEstimate + " min"
+              : task.dueAt
+                ? clock.due(task.dueAt)
+                : "25 min"}
+          </span>
+        </Button>
+      ))}
+      {data?.tasks.length ? (
+        <Button className="link" onClick={() => plan(data.tasks[0], day)}>
+          Find a place for one
+        </Button>
+      ) : (
+        <>
+          <p>All your open tasks have a place.</p>
+          <To screen="tasks">View tasks</To>
+        </>
+      )}
+    </>
+  );
+  const heading = new Intl.DateTimeFormat("en-GB", {
+    month: phone ? "short" : "long",
+    ...(mode === "Month" ? { year: "numeric" } : { day: "numeric" }),
+    timeZone: "UTC",
+  }).format(new Date(day));
+  const editingEvent = asEvent(draft?.item);
+  const emptyList = mode === "List" && !dates.some((date) => entries.get(date)?.length);
+  function changeView(next: Mode) {
+    setView(next);
+    try {
+      localStorage.setItem(storage, next);
+    } catch {
+      /* Device storage may be off. */
+    }
+  }
+  const selected = new Date(day + "T12:00:00");
+  const retryLoad = loadFailed && (
+    <div role="alert">
+      Couldn’t load the calendar. <Button onClick={retry}>Try again</Button>
+    </div>
+  );
+  return (
+    <fieldset className="cal" data-view={mode} aria-busy={busy || refreshing}>
+      <div className="cal-main">
+        <div className="cal-tools">
+          <h2>
+            <Popover open={picker} onOpenChange={pick}>
+              <PopoverTrigger asChild>
+                <Button className="quiet-button cal-heading">
+                  {heading}
+                  <ChevronDown />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-auto p-0">
+                <Calendar
+                  className="cal-picker"
+                  mode="single"
+                  required
+                  autoFocus
+                  selected={selected}
+                  defaultMonth={selected}
+                  weekStartsOn={first}
+                  onSelect={(date: Date) => {
+                    choose(
+                      iso(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())))
+                    );
+                    pick(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+          </h2>
+          <Button className="quiet-button" aria-label="Previous" onClick={() => navigate(-1)}>
+            <ChevronLeft />
+          </Button>
+          <Button className="quiet-button" aria-label="Next" onClick={() => navigate(1)}>
+            <ChevronRight />
+          </Button>
+          <Button onClick={() => choose(today)}>Today</Button>
+          <ButtonGroup className="cal-views" aria-label="Calendar view">
+            {views
+              .filter((v) => !phone || v !== "Week")
+              .map((v) => (
+                <Button
+                  key={v}
+                  className="quiet-button"
+                  aria-pressed={mode === v}
+                  onClick={() => changeView(v)}
+                >
+                  {v}
+                </Button>
+              ))}
+          </ButtonGroup>
+          <Popover open={creating} onOpenChange={create}>
+            <PopoverTrigger asChild>
+              <Button ref={newButton} className="primary">
+                <Plus />
+                New
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="flex w-auto gap-2 p-2">
+              <Button
+                onClick={() => {
+                  newButton.current?.focus();
+                  create(false);
+                  add(day);
+                }}
+              >
+                Block
+              </Button>
+              <Button
+                aria-label="Add event"
+                onClick={() => {
+                  newButton.current?.focus();
+                  create(false);
+                  openEvent(null);
+                }}
+              >
+                Event
+              </Button>
+            </PopoverContent>
+          </Popover>
+          {phone && (
+            <Button className="cal-unplanned" onClick={() => open(true)}>
+              Not planned yet
+            </Button>
+          )}
+        </div>
+        {!draft && retryLoad}
+        {earlierError && !draft && event === undefined && (
+          <div role="alert">
+            Earlier change: {earlierError} <Button onClick={dismissError}>Dismiss</Button>
+          </div>
+        )}
+        {message && !draft && event === undefined && (
+          <div className="cal-feedback">
+            <output>{message}</output>
+            {undo && (
+              <Button disabled={busy} onClick={undo.restore}>
+                Undo
+              </Button>
+            )}
+          </div>
+        )}
+        {preview && <output className="cal-preview">{preview}</output>}
+        {!data && !message && !loadFailed && <output>Loading…</output>}
+        {data && mode === "Month" && (
+          <Suspense fallback={<output>Loading month…</output>}>
+            <Month day={day} today={today} first={first} entries={entries} choose={choose} />
+          </Suspense>
+        )}
+        {data && mode !== "List" && mode !== "Month" && (
+          <Timeline
+            key={mode + day}
+            more={(date) => {
+              choose(date);
+              setView("List");
+            }}
+            {...{ entries, cal, day, today, now, choose, add, render }}
+          />
+        )}
+        {data &&
+          (mode === "List" || mode === "Month") &&
+          (mode === "List" ? (emptyList ? [day] : dates) : [day]).map((date) => (
+            <div className="cal-list" key={date} data-drop={date}>
+              <div className="line">
+                <h3>{clock.day(date)}</h3>
+                <Button className="link" onClick={() => add(date)}>
+                  Add block
+                </Button>
+              </div>
+              {entries.get(date)?.length ? (
+                entries.get(date)?.map((i) => <div key={i.id}>{render(i)}</div>)
+              ) : mode === "List" && !emptyList ? null : (
+                <Empty>No plans yet.</Empty>
+              )}
+            </div>
+          ))}
+      </div>
+      {!phone && data && (
+        <aside className="cal-side">
+          <h2>Not planned yet</h2>
+          {panel}
+        </aside>
+      )}
+      {sheet && (
+        <Sheet label="Not planned yet" close={() => open(false)}>
+          {panel}
+        </Sheet>
+      )}
+      {event !== undefined && (
+        <EventEditor
+          {...{ message, busy, acknowledge, tell }}
+          save={(write, finish) =>
+            save(
+              write,
+              () => {
+                offer(undefined);
+                finish();
+              },
+              "event"
+            )
+          }
+          day={day}
+          {...event}
+          close={() => openEvent(undefined)}
+        />
+      )}
+      {draft && (
+        <Sheet
+          label={
+            draft.item
+              ? "Move or change length"
+              : draft.task
+                ? "A place for this task"
+                : "Add block"
+          }
+          close={close}
+        >
+          {retryLoad}
+          {draft.compare && draft.existing && draft.restored ? (
+            <DraftComparison
+              saved={{
+                title: draft.existing.title,
+                times: Object.values(blockFields(draft.existing)).slice(1).join(" · "),
+              }}
+              title={draft.restored.title}
+              times={[draft.restored.date, draft.restored.time, draft.restored.length].join(" · ")}
+              keep={() => chooseBlock(true)}
+              useSaved={() => chooseBlock(false)}
+            />
+          ) : (
+            <form
+              onInvalid={(ev) => {
+                if ((ev.target as HTMLInputElement).name !== "title") {
+                  ev.preventDefault();
+                  tell(invalidTime);
+                }
+              }}
+              onChange={(e) => {
+                const fields = new FormData(e.currentTarget);
+                // Keep edits across workspace navigation, using the account's existing tab store.
+                const title = String(fields.get("title") ?? "");
+                const date = value(fields, "date"),
+                  time = value(fields, "time"),
+                  length = value(fields, "length");
+                if (!draft.item && !draft.task && drafts) {
+                  if (!title.trim()) drafts.pages.delete(draft.key);
+                  else
+                    drafts.pages.set(draft.key, {
+                      title,
+                      body: "",
+                      inline: draft.id,
+                      // An offer is not consent to edit the other tab's row.
+                      base: blockBase(draft.copy === "offer" ? undefined : draft.existing),
+                      fields: { title, date, time, length },
+                    });
+                  drafts.flush();
+                }
+                try {
+                  const at = cal.at(value(fields, "date"), value(fields, "time"));
+                  summarize(clock.range(at, at + Number(value(fields, "length")) * minute));
+                } catch {
+                  summarize("Choose a valid time.");
+                }
+              }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit(e.currentTarget, draft);
+              }}
+            >
+              {draft.restored && !draft.existing && !message && (
+                <p>Restored unsaved changes. Check the time before saving.</p>
+              )}
+              {draft.item || draft.task ? (
+                <>
+                  <strong>{draft.item?.title ?? draft.task?.title}</strong>
+                  <p>{summary || clock.range(draft.at, draft.at + draft.length * minute)}</p>
+                </>
+              ) : (
+                <Field name="title" label="Title" required defaultValue={draft.restored?.title} />
+              )}
+              <Field
+                name="date"
+                type="date"
+                label="Day"
+                required
+                defaultValue={draft.restored?.date ?? cal.date(draft.at)}
+              />
+              <Field
+                name="time"
+                type="time"
+                label={"Start (" + cal.timeZone + ")"}
+                required
+                defaultValue={draft.restored?.time ?? cal.time(draft.at)}
+              />
+              <Field
+                name="length"
+                type="number"
+                label="Minutes"
+                required
+                min={editingEvent ? 1 : 5}
+                max={editingEvent ? undefined : 720}
+                defaultValue={draft.restored?.length ?? draft.length}
+              />
+              {message && <p role="alert">{message}</p>}
+              <Button disabled={busy} type="submit" className="primary">
+                {draft.task ? "Yes, schedule it" : "Save"}
+              </Button>
+              {draft.copy === "offer" && (
+                <SeparateSave
+                  busy={busy}
+                  choose={() => {
+                    const id = uuid();
+                    const saved = drafts?.pages.get(draft.key);
+                    if (saved && drafts) {
+                      saved.inline = id;
+                      saved.base = blockBase();
+                      drafts.flush();
+                    }
+                    edit({ ...draft, existing: undefined, id, copy: "separate" });
+                    tell("");
+                  }}
+                />
+              )}
+              {draft.item?.localDate && (
+                <Button onClick={() => go("plan", draft.item?.localDate)}>Open in Plan</Button>
+              )}
+              {editingEvent && (
+                <Button
+                  onClick={() => {
+                    edit(undefined);
+                    openEvent(editingEvent);
+                  }}
+                >
+                  Edit event
+                </Button>
+              )}
+              {!draft.task && !draft.item && <To screen="plan" id={day} />}
+            </form>
+          )}
+        </Sheet>
+      )}
+    </fieldset>
+  );
+}

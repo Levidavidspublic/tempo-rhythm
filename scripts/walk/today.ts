@@ -338,8 +338,10 @@ export const steps: AreaStep[] = [
       const [sketch] = await rows`update time_blocks b set first_step='Pick up a pencil.'
         from tasks t where b.user_id=${user.id} and b.task_id=t.id and t.user_id=b.user_id
         and t.title=${"Sketch"+width} and b.deleted_at is null returning b.id,b.local_date::text as day`;
+      // In the browser's own zone, as the page asks. In UTC the block can already lie on the next day late in the evening.
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       const [read] = await rows`select flow_today(${user.id},'open_day',
-        jsonb_build_object('date',${sketch.day}::text)) as data`;
+        jsonb_build_object('date',${sketch.day}::text,'browserZone',${zone}::text)) as data`;
       assert.equal(read.data.blocks.find((b: { id: string }) => b.id === sketch.id)?.firstStep, "Pick up a pencil.");
       await feel(page, "Very low");
       await page.locator(".small-steps").waitFor();
@@ -528,9 +530,20 @@ export const steps: AreaStep[] = [
       await flow(screen);
       await page.reload();
       await page.locator(ready).waitFor();
-      const [block] = await rows`select id,starts_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
+      const [block] = await rows`select id,starts_at_ms,ends_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
       const row = page.locator("[data-move-id='" + block.id + "']");
-      await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      if (screen === "calendar") {
+        const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+        const cal = calendar(zone);
+        const start = Number(block.starts_at_ms);
+        await expect(row).toContainText(cal.time(start) + " to " + cal.time(Number(block.ends_at_ms)));
+        const day = new Intl.DateTimeFormat("en-GB", {
+          timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
+        }).format(start);
+        await expect(page.locator(".cal-heading")).toHaveText(day);
+      } else {
+        await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      }
       await row.scrollIntoViewIfNeeded();
       assert(!/\d{4}-\d{2}-\d{2}/.test(await page.locator(".content").innerText()));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -1139,6 +1152,8 @@ export const steps: AreaStep[] = [
         await rows`update day_plans set mood=${mood},mode=${mode} where id=${plan.id}`;
         await flow("today");
         await expect(feeling(page)).toHaveText(mood === null ? "How are you feeling?" : mood === 5 ? "Feeling very good" : "Feeling very low");
+        // The feeling is there while the day is still read. The coach's word comes with the day.
+        await page.locator(".coach-says").waitFor();
         for (const wide of width === 390 ? [390, 320, 360, 430] : [1280, 1366]) {
           await page.setViewportSize({ width: wide, height: view.height });
           for (const longest of [false, true]) {
@@ -1247,6 +1262,104 @@ export const steps: AreaStep[] = [
       await rows`update coach_outreach set state='opened' where id=${message.id}`;
       for (const { id } of open) await rows`update coach_outreach set state='sent' where id=${id}`;
       await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
+    },
+  },
+  {
+    name: "a drag across noon saves the tick it lies on",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow }) {
+      // A clock where it is ten in the morning now, so noon is ahead at any hour.
+      const ahead = 10 - new Date().getUTCHours();
+      const offset = ahead < -12 ? ahead + 24 : ahead;
+      const zone = offset ? `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}` : "Etc/GMT";
+      const cal = calendar(zone);
+      const date = cal.date();
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      const ids: string[] = [];
+      for (const [title, time, long] of [["Morning", "11:15", 15], ["Tea", "11:45", 15], ["Lunch", "12:00", 35], ["Walk", "14:00", 60]] as const) {
+        const from = cal.at(date, time);
+        const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+          values(${user.id},${title + width},${date},${minutes(time)},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
+        ids.push(made.id);
+      }
+      await flow("today");
+      if (await page.locator(".today-small").count()) await feel(page, "Good");
+      const card = page.locator("[data-move-id='" + ids[0] + "']");
+      await card.waitFor();
+      await page.locator(ready).waitFor();
+      for (const time of ["13:00", "11:00"]) {
+        const wanted = cal.at(date, time);
+        const place = () => card.evaluate((el, wanted) => {
+          const hour = (r: HTMLElement) => (r.getBoundingClientRect().height / Number(r.dataset.long)) * Number(r.dataset.hour);
+          const ruler = [...document.querySelectorAll<HTMLElement>("[data-rule]")].find((r) => Number(r.dataset.start) <= wanted && wanted < Number(r.dataset.end))!;
+          const handle = el.querySelector(".rule-handle")!.getBoundingClientRect();
+          return {
+            card: el.getBoundingClientRect().top, x: handle.left + handle.width / 2, y: handle.top + 12,
+            tick: ruler.getBoundingClientRect().top + ((wanted - Number(ruler.dataset.start)) / 3600000) * hour(ruler),
+          };
+        }, wanted);
+        await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        const from = await place();
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x, from.y + from.tick - from.card, { steps: 6 });
+        await expect.poll(async () => { const now = await place(); return Math.abs(now.card - now.tick); }).toBeLessThan(3);
+        const answer = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
+        await page.mouse.up();
+        assert.equal((await answer).status(), 200);
+        await page.locator(ready).waitFor();
+        const [saved] = await rows`select starts_at_ms,ends_at_ms from time_blocks where id=${ids[0]}`;
+        assert.equal(Number(saved.starts_at_ms), wanted);
+        assert.equal(Number(saved.ends_at_ms), wanted + 900000);
+        await expect(card).toContainText("today " + await displayedTime(page, wanted, zone));
+      }
+      for (const id of ids) await rows`update time_blocks set deleted_at=1 where id=${id}`;
+      await rows`update time_blocks set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      await rows`update calendar_events set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+    },
+  },
+  {
+    name: "an unchanged start keeps its instant when the clock changes",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const zone = "America/New_York";
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      try {
+        for (const [date, now, first, second] of [
+          // The first 01:45 and the second 01:15. In March 01:45 and 03:15.
+          ["2026-11-01", "2026-11-01T04:45:00Z", "2026-11-01T05:45:00Z", "2026-11-01T06:15:00Z"],
+          ["2026-03-08", "2026-03-08T05:45:00Z", "2026-03-08T06:45:00Z", "2026-03-08T07:15:00Z"],
+        ]) {
+          const title = "Night" + date + width;
+          const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+            values(${user.id},${title},${date},105,15,${Date.parse(first)},${Date.parse(first) + 900000},'focus','planned','user',1,1) returning id`;
+          await page.clock.setSystemTime(new Date(now));
+          await flow("today");
+          const instant = async () => Number((await rows`select starts_at_ms from time_blocks where id=${block.id}`)[0].starts_at_ms);
+          const confirm = async () => {
+            await button("Move " + title).press("Enter");
+            const field = page.getByLabel("New start");
+            const answer = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
+            await field.press("Enter");
+            assert.equal((await answer).status(), 200);
+            await expect(field).toHaveCount(0);
+            await page.locator(ready).waitFor();
+          };
+          await confirm();
+          assert.equal(await instant(), Date.parse(first));
+          await drag(page, title);
+          await page.getByText("Time moved.", { exact: true }).waitFor();
+          await page.locator(ready).waitFor();
+          assert.equal(await instant(), Date.parse(second));
+          await confirm();
+          assert.equal(await instant(), Date.parse(second));
+          await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
+        }
+      } finally {
+        await page.clock.setSystemTime(new Date());
+      }
     },
   },
   {

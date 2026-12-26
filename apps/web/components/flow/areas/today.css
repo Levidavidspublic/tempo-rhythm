@@ -150,8 +150,18 @@
   flex: none;
 }
 .tf[data-tempo-flow][data-screen="today"] .page-head .display {
+  min-width: 0;
   margin-inline-end: auto;
   font-size: 2.24em;
+}
+/* What stands above or under something else is as high as its letters really are, in any font.
+   With a fixed line height the letters of a fallback font stick out of their line. */
+.tf[data-tempo-flow][data-screen="today"] :is(.page-head .display, .today-day h2, .rule-part h3, .rule-say > *) {
+  line-height: normal;
+}
+/* In our own Newsreader this is the height of 1.15 that a heading has everywhere else. */
+.tf[data-tempo-flow][data-screen="today"] :is(.page-head .display, .today-day h2, .rule-part h3) {
+  padding-block: 0.075em;
 }
 .tf[data-tempo-flow][data-screen="today"] .day-slot:empty {
   display: none;
@@ -489,9 +499,10 @@
   display: inline;
   vertical-align: -2px;
 }
-/* What happened to a drag stands where the hint was, or beside the name of the part of the day. */
+/* What happened to a drag stands where the hint was. */
 .tf[data-tempo-flow] .rule-say {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .tf[data-tempo-flow] .rule-say > * {
   grid-area: 1 / 1;
@@ -499,20 +510,88 @@
 .tf[data-tempo-flow] .rule-say[data-told="true"] > .rule-hint {
   visibility: hidden;
 }
+/* Over the visible page, in its own row between the header and the dock. So it is always whole and never behind a bar. */
+.tf[data-tempo-flow] .rule-float {
+  position: absolute;
+  z-index: 6;
+  grid-row: 2;
+  grid-column: 1;
+  inset: auto 18px 6px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.tf[data-tempo-flow] .rule-float[data-top="true"] {
+  inset-block: 12px auto;
+}
+.tf[data-tempo-flow] :is(.rule-pill, .rule-refused > .rule-problem) {
+  max-width: 100%;
+  padding: 6px 16px;
+  border: 1px solid var(--tp-line-strong);
+  border-radius: 18px;
+  background: var(--tp-floating);
+  color: var(--tp-ink);
+  box-shadow: var(--tp-shadow-lift);
+  font: 600 1em / 1.4 var(--tp-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* A refusal: its words can scroll on a low page, its button is always there. */
+.tf[data-tempo-flow] .rule-refused {
+  max-height: calc(100% - 24px);
+}
+.tf[data-tempo-flow] .rule-refused > .rule-problem {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 1px 8px;
+  min-height: 0;
+  padding-block-end: 4px;
+  font-size: 0.85em;
+  pointer-events: auto;
+}
+.tf[data-tempo-flow] .rule-refused .rule-word {
+  min-height: 0;
+  overflow-y: auto;
+}
+.tf[data-tempo-flow] .rule-form .rule-problem {
+  display: grid;
+  justify-items: start;
+  padding: 6px 10px 2px;
+  font-size: 0.85em;
+  line-height: 1.3;
+}
+/* The day has its own pane here, 372 pixels wide and 18 from the edge. */
+@container today-page (min-width: 940px) {
+  .tf[data-tempo-flow] .rule-float {
+    inset: auto 26px 26px auto;
+    width: 356px;
+  }
+  .tf[data-tempo-flow] .rule-refused > .rule-problem:has(button) {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+.tf[data-tempo-flow] .rule-form {
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 36px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tf[data-tempo-flow] .rule-form h3 {
+  overflow-wrap: anywhere;
+}
 .tf[data-tempo-flow] .rule-told {
   font-size: 0.9em;
-  line-height: 1.2;
-}
-.tf[data-tempo-flow] .rule-part > .rule-told {
-  position: absolute;
-  /* A second line grows up into the gap, never down onto the rule. */
-  inset: 27px 0 auto auto;
-  translate: 0 -100%;
-  max-width: calc(100% - 6.5rem);
-  text-align: end;
 }
 .tf[data-tempo-flow] .rule-parts {
+  container: rule-width / inline-size;
+  /* The browser must not hold on to a card while it is dragged: it would scroll the whole page with it. */
+  overflow-anchor: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding-block: 10px;
 }
@@ -526,10 +605,21 @@
 }
 .tf[data-tempo-flow] .rule {
   position: relative;
+  /* Room for "10:00" in any font: 43 pixels at the usual size of 17, and 7 up to the wood. DayRule.tsx reads it from the wood. */
+  --gutter: calc(43em / 17 + 7px);
+}
+/* Large letters on a narrow rule: "10" instead of "10:00", so the cards keep their room. */
+@container rule-width (max-width: 12em) {
+  .tf[data-tempo-flow] .rule {
+    --gutter: calc(1.2em + 7px);
+  }
+  .tf[data-tempo-flow] .rule-mark b > span {
+    display: none;
+  }
 }
 .tf[data-tempo-flow] .rule-wood {
   position: absolute;
-  inset: -8px auto -8px 50px;
+  inset: -8px auto -8px var(--gutter);
   width: 12px;
   border-radius: 6px;
   background: linear-gradient(90deg, var(--tp-wood-dark), var(--tp-wood) 45%, var(--tp-wood-dark));
@@ -538,7 +628,7 @@
 }
 .tf[data-tempo-flow] .rule-mark {
   position: absolute;
-  inset-inline-start: 51px;
+  inset-inline-start: calc(var(--gutter) + 1px);
   width: 10px;
 }
 .tf[data-tempo-flow] .rule-mark::before {
@@ -556,7 +646,7 @@
 }
 .tf[data-tempo-flow] .rule-mark b {
   position: absolute;
-  inset-inline-end: 16px;
+  inset-inline-end: 18px;
   translate: 0 -50%;
   font: 400 0.84em / 1 var(--tp-font-sans);
   font-variant-numeric: tabular-nums;
@@ -566,17 +656,17 @@
 /* The real time of a block, let into the wood. */
 .tf[data-tempo-flow] .rule-inlay {
   position: absolute;
-  inset-inline-start: 63px;
+  inset-inline-start: calc(var(--gutter) + 13px);
   width: 3px;
   border-radius: 2px;
   background: var(--tp-accent);
 }
 /* Things at the same time have their lengths beside each other. */
 .tf[data-tempo-flow] .rule-inlay[data-strip="1"] {
-  inset-inline-start: 67px;
+  inset-inline-start: calc(var(--gutter) + 17px);
 }
 .tf[data-tempo-flow] .rule-inlay[data-strip="2"] {
-  inset-inline-start: 71px;
+  inset-inline-start: calc(var(--gutter) + 21px);
   width: 2px;
 }
 .tf[data-tempo-flow] .rule-item {
@@ -588,10 +678,10 @@
   box-shadow: var(--tp-shadow-card);
 }
 .tf[data-tempo-flow] .rule :is(.rule-item, .rule-more) {
-  --free: calc(100% - 74px);
+  --free: calc(100% - var(--gutter) - 24px);
   position: absolute;
   z-index: 1;
-  inset-inline-start: calc(74px + var(--free) * var(--lane) / var(--lanes));
+  inset-inline-start: calc(var(--gutter) + 24px + var(--free) * var(--lane) / var(--lanes));
   width: calc(var(--free) / var(--lanes) - 4px);
 }
 .tf[data-tempo-flow] .rule-more {
@@ -678,6 +768,25 @@
   margin: 0 0 0 auto;
   white-space: nowrap;
 }
+/* No room beside each other: the time under the name, and the card as high as both. DayRule.tsx counts the lines. */
+.tf[data-tempo-flow] [data-stack="true"] .rule-open > .struck {
+  display: block;
+}
+.tf[data-tempo-flow] [data-stack="true"][data-long-name="true"] .rule-open > .struck {
+  max-height: 2.5em;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.tf[data-tempo-flow] :is([data-stack="true"], [data-lifted="true"]) .rule-open {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* A lifted card says its whole time. It may grow under the hand, its top stays on the tick. */
+.tf[data-tempo-flow] [data-lifted="true"][data-line="true"] .rule-open {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 8px;
+}
 .tf[data-tempo-flow] .rule-handle {
   flex: none;
   min-width: 34px;
@@ -689,8 +798,10 @@
 }
 .tf[data-tempo-flow] .rule-free {
   display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 8px;
   padding: 5px 12px;
   border: 1.5px dashed var(--tp-line-strong);
   border-radius: 10px;
@@ -700,7 +811,7 @@
 }
 .tf[data-tempo-flow] .rule .rule-free {
   position: absolute;
-  inset-inline: 74px 4px;
+  inset-inline: calc(var(--gutter) + 24px) 4px;
 }
 .tf[data-tempo-flow] .rule-empty {
   padding-block: 10px;
@@ -709,15 +820,15 @@
 .tf[data-tempo-flow] .rule-now {
   position: absolute;
   z-index: 3;
-  inset-inline-start: 43px;
-  width: 31px;
+  inset-inline-start: calc(var(--gutter) - 5px);
+  width: 29px;
   border-block-start: 2px solid var(--tp-seal);
   pointer-events: none;
 }
 .tf[data-tempo-flow] .rule-now i {
   position: absolute;
   inset: -11px auto auto 0;
-  width: 26px;
+  width: 22px;
   height: 20px;
   border-radius: 4px;
   background: var(--tp-seal);

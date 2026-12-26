@@ -23,6 +23,8 @@ export type Timed = RuleItem & {
   cut: boolean;
   now: boolean;
   over: boolean;
+  /** No room for its name beside its time: the time stands under the name, and the card is as high as both need. */
+  stack?: boolean;
 };
 type Box = { top: number; height: number; lane: number; lanes: number };
 export type Placed = Timed & Box;
@@ -41,6 +43,8 @@ export type Part = {
   now?: number;
   /** Free time before and after what is drawn, up to this moment. Only in parts, where the rule is short. */
   freeBefore?: number;
+  /** The whole part of the day, with the free time that has no ruler. */
+  whole?: [number, number];
   freeAfter?: number;
 };
 
@@ -60,6 +64,8 @@ export function ruleDay({
   inParts = false,
   fit = 500,
   fits = () => true,
+  needs = () => undefined,
+  freeNeeds = () => undefined,
 }: {
   cal: ReturnType<typeof calendar>;
   day: string;
@@ -72,7 +78,11 @@ export function ruleDay({
   /** The length that is there for the whole rule. */
   fit?: number;
   /** Whether a name can be read in half the width on a card of this height, or with `line` in one line beside its time. */
-  fits?: (title: string, height: number, line?: boolean) => boolean;
+  fits?: (title: string, height: number, line?: boolean, item?: Timed) => boolean;
+  /** How high a card of the whole width must be when its words have no room at the height that its time gives. */
+  needs?: (item: Timed, height: number) => number | undefined;
+  /** How high free time must be when its words need more than one line. */
+  freeNeeds?: (ms: number) => number | undefined;
 }): { parts: Part[]; earlier: RuleItem[] } {
   const first = cal.startOfDay(day);
   const last = cal.startOfDay(shift(day, 1));
@@ -100,7 +110,7 @@ export function ruleDay({
     function leave(until: number) {
       if (until - known >= 30 * MINUTE) {
         const top = Math.max(place(known) + gap / 2, floor);
-        const height = place(until) - gap - top;
+        const height = Math.max(place(until) - gap - top, freeNeeds(until - known) ?? 0);
         if (height >= 24) {
           free.push({ start: known, end: until, top, height });
           floor = top + height + gap;
@@ -144,13 +154,15 @@ export function ruleDay({
       const lay = (beside: boolean) => {
         // Low cards keep what comes later near its own time.
         const low = lanes === 1 || (!beside && shown.every((s) => fits(s.item.title, min, true)));
-        const least = low ? min : beside ? 50 : 54;
+        const usual = low ? min : beside ? 50 : 54;
         const bottoms = [floor, floor];
-        const cards: (Box & { item: RuleItem })[] = [];
+        const cards: (Box & { item: RuleItem; least: number; stack: boolean })[] = [];
         const rows: Part["more"] = [];
         shown.forEach(({ item, lane: at }, i) => {
           const lane = beside ? at : 0;
           const top = Math.max(place(item.start), bottoms[lane]);
+          const need = beside && lanes > 1 ? undefined : needs(timed(item, 0), place(item.end) - gap - top);
+          const least = need ?? usual;
           let height = Math.max(least, place(item.end) - gap - top);
           const next = shown[i + 1]?.item;
           if (!beside && next && next.start < item.end) {
@@ -159,14 +171,14 @@ export function ruleDay({
             const half = (place(Math.min(item.end, next.end)) - top) / 2 - gap;
             height = Math.min(height, Math.max(least, room >= least ? room : half));
           }
-          cards.push({ item, lane, lanes: beside ? lanes : 1, top, height });
+          cards.push({ item, lane, lanes: beside ? lanes : 1, top, height, least, stack: need !== undefined });
           bottoms[lane] = top + height + gap;
           for (const h of hidden.filter((h) => h.after === i)) {
             // At the foot of the card that ends first, inside its time when there is room.
             const under = beside && bottoms[0] < bottoms[1] ? 0 : beside ? lanes - 1 : 0;
             const card = cards.findLast((c) => c.lane === under);
             if (card && bottoms[under] === card.top + card.height + gap) {
-              card.height = Math.max(least, card.height - moreRow - gap);
+              card.height = Math.max(card.least, card.height - moreRow - gap);
               bottoms[under] = card.top + card.height + gap;
             }
             rows.push({ lane: under, lanes: beside ? lanes : 1, top: bottoms[under], height: moreRow, items: h.items.map((x) => timed(x, 2)) });
@@ -176,8 +188,8 @@ export function ruleDay({
         return { cards, rows, floor: Math.max(...bottoms) };
       };
       let laid = lay(true);
-      if (lanes > 1 && laid.cards.some((c) => !fits(c.item.title, c.height))) laid = lay(false);
-      placed.push(...laid.cards.map(({ item, ...box }, i) => ({ ...timed(item, shown[i].lane), ...box })));
+      if (lanes > 1 && laid.cards.some((c) => !fits(c.item.title, c.height, false, timed(c.item, 0)))) laid = lay(false);
+      placed.push(...laid.cards.map(({ item, least: _, ...box }, i) => ({ ...timed(item, shown[i].lane), ...box })));
       more.push(...laid.rows);
       floor = laid.floor;
       known = Math.max(known, until);
@@ -227,6 +239,7 @@ export function ruleDay({
     const half = 30 * MINUTE;
     parts.push({
       ...part(name, a, b, here, 72, 46),
+      whole: [start, Math.max(end, b)],
       ...(a - (live ? Math.max(start, since) : start) >= half && { freeBefore: a }),
       ...(end - b >= half && { freeAfter: end }),
     });

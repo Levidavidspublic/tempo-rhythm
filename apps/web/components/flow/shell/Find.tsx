@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button, Field } from "../ui";
 import { type Counts, DestinationList, type Entry, label } from "./Directory";
 
-import { routes } from "../routes";
+import { routes, type Screen } from "../routes";
+import { parent } from "../Zen";
 
 function Mailbox({ email }: { email: string }) {
   const [invalid, warn] = useState(false);
@@ -62,6 +63,7 @@ export default function Find({
   narrow,
   counts,
   email,
+  current,
 }: {
   list: Entry[];
   choose: (key: Entry) => void;
@@ -71,6 +73,7 @@ export default function Find({
   narrow: boolean;
   counts: Counts;
   email: string;
+  current: Screen;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const first: Entry[] = ["notifications", "needsYou"];
@@ -101,7 +104,8 @@ export default function Find({
         {mailbox ? (
           <Mailbox email={email} />
         ) : more ? (
-          <DestinationList list={destinations} choose={choose} counts={counts} />
+          <DestinationList list={destinations} choose={choose} counts={counts}
+            current={list.includes(current) ? current : parent(current)} />
         ) : (
           <Command label="Find a screen">
             <CommandInput placeholder="Find a screen…" />

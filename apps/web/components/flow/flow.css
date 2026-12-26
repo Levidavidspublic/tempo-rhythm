@@ -261,6 +261,11 @@
   ):where([data-slot]:not(.primary)):hover:where(:not(:disabled)) {
   background: var(--tp-hover);
 }
+.tf .palette-list button[aria-current="page"] {
+  background: var(--tp-accent-wash);
+  color: var(--tp-accent);
+  font-weight: 700;
+}
 .tf :where(.rail nav, .dock, .grid7) button:is([aria-current="page"], [aria-pressed="true"]) {
   background: var(--tp-accent-wash);
   color: var(--tp-accent);
@@ -476,6 +481,9 @@
   color: var(--tp-ink);
 }
 .tf .rail .line { justify-content: space-between; gap: 0; }
+/* A word that has no room gets smaller, down to 11 pixels, before it breaks or is cut. At the usual size it has room. */
+.tf .rail { container-type: inline-size; }
+.tf .rail .brand { font-size: max(11px, min(1.18em, (100cqw - 70px) / 6.1)); }
 .tf .rail button { min-height: 36px; padding: 5px 12px; }
 .tf .rail .fold { padding: 5px; min-width: 32px; }
 .tf .rail nav { gap: 2px; }
@@ -1503,6 +1511,8 @@
 .tf:not(.auth)::before { background: url("./art/fibre.svg"); }
 .tf:not(.auth) main {
   display: grid;
+  /* A header with large letters never makes the page wider than the window. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
@@ -1640,6 +1650,11 @@
     box-shadow: var(--tp-shadow-card);
   }
   .tf .dock button[data-selected="true"] { font-weight: 700; }
+  .tf .dock { container-type: inline-size; }
+  .tf .dock button {
+    font-size: max(11px, min(max(1rem, 0.88em), ((100cqw - 8px) / 5 - 4px) / 3.4));
+    white-space: nowrap;
+  }
 }
 
 .tf :is(kbd, pre, code) { font-family: var(--tp-font-mono); }
@@ -1727,7 +1742,8 @@
   color: var(--tp-accent);
 }
 .tf .rail[data-folded="true"] .menu-count { display: none; }
-@media (max-width: 370px) {
+/* The name goes when the buttons need its room. The em grows with the text size of the browser. */
+@media (max-width: 370px), (max-width: 22em) {
   .tf:not(.auth) .topbar .brand { font-size: 0; gap: 0; }
 }
 

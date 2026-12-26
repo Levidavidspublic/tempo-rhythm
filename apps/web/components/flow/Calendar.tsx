@@ -1,9 +1,22 @@
-import { type ReactNode, useRef, useState } from "react";
+import { FieldLabel } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
+import { editEvent } from "@/lib/calendar/editEvent";
+import {
+  confirmDraft,
+  verifyDraft,
+  invalidTime,
+  removedDraft,
+  ScheduleNotice,
+  skippedTime,
+} from "../calendar/useSchedule";
+import { Planner, DraftComparison, SeparateSave, type EventProps } from "../calendar/Planner";
+import "./areas/calendar.css";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { words, zoneLabel } from "@/lib/time/words";
-import { usePlannerText } from "./Pages";
+import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
-import { reason, type Row } from "@/lib/insforge/flow/contract";
-import { calendar, shift, validDay, week } from "@/lib/insforge/flow/dates";
+import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
 import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
@@ -142,7 +155,9 @@ export function Agenda({
       {events.map((e) => (
         <Movable key={e._id} item={e} cal={cal}>
           <Button className="text grow" onClick={() => (edit ? edit(e) : go("calendar"))}>
-            <small dir="auto">{e.startsAtMs != null ? labelled(dates.when(e.startsAtMs)) : "All day"}</small>
+            <small dir="auto">
+              {e.startsAtMs != null ? labelled(dates.when(e.startsAtMs)) : "All day"}
+            </small>
             <bdi>{e.title}</bdi>
           </Button>
         </Movable>
@@ -153,9 +168,7 @@ export function Agenda({
             className="text grow"
             onClick={() => (block ? block(b) : go("plan", b.localDate))}
           >
-            <small dir="ltr">
-              {labelled(dates.range(b.startsAtMs, b.endsAtMs))}
-            </small>
+            <small dir="ltr">{labelled(dates.range(b.startsAtMs, b.endsAtMs))}</small>
             <bdi>{b.title}</bdi> ·{" "}
             {b.status === "done" ? "Done" : b.status === "skipped" ? "Skipped" : "Planned"}
           </Button>
@@ -164,10 +177,6 @@ export function Agenda({
     </>
   );
 }
-function PlainDay({ children }: { children: ReactNode }) {
-  return children;
-}
-
 function DayPlan({ day, children }: { day: string; children: ReactNode }) {
   const { mood, proposals, small } = useDay(day);
   return (
@@ -184,101 +193,42 @@ function DayPlan({ day, children }: { day: string; children: ReactNode }) {
 }
 
 export function Calendar() {
-  const { screen, day: today, id, prefs, cal, rows } = useFlow();
+  const { screen, uid } = useFlow();
+  return screen === "plan" ? <PlanScreen /> : <Planner key={uid} EventEditor={EventEditor} />;
+}
+function PlanScreen() {
+  const { day: today, id, cal } = useFlow();
   const [day, set] = useState(id && validDay(id) ? id : today);
-  const [mode, view] = useState("day");
-  const [event, edit] = useState<EventRow | null>();
   const [block, schedule] = useState<Block | null>();
-  const plan = screen === "plan";
-  const describe = words(cal.timeZone).day;
-  const fullDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" });
-  const month = `${day.slice(0, 7)}-01`;
-  const start = mode === "day" ? day : week(mode === "month" ? month : day, prefs.weekStartsOn);
-  const days = Array.from({ length: mode === "month" ? 42 : 7 }, (_, i) => shift(start, i));
-  const move = (n: number) =>
-    set(
-      mode === "month"
-        ? `${(n > 0 ? shift(month, 32) : shift(month, -1)).slice(0, 7)}-01`
-        : shift(day, n * (mode === "week" ? 7 : 1))
-    );
-  const Wrapper = plan ? DayPlan : PlainDay;
   return (
     <>
-      {!plan && (
-        <div className="segmented">
-          {Object.entries({
-            day: "Day",
-            week: "Week",
-            month: "Month",
-          }).map(([k, label]) => (
-            <Button aria-pressed={mode === k} key={k} onClick={() => view(k)}>
-              {label}
-            </Button>
-          ))}
-        </div>
-      )}
       <div className="line date-nav">
-        <Button onClick={() => move(-1)}>Previous</Button>
+        <Button onClick={() => set(shift(day, -1))}>Previous</Button>
         <Field
           type="date"
           label="Date"
           value={day}
           onChange={(e) => {
-            if (e.target.value) set(e.target.value);
+            if (validDay(e.target.value)) set(e.target.value);
           }}
         />
-        <Button onClick={() => move(1)}>Next</Button>
+        <Button onClick={() => set(shift(day, 1))}>Next</Button>
       </div>
-      {mode !== "day" && (
-        <div className="grid7">
-          {days.slice(0, 7).map((d) => (
-            <small key={d}>
-              {new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(
-                new Date(d)
-              )}
-            </small>
-          ))}
-          {days.map((d) => {
-            const count =
-              rows.calendar_events.filter((e) => cal.intersects(e, d)).length +
-              rows.time_blocks.filter(duringDay(cal, d)).length;
-            return (
-              <Button
-                key={d}
-                aria-pressed={day === d}
-                aria-label={`${fullDate.format(new Date(d))} · ${count}`}
-                aria-current={d === today ? "date" : undefined}
-                onClick={() => set(d)}
-              >
-                {Number(d.slice(-2))}
-                {count > 0 && <small>• {count}</small>}
-              </Button>
-            );
-          })}
-        </div>
-      )}
-      <Wrapper day={day} key={day}>
-        <div className={plan ? "plan-layout" : "stack"}>
-          {plan && <Plan key={day} day={day} />}
+      <DayPlan key={day} day={day}>
+        <div className="plan-layout">
+          <Plan key={day} day={day} />
           <section>
             <h2>
-              <time dateTime={day}>{describe(day)}</time>
+              <time dateTime={day}>{words(cal.timeZone).day(day)}</time>
             </h2>
-            <Agenda day={day} edit={plan ? undefined : edit} block={plan ? schedule : undefined} />
+            <Agenda day={day} block={schedule} />
             <div className="line">
-              {plan ? (
-                <Button onClick={() => schedule(null)}>Schedule block</Button>
-              ) : (
-                <Button className="primary" onClick={() => edit(null)}>
-                  Add event
-                </Button>
-              )}
-              <To screen={plan ? "calendar" : "plan"} id={day} />
+              <Button onClick={() => schedule(null)}>Schedule block</Button>
+              <To screen="calendar" id={day} />
             </div>
           </section>
         </div>
-      </Wrapper>
-      {event !== undefined && <EventEditor event={event} day={day} close={() => edit(undefined)} />}
+      </DayPlan>
       {block !== undefined && (
         <BlockEditor block={block} day={day} close={() => schedule(undefined)} />
       )}
@@ -287,98 +237,287 @@ export function Calendar() {
 }
 function EventEditor({
   event: e,
+  scope,
   day,
   close,
-}: {
-  event: EventRow | null;
-  day: string;
-  close: () => void;
-}) {
-  const { cal, run, remove, create, update } = useFlow();
-  const start = e?.startDate ?? (e?.startsAtMs != null ? cal.date(e.startsAtMs) : day);
-  const text = usePlannerText("event:" + (e?._id ?? day), e?.title, "", {
-    mode: e?.startDate ? "All day" : "Timed",
-    start,
-    startTime: e?.startsAtMs != null ? cal.time(e.startsAtMs) : "09:00",
-    end: e?.endDate ?? (e?.endsAtMs != null ? cal.date(e.endsAtMs) : start),
-    endTime: e?.endsAtMs != null ? cal.time(e.endsAtMs) : "",
-  });
+  save,
+  acknowledge,
+  tell,
+  busy,
+  message,
+}: EventProps) {
+  const { cal, run, remove, create, update, uid, mock, client } = useFlow();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const drafts = useContext(Drafts);
+  const key = "form:" + scope;
+  const entry = drafts?.pages.get(key);
+  const [removed, setRemoved] = useState(() => !e && !!entry?.base.title);
+  const [id, setId] = useState(() => (removed ? uuid() : e?._id || entry?.inline || uuid()));
+  const version = useRef(e?.updatedAt);
+  const automaticEnd = useRef(!e && !entry);
+  const [canSeparate, offerSeparate] = useState(false);
+  const [conflict, compare] = useState<EventRow>();
+  function defaults(row?: EventProps["event"]) {
+    const start = row?.startDate ?? (row?.startsAtMs != null ? cal.date(row.startsAtMs) : day);
+    return {
+      mode: row?.startDate ? "All day" : "Timed",
+      start,
+      startTime: row?.startsAtMs != null ? cal.time(row.startsAtMs) : "09:00",
+      end: row?.endDate ?? (row?.endsAtMs != null ? cal.date(row.endsAtMs) : start),
+      endTime: row?.endsAtMs != null ? cal.time(row.endsAtMs) : "",
+    };
+  }
+  const text = usePlannerText(scope, e?.title, "", defaults(e));
+  // usePlannerText keeps live fields locally. Persist only forms with new
+  // words, and retain the same create id through edits, Back and reload.
+  useLayoutEffect(() => {
+    if (!drafts || !entry) return;
+    if (!entry.title.trim() || entry.title === entry.base.title) drafts.pages.delete(key);
+    else entry.inline = id;
+    drafts.flush();
+  }, [drafts, key, id, entry]);
+  // Preserve the exact instant when a title-only edit falls in a repeated hour.
+  function instant(day: string, time: string, original?: number | null) {
+    if (original != null && day === cal.date(original) && time === cal.time(original))
+      return original;
+    if (!validDay(day) || !time) return fail("validation");
+    try {
+      return cal.at(day, time);
+    } catch {
+      throw new ScheduleNotice(skippedTime);
+    }
+  }
   const all = text.fields.mode === "All day";
   const finish = () => {
+    if (!mounted.current) return;
     text.clear();
     close();
   };
-  if (text.review)
+  function dismiss() {
+    if (drafts?.pages.has(key)) {
+      const discard = window.confirm(
+        removed
+          ? "Discard your changes? Cancel keeps this editor open."
+          : "Discard your changes? Cancel keeps a draft for the next time you open this event."
+      );
+      if (discard) text.clear();
+      else if (removed) return;
+    }
+    close();
+  }
+  if (text.review && !removed)
     return (
-      <Sheet close={close} label="Event">
+      <Sheet close={dismiss} label="Event">
         {text.review}
       </Sheet>
     );
   return (
-    <Sheet close={close} label="Event">
-      <Form
-        after={finish}
-        submit={(d) => {
-          const start = value(d, "start"),
-            end = value(d, "end"),
-            time = value(d, "endTime");
-          const fields = {
-            title: value(d, "title"),
-            startDate: all ? start : null,
-            endDate: all ? end : null,
-            startsAtMs: all ? null : cal.at(start, value(d, "startTime")),
-            endsAtMs: !all && time ? cal.at(end, time) : null,
-          };
-          return e ? update("calendar_events", e._id, fields) : create("calendar_events", fields);
+    <Sheet close={dismiss} label="Event">
+      <form
+        onInvalid={(ev) => {
+          if ((ev.target as HTMLInputElement).name !== "title") {
+            ev.preventDefault();
+            tell(invalidTime);
+          }
+        }}
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          if (conflict) return;
+          const element = ev.currentTarget;
+          const d = new FormData(element);
+          save(async () => {
+            const start = value(d, "start"),
+              end = value(d, "end"),
+              time = value(d, "endTime");
+            const fields = {
+              title: value(d, "title"),
+              startDate: all ? start : null,
+              endDate: all ? end : null,
+              startsAtMs: all ? null : instant(start, value(d, "startTime"), e?.startsAtMs),
+              endsAtMs: !all && time ? instant(end, time, e?.endsAtMs) : null,
+            };
+            if (
+              !fields.title ||
+              !validDay(start) ||
+              !validDay(end) ||
+              (all
+                ? end <= start
+                : fields.endsAtMs == null
+                  ? end !== start
+                  : fields.endsAtMs <= fields.startsAtMs!)
+            )
+              return fail("validation");
+            const creating = version.current === undefined;
+            const current = await verifyDraft(
+              () =>
+                version.current === undefined
+                  ? create("calendar_events", fields, id)
+                  : mock
+                    ? update("calendar_events", id, fields)
+                    : editEvent(uid, id, version.current, fields),
+              async () => (await client.list(uid, "calendar_events")).find((row) => row._id === id),
+              fields,
+              version.current,
+              uid,
+              id,
+              (wasRemoved) => {
+                version.current = undefined;
+                offerSeparate(false);
+                setRemoved(wasRemoved);
+                setId(uuid());
+              },
+              (row) => {
+                if (!creating) {
+                  offerSeparate(false);
+                  compare(row);
+                  return "This changed in another tab";
+                }
+                offerSeparate(true);
+                version.current = row.updatedAt;
+                return (
+                  "Already saved as “" +
+                  row.title +
+                  "” (" +
+                  Object.values(defaults(row)).join(" · ") +
+                  "). Save again to apply your changes to that event."
+                );
+              }
+            );
+            offerSeparate(false);
+            // A length editor can reopen before the range refresh completes.
+            if (!creating) acknowledge({ ...current, id: current._id, version: current.updatedAt });
+            await confirmDraft(drafts, key, id, element, d, async () => {
+              version.current = current.updatedAt;
+              // Keep the live editor's defaults stable. A reopened draft compares
+              // against the version we just wrote, including after a reload.
+              const newer = drafts?.pages.get(key);
+              if (drafts && newer?.inline === id) {
+                drafts.pages.set(key, {
+                  ...newer,
+                  base: {
+                    title: current.title,
+                    body: "",
+                    schedule: JSON.stringify(defaults(current)),
+                  },
+                });
+                drafts.flush();
+              }
+            });
+          }, finish);
         }}
       >
-        {text.notice}
-        <Field label="Title" required name="title" {...text.title} />
-        <label>
-          <input
-            type="checkbox"
-            checked={all}
-            onChange={() => {
-              const { start, end } = text.fields;
-              // All-day dates have an exclusive end. Preserve the same days on a toggle.
-              const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
-              text.change({
-                mode: all ? "Timed" : "All day",
-                end: nextEnd < start ? start : nextEnd,
-              });
+        {conflict ? (
+          <DraftComparison
+            saved={{ title: conflict.title, times: Object.values(defaults(conflict)).join(" · ") }}
+            title={<Field label="Title" name="title" value={text.title.value} readOnly />}
+            times={Object.values(text.fields).join(" · ")}
+            keep={() => {
+              version.current = conflict.updatedAt;
+              compare(undefined);
+            }}
+            useSaved={finish}
+          />
+        ) : (
+          <>
+            {text.notice}
+            <Field label="Title" required name="title" {...text.title} />
+            <FieldLabel>
+              <Checkbox
+                checked={all}
+                onCheckedChange={() => {
+                  const { start, end } = text.fields;
+                  // All-day dates have an exclusive end. Preserve the same days on a toggle.
+                  const nextEnd = validDay(end) ? shift(end, all ? -1 : 1) : end;
+                  text.change({
+                    mode: all ? "Timed" : "All day",
+                    end: nextEnd < start ? start : nextEnd,
+                  });
+                }}
+              />
+              All day
+            </FieldLabel>
+            <div className="tiles cal-event-times" key={String(all)}>
+              <Field
+                name="start"
+                type="date"
+                required
+                label="Starts"
+                value={text.fields.start}
+                onChange={(ev) => {
+                  const start = ev.target.value;
+                  text.change(
+                    automaticEnd.current &&
+                      !all &&
+                      !text.fields.endTime &&
+                      text.fields.end === text.fields.start
+                      ? { start, end: start }
+                      : { start }
+                  );
+                }}
+              />
+              {!all && (
+                <Field
+                  name="startTime"
+                  type="time"
+                  required
+                  label="Start time"
+                  {...text.field("startTime")}
+                />
+              )}
+              <Field
+                name="end"
+                type="date"
+                required
+                label={all ? "Ends before" : "Ends"}
+                value={text.fields.end}
+                onChange={(ev) => {
+                  automaticEnd.current = false;
+                  text.change({ end: ev.target.value });
+                }}
+              />
+              {!all && (
+                <Field
+                  name="endTime"
+                  type="time"
+                  label="End time (optional)"
+                  {...text.field("endTime")}
+                />
+              )}
+            </div>
+          </>
+        )}
+        {removed && (
+          <>
+            {e && <p>This changed in another tab</p>}
+            <p role="alert">{removedDraft}</p>
+          </>
+        )}
+        {message &&
+          message !== removedDraft &&
+          (conflict || message !== "This changed in another tab") && <p role="alert">{message}</p>}
+        {conflict && <p>Close and reopen to decide later.</p>}
+        <Button type="submit" className="primary" disabled={busy || !!conflict}>
+          Save
+        </Button>
+        {canSeparate && (
+          <SeparateSave
+            busy={busy}
+            choose={() => {
+              version.current = undefined;
+              setId(uuid());
+              offerSeparate(false);
+              tell("");
             }}
           />
-          All day
-        </label>
-        <div className="tiles" key={String(all)}>
-          <Field name="start" type="date" required label="Starts" {...text.field("start")} />
-          {!all && (
-            <Field
-              name="startTime"
-              type="time"
-              required
-              label="Start time"
-              {...text.field("startTime")}
-            />
-          )}
-          <Field
-            name="end"
-            type="date"
-            required
-            label={all ? "Ends before" : "Ends"}
-            {...text.field("end")}
-          />
-          {!all && (
-            <Field
-              name="endTime"
-              type="time"
-              label="End time (optional)"
-              {...text.field("endTime")}
-            />
-          )}
-        </div>
-      </Form>
-      {e && (
+        )}
+      </form>
+      {e && !removed && !conflict && (
         <Button
           className="remove"
           onClick={() => run(() => remove("calendar_events", e._id), finish)}

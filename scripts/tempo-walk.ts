@@ -16,7 +16,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "habits" as FlowArea, "projects" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -509,6 +509,9 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 					sessions.delete(token);
 					return json({ success: true });
 				}
+				if (req.method === "POST" && url.pathname === "/api/database/records/tasks" &&
+					req.headers.get("x-walk-throttle") === body.id)
+					return json({ message: "Please wait", id: body.id }, 429);
 				const result = await query(user.id, url, req.method, body);
 				return json(
 					req.headers.get("accept")?.includes("vnd.pgrst.object")

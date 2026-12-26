@@ -30,7 +30,7 @@ import type { Proposal } from "@/lib/insforge/flow/contract";
 import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { parseChips, type SourceChip } from "@/lib/sources/search";
-import { ChatArtifactView } from "./ChatArtifact";
+import { LazyArtifact } from "./LazyArtifact";
 import { CoachThread, type CoachTools } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
@@ -194,7 +194,7 @@ export type UniversalChatViewProps = {
   notice?: string | null;
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
-  onInput: (text: string) => void;
+  onInput: (text: string, fromMessage?: boolean) => void;
   onSend: () => void;
   /** P07: files added to this chat. */
   uploads?: readonly UploadChip[];
@@ -285,7 +285,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               {turn.content}
             </p>
             {turn.role === "assistant" && turn.artifact ? (
-              <ChatArtifactView artifact={turn.artifact} />
+              <LazyArtifact artifact={turn.artifact} />
             ) : null}
             {turn.role === "assistant" && turn.sources?.length ? (
               <SourceChips sources={turn.sources} />
@@ -818,8 +818,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         notice={notice}
         onModel={setModel}
         onIntensity={setIntensity}
-        onInput={(value) => {
-          setInput(value);
+        onInput={(value, fromMessage) => {
+          coach.write(value, fromMessage);
           setError(null);
           if (!busy) setPhase("");
         }}

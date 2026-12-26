@@ -1,4 +1,6 @@
-import { reason } from "@/lib/insforge/flow/contract";
+import { reason, validId } from "@/lib/insforge/flow/contract";
+import { validDay } from "@/lib/insforge/flow/dates";
+import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
 
 export type OpenSend = Readonly<{
   id: string;
@@ -8,8 +10,11 @@ export type OpenSend = Readonly<{
   projectName?: string;
 }>;
 
+export const unconfirmedMessage = "I can't tell yet if this was saved.";
+
 // An existing ID is the receipt, even if the task has since changed or been removed.
-export async function settleQuickAdd({ send, check, look, create }: {
+export async function settleQuickAdd({ send, check, look, create, refreshAccount }: {
+  refreshAccount?: () => Promise<void>;
   send: OpenSend;
   check: boolean;
   look: (id: string) => Promise<boolean>;
@@ -19,17 +24,48 @@ export async function settleQuickAdd({ send, check, look, create }: {
     if (!check || !(await look(send.id))) await create(send);
     return { kind: "saved" } as const;
   } catch (error) {
-    switch (reason(error)) {
-      case "validation":
-        return { kind: "refused", message: "Check the task title and day." } as const;
-      case "rate-limit":
-        return { kind: "refused", message: "Please wait before trying again." } as const;
-      case "session":
-      case "approval":
-      case "forbidden":
-        throw error; // The workspace clears drafts when access is revoked.
-      default:
-        return { kind: "unknown" } as const;
-    }
+    const denied = (e: unknown) => ["session", "approval", "forbidden"].includes(reason(e));
+    if (denied(error)) await refreshAccount?.().catch((accountError) => {
+      if (denied(accountError)) throw accountError;
+    });
+    return {
+      kind: "unknown",
+      message: reason(error) === "rate-limit"
+        ? "I couldn't check yet. Try Check again in a moment."
+        : unconfirmedMessage,
+    } as const;
   }
 }
+
+// openDrafts discards the whole expired tab before QuickAdd mounts. Reduce it to
+// unconfirmed titles and days in the same account-bound draft. Never renew other drafts or retry an expired ID.
+function recoverExpiredQuickAdds() {
+  const store = tabSessionStore();
+  const key = "tempo:flow:tab:v1";
+  try {
+    const raw = store?.getItem(key);
+    if (!store || !raw) return;
+    const { owner, savedAt, data } = JSON.parse(raw);
+    const now = Date.now();
+    if (!Number.isSafeInteger(savedAt) || now - savedAt < TASK_DRAFT_TTL_MS) return;
+    const pages = [];
+    for (const entry of JSON.parse(data).pages) {
+      if (!Array.isArray(entry)) continue;
+      const [scope, draft] = entry;
+      if (typeof scope !== "string" || !scope.startsWith("form:add:")) continue;
+      const fields = draft?.fields;
+      // An unopened project may still be waiting to show its warning.
+      if (fields?.expired !== "yes" && !(typeof fields?.id === "string" && validId(fields.id))) continue;
+      if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 500) continue;
+      pages.push([scope, {
+        title: draft.title, body: "", inline: "", base: { title: "", body: "" },
+        fields: { expired: "yes", doOn: typeof fields.doOn === "string" && validDay(fields.doOn) ? fields.doOn : "" },
+      }]);
+    }
+    if (pages.length) store.setItem(key, JSON.stringify({ owner, savedAt: now, data: JSON.stringify({ pages }) }));
+  } catch {
+    // Invalid or unavailable tab storage must not block opening the workspace.
+  }
+}
+
+recoverExpiredQuickAdds();
