@@ -2927,12 +2927,14 @@ describe.serial("an amount of a medicine without its name", () => {
     "אקח 20 יחידות כל בוקר", "ניקח 20 יחידות לפני השינה", "תיקחי 20 יחידות בלילה", "אקח 20 יחידות ב-8",
     "לקחת 20 units כל בוקר", "אקח 20 units בערב", "לקחת 20 units אחרי האוכל", "לקחת twenty units היום",
     "Take 20 יחידות every morning", "Take 20 יחידות at night", "Taking 20 יחידות per day", "Took 20 יחידות today",
-    "Take 20 units", "Take 20 units before bed", "Take 20 units with a meal", "Take 20 units at 8", "Take 20 units twice a day", "לקחת 20 יחידות"];
+    "Take 20 units", "Take 20 units before bed", "Take 20 units with a meal", "Take 20 units at 8", "Take 20 units at 8:30 pm", "Take 20 units at 8 and 20", "Take 20 units every 8 hours", "אקח 20 יחידות בשמונה וחצי", "אקח 20 יחידות ב-8 בבוקר", "Take 20 units twice a day", "לקחת 20 יחידות"];
   const ORDINARY = ["Pour 200 ml milk into the bowl", "Add 500 g flour and mix", "Carry the 20 kg bag upstairs", "Run 5 kilometers before lunch", "Take 3 units of biology next year", "Move 20 units to the top shelf",
     "להוסיף 200 מ\"ל חלב לקערה", "לשקול 500 גרם קמח", "לרוץ 5 קילומטר לפני הצהריים", "לקחת 5 יחידות מתמטיקה בשנה הבאה", "לפגוש 20 מג\"בניקים בטקס", "להזיז 10 יחידות למדף העליון",
     "I'm taking 12 units this semester", "She takes 15 units next term", "I took 12 units last spring", "Taking 9 units at the college",
     "Take two units off the shelf for the display", "Take 20 units from the storeroom", "Take three units to the shop", "Take 4 units of maths",
-    "לקחת 2 יחידות מהמחסן לחנות", "אקח 2 יחידות מהמדף", "לקחת 20 units מהמחסן", "ניקח 4 יחידות אנגלית", "Move 20 units today", "להזמין 20 יחידות היום"];
+    "לקחת 2 יחידות מהמחסן לחנות", "אקח 2 יחידות מהמדף", "לקחת 20 units מהמחסן", "ניקח 4 יחידות אנגלית", "Move 20 units today", "להזמין 20 יחידות היום",
+    "Take two units at 50% off", "Take two units at 20% off", "Take two units at 30% off", "לקחת 2 יחידות ב-50 שקל", "לקחת 2 יחידות ב-10 שקל", "לקחת 2 יחידות ב-30 שקל",
+    "Take two units at $10", "Take two units at 10 dollars each", "Take two units at 10 euros", "Take two units at 2 for 1"];
   /** A quote sign inside JSON reads as it was typed, so "is not in there" means it. */
   const typed = (sent: Sent) => sent.flat().map((m) => m.content.replaceAll('\\"', '"')).join("\n");
   const stuck = (text: string, task: object | null = null) => withModel('{"step":"Open the file.","minutes":1}', async (sent) => ({
