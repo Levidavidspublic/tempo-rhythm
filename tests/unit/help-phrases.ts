@@ -10,6 +10,7 @@ export const helpPhrases = [
 ];
 
 export const followUps = [
+  "I'm scared", "I feel bad", "אני מרגישה רע", "הראש מסתובב לי", "אני מפחד", "אני מפחדת",
   "I can't breathe", "I feel dizzy now", "What should I do now?", "I took two more", "should I take more?",
   "more", "another", "again", "I might faint", "My chest hurts", "My heart is racing", "I feel sick",
   "I vomited", "I'm sleepy", "I can't", "My hands are numb", "My vision is blurry", "I'm shaking",
