@@ -1500,6 +1500,7 @@ describe("the rule at its edges", () => {
         const { page, close } = await show({ twice, letters: "own", more: crowd }, width, "reduce");
         await block(page, "Task").waitFor();
         const pill = page.locator(".rule-pill");
+        await page.evaluate(() => window.addEventListener("pointermove", (e) => { (window as Win).handAt = e.clientY; }));
         await seen(pill).toHaveCount(0);
         const wide = width === 1280;
         for (const [y, to] of wide ? [[390, 686], [300, 640], [420, 200]] : [[85, 766], [85, 700], [85, 509], [400, 120]]) {
@@ -1511,11 +1512,14 @@ describe("the rule at its edges", () => {
           const end = Math.min(to, pane.bottom - 14);
           await it.move((it.y + end) / 2);
           await it.move(end);
+          // On a busy machine the last touch comes later. Only then is the card where the hand is.
+          await page.waitForFunction((y) => Math.abs((window as Win).handAt - y) < 1, end);
           await frames(page);
-          const says = (await now(page, "Task")).says;
           await seen(pill).toHaveCount(1);
           const where = [how, width, twice, y, to];
-          expect([where, (await pill.textContent())!.replace(" – ", "-")]).toEqual([where, says]);
+          // Both read in one moment.
+          const [says, told] = await block(page, "Task").evaluate((el) => [/\d+:\d+ – \d+:\d+/.exec(el.textContent!)![0], document.querySelector(".rule-pill")!.textContent!].map((t) => t.replace(" – ", "-")));
+          expect([where, told]).toEqual([where, says]);
           const box = (await pill.boundingBox())!;
           expect([where, within(box, pane)]).toEqual([where, true]);
           expect([where, await cut(page, ".rule-pill")]).toEqual([where, []]);
