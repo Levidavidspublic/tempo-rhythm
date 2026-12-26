@@ -145,7 +145,7 @@ export function buildChatBody(
   const s = INTENSITY_SETTINGS[input.intensity];
   const body: Record<string, unknown> = {
     model,
-    messages: input.messages,
+    messages: input.messages.map(({ role, content }) => ({ role, content })),
     max_tokens: input.maxTokens ?? s.maxTokens,
   };
   if (withReasoning) body.reasoning_effort = s.reasoningEffort;
