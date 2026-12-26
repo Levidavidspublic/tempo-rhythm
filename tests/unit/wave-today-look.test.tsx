@@ -1352,21 +1352,8 @@ describe("the rule at its edges", () => {
     const day = card.closest(".rule-day")!;
     (day.scrollHeight > day.clientHeight + 1 ? day : document.querySelector(".content")!).scrollBy(0, card.getBoundingClientRect().top - Number(y));
   }, [title, y] as const);
-  /** One hand on a card: a finger by the browser's own touch, or the mouse. */
-  async function hand(page: Page, title: string, how: "mouse" | "finger") {
-    const box = (await block(page, title).locator(".rule-handle").boundingBox())!;
-    const x = Math.min(box.x + box.width / 2, page.viewportSize()!.width - 6), y = box.y + 14;
-    const cdp = await page.context().newCDPSession(page);
-    const send = (type: "touchStart" | "touchMove" | "touchEnd", to?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to === undefined ? [] : [{ x, y: to }] });
-    if (how === "finger") await send("touchStart", y); else { await page.mouse.move(x, y); await page.mouse.down(); }
-    return {
-      x, y,
-      move: (to: number) => how === "finger" ? send("touchMove", to) : page.mouse.move(x, to),
-      drop: () => how === "finger" ? send("touchEnd") : page.mouse.up(),
-    };
-  }
-  /** What the card says now, and where everything else stands. */
-  const now = (page: Page, title: string) => page.evaluate((title) => {
+  /** What the card says now, and where everything else stands. It runs in the page. */
+  const reading = (title: string) => {
     const all = [...document.querySelectorAll<HTMLElement>(".rule .rule-item")];
     const card = all.find((el) => el.querySelector("bdi")?.textContent === title)!;
     const place = (el: Element) => { const b = el.getBoundingClientRect(); return el.className.split(" ")[0] + (el.querySelector("bdi")?.textContent ?? "") + " " + [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 4) / 4).join(" "); };
@@ -1375,7 +1362,32 @@ describe("the rule at its edges", () => {
       says: /\d+:\d+ – \d+:\d+/.exec(card.textContent!)![0].replace(" – ", "-"),
       still: [...all.filter((el) => el !== card), ...document.querySelectorAll(".rule, .rule-free, .rule-mark, .rule-now, .rule-part h3")].map(place).join("|"),
     };
-  }, title);
+  };
+  const now = (page: Page, title: string) => page.evaluate(reading, title);
+  /** One hand on a card: a finger by the browser's own touch, or the mouse. */
+  async function hand(page: Page, title: string, how: "mouse" | "finger") {
+    const box = (await block(page, title).locator(".rule-handle").boundingBox())!;
+    const x = Math.min(box.x + box.width / 2, page.viewportSize()!.width - 6), y = box.y + 14;
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", to?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to === undefined ? [] : [{ x, y: to }] });
+    if (how === "mouse") await page.mouse.move(x, y);
+    // Read in the press itself, by the window and so before the handle hears of it. No moment after it stays unseen,
+    // and the clock cannot tick in between.
+    await page.evaluate(`{
+      const reading = ${reading};
+      window.pressed = undefined;
+      window.addEventListener("pointerdown", () => { window.pressed = reading(${JSON.stringify(title)}); }, { capture: true, once: true });
+    }`);
+    if (how === "finger") await send("touchStart", y); else await page.mouse.down();
+    await page.waitForFunction(() => (window as Win).pressed);
+    return {
+      x, y,
+      /** Where everything stood when the hand came down. */
+      pressed: await page.evaluate(() => (window as Win).pressed as ReturnType<typeof reading>),
+      move: (to: number) => how === "finger" ? send("touchMove", to) : page.mouse.move(x, to),
+      drop: () => how === "finger" ? send("touchEnd") : page.mouse.up(),
+    };
+  }
   /** What stands somewhere else than before, by name. */
   const changed = (old: { still: string }, next: { still: string }) => {
     const before = old.still.split("|"), after = next.still.split("|");
@@ -1395,12 +1407,11 @@ describe("the rule at its edges", () => {
         expect(Math.abs(card.y - 85)).toBeLessThan(2);
         const it = await hand(page, "Task", how);
         await page.waitForTimeout(100);
-        const before = await now(page, "Task");
         await it.move(it.y + tick - card.y);
         await page.waitForTimeout(300);
         let shown = await now(page, "Task");
         expect([width, shown.lifted, shown.says]).toEqual([width, true, "13:00-13:15"]);
-        expect(shown.still).toBe(before.still);
+        expect([width, changed(it.pressed, shown)]).toEqual([width, []]);
         if (scrolled) {
           // The page scrolls under a hand that stands still. The card says the new time before it is let go.
           await page.evaluate(() => document.querySelector(".content")!.scrollBy(0, 144));
@@ -1426,12 +1437,10 @@ describe("the rule at its edges", () => {
           await frames(page);
           const it = await hand(page, "Task", how);
           await frames(page);
-          // From here on everything stands still. Before it the red weight may still go on with the clock.
-          const old = await now(page, "Task");
           await it.move(Math.min(760, Math.max(75, it.y + way)));
           await frames(page);
           const shown = await now(page, "Task");
-          expect([how, y, way, changed(old, shown)]).toEqual([how, y, way, []]);
+          expect([how, y, way, changed(it.pressed, shown)]).toEqual([how, y, way, []]);
           await it.drop();
           await idle(page);
           await page.keyboard.press("Escape");
@@ -1630,25 +1639,51 @@ describe("the rule at its edges", () => {
         const { page, close } = await show({ twice, letters, locale, more, now: night ? "2026-12-27T00:10:00+02:00" : undefined }, width);
         await block(page, String(more[0][0])).waitFor();
         const where = [width, twice, night];
+        // What each one says, written out here and not taken from the app.
+        const clock = (time: string) => {
+          const [h, m] = time.split(":").map(Number);
+          return locale === "en-US" ? `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}` : `${h}:${String(m).padStart(2, "0")}`;
+        };
+        const says: Record<string, [string, string, string, string]> = {
+          Night: ["yesterday ", "23:30", "today ", "00:30"], "Early on": ["", "01:00", "", "01:15"], Late: ["", "23:45", "tomorrow ", "00:00"],
+          "Wrap-up": ["", "23:45", "tomorrow ", "00:00"], Party: ["", "22:30", "", "22:45"], Over: ["", "23:00", "tomorrow ", "00:45"],
+          "Send Maya the invoice for December": ["", "20:00", "", "21:00"],
+        };
         for (const [title] of more) {
           const card = `.rule .rule-item:has(bdi:text-is("${title}"))`;
           if (!(await page.locator(card).count())) continue;
           await page.locator(card).evaluate((el) => el.scrollIntoView({ block: "center" }));
           expect([where, title, await cut(page, card + " small")]).toEqual([where, title, []]);
-          // The last digit is inside the card and painted.
-          expect([where, title, await page.locator(card).evaluate((el) => {
+          const [fromDay, from, toDay, to] = says[String(title)];
+          const range = `${fromDay}${clock(from)} – ${toDay}${clock(to)}`;
+          const label = await page.locator(card).evaluate((el) => {
+            const seen: string[] = [];
             const walk = document.createTreeWalker(el.querySelector("small")!, NodeFilter.SHOW_TEXT);
-            let last: DOMRect | undefined, sign = "";
+            while (walk.nextNode()) if (!walk.currentNode.parentElement!.closest(".sr-only")) seen.push(walk.currentNode.textContent!);
+            const card = el as HTMLElement;
+            return { text: seen.join("").trim(), state: card.dataset.state, oneLine: card.dataset.line === "true", half: card.style.getPropertyValue("--lanes") === "2" };
+          });
+          // A compact card has one line, or half the width, and says only its start, or "now". Every other card says its range.
+          const compact = (label.oneLine || label.half) && !label.text.includes("–");
+          expect([where, title, compact ? "compact" : "range", label.text]).toEqual([where, title, compact ? "compact" : "range",
+            compact ? (label.state === "now" ? "now" : fromDay ? "never" : clock(from)) : range + (label.state === "now" ? " · now" : "")]);
+          // Its last digit and its last sign are inside the card and painted.
+          const end = compact ? label.text : range;
+          expect([where, title, await page.locator(card).evaluate((el, end) => {
+            const walk = document.createTreeWalker(el.querySelector("small")!, NodeFilter.SHOW_TEXT);
             while (walk.nextNode()) {
               const text = walk.currentNode as Text;
-              if (text.parentElement!.closest(".sr-only")) continue;
-              for (let i = 0; i < text.length; i++) if (/\d/.test(text.data[i])) { const one = document.createRange(); one.setStart(text, i); one.setEnd(text, i + 1); last = one.getBoundingClientRect(); sign = text.data[i]; }
+              const at = text.parentElement!.closest(".sr-only") ? -1 : text.data.indexOf(end);
+              if (at < 0) continue;
+              const digit = at + end.search(/\d(?=\D*$)/), box = el.getBoundingClientRect();
+              return [digit < at ? at : digit, at + end.length - 1].map((i) => {
+                const one = document.createRange(); one.setStart(text, i); one.setEnd(text, i + 1);
+                const b = one.getBoundingClientRect(), x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2;
+                return y < box.bottom - 2 && b.right <= box.right && el.contains(document.elementFromPoint(x, y));
+              });
             }
-            // What runs now says "now" where there is room for one line.
-            if (!last) return (el as HTMLElement).dataset.line === "true" && (el as HTMLElement).dataset.state === "now" ? true : "no digit";
-            const box = el.getBoundingClientRect(), x = (last.left + last.right) / 2, y = (last.top + last.bottom) / 2;
-            return y < box.bottom - 2 && last.right <= box.right && el.contains(document.elementFromPoint(x, y)) ? true : sign;
-          })]).toEqual([where, title, true]);
+            return "not found";
+          }, end)]).toEqual([where, title, [true, true]]);
         }
         const boxes = await page.locator(".rule :is(.rule-item, .rule-more, .rule-free)").evaluateAll((all) => all.map((el) => ({ what: el.textContent, ...el.getBoundingClientRect().toJSON() })));
         for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1))
