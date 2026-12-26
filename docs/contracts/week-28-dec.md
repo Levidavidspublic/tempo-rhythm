@@ -85,7 +85,7 @@ branch
 - A finding is repaired on the same branch, the other company looks at that change, then CodeRabbit is asked once more. Answer every open thread and name the commit that repairs it. Else the approval does not come (tried on #2338).
 - **Never push while a review runs.** It ends the review without a verdict (tried on #2338).
 - The preview may move before five for a repair that testers wait for, and for the last step before a release.
-- **If CodeRabbit is away or its allowance is used up,** building and merging go on. The preview and the live site wait.
+- **If CodeRabbit is away or its allowance is used up,** building goes on, and branches may still be merged into the work branch. Each of those commits goes on a list "no CodeRabbit yet" in the status. The preview and the live site do not move until CodeRabbit has approved everything on that list, in one pull request at most 280 files.
 
 **What CodeRabbit takes.** The account has the Advanced plan. The two reviews on #2338 showed no charge, so they look included (LIKELY). At most [300 files in one review](https://docs.coderabbit.ai/management/usage-based-addon). [Ten reviews an hour, fewer after 50 in a week, one an hour after 80](https://docs.coderabbit.ai/management/rate-limits). UNKNOWN: whether OmniAgent's reviews count in the same week. So ask once for each head, and put branches of a few files together. Never use "Review on demand using usage pricing" or `--use-credits`. If a review shows a charge, stop asking and write it under NEEDS AMIT.
 
@@ -103,10 +103,13 @@ P4 what people see now does not change until part 3 is live
 S1 part 1: database, access, safety, AI and the shared code
    part 2: server routes and helpers
    part 3: screens and the switch
-S2 one pull request into integration for each part, one after the other
+S2 one pull request into integration for each part, one after the other.
+   Its title starts with [DO NOT MERGE], so GitHub cannot merge it by itself
+   before CodeRabbit answered (merge-gate.yml)
 S3 comment "@coderabbitai review" once on the head
 S4 repair what it finds, answer every thread, ask once more
-S5 merge when all is green AND CodeRabbit says APPROVED on that exact head
+S5 when all is green AND CodeRabbit says APPROVED on that exact head:
+   take [DO NOT MERGE] out of the title and merge
 S6 the release pull request for that part, integration into release,
    as docs/RELEASE.md says, with the second CodeRabbit review
 S7 Amit adds the label release-approved. Then the lead merges it
@@ -154,7 +157,7 @@ Paths are under `apps/web/` unless they start with another folder. Every row als
 | 35 | As a tester: have the $20 plan for free. As Amit: give a plan with one press | Approvals, and one line in the person's own menu. `components/flow/Access.tsx`, `lib/access/**`, `lib/server/ops/flow/access.ts`, one migration | A new person signs up on the link and waits. The admin presses Approve, then "Give the $20 plan". The person reloads: "The $20 plan, free. You are a tester." No card is asked for. Reload, sign out and in: still there. Amit's own account shows "The $50 plan". Nobody sees a tool that does not work yet, so live voice does not show. Press "End plan": the person keeps every word they wrote. A normal account cannot give itself a plan, also not by calling the server directly. Read the row back: who gave it, and when | all but 11 and 31. Before 11 and 36 | How long the gift lasts: OPEN, question 6 |
 | 36 | Use Tempo without one busy person using up the day for everybody | No screen of its own. `lib/ai/budget.ts`, one migration | Two limits, each with its own count: for every tester, and for Amit's side together (he, the agent account, all test runs). An invented tester reaches the limit: a calm sentence says when it goes on, and nothing they typed is lost. A second tester and Amit still get answers. Two requests at the same moment cannot pass the limit together. All older limit tests still pass | all but 35. After 35 | No. The numbers are in section 7 |
 
-**Rows 1 to 11, 35 and 36 are the minimum, by Monday.**
+**Rows 1 to 8, 11, 35 and 36 are the minimum, by Monday.** Rows 9 and 10 come in stage 2.
 
 ### Missing, for after the first testers
 
