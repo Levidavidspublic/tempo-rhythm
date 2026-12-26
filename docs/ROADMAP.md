@@ -141,8 +141,8 @@ The dates in steps 1, 2 and 4 are Amit's, 26 December.
 
 | Step | When | What a person gets | Ready when |
 |---|---|---|---|
-| 1. All original goals, on the live site | **Monday 28 December** | Testers sign up on tempoflow.dev, Amit approves them and gives them premium for free. Every screen is polished | stage 1 and section 2b of [week-28-dec.md](./contracts/week-28-dec.md), gate G-1 (PRD §13.4) passed or changed in writing by Amit, and his two steps for each release |
-| 2. The clunky version | **7 January** | The agents went on after Monday. All 18 features are in, some still rough: plan my week, both plans, payment in test mode, the phone app's shell, self-hosting | each row passes its done check on the test link |
+| 1. All original goals, on the live site | **Monday 28 December** | Testers sign up on tempoflow.dev, Amit approves them and gives them the $20 plan for free. Every screen is polished | stage 1 and section 2b of [week-28-dec.md](./contracts/week-28-dec.md), gate G-1 (PRD §13.4) passed or changed in writing by Amit, and his label on each release |
+| 2. The clunky version | **7 January** | The agents went on after Monday. All 19 features are in, some still rough: plan my week, both plans, payment in test mode, the phone app's shell, self-hosting | each row passes its done check on the test link |
 | 3. Maintenance | from 7 January, every day | It keeps working, and gets a little better each week | section 5b of the build plan |
 | 4. Second stage of the soft launch | **10 January**, hoped for | Mini marketing. New people come in groups from the waiting list | the front page is true, and Amit has passed goal 16 himself |
 | 5. First paying people | when Amit says yes to live payments | The $20 plan | the written DeepInfra agreement (PRD §7), one real payment and one refund, done by Amit |

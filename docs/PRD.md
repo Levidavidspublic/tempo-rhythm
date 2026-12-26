@@ -518,7 +518,7 @@ Decided: $20 is the essential plan and stays affordable. $50 adds live voice (Am
 - A larger plan, where Tempo does things for the person, comes later.
 - OPEN: whether the $1 trial stays.
 
-**Testers (Amit, 26 December):** he approves a person and gives them the premium plan for free, like a voucher. Row 35 of the [build plan](./contracts/week-28-dec.md).
+**In the test (Amit, 26 December, 22:14):** he approves a person and gives them the $20 plan for free, like a voucher. He himself has the $50 plan. Nobody sees a tool that does not work yet. The limits on AI use are in the [build plan](./contracts/week-28-dec.md), section 7.
 
 ### 16.4 "Plan my week"
 
