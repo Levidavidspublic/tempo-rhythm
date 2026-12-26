@@ -4,7 +4,9 @@ import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
 import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
+import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { Workspace } from "./App";
+import { AccountDeleted } from "./DeleteAccount";
 import { openDrafts } from "./Pages";
 import { Button, Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
@@ -63,13 +65,17 @@ export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   const [session, setSession] = useState<Approved>();
   const owner = useRef<string | null>(null);
+  // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
+  const person = useRef<string | null>(null);
+  const [gone, setGone] = useState<string>();
+  useEffect(() => watchGone((id) => id === person.current && setGone(id)), []);
   const retry = () => setLive(browserAdapter(createTempoBackend));
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    if (leaving) return;
+    if (leaving || gone) return;
     let epoch = 0;
     // A discarded tab can wake with storage but no mounted workspace. Use its
     // owner only for cleanup, never to authorize access or display the draft.
@@ -81,6 +87,14 @@ export function LiveFlow({ path }: { path: string }) {
       } catch {
         // Storage is optional.
       }
+    }
+    person.current ??= owner.current;
+    /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
+    async function wasDeleted(token: number) {
+      const id = person.current;
+      if (!id || !(await isGone(id)) || token !== epoch) return false;
+      announceGone(id);
+      return true;
     }
     function forgetCoach() {
       const id = owner.current;
@@ -119,19 +133,24 @@ export function LiveFlow({ path }: { path: string }) {
         if (next.status === "approved") {
           // openDrafts also rejects a different owner on the next mount.
           owner.current = next.account.user.id;
+          person.current = next.account.user.id;
           try {
             localStorage.removeItem(signOutKey(next.account.user.id));
           } catch {
             // Access has already been checked independently.
           }
           setSession(next);
+          void keepTicket(next.account.user.id);
         } else {
+          // First the stronger reason: a deleted account loses every word here, a signed-out one only the live draft.
+          if (await wasDeleted(token)) return;
+          if (token !== epoch) return;
           forgetCoach();
           setSession(undefined);
           location.replace("/sign-in");
         }
       } catch {
-        if (token !== epoch) return;
+        if (token !== epoch || (await wasDeleted(token)) || token !== epoch) return;
         // A proxy 403 can also mean the upstream check failed. Keep the draft.
         setSession(undefined);
         setFailed(true);
@@ -155,7 +174,7 @@ export function LiveFlow({ path }: { path: string }) {
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [live, leaving]);
+  }, [live, leaving, gone]);
 
   function leave() {
     setLeaving(true);
@@ -171,6 +190,8 @@ export function LiveFlow({ path }: { path: string }) {
     );
   }
 
+  // Before everything else, also when a sign-out came first: that says less than what happened.
+  if (gone) return <AccountDeleted id={gone} />;
   if (failed)
     return (
       <main className="tp-auth">

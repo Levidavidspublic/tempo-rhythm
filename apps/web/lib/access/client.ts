@@ -37,6 +37,22 @@ export type Visit = {
   costUsd: number;
 };
 
+/**
+ * Was an account deleted? `deleted`: it was read back, and it is gone. `here`: it is there at this moment, and more
+ * nobody can know. `expired`: this browser may not ask any more. `unsure`: the look itself gave no answer.
+ * `switched`: another account is signed in now, and the server stopped this try before it sent anything on.
+ */
+export type Gone = "deleted" | "here" | "expired" | "unsure" | "switched";
+/** Carries the ticket of someone who asks that about their own account. */
+export const GONE_HEADER = "x-tempo-gone";
+
 /** `flowAreas` in contract.ts is frozen and does not name this area yet. */
-export const callAccess = <T = Record<string, unknown>>(op: string, input: Record<string, unknown> = {}) =>
-  callFlow<T>("access" as FlowArea, op, input);
+export const callAccess = <T = Record<string, unknown>>(
+  op: string,
+  input: Record<string, unknown> = {},
+  send?: typeof fetch
+) => callFlow<T>("access" as FlowArea, op, input, send);
+
+// The sign-in page loads this file. A tab that is sent there after its account is gone clears up like the others.
+if (typeof window !== "undefined" && window.location?.pathname === "/sign-in")
+  void import("./gone").then(({ clearIfGone }) => clearIfGone()).catch(() => {});

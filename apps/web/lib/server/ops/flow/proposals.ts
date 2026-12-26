@@ -16,7 +16,7 @@ import { readBodyLimited } from "../../read-body";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
 /** `u` is the owner from the session. Never read an owner from `input`. */
-export type AreaCall = { u: string; op: string; input: Input; db: Rpc };
+export type AreaCall = { u: string; op: string; input: Input; db: Rpc; /** For an area that has to ask again who is signed in. */ request?: NextRequest };
 export type AreaHandler = (call: AreaCall) => Promise<unknown>;
 
 /** Runs one SQL function. A refusal, {error: FailureCode}, is thrown as that failure. */
@@ -118,7 +118,7 @@ export async function flowRoute(
       if (!DECISIONS.has(decision)) return refuse("validation");
       return reply(await decide(db, u, decision, input));
     }
-    return reply(await area({ u, op, input, db }));
+    return reply(await area({ u, op, input, db, request }));
   } catch (error) {
     // Only our own codes leave the server, never a message.
     const code = reason(error);
