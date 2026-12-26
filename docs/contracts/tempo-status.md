@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 21:31 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 22:03 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,11 @@ NEEDS AMIT later, once for each release: his own label release-approved on the r
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+22:03 (26 Dec) PART 1 FOR THE LIVE SITE IS OPEN: draft pull request #2341 into integration (ticket #2340), 253 files, each the same as in the proved wave. CodeRabbit is asked once for this commit (8d3645a). Scope, config and secret checks are green, the longer ones run. It is NOT merged before Amit's yes on the preview database (NEEDS AMIT).
+  Its two fallen browser tests: one passes in both reruns, the other also falls on integration as it is now on the busy build machine. GitHub's own run decides.
+  TRAIN 104 STOPPED, nothing merged. THE CAUSE OF THE COACH STEP IS FOUND, and it is the test, not the app: another step gives that person a time zone where it is always about eight in the morning. Between 21:00 and 22:00 UTC that is already tomorrow, so the task written for "today" was not on their Today. It passed at 20:21, fell at 21:13 and 21:50 and passed again after 22:00 UTC, as the cause says. In the same repeat one step of the messages fell, because it ran over midnight.
+  The repair of the step is fix/tempo-coach-other-day 9bb0fee, at its second look by Astra (the first look found that a second fault could hide the first). TRAIN 105 starts by itself when it passes: the four branches of 104 and this one.
+  Short tests of one file no longer wait behind long walks on the build machine: some had waited 40 minutes.
 21:31 (26 Dec) TRAIN 103 FAIL, nothing merged. On the desktop every check was true (8,260 tests, 41 SQL fixtures, build, scans) except the walk. The steps about time zones that had timed out all passed in the repeat. The group with Coach, Jobs and "bring yourself in" passed every step the first time, but its process ended with an error, so the rule ran it again, and there one step fell at 390: "the Coach knows the list of Today", where a second person signs in on the same browser. After it the browser stayed signed in as that second person, so the later steps fell too.
   CAUSE NOT KNOWN YET: that one step runs again on the boat with its answer written down.
   TRAIN 104 sent: the same three branches and fix/tempo-elsewhere 8a6eeb0.
