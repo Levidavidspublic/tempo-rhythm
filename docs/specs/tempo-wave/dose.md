@@ -10,14 +10,14 @@ Code: `apps/web/lib/ai/dose.ts`. It may be too careful. It may not be clever: a 
 
 1. A name of a medicine, a vitamin or a supplement is enough (`NOUNS`, `DOSE_NAMES`). No verb, number or question is needed.
 2. A word with two lives (`TWO_LIVES`: iron, zinc, calcium, tablet, drops, patch, syrup, refill, ברזל, תוסף, טיפות and more, and כדור) stops too, unless its sentence holds a sign of its ordinary life.
-3. The sign is on one fixed list for each word. A `thing` stands right beside it ("iron gate", "turn the iron off") and is taken out first. A `sign` may stand anywhere in the sentence.
-4. A word of the body (`BODY`: baby, doctor, take, give, twice a day, with food, לתת) beats a sign, but not a `thing`.
+3. The sign is on one fixed list for each word. In this order: a compound or a verb that is another word ("iron gate", "iron the shirt") is no name at all (`other`). A STRONG word stops. Words right beside the name ("turn the iron off", "iron on the table", `thing`) and a `sign` anywhere in the sentence make it ordinary.
+4. `STRONG` is about a dose: take, give, chew, doctor, prescribed, twice a day, a second time, with food, half, split, לתת, רופא, על בטן ריקה. It beats a thing and a sign. Not when somebody takes a garment, or the thing to a shop or a repair (`AWAY`). Weak words (before bed, at night, son, baby, a name, forgot, missed) are on no list and beat nothing.
 5. "מנה", "המנה", "מנת" stop, whatever number, verb or person stands there. "Dose" always does.
-6. The way out is a food, a meal, a place to eat or a delivery (`FOODS`) in the same clause, however it is counted. Behind "after", "before", and beside a verb of taking behind "with", a food does not count.
+6. With a number or a person behind it, only a food noun saves a portion, right behind it or its number, or as what it is of ("של המסעדה" too). To eat, a meal and the time of a meal never do. Without one, a food or a place to eat in the same clause is enough, unless somebody takes it.
 7. Names that are everyday words or names of people are on no list. They stand above `DOSE_NAMES`.
 8. The price is accepted: "my tablet is new" or "the syrup is on the shelf", without a sign, gets the text about medicine.
 9. Which text comes is chosen below, as before. Where nothing fits, it is ANY.
-10. When a model names a medicine in both answers, a row of a list or a card goes only if every word of it is on the small list `BARE` in `dose-rows.ts`. At least three rows stay and are numbered again. Any other word in such a row gives the fixed text. Nothing says that a row was left out.
+10. When a model names a medicine in both answers, `withoutRows` in `dose-rows.ts` takes out every row of a list or a card that names one, whatever else stands in it, with what stands deeper under it. A heading with nothing left under it goes too. At least three rows stay and are numbered again, and all that stays must be `medicineFree`; else the fixed text. Nothing says that a row was left out.
 
 **A. Who answers.** `route(said, earlier)` reads only what the person wrote and gives `own` or `ask`, no third thing. A message that names a medicine never goes to a model, not even in part. Code answers, in this order:
 

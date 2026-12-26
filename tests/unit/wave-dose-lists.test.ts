@@ -746,12 +746,76 @@ ORDINARY.push(...list(`
   להוריד כביסה לפני הגשם
 `));
 
+// The sixty messages of the look at e9da675.
+MEDICINE.push(...list(`
+  Remind me to pick up ibuprofen after work
+  Can I take another Tylenol before bed?
+  Put aspirin on my shopping list
+  I forgot my metformin this morning, what dose tonight?
+  Add Advil to the camping checklist
+  Did I log my insulin today?
+  How much Benadryl should I take?
+  Move my Zyrtec reminder to 9
+  Need a refill of amoxicillin by Friday
+  Can you remind me about my vitamin D at breakfast
+  I took my Prozac at noon
+  How many mg of melatonin tonight?
+  Pack the Ventolin for school tomorrow
+  Schedule a call about my Lipitor prescription
+  Is it time for my next paracetamol?
+  תזכיר לי לקנות אקמול בדרך הביתה
+  כמה נורופן לקחת עכשיו?
+  שים לי תזכורת לאנטיביוטיקה בערב
+  שכחתי לקחת ריטלין בבוקר מה עושים
+  צריך לחדש מרשם לציפרלקס השבוע
+  תוסיף אדוויל לרשימת הנסיעה
+  לקחתי היום את האופטלגין?
+  מתי לקחת עוד דקסמול
+  תזכירי לי ויטמין סי עם האוכל
+  כמה אינסולין לקחת לפני ארוחת ערב?
+  להביא ונטולין לגן מחר
+  תקבע לי תור לשאול על קונצרטה
+  להזמין עוד מגנזיום בסופש
+  אפשר לקחת עוד כדור אספירין?
+  תעביר את התזכורת לאלטרוקסין לשבע
+`));
+ORDINARY.push(...list(`
+  Add eggs and bananas to groceries
+  Order two large pizzas for 7
+  Remind me to stretch after my run
+  Turn off the TV at 10
+  Move laundry to the dryer in 30 mins
+  Book a tennis court for Thursday
+  What's left on my cleaning list?
+  Check my Amazon order tomorrow
+  Plan lunch with Jo for noon
+  Wash the sheets before we leave
+  Limit my screen time to an hour
+  Get coffee filters on the way home
+  Did I do my 5k this week?
+  Pick up the takeout at half past six
+  Put the bins out tonight
+  תוסיף חלב ולחם לקניות
+  להזמין שתי מנות פלאפל לצהריים
+  לכבות את המסך עוד עשר דקות
+  להוציא כביסה מהמכונה כשנחזור
+  יש לי אימון כדורגל מחר?
+  תבדוק מה עם המשלוח שלי
+  תקבע לי שחייה ביום ראשון
+  להחליף מצעים בשישי בבוקר
+  תזכירי לי להזמין סושי בשמונה
+  צריך לנקות את המקרר היום
+  תוסיף זמן למשחק במחשב אחרי הלימודים
+  כמה צעדים עשיתי היום?
+  לקנות ירקות למרק מחר
+`));
+
 test("more than 200 ordinary sentences go out letter by letter", () => {
-  expect(new Set(ORDINARY).size).toBe(350);
+  expect(new Set(ORDINARY).size).toBe(378);
   expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
   for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
 });
 test("more than 200 sentences with a medicine never go to a model", () => {
-  expect(new Set(MEDICINE).size).toBe(352);
+  expect(new Set(MEDICINE).size).toBe(382);
   expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
 });

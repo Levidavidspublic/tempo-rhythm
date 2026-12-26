@@ -130,7 +130,7 @@ describe("any other sentence stays letter by letter", () => {
   for (const text of TEXTS) for (const said of [F, "hello"]) test(JSON.stringify([said.slice(0, 5), text]), () => expect(withoutMedicine(text, { said })).toBe(text));
 });
 /** Now also a question about a dose. */
-const NOW_ASKED = ["I take two pills at 8", "Pick up my prescription, I forgot it", "I am late for work, and I need to buy medicine", "When do I take my medication?", "I forgot my tablet and its charger at home", "I need to move my medication appointment"];
+const NOW_ASKED = ["I take two pills at 8", "Pick up my prescription, I forgot it", "I am late for work, and I need to buy medicine", "When do I take my medication?", "I need to move my medication appointment"];
 /** Now also a medicine: only fetching one is not. */
 const NOW_MEDICINE = ["Take medicine to the pharmacy", "Clean the medicine cabinet", "Research medication options"];
 test("the questions and the tasks of round 1", () => {

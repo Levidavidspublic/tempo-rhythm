@@ -6,7 +6,7 @@ import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
 
-const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|${english(`${NOUNS[0]}|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram|statin|sartan|mycin|gliptin|glutide)`)}`, he(NOUNS[1])];
+const [SURE_EN, SURE_HE] = [`(?:cough|cold|flu) syrups?|(?:nicotine|pain) patch(?:es)?|\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|${english(`${NOUNS[0]}|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram|statin|sartan|mycin|gliptin|glutide)`)}`, `${he(NOUNS[1])}|סירופ(?:ים)? (?:ל|נגד )ה?(?:שיעול|צינון|שפעת)`];
 const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `${he("כדור|סירופ|טבליה|טבלייה")}|${SURE_HE}`];
 const MEDICINE = words(SURE_EN, SURE_HE);
 const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?:ped|ping)?|swallow|wait|have|leave";
@@ -41,7 +41,7 @@ const AMOUNT = /(?<!\p{L})(?:mg|mcg|ml|milli(?:gram|liter|litre)s?|(?:\d+|one|tw
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false) => {
   const t = asPills(sentence.replace(BOX, "box"));
-  return MEDICINE.test(t) || isTwoLives(t) || (t.includes("כדור") && (t !== sentence.replace(BOX, "box") || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t) || QUESTION.test(t), TAKING.test(t)));
+  return MEDICINE.test(t) || isTwoLives(t) || (t.includes("כדור") && (t !== sentence.replace(BOX, "box") || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
