@@ -72,7 +72,7 @@ Tested on the code of `0a953404` first, in the same file. Try 2 changed b, c and
 |---|---|---|
 | a | The app and its scheduler are stopped while the migration or the undo runs. Both say so in the first line. The locks and the guard stay: the guard is what keeps the older product from going on with a team later | "the migration and its undo say first that the app and its scheduler are stopped" |
 | b | A start that waits for another one answers within 60 seconds, from the first line of `startTeam`. A call takes 10 seconds at most and is not tried again. The clock is read before and after every pause, and no call begins after second 48 | "a start answers within 60 seconds in all, from its first line, with few calls" |
-| c | A line of at most 80 letters whose letters begin with one of our titles gets the note, whatever follows. At most ten lines get it. Our own line above the draft speaks for all of it, also where a note does not show. Nothing is erased, and no pattern gets slow on a broken draft. When the page would pass the 12,000 characters of the database, our own names, roles and parts are cut at 60 characters instead of 200. Two agents whose names then look the same, or always did, have their number in front, "1. " and "2. " | "the draft keeps every word, and a title like ours says whose it is", "a broken draft of any length is read at once", "ten lines at most get the note, and the draft with its lists fits the database", "our line speaks for every heading of the draft, also when a note does not show", "two agents that look the same have their number, in both lists and in every sentence" |
+| c | A line of at most 80 letters whose letters begin with one of our titles gets the note, whatever follows. At most ten lines get it. Our own line above the draft speaks for all of it, also where a note does not show. Nothing is erased, and no pattern gets slow on a broken draft. When the page would pass the 12,000 characters of the database, our own names, roles and parts are cut at 60 characters instead of 200, and at 40 when that is not enough. Both agents always have their number in front, "1. " and "2. ", in both lists: names are not compared, because two can look the same and be written differently | "the draft keeps every word, and a title like ours says whose it is", "a broken draft of any length is read at once", "ten lines at most get the note, and the draft with its lists fits the database", "our line speaks for every heading of the draft, also when a note does not show", "two agents always have their number, in both lists and in every sentence" |
 | d | A saved line of a team says what happened, "Work on “Dinner” went on.", and names no agent. Who works and who waits stands in the live line of the page of agents, which is worked out each time, and in the updates of the agents themselves | "the line of a team names who works now, and else who waits for a yes", "after an undo, a tick and the return the page says the real state" |
 | e | The owner of `jobs_team_plans` keeps DELETE. A deleted person leaves nothing in the tables of a team. This held before; the test is new, and fails when the right or the link is taken away | "a deleted person takes the team, the plan under way and the messages along" |
 
@@ -80,7 +80,21 @@ Tested on the code of `0a953404` first, in the same file. Try 2 changed b, c and
 
 The model has its own limit for each answer (`provider.ts`, 180 seconds). So the start that plans can take longer than the one that waits for it, which then hears "Please wait".
 
-All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts:28`. The check of `lib/ai/dose.ts` belongs there, as one line, when `fix/tempo-dose` is merged.
+All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts`. The rules below stand right behind it, at each of the four places.
+
+### The safety rules of a team
+
+A team is a job and gets what a job has (`dose.md`). The helpers are those of `coach.ts`: `saidOf`, `checked` and `askOr`. The tests begin with "safety:".
+
+| | Rule |
+|---|---|
+| Start | The help panel stands in front of "Plan it for two" (`HelpFirst`, the same one as for a job). Nothing is sent while it stands |
+| Plan | An emergency in the goal fails before any call and claims no place. A part that says a medicine counts as not given: one second try, then "unavailable". A mark of the model is "unavailable" at once |
+| Step | As a step of a job. What was said is the goal of the team and the part of the agent |
+| Join | An emergency in the goal, in a result of either agent or as the mark makes the page the help text alone, without our lists, so the page still knows it. A draft that is Tempo's own medicine text stands alone too. When the goal speaks of a dose, Tempo's sentence stands above our lists and counts into the 12,000 characters |
+| Page | A draft that is the help text shows the help panel under its card |
+
+**Who wrote what stands in our own lists.** Names, roles and the goal are the person's words, or the name that Tempo gave a built-in agent. The steps are the fixed sentences of `planner.ts`; a model only chooses among them. The part of an agent is the one thing a model wrote. It is checked in `planTeam`, before it is saved. A team that was planned before this rule keeps its parts as they are.
 
 ## Where it differs from the plan below
 
