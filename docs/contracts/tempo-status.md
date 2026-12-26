@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 22:37 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 22:59 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,12 @@ NEEDS AMIT later, once for each release: his own label release-approved on the r
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+22:59 (26 Dec) TRAIN 105 FAIL, nothing merged. One step fell twice at both widths: "afternoon hides this morning's plan on Today". It belongs to fix/tempo-words-keep. The step moves the page's clock forward to noon; just after midnight in Israel that is almost twelve hours, and the page signs itself out on the way (likely, to be proved). It passed at 22:36 and 23:00 Israel time and fell at 00:41 and 00:56. Cursor repairs the step so that it is true at any hour, Astra looks.
+  Every other group of train 105 passed. TRAIN 106 runs without that branch: agents-b-keep, guide-base, elsewhere, coach-other-day.
+  "Plan my day with me" (fix/tempo-plan-room 38eafd5): the repair of the cut answer works, but Astra's review says FAIL 3: a safety answer can be lost to a slow write, saving can pass one minute, and a stopped try can still send a paid request. Round 2 of 3 runs. NOT on the link yet.
+  wave5/tempo-plans (row 35, the free $20 plan) DONE at ed6db6d, Astra reviews.
+  STARTED row 36, wave5/tempo-fair-share (Opus): $1 a day and $10 a month for each tester, $20 a day at most for Amit's side, own count for each. The $5 a day for the whole site stays as it is until Amit raises it.
+  Part 1 (#2341): both repair branches are being built.
 22:37 (26 Dec) CODERABBIT ON PART 1 (#2341, 8d3645a): changes asked for. 12 major points and about 60 minor ones. Most of the major ones look true: words about self-harm or a medicine that slip through in rare forms, a saved own key that cannot be opened and then Tempo's own provider is used without a word, a link whose address changes after the check, a decline and a first sign-in at the same moment, two undo files that lose saved things.
   REPAIRS STARTED: fix/cr1-words (Opus builds, Astra reviews) and fix/cr1-data (Astra builds, Opus reviews). Each point gets a falling test first. They go into part 1 and into the wave. Part 1 is pushed once, with all of it.
   GitHub's browser job fell in 2 of 4 runs at "add a calendar event": a real fault, not chance. A click before the page is ready is lost. Its repair was already in the wave and moves from part 3 to part 1 (2cbad4d, not pushed yet; 20 of 20 here).
