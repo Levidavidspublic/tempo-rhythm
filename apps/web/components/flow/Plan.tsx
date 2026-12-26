@@ -420,9 +420,10 @@ export function Plan({ day }: { day: string }) {
     energy: plan?.energy ?? "medium",
     top: (plan?.topTaskIds ?? []).join(","),
   });
-  const ids = intention.fields.top.split(",").filter(Boolean);
+  const openTasks = rows.tasks.filter((r) => r.status === "todo" || r.status === "in_progress");
+  const ids = intention.fields.top.split(",").filter((id) => openTasks.some((r) => r._id === id));
   if (intention.review) return intention.review;
-  const { current, earlier, future } = dayLists(rows.tasks, day, cal);
+  const { current, earlier, future } = dayLists(openTasks, day, cal);
   // A saved pick stays checked until the person removes it, even after a day change.
   const available = [...current, ...earlier.filter((r) => ids.includes(r._id)), ...future.filter((r) => ids.includes(r._id))];
   return (
@@ -447,9 +448,7 @@ export function Plan({ day }: { day: string }) {
         <Field label="Intention" name="aim" {...intention.title} />
         <Select name="energy" label="Energy" items={levels} {...intention.field("energy")} />
         <h3>Top three</h3>
-        {available
-          .filter((r) => r.status === "todo" || r.status === "in_progress" || ids.includes(r._id))
-          .map((r) => (
+        {available.map((r) => (
             <label key={r._id} htmlFor={`plan-pick-${r._id}`} dir="auto" className="plan-choice">
               <Checkbox
                 id={`plan-pick-${r._id}`}
