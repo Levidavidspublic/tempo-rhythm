@@ -1,5 +1,26 @@
 # Tempo Flow - design system and screen handout
 
+> **This is the design document that counts (26 December 2026).** The Workspace uses its colours. `docs/design/v3/DESIGN.md` is replaced.
+> The drawing Amit approved on 24 December, [`docs/contracts/look/tempo.html`](../../contracts/look/tempo.html), is newer. Where it differs from this file, the drawing wins (EXTRAPOLATED). Section 0 says how.
+
+## 0. What changed since this file was written
+
+| Subject | Now | Replaced below |
+|---|---|---|
+| Language | English only | every Hebrew and right-to-left line: sections 3, 5, 7, 10, 12 |
+| Sign-in | A code by email | rule 2 in section 4, "magic link only" |
+| Components | shadcn/ui parts, in our look. A part that still looks like the shadcn default is not finished | section 8 as a list of hand-made parts |
+| Material | Four layers and no more: desk, sheet, card, what floats. One light from above left. Every shadow has two parts, in warm ink. Fine paper grain that never moves. Most sections have no box. No card inside a card | "one soft shadow" in section 3 |
+| Ground colours | Desk `#E9E1D1`, sheet `#FBF9F4`, card `#FFFDF8`. Dark: `#10141B`, `#1A202A`, `#242C39` | `ground` and `paper` in section 3 |
+| The day | A wooden rule with quarter hours. The red weight on it is now. A block is as long as its time. Free time is drawn | not here before |
+| Today | The coach speaks first, in one or two sentences. Three things as rows. Only the first one opens | the Today screen in section 11 |
+| Coach | One message box. The answer is plain text on the sheet. Only the person's own message has a soft background | the chat screens in section 11 |
+| Menu | Six places, agent rooms, what needs a yes, and More | the rail and the tab bar in section 5 |
+| Text size | Body 17, small 15, never under 13 | not here before |
+| Movement | Nothing repeats in a rhythm. A finished task gets one ink stroke, once | "slow breath" in section 2, inside the app |
+
+Everything else in this file still holds: ink, the one indigo action on each screen, the seal used like a stamp, the words we never use, and the accessibility rules. The full polish rules are in [`tempo-wave.md`](../../contracts/tempo-wave.md), sections 8 and 8b.
+
 Zen-calme interface for a planning app that paces work to a person's energy.
 This file is the single design reference for the built screens: tokens, rules,
 both editions, and the full inventory with file paths.
