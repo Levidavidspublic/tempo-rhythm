@@ -1,10 +1,13 @@
 // One goal for two agents of a room (docs/specs/tempo-wave/agents-b.md). The rules live in SQL:
 // insforge/migrations/20261227110000_jobs-team.sql. This file only asks the model, and signs the draft.
+import { conversationDose, emergencyAnswer } from "../ai/crisis";
+import { doseSentence, doseTalk, leaveMedicine, saysMedicine } from "../ai/dose";
+import { MarkError } from "../ai/dose-lines";
 import { personClock, workClock } from "../ai/now";
 import { fail, validId } from "../insforge/flow/contract";
 import type { Input, Rpc } from "../server/ops/connect";
 import { flowSql } from "../server/ops/flow/proposals";
-import { ask, parsePlan, type Work } from "./coach";
+import { ask, askOr, checked, parsePlan, saidOf, type Work } from "./coach";
 import { approvedStep, planLimits, planningInstructions } from "./planner";
 
 type Agent = { id: string; handle: string; name: string; role: string; instructions: string };
@@ -51,6 +54,8 @@ export async function startTeam(db: Rpc, owner: string, input: Input) {
   const goal = typeof input.goal === "string" ? input.goal.trim() : "";
   const { room, key } = input;
   if (!goal || goal.length > 500 || typeof room !== "string" || typeof key !== "string" || !validId(key)) return fail("validation");
+  // As for a job: an emergency is no work for a model. Nothing is claimed yet, so nothing stays behind.
+  if (conversationDose(goal) === "emergency") return fail("unavailable");
   const call = (op: string, more = {}) => flowSql(db, "flow_jobs", owner, op, { room, key, ...more });
   let found = await call("_team");
   if (found.agents) {
@@ -60,6 +65,8 @@ export async function startTeam(db: Rpc, owner: string, input: Input) {
       found = await call("_team_start", { lease, goal, parts });
     } catch (error) {
       await call("_team_free", { lease }).catch(() => {});
+      // The model says that the goal is about a medicine, or that help comes first. A plan has no words for that.
+      if (error instanceof MarkError) return fail("unavailable");
       throw error;
     }
   }
@@ -93,7 +100,8 @@ async function planTeam(db: Rpc, owner: string, goal: string, agents: Agent[], t
       const mine = given.filter((part) => part?.handle === handle);
       const part = mine.length === 1 ? said(mine[0].part, 500, "") : "";
       const { plan, retry } = limits.get(handle)!.check(mine[0]?.steps, mine[0]?.missing);
-      return { handle, goal: part, plan, ok: !retry && plan.length > 0 };
+      // A part that says a medicine counts as not given.
+      return { handle, goal: saysMedicine(part, goal) ? "" : part, plan, ok: !retry && plan.length > 0 };
     });
   };
   type Parts = Awaited<ReturnType<typeof attempt>>;
@@ -112,11 +120,17 @@ async function planTeam(db: Rpc, owner: string, goal: string, agents: Agent[], t
 }
 
 export async function teamStep(db: Rpc, work: TeamWork) {
-  const { owner, goal, plan, results, agent, teamGoal, limitation } = work;
+  const { owner, goal, plan, results, agent, teamGoal = goal, limitation } = work;
   // The parent has one step of its own, and it needs no model: both parts are saved already.
   if (!agent) return "Both parts are in.";
+  // The rules of workStep. What was said here is the goal of the team and the part of this agent.
+  const both = { ...work, goal: teamGoal, doneWhen: goal };
+  if (conversationDose(saidOf(both)) === "emergency") return doseSentence("emergency", teamGoal);
+  const help = results.find((text) => emergencyAnswer(text));
+  if (help) return help;
   const context = await db("source_context", { u: owner, q: goal, a: { n: 4 } });
-  const step = await ask(
+  const step = await askOr(
+    { result: leaveMedicine(saidOf(both)) },
     db,
     owner,
     "step",
@@ -124,7 +138,7 @@ export async function teamStep(db: Rpc, work: TeamWork) {
     { goal: teamGoal, part: goal, agent, limitation, plan, results, current: plan[results.length], sources: context.hits },
     () => workClock(work.timeZone, work.zoneKnown)
   );
-  return said(step.result, 6000);
+  return checked(said(step.result, 6000), both);
 }
 
 /** A person's or a model's words inside our own lines: one line, and no Markdown. */
@@ -163,20 +177,19 @@ function why(name: string, { status, reason, steps }: Part) {
 /**
  * Who made what, and what is missing. Code writes it from the saved rows, never the model. It stands above the draft
  * and says so, whatever the draft says about itself. The database takes 12,000 characters. When the page is longer, our
- * names, roles and parts get shorter, never the draft.
+ * names, roles and parts get shorter, never the draft. `first` is Tempo's own sentence about a dose. It stands on top.
  */
-export function signed(body: string, parts: Part[]) {
-  const page = lists(body, parts, 200);
-  return page.length <= 12_000 ? page : lists(body, parts, 60);
+export function signed(body: string, parts: Part[], first = "") {
+  const draft = owned(body);
+  const page = (longest: number) => (first && `${first}\n\n`) + lists(draft, parts, longest);
+  return page([200, 60].find((longest) => page(longest).length <= 12_000) ?? 40);
 }
 
-function lists(body: string, parts: Part[], longest: number) {
+function lists(draft: string, parts: Part[], longest: number) {
   const texts = (part: Part, finished: boolean) =>
     part.steps.filter(({ result }) => (result !== null) === finished).map(({ text }) => plain(text)).join("; ");
-  const names = parts.map(({ name }) => plain(name, longest));
-  // Two names that look the same, cut or not, get the number of their agent.
-  const looks = new Set(names.map((name) => name.replace(/[\p{Cf}\p{DI}]/gu, "").trim()));
-  const who = (part: Part) => `${looks.size < parts.length ? `${parts.indexOf(part) + 1}. ` : ""}${names[parts.indexOf(part)]}`;
+  // Two names can look the same, so both agents always have their number.
+  const who = (part: Part) => `${parts.length > 1 ? `${parts.indexOf(part) + 1}. ` : ""}${plain(part.name, longest)}`;
   const made = parts.map((part) =>
     `- ${who(part)} (${plain(part.role, longest)}), for “${plain(part.goal, longest)}”: ${texts(part, true) || "nothing finished"}`);
   const missing = parts.filter((part) => texts(part, false)).map((part) =>
@@ -187,13 +200,18 @@ function lists(body: string, parts: Part[], longest: number) {
     ...(missing.length ? ["## What is missing", missing.join("\n")] : []),
     "Tempo wrote everything above this line. The draft below, with its headings, is the agents’ own words, not checked by Tempo.",
     "---",
-    owned(body),
+    draft,
   ].join("\n\n");
 }
 
 export async function joinTeam(db: Rpc, work: TeamWork) {
-  const parts = work.parts ?? [];
-  const review = await ask(
+  const { goal, parts = [] } = work;
+  // The rules of mergeJob. Help stands alone: with our lists around it the page would not know it any more.
+  if (conversationDose(goal) === "emergency") return { body: doseSentence("emergency", goal) };
+  const help = parts.flatMap(({ steps }) => steps).find(({ result }) => emergencyAnswer(result))?.result;
+  if (help) return { body: help };
+  const review = await askOr(
+    { complete: true, body: leaveMedicine(goal) },
     db,
     work.owner,
     "merge",
@@ -201,12 +219,20 @@ export async function joinTeam(db: Rpc, work: TeamWork) {
     Use only their results. When a part was stopped, work with what is there and invent nothing for the rest.
     Do not write who made what or what is missing: that is added for you. ${language}
     Return {"complete":true,"body":"..."} or {"complete":false,"reason":"one short sentence"} if the results cannot be joined.`,
-    { goal: work.goal, parts },
+    { goal, parts },
     () => workClock(work.timeZone, work.zoneKnown)
   );
   if (review.complete === false) {
-    return { reason: said(review.reason, 300, "I couldn’t put both parts together yet.") };
+    const none = "I couldn’t put both parts together yet.";
+    const reason = said(review.reason, 300, none);
+    return { reason: saysMedicine(reason, goal) ? none : reason };
   }
   if (review.complete !== true) return fail("unavailable");
-  return { body: signed(said(review.body, 9000), parts) };
+  const body = checked(said(review.body, 9000), work);
+  if (emergencyAnswer(body)) return { body };
+  const dose = doseTalk(goal);
+  const first = dose ? doseSentence(dose, goal) : "";
+  // A draft that is only Tempo's own text, in either language, has no maker to name.
+  if (["", "א"].map((text) => leaveMedicine(text)).includes(body)) return { body: first || body };
+  return { body: signed(body, parts, first) };
 }

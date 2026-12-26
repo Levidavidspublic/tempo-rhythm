@@ -423,7 +423,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
   const counting = () => {
     const count = { calls: 0 };
     const through: Rpc = (name, args) => {
-      if (name === "ai_budget" && args.op === "reserve") count.calls++;
+      if (name === "ai_budget") count.calls++;
       return rpc(name, args);
     };
     return Object.assign(count, { through });
@@ -467,7 +467,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       // The second try can be a good one.
       let asked = 0;
       const better: Rpc = (name, args) => {
-        if (name === "ai_budget" && args.op === "reserve" && ++asked === 2) reply("team", jobsReplies["tool:jobs-team"]);
+        if (name === "ai_budget" && ++asked === 2) reply("team", jobsReplies["tool:jobs-team"]);
         return rpc(name, args);
       };
       const { run } = (await jobs({ u: A, op: "start", input: { goal, room, key: keyOf("part") }, db: better })) as { run: Run };
@@ -487,7 +487,11 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
   });
 
   test("safety: a step of an agent keeps the rules of a step of a job", async () => {
+    // The model writes a part in the language of the goal, and Tempo's own text follows both.
+    const plan = JSON.parse(jobsReplies["tool:jobs-team"]);
+    const translated = { parts: plan.parts.map((part: object, i: number) => ({ ...part, part: ["לסדר את הדוכנים ואת השעות", "לבדוק מה עוד צריך"][i] })) };
     const results = async (goal: string) => {
+      reply("team", /[א-ת]/.test(goal) ? translated : plan);
       const { id, one } = await going(goal);
       await tick();
       await tick();
@@ -907,7 +911,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     await tick();
     expect(await states(id)).toEqual(["done", "done 2", "stopped 1"]);
     const [{ payload }] = await drafts(id);
-    expect((payload as { body: string }).body).toContain("You stopped Coach after 1 of 2 steps.");
+    expect((payload as { body: string }).body).toContain("You stopped 2. Coach after 1 of 2 steps.");
   });
 
   test("the older undo files still run after this one", async () => {

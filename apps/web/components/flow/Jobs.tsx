@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Help, ReplyHelp, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
+import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { JobTeam, TeamForm, type TeamJob } from "./JobTeam";
+import { HelpFirst, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, useFlow } from "./ui";
 
@@ -50,9 +50,6 @@ export function Jobs() {
 function JobList() {
   // "Who is doing what" opens this screen with one job's id.
   const { run, id: chosen } = useFlow();
-  const gate = useHelpGate();
-  const returnTo = useRef<HTMLElement | null>(null);
-  const [help, setHelp] = useState<Warning>();
   const [jobs, setJobs] = useState<Job[]>();
   const [cards, setCards] = useState<Proposal[]>([]);
   const [gone, setGone] = useState(false);
@@ -132,24 +129,7 @@ function JobList() {
           <p>This job no longer exists..</p>
         </section>
       )}
-      <section
-        onInput={() => { gate.reset(); setHelp(undefined); }}
-        onSubmitCapture={(event) => {
-          if (!(event.target instanceof HTMLFormElement)) return;
-          const data = new FormData(event.target);
-          const goal = String(data.get("goal"));
-          const doneWhen = String(data.get("doneWhen") ?? "");
-          const warning = gate.read(doneWhen, [goal], goal);
-          if (warning) {
-            event.preventDefault();
-            event.stopPropagation();
-            const form = event.target;
-            returnTo.current = form.querySelector("input:focus, textarea:focus") ?? form.querySelector("textarea");
-            setHelp(warning);
-          }
-        }}
-      >
-        {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); returnTo.current?.focus(); }} />}
+      <HelpFirst>
         <Form
           clear
           label="Plan this job"
@@ -175,7 +155,7 @@ function JobList() {
             page, even with this tab closed.
           </p>
         </Form>
-      </section>
+      </HelpFirst>
       {offline && (
         <section>
           <p role="alert">I couldn’t refresh your jobs.</p>

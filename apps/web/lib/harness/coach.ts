@@ -29,9 +29,9 @@ function answer(value: unknown, limit: number) {
   return value.trim();
 }
 
-const saidOf = ({ goal, doneWhen }: Work) => [goal, doneWhen].filter(Boolean).join("\n");
+export const saidOf = ({ goal, doneWhen }: Work) => [goal, doneWhen].filter(Boolean).join("\n");
 /** A result or a page without what speaks of a medicine (lib/ai/dose.ts). It is never empty. */
-const checked = (text: string, work: Work) =>
+export const checked = (text: string, work: Work) =>
   emergencyAnswer(text) ? text : withoutMedicine(text, { said: saidOf(work) }) || leaveMedicine(saidOf(work));
 
 export function parsePlan({ steps }: Input) {
@@ -88,7 +88,7 @@ export async function ask(
 }
 
 /** `own` instead, when the model says that the work is about a medicine. A plan has no such words, so there it is a failed answer. */
-const askOr = (own: Input, ...args: Parameters<typeof ask>) =>
+export const askOr = (own: Input, ...args: Parameters<typeof ask>) =>
   ask(...args).catch((error) => {
     if (error instanceof MarkError) {
       if (error.code === "medicine") return own;

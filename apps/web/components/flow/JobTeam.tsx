@@ -1,4 +1,5 @@
-import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { Help, ReplyHelp, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -39,6 +40,36 @@ const agentWords = { waiting: "Not started", running: "Working", stopped: "Stopp
 const stateOf = (part: Job) => (part.asking ? "Needs your yes" : agentWords[part.status]);
 const words = (step?: PlanStep) => (typeof step === "string" ? step : step?.text);
 
+/** The start of a job and of a team. Help stands in front of the form, and nothing is sent while it does. */
+export function HelpFirst({ goal: name = "goal", className, children }: { goal?: string; className?: string; children: ReactNode }) {
+  const gate = useHelpGate();
+  const returnTo = useRef<HTMLElement | null>(null);
+  const [help, setHelp] = useState<Warning>();
+  return (
+    <section
+      className={className}
+      onInput={() => { gate.reset(); setHelp(undefined); }}
+      onSubmitCapture={(event) => {
+        if (!(event.target instanceof HTMLFormElement)) return;
+        const data = new FormData(event.target);
+        const goal = String(data.get(name));
+        const doneWhen = String(data.get("doneWhen") ?? "");
+        const warning = gate.read(doneWhen, [goal], goal);
+        if (warning) {
+          event.preventDefault();
+          event.stopPropagation();
+          const form = event.target;
+          returnTo.current = form.querySelector("input:focus, textarea:focus") ?? form.querySelector("textarea");
+          setHelp(warning);
+        }
+      }}
+    >
+      {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); returnTo.current?.focus(); }} />}
+      {children}
+    </section>
+  );
+}
+
 /** One goal for the two agents of a room. Every goal gets a key, so sending it again never makes a second team. */
 export function TeamForm({ start }: { start: (input: Record<string, unknown>) => Promise<unknown> }) {
   const [rooms, setRooms] = useState<Room[]>();
@@ -56,7 +87,7 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
   if (!rooms) return null;
   const ready = rooms.filter((room) => room.ready);
   return (
-    <section className="team-form">
+    <HelpFirst goal="teamGoal" className="team-form">
       <h2>One goal, two agents</h2>
       {ready.length === 0 ? (
         <>
@@ -105,7 +136,7 @@ export function TeamForm({ start }: { start: (input: Record<string, unknown>) =>
           <p className="quiet">Each agent gets its own part. Check the plan first: nothing starts before your yes.</p>
         </Form>
       )}
-    </section>
+    </HelpFirst>
   );
 }
 
@@ -246,7 +277,10 @@ export function JobTeam({
       {cards
         .filter((card) => card.from.id === job.id)
         .map((card) => (
-          <ProposalCard key={card.id} proposal={card} area="jobs" onChange={refresh} />
+          <div key={card.id}>
+            <ProposalCard proposal={card} area="jobs" onChange={refresh} />
+            <ReplyHelp text={String(card.payload.body ?? "")} />
+          </div>
         ))}
     </section>
   );
