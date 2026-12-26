@@ -3,7 +3,7 @@
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
-import { wholeSentences, withoutOpenCard } from "./cut";
+import { wholeSentences } from "./cut";
 import { costOf, priceFor } from "./prices";
 
 export type Intensity = "fast" | "think" | "super";
@@ -19,6 +19,8 @@ export type ChatInput = {
   intensity: Intensity;
   messages: ChatMessage[];
   json?: boolean;
+  /** One request and no second try, to the provider that gave this answer, and as it took it. */
+  once?: Pick<ChatOutput, "provider" | "intensityApplied">;
   maxTokens?: number;
   signal?: AbortSignal;
 };
@@ -38,8 +40,6 @@ export type ChatOutput = {
   priceKnown: boolean;
   /** The model ran out of room. A plain answer then ends at its last whole sentence; JSON is left as it came. */
   cut?: boolean;
-  /** A card in it had no end and is gone. */
-  lostCard?: true;
 };
 
 export type IntensitySettings = {
@@ -251,10 +251,10 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
 async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
   const price = priceFor(model);
   const timeoutMs = INTENSITY_SETTINGS[input.intensity].timeoutMs;
-  let withReasoning = price.reasoning;
-  let sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, withReasoning), timeoutMs, input.signal);
+  let withReasoning = price.reasoning && input.once?.intensityApplied !== false;
+  let sent = await (input.once ? postOnce : postWithRetry)(deps, ep, "/chat/completions", buildChatBody(input, model, withReasoning), timeoutMs, input.signal);
   // The endpoint refused the intensity field: drop it once and say so on the answer.
-  if (!sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
+  if (!input.once && !sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
     withReasoning = false;
     sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, false), timeoutMs, input.signal);
   }
@@ -263,7 +263,6 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   return {
     ...out,
     text: out.cut && !input.json ? wholeSentences(out.text) : out.text,
-    ...(out.cut && withoutOpenCard(out.text) !== out.text && { lostCard: true as const }),
     model,
     provider: ep.provider,
     costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),
@@ -280,8 +279,9 @@ export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Pro
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   // BYOK: the user's own key only, never a silent switch to Amit's keys.
   if (own) return chatOn(deps, own, input, model);
-  const endpoints = builtinEndpoints(deps.env);
-  if (endpoints.length === 0) throw new ProviderError("no_provider");
+  const all = builtinEndpoints(deps.env);
+  if (all.length === 0) throw new ProviderError("no_provider");
+  const endpoints = input.once ? [all.find((ep) => ep.provider === input.once?.provider) ?? all[0]] : all;
   let last: unknown = null;
   for (const ep of endpoints) {
     try {

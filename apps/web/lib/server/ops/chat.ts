@@ -31,7 +31,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { NO_HEALTH } from "../../ai/dose-lines";
+import { onceMore } from "../../ai/dose-lines";
 import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, withoutMedicine } from "../../ai/dose";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
@@ -42,7 +42,7 @@ import {
   type ModelOption,
   modelOptions,
 } from "../../ai/models";
-import { type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
+import { type ChatInput, type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../ai/retired-guard";
 import { searchQueryOf } from "../../coach-threads";
 import type { Proposal } from "../../insforge/flow/contract";
@@ -341,7 +341,7 @@ export async function chatOp(
   const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
-  const call = (input: { messages: ChatMessage[]; json?: boolean }) =>
+  const call = (input: Omit<ChatInput, "userId" | "model" | "intensity">) =>
     chatWithBudget(
       { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, ...input },
       {
@@ -349,7 +349,7 @@ export async function chatOp(
         deps: provider,
       }
     );
-  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied" | "lostCard">;
+  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   const cards = a.cards === true;
@@ -413,8 +413,9 @@ export async function chatOp(
     ].filter((content) => content !== null);
     // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).
     const said = [...theirs, text].join("\n");
-    const send = async (more: ChatMessage[] = []) => {
+    const send = async (more: ChatMessage[] = [], once?: ChatInput["once"]) => {
       const reply = await call({
+        once,
         messages: [
           ...system.map((content) => ({ role: "system" as const, content })),
           ...more,
@@ -425,7 +426,7 @@ export async function chatOp(
       const read = splitMemory(reply.text, known.memories, cards ? text : "", said);
       const came = withoutOpenCard(read.text);
       const safe = withoutMedicine(came, { asked: text });
-      return { read, came, safe, lost: hasWords(came) && (!safe || came !== read.text || reply.lostCard === true), out: reply };
+      return { read, came, safe, out: reply };
     };
     let got: Awaited<ReturnType<typeof send>>;
     try {
@@ -434,11 +435,10 @@ export async function chatOp(
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
     }
-    // The person named no medicine, but the answer did, or its card did not come through. So the AI gets one more try.
-    if (got.lost) {
-      // `own`: the wall would take this line, because it says what to leave out.
-      const again = await send([{ role: "system", content: NO_HEALTH, own: NO_HEALTH }]).catch(() => null);
-      if (again && hasWords(again.came) && (again.safe || !got.safe)) got = again;
+    // The person named no medicine, but the answer did. So the AI gets one more try, in one request.
+    if (hasWords(got.came) && !got.safe) {
+      const again = await send([onceMore(text)], got.out).catch(() => null);
+      if (again && hasWords(again.came)) got = again;
     }
     out = got.out;
     memory = { ...got.read, text: got.safe };

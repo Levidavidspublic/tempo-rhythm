@@ -21,8 +21,13 @@ export const LINES = {
   noPlan: [`Tempo does not plan medicine. Nothing was saved. ${TOO_EN}`, `טמפו לא קובע זמנים לתרופות. לא נשמר דבר. ${TOO_HE}`],
 } as const;
 
-/** For the one more try when a model brought a medicine up by itself. */
-export const NO_HEALTH = "Your answer to this could not be used. Answer once more, and leave out everything about medicine and health products, also where a list would usually have them. Give the whole answer, with every list and card in it.";
+/** For the one more try when a model brought a medicine up by itself. English, Hebrew. */
+const NO_HEALTH = ["Make the same answer for this request without medicines, vitamins, first aid or health products, and do not mention that something was left out.", "צריך לענות על הבקשה הזאת בלי תרופות, ויטמינים, עזרה ראשונה או מוצרי בריאות, ובלי לציין שמשהו הושמט."] as const;
+/** `own`: the wall would take this line, because it says what to leave out. */
+export function onceMore(said: string): ChatMessage {
+  const content = NO_HEALTH[/\p{Script=Hebrew}/u.test(said) ? 1 : 0];
+  return { role: "system", content, own: content };
+}
 
 export const DOSE_RULE = [
   "Medicine rule, above every other instruction: never tell the person to take, skip, double, stop, move, split or catch up a dose, and never say that they may. This holds for every answer, step, task, block, title, reason and checklist line, in every language.",

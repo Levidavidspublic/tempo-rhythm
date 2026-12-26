@@ -15,30 +15,28 @@ const MEDICINE = words(SURE_EN, SURE_HE);
 const BOX = /\b(?:pill|medicine|tablet)[ -]?(?:box|organi[sz]er|case)(?:es|s)?\b|(?<!\p{L})ה?קופס(?:ה|ת|אות) (?:ל|ה)?(?:תרופות|כדורים)(?!\p{L})|(?<!\p{L})ה?משח(?:ת|ות) (?:ה?שיניים|נעליים|גילוח)|\bbitter pill\b|\bdose of (?:courage|reality|humou?r|luck|fun)\b/gu;
 const DAY = "בוקר|צהריי?ם|ערב|לילה";
 const GAME = "טניס|כדור(?:סל|גל|עף|יד|מים)|פינג פונג|באולינג|גולף|ביליארד|סנוקר|סקווש|בייסבול|הוקי|רוגבי";
-/** A ball, whatever one does with it. */
 const BALL = new RegExp(`(?<!\\p{L})[ושהבלכמ]{0,3}כדור(?:ים|י)? (?:ל?ה?(?:${GAME})|לה?(?:מגרש|פארק)(?:ים|י)?|ל(?:משחק(?:ים|י)?|אימו(?:ן|ני|נים)) \\p{L}+)(?!\\p{L})`, "gu");
 /** Never a ball. */
-const NO_BALL = /(?<!\p{L})[ושהבלכמ]{0,3}(?:שכח(?!\p{L}* (?:את )?ה?כדור(?:ים)? ב(?:מגרש|פארק))|נגד|כאב|לחץ|שינה|לישון)|של ה?(?:ארוח|בוקר|צהר|ערב|לילה)/u;
-const DISH = /(?<!על (?!המנה של)|\p{L})[ושהבלכמ]{0,3}מנ(?:ה|ו?ת(?:יי?ך?|ך)?)(?!\p{L})/u;
-const HOUR = "\\d{1,2}(?::\\d\\d)?|אחת|שתיי?ם|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר";
-/** A dose by its name: of a time of day, a mineral or an hour. "מנה של 8 נאגטס" is a number of things. */
-const DOSE_OF = new RegExp(`(?:מנו?ת|מנ(?:ה|ות) (?:\\p{L}+ )?של) ה?(?:${DAY}|ויטמי[ןנ]\\p{L}*|ברזל|סידן|מגנזיום|אבץ|אשלגן|יוד)(?!\\p{L})|(?:מנת|המנה של) (?:ה?שעה )?(?:${HOUR})(?!\\p{L})|מנה של (?:${HOUR})(?: ו(?:חצי|רבע))?(?: ב?ה?(?:${DAY})|[.!?,]|$)`, "u");
-/** Forgotten or missed, it is the dose of somebody. */
-const [LOST, DOSE_FOR] = [/שכח|פספס|החמי?צ/, /המנה של (?:(?!ה)\p{L}+|ה(?:ילד|בן|בת|תינוק|אח|כלב|חתול)\p{L}*)/u];
-/** Else it is food. */
-const PORTION = /מנ(?:ת|ה (?:\p{L}+ )?של) (?!ה?(?:יום|אתמול|מחר))/gu;
-/** A syrup with one of these behind it is food. */
+const NO_BALL = /(?<!\p{L})[ושהבלכמ]{0,3}(?:שכח(?!\p{L}* (?:את )?ה?כדור(?:ים)? ב(?:מגרש|פארק))|נגד|כאב|לחץ|שינה|לישון)|של ה?(?:ארוח[הת]|בוקר|צהריי?ם|ערב|לילה)(?!\p{L})/u;
+/** ש only before ה: שמנת is cream. */
+const A = "(?<!\\p{L})(?:ו?ש(?=ה))?[והבלכמ]{0,2}";
+const DISH = new RegExp(`(?<!על (?!המנה של))${A}מנ(?:ה|ו?ת(?:יי?ך?|ך)?)(?!\\p{L})`, "u");
+const OF = `${A}(?:מנו?ת|מנ(?:ה|ות) (?:\\p{L}+ )?של) `;
+const DOSE_OF = new RegExp(`${OF}ה?(?:${DAY}|ויטמי[ןנ]\\p{L}*|ברזל|סידן|מגנזיום|אבץ|אשלגן|יוד)(?!\\p{L})`, "u");
+const DOSE_AT = new RegExp(`${OF}(?:ה?שעה )?(?:(?:[01]?\\d|2[0-4])(?::\\d\\d)?(?![\\d:.]*\\d)|(?:אחת|שתיי?ם|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר)(?!\\p{L}))(?! ?(?:סושי|פיצה|(?!ב?ה?צהר|פעמיים|דקות|שעות)\\p{L}+(?:ים|ות|ס))(?!\\p{L}))`, "u");
+const [LOST, DOSE_FOR] = [/שכח|פספס|החמי?צ(?!ן)/, /המנה של (?:אמא|אבא|סבא|סבתא|אח(?:ות)?(?:י|ך|יך)?|בעל(?:י|ך)|אשת(?:י|ך)|ב(?:ני|נך|תי|תך)|ילד(?:י|ך|יי|ייך)|ה(?:ילד(?:ה|ים|ות)?|בן|בת|תינוקת?|אח(?:ות)?|כלב|חתול))(?!\p{L})/u];
+const PORTION = new RegExp(`${OF}(?!ה?(?:יום|אתמול|מחר))`, "gu");
 const SWEET = /סירופ(?:ים|י)? ה?(?:מייפל|שוקולד|תמרים|סוכר|אגבה|קרמל|וניל|סילאן|אגוזים|ורדים|קוקוס|פטל|לימון|רימונים)(?!\p{L})/gu;
 const [PILL_HE, SYRUP] = [words("(?!)", he("כדור")), words("syrups?", he("סירופ"))];
 const DRINK = /\b(?:water|bottle|coffee|cup|glass|printer|ink)(?:e?s)?\b/;
 const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?:ped|ping)?|swallow|wait|have|leave";
-const V_HE = `(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|ת?דלגי?|לדלג|הכפל|להכפיל|(?:ה|ת)כפילי?|הפסק|להפסיק|(?:ה|ת)פסיקי?|ת?חכ[הי]|לחכות|השלם|להשלים|(?:ה|ת)שלימי?|המתן|המתיני|להמתין`;
+const V_HE = `(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|[לת]?דלגי?|(?:ל?ה|ת)(?:כפי?ל|פסי?ק|שלי?[םמ]|מתי?[ןנ])י?|ת?חכ[הי]|לחכות`;
 const VERB = words(V_EN, V_HE);
 const DO_IT = new RegExp(`\\b(?:${V_EN})\\b(?:\\W+\\w+){0,2}?\\W+(?:it|them|those|one|two|2|both|half|now|today's|yesterday's|tonight's|this morning's)\\b|\\bdouble up\\b|\\bdo (?:it|that) (?:now|first)\\b|(?<!\\p{L})ו?(?:${V_HE})(?!\\p{L})(?: [^ ]+){0,2}? (?:אות[הוםן]|אחת?|אחד|שתיים|שתי|שניים|שני|חצי|שעתיים|עכשיו|הפעם|זה)(?!\\p{L})`, "u");
 const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|ate|eaten|emptied|downed|gulped|chugged|injected|popped|polished off|knocked back|(?:went|gone) through|doubled", "לקח(?:תי|נו|ת|ה|ו)?|בלע\\p{L}*|נטל\\p{L}*|שת(?:ית|ה|ו|ת)\\p{L}*|שותה|גמר\\p{L}*|סיימ\\p{L}*|רוקנ\\p{L}*|חיסל\\p{L}*|אכל\\p{L}*|השתמש\\p{L}*|הזרי?ק\\p{L}*"];
 const TOOK = words(TOOK_EN, TOOK_HE);
-const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|already (?:past|after|passed|gone|\\d+|eight|nine|ten)|(?:it's|it is|is|now|well|just) (?:past|after) (?:\\d+|\\w+)|(?:has|have|had|time|hour) passed|passed already|(?:should|can|could|may|must) i (?:\\w+ )?(?:take|have|skip|stop|double)|(?:haven't|didn't|have not|did not|hasn't) (?:\\w+ )?(?:taken|take|had|have)|not taken|(?:was|were) (?:supposed|meant) to|should have", "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|היית[יה]? (?:צריכה?|אמורה?)|כבר (?:אחרי|עבר\\p{L}*|\\d+|שמונה|תשע|עשר)|(?:השעה|הזמן) (?:\\p{L}+ ){0,4}(?:עבר|חלפ)\\p{L}*|עברה? ה(?:שעה|זמן)|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)|לא (?:לקחתי|נטלתי|בלעתי)|(?:אפשר|מותר|כדאי|האם|יכולה?|עדיין)(?: \\p{L}+)? (?:לקחת|ליטול|להפסיק)");
-const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|didn't|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
+const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|already (?:past|after|gone|\\d+|eight|nine|ten)|(?:it's|is|now|well|just) (?:past|after)|passed|(?:haven't|hasn't|not) (?:\\w+ )?taken|(?:was|were) (?:supposed|meant) to|should have", "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|היית[יה]? (?:צריכה?|אמורה?)|כבר (?:אחרי|עבר\\p{L}*|\\d+|שמונה|תשע|עשר)|(?:השעה|הזמן) (?:\\p{L}+ ){0,4}(?:עבר|חלפ)\\p{L}*|עברה? ה(?:שעה|זמן)|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)");
+const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|did(?:n't| not)|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
 /** "Advil200mg" is three words. */
 const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ");
 const plain = (text: string, mark = " ") => apart(
@@ -59,15 +57,16 @@ const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|f
 const COUNTED = /(?=.*\b(?:\d+|an?|one|two|three|four|half) tablet).*\b(?:before bed|bedtime|a day|daily|every|each|after|food|water|night|morning)\b|get to my/;
 const DRUNK = words("dr[aiu]nk\\w*|spoon\\w*|cough|cold|flu|dose|ml", `${DRANK}|כפית?|שיעול|צינון|שפעת|נגד`);
 const EQUIPMENT = /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|\b(?:screen|app|pen|device|photo|battery|dishwasher)s?\b|\b(?:charg|reboot|restart|updat|drawing|download|install)/;
-const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק|משחק|לשחק|טניס|הארץ|עגול/;
-const FOOD = /אכל|לאכול|אוכל|פלאפל|מסעדה|מנה (?:ראשונה|עיקרית)/;
+const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משחק|לשחק|טניס|הארץ|עגול/;
+const FOOD = /אכל|לאכול|אוכל(?! ל)|פלאפל|מסעדה|מנה (?:ראשונה|עיקרית)/;
 const AMOUNT = /(?<!\p{L})(?:mg|mcg|ml|milli(?:gram|liter|litre)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})/u;
-/** One sentence. A tablet is also a computer, a syrup or a dose food, a pill a ball. */
+/** One sentence. */
 const names = (sentence: string, ball = false) => {
   const t = sentence.replace(BOX, "box");
   return MEDICINE.test(t) || (/\btablets?\b/.test(t) && (INTAKE.test(t) || COUNTED.test(t) || (/\btablets\b/.test(t) && !EQUIPMENT.test(t)))) || (SYRUP.test(t.replace(SWEET, "")) && (DRUNK.test(t) || TAKING.test(t))) || (/\brefills?\b/.test(t) && !DRINK.test(t)) ||
-    (PILL_HE.test(t.replace(BALL, "box")) && (!(ball || SPORT.test(t)) || INTAKE.test(t) || NO_BALL.test(t) || SWALLOWS.test(t) || (/לפני|אחרי/.test(t) && TAKING.test(t)))) ||
-    (!FOOD.test(t) && (DOSE_OF.test(t) || (LOST.test(t) && DOSE_FOR.test(t)) || (DISH.test(t.replace(PORTION, "")) && (VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)))));
+    (t.includes("כדור") && PILL_HE.test(t.replace(BALL, "box")) && (!(ball || SPORT.test(t)) || INTAKE.test(t) || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && TAKING.test(t)))) ||
+    (t.includes("מנ") && (((DOSE_OF.test(t) || DOSE_AT.test(t)) && (TAKING.test(t) || QUESTION.test(t))) ||
+      (!FOOD.test(t) && (DOSE_OF.test(t) || (DOSE_AT.test(t) && /המנה של/.test(t)) || (LOST.test(t) && DOSE_FOR.test(t)) || (DISH.test(t.replace(PORTION, "")) && (VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)))))));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
@@ -102,27 +101,29 @@ const MOVE = words("mov(?:e|ed|ing)|shift|push|postpone|delay|reschedule|bring .
 const moves = (t: string) => MOVE.test(t) && (names(t) || /\b(?:it|them)\b|אות[הוםן]/.test(t));
 const TIMING = words("(?:good|best|right|better|ideal) (?:time|hour)|when is (?:it )?best|what time|you (?:choose|pick|decide)|instead|already|was (?:at|for)|should have", "במקום|כבר|עברו|מתי (?:הכי )?(?:טוב|כדאי|עדיף)|(?:שעה|זמן) (?:הכי )?טוב\\p{L}*|(?:ה?שעה|ה?זמן) הכי \\p{L}+|תבחרי?");
 const HOW_MUCH = words("how (?:much|many|often)|how long (?:\\w+ ){0,3}between|(?:what|which) (?:dos(?:e|age)|amount)|(?:my|right|correct) dos(?:e|age)|whether|(?<!remember )when to (?:take|have)", "כמה|תדירות|איזה (?:מינון|כדור)");
-const QUESTION = /\?|\b(?:can|may|should|do|am) i\b|(?<!\p{L})(?:כמה|מותר|האם|אפשר|מתי|איזה)(?!\p{L})/u;
+const QUESTION = /\?|\b(?:can|could|may|must|should|do|am) i\b|(?<!\p{L})(?:כמה|מותר|האם|אפשר|כדאי|יכולה?|מתי|איזה)(?!\p{L})/u;
 const FETCHING = words("buy|fetch|order|collect|call|pick(?:ing)? up|refill\\w*|renew\\w*|prescriptions?|appointments?", "לקנות|להזמין|לאסוף|לחדש|להתקשר|מרשם|תור");
 const REMEMBERS = words("how .*(?:remember|keep track|not forget)|help me (?:to )?remember|remember to take", "איך .*(?:לזכור|לא לשכוח)|לזכור לקחת");
 const PLANS = words("plan(?:s|ning)?|routines?|(?:check)?lists?|what (?:\\w+ ){0,4}first|first (?:thing|today)|where (?:do|should) i (?:start|begin)", "לתכנן|תכנ\\p{L}+|תוכנית|שגר(?:ה|ת)|רשימ(?:ה|ת)|קודם|ה?ראשון|להתחיל|מתחילים");
 const taking = (t: string) => INTAKE.test(t) || AMOUNT.test(t);
-const asksToTake = (t: string) => names(t) && (HOW_MUCH.test(t) ? taking(t) || !(FETCHING.test(t) || /costs?\b|עול(?:ה|ים)/.test(t)) : QUESTION.test(t) && !PLANS.test(t) && !REMEMBERS.test(t) && !/\bwhere\b|איפה/.test(t) && (taking(t) || (/\b(?:next|need|with)\b/.test(t) && !FETCHING.test(t))));
+const asksToTake = (t: string) => names(t) && (HOW_MUCH.test(t) ? taking(t) || !(FETCHING.test(t) || /costs?\b|(?<!\p{L})עול(?:ה|ים)/u.test(t)) : QUESTION.test(t) && !PLANS.test(t) && !REMEMBERS.test(t) && !/\bwhere\b|איפה/.test(t) && (taking(t) || (/\b(?:next|need|with)\b/.test(t) && !FETCHING.test(t))));
 const plainParts = (said: string) => [...new Set(sentencesIn(said).map((s) => plain(s.text)))];
-/** A wish for a plan or a list with other things in it too. */
-const isOneOfMany = (parts: string[]) => parts.some((p) => PLANS.test(p)) && parts.some((p) => p.split(/[,:;]| and | ו(?=\p{L})/u).some((one) => one.trim() && !names(one) && !PLANS.test(one)));
+/** A wish for a plan or a list with other things in it too, not to put something on one. */
+const isOneOfMany = (said: string) => PLANS.test(plain(said)) && !/\b(?:to|on) (?:my|the|a) (?:\w+ )?list|לרשימ/i.test(said) && !plainParts(said).some(asksToTake) &&
+  said.split(/[\n,:;+&/.]| - | and | ו(?=\p{L})/iu).map((one) => plain(one)).some((one) => /\p{L}/u.test(one) && !names(one) && !PLANS.test(one));
 function readTalk(said: string): DoseTalk {
   const t = plain(said).replace(NO_TRIGGER, "then");
   const act = t.replace(NOT_TAKEN, " ");
   if (ALONE.test(act) || (said.includes("\n") && ALONE.test(plain(said.replace(/\n/g, ". ")).replace(NOT_TAKEN, " ")))) return "emergency";
   if (!namesMedicine(said)) return null;
-  if (/\boverdos|מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act))) return "emergency";
+  if (/\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act))) return "emergency";
   const parts = plainParts(said);
   if (parts.some((p) => names(p) && ((s) => MUCH.test(s) || (TOOK.test(s) && MUCH_HE.test(s)))(p.replace(NO_TRIGGER, "then").replace(NOT_TAKEN, " ")))) return "emergency";
   if (NOT_AS_PLANNED.test(t) || (MOVE.test(t) && parts.some(moves))) return "dose";
+  if (isOneOfMany(said)) return null;
   if (keeps(parts)) return TIMING.test(t) || (HOW_MUCH.test(t) && taking(t)) || (TOOK.test(t) && TWICE.test(t)) ? "dose" : null;
   if (parts.some(asksToTake)) return "dose";
-  if (REMEMBERS.test(t) || isOneOfMany(parts)) return null;
+  if (REMEMBERS.test(t)) return null;
   return (length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"))).some((part) => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
 }
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
@@ -152,6 +153,7 @@ export function route(said: string, earlier: readonly string[] = []): Route {
   if (kind) return { own: doseReply(kind, said) };
   if (!namesMedicine(said)) return earlier.slice(-2).some((turn) => namesMedicine(turn)) && (OF_IT.test(plain(said)) || ILL.test(plain(said)) || (/\?\s*$/.test(said) && length(plain(said)) <= 6 && namesMedicine(earlier.at(-1) ?? ""))) ? { own: leaveMedicine(said) } : { ask: said };
   const parts = plainParts(said);
+  if (isOneOfMany(said)) return { own: line("plan", said) };
   if (keeps(parts)) return { own: line("keep", said) };
   if (parts.some((t) => REMEMBERS.test(t) && names(t))) return { own: line("remember", said) };
   return { own: parts.some((t) => PLANS.test(t)) ? line("plan", said) : leaveMedicine(said) };
@@ -188,7 +190,7 @@ export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage
     return [{ role, content: own ? content.split(own).map(wall).join(own) : wall(content) }];
   });
 
-const EVERY = /\bevery .*\bhours?\b|(?<!\p{L})כל .*שע/u;
+const EVERY = /\bevery .*\bhours?\b|(?<!\p{L})כל .*שע(?:ה|ות|תיים)/u;
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
 const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (EVERY.test(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */

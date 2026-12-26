@@ -5,7 +5,7 @@ import "../../../ai/fakes/rooms";
 import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
 import { medicineFree, withoutMedicine } from "../../../ai/dose";
-import { NO_HEALTH } from "../../../ai/dose-lines";
+import { onceMore } from "../../../ai/dose-lines";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
 import { plainError } from "../../../ai/provider";
@@ -177,20 +177,23 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
     async send(env, { signal, agent }): Promise<Reply> {
       try {
         const messages = roomPrompt(env, agent, opts.tools, opts.fake);
+        let once: ChatInput["once"];
         const ask = async (more: ChatMessage[] = []) => {
           const out = await opts.chat({
+            once,
             userId: opts.userId,
             intensity: "fast",
             messages: [messages[0], ...more, ...messages.slice(1)],
             json: !!agent.apps?.length,
             signal,
           });
+          once = out;
           return modelReply(out.text, agent.apps);
         };
         const reply = await ask();
         // Nobody named a medicine, or Tempo had answered by itself. An answer that does gets one more try.
         if (reply.kind !== "final" || reply.call || withoutMedicine(reply.text, { asked: env.text }) || !reply.text.trim()) return reply;
-        return await ask([{ role: "system", content: NO_HEALTH, own: NO_HEALTH }]).catch((e) => {
+        return await ask([onceMore(env.text)]).catch((e) => {
           if (signal.aborted) throw e;
           return reply;
         });

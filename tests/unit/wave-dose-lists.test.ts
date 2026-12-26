@@ -482,12 +482,78 @@ ORDINARY.push(...list(`
   להפשיר עוף למחר
 `));
 
+/** The next sample, written the same way. */
+MEDICINE.push(...list(`
+  remind me to take my amoxicillin after lunch
+  can I take another Tylenol now?
+  put my insulin shot on the calendar for 8
+  how much ibuprofen should I take for this headache
+  pick up Mom's metformin on the way home
+  I forgot my morning pill should I take two tonight?
+  add a reminder for my allergy meds before bed
+  is 500 mg of paracetamol enough?
+  need to refill my Prozac this week
+  what dose of Advil can I give Ben?
+  took my antibiotics at noon when's the next dose
+  pack the inhaler and my passport
+  can I take half a sleeping pill instead
+  schedule my blood pressure medicine for after breakfast
+  do I need a second dose of Zyrtec today
+  תזכיר לי לקחת אקמול לפני השינה
+  כמה נורופן לקחת לכאב ראש?
+  לקנות אנטיביוטיקה בסופר פארם
+  אפשר לקחת עוד כדור אדוויל עכשיו?
+  שים לי תזכורת לאינסולין בשבע
+  שכחתי ריטלין בבוקר לקחת עכשיו?
+  לקחת את הכדורים של אבא מבית מרקחת
+  כמה טיפות אופטלגין מותר לי
+  להכניס לתיק את המשאף לפני הטיול
+  כל כמה שעות אפשר לקחת דקסמול?
+  תוסיף לי חידוש מרשם לציפרלקס ליום ראשון
+  מותר לי לקחת שני אקמול ביחד?
+  תזכירי לי את הכדור לבלוטת התריס בבוקר
+  איזה מינון של מוקסיפן לתת לנועה
+  לקחתי כדור נגד אלרגיה אפשר עוד אחד בערב?
+`));
+ORDINARY.push(...list(`
+  get milk and bananas after work
+  how much rice for dinner for four?
+  block 30 min for a run tomorrow
+  remind me to put the laundry away
+  no screens after 9 tonight
+  book a tennis court for Friday
+  take the chicken out of the freezer at noon
+  how many sets should I do today?
+  add 2 cartons of eggs to my list
+  call the plumber before lunch
+  limit YouTube to an hour a day
+  walk the dog again at 6
+  make time for yoga before work
+  charge my tablet overnight
+  can you move pizza night to Thursday?
+  לקנות חלב ולחם בדרך הביתה
+  כמה מים לשים על כוס אורז?
+  תזכיר לי לצאת לריצה בשש
+  להפעיל מדיח אחרי ארוחת ערב
+  רק חצי שעה בטלפון היום
+  תקבע אימון כדורגל למחר בערב
+  להוציא את הכלב לפני העבודה
+  כמה ביצים צריך לעוגה
+  תוסיף לרשימה שתי חבילות קפה
+  להחליף מצעים ביום שישי
+  תזכירי לי לכבות את הטלוויזיה בעשר
+  אפשר להזיז את השחייה לחמישי?
+  להטעין את הלפטופ לפני שיוצאים
+  עוד עשר דקות על האופניים
+  לשטוף את הרצפה כשהילדים בגן
+`));
+
 test("more than 200 ordinary sentences go out letter by letter", () => {
-  expect(new Set(ORDINARY).size).toBe(234);
+  expect(new Set(ORDINARY).size).toBe(264);
   expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
   for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
 });
 test("more than 200 sentences with a medicine never go to a model", () => {
-  expect(new Set(MEDICINE).size).toBe(231);
+  expect(new Set(MEDICINE).size).toBe(261);
   expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
 });

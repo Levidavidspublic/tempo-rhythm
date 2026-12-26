@@ -14,10 +14,8 @@ export const words = (en: string, hebrew: string) => {
 };
 /** For words with two meanings. */
 export const TAKE = "(?:תי?)?קחי?|קחו|לקח\\p{L}*|בלע\\p{L}*|בולעת?|ליטול|לבלוע|נטל\\p{L}*|נוטלת?|לוקח(?:ת|ים|ות)?";
-/** Every form of both. */
-export const SWALLOW = `${TAKE}|[אתני]{1,2}קח[יו]?|(?:תי?)?קחנה|(?:[אתל]י?|ני|יי?)?ט(?:ול(?:נה)?|ל[יו])|נוטל(?:ים|ות)|בולע(?:ים|ות)|[אתינ]בלע(?:[יו]|נה)?`;
-/** "שתי" is a number, and a verb only directly before what one drinks: "שתי את הסירופ". */
+export const SWALLOW = `${TAKE}|[אתני]{1,2}קח[יו]?|(?:תי?)?קחנה|(?<![במ])(?:א|[תל]י?|ני|יי?)?ט(?:ול(?:נה)?|ל[יו])|נוטל(?:ים|ות)|בולע(?:ים|ות)|[אתינ]בלע(?:[יו]|נה)?`;
+/** Else "שתי" is a number. */
 const DRINK_YOU = "שתי(?= (?:את|סירופ|כדור)(?!\\p{L}))";
-/** With to drink. */
 export const TAKE_HE = `${SWALLOW}|[אתינ]שת[היו]|שות(?:ה|ים|ות)|שתת?ה|שתו|שתי(?:ת[יםן]?|נו)|ת?שתינה|לשתות|${DRINK_YOU}`;
 export const DRANK = `(?!שתי(?:י?ם)?(?!\\p{L}))ש(?:ות|ת)\\p{L}*|${DRINK_YOU}`;
