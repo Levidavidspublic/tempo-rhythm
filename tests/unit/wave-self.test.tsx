@@ -1447,9 +1447,10 @@ describe("Plan my day with me keeps the words", () => {
       await screen(card(page)).toBeVisible();
     };
     const without = async (page: Page, note = done) => {
+      // First the day is drawn, without a card that waits.
+      await page.getByRole("button", { name: "Suggest my day" }).waitFor();
       await screen(card(page)).toHaveCount(0);
       await screen(note(page)).toHaveCount(0);
-      await page.getByRole("button", { name: "Suggest my day" }).waitFor();
     };
     const add = async (page: Page) => {
       await page.getByLabel("Quick add").fill("Tape");
@@ -1472,12 +1473,19 @@ describe("Plan my day with me keeps the words", () => {
         await page.clock.fastForward(6 * 3_600_000);
         await without(page);
       }],
-      ["small and full, and the hour passes", { mood: 2 }, async (page, field) => {
+      ["small and full, and the hour passes", { mood: 2, holdPlan: true }, async (page, field) => {
         await press(page, "Show the full day");
-        await made(page, field);
+        await reopen(page);
+        await field.fill(said);
+        await press(page, "Make a plan");
+        await asked(page);
         await press(page, "Back to the small day");
-        await page.clock.fastForward(6 * 3_600_000);
+        await answer(page, { card: "Walk at four" });
+        await screen.poll(() => asks(page)).toBe(false);
         await press(page, "Show the full day");
+        await done(page).waitFor();
+        await screen(card(page)).toBeVisible();
+        await page.clock.fastForward(6 * 3_600_000);
         await without(page);
       }],
       ["another tab", {}, async (page, field) => {
