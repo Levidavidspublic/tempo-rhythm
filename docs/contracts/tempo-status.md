@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 23:21 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 23:25 UTC  WAVE 1-4  STATE PAUSED since 23:22 UTC
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,7 @@ NEEDS AMIT later, once for each release: his own label release-approved on the r
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+23:25 (26 Dec) PAUSED at 23:22 UTC (Sunday 27 Dec, 01:22 in Israel) on Amit's order, through the planning chat. All builders, reviews, checks and queues are stopped, every branch is saved, nothing was merged or deleted. Train 106 was stopped before its end: no result. The private test link stays on at 7bae554. The state of each branch is in ~/w/PAUSE-27-DEC.md on the machine. A new plan follows; nothing starts before his go.
 23:21 (26 Dec) TRAIN 106 runs since 22:58 on the desktop, slowly: another program of Amit's works there and goes first. One step timed out once ("habits: amounts, timer, three views", 1280). None of the four branches touches Habits; in the runs kept on that machine it fell 8 times and passed 76 times. It gets its second try.
   wave5/tempo-intro (row 6, the first five minutes) 0231cf9: the road works, but Opus says FAIL 6: a lost answer makes a task twice, the task stands beside the sheet at 1280, Undo loses the words, an errand with a medicine in it is a dead end, a double press on Start finishes the task, the draft stays in the browser after Sign out. Round 2 of 3 runs (Astra).
   wave5/tempo-plans: round 2 of 3 runs again since 23:09. LEAD ERROR: the start script did not hand over the order for the repair; repaired in the script. fix/tempo-plan-room round 2: repaired at 2282971, checks run.
