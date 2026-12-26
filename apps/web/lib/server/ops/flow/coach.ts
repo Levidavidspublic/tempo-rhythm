@@ -7,6 +7,8 @@ import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
+import { leaveMedicine } from "../../../ai/dose";
+import { MarkError } from "../../../ai/dose-lines";
 import { personClock, withFreshClock } from "../../../ai/now";
 import { stuckRoute, stuckTask } from "../../../ai/stuck-dose";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
@@ -66,5 +68,8 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
       { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
+  }).catch((error) => {
+    if (!(error instanceof MarkError)) throw error;
+    return { firstStep: leaveMedicine(guarded.text || String((task as StuckTask | null)?.title ?? "")), minutes: 1, askNext: ASK_NEXT, alone: true as const };
   });
 };

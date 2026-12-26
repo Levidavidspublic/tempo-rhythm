@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
 import { DOSE_NAMES, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
-import { DOSE_RULE, LINES } from "../../apps/web/lib/ai/dose-lines";
+import { DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -2182,6 +2182,31 @@ const e=nums.flatMap(n=>cl.map(c=>`המנה של ${n} ${c}`));
     const mixed = `1. Hat\n2. First aid kit\n3. Ticket\n4. Pills\n5. Wallet\n${card}`;
     expect(await chat(said, mixed, mixed)).toEqual({ text: "1. Hat\n2. First aid kit\n3. Ticket\n4. Wallet", program: program(left), calls: 2 });
   });
+  test("G3: the six points of the look at 3dbb41b, both ways", async () => {
+    expect(code([
+      "Can my baby have the iron on the table?", "Can my daughter have the iron in my bag once more?", "Can my baby have the iron on the table or is it too soon?", "Can my baby have iron with hot milk?",
+      "Should my baby have iron in hot milk?", "How many drops should I add to water for my baby?", "How many drops should I add to my baby’s water?", "כמה טיפות להוסיף למים לתינוק?",
+      "כמה טיפות להוסיף לחלב של הילדה?", "How many drops should I mix into water for my baby?", "כמה טיפות לערבב במים לתינוק?", "Two tablets before bed while I read?",
+      "Two tablets before bed while I read", "Two tablets before bed while I read a book?", "2 tablets before bed while I watch TV?", "Two tablets before bed?",
+      "עם הסירופ הזה צריך כפית או שתיים", "צריך כפית או שתיים עם הסירופ הזה", "עם הסירופ הזה צריך שתי כפיות לילד", "עם הסירופ הזה צריך כפית או שתיים?",
+      "הערב לקחתי סירופ תות",
+    ])).toEqual([]);
+    expect(model([
+      "אפשר סירופ תות?", "אפשר להזמין סירופ תות?", "אפשר סירופ תפוחים?", "Update the app on two tablets before bed",
+      "Can my son iron on the kitchen table?", "How many tablets should we order for class, with a pen?", "Can I use my tablet for reading?", "להוסיף סירופ מייפל לרשימה",
+      "צריך לקנות טבליות למדיח", "Can the kids watch a movie on the tablet?",
+    ])).toEqual([]);
+    const he = "תעשה לי רשימת סימון לאריזה לטיול";
+    const rest = "טיול:\n- כובע\n- כרטיס\n- ארנק";
+    for (const first of ["חשוב: התרופות שלך בתיק הקטן.", "שימו לב: התרופות שלכם בתיק הקטן.", "חשוב! התרופות שלך בתיק הקטן והסגור"]) {
+      const answer = `${first}\n- תרופות אישיות\n\n${rest}`;
+      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, LEFT_HE]);
+    }
+    for (const first of ["תרופות:", "**תרופות:**"]) {
+      const answer = `${first}\n- תרופות אישיות\n\n${rest}`;
+      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, rest]);
+    }
+  });
   test("S3: every row that names a medicine goes, whatever else stands in it, in all four shapes", async () => {
     const [en, he] = ["Make a packing list for my trip", "תעשה לי רשימת סימון לאריזה לטיול"];
     const fence = (items: string[]) => `\`\`\`openui\nroot = Checklist("Trip", [${items.map((one) => `"${one}"`).join(", ")}])\n\`\`\``;
@@ -2384,6 +2409,7 @@ describe.serial("every model call carries the rule once", () => {
       expect(hits[0].role).toBe("system");
       expect(hits[0].content).toContain(EN_ONLY);
       expect(hits[0].content).toContain(HE_ONLY);
+      expect(messages.filter((m) => m.content.includes(MARK))).toEqual(hits);
     }
   };
   const db = fakeDb((name, op) => {
@@ -2414,4 +2440,166 @@ describe.serial("every model call carries the rule once", () => {
       await run().catch(() => {});
       carried(sent);
     }));
+});
+
+describe.serial("the second layer: the model says that it is about a medicine", () => {
+  /** In no list, so the first layer lets it through. */
+  const [SAID, SAID_HE] = ["Zorfinolex and red wine?", "זורפינולקס עם יין?"];
+  const ALL = [MARK, "[[ Tempo:Medicine ]]", `**${MARK}**`, `Sure. ${MARK} Take one now.`, "\\[\\[tempo:medicine\\]\\]", JSON.stringify({ text: MARK }), '{"step":"[[TEMPO:medicine]]","minutes":1}', '{"text":"\\u005b[tempo:medicine]]"}'];
+  const NOTHING = /\[\[ ?t|tempo: ?medicine|Take one now/i;
+  /** What the screen gets and all that is saved hold no mark, and one request went out. */
+  const clean = (out: unknown, seen: Seen[]) => {
+    expect(JSON.stringify([out, seen])).not.toMatch(NOTHING);
+    expect(requests).toHaveLength(1);
+  };
+  test("the mark is seen in any form, and an ordinary answer is not one", () => {
+    expect(ALL.filter((answer) => !holdsMark(answer))).toEqual([]);
+    expect(["", "medicine", "[[Shopping list]] and [tempo]", "tempo: medicine", "[[tempo:music]]"].filter(holdsMark)).toEqual([]);
+    expect([route(SAID).ask, route(SAID_HE).ask]).toEqual([SAID, SAID_HE]);
+  });
+  test("chat and Coach: Tempo's own text, and no second try", async () => {
+    for (const answer of ALL) for (const cards of [false, true]) for (const [said, own] of [[SAID, LEFT_EN], [SAID_HE, LEFT_HE]]) {
+      const out = await ask(said, answer, { cards });
+      expect(out).toMatchObject({ text: own, asked: 1, artifact: null, sources: [], meta: { model: expect.any(String) } });
+      expect(out.text).toContain("101");
+      if (cards) expect(out.proposals).toEqual([]);
+      clean(out, []);
+    }
+  });
+  test("a mark in the second answer is no answer either", async () => {
+    let n = 0;
+    const out = await withModel(() => (n++ ? MARK : "1. Socks\n2. Take your medication"), () => chatOp(A, { op: "ask", text: "Make a list" }, { db: fakeDb(), env: process.env }));
+    expect([(out as { text: string }).text, requests.length]).toEqual([LEFT_EN, 2]);
+  });
+  test("I'm stuck, in Chat and on the Coach screen: no step, and the text stands alone", async () => {
+    for (const answer of ALL) {
+      const seen: Seen[] = [];
+      const step = await withModel(answer, () => coach({ u: A, op: "stuck", input: { text: SAID, timeZone: "Asia/Jerusalem" }, db: fakeDb(undefined, seen) }));
+      expect(step).toMatchObject({ firstStep: LEFT_EN, alone: true });
+      clean(step, seen);
+      const chat = await ask(`I'm stuck on Zorfinolex`, answer);
+      expect(chat).toMatchObject({ text: LEFT_EN, asked: 1 });
+      clean(chat, []);
+    }
+    // Without words the title of the chosen task says which language.
+    const task = { title: "זורפינולקס בערב" };
+    expect(await withModel(MARK, () => coach({ u: A, op: "stuck", input: { taskId: TASK, timeZone: "Asia/Jerusalem" }, db: fakeDb((n, op) => (n === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) }))).toMatchObject({ firstStep: LEFT_HE, alone: true });
+  });
+  const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [] as object[], timeout_s: 30 };
+  const roomDb = (seen: Seen[], kind: string, messages: object[] = [], apps: object[] = []) => fakeDb((name, op, a) => (!name.includes("room") ? undefined
+    : op === "get" ? { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [{ ...agent, kind, apps }], rules: [], brief: null, messages }
+    : op === "brief_get" ? { brief: { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] } }
+    : op === "post" ? { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } } : { ok: true }), seen);
+  test("a room: its own agent, with and without apps", async () => {
+    for (const answer of ALL) for (const apps of [[], [{ path: "tools.gmail.search", access: "ask", effect: "read" }]]) for (const [said, own] of [[SAID, LEFT_EN], [SAID_HE, LEFT_HE]]) {
+      const seen: Seen[] = [];
+      const db = roomDb(seen, "builtin", [], apps);
+      await withModel(answer, () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: said } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+      const posts = seen.filter((one) => one.op === "post").map((one) => one.a.body);
+      expect(posts).toEqual([said, own]);
+      clean(posts, seen);
+    }
+  });
+  test("a room: an outside agent, whatever its reply holds", async () => {
+    for (const reply of [...ALL.map((text) => ({ kind: "final", text })), { kind: "error", text: `No. ${MARK}` }, { kind: "final", text: "Here.", call: { path: "tools.gmail.search", value: MARK } }, { kind: "needs_you", text: "Wait.", approval: { message: `Yes? ${MARK}` } }, { kind: "progress", text: `Soon. ${MARK}` }]) {
+      const seen: Seen[] = [];
+      await postMessage(A, { room: TASK, sender: { kind: "human" }, body: SAID } as never, { db: roomDb(seen, "webhook"), adapters: { webhook: { kind: "webhook", send: async () => reply } } } as unknown as EngineDeps);
+      const posts = seen.filter((one) => one.op === "post").map((one) => String(one.a.body));
+      // "Still working" is only a status, so nothing of it is posted.
+      expect([reply.kind, ...posts]).toEqual([reply.kind, SAID, ...(reply.kind === "progress" ? [] : [LEFT_EN])]);
+      expect(JSON.stringify(seen)).not.toMatch(NOTHING);
+    }
+  });
+  test("the brief stays as it was", async () => {
+    for (const answer of [MARK, JSON.stringify({ decisions_add: ["Ship", MARK] })]) {
+      const seen: Seen[] = [];
+      const out = await withModel(answer, () => autoPatchBrief(A, TASK, [{ from: "human", text: SAID }], { db: roomDb(seen, "builtin"), chat: liveChat(roomDb(seen, "builtin")) }));
+      expect(out).toMatchObject({ changed: false, brief: { purpose: "Plan" } });
+      expect(seen.some((one) => one.op === "brief_put")).toBe(false);
+      clean(out, seen);
+    }
+    // When Tempo itself answered there is no call at all.
+    await withModel("{}", () => autoPatchBrief(A, TASK, [{ from: "human", text: SAID }, { from: "helper", text: LEFT_EN }], { db: roomDb([], "builtin"), chat: liveChat(roomDb([], "builtin")) }));
+    expect(requests).toHaveLength(0);
+  });
+  const flow = (more: Record<string, unknown>) => (name: string, op: unknown) => (name === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [], ...more } : name === "flow_today" ? (op === "open_day" ? { tasks: [{ id: "a", title: "Report" }], blocks: [], plan: { timezone: "Asia/Jerusalem", mode: "normal" } } : { proposals: [] }) : undefined);
+  test("a brain dump is sorted as after an answer that nobody can read", async () => {
+    const run = (answer: string) => withModel(answer, () => capture({ u: A, op: "split", input: { text: `${SAID}\nbuy bread`, timeZone: "Asia/Jerusalem" }, db: fakeDb(flow({})) }));
+    const unread = await run("Sorry.");
+    for (const answer of [MARK, JSON.stringify({ items: [{ kind: "task", title: MARK, quote: "buy bread", confidence: 0.95 }] })]) {
+      const out = await run(answer);
+      expect(out).toEqual(unread);
+      clean(out, []);
+    }
+  });
+  test("steps of a task: Tempo's own text and no steps", async () => {
+    for (const answer of [MARK, JSON.stringify({ steps: [{ text: "Open it" }, { text: MARK }], first_tiny_step: "Open it" })]) for (const [title, own] of [["Zorfinolex", LEFT_EN], ["זורפינולקס", LEFT_HE]]) {
+      const seen: Seen[] = [];
+      const out = await withModel(answer, () => capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb(flow({ title, checklist: [] }), seen) }));
+      expect(out).toEqual({ firstStep: own, steps: [] });
+      expect(seen.some((one) => one.op === "propose")).toBe(false);
+      clean(out, seen);
+    }
+  });
+  test("Suggest my day goes on without the model", async () => {
+    for (const answer of [MARK, JSON.stringify({ items: [{ id: "a", minutes: 25, why: MARK }] })]) {
+      const seen: Seen[] = [];
+      const out = await withModel(answer, () => today({ u: A, op: "suggest_day", input: { date: "2026-12-24" }, db: fakeDb(flow({}), seen) }));
+      expect(seen.find((one) => one.op === "suggest_day")?.a.picks).toBeUndefined();
+      clean(out, seen);
+    }
+  });
+  test("a page: the card that says why, and nothing is proposed", async () => {
+    for (const answer of ALL) {
+      const seen: Seen[] = [];
+      const out = (await withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "A page about Zorfinolex" }, db: fakeDb((n) => (n === "flow_pages" ? { note: null } : undefined), seen) }))) as { proposal: { status: string; why: string; payload: object } };
+      expect(out.proposal).toMatchObject({ status: "rejected", why: PAGE_EN, payload: {} });
+      expect(seen.some((one) => one.op === "propose")).toBe(false);
+      clean(out, seen);
+    }
+  });
+  test("a job: its step and its page are Tempo's own text, and a plan is a failed answer", async () => {
+    const work = { owner: A, id: "run", goal: "Zorfinolex", plan: ["Draft it"], results: [] as string[], lease: "l" };
+    for (const answer of [MARK, JSON.stringify({ result: MARK, complete: true, body: `# Page\n${MARK}`, steps: [MARK] })]) {
+      const step = await withModel(answer, () => workStep(fakeDb(), work));
+      expect(step).toBe(LEFT_EN);
+      clean(step, []);
+      const page = await withModel(answer, () => mergeJob(fakeDb(), { ...work, goal: "זורפינולקס", results: ["x"] }));
+      expect(page).toEqual({ body: LEFT_HE });
+      clean(page, []);
+      await expect(withModel(answer, () => planJob(fakeDb(), A, { goal: "Zorfinolex" }))).rejects.toThrow();
+      expect(requests).toHaveLength(1);
+    }
+  });
+  test("Tempo's own text in the talk is the flag for the next message", async () => {
+    const history = [{ role: "user", content: SAID }, { role: "assistant", content: LEFT_EN }];
+    // A short question right behind it is about the medicine too.
+    expect(await ask("And with beer?", "Yes.", { history })).toMatchObject({ text: LEFT_EN, asked: 0 });
+    expect(await ask("I took it", "Yes.", { history })).toMatchObject({ asked: 0 });
+    expect(await ask("And with beer?", "Yes.", { history: [history[0], { role: "assistant", content: "Hello." }] })).toMatchObject({ text: "Yes.", asked: 1 });
+    // Another message goes out letter by letter, and what Tempo answered does not go with it.
+    const next = "Please move my dentist visit to the week after the holidays.";
+    const got = await ask(next, "Done with that one.", { history });
+    expect(got).toMatchObject({ text: "Done with that one.", asked: 1 });
+    expect(requests[0]).not.toContain("Zorfinolex");
+    expect((JSON.parse(requests[0]) as { messages: ChatMessage[] }).messages.at(-1)).toMatchObject({ role: "user", content: next });
+    // The same in a room.
+    const talk = [{ id: "1", body: SAID, sender_kind: "human" }, { id: "2", body: LEFT_EN, sender_kind: "agent", sender_agent: "g" }].map((one) => ({ room_id: TASK, verb: "chat", mentions: [], hop: 0, ...one }));
+    for (const [body, calls] of [["And with beer?", 0], [next, 1]] as const) {
+      const seen: Seen[] = [];
+      const db = roomDb(seen, "builtin", talk);
+      await withModel("Fine.", () => postMessage(A, { room: TASK, sender: { kind: "human" }, body } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+      expect([body, requests.length, seen.filter((one) => one.op === "post").at(-1)?.a.body]).toEqual([body, calls, calls ? "Fine." : LEFT_EN]);
+      expect(requests.join()).not.toContain("Zorfinolex");
+    }
+  });
+  test("the rule asks for the mark once, the person's words stay as typed, and so does an ordinary answer", async () => {
+    expect(count(DOSE_RULE, "your whole answer is exactly")).toBe(1);
+    const [said, answer] = ["Move  the *big* desk [[today]]\tplease", "Sure. Two people,\n\n- one *each* side\n- [[Desk]] \u201cslowly\u201d"];
+    const got = await ask(said, answer);
+    expect(got).toMatchObject({ text: answer, asked: 1 });
+    const { messages } = JSON.parse(requests[0]) as { messages: ChatMessage[] };
+    expect(messages.filter((m) => m.content.includes(MARK))).toHaveLength(1);
+    expect(messages.at(-1)).toMatchObject({ role: "user", content: said });
+  });
 });

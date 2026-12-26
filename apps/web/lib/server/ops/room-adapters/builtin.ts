@@ -4,8 +4,8 @@
 import "../../../ai/fakes/rooms";
 import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
-import { medicineFree, withoutMedicine } from "../../../ai/dose";
-import { onceMore } from "../../../ai/dose-lines";
+import { leaveMedicine, medicineFree, talkOf, withoutMedicine } from "../../../ai/dose";
+import { MarkError, onceMore } from "../../../ai/dose-lines";
 import { withoutRows } from "../../../ai/dose-rows";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
@@ -78,7 +78,9 @@ export function roomPrompt(
     },
     { role: "user", content: `<room-brief>${escapeTags(brief)}</room-brief>` },
   ];
-  for (const h of medicineFree(env.history.slice(0, -1))) {
+  const before = env.history.slice(0, -1);
+  const { byTempo } = talkOf(before, (h) => h.text, (h) => h.from === "human");
+  for (const h of medicineFree(before).filter((h) => !byTempo.has(h))) {
     out.push({ role: "user", content: `<room from="@${h.from}">${escapeTags(h.text)}</room>` });
   }
   out.push({
@@ -202,6 +204,8 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
         return named ? { ...again, text: withoutRows(again.text) || again.text } : again;
       } catch (e) {
         if (signal.aborted) throw e;
+        // The model says that this is about a medicine: Tempo's own text, and no second try.
+        if (e instanceof MarkError) return { kind: "final", text: leaveMedicine(env.text) };
         if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };
         return { kind: "error", text: plainError(e) };
       }

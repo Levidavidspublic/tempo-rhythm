@@ -1,5 +1,6 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
+import { MarkError } from "../../../ai/dose-lines";
 import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
@@ -32,9 +33,9 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const from = { area: "coach" as const, id: note?.id ?? null };
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
-  if (!medicineFree([[input.ask, note?.title, note?.body]]).length)
-    return { proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line("page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } };
-  const { text, cut } = await chatWithBudget(
+  const refused = () => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line("page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
+  if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
+  const draft = await chatWithBudget(
     {
       userId: u,
       intensity: "think",
@@ -48,7 +49,12 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
       ],
     },
     { ledger: rpcLedger(db) }
-  );
+  ).catch((error) => {
+    if (error instanceof MarkError) return null;
+    throw error;
+  });
+  if (!draft) return refused();
+  const { text, cut } = draft;
   // Half a page must not take the place of a whole one, and neither must an empty one. A page that names a medicine is no draft.
   if ((note && cut) || !text.trim() || namesMedicine(text)) return fail("unavailable");
   const payload = note

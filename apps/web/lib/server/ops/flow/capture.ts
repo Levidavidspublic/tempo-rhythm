@@ -6,6 +6,7 @@ import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
 import { doseSentence, doseTalk, leaveMedicine, medicineFree, namesMedicine } from "../../../ai/dose";
+import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
 import { sentencesOf } from "../../../ai/sentences";
@@ -398,6 +399,8 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
     );
     return text;
   } catch (error) {
+    // The model says that this is about a medicine. That is no answer that can be read.
+    if (error instanceof MarkError) return "";
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
   }
@@ -609,6 +612,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
     JSON.stringify({ title, description: words(task.description, 4000), steps: has }),
     3000
   );
+  if (!answer) return { firstStep: leaveMedicine(title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
   // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };

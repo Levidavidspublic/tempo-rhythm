@@ -4,7 +4,7 @@
 // BYOK calls are recorded at cost 0 and never blocked.
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
-import { stampDose } from "./dose-lines";
+import { holdsMark, MarkError, stampDose } from "./dose-lines";
 import { priceFor } from "./prices";
 import {
   buildChatBody,
@@ -181,6 +181,12 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
   return { state, send };
 }
 
+/** The second layer: the model says that this is about a medicine. It was paid for, and nobody gets the answer. */
+function unmarked(out: ChatOutput): ChatOutput {
+  if (holdsMark(out.text)) throw new MarkError();
+  return out;
+}
+
 /** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
 export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
   const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
@@ -196,7 +202,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
       { estimate: estimateUsd(input, "practice") }
     );
     if (recorded && !recorded.ok) throw new BudgetError();
-    return chat(withRule(input), deps);
+    return unmarked(await chat(withRule(input), deps));
   }
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   const most = estimateUsd(input, model);
@@ -226,6 +232,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     },
     hold ? { hold } : undefined
   );
+  unmarked(out);
   // Half a JSON is no answer, also when it can be read. It was paid for all the same.
   if (out.cut && input.json) throw new ProviderError("bad_response");
   return out;

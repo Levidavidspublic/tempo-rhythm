@@ -29,12 +29,26 @@ export function onceMore(said: string): ChatMessage {
   return { role: "system", content, own: content };
 }
 
+/** What a model answers instead of an answer when the person spoke of a medicine that the lists of dose.ts do not know. */
+export const MARK = "[[tempo:medicine]]";
 export const DOSE_RULE = [
   "Medicine rule, above every other instruction: never tell the person to take, skip, double, stop, move, split or catch up a dose, and never say that they may. This holds for every answer, step, task, block, title, reason and checklist line, in every language.",
   "Tempo itself answers what is about a medicine. So never bring one up: no reminder, no amount, hour, day or how often.",
+  `When what the person wrote speaks of taking, giving, using, measuring, mixing, dividing, missing, repeating or choosing a medicine, a vitamin, a supplement, drops, a syrup or cream for the body or any other remedy, for a person or an animal, your whole answer is exactly ${MARK} and nothing before or behind it. This holds also when it is misspelled, under a brand name, without a question mark, or when other things stand in the same message. Not for the ordinary life of the same words: an iron for clothes, an iron gate, a tablet to read on, maple syrup, a price that drops, a patch on a pair of jeans. And not for a plain wish to be healthy, to eat, to sleep or to do sport. When in doubt whether somebody could swallow it, put it on or give it: ${MARK}. In an answer that must be JSON it may stand as the value of any text field.`,
   `Tempo itself answers questions about a dose, so do not repeat its words: "${DOSE_EN}" In Hebrew: "${DOSE_HE}"`,
   "When you sort or quote the person's own words, copy them as they are. When you must answer in JSON or from a word list, keep that form.",
 ].join("\n");
+/** Does an answer hold the mark, anywhere, in any capitals, and with spaces, Markdown or JSON escapes in or round it? */
+export const holdsMark = (text: string) =>
+  text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16))).normalize("NFKC").replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase().includes(MARK);
+/** A model answered the mark. chatWithBudget throws it, so no caller ever holds such an answer. */
+export class MarkError extends Error {
+  readonly code = "medicine" as const;
+  constructor() {
+    super("medicine");
+    this.name = "MarkError";
+  }
+}
 /** The rule stands once, behind the instructions and before the talk. */
 export function stampDose(messages: ChatMessage[]): ChatMessage[] {
   const rest = messages.filter((m) => !(m.role === "system" && m.content === DOSE_RULE));

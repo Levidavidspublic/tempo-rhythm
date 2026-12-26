@@ -31,9 +31,9 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { onceMore } from "../../ai/dose-lines";
+import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
-import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, withoutMedicine } from "../../ai/dose";
+import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
@@ -338,7 +338,10 @@ export async function chatOp(
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
   // Only what the person wrote, also in turns that the AI no longer gets.
   const theirs = history.filter((turn) => turn.role === "user").map((turn) => turn.content);
-  history = await cleanHistory(u, history, ids, deps, guard);
+  const isPerson = (turn: ChatMessage) => turn.role === "user";
+  const talk = talkOf(history, (turn) => turn.content, isPerson);
+  const about = new Set([...talk.byTempo].map((turn) => turn.content));
+  history = (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => !(isPerson(turn) && about.has(turn.content)));
   const clockNow = personClock(deps.db, u, a.timeZone);
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
@@ -357,13 +360,18 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  const { own } = route(text, theirs);
+  const { own } = route(text, talk.words);
+  /** The model says that this is about a medicine. Then it is as if no model had been asked. */
+  const ofMark = (e: unknown): "" => {
+    if (e instanceof MarkError) return "";
+    throw e;
+  };
   const stuck = own === undefined ? stuckTurn(text, history) : null;
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
     // A question behind the fact, such as "Can you remember that?", makes no question about a dose of it.
-    const told = cards && !doseTalk(statementOf(text), theirs) ? askedToRemember(text) : null;
+    const told = cards && !doseTalk(statementOf(text), talk.words) ? askedToRemember(text) : null;
     memory = splitMemory(own, [], told ? text : "");
   } else if (stuck) {
     out = tempo;
@@ -375,8 +383,9 @@ export async function chatOp(
     const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
-    });
-    memory.text = words.own ?? stepReply(step as NonNullable<typeof step>);
+    }).catch(ofMark);
+    if (step === "") out = tempo;
+    memory.text = words.own ?? (step ? stepReply(step) : leaveMedicine(text));
   } else {
     // P09: sources that match the question. A failed search just means no sources.
     // The rows are checked as they are saved, before they are cut and cleaned, and once more as they will be sent.
@@ -429,22 +438,22 @@ export async function chatOp(
       const safe = withoutMedicine(came, { asked: text });
       return { read, came, safe, out: reply };
     };
-    let got: Awaited<ReturnType<typeof send>>;
+    let got: Awaited<ReturnType<typeof send>> | "";
     try {
-      got = await send();
+      got = await send().catch(ofMark);
     } catch (e) {
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
     }
     // The person named no medicine, but the answer did. So the AI gets one more try, in one request.
-    if (hasWords(got.came) && !got.safe) {
+    if (got && hasWords(got.came) && !got.safe) {
       const again = await send([onceMore(text)], got.out).catch(() => null);
       // Bare rows of a list, such as "personal medication", are taken out of the second one.
       if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
     }
-    out = got.out;
-    memory = { ...got.read, text: got.safe };
-    if (!hasWords(got.came)) memory = { text: "", items: [], forget: [] };
+    if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { ...memory, text: leaveMedicine(text) }];
+    else [out, memory] = [got.out, { ...got.read, text: got.safe }];
+    if (got && !hasWords(got.came)) memory = { text: "", items: [], forget: [] };
     else nothing = leaveMedicine(text);
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;

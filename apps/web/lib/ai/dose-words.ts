@@ -51,25 +51,33 @@ export const STRONG = words(
 );
 const BUILD = "בני(?:יה|ה|ין|ינים)|בטון|יסודות|קבלן|מסגר|מסגרייה|ריתוך|שיפוץ|פיגום|גדר|שער|שערים|מוט|מוטות|גג|מדרגות|סורגים|מעקה";
 /** What one does with a thing or plans to do, and not with a dose. */
-const WORK = "refill|use (?:my|the|our|his|her) tablet (?:as|to)|add|buy|order|move|schedule|reschedule|remind|write|find|pick|return|fix|repair|wash|clean|wipe|book|send|bring|pack|sell|borrow|lend|cancel|plan|set|remove|print|turn|switch|(?:un)?plug|(?:re)?charge|watch|draw|read|play|install|uninstall|update|upgrade|download|restart|reboot|reset|sync|pair|mirror|rotate|scan|test|format|rename|unpack|connect|stream|call|type|open|close|(?:un)?lock|hang|sew|iron|paint|patch|pour|bake|cook|leave|store|save|fit|carry|drop|throw|recycle|replace|show|see|look|cost";
+const WORK = "refill|use (?:my|the|our|his|her) tablet (?:as|to|for)|add|buy|order|move|schedule|reschedule|remind|write|find|pick|return|fix|repair|wash|clean|wipe|book|send|bring|pack|sell|borrow|lend|cancel|plan|set|remove|print|turn|switch|(?:un)?plug|(?:re)?charge|watch|draw|read|play|install|uninstall|update|upgrade|download|restart|reboot|reset|sync|pair|mirror|rotate|scan|test|format|rename|unpack|connect|stream|call|type|open|close|(?:un)?lock|hang|sew|iron|paint|patch|pour|bake|cook|leave|store|save|fit|carry|drop|throw|recycle|replace|show|see|look|cost";
 const WORK_HE = "להוסיף|לקנות|להזמין|להזיז|לקבוע|לרשום|לכתוב|להזכיר|למצוא|לחפש|לאסוף|להחזיר|לתקן|לשטוף|לנקות|להתקין|להוריד|לעדכן|להטעין|לחבר|לנתק|לכבות|להדליק|לראות|לצפות|לצייר|לקרוא|לשחק|לגהץ|לצבוע|לבשל|לאפות|להחליף|למכור|לשלוח|להביא|לארוז|לתלות|לרתך|לבדוק|עולה|עולים|יש|נשאר\\p{L}*|נכנס\\p{L}*|שוקל\\p{L}*";
-const [WHO, SOON] = ["(?:i|we|he|she|they|(?:my|the|our|his|her|their|this|that|these|those|a|both) (?:[\\w'-]+ ){0,2}?[\\w'-]+|[\\w'-]+)", "(?:(?:also|just|still|now|even|please|maybe|safely|really) )*"];
+const [WHO, SOON] = ["(?:i|we|he|she|they|(?:my|the|our|his|her|their|this|that|these|those|a|both) (?:NOUN ){0,2}?NOUN|NOUN)".replaceAll("NOUN", "(?!(?:have|has|had|get|take|use|need|be|the|a|an|my|his|her|some|any|more|another|with|on|in|iron)\\b)[\\w'-]+"), "(?:(?:also|just|still|now|even|please|maybe|safely|really) )*"];
 /**
  * Does somebody ask whether one may have something, or how much of it? Then no sign and no place makes it ordinary. Not
  * when the verb of the question is one of WORK, "can I charge", nor when time or money is counted. "Can you" is a request.
  */
 const MAY = new RegExp(`\\b(?:can|could|may|might|should|is it (?:ok|okay|safe|alright|all right|fine)(?: (?:for|if|that|to))?|(?:am|is|are) ${WHO} allowed to) (?!you\\b)`);
 const MAY_WORK = new RegExp(`${MAY.source}(?:${WHO} )??(?:to )?${SOON}(?:${WORK})\\b`, "g");
-const MANY = new RegExp(`\\bhow (?:much|many)\\b(?! (?:more )?(?:time|money|minutes|hours|days|storage|space|battery|people|photos|pictures|movies|videos|games|pages|shirts|clothes)\\b)(?!(?: [\\w'-]+){0,5}? (?:can|could|may|might|should|do|does|did) ${WHO} (?:${WORK})\\b)(?!.*\\b(?:costs?|(?:are|is) (?:there|left))\\b)`);
-const MAY_HE = /(?<!\p{L})(?:[ושהבכ]{0,2}(?:האם|מותר|אסור|אפשר|כמה(?! (?:זמן|כסף|שעות|דקות|ימים|אנשים|תמונות|סרטים))|בסדר (?:אם|ש\p{L}*|ל\p{L}+)|(?<!(?:אתה|את) )יכול(?:ה|ים|ות)?)|צרי(?:ך|כה|כים|כות)(?=.*\?))(?!\p{L})/u;
+const MANY = new RegExp(`\\bhow (?:much|many)\\b(?! (?:more )?(?:time|money|minutes|hours|days|storage|space|battery|people|photos|pictures|movies|videos|games|pages|shirts|clothes)\\b)(?!(?: [\\w'-]+){0,5}? (?:can|could|may|might|should|do|does|did) ${WHO} (?:${WORK.replace("add|", "")})\\b)(?!.*\\b(?:costs?|(?:are|is) (?:there|left))\\b)`);
+const MAY_HE = /(?<!\p{L})(?:[ושהבכ]{0,2}(?:האם|מותר|אסור|אפשר|כמה(?! (?:זמן|כסף|שעות|דקות|ימים|אנשים|תמונות|סרטים))|בסדר (?:אם|ש\p{L}*|ל\p{L}+)|(?<!(?:אתה|את) )יכול(?:ה|ים|ות)?)|צרי(?:ך|כה|כים|כות)(?=.*\?|(?: [^ ]+){0,2} (?:כפית|כפיות|כף|חצי|אחת|אחד|שתיים|שניים)(?!\p{L})))(?!\p{L})/u;
 const WORKS_HE = new RegExp(`${MAY_HE.source}(?: [^ ]+){0,3}? ה?(?:${WORK_HE}|ל(?:${BUILD}))(?!\\p{L})`, "u");
+/** "כמה להוסיף" asks for an amount. */
+const ADDS_HE = /כמה (?:\p{L}+ ){1,2}?להוסיף(?!\p{L})/u;
 const [HAVING, COUNT] = ["(?:have|has|had|having|need|needs|use|uses|used)", "(?:one|two|three|four|half|\\d+|another|more|extra)"];
 /** The same without a question: to have it again, more or twice, or a number of them before bed. */
 const AGAIN = new RegExp(`\\bdivid\\w*|\\b${HAVING} more\\b|\\b${HAVING} (?:\\S+ ){0,7}?(?:again|twice)\\b|\\b${HAVING} (?:\\S+ ){0,3}?${COUNT} (?:\\S+ ){0,3}?(?:before|after) (?:bed|sleep|breakfast|lunch|dinner)\\b`);
 const ANY_WORK = new RegExp(`\\b(?:${WORK.replace("|iron", "")})\\b`);
 /** "Is iron okay with soup?" */
 const FINE = /\b(?:is|are) (?:\S+ ){1,6}?(?:ok|okay|safe|allowed|alright|fine|good|bad) (?:for|with|in|on|at|after|before|while|if|to|twice|again)\b/;
-const asks = (t: string) => MAY.test(t.replace(MAY_WORK, " ")) || FINE.test(t) || MANY.test(t) || AGAIN.test(t) || (/\b(?:again|twice)\?/.test(t) && !ANY_WORK.test(t)) || (/[א-ת]/.test(t) && MAY_HE.test(t) && !WORKS_HE.test(t));
+/** A counted one before bed, with no other verb before it: "two tablets before bed while I read". */
+const COUNTED = new RegExp(`\\b${COUNT} (?:tablets?|drops|patch(?:es)?) (?:before|after) (?:bed|sleep|breakfast|lunch|dinner)\\b`);
+const counted = (t: string) => {
+  const at = t.search(COUNTED);
+  return at >= 0 && !ANY_WORK.test(t.slice(0, at));
+};
+const asks = (t: string) => counted(t) || MAY.test(t.replace(MAY_WORK, " ")) || FINE.test(t) || MANY.test(t) || AGAIN.test(t) || (/\b(?:again|twice)\?/.test(t) && !ANY_WORK.test(t)) || (/[א-ת]/.test(t) && MAY_HE.test(t) && (ADDS_HE.test(t) || !WORKS_HE.test(t)));
 const all = (...parts: string[]) => new RegExp(parts.join("|"), "gu");
 const NOT_HE = "(?<!\\p{L})[ושהבלכמ]{0,3}";
 const heSign = (list: string) => new RegExp(`${NOT_HE}(?:${list})(?!\\p{L})`, "u");
@@ -86,7 +94,7 @@ const AWAY = new RegExp(`\\b(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|h
  * right beside it, "turn the iron off". `sign` stands anywhere in the sentence. Without one it is a medicine.
  */
 const ANY_TWO = /iron|zinc|omega|12|calcium|magnesium|potassium|supplement|tablet|drops|patch|syrup|refill|ברזל|אב[ץצ]|אומג|סיד[ןנ]|מגנזיו|אשלג|תוס[ףפ]|טבלי|טיפות|סירופ/;
-const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; thing?: RegExp; sign: RegExp }[] = [
+const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste?: RegExp; thing?: RegExp; sign: RegExp }[] = [
   {
     name: name("irons?"),
     other: all(
@@ -118,7 +126,7 @@ const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; thing
   { name: name("(?!)", he("תוסף")), other: /תוספות(?! (?:ה?מזון|ה?תזונה))|תוס(?:ף|פים) (?:ל|של )?ה?(?:דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|משחק|פיירפוקס)(?!\p{L})/gu, sign: heSign("דפדפן|כרום|וורדפרס|אתר|תוכנה|אקסל|מחשב|אפליקציה|פיירפוקס|להתקין|עיתון") },
   { name: name("(?!)", he("טבליה|טבלייה")), sign: heSign("מדיח|כלור|בריכה|שוקולד") },
   { name: name("(?!)", "טיפות"), sign: heSign(`גשם|מים|צבע|שמן|לימון|דיו|חלב|קפה|רוטב|מרק|טל|זיעה|${SWEETS}`) },
-  { name: name("(?!)", he("סירופ")), other: all(`סירופ(?:ים|י)? ה?(?:${SWEETS})(?!\\p{L})`), sign: heSign(`(?<=(?:עם|בלי) ה?)סירופ(?! (?:ל|נגד))|${SWEETS}|תות|תפוחים|פנקייק|פנקייקים|וופל|וופלים|קפה|עוגה|עוגות|קוקטייל|קוקטיילים|מתכון|גלידה`) },
+  { name: name("(?!)", he("סירופ")), taste: /סירופ(?:ים|י)? ה?(?:תות|תפוחים)(?!\p{L})/gu, other: all(`סירופ(?:ים|י)? ה?(?:${SWEETS})(?!\\p{L})`), sign: heSign(`(?<=(?:עם|בלי) ה?)סירופ(?! (?:ל|נגד))|${SWEETS}|תות|תפוחים|פנקייק|פנקייקים|וופל|וופלים|קפה|עוגה|עוגות|קוקטייל|קוקטיילים|מתכון|גלידה`) },
 ];
 
 // What the lists decide.
@@ -153,10 +161,11 @@ const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משח�
 /** A portion is a dose, unless it is one of food. */
 export const isPortion = (t: string, taken: boolean) =>
   t.replace(OF_FOOD, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || !FOOD.test(one)));
-export const isTwoLives = (t: string) => ANY_TWO.test(t) && TWO_LIVES.some(({ name, other, thing, sign }) => {
+export const isTwoLives = (t: string) => ANY_TWO.test(t) && TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
   const own = other && name.test(t) ? t.replace(other, "box") : t;
   if (!name.test(own)) return false;
   const said = own.replace(AWAY, "bring ");
-  return STRONG.test(said) || asks(said) || (!sign.test(t) && (!thing || name.test(own.replace(thing, "box"))));
+  // A taste is one of food and of a cough syrup: a strong word beats it, a question does not.
+  return STRONG.test(said) || (asks(said) && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && (!thing || name.test(own.replace(thing, "box"))));
 });
 export const isPill = (t: string, ball: boolean, taken: boolean, near: boolean) => PILL_HE.test(t.replace(BALL, "box")) && (asks(t) || !(ball || SPORT.test(t)) || taken || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && near));

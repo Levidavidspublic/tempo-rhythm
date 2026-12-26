@@ -143,7 +143,9 @@ export async function stuckStep(
       // What was refused is not sent back: nobody has read it for a medicine.
       extra.push({ role: "user", content: "Your first answer could not be used. Give one new, smaller step." });
     }
-  } catch {
+  } catch (error) {
+    // The model says that this is about a medicine (MarkError in dose-lines.ts): then there is no step.
+    if ((error as { code?: unknown } | null)?.code === "medicine") throw error;
     // Budget, network or no provider: a small step of our own is still a step.
   }
   const safe = SAFE.find((s) => !used.some((u) => same(u, s.step))) ?? SAFE[used.length % SAFE.length];

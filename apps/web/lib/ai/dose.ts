@@ -1,6 +1,6 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
-import { LINES, MORE } from "./dose-lines";
+import { holdsMark, LINES, MORE } from "./dose-lines";
 import { asPills, BOX, english, he, isPill, isPortion, isTwoLives, NOUNS, STRONG, TAKE, TAKE_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
@@ -172,11 +172,24 @@ export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage
 const EVERY = /\bevery .*\bhours?\b|(?<!\p{L})כל .*שע(?:ה|ות|תיים)/u;
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
 const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (EVERY.test(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
+/**
+ * What people wrote, for `route`. Tempo's own text behind a message says that it was about a medicine, also when only the
+ * model saw that. `byTempo` has those messages, so no model gets them again.
+ */
+export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPerson: (turn: T) => boolean) {
+  const byTempo = new Set<T>();
+  let last: T | undefined;
+  for (const turn of turns) {
+    if (isPerson(turn)) last = turn;
+    else if (last && LINES.any.some((line) => textOf(turn).startsWith(line))) byTempo.add(last);
+  }
+  return { byTempo, words: turns.filter(isPerson).map((turn) => (byTempo.has(turn) ? `${textOf(turn)}\n\n(medicine)` : textOf(turn))) };
+}
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
-export const saysMedicine = (text: string, said = "") => namesMedicine(text) || (namesMedicine(said) && inOne(text, orders));
+export const saysMedicine = (text: string, said = "") => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders));
 
 /** `asked`: the message that this answers. */
 export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => {
   const ball = asked.includes("כדור") && !namesMedicine(asked);
-  return namesMedicine(answer, ball) || (!ball && saysMedicine(answer, said)) ? "" : answer;
+  return holdsMark(answer) || namesMedicine(answer, ball) || (!ball && saysMedicine(answer, said)) ? "" : answer;
 };
