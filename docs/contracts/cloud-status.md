@@ -3,20 +3,21 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 10:05  STATE building
+UPDATED 2026-12-26 10:07  STATE building
 CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     REPAIR since 10:02 from fb3b0de5 (Codex): one fault of the focus, under ten lines; then a look at this alone (Opus) and my walk
+  cloud/guide-keep     9c76be44, the focus fault repaired (+4 -2); a small look (Claude Opus 5.6) and my walk run
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  ed390ac5: my walk PASS, 116 steps, 0 FAIL. Look (Codex): the safety work holds in a team; its one FAIL is a gap in dose.ts of the wave (see WAITS). Codex checks now that nothing of the branch itself is wrong
+  cloud/agents-b-keep  READY ed390ac58210af3a514edcc024b256f88c56505f
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   cloud/rooms-tabs     d4cfbf76 MERGED by the server lead (1e50ae29)
   cloud/updates-small  fa5fadca points 1, 3 and 4 MERGED by the server lead (4a5de480); 2 and 5 on a branch of their own after agents-b-keep
   fix/tempo-fast-checks  b094acf7 MERGED by the server lead (b4d702c6)
+READY cloud/agents-b-keep ed390ac58210af3a514edcc024b256f88c56505f reviewed by Codex gpt-6.3-astra at 10:07
 READY cloud/capture-small d0ef3371c5d032772af10c8c32a957844134586a reviewed by Claude Opus 5.6 at 13:10
 READY cloud/habits-small 8635fbd44dafd6b31d09ea8dfe2aee6619b93805 reviewed by Codex gpt-6.3-astra at 13:25
 READY cloud/rooms-small b39c2d3fdf5fb22cc0d2a6bcd387417c2b302556 reviewed by Claude Opus 5.6 at 15:05
@@ -73,6 +74,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+10:07 READY agents-b-keep ed390ac5. Codex: PASS after it verified at b4bab8de that the gap of the medicine rule is in the wave for single jobs too and not from this branch. My walk of jobs, rooms and updates PASS, 116 steps, 0 FAIL. It holds one migration, 20261227110000_jobs-team.sql, whose number is lower than six merged ones; it gives the same schema in file order and as the last one, and the app and its scheduler are stopped while it runs. Second small thing for the medicine rule: a goal with B12 beside a bus plan lets a bare "Take it" through in a single job, page included; in a team the draft stops it
 10:05 agents-b-keep ed390ac5: my walk PASS, 116 steps, 211 s. Codex FAIL 1, which is a gap in the wave's own dose.ts, see WAITS FOR THE LEAD ON THE SERVER; please read that first
 10:02 guide-keep fb3b0de5, Opus: FAIL 1. The safety work holds in all points: one picture, no call when Tempo answers by itself, the panel is never passed, 70 of 73 everyday goals get a step. Left: when the answer comes, the focus jumps back to the pressed button also when the person has moved on, so an Enter can confirm a step nobody did. DECISION by the rule of 18:00: one fault, under 30 lines, no database, so it is repaired now with one look at it alone
 09:57 my walk of guide at fb3b0de5: PASS, 30 steps, 0 FAIL, 83 s; its review still runs. agents-b-keep ed390ac5 is built: a team has every check a job has, both agents always have their number, and a lost focus after Yes or Stop is repaired. Review and my walk run
