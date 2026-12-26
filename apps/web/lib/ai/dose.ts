@@ -145,7 +145,12 @@ export const leaveMedicine = (said: string) => line("any", said) + more(said);
 
 export const markedAnswer = (code: "help" | "medicine", said: string) => code === "help" ? line("emergency", said) : leaveMedicine(said);
 
-const textsOf = (thing: unknown): string => (typeof thing === "string" ? thing : thing && typeof thing === "object" ? Object.values(thing).map(textsOf).join("\n\n") : "");
+// A UUID can contain a medicine name such as B12. Only a whole identifier is metadata.
+const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const textsOf = (thing: unknown): string => {
+  if (typeof thing === "string") return UUID.test(thing) ? "" : thing;
+  return thing && typeof thing === "object" ? Object.values(thing).map(textsOf).join("\n\n") : "";
+};
 /** What the app puts beside a message. Each is one thing, read as it was saved, and goes whole. */
 export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thing) => !namesMedicine(textsOf(thing)));
 
@@ -153,7 +158,13 @@ const TEXT = /"(?:[^"\\]|\\.)*"/g;
 const JSON_LINE = /[{[]\s*"/;
 /** Every line of a sentence with a medicine goes. A time in it stays. In JSON each text is read alone. */
 function wall(text: string): string {
-  const lines = text.split("\n").map((l) => (JSON_LINE.test(l) ? l.replace(TEXT, (s) => (namesMedicine(s.slice(1, -1).replace(/\\[nr]/g, "\n")) ? '""' : s)) : l));
+  const lines = text.split("\n").map((line) => {
+    if (!JSON_LINE.test(line)) return line;
+    return line.replace(TEXT, (quoted) => {
+      const value = quoted.slice(1, -1).replace(/\\[nr]/g, "\n");
+      return !UUID.test(value) && namesMedicine(value) ? '""' : quoted;
+    });
+  });
   const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(TEXT, (s) => " ".repeat(s.length)) : l)).join("\n");
   const named = sentencesIn(read).filter((s) => namesMedicine(s.text));
   let start = 0;

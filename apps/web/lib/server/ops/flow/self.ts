@@ -68,11 +68,6 @@ async function held(db: Rpc, u: string): Promise<{ held: Held[]; unknown: boolea
   };
 }
 
-// IDs stay on the server. A random UUID can contain a medicine name such as B12.
-function planRows<T extends { id: string }>(items: T[]) {
-  return items.filter(({ id: _, ...text }) => medicineFree([text]).length > 0);
-}
-
 async function planDay(db: Rpc, u: string, input: Input) {
   const { date, browserZone } = input;
   const written = input.text ?? "";
@@ -90,7 +85,7 @@ async function planDay(db: Rpc, u: string, input: Input) {
   if (!retired.wordings) return fail("unavailable");
   // A morning text can be an old note that was pasted. What repeats an old fact stays here, and the person reads that.
   const text = textWithoutRetired(written.trim(), retired);
-  const tasks = planRows(openTasks(day, retired.wordings).filter((t) => conversationDose(t.title) !== "emergency"));
+  const tasks = medicineFree(openTasks(day, retired.wordings).filter((t) => conversationDose(t.title) !== "emergency"));
   const about = [text, ...tasks.map((t) => t.title), ...withoutRetired(day.events, retired.wordings).map((e) => e.title)].join("\n").slice(0, 8000);
   const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
   const find = (what: string) => flowSql(db, "flow_coach", u, "context", { text: what });
@@ -100,10 +95,10 @@ async function planDay(db: Rpc, u: string, input: Input) {
     ownWords(db, u, guard),
     flowSql(db, "connect_library", u, "index", {}),
   ]);
-  const known = [byText, byDay].flatMap((raw) => (raw ? planRows(contextWithoutRetired(raw, retired).memories as Row[]) : []));
+  const known = [byText, byDay].flatMap((raw) => (raw ? medicineFree(contextWithoutRetired(raw, retired).memories) : [])) as Row[];
   if (!Array.isArray(index.items)) return fail("unavailable");
   const skills = [];
-  for (const skill of fittingSkills(planRows(withoutRetired(rows<SkillRow>(index.items), retired.wordings)), about)) {
+  for (const skill of fittingSkills(medicineFree(withoutRetired(rows<SkillRow>(index.items), retired.wordings)), about)) {
     const { body } = await flowSql(db, "connect_library", u, "load", { id: skill.id, description: skill.description });
     if (typeof body !== "string") return fail("unavailable");
     // A skill that repeats an old fact or names a medicine is held back whole, like a memory.

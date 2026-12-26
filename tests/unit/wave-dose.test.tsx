@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/serv
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
 import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
-import { doseTalk, DOSE_NAMES, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { doseTalk, DOSE_NAMES, medicineFree, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
@@ -418,6 +418,45 @@ describe.serial("the other places", () => {
     };
     return { ...out, seen };
   };
+  // The text filter sees B12 between digits in this UUID. Only a whole identifier is exempt.
+  const unlucky = "29087f09-2983-4960-9217-2663b12f1d2a";
+  test("UUIDs survive nested row filtering, while B12 in text still removes the row", () => {
+    const row = { id: unlucky, title: "Sort tiles", checklist: [{ id: unlucky.toUpperCase(), text: "Blue first" }] };
+    expect(medicineFree([row, { ...row, title: "Take B12" }, { ...row, title: "see " + unlucky }])).toEqual([row]);
+    expect(medicineFree([unlucky, "b12", unlucky + " today", unlucky.slice(0, -1)])).toEqual([unlucky]);
+  });
+  test("UUIDs remain intact in JSON while medicine titles are emptied", () => {
+    const content = JSON.stringify([{ id: unlucky, title: "B12" }, { id: unlucky.toUpperCase(), title: "see " + unlucky }]);
+    expect(JSON.parse(withoutMedicineIn([{ role: "system", content }])[0].content)).toEqual([
+      { id: unlucky, title: "" }, { id: unlucky.toUpperCase(), title: "" },
+    ]);
+  });
+  test("UUIDs do not hide chat context", async () => {
+    await ask("What is next?", "Sort tiles.", {}, (name, op) => name === "flow_coach" && op === "context" ? {
+      memories: [{ id: unlucky, content: "My studio is blue" }, { id: A, content: "Take B12" }],
+      tasks: [{ id: unlucky, title: "Sort tiles" }], notes: [{ id: unlucky, title: "Glaze notes" }], dial: 5,
+    } : undefined);
+    const prompt = requests.join("\n");
+    for (const text of ["My studio is blue", "Sort tiles", "Glaze notes"]) expect(prompt).toContain(text);
+    expect(prompt).not.toContain("Take B12");
+  });
+  test("UUIDs reach Suggest my day and the model's pick reaches the card", async () => {
+    const pick = { id: unlucky, why: "Start with the blue ones.", minutes: 25 };
+    const { sent, proposals } = await day([{ id: unlucky, title: "Sort tiles" }], [], JSON.stringify({ items: [pick] }));
+    expect(JSON.stringify(sent)).toContain(unlucky);
+    expect(proposals[0]).toMatchObject({ title: "Sort tiles", why: pick.why });
+  });
+  test("UUIDs do not suppress a room brief update", async () => {
+    const brief = { room_id: unlucky, version: 1, purpose: "Sort tiles", roles: [], decisions: [], open_questions: [] };
+    const db = fakeDb((_name, op, a) => {
+      if (op === "brief_get") return { brief };
+      if (op === "brief_put") return { ok: true, brief: { ...brief, decisions: a.decisions, version: 2 } };
+    });
+    const result = await withModel(JSON.stringify({ decisions_add: ["Blue first"] }), () =>
+      autoPatchBrief(A, unlucky, [{ from: "human", text: "Blue first" }], { db, chat: liveChat(db) }));
+    expect(requests.join("\n")).toContain("Sort tiles");
+    expect(result.changed).toBe(true);
+  });
   test("Suggest my day never places a dose after its time", async () => {
     const tasks = [{ id: "m", title: "Take medication at 8" }, { id: "a", title: "Write report" }, { id: "b", title: "Read" }, { id: "c", title: "Walk" }];
     const all = await day(tasks);
