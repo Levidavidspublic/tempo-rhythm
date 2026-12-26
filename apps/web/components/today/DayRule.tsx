@@ -20,7 +20,6 @@ const HOUR = 60 * MINUTE;
 /** A length of the rule. It grows with the text. */
 const long = (n: number) => `calc(var(--rule-unit) * ${n.toFixed(2)})`;
 /** "10:00", or "10 AM" where the clock has twelve hours. */
-const hourName = (time: string) => time.replace(/:00(?= ?[AP]M)/i, "");
 /** An hour, and what a narrow rule with large letters leaves out. */
 const hourParts = (name: string) => /^(\d+)(.*)$/.exec(name)?.slice(1) ?? [name, ""];
 const lasts = (ms: number) => {
@@ -710,7 +709,7 @@ function RulePart({ part, cal, live, item, more }: {
         <span className="rule-wood" />
         {part.marks.map((mark) => (
           <span key={mark.at} className="rule-mark" data-hour={mark.hour} style={{ top: long(mark.top) }}>
-            {mark.hour && <Hour name={hourName(dates.time(mark.at))} />}
+            {mark.hour && <Hour name={dates.hour(mark.at)} />}
           </span>
         ))}
         {[...part.placed, ...part.more.flatMap((m) => m.items)].map((p) => (

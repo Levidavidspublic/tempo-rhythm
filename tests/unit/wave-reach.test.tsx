@@ -568,7 +568,9 @@ describe("on the screen", () => {
   test("each message says what it is, when it came, and has three answers in words", () => {
     for (const kind of ["morning", "start", "evening", "job"] as const) {
       const html = show(createElement(CoachMessage, { item: message(kind), answer: () => {} }));
-      expect(html).toContain("11:00");
+      // The sentence of a morning or a start has its own hours, so the heading has none.
+      if (kind === "morning" || kind === "start") expect(html).toMatch(/<time [^>]*><\/time>/);
+      expect(html.includes("11:00 AM")).toBe(kind === "evening" || kind === "job");
       expect(html.match(/<button/g)).toHaveLength(3);
       expect(html).toContain("Skip this one");
       expect(html).toContain(kind === "start" ? "In 10 minutes" : "In an hour");

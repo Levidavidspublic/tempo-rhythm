@@ -414,9 +414,9 @@ function EventEditor({
       >
         {conflict ? (
           <DraftComparison
-            saved={{ title: conflict.title, times: Object.values(defaults(conflict)).join(" · ") }}
+            saved={{ title: conflict.title, times: Object.values(defaults(conflict)).map(words(cal.timeZone).wall).join(" · ") }}
             title={<Field label="Title" name="title" value={text.title.value} readOnly />}
-            times={Object.values(text.fields).join(" · ")}
+            times={Object.values(text.fields).map(words(cal.timeZone).wall).join(" · ")}
             keep={() => {
               version.current = conflict.updatedAt;
               compare(undefined);

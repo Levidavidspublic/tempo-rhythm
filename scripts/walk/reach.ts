@@ -45,6 +45,27 @@ async function opens(walk: AreaWalk, path: string) {
 	await walk.page.locator(".reach[data-loaded]").waitFor({ state: "attached" });
 	if (path === "notifications") await walk.page.locator(".reach-times").waitFor();
 }
+/**
+ * Shows today's wrap-up on Today, at 20:31 of today. The message moves to today, because the ticks run days ahead, and
+ * only the open page gets the hour: a page loaded at another hour would find its session over.
+ */
+async function inEvening(walk: AreaWalk, id: string, look: () => Promise<unknown>) {
+	const { at } = await clock(walk);
+	const { page, rows } = walk;
+	const [{ sent_at: before }] = await rows`select sent_at from coach_outreach where id = ${id}`;
+	// As when a browser message comes in: only the coach's messages are read again, not the session.
+	const again = () => page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message")));
+	try {
+		await rows`update coach_outreach set sent_at = ${at(0, "20:30")} where id = ${id}`;
+		await opens(walk, "today");
+		await page.clock.setSystemTime(new Date(at(0, "20:31")));
+		await again();
+		await look();
+	} finally {
+		await page.clock.setSystemTime(new Date());
+		await rows`update coach_outreach set sent_at = ${before} where id = ${id}`;
+	}
+}
 /** Presses one key after the other, as a person does. */
 async function types({ page }: AreaWalk, field: Locator, text: string, delay = 0) {
 	await field.focus();
@@ -137,7 +158,10 @@ export const steps: AreaStep[] = [
 			assert.equal(sent.length, 1);
 			assert.equal(sent[0].kind, "evening");
 			assert(sent[0].body.includes(title));
-			await sees(walk, sent[0].body);
+			await inEvening(walk, sent[0].id, async () => {
+				await expect(card(walk).locator(".reach-said")).toHaveText(sent[0].body);
+				await fits(walk);
+			});
 			// Three moments, three rows, in that day.
 			const day = await walk.rows`select kind from coach_outreach where user_id = ${walk.user.id} and sent_at >= ${at(2, "00:00")} and sent_at < ${at(3, "00:00")}`;
 			assert.deepEqual(day.map((r: { kind: string }) => r.kind).sort(), ["evening", "morning", "start"]);
@@ -152,8 +176,12 @@ export const steps: AreaStep[] = [
 				{ title: "Second block", time: "11:00" },
 				{ title: "Third block", time: "12:00" },
 			]);
-			await tap(walk, "Skip this one");
-			await expect(card(walk)).toHaveCount(0);
+			const [{ id }] = await walk.rows`select id from coach_outreach where user_id = ${walk.user.id} and kind = 'evening' and state = 'sent' order by sent_at desc limit 1`;
+			await inEvening(walk, id, async () => {
+				await tap(walk, "Skip this one");
+				await expect(card(walk)).toHaveCount(0);
+			});
+			assert.equal(await state(walk, id), "skipped");
 			const morning = await twice(walk, 3, "08:30");
 			assert.equal(morning.length, 1);
 			await sees(walk, morning[0].body);
