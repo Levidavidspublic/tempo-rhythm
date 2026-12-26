@@ -137,18 +137,18 @@ Gates before these phases run: the avatar runtime licence (Live2D vs VRM, UNKNOW
 
 ## 9. The roadmap now (26 December 2026)
 
-Days are EXTRAPOLATED. The order is what counts.
+The dates in steps 1, 2 and 4 are Amit's, 26 December.
 
 | Step | When | What a person gets | Ready when |
 |---|---|---|---|
-| 1. This weekend | until Monday 28 December | The Coach knows the list. Bring yourself in. The guide. Two agents on one job | the running build finishes its own list |
-| 2. The week of 28 December | Monday to Thursday, four loops | The 22 rows of [week-28-dec.md](./contracts/week-28-dec.md). The first 11 are the minimum | each row passes its done check on the test link |
-| 3. Polish loop | after row 22, until Amit stops it | One screen at a time gets better, and its guide page with it | two rounds in a row find nothing worth fixing |
-| 4. Closed beta | when rows 1 to 11 pass and Amit passes goal 16 himself | Approved people use the regular site | the release rules in `docs/RELEASE.md`, and Amit's answer on gate G-1 (PRD §13.4) |
-| 5. First paying people | after rows 12 and 13, the written DeepInfra agreement (PRD §7), and Amit's yes to live payments | The $20 plan | one real payment and one refund, done by Amit |
+| 1. Basics and look | Sunday 27 or Monday 28 December | Testers try the basic features. Every screen is polished | stage 1 of [week-28-dec.md](./contracts/week-28-dec.md), and Amit's answer on gate G-1 (PRD §13.4) |
+| 2. The clunky version | **7 January** | All 17 features are in, some still rough: plan my week, both plans, payment in test mode, the phone app's shell, self-hosting | each row passes its done check on the test link |
+| 3. Maintenance | from 7 January, every day | It keeps working, and gets a little better each week | section 5b of the build plan |
+| 4. Second stage of the soft launch | **10 January**, hoped for | Mini marketing. New people come in groups from the waiting list | the front page is true, and Amit has passed goal 16 himself |
+| 5. First paying people | when Amit says yes to live payments | The $20 plan | the written DeepInfra agreement (PRD §7), one real payment and one refund, done by Amit |
 | 6. Live voice | after the closed beta | The $50 plan can be bought | a spoken conversation works on a phone and a computer |
 | 7. Own database for tempoflow.dev | **before 31 March 2027** | Nothing changes for people, and nothing is lost | a tested copy, a tested way back, Amit's yes |
 
-**Order inside step 2:** faults a tester would hit first, then what is missing, then polish. The web app comes first, then the phone app's shell, then self-hosting. The last two touch different files, so they can overlap.
+**Order:** faults a tester would hit first, then the look of every screen, then what is missing. The web app comes first, then the phone app's shell, then self-hosting. The last two touch different files, so they can overlap.
 
 **Later:** widgets on the phone, a watch app, moods over time, help with the tone of a text, email through Executor, a browser extension, text from pictures, body doubling, study tools, a cloud computer for each person, tables and databases in pages, a larger plan where Tempo does things for the person.

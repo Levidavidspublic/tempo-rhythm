@@ -19,6 +19,8 @@
 | Text size | Body 17, small 15, never under 13 | not here before |
 | Movement | Nothing repeats in a rhythm. A finished task gets one ink stroke, once | "slow breath" in section 2, inside the app |
 
+How a screen gets its polish, and what counts as "still looks like HTML", is in [`week-28-dec.md`](../../contracts/week-28-dec.md), section 3.
+
 Everything else in this file still holds: ink, the one indigo action on each screen, the seal used like a stamp, the words we never use, and the accessibility rules. The full polish rules are in [`tempo-wave.md`](../../contracts/tempo-wave.md), sections 8 and 8b.
 
 Zen-calme interface for a planning app that paces work to a person's energy.
