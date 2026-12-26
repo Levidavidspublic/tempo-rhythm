@@ -16,7 +16,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -788,6 +788,9 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	}
 	async function request(p: typeof page, user: string) {
 		const email = server.users.get(user)!.email;
+		// The app gives one person six codes an hour. Which areas share a run, and so a person, is not theirs to know:
+		// here each sign-in counts as the first. The limit itself is proven in scripts/walk/access.ts ("too many tries").
+		await server.db`delete from access_attempts where bucket in ('code', 'check')`;
 		await p.goto(beta + "/sign-in?lang=en");
 		await p.locator("input[type=email]").fill(email);
 		await button("Request sign-in code", p).click();

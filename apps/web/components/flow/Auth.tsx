@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
+import { letGo } from "@/lib/self/morning";
 import { Workspace } from "./App";
 import { AccountDeleted } from "./DeleteAccount";
 import { openDrafts } from "./Pages";
@@ -68,7 +69,11 @@ export function LiveFlow({ path }: { path: string }) {
   // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
   const person = useRef<string | null>(null);
   const [gone, setGone] = useState<string>();
-  useEffect(() => watchGone((id) => id === person.current && setGone(id)), []);
+  useEffect(() => watchGone((id) => {
+    if (id !== person.current) return;
+    letGo();
+    setGone(id);
+  }), []);
   const retry = () => setLive(browserAdapter(createTempoBackend));
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -97,10 +102,13 @@ export function LiveFlow({ path }: { path: string }) {
       return true;
     }
     function forgetCoach() {
+      letGo();
       const id = owner.current;
       if (!id) return;
       const drafts = openDrafts(id);
-      if (drafts.pages.delete(`tempo:coach:live:${id}`)) drafts.flush();
+      // Also what was typed or pasted into "Bring yourself in".
+      const gone = [`tempo:coach:live:${id}`, "tempo:coach:self-import"].filter((key) => drafts.pages.delete(key));
+      if (gone.length) drafts.flush();
       owner.current = null;
     }
     function signedOut(id: unknown) {
