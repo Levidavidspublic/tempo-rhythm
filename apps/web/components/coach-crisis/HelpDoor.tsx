@@ -1,13 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Help } from "./Help";
 
-export function HelpDoor({ failure = false }: { failure?: boolean }) {
+export function HelpDoor({ failure = false, reveal = false }: { failure?: boolean; reveal?: boolean }) {
   const [open, setOpen] = useState(false);
-  return (
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    const frame = requestAnimationFrame(() => row.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [reveal]);
+  const door = (
     <Dialog open={open} onOpenChange={setOpen}>
       {failure && <output><small>If you need help now, help is available.</small></output>}
       <DialogTrigger asChild>
@@ -19,7 +25,7 @@ export function HelpDoor({ failure = false }: { failure?: boolean }) {
           style={{ minHeight: 44, display: "inline-flex", flexWrap: "wrap", flexShrink: 1,
             gap: "0 0.25em", padding: "2px 4px", fontSize: "0.875rem", fontWeight: 400 }}
         >
-          <span>Help is</span><span>available</span>
+          <span>Help</span><span className="help-suffix">is available</span>
         </Button>
       </DialogTrigger>
       <DialogContent showCloseButton={false} aria-describedby={undefined}>
@@ -28,4 +34,5 @@ export function HelpDoor({ failure = false }: { failure?: boolean }) {
       </DialogContent>
     </Dialog>
   );
+  return reveal ? <div ref={row}>{door}</div> : door;
 }

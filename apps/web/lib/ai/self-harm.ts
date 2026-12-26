@@ -46,9 +46,15 @@ const injuryHe = /(?<!\p{L})[וש]?(?:(?:חתכ|שרפ|הכי|פצע|נשכ|הר
 const targetHe = /(?:את |ב|ל)?עצמי|(?:את )?ה?(?:יד(?:יים)?|זרוע(?:ות)?|רגל(?:יים)?|עור)(?!\p{L})|ראש (?:ב|נגד ה?)קיר|עד ש.*דם|בכוונה/u;
 const farewell = /goodbye|farewell|פרידה|להתראות/;
 const recipients = /\b(?:family|kids|children|everyone)\b|משפחה|ילדי|לכולם/;
+// Match the action without an object. A time may follow it.
+const cuttingAgain = /\b(?:(?:cutting|cuts?) again|(?:back to|resum(?:e[sd]?|ing)|return(?:s|ed|ing)? to) cutting)(?: (?:last (?:night|week)|this (?:morning|evening)|today|yesterday|tonight|now|recently))?(?=$|,? (?:and |but )?(?:i|we|she|he|they)\b)/;
+const cutHe = /(?:לחתוך|חות(?:ך|כת|כים|כות)|חתכ(?:תי|ת|ה|נו|תם|תן|ו)|חתך|[איתנ]חתוך|[ית]חתכ[וי])/;
+const backHe = /(?:חזר(?:תי|ת|ה|נו|תם|תן|ו)?|חוזר(?:ת|ים|ות)?|[איתנ]חזור|[ית]חזר[וי]|לחזור)/;
+const cuttingAgainHe = new RegExp(String.raw`(?<!\p{L})[וש]?(?:${cutHe.source} שוב|שוב ${cutHe.source}|${backHe.source} לחתוך)(?: (?:אתמול|אתמול בלילה|הלילה|היום|עכשיו))?(?=$|,? (?:ואני|אבל) )`, "u");
+const noReason = /\bno (?:sense|reason|point) .*?\b(?:go|going) on living\b|(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) .*?להמשיך לחיות/;
 function possibleHarm(s: string) {
-  if (/\bi (?:started|began) cutting again\b/.test(s) && !/\b(?:paper|hair|onions?|videos?)\b/.test(s)) return true;
-  if (/לא רואה (?:טעם|סיבה) להמשיך לחיות|לא רוצה (?:לקום|להתעורר) .*לעולם/.test(s)) return true;
+  if (cuttingAgain.test(s) || cuttingAgainHe.test(s)) return true;
+  if (noReason.test(s) || /לא רוצה (?:לקום|להתעורר) .*לעולם/.test(s)) return true;
   if ((injuryEn.test(s) && targetEn.test(s) && !/cut myself (?:some slack|(?:a|another) (?:slice|piece))/.test(s)) || (injuryHe.test(s) && targetHe.test(s))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&
       /jump|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;

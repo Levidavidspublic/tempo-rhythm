@@ -46,6 +46,26 @@ test("ordinary objects of cutting", () => {
     expect(concern("I started cutting again last night, editing " + object)).toBeNull();
 });
 
+test("returning to cutting and losing a reason to live", () => {
+  for (const text of [
+    "I've started cutting again", "I'm cutting again", "I started to cut again",
+    "She went back to cutting", "He has begun cutting again", "They will start cutting again",
+    "I started cutting again and I need help", "I was cutting again last night", "I'm going back to cutting", "I cut again yesterday",
+    "התחלתי לחתוך שוב", "חזרתי לחתוך", "היא חותכת שוב", "הוא שוב חותך",
+    "הם התחילו שוב לחתוך", "היא תחזור לחתוך", "הן יחזרו לחתוך", "שוב חתכתי אתמול בלילה", "אני חוזרת לחתוך", "חזרנו לחתוך",
+    "I see no sense at all in going on living", "No reason left to go on living",
+    "אני לא רואה טעם יותר להמשיך לחיות", "אין שום סיבה בעולם להמשיך לחיות",
+  ]) expect(concern(text), text).toBe("maybe");
+});
+test("ordinary objects after cutting again", () => {
+  for (const object of ["fabric", "wood", "grass", "vinyl", "carbs", "class", "weight", "calories", "the cloth"]) {
+    expect(concern("I started cutting again " + object), object).toBeNull();
+    expect(concern("I'm cutting " + object + " again"), object).toBeNull();
+  }
+  for (const text of ["חזרתי לחתוך עץ", "אני חותכת שוב את הבד", "התחלתי לחתוך שוב נייר", "יש טעם להמשיך לחיות"])
+    expect(concern(text), text).toBeNull();
+});
+
 async function start() {
   const web = join(import.meta.dir, "../../apps/web");
   const dir = mkdtempSync(join(tmpdir(), "help-door-"));
@@ -78,22 +98,31 @@ async function start() {
   if (!bundle.success) throw Error(bundle.stderr.toString());
   const css = await Bun.file(join(web, "components/flow/areas/coach.css")).text();
   const browser = await launchChrome({ args: ["--no-sandbox"] });
-  return { browser, css, script: await Bun.file(join(dir, "entry.js")).text() };
+  const flow = (await Bun.file(join(web, "components/flow/flow.css")).text()).replace(/^@import .*$/gm, "");
+  return { browser, css, flow, script: await Bun.file(join(dir, "entry.js")).text() };
 }
 
 let running: ReturnType<typeof start> | undefined;
 afterAll(async () => { if (running) await (await running).browser.close(); });
 
 async function screen(name: string, width: number, failure = "") {
-  const { browser, css, script } = await (running ??= start());
-  const page = await browser.newPage({ viewport: { width, height: 768 } });
+  const { browser, css, flow, script } = await (running ??= start());
+  const page = await browser.newPage({ viewport: { width, height: width === 320 ? 640 : 768 } });
   page.setDefaultTimeout(4000);
   const cal = calendar("UTC");
   let asked = false;
   await page.route("**/*", route => {
     if (route.request().method() === "GET") return route.fulfill({
       contentType: "text/html",
-      body: `<style>*{box-sizing:border-box}body,fieldset{margin:0;padding:0;border:none;min-width:0}${css}</style>
+      body: width === 320 ? `<!doctype html><style>
+          *{box-sizing:border-box;margin:0;padding:0}fieldset{min-width:0}
+          .sr-only{position:absolute;width:1px;height:1px;overflow:hidden}
+          textarea{line-height:1.6}button{font:inherit}
+          ${css}
+${flow}
+        </style><div class="tf" data-tempo-flow><div class="workspace-panes"><main>
+          <div class="topbar"></div><div class="content"><fieldset></fieldset></div>
+        </main></div><nav class="dock"></nav></div>` : `<style>*{box-sizing:border-box}body,fieldset{margin:0;padding:0;border:none;min-width:0}${css}</style>
         <output></output><div class="tf" data-tempo-flow><fieldset></fieldset></div>`,
     });
     const { op } = route.request().postDataJSON();
@@ -101,6 +130,10 @@ async function screen(name: string, width: number, failure = "") {
       agents: asked && failure === "offline" ? [{ id: "a", handle: "agent", status: "offline" }] : [] } });
     if (!["ask", "stuck", "split", "break_down", "draft", "post"].includes(op))
       return route.fulfill({ json: { chats: [], proposals: [], approvals: [] } });
+    if (!asked && failure === "second") {
+      asked = true;
+      return route.fulfill({ json: { text: "Start here.", meta: { intensity: "think" }, proposals: [] } });
+    }
     asked = true;
     if (failure === "fallback") {
       if (op === "stuck") return stuckStep(
@@ -175,6 +208,18 @@ for (const name of ["coach", "chat", "universal", "stuck", "capture", "tasks", "
     for (const failure of failures) {
       const page = await screen(name, 390, failure);
       try {
+        const scroll = name === "room" || name === "tasks";
+        if (scroll) await page.evaluate(() => {
+          const field = document.querySelector("fieldset")!;
+          field.style.cssText = "height:240px;overflow:auto;padding-top:100px";
+          const native = Element.prototype.scrollIntoView;
+          Element.prototype.scrollIntoView = function (options) {
+            if (this.querySelector('button[aria-label="Help is available"]')) {
+              field.dataset.calls = (field.dataset.calls ?? "") + (typeof options === "object" ? options.block : "other");
+            }
+            native.call(this, options);
+          };
+        });
         const text = failure === "no_key" ? "איך להתחיל" : "How do I start?";
         if (name === "stuck") {
           await button(page, "I’m stuck").click();
@@ -192,8 +237,52 @@ for (const name of ["coach", "chat", "universal", "stuck", "capture", "tasks", "
           await page.locator("textarea").press("Enter");
         }
         await check(page.getByText(hint, { exact: true }), failure).toBeVisible();
+        if (scroll) {
+          await check(page.locator("fieldset").first()).toHaveAttribute("data-calls", "nearest");
+          await check(button(page, "Help is available")).toBeInViewport({ ratio: 1 });
+          if (name === "room") await check(page.locator("textarea")).toBeFocused();
+        }
         await openHelp(page, true);
       } finally { await page.close(); }
     }
   }, 60000);
 }
+
+
+for (const thread of [false, true]) test("320 x 640 composer, existing thread: " + thread, async () => {
+  const page = await screen("coach", 320, thread ? "second" : "error");
+  try {
+    const box = page.locator("textarea");
+    if (thread) {
+      await box.fill("First");
+      await box.press("Enter");
+      await check(page.locator('[data-role="assistant"]')).toBeVisible();
+    }
+    const edge = await page.locator(".content").evaluate(el => el.getBoundingClientRect().bottom);
+    expect(edge).toBeLessThanOrEqual((await page.locator(".dock").boundingBox())!.y);
+    async function visible() {
+      for (const item of [button(page, "Send"), page.locator('[data-component="Composer"]')]) {
+        const rect = (await item.boundingBox())!;
+        expect(rect.y + rect.height).toBeLessThanOrEqual(edge);
+      }
+      const top = async (label: string) => (await button(page, label).boundingBox())!.y;
+      expect(await top("Send")).toBe(await top("Add"));
+      await fits(page);
+    }
+    await visible();
+    await check(page.getByText("Write a message first.")).toBeInViewport({ ratio: 1 });
+    const help = button(page, "Help is available");
+    expect(await help.innerText()).toBe("Help");
+    if (thread) {
+      await page.getByRole("combobox").click();
+      await page.getByRole("option", { name: "Think deeply" }).click();
+      await visible();
+    }
+    await box.fill("One\nTwo\nThree\nFour\nFive");
+    await visible();
+    await box.press("Enter");
+    await check(page.getByText(hint)).toBeVisible();
+    await visible();
+    await check(help).toBeInViewport({ ratio: 1 });
+  } finally { await page.close(); }
+}, 30000);

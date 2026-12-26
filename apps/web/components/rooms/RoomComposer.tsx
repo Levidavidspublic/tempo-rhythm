@@ -137,7 +137,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
           </button>
         </div>
       </div>
-      {(error || props.modelFailed) && <HelpDoor failure />}
+      {(error || props.modelFailed) && <HelpDoor failure reveal />}
       {error ? (
         <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
           {error}

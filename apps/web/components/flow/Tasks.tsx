@@ -507,7 +507,7 @@ export function BreakDown({ task }: { task: Task }) {
           </Button>
         </div>
       )}
-      {modelFailed && <HelpDoor failure />}
+      {modelFailed && <HelpDoor failure reveal />}
       <StepAnswer text={broken?.firstStep} />
       {broken && (
         <ol>
