@@ -68,6 +68,7 @@ beforeAll(async () => {
   const web = join(import.meta.dir, "../../apps/web");
   const built = await Bun.build({
     target: "browser",
+    format: "iife",
     entrypoints: ["guide-fixture.tsx"],
     define: { "process.env": '{"NODE_ENV":"production"}' },
     plugins: [
@@ -506,6 +507,33 @@ describe("the guide in a browser", () => {
         }
         await p.close();
       }
+    });
+    test("C2 photo focus follows the reply then the surviving camera action " + ask, async () => {
+      const { p } = await screen(390);
+      await p.getByLabel("What do you want to do?").fill(ask);
+      let count = 0;
+      await p.route("**/api/flow/guide", (r) =>
+        r.fulfill({
+          json: ++count === 1 ? ownReply(leaveMedicine(ask)) : JSON.parse(guideReplies["tool:guide-name"]),
+        }),
+      );
+      for (const name of ["Send a picture", "Use camera"]) {
+        const chooser = p.waitForEvent("filechooser");
+        await button(p, name).press("Enter");
+        await (await chooser).setFiles({
+          name: "form.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(part(blank).data, "base64"),
+        });
+        if (name === "Send a picture") {
+          await button(p, "Look again").waitFor();
+          await p.waitForFunction(() => !!document.activeElement?.closest(".guide-scene"));
+        } else {
+          await p.getByText(nameStep).waitFor();
+          await p.waitForFunction(() => document.activeElement?.textContent === "Use camera");
+        }
+      }
+      await p.close();
     });
     test("C2 focus returns to the pressed action or the new reply " + ask, async () => {
       const { p, release } = await screen(1280, true, true, true, true);

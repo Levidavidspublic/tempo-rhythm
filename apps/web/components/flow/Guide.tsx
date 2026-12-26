@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "../coach-crisis/Help";
+import { HelpDoor } from "../coach-crisis/HelpDoor";
 import { Character } from "../guide/Character";
 import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
@@ -11,7 +13,9 @@ import { Button, Field, useFlow } from "./ui";
 const gap = 10_000;
 const shareLimit = 60;
 
-type Answer = { sees: string; step: string | null; finished: boolean };
+type Answer =
+  | { sees: string; step: string | null; finished: boolean }
+  | { own: string; step: null; finished: false };
 type Session = {
   controller: AbortController;
   count: number;
@@ -57,6 +61,9 @@ function SessionGuide() {
   const current = useRef<string | null>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
   const stopButton = useRef<HTMLButtonElement>(null);
+  const scene = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const pressed = useRef<string | null>(null);
   const restore = useRef(false);
   const [desktop, setDesktop] = useState(false);
   const [goal, setGoal] = useState("");
@@ -69,7 +76,25 @@ function SessionGuide() {
   const camera = useRef<HTMLInputElement>(null);
   const done = useRef<string[]>([]);
   const warned = useRef(false);
+  const [failure, setFailure] = useState(false);
+  const gate = useHelpGate();
+  const field = useRef<HTMLInputElement>(null);
+  const worried = gate.read(goal);
+  const [panel, setPanel] = useState<"typing" | "closed" | "blocked">("typing");
+  function blocked() {
+    if (!worried) return false;
+    setPanel("blocked");
+    return true;
+  }
+  function closeHelp() {
+    gate.close(worried);
+    setPanel("closed");
+    field.current?.focus();
+  }
   const changeGoal = (text: string) => {
+    gate.reset();
+    setPanel("typing");
+    setFailure(false);
     done.current = [];
     current.current = null;
     warned.current = false;
@@ -83,6 +108,8 @@ function SessionGuide() {
   const stop = useCallback(() => {
     const active = session.current;
     session.current = null;
+    pressed.current = null;
+    setFailure(false);
     if (active) release(active);
     done.current = [];
     current.current = null;
@@ -96,12 +123,19 @@ function SessionGuide() {
   }, [stopVoice]);
 
   useEffect(() => {
-    if (sharing) {
+    if (sharing && !restore.current) {
       restore.current = true;
       stopButton.current?.focus();
-    } else if (restore.current && !busy) {
+    } else if (!sharing && restore.current && !busy) {
       restore.current = false;
+      pressed.current = null;
       shareButton.current?.focus();
+    } else if (pressed.current) {
+      const back = Array.from(actions.current?.querySelectorAll("button") ?? []).find(
+        (button) => button.textContent === pressed.current && !button.disabled
+      );
+      (back ?? scene.current)?.focus();
+      if (!busy) pressed.current = null;
     }
   }, [sharing, busy]);
 
@@ -140,6 +174,7 @@ function SessionGuide() {
   function start() {
     const active: Session = { controller: new AbortController(), count: 0, next: 0 };
     session.current = active;
+    setFailure(false);
     setMessage("");
     setBusy(true);
     return active;
@@ -162,6 +197,7 @@ function SessionGuide() {
     if (limit) stop();
     else if (!active.stream) session.current = null;
     setRetry(!!active.stream && !limit);
+    setFailure(true);
     setMessage(text);
   }
 
@@ -169,6 +205,7 @@ function SessionGuide() {
     if (active !== session.current) return;
     setBusy(true);
     setMessage("");
+    setFailure(false);
     active.pending = true;
     active.next = performance.now() + gap;
     active.count++;
@@ -206,6 +243,11 @@ function SessionGuide() {
     }
   }
 
+  function again(button: HTMLButtonElement, confirmed = false) {
+    pressed.current = button.textContent;
+    frame(session.current, confirmed);
+  }
+
   function frame(active: Session | null, confirmed = false) {
     if (!active?.video || active !== session.current || active.pending) return;
     if (confirmed) confirm();
@@ -234,6 +276,8 @@ function SessionGuide() {
   }
 
   async function share() {
+    if (blocked()) return;
+    pressed.current = null;
     const active = start();
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
@@ -265,7 +309,7 @@ function SessionGuide() {
   }
 
   async function send(image?: File, confirmed = false) {
-    if (!image || !goal.trim() || session.current) return;
+    if (!image || !goal.trim() || session.current || voice.listening || blocked()) return;
     const active = start();
     try {
       if (
@@ -286,17 +330,30 @@ function SessionGuide() {
   }
 
   const lang = /^[^\p{L}]*[\u0590-\u05ff]/u.test(goal) ? "he" : "en";
+  const own = answer && "own" in answer ? answer.own : undefined;
   const warning = answer?.step ? guideCopy[lang].warning : "";
   const say = voice.say;
   useEffect(() => {
     if (!answer || !voice.enabled) return;
-    const line = answer.step ? `${answer.sees}. ${answer.step}` : answer.sees;
+    const line =
+      "own" in answer ? answer.own : answer.step ? `${answer.sees}. ${answer.step}` : answer.sees;
     const remind = warning && !warned.current;
     if (remind) warned.current = true;
     say(remind ? `${line} ${warning}` : line);
   }, [answer, say, voice.enabled, warning]);
   const locked = sharing || busy;
-  const disabled = !goal.trim() || voice.listening || locked;
+  const waiting = "Wait for the answer.";
+  const reason = voice.listening
+    ? "Stop listening first."
+    : !goal.trim()
+      ? "Write what you want to do first."
+      : undefined;
+  const disabled = !!reason;
+  function pick(button: HTMLButtonElement, input: HTMLInputElement | null) {
+    if (blocked()) return;
+    pressed.current = button.textContent;
+    input?.click();
+  }
   const pose = voice.listening
     ? "Listening"
     : busy && !answer
@@ -325,10 +382,19 @@ function SessionGuide() {
           )}
           <div className="guide-scene">
             <Character pose={pose} />
-            <div aria-live="polite">
+            <div ref={scene} tabIndex={-1} aria-live="polite">
               {answer ? (
                 <>
-                  <p dir="auto">{answer.sees}</p>
+                  {"own" in answer ? (
+                    <>
+                      <p dir="auto">
+                        <AnswerText text={answer.own} />
+                      </p>
+                      <ReplyHelp text={answer.own} />
+                    </>
+                  ) : (
+                    <p dir="auto">{answer.sees}</p>
+                  )}
                   {answer.step && <h2 dir="auto">{answer.step}</h2>}
                   {warning && (
                     <strong lang={lang} dir="auto">
@@ -344,8 +410,9 @@ function SessionGuide() {
           {message && <p aria-live="polite">{message}</p>}
           {busy && answer && <p>Looking now…</p>}
           <Field
+            ref={field}
             label="What do you want to do?"
-            aria-describedby="guide-hint"
+            aria-describedby={locked || voice.listening ? "guide-hint guide-locked" : "guide-hint"}
             value={goal}
             maxLength={2000}
             autoComplete="off"
@@ -355,6 +422,14 @@ function SessionGuide() {
               changeGoal(event.target.value);
             }}
           />
+          {(locked || voice.listening) && (
+            <small id="guide-locked">
+              {sharing ? "Stop sharing to change your goal." : busy ? waiting : reason}
+            </small>
+          )}
+          {worried && panel !== "closed" && (
+            <Help hint={worried.hint} close={closeHelp} typing={panel === "typing"} />
+          )}
           <small id="guide-hint" lang={lang} dir="auto">
             {guideCopy[lang].hint}
           </small>
@@ -381,18 +456,23 @@ function SessionGuide() {
               : "Window sharing isn’t available here. Send a picture from your camera or files."}
           </p>
           <p>I look once per picture you send. I can’t control your device or save pictures.</p>
-          <div className="guide-row">
+          <div ref={actions} className="guide-row">
             {sharing ? (
               <>
                 <Button
                   className="primary"
                   disabled={busy}
-                  onClick={() => frame(session.current, !retry)}
+                  disabledReason={waiting}
+                  onClick={(event) => again(event.currentTarget, !retry && !own)}
                 >
-                  {retry ? "Try again" : "Done, next"}
+                  {retry ? "Try again" : own ? "Look again" : "Done, next"}
                 </Button>
                 {!retry && answer?.step && (
-                  <Button disabled={busy} onClick={() => frame(session.current)}>
+                  <Button
+                    disabled={busy}
+                    disabledReason={waiting}
+                    onClick={(event) => again(event.currentTarget)}
+                  >
                     Look again
                   </Button>
                 )}
@@ -402,19 +482,30 @@ function SessionGuide() {
             ) : (
               <>
                 {desktop && (
-                  <Button className="primary" ref={shareButton} disabled={disabled} onClick={share}>
+                  <Button
+                    className="primary"
+                    ref={shareButton}
+                    disabled={disabled}
+                    disabledReason={reason}
+                    onClick={share}
+                  >
                     Share a window
                   </Button>
                 )}
                 <Button
                   className={desktop ? undefined : "primary"}
                   disabled={disabled}
-                  onClick={() => file.current?.click()}
+                  disabledReason={reason}
+                  onClick={(event) => pick(event.currentTarget, file.current)}
                 >
-                  {answer?.step ? "Done, next" : "Send a picture"}
+                  {answer?.step ? "Done, next" : own ? "Look again" : "Send a picture"}
                 </Button>
                 {!desktop && (
-                  <Button disabled={disabled} onClick={() => camera.current?.click()}>
+                  <Button
+                    disabled={disabled}
+                    disabledReason={reason}
+                    onClick={(event) => pick(event.currentTarget, camera.current)}
+                  >
                     Use camera
                   </Button>
                 )}
@@ -437,6 +528,7 @@ function SessionGuide() {
               </>
             )}
           </div>
+          <HelpDoor failure={failure} />
           {fake && <small>Test guide · I can only read the sample registration form.</small>}
         </>
       )}
