@@ -1,0 +1,49 @@
+-- Exercise the compatibility windows in one transaction on the disposable
+-- December database. The main rollback still runs each undo in order.
+begin;
+set local role project_admin;
+\ir ../../undo/saved_state.sql
+\ir ../../undo/schedule_recovery.sql
+\ir ../../undo/tasks_due-day.sql
+\ir ../../undo/20261227180000_today-by-day.sql
+
+do $$
+declare
+  u uuid := (select id from auth.users where email='keeper@example.invalid');
+  stamp bigint := public.access_ms()+300000;
+  d date := (now() at time zone 'UTC')::date;
+  result jsonb;
+begin
+  insert into public.today_fresh(user_id,local_date,until_ms,previous)
+    select u,d,stamp,jsonb_build_array(jsonb_build_object('id',id,'version',updated_at,'do_on',d-1))
+      from public.tasks where user_id=u and title='Read';
+  result := public.flow_today(u,'start_fresh',jsonb_build_object('date',d,'browserZone','UTC','undo',stamp));
+  assert result @> '{"moved":1,"skipped":0}', result::text;
+  assert exists(select from public.tasks where user_id=u and do_on=d-1 and due_at is not null);
+  insert into public.ai_usage(user_id,app,provider,model,cost_usd)
+    values(u,'fixture','fake','test',1),(u,'fixture','fixture','test',0.25);
+  insert into public.harness_runs(user_id,goal,plan,status,completed,lease,lease_until,created_at,updated_at)
+    values(u,'Read','[{"action":"order","text":"Put the steps in order"}]','running',1,gen_random_uuid(),now(),1,1);
+end $$;
+
+\ir ../../undo/access_email.sql
+\ir ../../undo/access_delete.sql
+\ir ../../undo/access_functions.sql
+\ir ../../undo/jobs_actions.sql
+\ir ../../undo/jobs_limits.sql
+\ir ../../undo/jobs_checkpoint.sql
+\ir ../../undo/capture_tasks.sql
+do $$
+declare
+  u uuid := (select id from auth.users where email='keeper@example.invalid');
+  k uuid;
+begin
+  assert public.ai_budget('spent_today','{"app":"fixture"}') @> '{"usd":0.25}';
+  assert exists(select from public.harness_runs where user_id=u and status='paused'
+    and lease is null and lease_until is null and completed=1);
+  update public.tasks set checklist='[{"id":"keep"},{"id":"added"}]' where user_id=u and title='Read' returning id into k;
+  perform public.flow_proposal_task(u,'undo',gen_random_uuid(),
+    jsonb_build_object('taskId',k,'checklist','[{"id":"added"}]'::jsonb));
+  assert exists(select from public.tasks where id=k and checklist='[{"id":"keep"}]'::jsonb and deleted_at is null);
+end $$;
+rollback;
