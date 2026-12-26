@@ -4,9 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { SQL } from "bun";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
-import { operations, type Undo } from "../../apps/web/lib/insforge/flow/operations";
+import { callFlow, operations, type Undo } from "../../apps/web/lib/insforge/flow/operations";
 import { practice } from "../../apps/web/lib/insforge/flow/practice";
 import { dateWords, dayLists, taskDay, weekGroups } from "../../apps/web/lib/projects/board";
 import { memoryStore, saveTask } from "../../apps/web/lib/projects/store";
@@ -203,11 +204,12 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
     const { success, stderr } = Bun.spawnSync([join(pg as string, tool), ...args], { stdout: "ignore", stderr: "pipe" });
     if (!success) throw Error(`${tool}: ${stderr}`);
   };
+  const connect = () => new SQL({ adapter: "postgres", path: `${home}/.s.PGSQL.${port}`, username: "postgres", database: "postgres", max: 1 });
   let db: SQL;
   beforeAll(async () => {
     command("initdb", "-D", `${home}/data`, "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
     command("pg_ctl", "-D", `${home}/data`, "-l", `${home}/log`, "-o", `-k '${home}' -h '' -p ${port} -c fsync=off`, "-w", "start");
-    db = new SQL({ adapter: "postgres", path: `${home}/.s.PGSQL.${port}`, username: "postgres", database: "postgres", max: 1 });
+    db = connect();
     const file = (path: string) => db.unsafe(readFileSync(join(root, path), "utf8")).simple();
     await file("scripts/insforge-local/stub.sql");
     await db`set role project_admin`;
@@ -265,6 +267,106 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
     const [{ out }] = await db`select public.connect_mcp(${HASH},'task_update',${JSON.stringify(a)}::text::jsonb) as out`;
     return out.task as { dueOn: string | null; dueAtMs: number | null };
   };
+
+  const writePage = (fields: Record<string, unknown>, op = "create_week", connection = db, owner: string = A) => pages({
+    u: owner, op, input: fields,
+    db: async (name, args) => {
+      expect(name).toBe("flow_pages");
+      const a = JSON.stringify(args.a);
+      const [row] = args.attempt_id
+        ? await connection`select public.flow_pages(${owner},${args.op},${a}::text::jsonb,${args.previous_body},${args.attempt_id}::uuid) as result`
+        : args.week_start
+        ? await connection`select public.flow_pages(${owner},${args.op},${a}::text::jsonb,${args.previous_body},${args.week_start}::date) as result`
+        : await connection`select public.flow_pages(${owner},${args.op},${a}::text::jsonb,${args.previous_body}) as result`;
+      return row.result;
+    },
+  });
+
+  test("template attempts are owner-scoped and replay without updating the page", async () => {
+    const attemptId = crypto.randomUUID();
+    const input = { attemptId, title: "Retry", before: "", body: tempoFence(newTaskBlock("Retry task")), ...saved(DAY) };
+    const other = connect();
+    try {
+      const first = await Promise.all([writePage(input, "from_template"), writePage(input, "from_template", other)]);
+      for (const result of first) expect(result).toMatchObject({ noteId: attemptId });
+    } finally {
+      await other.close();
+    }
+    await writePage({ ...input, title: "Different", body: "Different" }, "from_template");
+    const [page] = await db`select title,body from notes where id=${attemptId}`;
+    expect(page).toMatchObject({ title: input.title, body: input.body });
+    expect(await db`select id from tasks where user_id=${A} and title='Retry task'`).toHaveLength(1);
+    const foreign = crypto.randomUUID();
+    await db`insert into auth.users(id,email,email_verified) values(${foreign},'other@example.invalid',true)`;
+    await expect(writePage(input, "from_template", db, foreign)).rejects.toMatchObject({ code: "missing" });
+    expect(await db`select id from notes where user_id=${foreign} and title='Retry'`).toHaveLength(0);
+    await expect(writePage({ ...input, attemptId: "bad" }, "from_template")).rejects.toMatchObject({ code: "validation" });
+    const plain = { ...input, body: "Plain", attemptId: crypto.randomUUID() };
+    for (let i = 0; i < 2; i++) expect(await writePage(plain, "from_template")).toMatchObject({ noteId: plain.attemptId });
+    const { attemptId: _, ...legacy } = input;
+    await writePage(legacy, "from_template");
+    expect(await db`select id from tasks where user_id=${A} and title='Retry task'`).toHaveLength(2);
+  });
+
+  test("a failed second task rolls back the week and the first task", async () => {
+    const task = { source: "x", start: 1, existing: false, block: newTaskBlock("Rolled back") };
+    const bad = { ...task, block: { ...newTaskBlock("Invalid"), data: { scheduledAt: "invalid" } } };
+    const args = { title: "Rollback", body: "x", ...saved(DAY), tasks: [task, bad] };
+    await expect(Promise.resolve(db`select public.flow_pages(${A},'create_week',${JSON.stringify(args)}::text::jsonb,'','2026-12-21'::date)`))
+      .rejects.toMatchObject({ errno: "22007" });
+    expect(await db`select id from notes where user_id=${A} and date='2026-12-21'`).toHaveLength(0);
+    expect(await db`select id from tasks where user_id=${A} and title='Rolled back'`).toHaveLength(0);
+  });
+
+  test("first weekly save, lost reply, another tab and repeat save", async () => {
+    const date = "2026-12-28";
+    const body = tempoFence(newTaskBlock("Weekly first"));
+    const input = { date, title: date, before: "", body, ...saved(DAY) };
+    const readTasks = () => db`select t.id,t.title,t.due_on::text as day from tasks t
+      where t.user_id=${A} and t.title like 'Weekly %' order by t.title`;
+    const interrupted = (commit: boolean) => callFlow("pages", "create_week", input, Object.assign(
+      async () => {
+        if (commit) await writePage(input);
+        throw new TypeError("disconnected");
+      }, { preconnect: fetch.preconnect }
+    ));
+    await expect(interrupted(false)).rejects.toMatchObject({ code: "unavailable" });
+    expect(await readTasks()).toHaveLength(0);
+    await expect(interrupted(true)).rejects.toMatchObject({ code: "unavailable" });
+    const first = await readTasks();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ title: "Weekly first", day: DAY });
+    await writePage(input);
+    expect(await readTasks()).toEqual(first);
+    await writePage({ ...input, body: tempoFence(newTaskBlock("Weekly second")) });
+    await writePage(input);
+    const both = await readTasks();
+    expect(both).toHaveLength(2);
+    expect(both[0]).toEqual(first[0]);
+    expect(both[1]).toMatchObject({ title: "Weekly second", day: DAY });
+    const notes = await db`select id,body from notes where user_id=${A} and date=${date} and page_type='weekly'`;
+    expect(notes).toHaveLength(1);
+    for (const task of both) expect(notes[0].body).toContain(task.title);
+    await writePage({ ...input, noteId: notes[0].id, body: notes[0].body, before: notes[0].body }, "save_tasks");
+    expect(await readTasks()).toEqual(both);
+  });
+
+  test("two tabs creating the same week keep both tasks across retries", async () => {
+    const other = connect();
+    try {
+      const race = { before: "", ...saved(DAY), date: "2027-01-04", title: "2027-01-04" };
+      const left = { ...race, body: tempoFence(newTaskBlock("Parallel left")) };
+      const right = { ...race, body: tempoFence(newTaskBlock("Parallel right")) };
+      await Promise.all([writePage(left), writePage(right, "create_week", other)]);
+      await Promise.all([writePage(right), writePage(left, "create_week", other)]);
+      const linked = await db`select n.id,t.title from notes n join page_tasks p on p.note_id=n.id
+        join tasks t on t.id=p.task_id where n.user_id=${A} and n.date=${race.date} order by t.title`;
+      expect(linked.map(row => row.title)).toEqual(["Parallel left", "Parallel right"]);
+      expect(linked[0].id).toBe(linked[1].id);
+    } finally {
+      await other.close();
+    }
+  });
 
   test("a day from the form, a plan, a card and a page", async () => {
     await add("Form");
