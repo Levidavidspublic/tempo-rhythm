@@ -188,9 +188,41 @@ export const steps: AreaStep[] = [
       const breaks = broken(items);
       console.log(`INFO ${w.width} without the import it breaks ${breaks.length} facts`);
       assert(breaks.length >= 3);
-      await expect(w.page.locator(".self-used")).toHaveCount(0);
       // The plan waits: asking again does not take these away.
       assert.deepEqual((await call(w, "plan_day", { date: cal.date(), text: "" })).data, { waiting: true });
+    },
+  },
+  {
+    name: "a whole import and back, then a plan",
+    needs: ["a plan before the import"],
+    async run(w) {
+      const clear = async () => {
+        for (let left = 3; left > 0; left--) {
+          await w.page.locator(cards).first().getByRole("button", { name: "Reject", exact: true }).click();
+          await expect(w.page.locator(cards)).toHaveCount(left - 1);
+          await w.page.locator(ready).waitFor();
+        }
+      };
+      await clear();
+      const start = Date.now();
+      await open(w);
+      await w.page.getByLabel("Paste your memories").fill(person.memoryExport);
+      await w.page.getByLabel("Paste your words and rules").fill(person.wordList);
+      const packed = await person.zip(Object.fromEntries(person.skills.map((s) => [`${s.name}/SKILL.md`, person.skillFile(s)])));
+      await w.page.getByLabel("Or choose files for skills").setInputFiles({ name: "skills.zip", mimeType: "application/zip", buffer: Buffer.from(packed) });
+      await w.page.getByText("20 files are ready").waitFor();
+      await w.button("Show me the list").click();
+      await summary(w, "Memories · 200 of 200").waitFor();
+      await w.button("Save 256").click();
+      await w.page.getByText("Saved 200 memories, 36 words and rules, 20 skills.").waitFor({ timeout: 60000 });
+      assert.deepEqual([await count(w, "memories"), await count(w, "self_words"), await count(w, "connect_skills")], [200, 36, 20]);
+      const saved = Date.now();
+      await w.button("Undo this import").click();
+      await expect(w.page.getByText("Saved 200 memories")).toHaveCount(0, { timeout: 60000 });
+      await expect.poll(async () => [await count(w, "memories"), await count(w, "self_words"), await count(w, "connect_skills")]).toEqual([0, 0, 0]);
+      const seconds = (from: number, to: number) => ((to - from) / 1000).toFixed(1);
+      console.log(`INFO ${w.width} 200 memories, 36 words and rules, 20 skills: list and save ${seconds(start, saved)} s, undo ${seconds(saved, Date.now())} s`);
+      assert.equal((await plan(w)).length, 3);
     },
   },
   {
@@ -238,19 +270,8 @@ export const steps: AreaStep[] = [
       const items = await plan(w);
       assert.deepEqual(broken(items), []);
       assert(items[0].title === "Write the grant application" && items[0].why.includes("“the walrus”"));
-      const used = w.page.locator(".self-used");
-      await used.getByText("This plan used:").waitFor();
       const [saved] = await w.rows`select cardinality(memories) as memories, cardinality(skills) as skills from self_plans where user_id = ${w.user.id}`;
       assert(saved.memories >= 3 && saved.skills >= 1 && saved.skills <= 2);
-      const links = used.locator("button.link");
-      await expect(links).toHaveCount(saved.memories + saved.skills);
-      for (const link of await links.all()) {
-        await link.click();
-        await expect(used.locator(".self-text")).not.toHaveText(/^(Loading…)?$/);
-        await expect(used.locator(".self-text")).not.toContainText("Couldn’t");
-      }
-      await expect(used.locator(".self-text")).toContainText("Slow morning plan");
-      await links.last().click();
       await fits(w);
       await w.page.locator(".self-plan").evaluate((el) => el.scrollIntoView({ block: "start" }));
     },
@@ -273,7 +294,6 @@ export const steps: AreaStep[] = [
         saved.map((b: { title: string; starts_at_ms: string; task_id: string }) => [b.title, Number(b.starts_at_ms), b.task_id]),
         items.map((i) => [i.title, i.from, i.task]).sort((a, b) => Number(a[1]) - Number(b[1]))
       );
-      await w.page.locator(".self-used").waitFor();
       await fits(w);
     },
   },

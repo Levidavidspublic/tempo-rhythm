@@ -1,8 +1,7 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import type { ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
-import { watchTyped } from "@/lib/self/draft";
 import { Access, AccessLink, AgentAlerts } from "./Access";
 import { AgentMap } from "./AgentMap";
 import { AiKeys } from "./AiKeys";
@@ -14,7 +13,7 @@ import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
 import { Life } from "./Life";
 import { Memories } from "./Memory";
-import { Drafts, Pages } from "./Pages";
+import { Pages } from "./Pages";
 import { Personal } from "./Personal";
 import { Nags, Notifications } from "./Reach";
 import type { Screen } from "./routes";
@@ -39,8 +38,6 @@ function Rooms() {
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
-  const drafts = useContext(Drafts);
-  useEffect(() => watchTyped(drafts), [drafts]);
   switch (screen) {
     case "today":
       return <Today />;

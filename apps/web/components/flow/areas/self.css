@@ -58,25 +58,6 @@
 .tf[data-tempo-flow] .self-text:focus-visible {
   outline: 2px solid var(--tp-accent);
 }
-.tf[data-tempo-flow] .self-used {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--tp-space-3);
-}
-.tf[data-tempo-flow]:has(.self-fresh[data-fresh]) output.saved {
-  display: none;
-}
-.tf[data-tempo-flow] .self-used > button {
-  padding-inline: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-.tf[data-tempo-flow] .self-opened {
-  flex-basis: 100%;
-  min-width: 0;
-}
 .tf[data-tempo-flow] .self-text {
   max-height: 18rem;
   overflow: auto;

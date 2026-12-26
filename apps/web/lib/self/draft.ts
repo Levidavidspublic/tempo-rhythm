@@ -5,7 +5,7 @@
 // person last changed them they are gone, whatever else was typed since.
 import type { SessionDrafts } from "@/components/flow/Pages";
 import { TASK_DRAFT_TTL_MS } from "../task-draft-session";
-import { hasWords } from "./morning";
+import { hasWords, heldDrafts } from "./morning";
 import type { Box, Source } from "./review";
 import type { Doc } from "./zip";
 
@@ -80,19 +80,14 @@ export function atRisk(drafts: SessionDrafts | null): boolean {
   }
 }
 
-const watched = new Set<{ drafts: SessionDrafts | null }>();
 let listening = false;
-/** Asks before a reload while something is at risk. Each open screen of the Workspace says whose drafts these are. */
-export function watchTyped(drafts: SessionDrafts | null) {
-  const one = { drafts };
-  watched.add(one);
-  if (!listening) {
-    listening = true;
-    window.addEventListener("beforeunload", (event) => {
-      if (![...watched].some((open) => atRisk(open.drafts))) return;
-      event.preventDefault();
-      event.returnValue = true;
-    });
-  }
-  return () => void watched.delete(one);
+/** Asks before a reload while something is at risk, on every screen and also while the Workspace is away for a moment. */
+export function watchTyped() {
+  if (listening) return;
+  listening = true;
+  window.addEventListener("beforeunload", (event) => {
+    if (!atRisk(heldDrafts())) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
 }

@@ -37,7 +37,6 @@ import { atRisk, keepFiles, keepTyped, NO_FILES, NOTHING, readFiles, readTyped }
 import { importTimes } from "../../apps/web/lib/self/times";
 import { LeftOutNote } from "../../apps/web/lib/self/BringIn";
 import type { Mine } from "../../apps/web/lib/self/client";
-import { UsedLine } from "../../apps/web/lib/self/PlanWithMe";
 import { type Day, freeTime, type Given, makePlan, planMessages, readPlan, sortWords, wordsMessage } from "../../apps/web/lib/self/plan";
 import { type Candidate, checked, checkedAgain, firstLines, importCalls, MOST_PRESSES, pressed, reviewMemories, reviewSkills, reviewWords, tick, tickAll, wordsAfter } from "../../apps/web/lib/self/review";
 import { LOCALES, onPostgres, shutByReapply, undoCases } from "../../apps/web/lib/self/undo-cases.fixture";
@@ -705,13 +704,6 @@ describe("imported text is advice, never permission", () => {
     await self({ u: A, op: "import", input: { id: uid(1), u: B, user_id: B, limit: 9999999, words: [] }, db: w.db });
     expect(w.calls).toEqual([{ name: "flow_self", op: "import", u: A, a: { id: uid(1), source: undefined, memories: undefined, words: [], skills: undefined } }]);
   });
-  test("an imported text is shown as text", () => {
-    const html = renderToStaticMarkup(createElement(UsedLine, { used: { memories: [{ id: uid(1), text: "<script>x</script>" }], skills: [] } }));
-    expect(html).not.toContain("<script>");
-    expect(html).toContain("This plan used:");
-    // An answer without the lists shows nothing, and does not break the screen it stands on.
-    expect(renderToStaticMarkup(createElement(UsedLine, { used: {} as never }))).toBe("");
-  });
 });
 
 describe("without the model", () => {
@@ -1006,28 +998,26 @@ const todayPage = `
   import { calendar } from "${webRoot}/lib/insforge/flow/dates";
   import { practice } from "${webRoot}/lib/insforge/flow/practice";
   import { Workspace } from "${webRoot}/components/flow/App";
+  import { LiveFlow } from "${webRoot}/components/flow/Auth";
   const zone = "Asia/Jerusalem", cal = calendar(zone);
-  const s = window.s = { mood: 3, card: "Prepare agenda", used: { memories: [], skills: [] }, hold: false };
-  let waiting = [];
-  // Every answer to "what did the plan use" that waits is given with what is true now.
-  window.release = (used) => { s.used = used; s.hold = false; waiting.splice(0).forEach((go) => go()); };
-  window.held = () => waiting.length;
+  const s = window.s = { mood: 3, card: "Prepare agenda", used: { memories: [], skills: [] } };
   window.fetch = async (url, init) => {
     const u = String(url), b = JSON.parse(init?.body ?? "{}"), J = (x) => Response.json(x);
     if (u.includes("area=self")) {
       if (b.op === "plan_day") {
         s.sent = [...(s.sent ?? []), b.text];
         if (s.holdPlan) await new Promise((go) => (window.answer = (more) => { Object.assign(s, more, { holdPlan: false }); window.answer = undefined; go(); }));
-        return J(s.plan ?? { proposals: [{ id: "new" }] });
+        if (s.lost) throw new TypeError("lost");
+        if (s.refused) return Response.json({ error: "forbidden" }, { status: 403 });
+        return J(s.plan === undefined ? { proposals: [{ id: "c-" + b.date }] } : s.plan);
       }
-      if (b.op !== "plan") return J({});
-      if (s.hold) await new Promise((go) => waiting.push(go));
-      return J(s.used);
+      return J(b.op === "plan" ? s.used : b.op === "mine" ? { words: [], used: 0, limit: 4000, imports: [], left: [] } : {});
     }
     if (u.endsWith("/today")) {
       if (b.op === "open_day") return J({ plan: { date: b.date, timezone: zone, doneKeys: [], mood: s.mood, mode: s.mood <= 2 ? "small" : "normal", undoUntil: null }, blocks: [], tasks: [], load: { minutes: 0, limit: 240 } });
       if (b.op === "range") return J({ blocks: [], events: [] });
       if (b.op === "proposals.list") {
+        s.lists = (s.lists ?? 0) + 1;
         const day = b.from.id.slice(6), at = cal.at(day, "16:00");
         if (!s.card) return J({ proposals: [] });
         return J({ proposals: [{ id: "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: "pending", createdAt: 1, undoUntil: null,
@@ -1039,16 +1029,32 @@ const todayPage = `
     return J({});
   };
   let root;
-  window.show = async (name = "Dana", path = "/today") => {
+  const person = async (name) => {
     const { client, account, signOut } = practice(), uid = account.user.id;
     account.profile = await client.updateProfile(uid, { onboardedAt: 1, name });
     await client.create(uid, "user_preferences", { timeZone: zone, theme: "light" });
     // Practice has one id for everyone. Here each person has their own, in front of the same practice client.
     const own = name === "Dana" ? uid : "00000000-0000-4000-8000-00000000000b";
-    const asOwn = new Proxy(client, { get: (all, key) => typeof all[key] === "function" ? (...given) => all[key](...given.map((one) => (one === own ? uid : one))) : all[key] });
+    const asOwn = new Proxy(client, { get: (all, key) => typeof all[key] === "function" ? (...given) => key === "list" && s.unread ? Promise.reject(new TypeError("lost")) : all[key](...given.map((one) => (one === own ? uid : one))) : all[key] });
     root ??= createRoot(document.body.appendChild(document.createElement("div")));
+    return { signOut, session: { status: "approved", client: asOwn, account: { ...account, user: { ...account.user, id: own } } } };
+  };
+  window.show = async (name = "Dana", path = "/today") => {
+    const { signOut, session } = await person(name);
     const leave = async () => { await signOut(); root.unmount(); root = undefined; window.left = true; };
-    window.go = (path) => root.render(<LocaleProvider><ThemeProvider><Workspace session={{ status: "approved", client: asOwn, account: { ...account, user: { ...account.user, id: own } } }} mock={false} path={path} exit={leave} invalidate={leave} /></ThemeProvider></LocaleProvider>);
+    window.go = (path) => root.render(<LocaleProvider><ThemeProvider><Workspace session={session} mock={false} path={path} exit={leave} invalidate={leave} /></ThemeProvider></LocaleProvider>);
+    window.go(path);
+  };
+  // The same with the real check of access around it. The session it finds is the test's.
+  window.live = async (path = "/today") => {
+    const people = { Dana: await person("Dana"), Noa: await person("Noa") };
+    s.who = "Dana";
+    window.adapter = {
+      restore: async () => { if (s.down) throw new TypeError("lost"); return people[s.who].session; },
+      subscribe: () => () => {},
+      signOut: async () => {},
+    };
+    window.go = (path) => root.render(<LocaleProvider><ThemeProvider><LiveFlow path={path} /></ThemeProvider></LocaleProvider>);
     window.go(path);
   };
 `;
@@ -1064,8 +1070,13 @@ describe("Plan my day with me keeps the words", () => {
     const folder = mkdtempSync(join(tmpdir(), "wave-self-today-"));
     try {
       writeFileSync(join(folder, "page.tsx"), todayPage);
+      // Only the connector is the test's own: it gives the session that the test decides.
+      writeFileSync(join(folder, "adapter.ts"), "export const browserAdapter = () => ({ ...(window as any).adapter });");
+      const { compilerOptions } = JSON.parse(readFileSync(join(webRoot, "tsconfig.json"), "utf8"));
+      const paths = Object.fromEntries(Object.entries(compilerOptions.paths as Record<string, string[]>).map(([name, to]) => [name, to.map((one) => join(webRoot, one))]));
+      writeFileSync(join(folder, "tsconfig.json"), JSON.stringify({ compilerOptions: { jsx: "react-jsx", baseUrl: webRoot, paths: { ...paths, "@/lib/insforge/flow/adapter": [join(folder, "adapter.ts")] } } }));
       const made = spawnSync(
-        [process.execPath, "build", join(folder, "page.tsx"), "--target", "browser", "--minify", "--loader", ".css:text", "--define", 'process.env={"NODE_ENV":"production"}', "--tsconfig-override", join(webRoot, "tsconfig.json")],
+        [process.execPath, "build", join(folder, "page.tsx"), "--target", "browser", "--minify", "--loader", ".css:text", "--define", 'process.env={"NODE_ENV":"production"}', "--tsconfig-override", join(folder, "tsconfig.json")],
         { cwd: webRoot }
       );
       if (!made.success) throw new Error(made.stderr.toString());
@@ -1078,7 +1089,7 @@ describe("Plan my day with me keeps the words", () => {
   afterAll(async () => {
     await browser?.close();
   });
-  async function on(run: (page: Page, field: ReturnType<Page["getByLabel"]>) => Promise<void>, start: object = {}) {
+  async function on(run: (page: Page, field: ReturnType<Page["getByLabel"]>) => Promise<void>, start: object = {}, how: "show" | "live" = "show") {
     const page = await browser.newPage({ timezoneId: "Asia/Jerusalem", locale: "en-GB" });
     page.setDefaultTimeout(10_000);
     const errors: string[] = [];
@@ -1088,7 +1099,7 @@ describe("Plan my day with me keeps the words", () => {
     await page.goto("http://127.0.0.1/");
     await page.addScriptTag({ content: js, type: "module" });
     await page.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
-    await page.evaluate((more) => (Object.assign((window as Win).s, more), (window as Win).show()), start);
+    await page.evaluate(([more, how]) => (Object.assign((window as Win).s, more), (window as Win)[how]()), [start, how] as const);
     try {
       await run(page, page.getByLabel("What is on your mind? (optional)"));
       expect(errors).toEqual([]);
@@ -1103,30 +1114,6 @@ describe("Plan my day with me keeps the words", () => {
     await open.or(page.getByLabel("What is on your mind? (optional)")).first().waitFor();
     if (await open.isVisible()) await open.click();
   };
-  const release = (page: Page, used: unknown) => page.evaluate((x) => (window as Win).release(x), used);
-
-  test("through every damaged answer to what the plan used", async () => {
-    const damaged = [{}, { memories: {}, skills: [] }, { skills: [null] }, { memories: [{ id: uid(1) }], skills: [] }, { memories: [{ id: uid(1), text: 7 }], skills: "x" }, []];
-    await Promise.all(damaged.map((used) =>
-      on(async (page, field) => {
-        await reopen(page);
-        await page.waitForFunction(() => (window as Win).held());
-        await field.fill(said);
-        await release(page, used);
-        await page.waitForFunction(() => !(window as Win).held());
-        await page.waitForTimeout(100);
-        await screen(page.getByText("Could not show", { exact: false }), JSON.stringify(used)).toHaveCount(0);
-        await screen(field, JSON.stringify(used)).toHaveValue(said);
-        await screen(page.locator(".self-used")).toHaveCount(0);
-        await screen(page.getByRole("heading", { name: "Prepare agenda" }).first()).toBeVisible();
-      }, { hold: true })));
-  }, 90_000);
-  test("the good entries of a list with a damaged one are still named", async () => {
-    await on(async (page) => {
-      await screen(page.locator(".self-used button")).toHaveCount(1);
-      await screen(page.locator(".self-used")).toContainText("Quiet before lunch");
-    }, { used: { memories: [null, { id: uid(1), text: "Quiet before lunch" }, { id: 4, text: "x" }], skills: [{}] } });
-  }, 60_000);
   test("from the full day to the small one and back", async () => {
     await on(async (page, field) => {
       await press(page, "Show the full day");
@@ -1138,31 +1125,6 @@ describe("Plan my day with me keeps the words", () => {
       await reopen(page);
       await screen(field).toHaveValue(said);
     }, { mood: 2 });
-  }, 60_000);
-  test("the line with what was used goes with the day and the cards it was asked for", async () => {
-    await on(async (page, field) => {
-      const line = page.locator(".self-used");
-      await screen(line).toContainText("Quiet before lunch");
-      await reopen(page);
-      await field.fill(said);
-      // A write loads the cards again. Until the new answer is there, nothing is named.
-      await page.evaluate(() => { (window as Win).s.hold = true; });
-      await page.getByLabel("Quick add").fill("Tape");
-      await press(page, "Add task");
-      await page.waitForFunction(() => (window as Win).held());
-      await screen(line).toHaveCount(0);
-      await release(page, uses("Quiet after lunch"));
-      await screen(line).toContainText("Quiet after lunch");
-      // The next day comes, with its own card, and the answer about it is late.
-      await page.evaluate(() => Object.assign((window as Win).s, { hold: true, card: "Call dentist" }));
-      await page.clock.fastForward(24 * 3_600_000);
-      await screen(page.getByRole("heading", { name: "Call dentist" }).first()).toBeVisible();
-      await screen(line).toHaveCount(0);
-      await page.waitForFunction(() => (window as Win).held());
-      await release(page, uses("Phone skills"));
-      await screen(line).toContainText("Phone skills");
-      await screen(field).toHaveValue(said);
-    }, { used: uses("Quiet before lunch") });
   }, 60_000);
   const stored = (page: Page) => page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
   /** Does the page ask before a reload? */
@@ -1253,7 +1215,7 @@ describe("Plan my day with me keeps the words", () => {
         await press(page, "Back to the small day");
         await press(page, "Show the full day");
         if (other) await field.fill(other);
-        await answer(page);
+        await answer(page, { card: "Walk at four" });
         if (!other) await plan(page).waitFor();
         await page.getByText("Here is a plan for today.", { exact: false }).waitFor();
         await press(page, "Back to the small day");
@@ -1263,11 +1225,11 @@ describe("Plan my day with me keeps the words", () => {
         expect(await page.evaluate(() => (window as Win).s.sent)).toEqual([said]);
       }, { mood: 2, card: "", holdPlan: true });
   }, 60_000);
-  test("after a success every Today reads its cards again, and the line never stands without them", async () => {
+  test("after a success every Today reads its cards again, and says nothing about what the plan used", async () => {
     for (const small of [true, false])
       await on(async (page, field) => {
         const card = page.getByRole("heading", { name: "Walk at four" }).first();
-        const line = page.locator(".self-used");
+        const line = page.getByText("This plan used", { exact: false });
         await press(page, "Show the full day");
         await reopen(page);
         await field.fill(said);
@@ -1275,22 +1237,17 @@ describe("Plan my day with me keeps the words", () => {
         await asked(page);
         await press(page, "Back to the small day");
         if (!small) await press(page, "Show the full day");
-        // The server has the plan already, and its answer is still on the way.
-        await page.evaluate((used) => Object.assign((window as Win).s, { used }), uses("Quiet before lunch"));
-        await page.waitForTimeout(200);
-        await screen(line).toHaveCount(0);
         await answer(page, { card: "Walk at four" });
         if (small) {
           await page.waitForTimeout(300);
           await screen(page.getByText("Saved", { exact: true })).toBeHidden();
           await press(page, "Show the full day");
         }
-        // As soon as the line is there, the card is too.
-        await line.waitFor();
-        expect(await card.isVisible()).toBe(true);
-        await screen(line).toContainText("Quiet before lunch");
+        await screen(card).toBeVisible();
+        await page.waitForTimeout(200);
+        await screen(line).toHaveCount(0);
         await plan(page).waitFor();
-      }, { mood: 2, card: "", holdPlan: true });
+      }, { mood: 2, card: "", holdPlan: true, used: uses("Quiet before lunch") });
   }, 60_000);
   test("only spaces are no words", async () => {
     await on(async (page, field) => {
@@ -1319,6 +1276,163 @@ describe("Plan my day with me keeps the words", () => {
       await screen(field).toHaveValue(said);
       await screen(page.getByText("Here is a plan", { exact: false })).toHaveCount(0);
     }, { plan: { proposals: [] } });
+  }, 60_000);
+  const card = (page: Page, name = "Walk at four") => page.getByRole("heading", { name }).first();
+  const at = (page: Page, path: string) => page.evaluate((to) => (window as Win).go(to), path);
+  const set = (page: Page, more: object) => page.evaluate((x) => void Object.assign((window as Win).s, x), more);
+  const make = async (page: Page, field: ReturnType<Page["getByLabel"]>) => {
+    await reopen(page);
+    await field.fill(said);
+    await press(page, "Make a plan");
+  };
+  /** The page looks again whether this person may be here, as it does when the tab comes back to the front. */
+  const checkAgain = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+
+  test("a reload asks on every screen, also when a page can't be read", async () => {
+    await on(async (page, field) => {
+      await at(page, "/command");
+      await screen(field).toHaveCount(0);
+      expect(await asks(page)).toBe(false);
+      await at(page, "/today");
+      await reopen(page);
+      await field.fill(said);
+      await at(page, "/command");
+      await screen(field).toHaveCount(0);
+      expect(await asks(page)).toBe(true);
+      await set(page, { unread: true });
+      await at(page, "/tasks");
+      await page.getByText("Couldn’t complete this request", { exact: false }).first().waitFor();
+      expect(await asks(page)).toBe(true);
+      await set(page, { unread: false });
+      await at(page, "/today");
+      await screen(field).toHaveValue(said);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.waitForFunction(() => (window as Win).left);
+      expect(await asks(page)).toBe(false);
+    });
+  }, 60_000);
+  test("a chosen file and text that could not be kept are asked about on every screen", async () => {
+    for (const what of ["file", "text"])
+      await on(async (page) => {
+        await at(page, "/settings/memory/import");
+        const box = page.getByLabel("Paste your memories");
+        await box.waitFor();
+        if (what === "file") {
+          await page.getByLabel("Or choose files for memories").setInputFiles({ name: "a.md", mimeType: "text/markdown", buffer: Buffer.from("- Oak") });
+          await page.getByText("1 file is ready", { exact: false }).waitFor();
+        } else {
+          await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+          await box.fill("- Oak");
+        }
+        await at(page, "/command");
+        await screen(box).toHaveCount(0);
+        expect(await asks(page), what).toBe(true);
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await page.waitForFunction(() => (window as Win).left);
+        expect(await asks(page), what).toBe(false);
+      });
+  }, 60_000);
+  test("a check of access that fails and comes back leaves the words of the same person", async () => {
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      await set(page, { down: true });
+      await checkAgain(page);
+      await page.getByText("We couldn’t verify access.").waitFor();
+      await screen(field).toHaveCount(0);
+      expect(await asks(page)).toBe(true);
+      await set(page, { down: false });
+      await press(page, "Retry");
+      await screen(field).toHaveValue(said);
+      // A plan that is refused, and then the same person again.
+      await set(page, { refused: true });
+      await press(page, "Make a plan");
+      await screen(page.getByRole("button", { name: "Make a plan" })).toBeEnabled();
+      await screen(field).toHaveValue(said);
+      expect(await stored(page)).not.toContain("Mara");
+      // Someone else comes back instead.
+      await set(page, { down: true });
+      await checkAgain(page);
+      await page.getByText("We couldn’t verify access.").waitFor();
+      await set(page, { down: false, who: "Noa" });
+      await press(page, "Retry");
+      await plan(page).waitFor();
+      expect(await asks(page)).toBe(false);
+      await reopen(page);
+      await screen(field).toHaveValue("");
+      // And the first one after that.
+      await set(page, { who: "Dana" });
+      await checkAgain(page);
+      await screen(page.getByRole("button", { name: "Profile" })).toHaveText("D");
+      await plan(page).waitFor();
+      await screen(field).toHaveCount(0);
+    }, {}, "live");
+  }, 60_000);
+  test("signing out leaves at once, without a question", async () => {
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.waitForURL("**/sign-in");
+    }, {}, "live");
+  }, 60_000);
+  test("only a card that is there is a plan: every other answer keeps the words and says so", async () => {
+    const id = "c-2026-12-27";
+    for (const answer of [{ proposals: [null] }, null, {}, [], { proposals: {} }, { proposals: [{}] }, { proposals: [{ id }] }])
+      await on(async (page, field) => {
+        await make(page, field);
+        await screen(page.getByText(answer ? "No plan came back. You can change the words or try again." : /^I couldn’t plan with you just now\./), JSON.stringify(answer)).toBeVisible();
+        await screen(field).toHaveValue(said);
+        await screen(page.getByText("Here is a plan", { exact: false })).toHaveCount(0);
+        expect(await asks(page)).toBe(true);
+      }, { card: "", plan: answer });
+    // Partly broken, and one card was made: it is shown, the words stay, and nothing says that all went well.
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      await set(page, { card: "Walk at four" });
+      await press(page, "Make a plan");
+      await screen(card(page)).toBeVisible();
+      await page.getByText("Some cards still wait for your yes or no.", { exact: false }).waitFor();
+      await screen(field).toHaveValue(said);
+    }, { card: "", plan: { proposals: [{ id }, null] } });
+  }, 90_000);
+  test("a plan from elsewhere, and one whose answer got lost, is shown and can be decided on", async () => {
+    for (const how of [{ plan: { waiting: true } }, { lost: true }])
+      await on(async (page, field) => {
+        await reopen(page);
+        await field.fill(said);
+        await screen(card(page)).toHaveCount(0);
+        await set(page, { card: "Walk at four" });
+        await press(page, "Make a plan");
+        await page.getByText("Some cards still wait for your yes or no.", { exact: false }).waitFor();
+        await screen(card(page)).toBeVisible();
+        await screen(page.getByRole("button", { name: "Accept", exact: true }).first()).toBeVisible();
+        await screen(page.getByText("Nothing changed", { exact: false })).toHaveCount(0);
+        await screen(field).toHaveValue(said);
+      }, { card: "", ...how });
+    // Nothing was made: then it says that, and the words stay as well.
+    await on(async (page, field) => {
+      await make(page, field);
+      await page.getByText("I couldn’t plan with you just now.", { exact: false }).waitFor();
+      await screen(page.getByText("Nothing changed", { exact: false })).toHaveCount(0);
+      await screen(field).toHaveValue(said);
+    }, { card: "", lost: true });
+  }, 60_000);
+  test("what an older version stored goes on the first screen, whichever it is", async () => {
+    await on(async (page) => {
+      await plan(page).waitFor();
+      await page.evaluate((words) => {
+        const entry = (body: string) => ({ title: "", body, inline: "", base: { title: "", body: "" } });
+        const data = JSON.stringify({ pages: [["tempo:coach:self-morning", entry(words)], ["tempo:coach:other", entry("Call the framer")]] });
+        sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({ owner: "00000000-0000-4000-8000-00000000000b", savedAt: Date.now(), data }));
+        (window as Win).show("Noa", "/tasks");
+      }, said);
+      await screen(page.getByRole("button", { name: "Profile" })).toHaveText("N");
+      await page.getByLabel("Quick add").fill("Tape");
+      await screen.poll(() => stored(page)).toContain("Call the framer");
+      expect(await stored(page)).not.toContain("Mara");
+    });
   }, 60_000);
 });
 

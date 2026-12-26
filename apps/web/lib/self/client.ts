@@ -17,12 +17,4 @@ export type Mine = { words: OwnWord[]; used: number; limit: number; imports: Imp
   /** What the coach does not get. Null when that could not be checked: then it gets no words at all. */
   left: LeftOut[] | null;
 };
-export type Used = { memories: { id: string; text: string }[]; skills: { id: string; text: string }[] };
-/** What came from the server, read once: entries with an id and a text. Anything else says nothing. */
-export function readUsed(raw: unknown): Used {
-  const from = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const list = (value: unknown) =>
-    Array.isArray(value) ? value.filter((one): one is Used["memories"][number] => typeof one?.id === "string" && typeof one.text === "string") : [];
-  return { memories: list(from.memories), skills: list(from.skills) };
-}
 export type HeldNote = { id: string; old: string | null; now: string | null };

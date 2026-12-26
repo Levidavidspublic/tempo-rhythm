@@ -22,6 +22,8 @@ import {
 } from "@/lib/insforge/flow/contract";
 import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
+import { watchTyped } from "@/lib/self/draft";
+import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
 import { Drafts, openDrafts } from "./Pages";
@@ -65,12 +67,14 @@ export function Workspace(props: Props) {
 function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
-  const [drafts] = useState(() => openDrafts(mock ? null : session.account.user.id));
+  const [drafts] = useState(() => holdDrafts(mock ? "practice" : session.account.user.id, () => openDrafts(mock ? null : session.account.user.id)));
+  useEffect(watchTyped, []);
   const leave = () => {
     if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
     stopRef.current?.();
     drafts.clear();
+    letGo();
     exit();
   };
   useEffect(() => {

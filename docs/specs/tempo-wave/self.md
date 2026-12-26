@@ -311,8 +311,9 @@ After the review FAIL 4 at 971a24c.
 - The undo files are now `self_1-import.sql`, `self_2-chain.sql` and `self_3-check.sql`: the checking machine runs undo files from the last name to the first. Their old names had `self_import.sql` first, and then nothing else could run.
 - `insforge/tests/person-gone.sql` has rows for the four self tables, and for the ones that `self_1-import.sql` sets aside.
 
-## fix/tempo-self-join
+## fix/tempo-self-join and fix/tempo-self-end
 
-- "Plan my day with me" stands above "Suggest my day" on the new Today. Its words live in the memory of the running Workspace only (`lib/self/morning.ts`), for the person signed in. They stay through a small day, another screen and a failed answer. They are never stored: a reload asks first, and then the form is empty and closed. A success clears only the words that were sent, and an empty plan keeps them.
-- After a plan was made, the open Today reads its cards again (`FreshCards`), small or full, also when the form that asked is gone.
-- "This plan used" is read once (`readUsed`) and belongs to the cards it was asked for. While the day or the cards are read again, nothing is named. The line has its own `Safe` place and never takes the form with it.
+- "Plan my day with me" stands above "Suggest my day" on the new Today.
+- One holder above the Workspace (`lib/self/morning.ts`) keeps a person's drafts and these words, in memory only, for as long as the page lives. They stay through every screen, a failed read and an access check that comes back for the same person. Signing out or another person empties it at once. The words are never stored: a reload asks first, on every screen, and then the form is empty and closed. The same question covers a chosen import file and import text that the browser could not keep.
+- After the answer, whatever it says, the open Today reads its cards again (`refreshDay` in `Plan.tsx`). "Here is a plan for today" is said, and the words that were sent are cleared, only when every card of the answer is there. Otherwise the words stay, and the sentence says what is true: cards wait, there is no free time, or no plan came.
+- "This plan used" is not shown for now. The server still keeps what a plan used (`plan` in `flow_self`).
