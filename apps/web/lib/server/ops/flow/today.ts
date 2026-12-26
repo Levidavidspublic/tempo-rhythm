@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import "../../../ai/fakes/today";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
+import { conversationDose } from "../../../ai/crisis";
 import { isMedicineTask, medicineFree, saysMedicine } from "../../../ai/dose";
 import { isFakeMode } from "../../../ai/provider";
 import { calendar } from "../../../insforge/flow/dates";
@@ -37,7 +38,7 @@ async function openTasks(db: Rpc, u: string, args: Input) {
   };
   if (calendar(day.plan.timezone).date() !== args.date || day.plan.mode === "small") return [];
   const taken = new Set(day.blocks.filter(b => b.status !== "skipped").map(b => b.taskId));
-  return medicineFree(day.tasks.filter(t => !taken.has(t.id))).slice(0, 40);
+  return medicineFree(day.tasks.filter(t => !taken.has(t.id) && conversationDose(t.title) !== "emergency")).slice(0, 40);
 }
 
 const ROOM = "There is room here, with a little time to pause.";

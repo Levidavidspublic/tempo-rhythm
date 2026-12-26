@@ -4,7 +4,8 @@
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
-import { doseTalk, medicineFree, saysMedicine, talkOf } from "../../ai/dose";
+import { conversationDose } from "../../ai/crisis";
+import { medicineFree, saysMedicine, talkOf } from "../../ai/dose";
 import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
@@ -136,7 +137,7 @@ export async function autoPatchBrief(
     const told = normalizeBrief(Object.fromEntries(Object.entries(row ?? {}).map(([key, v]) => [key, Array.isArray(v) ? medicineFree(v) : (medicineFree([v])[0] ?? null)])));
     // When Tempo itself answered the person there is nothing left to note, so no call.
     const { byTempo } = talkOf(messages, (m) => m.text, (m) => m.from === "human");
-    const others = medicineFree(messages).filter((m) => !doseTalk(m.text) && !byTempo.has(m));
+    const others = medicineFree(messages).filter((m) => !conversationDose(m.text) && !byTempo.has(m));
     if (!before || !told || !deps.chat || !others.some((m) => m.from === "human")) return { changed: false, brief: before };
     const out = await deps.chat({
       userId: u,

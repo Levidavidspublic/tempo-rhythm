@@ -1,6 +1,7 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
 import { wholeSentences } from "../ai/cut";
+import { conversationDose } from "../ai/crisis";
 import { MarkError } from "../ai/dose-lines";
 import { doseSentence, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../ai/dose";
 import { personClock, withFreshClock, workClock } from "../ai/now";
@@ -102,6 +103,7 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
     (doneWhen !== undefined && (typeof doneWhen !== "string" || doneWhen.length > 1000))
   )
     return fail("validation");
+  if (conversationDose([goal, doneWhen].join("\n")) === "emergency") return fail("unavailable");
   const request = { goal: goal.trim(), doneWhen: doneWhen?.trim() || undefined };
   const limits = planLimits();
   const clockNow = personClock(db, owner, input.timeZone);
@@ -120,6 +122,7 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
 }
 
 export async function workStep(db: Rpc, work: Work) {
+  if (conversationDose(saidOf(work)) === "emergency") return doseSentence("emergency", work.goal);
   const { owner, goal, doneWhen, plan, results } = work;
   const context = await db("source_context", { u: owner, q: goal, a: { n: 4 } });
   const step = await askOr(
@@ -136,6 +139,7 @@ export async function workStep(db: Rpc, work: Work) {
 
 export async function mergeJob(db: Rpc, work: Work) {
   const { owner, goal, doneWhen, plan, results } = work;
+  if (conversationDose(saidOf(work)) === "emergency") return { body: doseSentence("emergency", work.goal) };
   const review = await askOr(
     { complete: true, body: leaveMedicine(saidOf(work)) },
     db,

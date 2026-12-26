@@ -1,5 +1,6 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
+import { conversationDose } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
 import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
@@ -33,7 +34,8 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const from = { area: "coach" as const, id: note?.id ?? null };
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
-  const refused = () => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line("page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
+  const refused = (help = false) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
+  if (conversationDose([input.ask, note?.title, note?.body].join("\n")) === "emergency") return refused(true);
   if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
   const draft = await chatWithBudget(
     {

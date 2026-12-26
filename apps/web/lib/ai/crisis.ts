@@ -27,6 +27,7 @@ const takingHe = new RegExp(String.raw`(?:^| )[ושהבלכמ]{0,3}(?:${TAKE_HE}
 const quantity = /^(?:(?:can|should) i have )?(?:(?:one|two|three|\d+|some|a little) more|more|another(?: one)?|again|עוד(?: אח[דת]| שניים| שתיים| \d+)?|שוב|עוד פעם)$/;
 
 export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
+  if (selfHarm(input) === "clear") return "emergency";
   const recent = earlier.slice(-3);
   const result = doseTalk(input, recent);
   if (!recent.length || !recent.some((turn) => doseTalk(turn) === "emergency")) return result;

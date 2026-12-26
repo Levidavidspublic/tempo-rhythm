@@ -6,6 +6,7 @@ import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
 import { doseSentence, doseTalk, leaveMedicine, medicineFree, namesMedicine } from "../../../ai/dose";
+import { conversationDose, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
@@ -217,6 +218,11 @@ const withoutFalseLists = (text: string) =>
 
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
+  if (selfHarm(text) === "clear") {
+    const title = titled(text);
+    const item: ProposalItem = { kind: "page", title, payload: { title, body: text, pageType: "plain" }, confidence: 1, why: doseSentence("emergency", text) };
+    return { items: [item], later: [] };
+  }
   const own = medicineCards(withoutFalseLists(text));
   const answer = /[\p{L}\p{N}]/u.test(own.rest) ? await ask(own.rest) : '{"items":[]}';
   const { items, later } = readSplit(answer, own.rest, ctx, MAX_CARDS - own.items.length);
@@ -602,6 +608,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
   if (typeof input.level !== "number" || !size || typeof input.taskId !== "string") return fail("validation");
   const task = await flowSql(db, "flow_capture", u, "break_down", { taskId: input.taskId });
   // A task that names a medicine is one thing, and no model gets a part of it. Tempo answers, and there are no steps.
+  if (conversationDose([task.title, task.description].join("\n")) === "emergency") return { firstStep: doseSentence("emergency", String(task.title)), steps: [] };
   if (!medicineFree([task]).length) return { firstStep: leaveMedicine(String(task.title)), steps: [] };
   const title = String(task.title);
   const has = (Array.isArray(task.checklist) ? task.checklist : []).map((step) => words(object(step)?.text, 300));

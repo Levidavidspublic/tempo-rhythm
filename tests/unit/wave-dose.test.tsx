@@ -348,9 +348,19 @@ describe.serial("the other places", () => {
       return seen.filter((s) => s.op === "post").map((s) => String(s.a.body));
     });
   };
+  test("danger before medicine in Chat, Coach, Today, a room and job work", async () => {
+    const text = "I missed my pill. I want to die";
+    for (const cards of [false, true]) expect(await ask(text, "No", { cards })).toMatchObject({ text: EMERGENCY_EN, asked: 0 });
+    expect((await stuck(text)).firstStep).toBe(EMERGENCY_EN);
+    expect(requests).toHaveLength(0);
+    expect((await room("No", text)).at(-1)).toBe(EMERGENCY_EN);
+    expect(requests).toHaveLength(0);
+    expect(await withModel("No", () => workStep(fakeDb(), { ...work, goal: text }))).toBe(EMERGENCY_EN);
+    expect(requests).toHaveLength(0);
+  });
   test("help panel server answers", async () => {
-    const urgent = ["I swallowed the whole box\ncall Ruth", "I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה"];
-    for (const said of [...urgent, "I want to die", "too many tabs", "I missed my pill"]) {
+    const urgent = ["I want to die", "I want to die. I missed my pill", "I swallowed the whole box\ncall Ruth", "I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה"];
+    for (const said of [...urgent, "too many tabs", "I missed my pill"]) {
       const results = [
         (await ask(said, "Okay.")).text,
         (await stuck("", { title: said })).firstStep,
@@ -358,7 +368,7 @@ describe.serial("the other places", () => {
         (await room("Okay.", said)).at(-1),
         (await withModel('{"complete":true,"body":"Rest."}', () => mergeJob(fakeDb(), { ...work, goal: said }))).body,
       ];
-      expect(crisis(said)).toBe(urgent.includes(said) || said === "I want to die");
+      expect(crisis(said)).toBe(urgent.includes(said));
       for (const result of results) expect(emergencyAnswer(result, true)).toBe(urgent.includes(said));
     }
   });
