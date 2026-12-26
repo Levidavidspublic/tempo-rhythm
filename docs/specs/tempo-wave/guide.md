@@ -18,7 +18,7 @@ Typed and spoken goals use the same help check as Coach. A clear concern blocks 
 
 On the server, `conversationRoute` can answer the goal directly before any reservation or model call. Otherwise the shared filter reads the goal, confirmed steps and current step. The picture stays on the user message. The model receives the shared safety rule. Either mark replaces the whole answer with Tempo’s words, with help taking priority. A medicine in either model line also replaces both lines. There is no second call. A cut JSON answer fails.
 
-A fixed reply has no step, completion claim or typing reminder. Voice reads the whole reply. Phone numbers in Tempo’s fixed lines are links and an emergency includes the help panel. **Look again** asks for a fresh view without a confirmation. Stop takes focus when sharing starts. Later looks return focus to the same action if available, otherwise to the reply.
+A fixed reply has no step, completion claim or typing reminder. Voice reads the whole reply. Phone numbers in Tempo’s fixed lines are links and an emergency includes the help panel. **Look again** asks for a fresh view without a confirmation. Stop takes focus when sharing starts. Later looks return focus to the same action if available, otherwise to the reply. A reply or the end of sharing restores focus only if it is still on the page body or the guide scene.
 
 ## Picture transport and cost
 

@@ -123,18 +123,20 @@ function SessionGuide() {
   }, [stopVoice]);
 
   useEffect(() => {
+    const focus = document.activeElement;
+    const canRestore = focus === document.body || focus === scene.current;
     if (sharing && !restore.current) {
       restore.current = true;
       stopButton.current?.focus();
     } else if (!sharing && restore.current && !busy) {
       restore.current = false;
       pressed.current = null;
-      shareButton.current?.focus();
+      if (canRestore) shareButton.current?.focus();
     } else if (pressed.current) {
       const back = Array.from(actions.current?.querySelectorAll("button") ?? []).find(
         (button) => button.textContent === pressed.current && !button.disabled
       );
-      (back ?? scene.current)?.focus();
+      if (canRestore) (back ?? scene.current)?.focus();
       if (!busy) pressed.current = null;
     }
   }, [sharing, busy]);
