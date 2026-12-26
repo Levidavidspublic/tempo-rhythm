@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 15:33 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 16:18 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,11 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+16:18 (26 Dec) fix/tempo-coach-list 3741cdf is built (the Coach knows the list, the open count, today's hours, what is left over and the feeling, in Today's own order); tried with the pretend model only, Astra looks at it. Next: its train, then the link moves (database copied first) with "bring yourself in".
+  fix/tempo-day-end 5385706: Astra PASS. fix/tempo-week-task 6f0a66c: Opus PASS (one rare case left: Reload while still offline can double a page from a template). fix/tempo-coach-marks e8d50a0: Astra PASS on the corrected walk step.
+  Train 93 stopped, nothing merged: the desktop was busy with other work for over 70 minutes, the boat took over, and its test folder held an old package link, so the type check fell for code that is right. The folder is renewed and the type check passes there. Train 95 runs since 16:17 with four branches: small-looks, coach-marks, day-end, week-task.
+  fix/tempo-rare-steps cf82131: Opus FAIL 1 (a medicine name partly in bold right before an id gets through); round 3, the last, runs.
+  fix/tempo-small-words (the morning card after noon, one general medicine sentence) is being built by Cursor.
 15:33 (26 Dec) GOALS WALKED ON THE LINK for the first time (25a8d99, 390 px, one new invented person from sign-up on, real model, 10 answers): sign-up, mailbox, approval, capture and sort, day plan, stuck, very low mood, pages with the Coach's change, remember and correct a fact, a job from start to accepted result, a room brief, progress messages, projects, habits, calendar blocks: all pass. One walk of one person, not proof of every case.
   Not proved: 3 (the morning, block-start and evening messages come only at their hours; no clock was changed), 11 with a true key, 12 the guide (off), 16 (merged, not on the link yet). On a phone the calendar has four views, not five, by design.
   The one fault of goal 7's kind: the Coach does not know the list (fix/tempo-coach-list runs).
