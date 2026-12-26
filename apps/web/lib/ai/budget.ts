@@ -121,7 +121,7 @@ export type BudgetOptions = {
   ledger: Ledger;
   deps?: ProviderDeps;
   app?: string;
-  /** Only where the person's own words are sorted or written: a brain dump, a page and a job. */
+  /** Only for a job. */
   keepsMedicine?: true;
 };
 

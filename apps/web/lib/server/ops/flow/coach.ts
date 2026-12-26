@@ -8,7 +8,7 @@ import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
 import { personClock, withFreshClock } from "../../../ai/now";
-import { stuckRoute } from "../../../ai/stuck-dose";
+import { stuckRoute, stuckTask } from "../../../ai/stuck-dose";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
@@ -57,6 +57,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   };
   const { own } = stuckRoute(guarded.text, guarded.task);
   if (own !== undefined) return { firstStep: own, minutes: 1, askNext: ASK_NEXT, alone: true };
+  guarded.task = stuckTask(guarded.task);
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
   return stuckStep({ ...guarded, now: clock }, async (messages) => {

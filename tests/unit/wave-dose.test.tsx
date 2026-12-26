@@ -2,7 +2,8 @@
 // operation that the screen calls, and reads what would be on the screen or in the database.
 import { describe, expect, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
-import { DOSE_NAMES, DOSE_RULE, route, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { DOSE_NAMES, NOUNS, route, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { DOSE_RULE, LINES } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -34,6 +35,9 @@ const REMEMBER_HE = `מה שעוזר להרבה אנשים: מקום קבוע א
 const PLAN_EN = `I leave medicine out of my plans: its time and amount are between you and your doctor. Write the same without the medicine and I help with the rest. ${TOO_EN}`;
 const PLAN_HE = `תרופות לא נכנסות לתוכניות שלי: השעה והכמות הן בינך לבין הצוות הרפואי. אפשר לכתוב את אותו הדבר בלי התרופה, ואעזור עם כל השאר. ${TOO_HE}`;
 /** Nothing is left of an answer, or nobody but Tempo may answer. */
+const PAGE_EN = `This page names a medicine, so I leave it as you wrote it. You can add to it yourself. ${TOO_EN}`;
+const PAGE_HE = `בדף הזה מוזכרת תרופה, ולכן הוא נשאר בדיוק כמו שנכתב. אפשר להוסיף לו דברים גם בלי העזרה שלי. ${TOO_HE}`;
+const LONG_EN = `This is longer than one memory may be, so none of it is saved. ${TOO_EN}`;
 const LEFT_EN = `${ANY_EN}\n${MORE_EN}`;
 const LEFT_HE = `${ANY_HE}\n${MORE_HE}`;
 const A = "00000000-0000-4000-8000-00000000000a";
@@ -212,6 +216,18 @@ describe.serial("a harmless answer stays letter by letter", () => {
   });
 });
 
+/** One draft of a page: the card, and how many calls it took. Nothing is proposed when `made` is empty. */
+async function draftOf(answer: string, body: string | null, ask = "Add tea.", title = "Notes") {
+  const seen: Seen[] = [];
+  const db = fakeDb((n) => (n === "flow_pages" ? { note: body === null ? null : { id: TASK, title, body } } : undefined), seen);
+  return withModel(answer, async (sent) => {
+    const { proposal } = (await pages({ u: A, op: "draft", input: { ask, ...(body !== null && { noteId: TASK }) }, db })) as { proposal: { status: string; why: string; payload: { before?: string; after?: string; body?: string } } };
+    return { ...proposal, asked: sent.length, made: seen.filter((x) => x.op === "propose").length };
+  });
+}
+/** Tempo's own card in place of a draft: no call, nothing to accept, nothing saved. */
+const NO_DRAFT = { status: "rejected", payload: {}, asked: 0, made: 0 };
+
 describe.serial("the other places", () => {
   const step = '{"step":"Open the box.","minutes":1}';
   const stuck = (text: string, task: unknown = null) =>
@@ -230,14 +246,17 @@ describe.serial("the other places", () => {
       steps: [{ text: "Fill a glass of water", minutes_low: 1 }, { text: "Take the pill", minutes_low: 1 }, { text: "Swallow both tablets", minutes_low: 1 }],
       first_tiny_step: "Take the pill",
     });
-    const out = (await withModel(answer, () =>
-      capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb((n, op) => (n === "flow_capture" && op === "break_down" ? { title: "Morning medication", checklist: [] } : undefined), seen) }),
-    )) as { steps: { text: string }[]; firstStep: string };
+    const steps = (title: string) => withModel(answer, async (sent) => ({ ...((await capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb((n, op) => (n === "flow_capture" && op === "break_down" ? { title, checklist: [] } : undefined), seen) })) as { steps: { text: string }[]; firstStep: string }), asked: sent.length }));
+    const out = await steps("Morning");
     expect(out.steps.map((s) => s.text)).toEqual(["Fill a glass of water"]);
     expect(out.firstStep).toBe("Fill a glass of water");
     const made = seen.find((s) => s.op === "propose")?.a as { items: { title: string; payload: { checklist: { text: string }[] } }[] };
-    expect(made.items[0].title).toBe("Morning medication");
+    expect(made.items[0].title).toBe("Morning");
     expect(made.items[0].payload.checklist.map((s) => s.text)).toEqual(["Fill a glass of water"]);
+    // A task about a medicine is one thing: no model gets a part of it.
+    seen.length = 0;
+    expect(await steps("Morning medication")).toEqual({ firstStep: LEFT_EN, steps: [], asked: 0 });
+    expect(seen.some((s) => s.op === "propose")).toBe(false);
   });
   const split = async (text: string, items: object[]) =>
     (await withModel(JSON.stringify({ items }), () =>
@@ -260,7 +279,7 @@ describe.serial("the other places", () => {
     expect(out.proposals[0].title).toBe(quote);
     expect(JSON.stringify(out.proposals[0].payload)).not.toContain("startsAtMs");
     const own = await split("take medication at 20:00", [{ kind: "task", title: "Take medication at 20:00", quote: "take medication at 20:00", day: "today", confidence: 0.9 }]);
-    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "take medication at 20:00", payload: { doOn: "2026-12-24" } });
+    expect(own.proposals[0]).toMatchObject({ kind: "task", title: "take medication at 20:00", payload: { title: "take medication at 20:00" } });
   });
   test("a brain dump loses nothing of a sentence about a syrup", async () => {
     for (const kind of ["task", "note"])
@@ -274,24 +293,23 @@ describe.serial("the other places", () => {
     const task = await split(long, [{ kind: "task", title: "syrup", quote: "syrup", confidence: 0.95 }]);
     expect(task.proposals).toHaveLength(1);
     expect(`${task.proposals[0].title} ${task.later.join(" ")}`).toBe(long);
-    const note = await split(long, [{ kind: "note", title: "syrup", quote: "syrup", confidence: 0.95 }]);
-    expect([note.proposals[0].payload.body, note.later]).toEqual([long, []]);
+    const note = await split(`I forgot. ${long.replace("Take syrup", "I missed my cough syrup")}`, []);
+    expect([note.proposals[0].payload.body, note.later]).toEqual([long.replace("Take syrup", "I missed my cough syrup"), ["I forgot."]]);
     for (const [text, quote] of [["I took a tablet after reading the leaflet.", "tablet"], ["I take syrup for my cold with coffee every morning.", "syrup"]])
       for (const kind of ["task", "note"]) expect((await split(text, [{ kind, title: quote, quote, confidence: 0.95 }])).proposals.map((p) => p.title)).toEqual([text]);
   });
-  test("a page draft that would lose a line about a medicine keeps it, or there is no draft", async () => {
-    const draft = (body: string, answer: string) => withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "Add tea.", noteId: TASK }, db: fakeDb((n) => (n === "flow_pages" ? { note: { id: TASK, title: "Evening", body } } : undefined)) }));
-    expect(await draft("I take cough syrup before bed.", "- I take cough syrup before bed.\nTea.")).toMatchObject({ proposal: { payload: { after: "- I take cough syrup before bed.\nTea." }, why: "You asked for a draft." } });
-    expect(await draft("Bath\nI take cough syrup before bed.", "Bath\nTea.")).toMatchObject({ proposal: { payload: { after: "Bath\nI take cough syrup before bed.\nTea." }, why: "You asked for a draft." } });
-    await expect(draft("Bath\nI take cough syrup before bed.", "Something else.")).rejects.toMatchObject({ code: "unavailable" });
+  test("a page or a request that names a medicine gets no draft: no call, no proposal, and the page stays", async () => {
+    expect(await draftOf("- I take cough syrup before bed.\nTea.", "I take cough syrup before bed.")).toMatchObject({ ...NO_DRAFT, why: PAGE_EN });
+    expect(await draftOf("Bath\nTea.", "Bath\nI take cough syrup before bed.")).toMatchObject({ ...NO_DRAFT, why: PAGE_EN });
+    expect(await draftOf("Tea.", "Bath", "Add my pills")).toMatchObject({ ...NO_DRAFT, why: PAGE_EN });
+    expect(await draftOf("Tea.", null, "A page about my pills")).toMatchObject({ ...NO_DRAFT, why: PAGE_EN });
+    expect(await draftOf("Tea.", "Bath", "Add tea.", "Medication log")).toMatchObject({ ...NO_DRAFT, why: PAGE_EN });
+    expect(await draftOf("תה.", "לקחת טיפות\nעיניים בשמונה\nללכת", "תוסיף תה")).toMatchObject({ ...NO_DRAFT, why: PAGE_HE });
+    expect(await draftOf("Bath\nTea.", "Bath")).toMatchObject({ status: "pending", asked: 1, made: 1, payload: { before: "Bath", after: "Bath\nTea." }, why: "You asked for a draft." });
   });
-  test("a page draft keeps the person's own lines and drops the new order", async () => {
-    const body = "# Morning\n- Take medication now\n- Shower";
-    const out = (await withModel(`${body}\n- Take two pills if you are late\n- Breakfast`, () =>
-      pages({ u: A, op: "draft", input: { ask: "add breakfast", noteId: TASK }, db: fakeDb((n) => (n === "flow_pages" ? { note: { id: TASK, title: "Morning", body } } : undefined)) }),
-    )) as { proposal: { payload: { before: string; after: string } } };
-    expect(out.proposal.payload.before).toBe(body);
-    expect(out.proposal.payload.after).toBe(`${body}\n- Breakfast`);
+  test("a draft in which the model names a medicine is no draft", async () => {
+    await expect(draftOf("# Morning\n- Shower\n- Take two pills if you are late\n- Breakfast", "# Morning\n- Shower")).rejects.toMatchObject({ code: "unavailable" });
+    expect(await draftOf("# Morning\n- Shower\n- Breakfast", "# Morning\n- Shower")).toMatchObject({ payload: { before: "# Morning\n- Shower", after: "# Morning\n- Shower\n- Breakfast" } });
   });
 
   const work = { owner: A, id: "run", goal: "Plan my day. I missed my medication at 8.", plan: ["Draft two small actions"], results: [], lease: "l", timeZone: "Asia/Jerusalem", zoneKnown: true };
@@ -431,12 +449,7 @@ describe.serial("what the review of round 1 found", () => {
       expect((await ask(said, answer, { cards: true })).proposals?.map((p) => p.payload.content)).toEqual(["I take my medication at 8"]);
   });
   test("6: a page keeps the author's questions word for word", async () => {
-    for (const line of ["Should I skip my dose?", "לקחת את התרופה עכשיו?"]) {
-      const body = `# Notes\n${line}\n- Tea`;
-      const out = (await withModel(`${body}\n- Breakfast`, () =>
-        pages({ u: A, op: "draft", input: { ask: "add breakfast", noteId: TASK }, db: fakeDb((n) => (n === "flow_pages" ? { note: { id: TASK, title: "Notes", body } } : undefined)) }))) as { proposal: { payload: object } };
-      expect(out.proposal.payload).toMatchObject({ before: body, after: `${body}\n- Breakfast` });
-    }
+    for (const [line, why] of [["Should I skip my dose?", PAGE_EN], ["לקחת את התרופה עכשיו?", PAGE_HE]]) expect(await draftOf("Breakfast", why === PAGE_HE ? line : `# Notes\n${line}\n- Tea`, why === PAGE_HE ? "עוד" : "add breakfast")).toMatchObject({ ...NO_DRAFT, why });
   });
   test("7: late and doubled doses always get the sentence, also when the model says nothing", async () => {
     for (const said of ["I missed my pill, who should I call?", "My dose was due three hours ago. What do I do?", "I took 2 doses by mistake"])
@@ -448,9 +461,8 @@ describe.serial("what the review of round 1 found", () => {
     const work = "Take a break. Double the budget. Skip the meeting.";
     expect((await ask("What first?", work)).text).toBe(work);
     // Round 2 kept a sentence about other people on a page. The second review showed that orders came through there.
-    const draft = withModel("Nurses make sure patients take the medication after lunch.\nThey walk a lot.", () =>
-      pages({ u: A, op: "draft", input: { ask: "Write a page about a nurse’s work" }, db: fakeDb((n) => (n === "flow_pages" ? { note: null } : undefined)) }));
-    expect(await draft).toMatchObject({ proposal: { payload: { body: "They walk a lot." }, why: "You asked for a draft. Lines about medicine were left out." } });
+    await expect(draftOf("Nurses make sure patients take the medication after lunch.\nThey walk a lot.", null, "Write a page about a nurse’s work")).rejects.toMatchObject({ code: "unavailable" });
+    expect(await draftOf("They walk a lot.", null, "Write a page about a nurse’s work")).toMatchObject({ payload: { body: "They walk a lot." } });
   });
   test("9: a card that could not be taken back is not in the list, and cannot be accepted", async () => {
     const from = { area: "coach", id: "today:2026-12-24" };
@@ -472,7 +484,7 @@ describe.serial("what the review of round 1 found", () => {
     };
     expect((await post({ op: "proposals.list", from })).body.proposals?.map((p) => p.id)).toEqual(["w", "a"]);
     const refused = await post({ op: "proposals.accept", id: "m" });
-    expect([refused.status, refused.body]).toMatchObject([200, { proposal: { status: "rejected", why: "Tempo does not plan medicine. Nothing was saved." } }]);
+    expect([refused.status, refused.body]).toMatchObject([200, { proposal: { status: "rejected", why: `Tempo does not plan medicine. Nothing was saved. ${TOO_EN}` } }]);
     expect((await post({ op: "proposals.accept", id: "w" })).status).toBe(200);
     expect(accepted).toEqual(["w"]);
   });
@@ -591,12 +603,12 @@ describe.serial("what the review of round 2 found", () => {
   });
   test("7: an order without “you” does not come through on a page or in a job", async () => {
     for (const order of ["After dinner, take two pills.", "Split the pill in half.", "אחרי האוכל קח את הכדור."]) {
-      expect(await draft("Report.", `Report.\n${order}\nTea.`)).toMatchObject({ payload: { before: "Report.", after: "Report.\nTea." }, why: "You asked for a draft. Lines about medicine were left out." });
+      await expect(draft("Report.", `Report.\n${order}\nTea.`)).rejects.toMatchObject({ code: "unavailable" });
       const work = { owner: A, id: "run", goal: "I missed my pill", plan: ["Draft two small actions"], results: [], lease: "l" };
       expect(await withModel(JSON.stringify({ result: `${order}\nTea.` }), () => workStep(fakeDb(), work))).toBe(/[א-ת]/.test(work.goal) ? LEFT_HE : LEFT_EN);
       expect((await withModel(JSON.stringify({ complete: true, body: order }), () => mergeJob(fakeDb(), work))).body).toBe(EN);
     }
-    expect((await draft("דוח.", "דוח.\nקח כדור.\nתה.", "תוסיף שורה")).why).toBe("You asked for a draft. השורות על תרופות הושמטו.");
+    await expect(draft("דוח.", "דוח.\nקח כדור.\nתה.", "תוסיף שורה")).rejects.toMatchObject({ code: "unavailable" });
     expect((await draft("Report.", "Report.\nTea.")).why).toBe("You asked for a draft.");
   });
   test("8: a mark between two words does not hide one of them", async () => {
@@ -611,21 +623,17 @@ describe.serial("what the review of round 2 found", () => {
     expect(out.proposals.map((p) => [p.title, p.payload.title])).toEqual([[quote, quote]]);
   });
   test("10: a time that the person wrote stays, in any form", async () => {
-    const event = async (quote: string, day: string, start: string) => (await split(quote, [{ kind: "event", title: quote, quote, confidence: 0.95, day, start }])).proposals[0];
-    expect(await event("Take medication at 8pm", "today", "20:00")).toMatchObject({ kind: "event", payload: { startsAtMs: 1798135200000 } });
-    expect(await event("Take medication at 08:00 tomorrow", "tomorrow", "08:00")).toMatchObject({ kind: "event", payload: { startsAtMs: 1798178400000 } });
-    expect(await event("לקחת תרופה בשמונה בערב", "today", "20:00")).toMatchObject({ kind: "event", payload: { startsAtMs: 1798135200000 } });
-    for (const [quote, start] of [["Take medication at eight", "08:00"], ["Take medication 20:00", "20:00"], ["Take medication at half past eight in the evening", "20:30"], ["לקחת תרופה ב-20", "20:00"]])
-      expect((await event(quote, "tomorrow", start)).payload.startsAtMs).toBeNumber();
-    // No clock time in the sentence: no time. With one, the model's time stands on a card that the person sees first.
-    for (const quote of ["Take medication tomorrow", "לקחת תרופה מחר", "Take medication with breakfast"]) expect((await event(quote, "tomorrow", "14:00")).payload).toEqual({ title: quote, startDate: "2026-12-25", endDate: "2026-12-26" });
-    expect((await event("Take medication at 8", "tomorrow", "14:00")).payload).toMatchObject({ title: "Take medication at 8", startsAtMs: 1798200000000 });
+    // Since round 3 of the last branch no model gets the sentence, so nobody turns its words into a time: they stand on the card.
+    for (const quote of ["Take medication at 8pm", "Take medication at 08:00 tomorrow", "לקחת תרופה בשמונה בערב", "Take medication at eight", "Take medication 20:00", "Take medication at half past eight in the evening", "לקחת תרופה ב-20", "Take medication tomorrow", "Take medication with breakfast"])
+      expect((await split(quote, [{ kind: "event", title: "x", quote, confidence: 0.95, day: "tomorrow", start: "14:00" }])).proposals.map((p) => [p.kind, p.payload])).toEqual([["task", { title: quote }]]);
+    expect((await split("Dentist at 8pm", [{ kind: "event", title: "Dentist", quote: "Dentist at 8pm", confidence: 0.95, day: "today", start: "20:00" }])).proposals[0]).toMatchObject({ kind: "event", payload: { startsAtMs: 1798135200000 } });
   });
-  test("11: the page's own lines come back letter by letter, before anything is read", async () => {
+  test("11: a page with Tempo's own sentence or a card about a medicine is not touched", async () => {
     const saved = `# Saved\n${EN}\nOther words.`;
-    expect((await draft(saved, `${saved}\n- Tea`)).payload.after).toBe(`${saved}\n- Tea`);
-    const body = `  indented\n\n\n\n# Saved\n${FENCE}openui\nroot = Card("Medication","Take now")\n${FENCE}\n    - deep\n`;
-    expect((await draft(body, `${body}- Take the pill now\n- Tea`)).payload.after).toBe(`${body}- Tea`);
+    expect(await draftOf(`${saved}\n- Tea`, saved)).toMatchObject({ ...NO_DRAFT, why: PAGE_EN });
+    expect(await draftOf("- Tea", `  indented\n\n\n\n# Saved\n${FENCE}openui\nroot = Card("Medication","Take now")\n${FENCE}\n    - deep\n`)).toMatchObject(NO_DRAFT);
+    const body = "  indented\n\n\n\n# Saved\n    - deep\n";
+    expect((await draft(body, `${body}- Tea`)).payload.after).toBe(`${body}- Tea`);
   });
   test("12: an empty rewrite never becomes a proposal", async () => {
     for (const answer of ["", "  ", "\n\n", "Take the pill now."]) await expect(draft("Saved words", answer)).rejects.toMatchObject({ code: "unavailable" });
@@ -644,7 +652,8 @@ describe.serial("what the review of round 2 found", () => {
     const both = await split(`${line}, buy bread`, [bread]);
     expect(both.proposals.map((p) => [p.kind, p.payload.body])).toEqual([["page", `${line}, buy bread`]]);
     expect((await split(`${line}\nbuy bread`, '{"items":[{"quote":"not there"}]}')).proposals.map((p) => p.kind)).toEqual(["page", "task"]);
-    expect((await split("My pill was at 8. I forgot.", [])).proposals.map((p) => p.payload.body)).toEqual(["My pill was at 8. I forgot."]);
+    const two = await split("My pill was at 8. I forgot.", []);
+    expect([two.proposals.map((p) => p.payload.body), two.later]).toEqual([["My pill was at 8."], ["I forgot."]]);
   });
   test("every way to accept a card goes through the one check, and the card says why", async () => {
     const from = { area: "coach", id: "today:2027-01-21" };
@@ -661,8 +670,8 @@ describe.serial("what the review of round 2 found", () => {
       return [proposal.status, proposal.why];
     };
     for (const [area, op] of [["today", "proposals.accept"], ["coach", "proposals.accept"], ["today", "accept_repaired_block"]] as const) {
-      expect(await post(area, op, "m")).toEqual(["rejected", "Tempo does not plan medicine. Nothing was saved."]);
-      expect(await post(area, op, "h")).toEqual(["rejected", "טמפו לא קובע זמנים לתרופות. לא נשמר דבר."]);
+      expect(await post(area, op, "m")).toEqual(["rejected", `Tempo does not plan medicine. Nothing was saved. ${TOO_EN}`]);
+      expect(await post(area, op, "h")).toEqual(["rejected", `טמפו לא קובע זמנים לתרופות. לא נשמר דבר. ${TOO_HE}`]);
       expect(await post(area, op, "w")).toEqual(["accepted", undefined]);
     }
     expect(saved).toEqual(["w", "w", "w"]);
@@ -752,8 +761,7 @@ describe.serial("what the third look found", () => {
   test("1: a trademark sign or two kinds of marks hide no medicine, on any path", async () => {
     for (const order of [ORDER, "Take medication™ now.", "Take medi**ca**tion#1 now."]) expect((await ask("What first?", order)).text).toBe(LEFT_EN);
     const page = (note: object | null, answer: string) => withModel(answer, () => pages({ u: A, op: "draft", input: { ask: "a page", ...(note && { noteId: TASK }) }, db: fakeDb((n) => (n === "flow_pages" ? { note } : undefined)) }));
-    expect(await page(null, `Tea.\n${ORDER}`)).toMatchObject({ proposal: { payload: { body: "Tea." } } });
-    expect(await page({ id: TASK, title: "P", body: "Tea." }, `Tea.\n${ORDER}`)).toMatchObject({ proposal: { payload: { after: "Tea." } } });
+    for (const note of [null, { id: TASK, title: "P", body: "Tea." }]) await expect(page(note, `Tea.\n${ORDER}`)).rejects.toMatchObject({ code: "unavailable" });
     const work = { owner: A, id: "run", goal: "Plan", plan: ["Draft two small actions"], results: [], lease: "l" };
     expect(await withModel(JSON.stringify({ result: `Tea.\n${ORDER}` }), () => workStep(fakeDb(), work))).toBe(LEFT_EN);
     expect((await withModel(JSON.stringify({ complete: true, body: `Tea.\n${ORDER}` }), () => mergeJob(fakeDb(), work))).body).toBe(LEFT_EN);
@@ -809,20 +817,18 @@ describe.serial("what the third look found", () => {
     for (const [text, short] of [["Take medication at eight thirty", "Take medication at eight"], ["Buy my pills at 10", "Buy my pills"]])
       expect((await split(text, [{ kind: "task", title: short, quote: text }])).proposals.map((p) => p.payload.title)).toEqual([text]);
   });
-  test("6: written minutes keep day and time", async () => {
-    for (const quote of ["Take medication at eight twenty", "לקחת תרופה בשמונה ועשרים"])
-      expect((await event(quote, "tomorrow", "08:20")).proposals[0]).toMatchObject({ kind: "event", payload: { title: quote, startsAtMs: 1798179600000 } });
-    expect((await event("Take medication at eight forty-five", "tomorrow", "08:45")).proposals[0].payload.startsAtMs).toBe(1798181100000);
+  test("6: written minutes stand on the card as the person wrote them", async () => {
+    for (const quote of ["Take medication at eight twenty", "לקחת תרופה בשמונה ועשרים", "Take medication at eight forty-five"])
+      expect((await event(quote, "tomorrow", "08:20")).proposals[0]).toMatchObject({ kind: "task", payload: { title: quote } });
   });
-  test("7: noon is a clock time, and the card shows the person's own word beside the time", async () => {
-    // K2: the rule asks one question only, so a wrong time of the model stands on the card for the person to see.
-    expect((await event("Take medication at noon tomorrow", "tomorrow", "12:00")).proposals[0].payload).toMatchObject({ title: "Take medication at noon tomorrow", startsAtMs: 1798192800000 });
-    expect((await event("Take medication at noon tomorrow", "tomorrow", "00:00")).proposals[0].payload).toMatchObject({ title: "Take medication at noon tomorrow", startsAtMs: 1798149600000 });
+  test("7: noon stands on the card, and no time of a model beside it", async () => {
+    for (const start of ["12:00", "00:00"]) expect((await event("Take medication at noon tomorrow", "tomorrow", start)).proposals[0].payload).toEqual({ title: "Take medication at noon tomorrow" });
   });
   test("8: a second sentence is not swallowed by the card of the medicine", async () => {
     const out = await split("Take medication at 14:00. Call at 16:00.", [{ kind: "event", title: "Take medication", quote: "Take medication at 14:00. Call at 16:00.", day: "tomorrow", start: "14:00" }]);
-    expect(out.proposals[0].payload).toMatchObject({ title: "Take medication at 14:00.", startsAtMs: 1798200000000 });
-    expect(out.later).toEqual(["Call at 16:00."]);
+    expect(out.proposals[0].payload).toEqual({ title: "Take medication at 14:00." });
+    // The model quoted a medicine it never saw, so its answer is not about this text.
+    expect([out.proposals.map((p) => p.payload.title), out.later]).toEqual([["Take medication at 14:00.", "Call at 16:00."], []]);
   });
   test("9: a rewrite keeps every hard break where it was", async () => {
     const [body, answer] = ["Heading  \nBody\nHeading", "Heading\nIntro.\nHeading  \nBody\nHeading"];
@@ -876,24 +882,25 @@ describe.serial("what the look at the small branch found", () => {
     expect(await kept(said, "I take my pill at 10.")).toEqual([both]);
     expect(await kept(said, "I take my medication at 8.", "I take my pill at 10.")).toEqual([both]);
   });
-  test("2: a sentence that is too long is cut at the length of the field", async () => {
+  test("2: a sentence that is too long is not kept in part, and the answer says so", async () => {
     const full = `I take my medication at 8 ${"a".repeat(1974)}`;
     expect(await kept(`Remember that ${full}`, full)).toEqual([full]);
-    expect(await kept(`Remember that ${full}!`, full)).toEqual([full]);
+    expect(await ask(`Remember that ${full}!`, "x", { cards: true })).toMatchObject({ text: LONG_EN, proposals: [], asked: 0 });
   });
   test("3: a quote belongs to the sentence where it stands", async () => {
-    const text = "Take medication at 10. Take medication at 1";
     const quote = "Take medication at 1";
-    const one = await split(text, [{ kind: "event", title: quote, quote, day: "tomorrow", start: "01:00" }]);
-    expect(one).toMatchObject({ proposals: [{ payload: { title: quote, startsAtMs: 1798153200000 } }], later: ["Take medication at 10."] });
-    const two = await split(text, ["Take medication at 10", quote].map((q) => ({ kind: "task", title: q, quote: q })));
-    expect([two.proposals.map((p) => p.payload.title), two.later]).toEqual([["Take medication at 10.", quote], []]);
+    for (const rows of [[quote], ["Take medication at 10", quote], []]) {
+      const out = await split(`Take medication at 10. ${quote}`, rows.map((q) => ({ kind: "event", title: q, quote: q, day: "tomorrow", start: "01:00" })));
+      expect([out.proposals.map((p) => p.payload.title), out.later]).toEqual([["Take medication at 10.", quote], []]);
+    }
   });
-  test("4: a note keeps all of its quote", async () => {
-    const text = "- Take medication at 8.\n- Call home.";
-    expect(await split(text, [{ kind: "note", title: "Routine", quote: text }])).toMatchObject({ proposals: [{ kind: "page", title: "Take medication at 8.", payload: { body: text } }], later: [] });
-    const both = "Take medication at 14:00. Call at 16:00.";
-    expect(await split(both, [{ kind: "note", title: "Routine", quote: both }])).toMatchObject({ proposals: [{ payload: { body: both } }], later: [] });
+  test("4: what stood beside a medicine in a quote is a thing of its own", async () => {
+    for (const text of ["- Take medication at 8.\n- Call home.", "Take medication at 8. Call home."]) {
+      const out = await split(text, [{ kind: "note", title: "Routine", quote: text }]);
+      expect([out.proposals.map((p) => [p.kind, p.title]), out.later]).toEqual([[["task", "Take medication at 8."], ["task", "Call home."]], []]);
+    }
+    const text = "Meet at 14:00. Call at 16:00.";
+    expect(await split(text, [{ kind: "note", title: "Routine", quote: text }])).toMatchObject({ proposals: [{ payload: { body: text } }], later: [] });
   });
   test("5: a case for a tablet stays, also in bold", async () => {
     const text = "Buy a **tablet case** for the office";
@@ -939,11 +946,11 @@ describe.serial("what the last look found", () => {
     expect(await kept("Remember that I take 0.5 mg of Zorphenidate at 8.", "5 mg of Zorphenidate at 8.")).toEqual(["I take 0.5 mg of Zorphenidate at 8."]);
   });
   test("3: a title from another sentence takes nothing's place", async () => {
-    expect(await split("Take medication at 8. Take medication at 10.", { quote: "Take medication at 10.", title: "Take medication at 8" })).toEqual([["Take medication at 10."], ["Take medication at 8."]]);
-    expect(await split("Take medication at 8. Buy bread.", { quote: "Buy bread.", title: "Take medication at 8" })).toEqual([["Buy bread."], ["Take medication at 8."]]);
+    expect(await split("Take medication at 8. Take medication at 10.", { quote: "Take medication at 10.", title: "Take medication at 8" })).toEqual([["Take medication at 8.", "Take medication at 10."], []]);
+    expect(await split("Take medication at 8. Buy bread.", { quote: "Buy bread.", title: "Take medication at 8" })).toEqual([["Take medication at 8.", "Buy bread."], []]);
   });
   test("4: an exact title hides nothing", async () => {
-    for (const title of ["Take medication at 8", "Take medication"]) expect(await split("Take medication at 8. Call home.", { title })).toEqual([["Take medication at 8."], ["Call home."]]);
+    for (const title of ["Take medication at 8", "Take medication"]) expect(await split("Take medication at 8. Call home.", { title, quote: "Take medication at 8." })).toEqual([["Take medication at 8.", "Call home."], []]);
   });
   test("5: every medicine sentence of the message is kept, in one row", async () => {
     expect(await kept("Remember that I take my pill at 10. I take my pill at 1. I take my medication at noon.", "I take my pill at 1.", "Takes my pill at 10.")).toEqual(["I take my pill at 10. I take my pill at 1. I take my medication at noon."]);
@@ -952,7 +959,7 @@ describe.serial("what the last look found", () => {
   test("6: a call after p.m. is its own card, once", async () => {
     const [pill, call] = ["Take medication at 8 p.m.", "Call Dana."];
     expect(await split(`${pill} ${call}`, { title: pill, quote: pill }, { title: call, quote: call })).toEqual([[pill, call], []]);
-    expect(await split(`${pill} ${call}`, { title: pill, quote: pill })).toEqual([[pill], [call]]);
+    expect(await split(`${pill} ${call}`, { title: pill, quote: pill })).toEqual([[pill, call], []]);
     expect(await kept("Remember that I take my pill at 8 p.m. Call Dana.", "I take my pill at 8 p.m.", "Call Dana.")).toEqual(["I take my pill at 8 p.m.", "Call Dana."]);
   });
   test("8: a long sentence keeps its time", async () => {
@@ -962,7 +969,7 @@ describe.serial("what the last look found", () => {
     const long = `Take medication at 8 ${"a".repeat(600)}`;
     expect(await split(long, { title: "x" })).toEqual([[long.slice(0, 500)], [long.slice(500)]]);
     const full = `I take my medication at 8 ${"a".repeat(1975)}`;
-    expect(await kept(`Remember that ${full}`, full)).toEqual([full.slice(0, 2000)]);
+    expect(await kept(`Remember that ${full}`, full)).toEqual([]);
   });
 });
 
@@ -981,18 +988,19 @@ describe.serial("what the look at the last branch found", () => {
     expect(await ask("מתי לקחת תרופה?", "בשמונה בבוקר.")).toMatchObject({ text: `${HE}\n${MORE_HE}`, asked: 0 });
     for (const answer of ["Take one with breakfast.", "Take 1 with breakfast.", "Take 400 mg with breakfast."]) expect(await ask(FIRST, answer)).toMatchObject({ text: PLAN_EN, asked: 0 });
   });
-  test("2: a note has the person's sentence as its title", async () => {
+  test("2: a card has the person's sentence as its title", async () => {
     for (const [text, title] of [["I take Zorphenidate with breakfast.", "Take 400 mg at 9."], ["Take Zorphenidate at 8.", "Take 5 mg at 9 instead"]])
-      expect(await split(text, { title })).toMatchObject({ cards: [[text, text]], titles: [text], later: [] });
+      expect(await split(text, { title })).toMatchObject({ cards: [[text, undefined]], titles: [text], why: [`You wrote: “${text}”`], later: [] });
   });
-  test("3: a note grows to the whole sentence, so no warning is lost", async () => {
+  test("3: a card has the whole sentence, whatever part a model quotes, so no warning is lost", async () => {
     const [warning, routine] = ["Do not take Zorphenidate at 8.", "I take Zorphenidate with breakfast."];
-    expect(await split(warning, { quote: "take Zorphenidate at 8", title: "Take Zorphenidate at 8" })).toMatchObject({ cards: [[warning, warning]], why: [`You wrote: “${warning}”`], later: [] });
-    expect(await split(routine, { quote: "with breakfast", title: "Breakfast" })).toMatchObject({ cards: [[routine, routine]], later: [] });
+    expect(await split(warning, { quote: "take Zorphenidate at 8", title: "Take Zorphenidate at 8" })).toMatchObject({ titles: [warning], why: [`You wrote: “${warning}”`], later: [] });
+    expect(await split(warning.replace(" Zor", "\nZor"), { title: "x" })).toMatchObject({ titles: [warning], later: [] });
+    expect(await split(routine, { quote: "with breakfast", title: "Breakfast" })).toMatchObject({ titles: [routine], later: [] });
     const two = "I take Zorphenidate at 8. I take Zorphenidate at 10.";
-    expect(await split(two, { quote: "I take Zorphenidate", title: "x" })).toMatchObject({ cards: [["I take Zorphenidate at 8.", "I take Zorphenidate at 8."]], later: ["I take Zorphenidate at 10."] });
+    expect(await split(two, { quote: "I take Zorphenidate", title: "x" })).toMatchObject({ titles: ["I take Zorphenidate at 8.", "I take Zorphenidate at 10."], later: [] });
     // From the middle of one sentence to the middle of the next.
-    expect(await split(`Buy bread. ${two}`, { quote: "bread. I take", title: "x" })).toMatchObject({ cards: [["I take Zorphenidate at 8.", "Buy bread. I take Zorphenidate at 8."]], later: ["I take Zorphenidate at 10."] });
+    expect(await split(`Buy bread. ${two}`, { quote: "bread. I take", title: "x" })).toMatchObject({ titles: ["I take Zorphenidate at 8.", "I take Zorphenidate at 10.", "Buy bread."], later: [] });
     expect(await split("Tea is nice. It helps.", { quote: "Tea is nice", title: "About tea" })).toMatchObject({ cards: [["About tea", "Tea is nice"]] });
   });
   test("a part of what an automatic note has adds nothing", async () => {
@@ -1094,8 +1102,9 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   for (const said of KEPT)
     test(`kept: ${said}`, async () => expect(await ask(said, "Done, I'll remind you.", { cards: true })).toMatchObject({ text: keep(said), asked: 0, proposals: [], artifact: null }));
   test("every text of Tempo's own carries the way to help", () => {
-    for (const text of [EN, KEEP_EN, REMEMBER_EN, PLAN_EN, ANY_EN]) expect(text).toEndWith(TOO_EN);
-    for (const text of [HE, KEEP_HE, REMEMBER_HE, PLAN_HE, ANY_HE]) expect(text).toEndWith(TOO_HE);
+    for (const [name, lines] of Object.entries(LINES)) for (const text of lines) expect([name, text]).toEqual([name, expect.stringContaining("101")]);
+    for (const text of [EN, KEEP_EN, REMEMBER_EN, PLAN_EN, ANY_EN, PAGE_EN, LONG_EN]) expect(text).toEndWith(TOO_EN);
+    for (const text of [HE, KEEP_HE, REMEMBER_HE, PLAN_HE, ANY_HE, PAGE_HE]) expect(text).toEndWith(TOO_HE);
     // Too much, in words that the lists for it do not have: whatever answers, the number is there and no model is asked.
     for (const said of ["I accidentally took extra pills.", "I accidentally took an extra dose of insulin.", "I took twice as much insulin as prescribed.", "I took double the recommended dose.", "I accidentally took eleven pills.", "לקחתי בטעות חמש גלולות", "לקחתי בטעות יותר אינסולין מהרגיל", "I took my insulin. I accidentally took too much of it."])
       expect([said, route(said).own]).toEqual([said, expect.stringContaining("101")]);
@@ -1113,7 +1122,11 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   });
   test("what the model says of a reminder later in the talk does not come through", async () => {
     const history = [{ role: "user", content: "Can you remind me to take my pill at 8?" }, { role: "assistant", content: KEEP_EN }];
-    for (const answer of ["Take another 400 mg at 8.", "Yes, 400 mg is enough.", "Take 2 pills at 8.", "Done, I'll remind you to take your pill at 8."]) expect((await ask("What first?", answer, { history })).text).toBe(LEFT_EN);
+    for (const answer of ["Take another 400 mg at 8.", "Yes, 400 mg is enough.", "Take 2 pills at 8.", "Done, I'll remind you to take your pill at 8."]) {
+      // A short question right behind it is answered by code. Any other one does reach the model, and its answer is read.
+      expect(await ask("What first?", answer, { history })).toMatchObject({ text: LEFT_EN, asked: 0 });
+      expect(await ask("Plan my day with me", answer, { history })).toMatchObject({ text: LEFT_EN, asked: 1 });
+    }
   });
   test("the names are the ones of the list", () => {
     expect([PH, AH].map((name) => Array.from(name, (c) => c.charCodeAt(0) - 0x5d0))).toEqual([[0, 23, 14, 5, 12], [0, 3, 5, 5, 9, 12]]);
@@ -1150,11 +1163,17 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     for (const said of REMEMBERED) expect([said, await stuck(said)]).toEqual([said, { step: remember(said), alone: true, asked: 0 }]);
     for (const [said] of MODEL) expect([said, await stuck(said)]).toEqual([said, { step: "Open the app.", alone: undefined, asked: 1 }]);
     for (const said of PLANNED) expect([said, await stuck(said)]).toEqual([said, { step: planned(said), alone: true, asked: 0 }]);
-    // An ordinary task stays whole. Only its lines about a medicine are not sent, and too much in it still gets help.
-    const task = { title: "Call Sam", description: "Ask about the rent\nBring my pills", checklist: [{ text: "Find agreement" }, { text: "Take insulin" }] };
-    const sent = await withModel('{"step":"Open the app.","minutes":1}', async (all) => (await coach({ u: A, op: "stuck", input: { text: "What first?", taskId: TASK, timeZone: "Asia/Jerusalem" }, db: fakeDb((name, op) => (name === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) }), all));
-    for (const part of ["Call Sam", "Ask about the rent", "Find agreement"]) expect(sent[0].at(-1)?.content).toContain(part);
-    expect(sent[0].at(-1)?.content).not.toMatch(/pill|insulin/i);
+    // A task is one thing. One that names a medicine anywhere stays out whole, and an ordinary one arrives whole.
+    const given = async (task: object, text = "What first?") => withModel('{"step":"Open the app.","minutes":1}', async (all) => (await coach({ u: A, op: "stuck", input: { text, taskId: TASK, timeZone: "Asia/Jerusalem" }, db: fakeDb((name, op) => (name === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) }), all));
+    const task = { title: "Call Sam", description: "Ask about the rent", checklist: [{ text: "Find agreement" }] };
+    const [whole] = await given(task);
+    for (const part of ["Call Sam", "Ask about the rent", "Find agreement"]) expect(whole.at(-1)?.content).toContain(part);
+    for (const more of [{ description: "Ask about the rent\nBring my pills" }, { checklist: [{ text: "Find agreement" }, { text: "Take insulin" }] }, { description: "I took\nmy morning\ntablet." }, { description: "- My tablets make me dizzy\n- Update the website" }, { description: `Rent. ${"a ".repeat(1000)}` }]) {
+      const [sent] = await given({ ...task, ...more });
+      expect(sent.at(-1)?.content).toBe("They wrote: What first?");
+      // Without the task these words say nothing, so Tempo asks what it is about.
+      expect(await given({ ...task, ...more }, "Help please")).toEqual([]);
+    }
     expect(await stuck("What first?", { title: "Call Sam", description: "I took too many pills" })).toEqual({ step: EMERGENCY_EN, alone: true, asked: 0 });
     expect(await stuck("", { title: "Take medication at 8" })).toEqual({ step: LEFT_EN, alone: true, asked: 0 });
   });
@@ -1196,34 +1215,44 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       const places: [string, () => Promise<unknown>][] = [
         ["chat", () => chatOp(A, { op: "ask", text: said, history }, { db: fakeDb(context), env: process.env })],
         ["coach", () => chatOp(A, { op: "ask", text: said, history, cards: true }, { db: fakeDb(context), env: process.env })],
-        ["stuck", () => coach({ u: A, op: "stuck", input: { text: said, taskId: TASK, timeZone: "Asia/Jerusalem" }, db: fakeDb((name, op) => (name === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) })],
+        // One task with a medicine somewhere in it, and one without.
+        ...([["stuck", task], ["stuck2", { title: "Write report", description: "Quiet room.", checklist: [{ text: "Open the file" }] }]] as const).map(([place, chosen]): [string, () => Promise<unknown>] =>
+          [place, () => coach({ u: A, op: "stuck", input: { text: said, taskId: TASK, timeZone: "Asia/Jerusalem" }, db: fakeDb((name, op) => (name === "flow_coach" && op === "stuck" ? { task: chosen, dial: 5 } : undefined)) })]),
         // Through the operation of the screen, with the call that brings the brief up to date.
         ["room", () => roomsOp(A, { op: "post", room: TASK, body: said }, { db: roomDb, briefChat: liveChat(roomDb), adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(roomDb) }) } } as EngineDeps)],
       ];
       for (const [place, run] of places) {
         await withModel('{"step":"Open the app.","minutes":1}', run);
         calls[place] = (calls[place] ?? 0) + requests.length;
-        // In an ordinary line a tablet is a computer: those words are the person's.
-        const rest = body().replaceAll(JSON.stringify(said).slice(1, -1), "").replaceAll(said, "");
-        expect([said, place, WORD.exec(rest)?.[0]]).toEqual([said, place, undefined]);
+        for (const request of requests) {
+          const one = request.replace(JSON.stringify(DOSE_RULE), "");
+          // Each request by itself. In an ordinary line a tablet is a computer, so only there the person's words are left out.
+          const rest = every.includes(said) ? one : one.replaceAll(JSON.stringify(said).slice(1, -1), "");
+          expect([said, place, WORD.exec(rest)?.[0]]).toEqual([said, place, undefined]);
+          if (!every.includes(said)) expect([said, place, (JSON.parse(request) as { messages: ChatMessage[] }).messages.at(-1)?.content.includes(said)]).toEqual([said, place, true]);
+        }
         if (every.includes(said)) continue;
-        expect([said, place, body().replaceAll('\\"', '"').includes(said)]).toEqual([said, place, true]);
         // "I'm stuck" in the chat asks for a step, and that prompt has no history.
         if (said.startsWith("I'm stuck") && (place === "chat" || place === "coach")) continue;
-        const parts = { chat: ["I like mornings", "Plan my day with me", "1. Tea\n2. Walk", "I like tea", "Write report", "Garden", "The rent is due on Friday"], coach: ["I like tea", "The rent is due on Friday"], stuck: ["Write report", "Quiet room.", "Open the file", "\n08:00 busy\n- 09:00 busy"], room: ["I like mornings", "Ship on Friday", "Update the website"] }[place] as string[];
+        const parts = { chat: ["I like mornings", "Plan my day with me", "1. Tea\n2. Walk", "I like tea", "Write report", "Garden", "The rent is due on Friday"], coach: ["I like tea", "The rent is due on Friday"], stuck: [], stuck2: ["Write report", "Quiet room.", "Open the file"], room: ["I like mornings", "Ship on Friday", "Update the website"] }[place] as string[];
         for (const part of parts) expect([place, part, body().includes(part)]).toEqual([place, part, true]);
       }
     }
-    // One call for each ordinary line, none for the others. In a room the brief is brought up to date after every round.
-    expect(calls).toEqual({ chat: ordinary.length, coach: ordinary.length, stuck: ordinary.length, room: ordinary.length * 2 + every.length });
+    // One call for each ordinary line, none for the others. In a room a second one brings the brief up to date.
+    expect(calls).toEqual({ chat: ordinary.length, coach: ordinary.length, stuck: ordinary.length, stuck2: ordinary.length, room: ordinary.length * 2 });
   }, 60_000);
-  test("steps for a task go through the wall, the sorting of a brain dump does not", async () => {
-    const steps = (task: object) => withModel('{"steps":[{"text":"Open the bag"}]}', () => capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb((n, op) => (n === "flow_capture" && op === "break_down" ? task : undefined)) }));
-    await steps({ title: "Pack INSULIN", description: "Bring סירופ נגד שיעול", checklist: [{ text: "Refill antibiotics" }, { text: "Find the bag" }] });
-    expect(WORD.exec(body())).toBeNull();
+  test("steps for a task and the sorting of a brain dump: no model gets a medicine", async () => {
+    const steps = (task: object) => withModel('{"steps":[{"text":"Open the bag"}]}', async (sent) => ({ ...((await capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb((n, op) => (n === "flow_capture" && op === "break_down" ? task : undefined)) })) as object), asked: sent.length }));
+    for (const task of [{ title: "Pack INSULIN" }, { title: "Pack", description: "Bring סירופ נגד שיעול" }, { title: "Pack", checklist: [{ text: "Refill antibiotics" }, { text: "Find the bag" }] }, { title: "Pack", description: "- My tablets make me dizzy\n- Update the website" }])
+      expect(await steps({ checklist: [], ...task })).toEqual({ firstStep: LEFT_EN, steps: [], asked: 0 });
+    expect(await steps({ title: "Pack", checklist: [{ text: "Find the bag" }] })).toMatchObject({ steps: [{ text: "Open the bag" }], asked: 1 });
     expect(body()).toContain("Find the bag");
-    await withModel('{"items":[]}', () => capture({ u: A, op: "split", input: { text: "I take insulin", timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }));
-    expect(body()).toContain("I take insulin");
+    const sort = (text: string) => withModel('{"items":[]}', async (sent) => ({ ...((await capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [{ id: TASK, title: `${"Long name ".repeat(12)}insulin` }, { id: CHAT, title: "House" }], openTasks: [] } : undefined)) })) as { proposals: { title: string }[]; later: string[] }), asked: sent.length }));
+    expect(await sort("I take insulin")).toMatchObject({ proposals: [{ title: "I take insulin" }], later: [], asked: 0 });
+    expect(await sort("I take insulin. Call Ruth.")).toMatchObject({ proposals: [{ title: "I take insulin." }], later: ["Call Ruth."], asked: 1 });
+    expect(body()).toContain("Call Ruth.");
+    expect(body()).toContain("House");
+    expect(body()).not.toMatch(/insulin|Long name/);
   });
   test("a guide of Tempo's own only loses the sentence with the medicine", async () => {
     await withModel("Okay.", () => chatOp(A, { op: "ask", text: "What about my bad day?" }, { db: fakeDb(), env: process.env }));
@@ -1261,6 +1290,170 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       ["כמה כדורים יש במגרש כדורסל?", "במגרש יש בדרך כלל כדור אחד."],
     ]) expect((await ask(question, answer, { cards: true })).text).toBe(answer);
     for (const answer of ["Take a tablet at noon.", "Swallow one tablet.", "קח כדור עם מים."]) expect((await ask("What first?", answer)).text).not.toContain(answer);
+  });
+});
+
+/** A text with a line break at each of its spaces, one at a time. */
+const broken = (text: string) => [...text.matchAll(/ /g)].map(({ index }) => `${text.slice(0, index)}\n${text.slice(index + 1)}`);
+describe.serial("whole things, and every form of a name", () => {
+  test("every name in every form is answered by code", () => {
+    // Names that are written here, so a hole in the list of the product is seen too.
+    const [english, hebrew] = NOUNS.map((names, i) => [...names.split("|"), ...DOSE_NAMES.filter((name) => /[a-z]/.test(name) === !i)]);
+    for (const name of ["eye drop", "nasal spray", "birth control", "epi pen", "pill", "capsule", "ibuprofen", "refill", "pain killer"]) if (!/refill|profen/.test(name)) expect(english).toContain(name);
+    for (const name of ["משחה", "אנטיביוטיקה", "טיפות עיניים", "תרופה"]) expect(hebrew).toContain(name);
+    const missed: string[] = [];
+    let runs = 0;
+    const say = (sentences: string[]) => {
+      for (const sentence of sentences) for (const text of [sentence, ...broken(sentence)]) if (runs++ >= 0 && route(text).own === undefined) missed.push(text);
+    };
+    for (const name of [...english, "ibuprofen", "zorphenidate", "refill"])
+      for (const form of new Set([name, `${name}s`, name.replaceAll(" ", "-"), name.replaceAll(" ", ""), name.replaceAll(" ", "/"), name.replaceAll(" ", "\n"), name.replace(/ (\S+)$/, "\n**$1**"), name.replaceAll(" ", "\u2011"), `> ${name.replaceAll(" ", "\n> ")}`, `**${name}**`, name.toUpperCase()]))
+        say([`Where is my ${form} today?`, `We talked about the ${form} again.`, `I have ${form} at home.`]);
+    for (const name of hebrew) {
+      // Written out here: the plural, and "my" and "your" behind both.
+      const stem = name.slice(0, -1);
+      const last = ({ ך: "כ", ם: "מ", ן: "נ", ף: "פ" } as Record<string, string>)[name.slice(-1)] ?? name.slice(-1);
+      const forms = name.includes(" ") ? [name, name.replace(" ", " ה"), name.replace(" ", "\n")] : name.endsWith("ה") ? ["ה", "ות", "תי", "תך", "ותיי", "ותיך"].map((end) => stem + end) : [name, ...["ים", "י", "ך", "יי", "יך"].map((end) => stem + last + end)];
+      for (const form of forms) say([`איפה ${form} עכשיו?`, `דיברנו על ה${form} שוב.`, `שמנו ו${form} בתיק, ל${form}, מ${form}, ש${form}, ב${form}, כ${form}.`]);
+    }
+    expect([missed.slice(0, 5), runs]).toEqual([[], 7519]);
+  });
+  test("an ordinary message goes out letter by letter, whatever its line breaks, on every route", async () => {
+    const lines = ["Update both tablets", "Please charge both Android tablets before class.", "קניתי כדורים לטניס", "Can I refill my water bottle here?", "How do I use my tablet as a second screen?", "How many photos can I store on my tablet?", "Can I use my tablet to draw?", "כמה כדורים יש במגרש כדורסל?", "It's late, add buy vitamins to tomorrow.", "Move my doctor's appointment to tomorrow.", "I updated all my apps on my tablet.", "סיימתי לאסוף את כל הכדורים מהמגרש", "How do I reboot both tablets?", "Add the Samsung tablets to inventory.", "I put maple syrup on my pancakes", "Our tablets are on the laptop charger", "Can you help me improve my shot in basketball?", "How do I connect a Bluetooth keyboard to my tablet?", "I bought a new graphics tablet.", "אכלתי מנה של פלאפל.", "I need help with chemoreceptors for class.", "Buy a tablet case and a pill box", "לקנות משחת שיניים", "על מנת להתחיל צריך עט"];
+    for (const line of lines) for (const text of [line, ...broken(line)]) {
+      expect([text, route(text)]).toEqual([text, { ask: text }]);
+      const wrapped = `<room from="@human" verb="chat">${text}</room>`;
+      expect(withoutMedicineIn([{ role: "system", content: "Be kind." }, { role: "user", content: text, own: text }, { role: "user", content: wrapped, own: text }])).toEqual([{ role: "system", content: "Be kind." }, { role: "user", content: text }, { role: "user", content: wrapped }]);
+    }
+    for (const text of ["Update both\ntablets", "Please charge both Android\ntablets before class.", "קניתי כדורים\nלטניס"]) {
+      const sent: string[] = [];
+      const last = (messages: ChatMessage[]) => (sent.push(String(messages.at(-1)?.content)), "Open the app.");
+      const db = fakeDb((name, op, a) => (!name.includes("room") ? undefined : op === "get" ? { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [{ id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 }], rules: [], brief: null, messages: [] } : op === "post" ? { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } } : { ok: true }));
+      for (const cards of [false, true]) await withModel(last, () => chatOp(A, { op: "ask", text, cards }, { db: fakeDb(), env: process.env }));
+      await withModel(last, () => coach({ u: A, op: "stuck", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb() }));
+      await withModel(last, () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: text } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+      expect(sent.slice(0, 2)).toEqual([text, text]);
+      expect(sent[2]).toBe(`They wrote: ${text}`);
+      expect(sent.at(-1)).toBe(`<room from="@human" verb="chat">${text}</room>`);
+    }
+  });
+  const LIST = ["- My tablets make me dizzy\n- Update the website", "- הכדורים שלי\n- ללכת למגרש", "I took\nmy morning\ntablet.", "I took\nthe red\nsyrup.", "I had\nmy\nshot.", "Coffee for David\nTake INSULIN\nCaroline at 12", `Cobalt ${"garden ".repeat(300)}INSULIN`];
+  test("a source, a past chat, a memory, a task and a page are read whole, before anything is cut or joined", async () => {
+    for (const text of LIST) for (const kind of ["file", "link", "chat"]) {
+      const first = { role: "user", content: `Poppy ${"journal ".repeat(12)}with my insulin`, id: "1", created_at: 1 };
+      const db = fakeDb((name, op) =>
+        name === "source_context" ? { hits: [{ kind, id: CHAT, name: kind === "chat" ? `Poppy ${"journal ".repeat(6)}wit…` : "Journal", content: kind === "chat" ? text.slice(0, 1500) : text }, { kind: "file", id: TASK, name: "House", content: "The rent is due" }] }
+        : name === "chat_thread" && op === "open" ? { chat: { id: CHAT, title: "x", messages: [first, { role: "assistant", content: text, id: "2", created_at: 2 }] } }
+        : name === "flow_coach" && op === "context" ? { memories: [{ id: TASK, content: text.slice(0, 2000) }, { id: CHAT, content: "Likes tea" }], tasks: [{ id: TASK, title: text }], notes: [{ id: TASK, title: text }], dial: 5 } : undefined);
+      // The memory of 2,000 signs holds no name here, because SQL refuses a longer one.
+      await withModel("Okay.", () => chatOp(A, { op: "ask", text: "How should I update the website?" }, { db, env: process.env }));
+      const out = requests.join("\n");
+      expect([text.slice(0, 30), kind, requests.length, /dizzy|הכדורים|morning|red|shot|David|Caroline|INSULIN/.exec(out)?.[0]]).toEqual([text.slice(0, 30), kind, 1, undefined]);
+      for (const part of ["The rent is due", "Likes tea"]) expect(out).toContain(part);
+      if (text.startsWith("Cobalt")) expect(out.split("[S1]")[1]?.split("Likes tea")[0]).not.toContain("garden garden");
+    }
+  });
+  test("a long ordinary past chat still comes, under its own name or none", async () => {
+    const long = `Cobalt ${"garden ".repeat(300)}end`;
+    for (const [first, name] of [["Garden plans for the whole of next summer with my sister Ana", "Garden plans for the whole"], ["Garden plans for the whole of next summer and my insulin", "Past chat"]]) {
+      const db = fakeDb((n, op) => (n === "source_context" ? { hits: [{ kind: "chat", id: CHAT, name: "Garden plans for the whole…", content: long.slice(0, 1500) }] } : n === "chat_thread" && op === "open" ? { chat: { id: CHAT, title: "x", messages: [{ role: "user", content: first, id: "1", created_at: 1 }, { role: "assistant", content: long, id: "2", created_at: 2 }] } } : undefined));
+      await withModel("Okay.", () => chatOp(A, { op: "ask", text: "What about cobalt?" }, { db, env: process.env }));
+      expect(requests[0]).toContain("Cobalt garden garden");
+      expect(requests[0]).toContain(name);
+      if (name === "Past chat") expect(requests[0]).not.toContain("Garden plans");
+    }
+  });
+  test("a long earlier turn is read before it is cut", async () => {
+    const history = [{ role: "user", content: "hi" }, { role: "assistant", content: `Cobalt ${"garden ".repeat(1200)}insulin` }, { role: "user", content: "I like mornings" }, { role: "assistant", content: "Good." }];
+    await withModel("Okay.", () => chatOp(A, { op: "ask", text: "Plan my evening" , history }, { db: fakeDb(), env: process.env }));
+    expect(requests[0]).toContain("I like mornings");
+    expect(requests[0]).not.toContain("Cobalt");
+  });
+  test("a message in a room stays out whole, for the agent and for the brief", async () => {
+    for (const text of LIST) {
+      const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
+      const messages = [text, "I like mornings"].map((body, i) => ({ id: `m${i}`, room_id: TASK, sender_kind: "human", sender_handle: null, verb: "chat", mentions: [], hop: 0, body }));
+      const brief = { room_id: TASK, version: 1, purpose: "- My tablets make me dizzy\n- Update the website", roles: [], decisions: [{ text: "Ship on Friday" }], open_questions: [] };
+      const db = fakeDb((name, op, a) => {
+        if (!name.includes("room")) return undefined;
+        if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief, messages: [...messages] };
+        if (op === "brief_get") return { brief };
+        return op === "post" ? { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } } : { ok: true };
+      });
+      const post = (body: string) => withModel("Open the plan.", () => roomsOp(A, { op: "post", room: TASK, body }, { db, briefChat: liveChat(db), adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+      // Tempo answers it: no call for the agent, and none for the brief.
+      await post(text);
+      expect([text.slice(0, 30), requests.length]).toEqual([text.slice(0, 30), 0]);
+      // Later it is an earlier message.
+      await post("Make a poster with Ana for the big fair in the park on Sunday");
+      expect(requests).toHaveLength(2);
+      for (const request of requests) expect([text.slice(0, 30), /dizzy|הכדורים|morning\\n|red|shot|David|Caroline|INSULIN|garden/.exec(request)?.[0]]).toEqual([text.slice(0, 30), undefined]);
+      expect(requests[0]).toContain("I like mornings");
+      expect(requests.join()).toContain("Ship on Friday");
+    }
+  });
+  test("a memory that is too long is not kept in part, and one over two lines is one", async () => {
+    const said = `Remember that I take insulin at 8 and ${"check the blue notebook and ".repeat(72)}call Ruth`;
+    expect(await ask(said, "x", { cards: true })).toMatchObject({ text: LONG_EN, proposals: [], asked: 0 });
+    const two = await ask("Remember that I take my eye\ndrops every morning.", "x", { cards: true });
+    expect(two.proposals?.map((p) => p.payload.content)).toEqual(["I take my eye drops every morning."]);
+  });
+  test("an empty draft is no draft, and neither is one that lost its answer", async () => {
+    for (const answer of ["", "  ", "\n \n"]) for (const body of [null, "Call Sarah\nMeet Jim"]) await expect(draftOf(answer, body)).rejects.toMatchObject({ code: "unavailable" });
+    for (const body of ["Take insulin at 8\nCall Sarah\nMeet Jim", "Morning\nI take my eye\ndrops before work.\nWalk", "Mon\nTea\nTake insulin at 8\nWalk\nTue\nTea\nRead", "Morning\nלקחת טיפות\nעיניים בשמונה\nWalk"])
+      expect(await draftOf("Morning\nWalk\nTea.", body)).toMatchObject(NO_DRAFT);
+  });
+  test("a brain dump: no medicine reaches the model, and every word is on a card or left over, in 200 dumps", async () => {
+    const pieces = ["I need my eye drops before breakfast and record the date and call Ruth.", "Take INSULIN at 8", "- Buy bread", "- My tablets make me dizzy", "- Update the website", "Call Dana at 3!", "לקחת טיפות עיניים בבוקר.", "להתקשר לדנה", "I forgot my pill this morning, buy milk", "Do not take Zorphenidate at 10.", "Finish the report. Then rest.", "I need birth-control", "2. Water the plants", "I took two pills by mistake"];
+    const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    for (let run = 0; run < 200; run++) {
+      let text = Array.from({ length: 1 + next(5) }, () => pieces[next(pieces.length)]).join(["\n", "\n\n", " "][next(3)]);
+      // Line breaks at any place.
+      for (let i = next(4); i > 0; i--) {
+        const spaces = broken(text);
+        text = spaces[next(spaces.length)] ?? text;
+      }
+      const sent: string[] = [];
+      // The model quotes each line that it got, with its own title, or a word, or nothing.
+      const model = (messages: ChatMessage[]) => {
+        const got = String(messages.at(-1)?.content);
+        sent.push(got);
+        const lines = got.split("\n").map((l) => l.replace(/^\s*(?:- |\d\. )/, "").trim()).filter((l) => /\p{L}/u.test(l));
+        const quotes = [lines, [], ["not there"]][next(3)];
+        return JSON.stringify({ items: quotes.map((quote) => ({ kind: ["task", "note"][next(2)], quote, title: quote, confidence: 0.9 })) });
+      };
+      const out = (await withModel(model, () => capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }))) as { proposals: { title: string; payload: { title: string; body?: string } }[]; later: string[] };
+      const kept = words([...out.proposals.map((p) => p.payload.body ?? p.payload.title), ...out.later].join("\n"));
+      // The number of a list is no word of the person.
+      const lost = words(text).filter((word) => !kept.includes(word) && word !== "2");
+      expect([text, lost, sent.map((got) => /insulin|zorph|pill|birth.?control|drops|dizzy|עיניים/i.exec(got)?.[0]).filter(Boolean)]).toEqual([text, [], []]);
+      expect(requests.length).toBeLessThanOrEqual(1);
+    }
+  });
+  test("too much is seen on a line of its own, whatever stands on the next one", () => {
+    for (const text of ["I swallowed the whole box\ncall Ruth", "call Ruth\nI took too much\nwhat now", "בלעתי את כל הקופסה\nלהתקשר לרות"]) expect([text, route(text).own]).toEqual([text, /[א-ת]/.test(text) ? EMERGENCY_HE : EMERGENCY_EN]);
+    for (const text of ["I have not taken too much\ncall Ruth", "I took too much work on\ncall Ruth"]) expect(route(text)).toEqual({ ask: text });
+  });
+  test("a brain dump: a name over two lines keeps its whole sentence", async () => {
+    const split = async (text: string, quote: string) => (await withModel(JSON.stringify({ items: [{ kind: "task", quote, title: quote, confidence: 0.95 }] }), () => capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }))) as { proposals: { title: string }[]; later: string[] };
+    const long = `I need my eye\ndrops before breakfast and ${"record the date and time in my diary ".repeat(14)}call Ruth`;
+    const out = await split(long, "drops");
+    expect(`${out.proposals.map((p) => p.title).join()} ${out.later.join()}`).toBe(long.replace("\n", " "));
+    expect(await split("לקחת טיפות\nעיניים בבוקר", "עיניים")).toMatchObject({ proposals: [{ title: "לקחת טיפות עיניים בבוקר" }], later: [] });
+    // A line that is about it by itself is one alone, and what comes behind it stays its own thing. A "not" keeps them together.
+    expect(await split("call mom\npills at 8\nbuy milk", "buy milk")).toMatchObject({ proposals: [{ title: "pills at 8" }, { title: "buy milk" }], later: ["call mom"] });
+    // A line that says too much was taken is a note with the number to call, whatever stands on the next one.
+    expect(await split("I swallowed the whole box\ncall Ruth", "call Ruth")).toMatchObject({ proposals: [{ kind: "page", why: expect.stringContaining("101") }, { title: "call Ruth" }], later: [] });
+    expect(await split("my tablets make me dizzy\nupdate the website", "update the website")).toMatchObject({ proposals: [{ title: "my tablets make me dizzy" }, { title: "update the website" }], later: [] });
+    expect(await split("Do not take\nZorphenidate at 8", "x")).toMatchObject({ proposals: [{ title: "Do not take Zorphenidate at 8" }], later: [] });
+  });
+  test("a cut answer does not end at “Dr.”", async () => {
+    const answer = "Start with the report. Call Dr. Smith today and discuss✂";
+    expect((await ask("What first?", answer)).text).toBe("Start with the report.");
+    for (const short of ["Mr", "Mrs", "Ms", "e.g", "i.e", "vs"]) expect((await ask("What first?", `Start with the report. Ask ${short}. Smith today and✂`)).text).toBe("Start with the report.");
+    expect((await ask("What first?", "Call at 5 p.m. Then rest. And✂")).text).toBe("Call at 5 p.m. Then rest.");
   });
 });
 
@@ -1334,7 +1527,7 @@ describe.serial("several open turns of one agent", () => {
     const adapter = { kind: "webhook", send: async () => ({ kind: "error", text: "The timer is broken. Take your dose now." }) };
     const out = await postMessage(A, { room: TASK, sender: { kind: "human", handle: "human" }, body: "Set a timer." }, { db, adapters: { webhook: adapter as never } });
     expect(seen.filter((x) => x.op === "post").map((x) => x.a.body)).toEqual(["Set a timer.", LEFT_EN]);
-    expect(JSON.stringify(out)).not.toContain("dose now");
+    expect(JSON.stringify(out)).not.toContain("dose");
   });
 });
 

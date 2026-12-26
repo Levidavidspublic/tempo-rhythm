@@ -30,8 +30,9 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { doseTalk, leaveMedicine, namesMedicine, route, sentencesOf, withoutMedicine } from "../../ai/dose";
-import { stuckRoute } from "../../ai/stuck-dose";
+import { sentencesApart } from "../../ai/dose-sentences";
+import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, withoutMedicine } from "../../ai/dose";
+import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
 import {
   type AnswerMeta,
@@ -141,7 +142,8 @@ export function parseHistory(input: unknown): ChatMessage[] {
     const { role, content } = item as Record<string, unknown>;
     if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim())
       continue;
-    out.push({ role, content: content.slice(0, MAX_CHARS) });
+    // A long one is read before it is cut.
+    out.push({ role, content: content.length > MAX_CHARS && namesMedicine(content) ? HIDDEN_TURN : content.slice(0, MAX_CHARS) });
   }
   return out.slice(-MAX_TURNS);
 }
@@ -219,6 +221,20 @@ async function openChat(
     archivedAt: archived === null || archived === undefined ? null : Number(archived),
     turns,
   };
+}
+
+type Hit = Record<string, unknown> | null;
+/**
+ * SQL cuts a turn of a past chat at 1,500 signs, and a chat is named after the first 60 of its first message. When one of
+ * the two is cut, both are read from the chat itself. A turn that cannot be read whole is no hit.
+ */
+async function wholeHit(u: string, hit: Hit, deps: ChatDeps): Promise<Hit> {
+  const [content, name] = [String(hit?.content ?? ""), String(hit?.name ?? "")];
+  if (!hit || hit.kind !== "chat" || (content.length < 1500 && !name.endsWith("…"))) return hit;
+  const turns = (await openChat(u, String(hit.id), deps, false).catch(() => null))?.turns ?? [];
+  const turn = turns.find((t) => t.content.startsWith(content));
+  const named = turns.find((t) => t.role === "user");
+  return turn ? { ...hit, content: turn.content, ...(named && namesMedicine(named.content) && { name: "Past chat" }) } : null;
 }
 
 /** List, search, open, archive and unarchive saved chats. Never deletes. */
@@ -345,7 +361,7 @@ export async function chatOp(
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
     const told = cards && !doseTalk(text, theirs) ? askedToRemember(text) : null;
-    const remember = sentencesOf(told ?? "").map((s) => ({ content: s.text, confidence: 0.9 }));
+    const remember = sentencesApart(told ?? "").map((s) => ({ content: s.text, confidence: 0.9 }));
     memory = splitMemory(`${own}\n\`\`\`tempo-memory\n${JSON.stringify({ remember })}\n\`\`\``, [], told ? text : "");
   } else if (stuck) {
     out = tempo;
@@ -354,7 +370,7 @@ export async function chatOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task, dial: readDial(given.dial), now: clockNow }, async (messages) => {
+    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
     });
@@ -366,23 +382,24 @@ export async function chatOp(
       const raw = await deps.db(name, args);
       const { wordings } = await guard();
       const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, wordings) : []);
-      return { ...raw, hits: kept(raw.hits), failed: kept(raw.failed) };
+      const hits = await Promise.all((kept(raw.hits) as Hit[]).map((hit) => wholeHit(u, hit, deps)));
+      return { ...raw, hits: medicineFree(hits), failed: medicineFree(kept(raw.failed)) };
     };
-    const [sources, { known: all, dial }] = await Promise.all([
+    const [sources, { known, dial }] = await Promise.all([
       searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
-        async (raw) => ({ known: parseCoachContext(contextWithoutRetired(raw, await guard())), dial: readDial(raw.dial) }),
+        async (raw) => {
+          const { memories, tasks, notes } = contextWithoutRetired(raw, await guard());
+          return { known: parseCoachContext({ memories: medicineFree(memories), tasks: medicineFree(tasks), notes: medicineFree(notes) }), dial: readDial(raw.dial) };
+        },
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
     ]);
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
-    // A page, a task or a memory about a medicine is left out whole. The wall in budget.ts would only take its lines.
-    // A guide of Tempo's own only loses the sentence.
-    const other = <T,>(rows: T[]) => rows.filter((row) => !namesMedicine(Object.values(row as object).filter((v) => typeof v === "string").join("\n")));
-    found.items = other(found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesOf(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item)));
-    const known = { memories: other(all.memories), tasks: other(all.tasks), notes: other(all.notes) };
+    // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
+    found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const clock = await clockNow();
     const system = [
       SYSTEM,
@@ -398,7 +415,7 @@ export async function chatOp(
         messages: [
           ...system.map((content) => ({ role: "system" as const, content })),
           ...history,
-          { role: "user", content: text },
+          { role: "user", content: text, own: text },
         ],
       });
     } catch (e) {

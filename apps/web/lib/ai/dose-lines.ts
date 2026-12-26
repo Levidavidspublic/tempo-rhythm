@@ -1,20 +1,22 @@
 // What Tempo itself says about a medicine, word for word, and the rule that goes into every call. dose.ts says when.
 export const DOSE_EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.";
 export const DOSE_HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה.";
-/** Stands in every one, so a wrong guess between them does no harm. */
+/** Stands in every line, so a wrong guess between them does no harm. */
 const [TOO_EN, TOO_HE] = ["If you may have taken too much, call your local emergency number now, in Israel 101.", "אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101."];
+/** Behind an answer, on a line of its own. */
+export const MORE = ["I can help with the rest of your day. What else is on it?", "אפשר לעזור עם שאר היום. מה עוד יש בו?"] as const;
 /** English, Hebrew. The numbers are the ones of the help panel in Coach.tsx. */
 export const LINES = {
   dose: [`${DOSE_EN} ${TOO_EN}`, `${DOSE_HE} ${TOO_HE}`],
-  more: ["I can help with the rest of your day. What else is on it?", "אפשר לעזור עם שאר היום. מה עוד יש בו?"],
   emergency: ["Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית."],
   any: [`I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. ${TOO_EN}`, `אין לי אפשרות להגיד מה לעשות עם תרופה. אפשר לברר בעלון לצרכן, בבית המרקחת או במרפאה. ${TOO_HE}`],
   // The field and the button of QuickAdd in Tasks.tsx, on Today. They have no Hebrew names.
   keep: [`I can keep that as a task, in your own words. On Today, type it under Quick add and press Add task. Tempo does not ring at that hour, so set an alarm on your phone as well. ${TOO_EN}`, `אפשר לשמור את זה כמשימה, במילים שלך. במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task. Tempo לא מצלצל בשעה הזאת, אז כדאי לכוון גם שעון מעורר בטלפון. ${TOO_HE}`],
   remember: [`What helps many people: one fixed place, an alarm on the phone, a box with the days on it, and something you do every day right before. Your pharmacist can help you choose. Tempo does not ring for medicine. ${TOO_EN}`, `מה שעוזר להרבה אנשים: מקום קבוע אחד, שעון מעורר בטלפון, קופסה עם ימי השבוע, ומשהו שעושים כל יום ממש לפני. בבית המרקחת אפשר לקבל עזרה בבחירה. Tempo לא מצלצל בשביל תרופות. ${TOO_HE}`],
   plan: [`I leave medicine out of my plans: its time and amount are between you and your doctor. Write the same without the medicine and I help with the rest. ${TOO_EN}`, `תרופות לא נכנסות לתוכניות שלי: השעה והכמות הן בינך לבין הצוות הרפואי. אפשר לכתוב את אותו הדבר בלי התרופה, ואעזור עם כל השאר. ${TOO_HE}`],
-  leftOut: ["Lines about medicine were left out.", "השורות על תרופות הושמטו."],
-  noPlan: ["Tempo does not plan medicine. Nothing was saved.", "טמפו לא קובע זמנים לתרופות. לא נשמר דבר."],
+  page: [`This page names a medicine, so I leave it as you wrote it. You can add to it yourself. ${TOO_EN}`, `בדף הזה מוזכרת תרופה, ולכן הוא נשאר בדיוק כמו שנכתב. אפשר להוסיף לו דברים גם בלי העזרה שלי. ${TOO_HE}`],
+  tooLong: [`This is longer than one memory may be, so none of it is saved. ${TOO_EN}`, `הטקסט ארוך יותר ממה שנכנס לזיכרון אחד, ולכן לא נשמר ממנו דבר. ${TOO_HE}`],
+  noPlan: [`Tempo does not plan medicine. Nothing was saved. ${TOO_EN}`, `טמפו לא קובע זמנים לתרופות. לא נשמר דבר. ${TOO_HE}`],
 } as const;
 
 export const DOSE_RULE = [

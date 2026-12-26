@@ -108,6 +108,7 @@ function prompt(task: StuckTask | null, dial: number, { text, done, tooBig }: St
     { role: "system", content: `${PROMPT}\n${dialMessage(dial)}\n[[tool:coach-stuck-${nth}]]` },
     {
       role: "user",
+      ...(text && { own: `They wrote: ${text}` }),
       content: [
         task && `Task: ${task.title}`,
         task?.description && `About it: ${task.description}`,

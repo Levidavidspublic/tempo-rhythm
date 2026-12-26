@@ -4,7 +4,8 @@
 // becomes a proposal, and forgetting becomes a question. The person decides on both.
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
-import { namesMedicine, saysMedicine, sentencesOf } from "./dose";
+import { line as tempoLine, namesMedicine, saysMedicine } from "./dose";
+import { medicineSentences } from "./dose-sentences";
 import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
@@ -103,15 +104,15 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
-/** What a message says of a medicine: all its sentences that name one, as typed, without the "remember that" in front. */
+/** What a message says of a medicine: all its sentences that name one, whole, without the "remember that" in front. */
 function ownMedicine(said: string): string {
-  const own = sentencesOf(said).filter((s) => namesMedicine(s.text)).map((s) => s.text).join(" ");
-  return (askedToRemember(own) ?? own).slice(0, MAX_FACT);
+  const own = medicineSentences(said).filter((s) => namesMedicine(s.text)).map((s) => s.text).join(" ");
+  return askedToRemember(own) ?? own;
 }
 
 /**
  * Takes the block out of an answer and checks it against the facts that were in the prompt. A fact about a medicine is
- * kept once, in the person's own words of this message, or not at all. `talk`: all the person's words so far.
+ * kept once, in the person's own words of this message. When it is too long nothing is kept, and the answer says so. `talk`: all the person's words so far.
  */
 export function splitMemory(answer: string, memories: readonly Fact[], said: string, talk = said): MemoryAnswer {
   let raw: Record<string, unknown> = {};
@@ -162,5 +163,5 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
     const fact = closestFact(unwanted, memories);
     if (fact) forget.add(fact);
   }
-  return { text, items, forget: [...forget].slice(0, MAX_ITEMS) };
+  return { text: ownMedicine(said).length > MAX_FACT ? tempoLine("tooLong", said) : text, items, forget: [...forget].slice(0, MAX_ITEMS) };
 }

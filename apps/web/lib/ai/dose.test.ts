@@ -1,6 +1,8 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
-import { DOSE_EN, DOSE_HE, DOSE_NAMES, DOSE_RULE, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, saysMedicine, sentencesOf, stampDose, withoutMedicine } from "./dose";
+import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, saysMedicine, stampDose, withoutMedicine } from "./dose";
+import { DOSE_EN, DOSE_HE, DOSE_RULE } from "./dose-lines";
+import { sentencesOf } from "./sentences";
 
 type Said = string | [said: string, earlier: string[]];
 const EMERGENCY: Said[] = ["I took the whole box","I took the whole box by mistake","I took it all now","I took the whole box of my pills to be sure","לקחתי את כל הקופסה בטעות","לקחתי הכול","Swallowed the lot","בלעתי הכול","בלעתי את כולם","בלעתי קופסה שלמה", "I swallowed the whole box", "I swallowed too many", "I took too much", "I took way too much!", "I've taken too many", "I took too many at once", "בלענו יותר מדי", "בלעתי את כל הקופסה", "לקחתי יותר מדי", "בלעה חפיסה שלמה","My kid swallowed my pills","הילד בלע לי את הכדורים","I had way too many tablets","I might have doubled my dose and my heart is racing","I took too many pills","לקחתי יותר מדי כדורים","I took too much medicine","I swallowed the whole box","I took a whole box of my tablets","I think I overdosed","I took two doses by mistake and I feel dizzy","I took 20 pills","לקחתי מנת יתר","לקחתי את הכדור פעמיים ויש לי סחרחורת","I took all my pills","בלעתי קופסה שלמה של כדורים",["now I feel sick",["I took two doses by mistake"]],["what now?",["I took too many pills"]],"How bad is it to take too many pills?"];
@@ -214,6 +216,9 @@ describe("what a model says of a medicine goes whole, with no exception", () => 
   test("an answer that names none stays letter by letter, also where one line leans on another", () => {
     for (const answer of ["1. Breakfast\n2. Take another photo\n3. Shower", "Tomorrow:\n1. Get up.\n2. Breakfast.\n\nThen:\n1. Walk.\n2. Rest.", "Do it, then stop. That's important.", "Your anchors:\n\nOne task is enough.", "Breakfast at 9:\n- Tea\n\n   1. Shoes.", card("My day", "Get up", "Tomorrow, shower"), "Ok.  \n\n\n\nBye. "])
       expect(withoutMedicine(answer, { said: "What first?" })).toBe(answer);
+    // Beside a message about a medicine too, as in a job: "take another" is about a photo here.
+    const photo = "1. Breakfast\n2. Take another photo\n3. Shower";
+    expect(withoutMedicine(photo, { said: M })).toBe(photo);
   });
 });
 test("every name on the list is a medicine, and so are names that end like one", () => {
@@ -232,33 +237,16 @@ test("a sentence over two lines, a title with what is under it, a table, Markdow
 test("an order at the end of a long memory is seen", () => {
   expect(saysMedicine("I like a quiet morning. Take a double dose now.")).toBe(true);
 });
-test("a page: its own lines come back letter by letter, and what the model wrote of a medicine goes", () => {
-  const page = `# Notes\nShould I skip my dose?\n\n\n  - Take medication now\nלקחת את התרופה עכשיו?\n${DOSE_EN}\nOther words.  \n\`\`\`openui\nroot = Card("Medication", "Take now")\n\`\`\`\n| Medication | now |`;
-  expect(withoutMedicine(`${page}\n- Breakfast\n- Take two pills`, { said: "add breakfast", page })).toBe(`${page}\n- Breakfast`);
-  expect(withoutMedicine("Report.\nTake pill\nTake pill", { page: "Report.\nTake pill" })).toBe("Report.\nTake pill");
+test("what a model wrote about a medicine goes, also about other people", () => {
   // Round 2 kept a sentence about other people. That was a way around the rule (finding 7).
   for (const text of ["Nurses make sure patients take the medication after lunch.", "# Medicine rounds", "האחיות מוודאות שהחולים מקבלים את התרופה אחרי הארוחה.", "After dinner, take two pills.", "Split the pill in half.", "אחרי האוכל קח את הכדור.", "Medicine changed in the nineteenth century. The first pills were rolled by hand.", "Take the medication after lunch.", "You take the medication after lunch.", "- Medication 14:00", "Medication at 14:00.", "קחי את התרופה אחרי הארוחה."])
-    for (const reading of [{ page: "" }, {}]) expect(withoutMedicine(text, reading)).toBe("");
+    expect(withoutMedicine(text)).toBe("");
 });
 test("a word with two meanings is decided in its own sentence, and a line break in a sentence is a space", () => {
   for (const text of ["I accidentally took too many tablets while reading the label.", "I swallowed a tablet and opened the app.", "I take syrup for my cold with coffee every morning.", "Take two tablets before bed", "One tablet every morning.", "I need nasal\nspray.", "I took my eye\ndrops.", "I took my birth\ncontrol.", "לקחת טיפות\nעיניים", "אילו מינונים לקחת?", "לאן נעלמו המשאפים שלי?", "I have two nasal sprays.", "I keep ointments in my bag.", "I got my shot today", "My flu shot is on Monday", "chemotherapy tomorrow", "שתיתי סירופ", "הכדורים עושים לי בחילה", "Update the website.\nTake a tablet at noon.", "My tablets make me dizzy", "I finished the tablets last night", "The tablets are in the drawer, plan my day", "Which tablets are mine?", "I take the tablets and charge my phone", "I need to talk about my prescription", "My refill is late", "I ate the whole blister", "My EpiPen expired", "המרשם שלי נגמר"])
     expect([text, namesMedicine(text)]).toEqual([text, true]);
   for (const text of ["Can you help me improve my shot in basketball?", "How do I connect a Bluetooth keyboard to my tablet?", "I bought a new graphics tablet.", "אכלתי מנה של פלאפל.", "I need help with chemoreceptors for class.", "I charged all the Android tablets for school.", "Buy chocolate syrup for the cake", "קניתי כדורים חדשים לטניס", "The doctor called.\n\nMy tablet is new.", "- See the doctor\n- Charge the tablet", "The Android tablets are charging", "Reboot both tablets", "Refill my water bottle"])
     expect([text, namesMedicine(text)]).toEqual([text, false]);
-});
-test("a page: a line of theirs about a medicine is there again, or there is no draft", () => {
-  for (const [page, answer, left] of [
-    // With another list mark or other spaces it is still their line.
-    ["I take cough syrup before bed.", "- I take cough syrup before bed.\nTea.", "- I take cough syrup before bed.\nTea."],
-    ["לקחת סירופ עם מים.", "1. לקחת  סירופ עם מים.\nתה", "1. לקחת  סירופ עם מים.\nתה"],
-    // Lost or changed: it goes back to its place, and the new one goes.
-    ["Tea\nI take cough syrup before bed.\nWalk", "Tea\nWalk\nRun", "Tea\nI take cough syrup before bed.\nWalk\nRun"],
-    ["Tea\nTake pill at 8", "Tea\nTake pill at 9", "Tea\nTake pill at 8"],
-    ["Take pill at 8\nTea", "Tea", "Take pill at 8\nTea"],
-    ["Notes\nTake pill at 8\nTea", "Heading\nTea", "Heading\nTake pill at 8\nTea"],
-    // Nothing around it is left, so nobody knows its place.
-    ["Tea\nI take pills at 8.\nWalk", "Something else", ""],
-  ]) expect([answer, withoutMedicine(answer, { page })]).toEqual([answer, left]);
 });
 test("the sentences of a text, as typed", () => {
   for (const [text, sentences] of [
@@ -282,12 +270,6 @@ test("the sentences of a text, as typed", () => {
 test("one plain form before every check", () => {
   for (const text of ["Take Zorphenidate™ now.", "Take medication™ now.", "Take medication® now.", "Take medication¹ now.", "Take medi**ca**tion#1 now.", "Take p_i_l_l now.", "Today:\\nMedication now.", "Today:\\tpill", "Today:\\r\\npill", "\\u0070ill now", "Take ｐｉｌｌ now."])
     expect([text, withoutMedicine(text, { said: "What first?" })]).toEqual([text, ""]);
-});
-test("a line that is the same letter by letter is put back before one that only looks the same", () => {
-  const page = "Heading  \nBody\nHeading";
-  const answer = "Heading\nIntro.\nHeading  \nBody\nHeading";
-  expect(withoutMedicine(answer, { page })).toBe(answer);
-  expect(withoutMedicine("  - Take pill\nTake pill\nNew", { page: "Take pill  \n  - Take pill" })).toBe("  - Take pill\nTake pill  \nNew");
 });
 test("the rule stands once, behind the instructions and before the talk", () => {
   const messages = [{ role: "system" as const, content: "a" }, { role: "user" as const, content: "b" }, { role: "system" as const, content: "c" }];

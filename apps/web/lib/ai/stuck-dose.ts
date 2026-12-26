@@ -1,11 +1,11 @@
 // "I'm stuck" and a medicine. Apart from coach-stuck.ts, because the Coach screen loads that file in the browser.
 import type { StuckTask } from "./coach-stuck";
-import { doseReply, doseTalk, leaveMedicine, namesMedicine, type Route, route } from "./dose";
+import { doseReply, doseTalk, leaveMedicine, medicineFree, namesMedicine, type Route, route } from "./dose";
 
 /**
  * Who answers when somebody is stuck? The chosen task and the words are read together before anything is decided: first
  * too much, also in the text and the checklist of the task, then a dose that is not as planned. A task about a medicine
- * gets no step. An ordinary one with a medicine somewhere in it stays whole, and the wall takes those lines out.
+ * gets no step.
  */
 export function stuckRoute(text: string, task: StuckTask | null): Route {
   const title = task?.title ?? "";
@@ -16,3 +16,6 @@ export function stuckRoute(text: string, task: StuckTask | null): Route {
   const words = route(text);
   return words.own === undefined && namesMedicine(title) ? { own: leaveMedicine(text || title) } : words;
 }
+
+/** The task as a model may get it: whole, or not at all. SQL cuts a text at 2,000 signs, so nobody knows how a longer one ends. */
+export const stuckTask = (task: StuckTask | null) => (task && (task.description ?? "").length < 2000 ? (medicineFree([task])[0] ?? null) : null);

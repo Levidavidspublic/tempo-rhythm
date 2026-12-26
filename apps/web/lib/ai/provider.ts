@@ -9,7 +9,8 @@ import { costOf, priceFor } from "./prices";
 export type Intensity = "fast" | "think" | "super";
 export const INTENSITIES: readonly Intensity[] = ["fast", "think", "super"];
 
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+/** `own`: the person's words in `content` that route() let through (dose.ts). They go out as typed, and `own` itself is never sent. */
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: string; own?: string };
 
 export type ChatInput = {
   userId: string;

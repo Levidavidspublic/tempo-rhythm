@@ -11,7 +11,7 @@ import {
   type ProposalSource,
   reason,
 } from "../../../insforge/flow/contract";
-import { isMedicineTask, noMedicinePlan } from "../../../ai/dose";
+import { isMedicineTask, line } from "../../../ai/dose";
 import { readBodyLimited } from "../../read-body";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
@@ -57,7 +57,7 @@ export async function refusedMedicine(db: Rpc, u: string, id: unknown): Promise<
   const card = cards.find((p) => p.id === id);
   if (!card || !isMedicineCard(card)) return null;
   await flowSql(db, "flow_proposal", u, "reject", { id }).catch(() => {});
-  return { proposal: { ...card, status: "rejected", why: noMedicinePlan(card.title) } };
+  return { proposal: { ...card, status: "rejected", why: line("noPlan", card.title) } };
 }
 
 async function decide(db: Rpc, u: string, decision: string, input: Input) {
