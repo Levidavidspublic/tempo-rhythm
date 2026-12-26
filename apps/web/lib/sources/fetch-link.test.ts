@@ -1,4 +1,5 @@
 // Link fetching: how long a page may take to read, and where the connection goes. Names and pages are invented.
+import { build, spawn, spawnSync, which, write } from "bun";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,15 +63,15 @@ describe("the connection itself", () => {
   const dir = mkdtempSync(join(tmpdir(), "link-send-"));
   afterAll(() => rmSync(dir, { recursive: true }));
   const ready = (async () => {
-    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "fetch-link.ts")], outdir: dir, target: "node", format: "cjs", naming: "app.cjs" });
+    const built = await build({ entrypoints: [join(import.meta.dir, "fetch-link.ts")], outdir: dir, target: "node", format: "cjs", naming: "app.cjs" });
     if (!built.success) throw Error("the bundle was not made");
-    const cert = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "2", "-subj", "/CN=page.example.com", "-addext", "subjectAltName=DNS:page.example.com"]);
+    const cert = spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "2", "-subj", "/CN=page.example.com", "-addext", "subjectAltName=DNS:page.example.com"]);
     if (!cert.success) throw Error("the certificate was not made");
-    await Bun.write(join(dir, "run.cjs"), CHILD);
+    await write(join(dir, "run.cjs"), CHILD);
   })();
   test.each(["node", "bun"])("%s: the checked address, the public name, no second lookup", async (runtime) => {
     await ready;
-    const child = Bun.spawn([Bun.which(runtime) ?? runtime, join(dir, "run.cjs")], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem") }, stdout: "pipe", stderr: "pipe" });
+    const child = spawn([which(runtime) ?? runtime, join(dir, "run.cjs")], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem") }, stdout: "pipe", stderr: "pipe" });
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     expect(err.replaceAll(/.*(Warning|--trace).*\n?/g, "")).toBe("");
     const got = JSON.parse(out);
