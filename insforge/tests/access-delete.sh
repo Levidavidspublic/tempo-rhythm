@@ -62,7 +62,7 @@ echo "ok two admins at one moment: one stays"
 # While a deletion holds the row, the server's look does not wait for it. It says that the row is there, and no more.
 sql -c "insert into auth.users(email,email_verified) values('looked@example.invalid',true)"
 id=$(sql -c "select id from auth.users where email='looked@example.invalid'")
-look() { sql -c "set role project_admin" -c "select r::text from flow_access('00000000-0000-0000-0000-000000000000','person_here','{\"id\":\"$id\"}') r"; }
+look() { sql -c "set statement_timeout='5s'; set role project_admin" -c "select r::text from flow_access('00000000-0000-0000-0000-000000000000','person_here','{\"id\":\"$id\"}') r"; }
 [ "$(look)" = '{"here": true}' ]
 mkfifo "$PGHOST/hold"
 sql <"$PGHOST/hold" >"$PGHOST/first" 2>&1 & first=$!
