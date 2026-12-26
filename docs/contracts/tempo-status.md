@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 07:55 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 08:38 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,13 @@ TEST LINK at a trial of 540847e since about 07:24 (fix/tempo-safety, not merged;
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+08:38 (26 Dec) Train 71 (fix/tempo-safety-last 8b7892a, fix/tempo-walk-pick 2e9bf78) was refused at 08:35 on one line. In the first try the test server of tests/unit/tempo-demo-people did not start (the run before it had just been stopped by the lead); the second whole run of all tests exits 0 and every walk part that fell once passed when repeated, but the check counts the failed start as "a test that did not run the second time". Nothing was merged by hand.
+  Train 75 runs since 08:37 with the same two and fix/tempo-help-door 6fcd1bb: one run for everything that must be in before the first tester.
+  fix/tempo-help-door: second look FAIL 1 (one word rule had become too narrow), repaired; Opus takes the third look beside the train, it merges only with a PASS.
+  "Bring yourself in": fix/tempo-self-end e42438e is built (Opus): the five points repaired, joined with the newest wave; an invented person with 200 memories, 30 word pairs and 20 skills is in within 2 to 5 seconds. Astra looks at it.
+  fix/tempo-first-look: its last checks run, then Astra's look.
+  Still to come before the first tester: train 75, then fix/tempo-first-look if it passes by 12:00.
+  TEST LINK: as before, 540847e, a trial, not merged; it goes to the merged commit after train 75.
 07:55 (26 Dec) SAFETY: fix/tempo-safety is closed after its third look (FAIL 2, both small); fix/tempo-safety-last 8b7892a repairs exactly those two: Opus second look PASS, no must fix, no should fix (30,480 crossed answers, none let through that was stopped before). Train 71 runs with it and with fix/tempo-walk-pick 2e9bf78 (Cursor Grok PASS). One Coach step fell once there at 1280 and passed at 390; the desktop repeats it, twice = real.
   The supervising chat agreed to the two layers with three conditions. They are built as fix/tempo-help-door 9ec5c32 (Astra): 47 plain sentences in English and Hebrew caught by the word rules alone, the way to help beside every answer that did not come, a quiet button "Help is available" always in Coach and "I'm stuck". Opus looks at it; train 73 follows. No tester before both are merged.
   fix/tempo-first-look also takes: a task with only a day shows no hour; its walk still runs, then Astra's look and train 72.
