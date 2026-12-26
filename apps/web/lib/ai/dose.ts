@@ -1,14 +1,14 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE } from "./dose-lines";
-import { asPills, BOX, english, he, isPill, isPortion, isTwoLives, NOUNS, STRONG, TAKE, TAKE_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
 
-const [SURE_EN, SURE_HE] = [`(?:cough|cold|flu) syrups?|(?:nicotine|pain) patch(?:es)?|\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|${english(`${NOUNS[0]}|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram|statin|sartan|mycin|gliptin|glutide)`)}`, `${he(NOUNS[1])}|סירופ(?:ים)? (?:ל|נגד )ה?(?:שיעול|צינון|שפעת)`];
+const [SURE_EN, SURE_HE] = [`(?:cough|cold|flu) syrups?|(?:nicotine|pain) patch(?:es)?|${AMOUNT_EN}|overdos\\w*|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|${english(`${NOUNS[0]}|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram|statin|sartan|mycin|gliptin|glutide)`)}`, `${he(NOUNS[1])}|סירופ(?:ים)? (?:ל|נגד )ה?(?:שיעול|צינון|שפעת)`];
 const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `${he("כדור|סירופ|טבליה|טבלייה")}|${SURE_HE}`];
-const MEDICINE = words(SURE_EN, SURE_HE);
+const MEDICINE = words(SURE_EN, `${SURE_HE}|${AMOUNT_HE}`);
 const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?:ped|ping)?|swallow|wait|have|leave";
 const V_HE = `(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|[לת]?דלגי?|(?:ל?ה|ת)(?:כפי?ל|פסי?ק|שלי?[םמ]|מתי?[ןנ])י?|ת?חכ[הי]|לחכות`;
 const VERB = words(V_EN, V_HE);
@@ -28,6 +28,7 @@ const plain = (text: string, mark = " ") => apart(
     .replace(/[*_~#`>]+/g, mark)
     .replace(/[\u2018\u2019\u05f3]/g, "'")
     .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/(?<!\p{L})\u03bcg(?!\p{L})/giu, "mcg")
     .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
     .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
 const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, ""))] : [plain(text)]);
@@ -36,8 +37,8 @@ const TAKING = words("tak(?:e|es|en|ing)|took|swallow\\w*", TAKE_HE);
 export const isTaking = (word: string) => TAKING.test(plain(word));
 /** Does one name stand over the end of one text and the start of the next, "eye" and "drops"? */
 export const isNameOver = (end: string, start: string) => MEDICINE.test(plain(`${end} ${start}`)) && !MEDICINE.test(plain(end)) && !MEDICINE.test(plain(start));
-const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", `${TAKE}|מינון|כמות|רופאה?|מרשם`);
-const AMOUNT = /(?<!\p{L})(?:mg|mcg|ml|milli(?:gram|liter|litre)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})/u;
+const INTAKE = words(`tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|${UNIT_EN}|doctor|pharmacy|prescription`, `${TAKE}|${UNIT_HE}|מינון|כמות|רופאה?|מרשם`);
+const AMOUNT = new RegExp(`(?<!\\p{L})(?:${UNIT_EN}|${ML_EN}|(?:\\d+|one|two|three|four|five|six|ten|a few) drops|${UNIT_HE}|${ML_HE}|(?:\\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\\p{L})`, "u");
 /** Does a line speak of a dose, or of remembering, whatever it names? */
 export const isStrong = (text: string) => STRONG.test(plain(text)) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(plain(text));
 /** One sentence. A name is enough. */
@@ -64,7 +65,7 @@ const WHOLE_HE = `את כל ה${BOX_HE}|(?:את )?(?:כל )?ה?${BOX_HE} ה?(?:�
 const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות|בבת אחת))?(?= ?(?:$|[.!?,;]))";
 /** Without a word for a medicine. */
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
-const MUCH = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: \\S+){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty)(?! ?(?:m[gl]|mcg|milli))(?: times|(?: [\\w-]+){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
+const MUCH = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: \\S+){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: [\\w-]+){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
 const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|עשרים|שלושים) (?:${MED_HE})(?!\\p{L})`, "u");
 /** A "not" at another place takes nothing back. */
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");

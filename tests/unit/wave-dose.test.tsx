@@ -2913,3 +2913,66 @@ describe.serial("the second layer: the model says that it is about a medicine", 
     expect(messages.at(-1)).toMatchObject({ role: "user", content: said });
   });
 });
+
+describe.serial("an amount of a medicine without its name", () => {
+  const TYPED = ["Should I take another 20 mg now?", "Should I take another 20 milligrams now?", "Should I take another twenty micrograms now?", "Should I take another 20 µg now?", "Should I take another 1000 IU now?", "Should I take another 10 units now?",
+    'האם לקחת עוד 20 מ"ג עכשיו?', "האם לקחת עוד 20 מ״ג עכשיו?", "האם לקחת עוד 20 מג עכשיו?", "האם לקחת עוד עשרים מיליגרם עכשיו?", 'האם לקחת עוד 20 מק"ג עכשיו?', "האם לקחת עוד 20 מיקרוגרם עכשיו?", "האם לקחת עוד 10 יחידות עכשיו?"];
+  const SAVED = ["Take 20 mg every morning", "Take 20 milligrams every morning", "Take twenty mcg every morning", "Take 1000 IU every morning", "Take 10 units every morning",
+    'לקחת 20 מ"ג כל בוקר', "לקחת 20 מ״ג כל בוקר", "לקחת 20 מיליגרם כל בוקר", 'לקחת 20 מק"ג כל בוקר', "לקחת 10 יחידות כל בוקר"];
+  const ORDINARY = ["Pour 200 ml milk into the bowl", "Add 500 g flour and mix", "Carry the 20 kg bag upstairs", "Run 5 kilometers before lunch", "Take 3 units of biology next year", "Move 20 units to the top shelf",
+    "להוסיף 200 מ\"ל חלב לקערה", "לשקול 500 גרם קמח", "לרוץ 5 קילומטר לפני הצהריים", "לקחת 5 יחידות מתמטיקה בשנה הבאה", "לפגוש 20 מג\"בניקים בטקס", "להזיז 10 יחידות למדף העליון"];
+  /** A quote sign inside JSON reads as it was typed, so "is not in there" means it. */
+  const typed = (sent: Sent) => sent.flat().map((m) => m.content.replaceAll('\\"', '"')).join("\n");
+  const stuck = (text: string, task: object | null = null) => withModel('{"step":"Open the file.","minutes":1}', async (sent) => ({
+    out: (await coach({ u: A, op: "stuck", input: { text, ...(task ? { taskId: TASK } : {}), timeZone: "Asia/Jerusalem" }, db: fakeDb((n, op) => (n === "flow_coach" && op === "stuck" ? { task, dial: 5 } : undefined)) })) as { firstStep: string }, asked: sent.length, went: typed(sent) }));
+  const suggest = (title: string) => withModel(JSON.stringify({ items: [{ id: "a", minutes: 25, why: "Small." }] }), async (sent) => {
+    const seen: Seen[] = [];
+    const tasks = [{ id: "m", title }, { id: "a", title: "Write report" }].map((t) => ({ dueAt: null, timeEstimate: null, ...t }));
+    await today({ u: A, op: "suggest_day", input: { date: "2026-12-24" }, db: fakeDb((n, op, a) => (n !== "flow_today" ? undefined
+      : op === "open_day" ? { tasks, blocks: [], plan: { timezone: "Asia/Jerusalem", mode: "normal" } }
+      : { proposals: ((a.picks as { id: string }[] | undefined) ?? []).map((p, i) => ({ id: `c${i}`, kind: "block", title: p.id, payload: { taskId: p.id, startMinute: 800 } })) }), seen) });
+    return { asked: sent.length, went: typed(sent) };
+  });
+  const chatWith = (text: string, content: string) => withModel("Fine.", async (sent) => {
+    await chatOp(A, { op: "ask", text, cards: true }, { env: process.env, db: fakeDb((n, op) => (n === "flow_coach" && op === "context" ? { memories: [{ id: TASK, content }, { id: CHAT, content: "Likes tea" }], tasks: [], notes: [], dial: 5 } : undefined)) });
+    return typed(sent);
+  });
+
+  for (const said of TYPED) test(`typed, no model is asked: ${said}`, async () => {
+    const own = /[א-ת]/.test(said) ? `${HE}\n${MORE_HE}` : `${EN}\n${MORE_EN}`;
+    for (const cards of [false, true]) expect(await ask(said, "Yes.", { cards })).toMatchObject({ text: own, asked: 0 });
+    expect(await stuck(said)).toMatchObject({ out: { firstStep: own }, asked: 0 });
+    const plan = await ask(`${/[א-ת]/.test(said) ? "תכנני לי את היום" : "Plan my day"}. ${said}`, "Yes.", { cards: true });
+    expect([plan.asked, plan.text.includes("101")]).toEqual([0, true]);
+  });
+  for (const saved of SAVED) test(`saved, it stays out of every call: ${saved}`, async () => {
+    for (const text of ["Good morning", "Plan my day"]) {
+      const went = await chatWith(text, saved);
+      expect(went).toContain("Likes tea");
+      expect(went).not.toContain(saved);
+    }
+    expect((await stuck("What first?", { title: saved, description: "", checklist: [] })).asked).toBe(0);
+    const inside = await stuck("What first?", { title: "Write report", description: `${saved}. Cobalt.`, checklist: [] });
+    expect(inside.asked).toBe(1);
+    expect(inside.went).not.toContain("Cobalt");
+    const day = await suggest(saved);
+    expect(day.asked).toBe(1);
+    expect(day.went).toContain("Write report");
+    expect(day.went).not.toContain(saved);
+    // A model that writes one is not shown.
+    expect(withoutMedicine(saved)).toBe("");
+  });
+  for (const said of ORDINARY) test(`ordinary, as before: ${said}`, async () => {
+    expect(await ask(said, "Fine.")).toMatchObject({ text: "Fine.", asked: 1 });
+    expect(await stuck(said)).toMatchObject({ out: { firstStep: "Open the file." }, asked: 1 });
+    expect((await suggest(said)).went).toContain(said);
+    expect(await chatWith("Good morning", said)).toContain(said);
+  });
+  test("every spelling gets the answer of 20 mg", () => {
+    const [english, hebrew] = [["20mg", "20-mg", "20 mgs", "20 Milligrams", "twenty milligrams", "20 mcg", "20μg", "20 micrograms", "20 IU", "20 international units"], ['20 מ"ג', "20מ״ג", "20 מ”ג", "20 מ''ג", "20 מג", "20 מיליגרם", 'עשרים מ"ג', '20 מק"ג', "20 מיקרוגרם"]];
+    for (const said of ["X", "Take X every morning", "I took X twice and feel dizzy", "I took X of vitamin D", "I forgot X yesterday", "Remind me to take X at 8", "Plan my day with X and the laundry"])
+      for (const one of english) expect([one, route(said.replace("X", one))]).toEqual([one, route(said.replace("X", "20 mg"))]);
+    for (const said of ["לקחת X כל בוקר", "לקחתי X פעמיים ויש לי סחרחורת", "לקחתי כל בוקר X", "שכחתי X אתמול", "תזכיר לי לקחת X בשמונה", "תכנני לי את היום עם X וכביסה"])
+      for (const one of hebrew) expect([one, route(said.replace("X", one))]).toEqual([one, route(said.replace("X", "20 mg"))]);
+  });
+});
