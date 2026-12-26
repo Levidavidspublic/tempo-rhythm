@@ -3,23 +3,30 @@
 do $$
 declare
   u uuid;
-  t uuid;
   n uuid;
-  h uuid;
+  h uuid := gen_random_uuid();
   s uuid;
-  receipt uuid := gen_random_uuid();
-  fence text := E'```json tempo\n{"type":"task","id":"blk_fixture","v":1,"data":{"status":"later","title":"Read"}}\n```';
+  habit jsonb;
+  block jsonb := '{"type":"task","id":"blk_01K5F3Z8Q2C9P4Q6R8T0V2X4Z6","v":1,"data":{"status":"later","title":"Read","order":1,"inelastic":false}}';
+  fence text := E'```json tempo\n'||block::text||E'\n```';
 begin
   insert into auth.users(email,email_verified) values('keeper@example.invalid',true) returning id into u;
-  insert into public.habits(user_id,name,cadence,amount,unit,day_part,days_a_week,after_label,created_at,updated_at)
-    values(u,'Read','daily',5,'pages','evening',4,'Dinner',1,1) returning id into h;
-  insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior,previous_write)
-    values(u,receipt,h,current_date,'add',1,0,null),(u,gen_random_uuid(),h,current_date,'add',3,1,receipt);
-  insert into public.tasks(user_id,title,status,priority,due_on,waiting_for,created_at,updated_at)
-    values(u,'Read','todo','medium','2027-01-03','Book',1,1) returning id into t;
+  update public.account_gate set approval_status='approved',is_active=true where user_id=u;
+  update public.profiles set onboarded_at=1 where user_id=u;
+  habit := public.flow_habits(u,'create',jsonb_build_object('id',h,'name','Read','cadence','daily',
+    'amount',5,'unit','pages','part','evening','days',4,'after','Dinner'));
+  assert habit->>'id'=h::text;
+  select jsonb_build_object('id',h,'version',updated_at) into strict habit from public.habits where id=h;
+  for i in 1..2 loop
+    assert public.flow_habits(u,'add',habit||jsonb_build_object('date',current_date,'request',gen_random_uuid()))
+      ->>'count'=i::text;
+  end loop;
   insert into public.notes(user_id,title,body,resting_at,created_at,updated_at)
-    values(u,'Reading',fence,123,1,1) returning id into n;
-  insert into public.page_tasks values(u,n,'blk_fixture',t,fence,1);
+    values(u,'Reading','',123,1,1) returning id into n;
+  assert public.flow_pages(u,'save_tasks',jsonb_build_object('noteId',n,'title','Reading','body',fence,
+    'dueOn','2027-01-03','dueAt',1798934400000,'tasks',jsonb_build_array(jsonb_build_object(
+      'block',block,'source',fence,'start',1,'existing',false))),'') @> '{"saved":true}';
+  update public.tasks set waiting_for='Book' where user_id=u and title='Read';
   insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
     values(u,'task','Return','{"title":"Return","dueOn":"2027-01-04","dueAt":1799020800000}',1,'coach',1,1);
   insert into auth.users(email) values('erased@example.invalid');
