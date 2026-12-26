@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 01:05 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 01:39 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -35,10 +35,16 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-capture-keep MERGED at d4d3b62, fix/tempo-walk-hours MERGED at 1cbcf6a (fce7b6e, train 17). fix/tempo-dose and fix/tempo-test-start STARTED 25 Dec
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS 1 not tested, 2 not tested, 3 not tested, 4 not tested, 5 not tested, 6 not tested, 7 not tested, 8 not tested, 9 not tested, 10 not tested, 11 not tested, 12 not tested, 13 not tested, 14 not tested
-TEST LINK at dff184b since 00:14 (a trial: the wave of 18:39 with fix/tempo-dose-last, not merged yet; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+TEST LINK at 5524d3f since 01:31 (a trial: the wave of 18:39 with fix/tempo-dose-last, not merged yet; private; same address, data and mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+01:39 (26 Dec) The wave is still 0bcdeed.
+  TRAIN 61 (Today, delete my account, the Coach, demo seed, calendar, help panel with the medicine rules, all six together): EVERY technical check true on the first run, 7,477 tests and 966 walk steps. Not merged: reviews of Today and of the help panel said FAIL.
+  Today: 5fe4720 FAIL 1 (Astra): the app is right in every step, one test had become weaker. Repaired as fix/tempo-today-test e6b456a (that test file only), short look next. TRAIN 62 with Today, delete my account, Coach, demo seed and calendar is started now and merges when that look says PASS.
+  medicine safety: round 2 at 5524d3f, one rule for each point, 855 tests; it found and closed one real leak by itself (a word on the next line). Real model on the link: 100 of 101, no medicine reached a model. Astra's second look is running.
+  help panel: 39db886 Opus FAIL 2 (plain words like "I want to hang myself" missed; "My plants will die" blocked for good). Parked after three rounds. DECISION of the lead: words about self-harm are read as clear (never sent) or maybe (panel once, after Close the same text goes through). Built in fix/tempo-help-join, which also joins the medicine rules. No tester before its PASS.
+  TEST LINK is at 5524d3f since 01:31, a trial, not merged.
 01:05 (26 Dec) The wave is still 0bcdeed.
   medicine safety: fix/tempo-dose-rest 79ac7e7 holds all nine examples of the last look, 1,177 tests pass. Astra tried neighbours: FAIL 9 (four near variants: more Hebrew forms, a long word cut, two half sentences or half cards; four new small faults: a ball for tennis read as a pill, a doubled description, "OK?" at the end stops a memory, list lines lost in a cut answer; one test less strict). Round 2 of 3 is running with one rule for each point.
   Today: round 3 done at 5fe4720, its last checks run, then Astra looks by itself.
