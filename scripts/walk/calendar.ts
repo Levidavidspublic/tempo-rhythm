@@ -14,6 +14,8 @@ function fetchPlain(route: Route) {
 	});
 }
 
+let walking = "";
+
 async function hold(
 	page: Page,
 	url: string,
@@ -21,7 +23,16 @@ async function hold(
 	options?: { times?: number },
 ) {
 	let active = 0;
+	let closing = false;
 	const wrapped = async (route: Route) => {
+		if (closing) {
+			try {
+				await route.continue();
+			} catch {
+				await route.fallback();
+			}
+			return;
+		}
 		active++;
 		try {
 			await handler(route);
@@ -31,7 +42,18 @@ async function hold(
 	};
 	await page.route(url, wrapped, options);
 	return async () => {
-		while (active) await new Promise((resolve) => setTimeout(resolve, 25));
+		closing = true;
+		const until = Date.now() + 15000;
+		while (active) {
+			if (Date.now() >= until)
+				throw new Error(
+					walking +
+						": hold cleanup waited 15 seconds with " +
+						active +
+						" handler(s) still running",
+				);
+			await new Promise((resolve) => setTimeout(resolve, 25));
+		}
 		await page.unroute(url, wrapped);
 	};
 }
@@ -806,8 +828,11 @@ for (const [i, kind] of [
 				if (kind !== "length") await field.press("ArrowLeft");
 			} finally {
 				release();
-				await answer;
-				await drop();
+				try {
+					await answer;
+				} finally {
+					await drop();
+				}
 			}
 			await seen(page.locator(".cal")).toHaveAttribute("aria-busy", "false");
 			assert.deepEqual(await saved(title), [at + (i < 3 ? 900000 : 0)]);
@@ -2300,4 +2325,34 @@ for (const block of [false, true]) {
 			},
 		});
 	}
+}
+
+async function closeLeftOpen(page: Page) {
+	if (page.isClosed()) return;
+	const accept = (dialog: { accept: () => Promise<void> }) =>
+		void dialog.accept();
+	page.on("dialog", accept);
+	try {
+		for (let i = 0; i < 3; i++) {
+			const form = editor(page);
+			const picker = page.locator("[data-slot=calendar]");
+			const formOpen = await form.isVisible().catch(() => false);
+			const pickerOpen = await picker.isVisible().catch(() => false);
+			if (!formOpen && !pickerOpen) break;
+			await page.keyboard.press("Escape");
+			if (formOpen) await form.waitFor({ state: "hidden" }).catch(() => {});
+		}
+	} finally {
+		page.off("dialog", accept);
+	}
+}
+
+for (const step of steps) {
+	const run = step.run;
+	step.run = async (w) => {
+		walking = step.name;
+		await closeLeftOpen(w.page);
+		await w.flow("calendar");
+		await run(w);
+	};
 }
