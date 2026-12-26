@@ -1,6 +1,6 @@
 import { words } from "@/lib/time/words";
 import type { Row } from "@/lib/insforge/flow/contract";
-import { shift, week, type calendar } from "@/lib/insforge/flow/dates";
+import { shift, week, calendar } from "@/lib/insforge/flow/dates";
 
 type Task = Row<"tasks">;
 type Cal = ReturnType<typeof calendar>;
@@ -47,8 +47,8 @@ type Dates = Pick<Task, "doOn" | "dueAt">;
 /** Same precedence as task_day_bucket. Only a deadline today overrides the planned day. */
 export function taskDay(task: Dates, today: string, cal: Cal) {
   const due = task.dueAt == null ? null : cal.date(task.dueAt);
-  const day = task.doOn ?? due;
-  const bucket = due === today || day === today ? "today"
+  const day = due === today ? due : task.doOn ?? due;
+  const bucket = day === today ? "today"
     : !day ? "loose" : day < today ? "left" : "future";
   return { day, bucket } as const;
 }
@@ -115,10 +115,9 @@ export function weekGroups(
   rows: { id: string; doOn: string | null; dueAt: number | null }[],
   today: string,
   start = 1,
-  cal?: Cal
+  cal: Cal = calendar("UTC")
 ) {
-  const stamp = (row: (typeof rows)[number]) =>
-    cal ? taskDay(row, today, cal).day : row.doOn ?? (row.dueAt == null ? null : new Date(row.dueAt).toISOString().slice(0, 10));
+  const stamp = (row: (typeof rows)[number]) => taskDay(row, today, cal).day;
   const dated = rows.filter((row) => stamp(row));
   const weeks = [...new Set(dated.map((row) => week(stamp(row)!, start)))].sort();
   const groups = weeks.map((key) => ({

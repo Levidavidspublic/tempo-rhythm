@@ -420,10 +420,11 @@ export function Plan({ day }: { day: string }) {
     energy: plan?.energy ?? "medium",
     top: (plan?.topTaskIds ?? []).join(","),
   });
-  const selected = intention.fields.top.split(",").filter(Boolean);
+  const ids = intention.fields.top.split(",").filter(Boolean);
   if (intention.review) return intention.review;
-  const { current: available } = dayLists(rows.tasks, day, cal);
-  const ids = selected.filter((id) => available.some((task) => task._id === id));
+  const { current, earlier, future } = dayLists(rows.tasks, day, cal);
+  // A saved pick stays checked until the person removes it, even after a day change.
+  const available = [...current, ...earlier.filter((r) => ids.includes(r._id)), ...future.filter((r) => ids.includes(r._id))];
   return (
     <section>
       <Form
