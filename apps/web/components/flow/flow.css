@@ -11,8 +11,6 @@
   --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
   --tp-font-mono: var(--font-ibm-mono), "Assistant", monospace;
   --tp-danger: var(--tp-ink);
-  --tp-shadow-card: 0 1px 2px rgb(27 25 22 / 5%), 0 4px 10px -8px rgb(27 25 22 / 16%);
-  --tp-shadow-lift: 0 2px 4px rgb(27 25 22 / 6%), 0 12px 28px -14px rgb(27 25 22 / 24%);
   --light: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 55%), transparent 60%);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --gap: 16px;
@@ -35,8 +33,8 @@
   --tp-sunken: rgb(14 18 24);
   --tp-hover: rgb(35 43 55);
   --tp-ink: rgb(242 236 226);
-  --tp-ink-muted: rgb(181 172 159);
-  --tp-ink-subtle: rgb(158 149 136);
+  --tp-ink-muted: rgb(196 188 176);
+  --tp-ink-subtle: rgb(192 183 170);
   --tp-line: rgb(56 51 45);
   --tp-line-strong: rgb(92 85 76);
   --tp-line-control: rgb(127 118 105);
@@ -60,7 +58,7 @@
 }
 .tf {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 222px minmax(0, 1fr);
   align-items: start;
   min-height: 100dvh;
   background: var(--tp-ground);
@@ -174,7 +172,7 @@
 }
 .tf :is(.eyebrow, kbd:where(:not([data-slot])), small, .count, .tag) {
   color: var(--tp-ink-muted);
-  font: 400 0.765em / 1.5 var(--tp-font-mono);
+  font: 400 0.9375rem / 1.5 var(--tp-font-sans);
   letter-spacing: 0;
 }
 .tf .eyebrow {
@@ -263,6 +261,11 @@
   ):where([data-slot]:not(.primary)):hover:where(:not(:disabled)) {
   background: var(--tp-hover);
 }
+.tf .palette-list button[aria-current="page"] {
+  background: var(--tp-accent-wash);
+  color: var(--tp-accent);
+  font-weight: 700;
+}
 .tf :where(.rail nav, .dock, .grid7) button:is([aria-current="page"], [aria-pressed="true"]) {
   background: var(--tp-accent-wash);
   color: var(--tp-accent);
@@ -346,7 +349,6 @@
   background: var(--tp-accent-wash);
 }
 .tf .row:has(input:checked) button.text {
-  text-decoration: line-through;
   color: var(--tp-ink-muted);
 }
 .tf :is(section:where(:not([aria-live])), .content, .paper) {
@@ -446,77 +448,67 @@
   display: inline-block;
   width: 30px;
   height: 30px;
-  background: url("./art/logo-a.svg") center / contain no-repeat;
+  background: var(--tp-seal);
+  mask: url("./art/tempo-seal.svg") center / contain no-repeat;
 }
 .tf.gateway .tp-auth-card__title::before,
 .tf .mascot {
   display: inline-block;
   flex: none;
   width: 64px;
-  aspect-ratio: 5 / 6;
-  background: url("./art/mascot-steady.svg") center / contain no-repeat;
+  aspect-ratio: 52 / 88;
+  background: url("./art/tempo-wood.svg") center / contain no-repeat;
 }
 .tf .mascot[data-pose="resting"] {
-  background-image: url("./art/mascot-resting.svg");
+  transform: rotate(-6deg);
 }
 .tf .mascot[data-pose="leaning"] {
-  background-image: url("./art/mascot-leaning.svg");
+  transform: rotate(7deg);
 }
 .tf .rail {
-  display: flex;
-  flex-direction: column;
-  position: sticky;
-  top: 0;
   height: 100dvh;
   overflow: auto;
-  gap: 16px;
-  border-inline-end: 1px solid var(--tp-line);
-  padding: 16px;
-  background: color-mix(in srgb, var(--tp-ground) 55%, transparent);
+  padding: 16px 14px;
 }
-.tf .rail .brand {
-  min-height: 32px;
+.tf .rail [data-slot="sidebar-wrapper"] {
+  min-height: 100%;
 }
-.tf .rail .jump {
-  font-size: 0.88em;
-  justify-content: flex-start;
-  font-weight: 400;
-  color: var(--tp-ink-muted);
-  background: var(--tp-paper);
-  border-color: var(--tp-line);
-  padding-inline: 10px;
-  flex: none;
+.tf .rail [data-slot="sidebar"] {
+  width: 100%;
+  height: auto;
+  gap: 20px;
+  background: transparent;
+  color: var(--tp-ink);
 }
-.tf kbd {
-  margin-inline-start: auto;
-  font-size: 0.87em;
-  white-space: nowrap;
-}
-.tf .rail nav {
-  gap: 8px;
-}
-.tf .rail nav:last-child {
-  margin-block-start: auto;
-  border-top: 1px solid var(--tp-line);
-  padding-block-start: 12px;
-}
-.tf .rail nav button {
-  font-size: 0.88em;
-  justify-content: flex-start;
+.tf .rail .line { justify-content: space-between; gap: 0; }
+/* A word that has no room gets smaller, down to 11 pixels, before it breaks or is cut. At the usual size it has room. */
+.tf .rail { container-type: inline-size; }
+.tf .rail .brand { font-size: max(11px, min(1.18em, (100cqw - 70px) / 6.1)); }
+.tf .rail button { min-height: 36px; padding: 5px 12px; }
+.tf .rail .fold { padding: 5px; min-width: 32px; }
+.tf .rail nav { gap: 2px; }
+.tf .rail nav:last-child { margin-top: auto; }
+.tf .rail :is(nav button, .jump) {
+  font-size: 1rem;
+  justify-content: start;
+  gap: 11px;
   font-weight: 400;
   color: var(--tp-ink-muted);
   border: 0;
-  border-radius: 6px;
-  padding-inline: 12px;
+  border-radius: 7px;
   text-align: start;
 }
+.tf .rail button.jump { gap: 7px; padding-inline: 8px; }
+.tf .rail kbd { font-size: .9375rem; margin-inline-start: auto; white-space: nowrap; }
 .tf .rail nav button[aria-current="page"] {
   font-weight: 600;
-  color: var(--tp-accent);
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-card);
 }
-.tf .rail .eyebrow {
-  padding-inline: 12px;
-}
+.tf .rail[data-folded="true"] :is(button span, .brand, kbd) { display: none; }
+.tf .rail[data-folded="true"] :is(button, .line) { justify-content: center; }
+.tf .phone-find { display: none; }
 .tf .topbar,
 .tf .dock {
   position: sticky;
@@ -549,7 +541,7 @@
   justify-content: center;
 }
 .tf .status .mascot {
-  width: 28px;
+  width: 22px;
 }
 .tf .avatar {
   padding: 0;
@@ -562,7 +554,7 @@
   border-radius: 50%;
   background: var(--tp-accent-wash);
   color: var(--tp-accent);
-  font: 500 0.88em var(--tp-font-mono);
+  font: 500 0.88em var(--tp-font-sans);
 }
 .tf .dock {
   display: none;
@@ -683,7 +675,7 @@
   text-align: center;
 }
 .tf .grid7 button {
-  font: 400 0.88em / 1.2 var(--tp-font-mono);
+  font: 400 0.88em / 1.2 var(--tp-font-sans);
   padding: 4px 0;
   flex-direction: column;
   border-color: var(--tp-line);
@@ -863,12 +855,12 @@
     grid-template-rows: minmax(0, 1fr) auto;
     align-items: stretch;
   }
-  .tf:not(.auth) > main {
+  .tf:not(.auth) main {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
-  .tf:not(.auth) > main > .content {
+  .tf:not(.auth) main > .content {
     min-height: 0;
     overflow-y: auto;
     scroll-padding-block: 12px;
@@ -1103,7 +1095,7 @@
 }
 .tf:is([data-screen="breathwork"], [data-screen="movement"], [data-screen="tracking"])
   strong[dir="ltr"] {
-  font: 500 2.47em var(--tp-font-mono);
+  font: 500 2.47em var(--tp-font-sans);
 }
 @media (max-width: 1080px) {
   .tf .plan-layout {
@@ -1147,7 +1139,7 @@
   justify-content: space-between;
 }
 .tf .period-nav bdi {
-  font: 500 0.88em var(--tp-font-mono);
+  font: 500 0.88em var(--tp-font-sans);
   direction: ltr;
 }
 .tf .note-row svg,
@@ -1245,7 +1237,7 @@
   color: var(--tp-ink-muted);
 }
 .tf .stats .feature {
-  font: 500 1.65em var(--tp-font-mono);
+  font: 500 1.65em var(--tp-font-sans);
   color: var(--tp-ink);
 }
 .tf .study-card {
@@ -1290,9 +1282,9 @@
   box-shadow: var(--tp-shadow-card);
 }
 .tf .composer textarea {
-  background: none;
-  border: 0;
-  padding-inline: 2px;
+  background: var(--tp-input);
+  border: 1px solid var(--tp-line-control);
+  padding: 10px 12px;
   min-height: 124px;
 }
 .tf .composer p {
@@ -1508,4 +1500,276 @@
   align-items: center;
   min-height: 44px;
   white-space: nowrap;
+}
+
+/* The desk stays still. Each sheet has its own reading position. */
+.tf:not(.auth) {
+  height: 100dvh;
+  box-shadow: var(--tp-shadow-desk);
+}
+.tf:not(.auth)::after { background: var(--light); }
+.tf:not(.auth)::before { background: url("./art/fibre.svg"); }
+.tf:not(.auth) main {
+  display: grid;
+  /* A header with large letters never makes the page wider than the window. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.tf:not(.auth) .topbar {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  min-height: 56px;
+  padding-block: 4px;
+}
+.tf:not(.auth) :is(.content, .side-coach) {
+  height: auto;
+  min-height: 0;
+  overflow: auto;
+  scroll-padding: 14px;
+  width: auto;
+  max-width: none;
+  margin: 0 18px 18px 4px;
+  padding: clamp(20px, 3vw, 42px);
+  border-radius: 18px;
+  border: 1px solid var(--tp-line);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  background: var(--tp-paper);
+  box-shadow: var(--tp-shadow-sheet);
+}
+.tf .side-coach {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tf:not(.auth) .side-coach {
+  height: calc(100% - 74px);
+  margin-top: 56px;
+  padding: 18px;
+}
+.tf .side-coach .coach-layout { grid-template-columns: minmax(0, 1fr); }
+.tf .side-coach .coach-turn p { background: transparent; padding: 0; }
+.tf .side-coach .coach-panel { position: static; }
+.tf .workspace-panes { min-width: 0; min-height: 0; }
+.tf .workspace-panes > [data-panel] > div { height: 100%; }
+.tf .workspace-panes > [data-slot="resizable-handle"] {
+  background: var(--tp-line-strong);
+  margin: 80px 8px 40px 0;
+}
+/* The resizable root sets display and flex inline. A zero-width panel still
+   exposes its controls to the tab order, so hide it completely. */
+.tf:not([data-panel="open"]) :is(#workspace-coach, [data-slot="resizable-handle"]) {
+  display: none !important;
+}
+.tf:not([data-panel="open"]) #workspace-page { flex: 1 1 100% !important; }
+.tf:not(.auth) :is(section:not([aria-live]), .paper, .proposal-card, .composer, .coach-panel) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--tp-line);
+  padding: 18px 0 0;
+  box-shadow: none;
+}
+.tf:not(.auth) fieldset > section:first-child { padding-top: 0; border-top: 0; }
+.tf :is([data-slot="card"]:not(.proposal-card), .set-card) {
+  background: var(--tp-card);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  box-shadow: var(--tp-shadow-card);
+}
+.tf [data-slot="card"] [data-slot="card"] {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.tf [data-slot]:is([role="dialog"], [role="listbox"]:not([cmdk-list]), [role="menu"]) {
+  background: var(--tp-floating);
+  color: var(--tp-ink);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  box-shadow: var(--tp-shadow-lift);
+}
+.tf [cmdk-root] { background: transparent; color: inherit; }
+.tf [cmdk-item] { min-height: 44px; font-size: 1rem; }
+.tf [cmdk-item][aria-selected="true"] { background: var(--tp-accent-wash); color: var(--tp-accent); }
+.tf :where(.content, .side-coach) [data-slot="button"][data-variant="outline"]:not([aria-current], [aria-pressed], :disabled, :hover) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tp-accent);
+}
+.tf button.primary:enabled { box-shadow: var(--tp-shadow-card); }
+.tf fieldset :has(.primary) ~ :is(.primary, :has(.primary)) .primary:enabled,
+.tf fieldset :has(.primary) ~ .primary:enabled,
+.tf fieldset .primary ~ .primary:enabled,
+.tf fieldset .primary ~ * .primary:enabled {
+  background: transparent;
+  color: var(--tp-accent);
+  box-shadow: none;
+}
+.tf :focus-visible { outline: 2px solid var(--tp-accent); outline-offset: 2px; }
+@media (min-width: 921px) {
+  .tf:has(.rail[data-folded="true"]) { grid-template-columns: 76px minmax(0, 1fr); }
+  .tf:not(.auth) .topbar .brand { display: none; }
+  .tf .topbar .status { margin-inline-start: auto; }
+}
+@media (max-width: 920px) {
+  .tf .phone-find { display: inline-flex; }
+  .tf:not(.auth) .status { display: none; }
+  .tf:not(.auth) :is(.content, .side-coach) {
+    margin: 4px 10px 0;
+    padding: 20px 16px 28px;
+  }
+  .tf:not(.auth) .side-coach { height: calc(100% - 4px); }
+  .tf[data-panel="open"] [data-slot="resizable-handle"] { display: none !important; }
+  /* The covered page keeps its drafts. Coach menus mount inside the visible pane. */
+  .tf[data-panel="open"] #workspace-page {
+    visibility: hidden;
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+  }
+  /* A popup already mounted during a resize keeps its original portal. */
+  .tf[data-panel="open"] #workspace-page :is(
+    [data-radix-popper-content-wrapper], [data-slot="dialog-overlay"], [role="dialog"]
+  ) { visibility: visible; }
+  .tf [data-slot="dialog-content"]:has(.palette-list) {
+    max-height: calc(100dvh - 112px);
+    top: calc(50% - 32px);
+  }
+  .tf[data-panel="open"] #workspace-coach { flex: 1 1 100% !important; }
+  .tf .dock { grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--tp-paper); }
+  .tf .dock button:nth-child(3) {
+    place-self: center;
+    width: 48px;
+    min-height: 48px;
+    border-radius: 14px;
+    background: var(--tp-accent);
+    color: var(--tp-on-accent);
+    box-shadow: var(--tp-shadow-card);
+  }
+  .tf .dock button[data-selected="true"] { font-weight: 700; }
+  .tf .dock { container-type: inline-size; }
+  .tf .dock button {
+    font-size: max(11px, min(max(1rem, 0.88em), ((100cqw - 8px) / 5 - 4px) / 3.4));
+    white-space: nowrap;
+  }
+}
+
+.tf :is(kbd, pre, code) { font-family: var(--tp-font-mono); }
+.tf[data-tempo-flow] :is(.day-scale button, .eyebrow, small, .tag, .count, .quiet, .chip) {
+  font-family: var(--tp-font-sans);
+  font-size: max(.9375rem, .88em);
+}
+.tf .page-head .eyebrow { text-transform: none; letter-spacing: normal; }
+.tf .page-head:has(time) :is(.eyebrow, .tag) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.tf .row button.text {
+  position: relative;
+  width: fit-content;
+}
+.tf .row button.text::after {
+  content: "";
+  position: absolute;
+  inset: 49% 2% auto 1%;
+  height: 4px;
+  background: var(--tp-ink);
+  clip-path: polygon(0 45%, 33% 21%, 96% 5%, 100% 34%, 62% 56%, 2% 91%);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.tf .row:has(input:checked) button.text::after {
+  transform: scaleX(1);
+  transition: transform 230ms var(--ease);
+}
+.tf form.message-box {
+  padding: 8px 12px;
+  border-radius: 12px;
+  gap: 2px;
+  background: var(--tp-card);
+  box-shadow: var(--tp-shadow-card);
+  border: 1px solid var(--tp-line);
+  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+}
+.tf .message-box textarea {
+  min-height: 44px;
+  max-height: 120px;
+  field-sizing: content;
+  resize: none;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  font-size: 1.0625rem;
+}
+.tf .message-tools { display: flex; align-items: center; gap: 4px; }
+.tf .message-tools [data-slot="select-trigger"] { margin-inline-end: auto; }
+.tf .message-box small:empty { display: none; }
+
+/* Stationary paper beneath each scrolling viewport, never on a scrolling child. */
+.tf:not(.auth) main,
+.tf:not(.auth) #workspace-coach > div { position: relative; isolation: isolate; }
+.tf:not(.auth, [data-plain="true"]) main::before,
+.tf:not(.auth, [data-plain="true"]) #workspace-coach > div::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 56px 18px 18px 4px;
+  border-radius: 18px;
+  background: linear-gradient(color-mix(in srgb, var(--tp-paper) 56%, transparent) 0 100%),
+    url("./art/fibre.svg"), var(--tp-paper);
+}
+.tf:not(.auth, [data-plain="true"]) :is(.content, .side-coach) { background: transparent; }
+.tf[data-plain="true"] :is(.content, .side-coach) { box-shadow: none; }
+@media (max-width: 920px) {
+  .tf:not(.auth, [data-plain="true"]) main::before { inset: 60px 10px 0; }
+  .tf:not(.auth, [data-plain="true"]) #workspace-coach > div::before { inset: 4px 10px 0; }
+}
+
+.tf .side-coach :is(.alert, .undo) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.tf .menu-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-accent);
+}
+.tf .rail[data-folded="true"] .menu-count { display: none; }
+/* The name goes when the buttons need its room. The em grows with the text size of the browser. */
+@media (max-width: 370px), (max-width: 22em) {
+  .tf:not(.auth) .topbar .brand { font-size: 0; gap: 0; }
+}
+
+.tf .waiting-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tp-accent);
+}
+
+.tf[data-tempo-flow] .coach-row {
+  flex-wrap: wrap;
+}
+.tf[data-tempo-flow] .coach-row > small {
+  flex-basis: 100%;
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea {
+  border: 1px solid var(--tp-line-control);
+  border-radius: 8px;
+  background: var(--tp-input);
+}
+
+/* Today shares its width with the rail and the resizable coach. */
+.tf[data-screen="today"] main {
+  container: today-page / inline-size;
+}
+.tf .side-coach .coach-head h1 {
+  display: none;
 }

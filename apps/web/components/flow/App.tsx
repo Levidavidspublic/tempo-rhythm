@@ -1,4 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
+import { createPortal } from "react-dom";
+import { CoachSession } from "../chat/UniversalChat";
+import { roomsApi } from "../rooms/api";
+import { useLayers } from "./shell/useLayers";
+import {
+  Activity,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type FailureCode,
   fail,
@@ -15,6 +29,11 @@ import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
 
 import { Dock, Mascot, PageTitle, Rail, TopBar, useZenTheme } from "./Zen";
+
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { Directory, entries, type Entry } from "./shell/Directory";
+
+const Find = lazy(() => import("./shell/Find"));
 
 type Props = {
   session: Extract<Session, { status: "approved" }>;
@@ -35,13 +54,18 @@ function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
 }
 
-export function Workspace({ session, path, mock, exit, invalidate }: Props) {
+export function Workspace(props: Props) {
+  return <AccountWorkspace key={props.session.account.user.id} {...props} />;
+}
+
+function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
   const [drafts] = useState(() => openDrafts(mock ? null : session.account.user.id));
   const leave = () => {
     if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
+    stopRef.current?.();
     drafts.clear();
     exit();
   };
@@ -76,7 +100,17 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const [device, setDevice] = useState<Device>(initialDevice);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  // Only the coach can use the previous snapshot, and only for display.
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    path: "", rows: {} as Tables, queue: [], connection: null,
+  });
+  const [unavailable, setUnavailable] = useState(false);
+  const pending = useRef<{
+    resource: "tasks" | "notes" | "templates";
+    ids: readonly string[];
+  } | null>(null);
+  const [receipt, setReceipt] = useState("");
+  const lastClose = useRef<{ rect: DOMRect; until: number } | null>(null);
   const route = resolve(path);
   const needsIntro = !profile?.onboardedAt;
   const screen = needsIntro ? "onboarding" : (route?.screen ?? "today");
@@ -85,19 +119,65 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
-  const go = useCallback((s: Screen, id?: string) => {
-    if (!active.current) return;
-    const url = routes[s].path.replace(":id", id ?? "");
-    if (!(mock ? resolve(url)?.valid : betaRoute(url))) return;
-    select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
-    history.pushState(null, "", url);
-    window.scrollTo(0, 0);
-  }, [mock]);
+  const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
+  const full = (screen === "coach" || screen === "chat") && valid;
+  const panel = visible && !full ? "open" : "closed";
+  const covered = narrow && panel === "open";
+  // A single React tree owns the draft in both locations. Activity pauses the
+  // hidden coach's effects so opening it reads the current task list again.
+  const [host, setHost] = useState<HTMLDivElement>();
+  const [coachNotice, setCoachNotice] = useState<string>();
+  const [stopAnswer, setStopAnswer] = useState<(() => void) | null>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => stopRef.current?.(), []);
+  const [focusDraft, requestFocus] = useState(false);
+  const pageSlot = useRef<HTMLDivElement>(null);
+  const sideSlot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!host && (full || visible)) setHost(document.createElement("div"));
+    if (!host) return;
+    // Keep the portal alive without leaving a second composer on Chat.
+    const slot = full ? pageSlot.current : panel === "open" ? sideSlot.current : null;
+    if (slot && coachNotice) setCoachNotice(undefined);
+    if (!slot) host.remove();
+    else if (host.parentNode !== slot) slot.appendChild(host);
+  });
+  const coach = () => {
+    if (full || location.pathname === routes.coach.path) {
+      requestFocus(true);
+      return;
+    }
+    if (visible) return close();
+    open();
+  };
+  useLayoutEffect(() => {
+    if (panel === "open") lastClose.current = null;
+  }, [panel]);
+  useEffect(() => {
+    if (panel === "open") document.getElementById("coach-close")?.focus();
+  }, [panel]);
+  const go = useCallback(
+    (s: Screen, id?: string) => {
+      if (!active.current) return;
+      const url = routes[s].path.replace(":id", id ?? "");
+      if (!(mock ? resolve(url)?.valid : betaRoute(url))) return;
+      select(id && !routes[s].path.includes(":") ? { screen: s, id } : undefined);
+      navigate(url, s === "coach" || s === "chat");
+      window.scrollTo(0, 0);
+    },
+    [mock, navigate]
+  );
+  const choose = (key: Entry) => {
+    if (key === "mailbox") return open("mailbox");
+    go(key === "updates" ? "agentMap" : key);
+  };
+  const more = () => open("more");
+  const nav = { go, screen, coachNotice, panel: panel === "open", coach, more };
   const invalidateRef = useRef(invalidate);
   useEffect(() => {
     invalidateRef.current = invalidate;
   }, [invalidate]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     const timer = setInterval(() => setNow(Date.now()), 15000);
     const resetSelection = () => select(undefined);
@@ -105,7 +185,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     const key = (e: KeyboardEvent) => {
       if (!needsIntro && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        go("command");
+        if (!document.querySelector('[role="dialog"]')) open("find");
       }
     };
     window.addEventListener("keydown", key);
@@ -116,27 +196,31 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       window.removeEventListener("keydown", key);
       window.removeEventListener("popstate", resetSelection);
     };
-  }, [go, needsIntro]);
+  }, [needsIntro, open]);
   useEffect(() => {
     if (needsIntro && path !== "/onboarding") history.replaceState(null, "", "/onboarding");
     if (!needsIntro && (screen === "onboarding" || isAuth(screen)))
       history.replaceState(null, "", "/today");
   }, [path, screen, needsIntro]);
-  const report = useCallback((err: unknown) => {
-    if (!active.current) return;
-    const code = reason(err);
-    if (["session", "approval", "forbidden"].includes(code)) {
-      drafts.clear();
-      invalidateRef.current();
-      return;
-    }
-    setFailure(code);
-  }, [drafts]);
+  const report = useCallback(
+    (err: unknown) => {
+      if (!active.current) return;
+      const code = reason(err);
+      if (["session", "approval", "forbidden"].includes(code)) {
+        invalidateRef.current();
+        return;
+      }
+      setFailure(code);
+    },
+    []
+  );
   const load = useCallback(async () => {
     const seq = ++gen.current;
     const rows = {} as Tables;
     try {
-      const reads = valid ? routes[screen].read : [];
+      const reads = new Set(valid ? routes[screen].read : []);
+      const check = pending.current;
+      if (check) reads.add(check.resource);
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
           let data = await client.list(uid, key);
@@ -156,10 +240,18 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       const connection =
         screen === "integrations" && valid ? await client.connectionStatus(uid) : null;
       if (seq !== gen.current || !active.current) return;
+      if (check) {
+        const found = rows[check.resource].filter((row) => check.ids.includes(row._id)).length;
+        setReceipt(found
+          ? `Found ${found} of ${check.ids.length} records. Check them before saving again.`
+          : "No matching records found. You can try saving again.");
+        pending.current = null;
+      }
       setSnapshot({ path, rows, queue, connection });
+      setUnavailable(false);
     } catch (e) {
       if (seq === gen.current) {
-        setSnapshot(undefined);
+        setUnavailable(true);
         report(e);
       }
     }
@@ -167,6 +259,7 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
+    setReceipt("");
     void load();
     return () => {
       gen.current++;
@@ -177,8 +270,50 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     const timer = setTimeout(() => setSaved(false), 2600);
     return () => clearTimeout(timer);
   }, [saved]);
-  const data = snapshot?.path === path ? snapshot : undefined;
-  const pref = data?.rows.user_preferences[0];
+  const data = !unavailable && snapshot.path === path ? snapshot : undefined;
+  const inMore = dialog === "more";
+  const [counts, count] = useState<{ notifications?: number; needsYou?: number }>({});
+  useEffect(() => {
+    if (mock || !data || needsIntro) return;
+    let live = true;
+    const notifications = (!inMore && data.rows.notifications) || client.list(uid, "notifications");
+    void Promise.allSettled([notifications, roomsApi({ op: "needs_you" })]).then(
+      ([inbox, needs]) => {
+        if (!live) return;
+        count({
+          notifications:
+            inbox.status === "fulfilled" ? inbox.value.filter((n) => !n.readAt).length : undefined,
+          needsYou:
+            needs.status === "fulfilled" && Array.isArray(needs.value.items)
+              ? needs.value.items.length
+              : undefined,
+        });
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, uid, data, mock, needsIntro, inMore]);
+  // The URL may already say /coach while its page fieldset is still loading.
+  // Wait for the live slot, including the first settings read, before focusing.
+  useEffect(() => {
+    const slot = pageSlot.current;
+    if (!focusDraft || !full || !data || !slot || busy) return;
+    const focus = () => {
+      const field =
+        slot.querySelector<HTMLTextAreaElement>('[data-component=Composer] textarea') ??
+        slot.querySelector("textarea");
+      if (!field) return false;
+      field.focus();
+      requestFocus(false);
+      return true;
+    };
+    if (focus()) return;
+    const observer = new MutationObserver(focus);
+    observer.observe(slot, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [focusDraft, full, data, busy]);
+  const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const theme = useZenTheme(pref?.theme);
   const ops = operations(client, uid, (item) => {
@@ -190,8 +325,15 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
   });
   const reloadNeeded =
     failure && ["stale", "conflict", "missing", "expired", "unconfirmed"].includes(failure);
-  const run: View["run"] = async (write, after) => {
-    if (lock.current || reloadNeeded) return;
+  // A Coach action belongs to this account even if its starting page goes away.
+  // Refresh only the current route. Other screens still discard stale callbacks.
+  const currentLoad = useRef(load);
+  useLayoutEffect(() => {
+    currentLoad.current = load;
+  }, [load]);
+  const run = async (write: () => Promise<unknown>, after?: () => void, fromCoach = false) => {
+    if (!data || lock.current || reloadNeeded) return;
+    setReceipt("");
     const seq = gen.current;
     lock.current = true;
     setBusy(true);
@@ -199,21 +341,34 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
     setSaved(false);
     try {
       await write();
-      if (!active.current || seq !== gen.current) return;
+      if (!active.current || (!fromCoach && seq !== gen.current)) return;
       after?.();
       setSaved(true);
-      await load();
+      await currentLoad.current();
     } catch (e) {
-      if (seq === gen.current) report(e);
+      if (!active.current || (!fromCoach && seq !== gen.current)) return;
+      if (reason(e) === "unconfirmed" && (full || panel === "open")) {
+        const { resource } = e as Failure;
+        const ids = reconciliationIds(e as Failure, uid);
+        if (ids.length && (resource === "tasks" || resource === "notes" || resource === "templates"))
+          pending.current = { resource, ids };
+      }
+      report(e);
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);
     }
   };
-  const view: View | undefined = data && {
+  const reload = () => {
+    setFailure(undefined);
+    if (reloadNeeded) setUnavailable(true);
+    void load();
+  };
+  const view: View = {
     failure,
+    reload,
     ...ops,
-    ...data,
+    ...snapshot,
     go,
     uid,
     screen,
@@ -259,20 +414,53 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
               ? "Please wait before trying again."
               : "Couldn’t complete this request. Please retry."}
       <Button
-        onClick={() => {
-          setFailure(undefined);
-          if (reloadNeeded) setSnapshot(undefined);
-          void load();
-        }}
+        onClick={reload}
       >
         Reload
       </Button>
     </div>
-  ) : null;
+  ) : (
+    <>
+      {receipt && data && <output>{receipt}</output>}
+      {data && last && (
+        <div className="undo">
+          <output>Change saved</output>
+          <Button
+            disabled={busy}
+            disabledReason="Saving changes…"
+            onClick={() =>
+              run(
+                async () => {
+                  if (Date.now() >= last.expiresAt) fail("expired");
+                  await last.restore();
+                },
+                () => setUndo((prev) => prev.filter((u) => u !== last))
+              )
+            }
+          >
+            Undo
+          </Button>
+        </div>
+      )}
+      {saved && !last && <output className="saved">Saved</output>}
+    </>
+  );
   return (
     <div
+      onClickCapture={(event) => {
+        // A second tap can land on Sign out as the phone panel disappears.
+        const tap = lastClose.current;
+        if (panel === "open" || !tap || !event.detail || event.timeStamp > tap.until) return;
+        const { left, right, top, bottom } = tap.rect;
+        if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       data-tempo-flow=""
       data-screen={screen}
+      data-panel={panel}
+      data-covered={covered}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
       lang="en"
@@ -285,59 +473,192 @@ export function Workspace({ session, path, mock, exit, invalidate }: Props) {
       <a className="skip" href="#flow-content">
         Skip to content
       </a>
-      {!needsIntro && <Rail screen={screen} go={go} />}
-      <main>
-        <TopBar
-          name={profile?.name ?? ""}
-          intro={needsIntro}
-          mock={mock}
-          go={go}
-          exit={leave}
-        />
-        <div
-          key={path}
-          className="content"
-          tabIndex={-1}
-          id="flow-content"
-          aria-describedby={failure ? "flow-error" : undefined}
-        >
-          {needsIntro && <Mascot />}
-          <PageTitle screen={screen} day={cal.date(now)} />
-          {feedback}
-          {last && (
-            <div className="undo">
-              <span>Change saved</span>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  run(
-                    async () => {
-                      if (Date.now() >= last.expiresAt) fail("expired");
-                      await last.restore();
-                    },
-                    () => setUndo((prev) => prev.filter((u) => u !== last))
-                  )
-                }
-              >
-                Undo
-              </Button>
+      {!needsIntro && <Rail {...nav} counts={counts} find={() => open("find")} />}
+      {/* Overlapping phone panes have no resize target. A hidden separator still captures pointerdown. */}
+      <ResizablePanelGroup className="workspace-panes" disabled={narrow || panel !== "open"}>
+        <ResizablePanel id="workspace-page" minSize="43%">
+          <main>
+            <TopBar
+              name={profile?.name ?? ""}
+              intro={needsIntro}
+              waiting={!!(counts.notifications || counts.needsYou)}
+              more={needsIntro ? undefined : more}
+              find={needsIntro ? undefined : () => open("find")}
+              mock={mock}
+              go={go}
+              exit={leave}
+            />
+            <div
+              key={path}
+              className="content"
+              tabIndex={-1}
+              id="flow-content"
+              aria-describedby={failure ? "flow-error" : undefined}
+            >
+              {needsIntro && <Mascot />}
+              <PageTitle screen={screen} day={cal.date(now)} />
+              {!covered && feedback}
+              {stopAnswer && !full && !visible && (
+                <div className="line">
+                  <output>Waiting for Coach…</output>
+                  <Button onClick={stopAnswer}>Stop</Button>
+                </div>
+              )}
+              {data || full ? (
+                <Context.Provider value={view}>
+                  <Drafts.Provider value={drafts}>
+                    {/* More and Find also portal here. A pending page read only locks Coach. */}
+                    <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={!data || busy}>
+                      {!valid ? (
+                        <Missing />
+                      ) : needsIntro ? (
+                        <Onboarding />
+                      ) : full ? (
+                        <div ref={pageSlot} />
+                      ) : screen === "command" ? (
+                        <Directory choose={choose} />
+                      ) : (
+                        <Content screen={screen} />
+                      )}
+                    </fieldset>
+                  </Drafts.Provider>
+                </Context.Provider>
+              ) : (
+                !failure && <output>Loading…</output>
+              )}
             </div>
-          )}
-          {saved && !last && <output className="saved">Saved</output>}
-          {view ? (
-            <Context.Provider value={view}>
-              <Drafts.Provider value={drafts}>
-                <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={busy}>
-                  {!valid ? <Missing /> : needsIntro ? <Onboarding /> : <Content screen={screen} />}
-                </fieldset>
-              </Drafts.Provider>
-            </Context.Provider>
-          ) : (
-            !failure && <output>Loading…</output>
-          )}
-        </div>
-      </main>
-      {!needsIntro && <Dock screen={screen} go={go} />}
+          </main>
+        </ResizablePanel>
+        {host && <ResizableHandle aria-label="Resize coach" />}
+        {host && (
+          <ResizablePanel id="workspace-coach" defaultSize="39%" minSize="32%" maxSize="55%">
+            <aside
+              aria-label="Coach panel"
+              className="side-coach"
+              onKeyDown={(event) => {
+                if (
+                  !full &&
+                  event.key === "Escape" &&
+                  !event.defaultPrevented &&
+                  !document.querySelector('[role="dialog"], [role="listbox"]')
+                )
+                  close();
+              }}
+            >
+              <div className="line">
+                <h2 className="grow">Coach</h2>
+                <Button className="quiet-button" id="coach-close" onClick={(event) => {
+                  if (covered && lastClose.current) return;
+                  if (covered)
+                    lastClose.current = { rect: event.currentTarget.getBoundingClientRect(), until: event.timeStamp + 400 };
+                  close();
+                }}>
+                  Close coach
+                </Button>
+              </div>
+              {covered && feedback}
+              <fieldset disabled={!data || busy || !!reloadNeeded}>
+                <div ref={sideSlot} />
+                {createPortal(
+                  <Activity mode={full || panel === "open" ? "visible" : "hidden"}>
+                    <Drafts.Provider value={drafts}>
+                      {!data && (
+                        <output>
+                          {failure ? "Page unavailable." : "Loading the page…"} Your draft is here.
+                          You can read it while editing and saving are paused.
+                        </output>
+                      )}
+                      <CoachSession.Provider value={{
+                        pending(stop) {
+                          stopRef.current = stop;
+                          setStopAnswer(() => stop);
+                        },
+                        completed(success) {
+                          if (!host.isConnected)
+                            setCoachNotice(success ? "Coach answered" : "Coach could not answer");
+                          return host.isConnected;
+                        },
+                      }}>
+                        <CoachContent
+                          view={{ ...view, run: (write, after) => run(write, after, true) }}
+                          available={!!data}
+                        />
+                      </CoachSession.Provider>
+                    </Drafts.Provider>
+                  </Activity>,
+                  host
+                )}
+              </fieldset>
+            </aside>
+          </ResizablePanel>
+        )}
+      </ResizablePanelGroup>
+      {!needsIntro && <Dock {...nav} />}
+      {dialog && (
+        <Suspense fallback={<output>Loading…</output>}>
+          <Find
+            key={dialog}
+            list={entries(mock, !!account.access?.isAdmin)}
+            email={account.user.email}
+            mailbox={dialog === "mailbox"}
+            choose={choose}
+            narrow={narrow}
+            more={dialog === "more"}
+            current={screen}
+            counts={counts}
+            close={close}
+          />
+        </Suspense>
+      )}
     </div>
+  );
+}
+
+// Keep the coach mounted across page loads. Its settings are independent of the page's read list.
+function CoachContent({ view, available }: { view: View; available: boolean }) {
+  const { client, uid, rows } = view;
+  const [settings, set] = useState<Tables["coach_settings"]>();
+  const [failed, failRead] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    const read =
+      rows.coach_settings && !attempt
+        ? Promise.resolve(rows.coach_settings)
+        : client.list(uid, "coach_settings");
+    read.then(
+      (result) => {
+        if (current) {
+          set(result);
+          failRead(false);
+        }
+      },
+      () => {
+        if (current) failRead(true);
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, uid, rows, attempt]);
+  return (
+    <>
+      {failed && <Button onClick={() => retry((n) => n + 1)}>Retry loading coach settings</Button>}
+      {!settings && !failed && <output>Loading…</output>}
+      {settings && (
+        <Context.Provider
+          value={{
+            ...view,
+            id: view.screen === "coach" ? view.id : "",
+            screen: "coach",
+            rows: { ...rows, coach_settings: settings },
+          }}
+        >
+          <fieldset disabled={!available || failed}>
+            <Content screen="coach" />
+          </fieldset>
+        </Context.Provider>
+      )}
+    </>
   );
 }

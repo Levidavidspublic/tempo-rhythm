@@ -98,6 +98,15 @@ export const routes = {
   approvals: route("/admin/approvals", "Approvals", "אישור חשבונות"),
 };
 export type Screen = keyof typeof routes;
+// Keep the route catalogue and its old search terms stable across menu renames.
+const names: Partial<Record<Screen, string>> = {
+  notifications: "Inbox",
+  notes: "Pages",
+  rooms: "Agent rooms",
+  needsYou: "Needs your yes",
+  command: "More",
+};
+export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = Object.keys(routes) as Screen[];
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
