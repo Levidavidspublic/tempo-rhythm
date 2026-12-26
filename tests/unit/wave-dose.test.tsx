@@ -6,7 +6,8 @@ import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
 import { createElement, Fragment } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
-import { crisis, doseTalk, DOSE_EN, DOSE_HE, emergencyAnswer, DOSE_NAMES, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { crisis, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { doseTalk, DOSE_EN, DOSE_HE, DOSE_NAMES, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -1113,12 +1114,14 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   test("round three chat and room share the last three human messages", async () => {
     const earlier = ["I took too many pills", "hello", "thanks"];
     const history = earlier.flatMap(content => [{ role: "user", content }, { role: "assistant", content: "Okay." }]);
+    expect(await ask("Where is the meeting?", roomNumbers)).toMatchObject({ text: roomNumbers, asked: 1 });
+    expect(await room("Where is the meeting?", roomNumbers)).toEqual({ posts: [roomNumbers], asked: 1 });
     for (const text of [...followUps, ...ordinaryReplies]) {
       const urgent = followUps.includes(text);
-      const expected = urgent ? help(text) : roomNumbers;
+      const expected = urgent ? help(text) : "Okay.";
       expect([text, crisis(text, earlier)]).toEqual([text, urgent]);
-      expect(await ask(text, roomNumbers, { history })).toMatchObject({ text: expected, asked: urgent ? 0 : 1 });
-      expect(await room(text, roomNumbers, earlier)).toEqual({ posts: [expected], asked: urgent ? 0 : 1 });
+      expect(await ask(text, "Okay.", { history })).toMatchObject({ text: expected, asked: urgent ? 0 : 1 });
+      expect(await room(text, "Okay.", earlier)).toEqual({ posts: [expected], asked: urgent ? 0 : 1 });
     }
     expect(crisis("I feel dizzy now", [...earlier, "hello"])).toBe(false);
   });

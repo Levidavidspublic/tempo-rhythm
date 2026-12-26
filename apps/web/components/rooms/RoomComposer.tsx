@@ -4,7 +4,7 @@
 // Layout follows the mention references in the universal chat spec; the look is Tempo's own classes.
 import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { Help } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/dose";
+import { crisis } from "@/lib/ai/crisis";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   activeMention,

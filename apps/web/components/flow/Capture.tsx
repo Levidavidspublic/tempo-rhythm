@@ -3,7 +3,7 @@ import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
-import { crisis } from "@/lib/ai/dose";
+import { crisis } from "@/lib/ai/crisis";
 import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, To, useFlow } from "./ui";

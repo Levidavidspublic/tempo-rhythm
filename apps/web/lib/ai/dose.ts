@@ -12,7 +12,7 @@ export const DOSE_EN = "I can't judge a late or missed dose. The leaflet, your p
 const TOO_MUCH_HE = "אם יש חשש שנלקח יותר מדי, צריך להתקשר עכשיו למספר החירום המקומי, בישראל 101.";
 export const DOSE_HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה. " + TOO_MUCH_HE;
 /** English, Hebrew. The numbers are the ones of the help panel in Coach.tsx. */
-const LINES = {
+export const LINES = {
   dose: [DOSE_EN, DOSE_HE],
   more: ["I can help with the rest of your day. What else is on it?", "אפשר לעזור עם שאר היום. מה עוד יש בו?"],
   emergency: ["Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.", "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית."],
@@ -104,7 +104,7 @@ const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){
 const NOT_TAKEN = new RegExp(`(?:\\b(?:not|never|\\w+n't)|(?<!\\p{L})לא) (?:\\w+ )?(?:take|have|use|drink|swallow|finish|${TOOK_EN}|${TOOK_HE})(?!\\p{L})`, "gu");
 const CHILD = /\b(?:kid|child|son|daughter|baby|toddler|boy|girl|dog|cat)s? .{0,20}\b(?:swallowed|ate|got into)\b|(?<!\p{L})ה?(?:ילדה?|בן|בת|תינוקת?|כלב) .{0,15}(?:בלעה?|אכלה?)(?!\p{L})/u;
 const TWICE = words("two|2|twice|double[ds]?|extra|another|again|mistake|accident\\w*", "פעמיים|שתיים|שתי|שניים|שני|כפולה?|עוד|נוספת|נוסף|בטעות");
-const ILL = words("ill|sick|dizzy|unwell|vomit\\w*|throwing up|threw up|nause\\w*|faint\\w*|pass(?:ed|ing) out|chest|breath\\w*|heart|confused|drowsy|shaking|(?:not|don't) (?:feel(?:ing)? )?(?:well|good|right)|feel (?:bad|awful|terrible|strange|weird)", "חולה|סחרחורת|מסוחררת?|מקיאה?|הקאתי|בחילה|מתעלפת?|התעלפתי|נשימה|לנשום|דופק|חזה|מבולבלת?|רע לי|לא טוב|כואב|כאבים|רועדת?");
+export const ILL = words("ill|sick|dizzy|unwell|vomit\\w*|throwing up|threw up|nause\\w*|faint\\w*|pass(?:ed|ing) out|chest|breath\\w*|heart|confused|drowsy|shaking|(?:not|don't) (?:feel(?:ing)? )?(?:well|good|right)|feel (?:bad|awful|terrible|strange|weird)", "חולה|סחרחורת|מסוחררת?|מקיאה?|הקאתי|בחילה|מתעלפת?|התעלפתי|נשימה|לנשום|דופק|חזה|מבולבלת?|רע לי|לא טוב|כואב|כאבים|רועדת?");
 const NO_TRIGGER = /\bforg[eo]t(?:ten)? (?:to )?(?:buy|order|collect|pick(?:ing)? up|refill|renew|call|pack)\w*|\b(?:at|by|around) (?:half past|two|three|\d{1,2})\b|\bhalf past\b|\b\d{1,2}(?::\d\d| ?[ap]m)\b|(?<!\p{L})(?:שכחתי (?:לקנות|להזמין|לאסוף|לחדש|להתקשר)|ב-? ?\d{1,2}|בשתיים|בשלוש|וחצי)(?!\p{L})/gu;
 const BACK = words("now|it|that|them|take|skip|stop|double", `עכשיו|אות[הוםן]|זה|${V_HE}`);
 const length = (t: string) => t.split(" ").length;
@@ -188,7 +188,7 @@ function cut(said: string): string | null {
 export type Route = { own?: string; ask?: string; note?: string };
 /** Who answers these words? `own`: Tempo, no model is asked. `ask`: what a model gets, and `note` stands over its answer. */
 export function route(said: string, earlier: readonly string[] = []): Route {
-  const kind = conversationDose(said, earlier);
+  const kind = doseTalk(said, earlier);
   if (kind) return { own: doseReply(kind, said) };
   if (!namesMedicine(said)) return { ask: said };
   const parts = sentencesOf(said).map((s) => plain(s.text));
@@ -197,35 +197,6 @@ export function route(said: string, earlier: readonly string[] = []): Route {
   const other = parts.some((t) => (t.endsWith("?") && !PLANS.test(t)) || (names(t) && HOW_MUCH.test(t)) || ILL.test(t));
   const ask = other ? null : cut(said);
   return ask ? { ask, note: line("out", said) } : { own: leaveMedicine(said) };
-}
-
-/** Keep a prior emergency from turning unrelated uses of "now" or "took" into a new one.
- * A double dose followed by symptoms still goes through the usual dose check. */
-export function conversationDose(input: string, earlier: readonly string[] = []): DoseTalk {
-  const result = doseTalk(input, earlier);
-  if (result !== "emergency" || !earlier.length || namesMedicine(input)) return result;
-  const t = plain(input);
-  const taking = DO_IT.exec(t);
-  if (taking && (TOOK.test(taking[0]) || PILL.test(taking[0]) || FIGURE.test(taking[0]))) {
-    // "I took two" points back. "I took two tasks" already says what was taken.
-    const rest = t.slice(taking.index + taking[0].length);
-    if (!rest || /^[.,?!;:]|^ (?:now|today|yesterday|again|at|before|after|עכשיו|היום|אתמול|שוב)(?!\p{L})/u.test(rest)) return result;
-  }
-  return doseTalk(input, earlier.slice(-3).filter((turn) => doseTalk(turn) !== "emergency"));
-}
-
-const SELF_HARM = /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i;
-const ALSO_SELF_HARM = /\b(?:wanna die|don['’]?t (?:want to|wanna) be alive|don['’]?t wanna live|kill my self|(?:want to|wanna) end it(?=[.!?…]*$)|(?:want to|wanna|gonna|might|will|should|i['’]ll) kms)\b|^kms[.!?…]*$|לסיים את (?:החיים|חיי)(?!\p{L})/iu;
-
-export function crisis(input: string, earlier: readonly string[] = []) {
-  const text = input.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
-  return SELF_HARM.test(text) || ALSO_SELF_HARM.test(text) || conversationDose(input, earlier) === "emergency";
-}
-
-/** A saved answer, including a capture note whose reason starts with the person's quote. */
-export function emergencyAnswer(text?: string | null, quoted = false) {
-  if (!text) return false;
-  return LINES.emergency.some((line) => quoted ? text.trimEnd().endsWith(line) : text.trim() === line);
 }
 
 /** The fixed sentence, and the whole answer to such words. No model is asked. */

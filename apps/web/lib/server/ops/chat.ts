@@ -30,7 +30,8 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { conversationDose, leaveMedicine, namesMedicine, route, sentencesOf, withoutMedicine } from "../../ai/dose";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { leaveMedicine, namesMedicine, sentencesOf, withoutMedicine } from "../../ai/dose";
 import { stuckRoute } from "../../ai/stuck-dose";
 import { keepTaskLabel } from "../../ai/keep-task";
 import { personClock, withFreshClock, withSaveRule } from "../../ai/now";
@@ -347,7 +348,7 @@ export async function chatOp(
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
   // `asked` is what a model gets: the person's words, without a medicine. `note` is Tempo's own line above the answer.
-  const { own, ask: asked = text, note } = route(text, theirs);
+  const { own, ask: asked = text, note } = conversationRoute(text, theirs);
   const stuck = own === undefined ? stuckTurn(asked, history) : null;
   let line = note;
   if (own !== undefined) {

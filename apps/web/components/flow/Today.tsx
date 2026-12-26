@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnswerText, Help } from "@/components/coach-crisis/Help";
-import { crisis, emergencyAnswer } from "@/lib/ai/dose";
+import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";

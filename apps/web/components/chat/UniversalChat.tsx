@@ -8,7 +8,7 @@
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/dose";
+import { crisis } from "@/lib/ai/crisis";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,

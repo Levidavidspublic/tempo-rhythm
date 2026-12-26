@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { conversationDose, leaveMedicine, route, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
@@ -396,7 +397,7 @@ export type Skip = { rules?: boolean; hops?: boolean };
  * of it. What an app gives back is the person's own data and does not come through here.
  */
 function safeReply(reply: Reply, talks: string[][]): Reply {
-  const own = talks.map((talk) => route(talk.at(-1) ?? "", talk.slice(0, -1)).own);
+  const own = talks.map((talk) => conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own);
   const kinds = talks.map((talk) => conversationDose(talk.at(-1) ?? "", talk.slice(0, -1)));
   const fixed = own[kinds.indexOf("emergency")] ?? own[kinds.indexOf("dose")] ?? own.find((text) => text);
   if (fixed) return { kind: reply.kind === "progress" ? "progress" : "final", text: fixed };
@@ -404,7 +405,7 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
   // Over a plan stands Tempo's own line: what it leaves out, and where help is.
-  const { note } = route(last, talk.slice(0, -1));
+  const { note } = conversationRoute(last, talk.slice(0, -1));
   const safe = (text: string) => {
     if (!text.trim()) return "";
     const left = withoutMedicine(text, { said: all });
@@ -528,7 +529,7 @@ async function runAgent(
   });
   aborted.catch(() => undefined);
   const talk = talkUpTo(snap.messages, message);
-  const words = route(talk.at(-1) ?? "", talk.slice(0, -1));
+  const words = conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1));
   const env: Envelope = {
     contract: "tempo-room/v1",
     turnId: turn.turn_id,

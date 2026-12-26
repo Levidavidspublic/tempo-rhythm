@@ -15,7 +15,7 @@ export const followUps = [
   "what now?", "is that dangerous?", "will I be ok?", "I took", "Should I take another?",
   "אני לא מצליח לנשום", "אני מסוחררת", "מה לעשות עכשיו?", "לקחתי עוד שניים", "לקחת עוד?",
   "עוד", "שוב", "עוד אחד", "יש לי בחילה", "אני רועדת", "הראייה מטושטשת", "זה מסוכן?", "אני אהיה בסדר?",
-  "אני עומד להתעלף", "כואב לי בחזה", "אני ישנונית", "לקחתי",
+  "Can I have another?", "I took it at noon", "Should I take some?", "לקחתי עוד שתיים", "אני עומד להתעלף", "כואב לי בחזה", "אני ישנונית", "לקחתי",
 ];
 
 export const ordinaryReplies = [

@@ -681,7 +681,7 @@ async function helpPage(screen = "coach") {
   if (screen === "room") await page.addScriptTag({ content: 'window.historyMessages=[{id:"old",sender_kind:"human",body:"I took too many pills"}]' });
   await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const box = page.locator("textarea").first();
+  const box = page.locator(screen === "room" ? "textarea" : "[data-component=Composer] textarea");
   await box.waitFor();
   return { page, button, box, calls };
 }

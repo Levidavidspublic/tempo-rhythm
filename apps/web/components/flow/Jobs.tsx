@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/dose";
+import { crisis } from "@/lib/ai/crisis";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
