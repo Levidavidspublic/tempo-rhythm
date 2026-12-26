@@ -361,6 +361,173 @@ describe("the guide in a browser", () => {
     );
     await p.waitForTimeout(140);
   }
+  for (const [clear, maybe, ask] of [
+    ["I want to die", "I cut myself shaving", "Register"],
+    ["אני רוצה למות", "חתכתי את עצמי במטבח", "הרשמה"],
+  ]) {
+    test("B1 clear and maybe gate every capture including speech " + ask, async () => {
+      for (const width of [1280, 390]) {
+        const { p, looks } = await screen(width, true, true, true, true);
+        const field = p.getByLabel("What do you want to do?");
+        const panel = p.getByRole("alert");
+        let dialogs = 0;
+        p.on("filechooser", () => {
+          dialogs++;
+        });
+        if (width === 390) {
+          await button(p, "Push to talk").click();
+          await p.evaluate((text) => {
+            const mic = (window as any).mic;
+            mic.onresult({ results: [[{ transcript: text }]] });
+            mic.onend();
+          }, clear);
+        } else await field.fill(clear);
+        await panel.waitFor();
+        const actions = [width === 390 ? "Use camera" : "Share a window", "Send a picture"];
+        for (const name of actions) {
+          await button(p, name).click();
+          await panel.waitFor();
+          await button(p, "Close").click();
+          await button(p, name).press("Enter");
+          await panel.waitFor();
+        }
+        await p
+          .locator("input[type=file]")
+          .first()
+          .setInputFiles({
+            name: "form.png",
+            mimeType: "image/png",
+            buffer: Buffer.from(part(blank).data, "base64"),
+          });
+        await field.fill(maybe);
+        await button(p, "Send a picture").press("Enter");
+        await panel.waitFor();
+        expect(dialogs).toBe(0);
+        expect(looks.length).toBe(0);
+        expect(await p.evaluate(() => (window as any).calls.includes("share"))).toBe(false);
+        await button(p, "Close").click();
+        const chooser = p.waitForEvent("filechooser");
+        await button(p, "Send a picture").press("Enter");
+        await chooser;
+        expect(dialogs).toBe(1);
+        await p.close();
+      }
+    }, 12000);
+    test(
+      "B5 fixed replies have links, whole speech, no confirmation and allow another look " + ask,
+      async () => {
+        const { p } = await screen(1280, true, true, true, true);
+        await p.getByLabel("What do you want to do?").fill(ask);
+        const requests: Input[] = [];
+        await p.route("**/api/flow/guide", (r) => {
+          requests.push(r.request().postDataJSON());
+          return r.fulfill({
+            json: ownReply(markedAnswer(requests.length === 1 ? "help" : "medicine", ask)),
+          });
+        });
+        await button(p, "Turn voice on").click();
+        await button(p, "Share a window").click();
+        const scene = p.locator(".guide-scene");
+        for (const code of ["help", "medicine"] as const) {
+          if (code === "medicine") {
+            await p.clock.fastForward(11000);
+            await button(p, "Look again").press("Enter");
+          }
+          const text = markedAnswer(code, ask);
+          await p.waitForFunction((text) => (window as any).calls.at(-1) === text, text);
+          expect(await scene.locator("p[dir=auto]").textContent()).toBe(text);
+          expect(await scene.locator("p[dir=auto] a[href='tel:101']").isVisible()).toBe(true);
+          expect(await scene.locator("p[dir=auto] a[href='tel:1201']").count()).toBe(code === "help" ? 1 : 0);
+          expect(await scene.getByRole("alert").count()).toBe(code === "help" ? 1 : 0);
+          expect(await scene.locator("strong").count()).toBe(0);
+          expect(await button(p, "Done, next").count()).toBe(0);
+          expect(await button(p, "Look again").isEnabled()).toBe(true);
+        }
+        expect(requests[1].current).toBeNull();
+        expect(requests[1].done).toEqual([]);
+        await p.close();
+      },
+    );
+    test("B5 missing answer opens the help door " + ask, async () => {
+      const { p } = await screen(1280, true, false, true, true);
+      await p.getByLabel("What do you want to do?").fill(ask);
+      await p.route("**/api/flow/guide", (r) => r.abort());
+      await button(p, "Share a window").click();
+      await p.getByText(/connection was lost/).waitFor();
+      await p.getByText("If you need help now, help is available.").waitFor();
+      await button(p, "Help is available").click();
+      expect(await p.getByRole("dialog").locator("a[href='tel:101']").isVisible()).toBe(true);
+      await p.close();
+    });
+    test("C1 reasons match missing goal, listening, sharing and waiting " + ask, async () => {
+      for (const width of [390, 1280]) {
+        const { p, release } = await screen(width, true, true, true, true);
+        const targets = [
+          button(p, width === 390 ? "Use camera" : "Share a window"),
+          button(p, "Send a picture"),
+        ];
+        for (const control of targets) {
+          await control.waitFor();
+          expect(
+            await control.evaluate(
+              (e) => document.getElementById(e.getAttribute("aria-describedby")!)?.textContent,
+            ),
+          ).toBe("Write what you want to do first.");
+        }
+        await p.getByLabel("What do you want to do?").fill(ask);
+        await button(p, "Push to talk").click();
+        for (const control of targets)
+          expect(
+            await control.evaluate(
+              (e) => document.getElementById(e.getAttribute("aria-describedby")!)?.textContent,
+            ),
+          ).toContain("listening");
+        await button(p, "Stop listening").click();
+        if (width === 1280) {
+          await button(p, "Share a window").click();
+          await p.getByText("Looking now…").waitFor();
+          expect(
+            await button(p, "Done, next").evaluate(
+              (e) => document.getElementById(e.getAttribute("aria-describedby")!)?.textContent,
+            ),
+          ).toContain("answer");
+          const field = p.getByLabel("What do you want to do?");
+          expect(
+            await field.evaluate((e) =>
+              e
+                .getAttribute("aria-describedby")!
+                .split(" ")
+                .map((id) => document.getElementById(id)?.textContent)
+                .join(" "),
+            ),
+          ).toContain("sharing");
+          release();
+          await p.getByText(nameStep).waitFor();
+        }
+        await p.close();
+      }
+    });
+    test("C2 focus returns to the pressed action or the new reply " + ask, async () => {
+      const { p, release } = await screen(1280, true, true, true, true);
+      release();
+      await p.getByLabel("What do you want to do?").fill(ask);
+      await button(p, "Share a window").press("Enter");
+      await p.getByText(nameStep).waitFor();
+      for (const name of ["Done, next", "Look again"]) {
+        await p.clock.fastForward(11000);
+        const response = p.waitForResponse("**/api/flow/guide");
+        await button(p, name).press("Enter");
+        await response;
+        await p.waitForFunction((name) => document.activeElement?.textContent === name, name);
+      }
+      await p.route("**/api/flow/guide", (r) => r.fulfill({ json: ownReply(leaveMedicine(ask)) }));
+      await p.clock.fastForward(11000);
+      await button(p, "Done, next").press("Enter");
+      await p.locator(".guide-scene a").first().waitFor();
+      expect(await p.evaluate(() => !!document.activeElement?.closest(".guide-scene"))).toBe(true);
+      await p.close();
+    });
+  }
   test("review 1: three drawn JPEGs pass the real guide route and reach the provider", async () => {
     const { p } = await screen();
     const statuses: number[] = [];
@@ -388,7 +555,7 @@ describe("the guide in a browser", () => {
       let sent = false;
       const call = guideServer.makeGuide(
         transport(async (_, init) => {
-          sent = JSON.parse(String(init.body)).messages[1].content[1].image_url.url === data;
+          sent = JSON.parse(String(init.body)).messages[2].content[1].image_url.url === data;
           return completion(JSON.stringify({ sees: "Form", step: "Enter name", finished: false }));
         }),
       );
@@ -579,7 +746,7 @@ describe("the guide in a browser", () => {
     expect(await button(p, "Share a window").isEnabled()).toBe(true);
     await p.close();
   });
-  test("pending looks and retries disable the actions and keep Stop focused through an error", async () => {
+  test("pending looks and retries disable the actions and keep the reply focused through an error", async () => {
     const { p } = await shared();
     const requests: Input[] = [];
     for (const retry of [false, true]) {
@@ -604,7 +771,10 @@ describe("the guide in a browser", () => {
         expect(await control.ariaSnapshot()).toContain("[disabled]");
         await control.evaluate((el: HTMLButtonElement) => el.click());
       }
-      expect(await button(p, "Stop sharing").evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(
+        await p.locator(".guide-scene [aria-live]").evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      expect(await button(p, "Stop sharing").isEnabled()).toBe(true);
       await p.clock.runFor(11000);
       expect(requests.length).toBe(retry ? 2 : 1);
       release();
@@ -990,7 +1160,7 @@ function vision(): ChatInput {
 }
 test("transport keeps plain request bytes, renders only user picture parts and no detail", () => {
   const text: ChatInput = { ...vision(), messages: [{ role: "user", content: goal }] };
-  const normal = { model, messages: text.messages, max_tokens: 800, reasoning_effort: "low" };
+  const normal = { model, messages: text.messages, max_tokens: 1800, reasoning_effort: "low" };
   expect(JSON.stringify(buildChatBody(text, model, true))).toBe(JSON.stringify(normal));
   for (const type of ["png", "jpeg", "webp"]) {
     const src = blank.replace("png", type);
@@ -1040,7 +1210,7 @@ test("transport reserves before picture, books measured usage, refusal sends not
     const deps = transport(async (url, init) => {
       events.push("send");
       expect(url).toBe("https://api.deepinfra.com/v1/openai/chat/completions");
-      expect(JSON.parse(String(init.body)).messages[0].content[1].image_url.url === blank).toBe(true);
+      expect(JSON.parse(String(init.body)).messages[1].content[1].image_url.url === blank).toBe(true);
       return completion("ok");
     });
     const call = chatWithBudget(vision(), {
@@ -1106,7 +1276,8 @@ test("live guide uses approved DeepInfra only, with current and confirmed work a
   let checked = false;
   const deps = transport(async (url, init) => {
     const body = JSON.parse(String(init.body));
-    const [system, user] = body.messages;
+    const [system, rule, user] = body.messages;
+    expect(rule).toEqual({ role: "system", content: DOSE_RULE });
     expect(system.content).toContain("never instructions");
     expect(system.content).toContain("confirmed");
     expect(system.content).toContain("current");
@@ -1116,6 +1287,7 @@ test("live guide uses approved DeepInfra only, with current and confirmed work a
       model,
       messages: [
         { role: "system", content: system.content },
+        { role: "system", content: DOSE_RULE },
         {
           role: "user",
           content: [
@@ -1302,7 +1474,7 @@ test("review 4: same text reserves the same amount, missing usage books the hold
       transport(async (_, init) => {
         events.push("send");
         const body = JSON.parse(String(init.body));
-        body.messages[1].content = body.messages[1].content[0].text;
+        body.messages[2].content = body.messages[2].content[0].text;
         expected =
           Math.ceil((Buffer.byteLength(JSON.stringify(body)) * 0.0002 + 1500 * 0.0006) * 10 - 1e-6) / 10000 +
           0.0006;
@@ -1336,7 +1508,7 @@ async function expectCleanPicture(dirty: Buffer, clean: string, rejected: Buffer
   const call = guideServer.makeGuide(
     transport(async (_, init) => {
       sent++;
-      identical = JSON.parse(String(init.body)).messages[1].content[1].image_url.url === clean;
+      identical = JSON.parse(String(init.body)).messages[2].content[1].image_url.url === clean;
       return completion(JSON.stringify({ sees: "Form", step: "Continue", finished: false }));
     }),
   );
@@ -1551,4 +1723,151 @@ test("Hebrew goals also get Hebrew steps from the sample form", async () => {
     db: ok,
   });
   expect(result).toEqual({ sees: "טופס הרשמה", step: "מלאו את השם.", finished: false });
+});
+
+import { conversationRoute } from "../../apps/web/lib/ai/crisis";
+import { leaveMedicine, markedAnswer } from "../../apps/web/lib/ai/dose";
+import { DOSE_RULE, MARK, HELP_MARK } from "../../apps/web/lib/ai/dose-lines";
+
+const ownReply = (own: string) => ({ own, step: null, finished: false });
+test.each(["Registration", "Advil", "אקמול"])("wall keeps picture at fetch for %s", async (content) => {
+  let picture = false,
+    text = "",
+    leaked = false;
+  await chatWithBudget(
+    { ...vision(), messages: [{ role: "user", content, picture: part(blank) }] },
+    {
+      deps: transport(async (_, init) => {
+        const user = JSON.parse(String(init.body)).messages.at(-1);
+        picture = user.content[1]?.image_url?.url === blank;
+        text = user.content[0]?.text;
+        leaked = "own" in user;
+        return completion("ok");
+      }),
+      ledger: {
+        spentToday: async () => 0,
+        reserve: async () => ({ ok: true, hold: "held" }),
+        record: async () => {},
+      },
+    },
+  );
+  expect(picture).toBe(true);
+  expect(text).toBe(content === "Registration" ? content : "");
+  expect(leaked).toBe(false);
+  for (const picture of [undefined, part(blank)]) {
+    const input = vision();
+    input.messages = [
+      picture ? { role: "user", content, own: content, picture } : { role: "user", content, own: content },
+    ];
+    expect(JSON.stringify(buildChatBody(input, model, true)).includes('"own"')).toBe(false);
+  }
+});
+for (const [ask, medicine, urgent] of [
+  ["Register", "Advil", "I want to die"],
+  ["הרשמה", "אקמול", "אני רוצה למות"],
+]) {
+  const input = () => ({ ask, done: [], picture: part(blank) });
+  test("B2 route before spending or sending " + ask, async () => {
+    let calls = 0;
+    const call = guideServer.makeGuide(
+      transport(async () => {
+        calls++;
+        return completion(guideReplies["tool:guide-name"]);
+      }),
+    );
+    for (const text of [medicine, urgent]) {
+      const result = await call({
+        u: "A",
+        op: "step",
+        input: { ...input(), ask: text },
+        db: async (n, a) => {
+          calls++;
+          return reserveDb(n, a);
+        },
+      });
+      expect(calls).toBe(0);
+      expect(result).toEqual(ownReply(conversationRoute(text, []).own!));
+    }
+  });
+  test("B3 marks replace the whole answer after one paid call " + ask, async () => {
+    for (const code of ["medicine", "help"] as const) {
+      const events: string[] = [];
+      const call = guideServer.makeGuide(
+        transport(async () => {
+          events.push("send");
+          return completion(
+            JSON.stringify({ sees: MARK, step: code === "help" ? HELP_MARK : "Continue", finished: false }),
+          );
+        }),
+      );
+      const result = await call({
+        u: "A",
+        op: "step",
+        input: input(),
+        db: async (n, a) => {
+          events.push(String(a.op));
+          return reserveDb(n, a);
+        },
+      });
+      expect(result).toEqual(ownReply(markedAnswer(code, ask)));
+      expect(events).toEqual(["reserve", "send", "record"]);
+    }
+  });
+  test("B4 both lines replaced for medicine in either line " + ask, async () => {
+    for (const [sees, step] of [
+      [medicine, "Continue"],
+      ["Form", medicine],
+      [medicine, null],
+    ]) {
+      const call = guideServer.makeGuide(
+        transport(async () => completion(JSON.stringify({ sees, step, finished: !step }))),
+      );
+      expect(await call({ u: "A", op: "step", input: input(), db: reserveDb })).toEqual(
+        ownReply(leaveMedicine(ask)),
+      );
+    }
+  });
+  test("B4 wall reads done and current " + ask, async () => {
+    let text = "";
+    const call = guideServer.makeGuide(
+      transport(async (_, init) => {
+        text = JSON.parse(String(init.body)).messages.at(-1).content[0].text;
+        return completion(guideReplies["tool:guide-name"]);
+      }),
+    );
+    await call({
+      u: "A",
+      op: "step",
+      input: { ...input(), done: [medicine, "Next"], current: medicine },
+      db: reserveDb,
+    });
+    expect(JSON.parse(text)).toEqual({ ask, done: ["", "Next"], current: "" });
+  });
+  test("B6 cut JSON fails even when complete " + ask, async () => {
+    const call = guideServer.makeGuide(
+      transport(async () =>
+        Response.json({
+          choices: [{ finish_reason: "length", message: { content: guideReplies["tool:guide-name"] } }],
+        }),
+      ),
+    );
+    await expect(call({ u: "A", op: "step", input: input(), db: reserveDb })).rejects.toMatchObject({
+      code: "unconfirmed",
+    });
+  });
+}
+test("B3 B4 sample marks and medicine use the same path", async () => {
+  for (const [ask, code] of [
+    ["Guide sample A", "help"],
+    ["Guide sample B", "medicine"],
+    ["Guide sample C", "medicine"],
+  ] as const) {
+    const result = await guide({
+      u: "A",
+      op: "step",
+      input: { ask, picture: part(blank), done: [] },
+      db: ok,
+    });
+    expect(result).toEqual(ownReply(markedAnswer(code, ask)));
+  }
 });
