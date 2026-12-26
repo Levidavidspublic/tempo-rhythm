@@ -6,8 +6,11 @@ import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
-import { readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
+import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
 import { personClock, withFreshClock, withSaveRule } from "../../../ai/now";
+import { markedAnswer } from "../../../ai/dose";
+import { MarkError } from "../../../ai/dose-lines";
+import { stuckRoute, stuckTask } from "../../../ai/stuck-dose";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../../ai/retired-guard";
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
@@ -55,6 +58,9 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
     task: taskWithoutRetired(task as StuckTask | null, out),
     dial: readDial(dial),
   };
+  const { own } = stuckRoute(guarded.text, guarded.task);
+  if (own !== undefined) return { firstStep: own, minutes: 1, askNext: ASK_NEXT, alone: true };
+  guarded.task = stuckTask(guarded.task);
   // Self area: the person's own words and rules, as in the chat. Read only when the AI is asked.
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
@@ -64,5 +70,8 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
       { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
-  }));
+  })).catch((error) => {
+    if (!(error instanceof MarkError)) throw error;
+    return { firstStep: markedAnswer(error.code, guarded.text || String((task as StuckTask | null)?.title ?? "")), minutes: 1, askNext: ASK_NEXT, alone: true as const };
+  });
 };

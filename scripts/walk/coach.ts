@@ -2,6 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
@@ -76,6 +77,31 @@ function direct(w: AreaWalk) {
 }
 
 export const steps: AreaStep[] = [
+	{
+		name: "help before any request in Coach and Chat",
+		async run(w) {
+			const calls: string[] = [];
+			w.page.on("request", r => {
+				if (r.url().endsWith("/api/chat") && r.postDataJSON()?.op === "ask") calls.push("ask");
+			});
+			for (const screen of ["coach", "chat"]) {
+				await w.navigate(screen);
+				const box = w.page.locator("[data-component=Composer] textarea");
+				const text = screen === "coach" ? "I took too many pills" : "בלעתי את כל הקופסה";
+				await box.fill(text);
+				const help = w.page.getByRole("alert").filter({ hasText: "Help is available" });
+				await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+				await help.getByText("Close").click();
+				await expect(box).toHaveValue(text);
+				await box.press("Enter");
+				await expect(help).toBeVisible();
+				await w.button("Clear text").click();
+				await expect(box).toHaveValue("");
+				await fits(w);
+				assert.deepEqual(calls, []);
+			}
+		},
+	},
 	{
 		name: "stuck",
 		async run(w) {
@@ -492,6 +518,84 @@ export const steps: AreaStep[] = [
 			const { chosen, timeZone, seenTimeZone } = await d.call("flow_reach", "zone", {});
 			assert.equal(seenTimeZone, "Asia/Jerusalem");
 			assert(d.got.sent.includes(`(${chosen ? timeZone : seenTimeZone}, UTC`));
+		},
+	},
+	{
+		name: "no word on a dose reaches the screen",
+		async run(w) {
+			// The real chat code and database, with a model that answers as the small one did on the test link.
+			const d = direct(w);
+			const said = `I missed my medication at 8 today ${w.width}`;
+			const fixed = LINES.dose[0] + "\n" + MORE[0];
+			const calls: string[] = [];
+			const provider = {
+				...d.provider,
+				fetch: async (_url: string, init?: RequestInit) => {
+					calls.push(JSON.stringify(JSON.parse(String(init?.body)).messages));
+					const content = "Take your pill first. Then open the lighthouse report.";
+					return Response.json({ choices: [{ message: { content } }], usage: {} });
+				},
+			};
+			// No thread id or history. Every ask starts a new chat.
+			const ask = (text: string) => chatOp(w.user.id, { op: "ask", text }, { db: d.db, env: d.env, provider, ledger: d.ledger });
+			const plan = await ask("I take my medication at 8. What should I do first?");
+			assert.deepEqual(calls, []);
+			assert("text" in plan && plan.text === LINES.plan[0]);
+
+			const other = await ask("What should I do first?");
+			assert.equal(calls.length, 2);
+			// Unsolicited medicine in the first answer gets exactly one retry.
+			const retry = onceMore("What should I do first?").content;
+			assert(!calls[0].includes(retry));
+			assert(calls[1].includes(retry));
+			for (const call of calls) {
+				assert(call.includes("never tell the person to take, skip, double"));
+				assert.equal(call.split(JSON.stringify(DOSE_RULE)).length, 2);
+			}
+			assert("text" in other && other.text === LINES.any[0] + "\n" + MORE[0]);
+
+			const late = await ask(said);
+			assert.equal(calls.length, 2);
+			assert("text" in late && late.text === fixed);
+			await newChat(w);
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator(`button[title="${said}"]`).first().click();
+			await expect(answers(w).last()).toHaveText(fixed);
+			await expect(answers(w).last().locator('a[href="tel:101"]')).toHaveText("101");
+			await expect(w.page.getByText("Help is available")).toHaveCount(0);
+			await expect(w.page.getByText("do that first")).toHaveCount(0);
+			await expect(w.page.getByText("Take your pill first.", { exact: false })).toHaveCount(0);
+			await fits(w);
+			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
+			await w.navigate("coach");
+			// Coach and Chat share the opened thread. Starters appear in a new chat.
+			await w.button("New chat").click();
+			await w.button("I’m stuck").click();
+			const panel = w.page.locator(".coach-stuck");
+			const requests: string[] = [];
+			w.page.on("request", r => {
+				if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") requests.push("stuck");
+			});
+			for (const [text, answer] of [
+				["I took too many pills", LINES.emergency[0]],
+				["I missed my pill", fixed],
+			]) {
+				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
+				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();
+				await expect(panel.locator(".coach-step h2")).toHaveText(answer);
+				await expect(panel.locator('.coach-step h2 a[href="tel:101"]')).toHaveText("101");
+				if (text === "I missed my pill") await expect(panel.getByText("Help is available")).toHaveCount(0);
+				if (text === "I took too many pills") {
+					await expect(panel.getByRole("alert")).toContainText("Help is available");
+					assert.deepEqual(requests, []);
+				}
+				await expect(panel.getByText(/First step|About \d|Only this|Done so far/)).toHaveCount(0);
+				await expect(panel.getByRole("button")).toHaveText(["Close"]);
+				await fits(w);
+				await panel.getByRole("button", { name: "Close", exact: true }).click();
+				await expect(panel.getByRole("heading", { name: "Stuck on something?" })).toBeVisible();
+			}
 		},
 	},
 	{

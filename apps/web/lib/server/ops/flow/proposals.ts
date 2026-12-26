@@ -11,6 +11,7 @@ import {
   type ProposalSource,
   reason,
 } from "../../../insforge/flow/contract";
+import { isMedicineTask, line } from "../../../ai/dose";
 import { readBodyLimited } from "../../read-body";
 import { type Input, owner, type Rpc, reply, rpc } from "../connect";
 
@@ -40,6 +41,31 @@ export async function propose(
     from: input.from,
   });
   return out as { proposals: Proposal[] };
+}
+
+/** A suggested time for a medicine, that SQL made and that could not be taken back. Plan and Today never see it. */
+const isMedicineCard = ({ kind, status, title, from }: Proposal) =>
+  kind === "block" && status === "pending" && from?.area === "coach" && !!from.id?.startsWith("today:") && isMedicineTask(title);
+
+/**
+ * The one check before a card is accepted, from any screen, also a repaired block. Null: go on. A suggested time for a
+ * medicine is taken back instead, and the card says why. A card that is not found here is none of its business.
+ */
+export async function refusedMedicine(db: Rpc, u: string, id: unknown): Promise<{ proposal: Proposal } | null> {
+  const { proposals } = await flowSql(db, "flow_proposal", u, "list", { status: "pending", from: { area: "coach" } });
+  const cards = Array.isArray(proposals) ? (proposals as Proposal[]) : [];
+  const card = cards.find((p) => p.id === id);
+  if (!card || !isMedicineCard(card)) return null;
+  await flowSql(db, "flow_proposal", u, "reject", { id }).catch(() => {});
+  return { proposal: { ...card, status: "rejected", why: line("noPlan", card.title) } };
+}
+
+async function decide(db: Rpc, u: string, decision: string, input: Input) {
+  const refused = decision === "accept" ? await refusedMedicine(db, u, input.id) : null;
+  if (refused) return refused;
+  const out = await flowSql(db, "flow_proposal", u, decision, input);
+  if (decision !== "list" || !Array.isArray(out.proposals)) return out;
+  return { ...out, proposals: out.proposals.filter((p: Proposal) => !isMedicineCard(p)) };
 }
 
 const DECISIONS = new Set(["list", "accept", "reject", "undo"]);
@@ -90,7 +116,7 @@ export async function flowRoute(
     if (op.startsWith("proposals.")) {
       const decision = op.slice("proposals.".length);
       if (!DECISIONS.has(decision)) return refuse("validation");
-      return reply(await flowSql(db, "flow_proposal", u, decision, input));
+      return reply(await decide(db, u, decision, input));
     }
     return reply(await area({ u, op, input, db, request }));
   } catch (error) {
