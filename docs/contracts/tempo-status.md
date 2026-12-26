@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 12:54 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 13:32 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,9 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+13:32 (26 Dec) MERGED: train 82, PROOF PASS at d20ba2b (7957 tests, 1134 walk steps): fix/tempo-self-end 5f55896, "Bring yourself in" (goal 16, half A): memories, words and rules, skills, an honest list before saving, Undo, Plan my day with me. Two steps fell in the first run ("a skill that asks for everything" at 390, "held Coach reply two moves" at 1280) and passed in the repeat; fix/tempo-rare-steps (Astra) looks for their causes and for two others that fall now and then.
+  IT IS NOT ON THE LINK YET: the testers' version 25a8d99 stays until the first testers have started. Then the link moves (database copied first) and the try with 200 memories, 30 word pairs and 20 skills runs on it, before Sunday 05:00.
+  REVIEWS: fix/tempo-small-looks FAIL 1 (a tab reached by keyboard nearly out of sight at 320 px or 200 percent text), round 2 runs. fix/tempo-coach-marks FAIL 3 (one of them a wrong order of mine: the Hebrew menu paths were never broken, that part comes out), round 2 runs. fix/tempo-day-only: last checks, then Astra looks.
 12:54 (26 Dec) MERGED: train 86, PROOF PASS at 25a8d99 (7869 tests, 1068 walk steps; one step, "a list by keyboard and by thumb" at 390, fell in the first run and passed in the repeat): fix/tempo-first-message a02a847. Its first look said FAIL 1 because Coach does not name the model under an answer; that was my own wrong question (the merged design says "Model names leave the reply"). A fresh Astra session with the right question said PASS. Both reports are kept.
   TEST LINK at 25a8d99 since 12:51, database copied first, same mailbox key. Walked at 12:53 as a brand-new invented tester, with the list of models held back on purpose: every step passes, the first Coach message is answered, in English and Hebrew. THIS IS THE TESTERS' VERSION; the link does not move again before they have started.
   RUNNING: train 82 "bring yourself in" fix/tempo-self-end 5f55896 (Astra PASS). fix/tempo-day-only (a task with only a day never shows an hour), fix/tempo-small-looks a6374d9 (built, Opus looks), fix/tempo-coach-marks (raw [S1] marks, Hebrew cards).
@@ -59,7 +62,7 @@ FOR THE FIRST TESTERS (Saturday 26 Dec, 15:00 UTC), version on the link: 25a8d99
   - The help panel misses some indirect sentences: 21 of 23 were caught with the real model. "I cut my hair and started cutting again" opens nothing. An answer like "Make sure you have a tablet at eight" can be shown.
   - "Take two units" without milligrams or the name of a medicine is left to the second check alone.
   - In a task breakdown the help text stands as plain text; no panel opens.
-  - Coach answers can show small marks like [S1]; in Hebrew the names of menus with arrows read badly and the boxes of a checklist stand on the wrong side. Being repaired.
+  - Coach answers can show small marks like [S1]; in Hebrew the boxes of a checklist stand on the wrong side. Being repaired.
 12:08 (26 Dec) TEST LINK at 1856b7c since 11:44, database copied first. Walked at 12:02 as a brand-new invented tester: own mailbox link, sign-up, waiting, approval, name, Today, a task that stays after a reload, Calendar, Coach in Hebrew, Delete my account: all of it works but one thing.
   FAULT FOUND: the very first Coach message of a new person failed with "That model is not on your list" when it was sent before the list of models had loaded; the second one was answered. fix/tempo-first-message (Opus) repairs just that; Astra looks at it, then train 86. The link moves once more before 15:00 if it passes; if not, it stands in the list of known faults.
   Real model on 1856b7c: hidden sentences of danger 21 of 23, plain 12 of 12, sad 13 of 14, amounts 7 of 7, shopping 2 of 2, cards 8 of 8. Still wrong: vitamins late in the day (four sentences), "tablet for cramps" missed.

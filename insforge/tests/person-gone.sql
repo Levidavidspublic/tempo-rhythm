@@ -56,6 +56,10 @@ declare
   job uuid;
   link record;
   actual jsonb;
+  imported uuid;
+  live name;
+  aside record;
+  cols text;
   n_gone int;
   n_kept int;
 begin
@@ -185,6 +189,22 @@ begin
     insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
       values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
+    insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;
+    insert into public.self_words(user_id,meaning,created_at) values(u,'Be kind',1);
+    insert into public.self_items(import_id,user_id,kind,ref)
+      select imported,u,'word',id from public.self_words where user_id=u;
+    insert into public.self_plans(user_id,local_date,memories,skills,proposals,created_at)
+      values(u,current_date,'{}','{}','{}',1);
+    -- insforge/undo/self_1-import.sql sets these tables aside with their rows. A deleted person leaves those too.
+    foreach live in array array['self_imports','self_words','self_items','self_plans']::name[] loop
+      for aside in select oid::regclass as relation,oid from pg_class where relnamespace='public'::regnamespace and relkind='r'
+          and relname ~ ('^_to_delete_'||live||'_[0-9]+$') loop
+        select string_agg(quote_ident(a.attname),',') into cols from pg_attribute a
+          where a.attrelid=aside.oid and a.attnum>0 and not a.attisdropped
+            and exists(select from pg_attribute b where b.attrelid=format('public.%I',live)::regclass and b.attname=a.attname and not b.attisdropped);
+        execute format('insert into %s(%s) select %s from public.%I where user_id=$1',aside.relation,cols,cols,live) using u;
+      end loop;
+    end loop;
   end loop;
 
   -- Derive coverage from the catalog, including non-user_id columns. Compare

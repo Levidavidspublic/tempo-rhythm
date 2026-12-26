@@ -15,6 +15,7 @@ import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "
 import { liveProvider } from "../chat";
 import type { Input } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
+import { askWithWords, ownWords } from "./self";
 
 /** A text from the input. Absent and null both mean "not given". Blank counts as not given too. */
 function given(input: Input, key: string, longest: number): string | undefined {
@@ -60,15 +61,16 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const { own } = stuckRoute(guarded.text, guarded.task);
   if (own !== undefined) return { firstStep: own, minutes: 1, askNext: ASK_NEXT, alone: true };
   guarded.task = stuckTask(guarded.task);
+  // Self area: the person's own words and rules, as in the chat. Read only when the AI is asked.
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
-  return stuckStep({ ...guarded, now: clock }, async (messages) => {
+  return stuckStep({ ...guarded, now: clock }, async (asked) => askWithWords(await ownWords(db, u, guard), asked, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages: withSaveRule(messages) },
       { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
-  }).catch((error) => {
+  })).catch((error) => {
     if (!(error instanceof MarkError)) throw error;
     return { firstStep: markedAnswer(error.code, guarded.text || String((task as StuckTask | null)?.title ?? "")), minutes: 1, askNext: ASK_NEXT, alone: true as const };
   });
