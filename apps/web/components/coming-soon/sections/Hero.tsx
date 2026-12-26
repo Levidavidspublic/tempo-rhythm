@@ -635,7 +635,9 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
           position: "relative",
         }}
       >
-        <div className="tf-hero-exit" style={{ flex: "999 1 520px", minWidth: "0" }}>
+        <div style={{ flex: "999 1 520px", minWidth: "0" }}>
+          {/* The form below stays out of the movement away: it is never blurred. */}
+          <div className="tf-hero-exit">
           <p
             className="tf-glass tf-in"
             style={
@@ -662,6 +664,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
             <span
               aria-hidden="true"
               style={{
+                flex: "none",
                 width: "8px",
                 height: "8px",
                 borderRadius: "99px",
@@ -706,6 +709,7 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
             Type everything that's on your mind. Tempo turns it into tasks and events, helps you plan
             the day, and gives you one small step to start with.
           </p>
+          </div>
           <div className="tf-in" style={{ "--i": "3" } as CSSProperties}>
             {waitlist}
           </div>

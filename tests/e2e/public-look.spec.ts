@@ -1,11 +1,23 @@
 import { expect, type Page, test } from "@playwright/test";
-import { paintedContrast } from "./painted";
+import { paintedContrast, wholePageContrast } from "./painted";
 
 /** The public pages in the approved look: docs/design/zen/DESIGN.md section 0. */
 const pages = ["/", "/coming-soon", "/contact"];
 test.describe.configure({ mode: "parallel" });
 const phone = { width: 390, height: 844 };
 const desk = { width: 1280, height: 900 };
+const small = { width: 320, height: 700 };
+/** The same pages, and "/" as the live site shows it. */
+const views = [...pages.map((path) => ({ name: path, path, host: "localhost:3000" })), { name: "/ at launch", path: "/", host: "tempoflow.dev" }];
+
+/** Text at 200%: every text twice its size, as a browser's text zoom does it. */
+function doubleText(page: Page) {
+  return page.evaluate(() => {
+    const texts = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => !el.closest("svg"));
+    const sizes = texts.map((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+    texts.forEach((el, i) => el.style.setProperty("font-size", `${(sizes[i] ?? 16) * 2}px`, "important"));
+  });
+}
 
 /** What a person reads: size, font and contrast of every visible text. */
 function texts(page: Page) {
@@ -88,7 +100,7 @@ for (const path of pages) {
   }
 
   test(`${path} has one filled button in the first view and no sideways scroll`, async ({ page }) => {
-    for (const size of [{ width: 320, height: 700 }, phone, desk]) {
+    for (const size of [small, phone, desk]) {
       await page.setViewportSize(size);
       await page.goto(path);
       const seen = await texts(page);
@@ -98,45 +110,79 @@ for (const path of pages) {
   });
 }
 
-for (const path of pages) {
+for (const { name, path, host } of views) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`every painted letter of ${path} stands out by ${colorScheme}`, async ({ browser }) => {
-      test.setTimeout(120_000);
-      for (const size of [{ width: 320, height: 700 }, desk]) {
+    test(`every painted letter of ${name} stands out by ${colorScheme}`, async ({ browser }) => {
+      test.setTimeout(150_000);
+      for (const size of [small, phone, desk]) {
         const context = await browser.newContext({
           viewport: size,
+          extraHTTPHeaders: { "x-forwarded-host": host },
           colorScheme,
           deviceScaleFactor: 2,
           reducedMotion: "reduce",
         });
         const page = await context.newPage();
         await page.goto(path);
-        await page.evaluate(() => document.fonts.ready);
-        const height = await page.evaluate(() => document.documentElement.scrollHeight);
-        let read = 0;
-        for (let top = 0; top < height; top += size.height * 0.9) {
-          await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
-          const lines = await paintedContrast(page);
-          read += lines.filter((line) => line.strokes > 0).length;
-          expect(lines.filter((line) => line.contrast < 4.5)).toEqual([]);
-        }
-        expect(read).toBeGreaterThan(15);
+        const { read, missed } = await wholePageContrast(page);
+        expect(missed).toEqual([]);
+        expect(read.filter((line) => line.contrast < 4.5)).toEqual([]);
+        expect(read.length).toBeGreaterThan(15);
         await context.close();
       }
     });
   }
 
+  test(`every control of ${name} shows whole words and a whole focus ring`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    for (const size of [small, phone, desk])
+      for (const colorScheme of ["light", "dark"] as const) {
+        const context = await browser.newContext({
+          viewport: size,
+          colorScheme,
+          reducedMotion: "reduce",
+          extraHTTPHeaders: { "x-forwarded-host": host },
+        });
+        const page = await context.newPage();
+        await page.goto(path);
+        for (const scale of ["100%", "200%"]) {
+          if (scale === "200%") await doubleText(page);
+          const faults = await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>("a, button, input, kbd")]
+              .filter((el) => el.checkVisibility() && !el.closest(".tf-trap, nextjs-portal"))
+              .flatMap((el) => {
+                const box = el.getBoundingClientRect();
+                const said = el.textContent?.trim().slice(0, 30) || el.id;
+                const words = document.createRange();
+                words.selectNodeContents(el);
+                const cut =
+                  el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).display !== "inline"
+                    ? [`${said}: ${el.scrollHeight} in ${el.clientHeight}`]
+                    : [];
+                const out = [...words.getClientRects()].some(
+                  (r) => r.width > 1 && (r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.right > box.right + 1)
+                );
+                // The ring is 2 px wide and stands 2 px off.
+                const ring = box.left < 4 || box.right > innerWidth - 4;
+                return [...cut, ...(out ? [`${said}: words outside`] : []), ...(ring ? [`${said}: ring cut`] : [])];
+              })
+          );
+          expect(faults, `${size.width}, ${colorScheme}, ${scale}`).toEqual([]);
+        }
+        await context.close();
+      }
+  });
+}
+
+for (const path of pages) {
   test(`text at 200% makes ${path} longer, not wider`, async ({ page }) => {
     for (const width of [320, 390]) {
       for (const how of ["the browser's text size", "every text twice its size"]) {
         await page.setViewportSize({ width, height: 844 });
         await page.goto(path);
+        if (how !== "the browser's text size") await doubleText(page);
         const cut = await page.evaluate((all) => {
-          if (all) {
-            const texts = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => !el.closest("svg"));
-            const sizes = texts.map((el) => Number.parseFloat(getComputedStyle(el).fontSize));
-            texts.forEach((el, i) => el.style.setProperty("font-size", `${(sizes[i] ?? 16) * 2}px`, "important"));
-          } else document.documentElement.style.fontSize = "200%";
+          if (!all) document.documentElement.style.fontSize = "200%";
           const outside = [...document.querySelectorAll("a, button, input, label, h1, h2, h3, p, dt, dd, li")]
             .filter((el) => el.checkVisibility() && !el.closest("[aria-hidden=true], nextjs-portal"))
             .filter((el) => el.getBoundingClientRect().right > innerWidth + 1 || el.scrollWidth > innerWidth)
@@ -214,7 +260,7 @@ test("the hills fade into the page", async ({ page }) => {
   expect(mask).toMatch(/^linear-gradient\(.*rgba\(0, 0, 0, 0\)\)$/);
 });
 
-test("the waiting list never says yes beside another address", async ({ page }) => {
+test("the waiting list never says yes to an address that was not saved", async ({ page }) => {
   let answer!: () => void;
   const slow = new Promise<void>((done) => {
     answer = done;
@@ -227,7 +273,7 @@ test("the waiting list never says yes beside another address", async ({ page }) 
   });
   await page.goto("/coming-soon");
   const email = page.getByLabel("Your email");
-  const yes = page.getByText("You're on the list.");
+  const yes = page.getByRole("status").filter({ hasText: "You're on the list." });
   await email.fill("first@example.com");
   await page.getByRole("button", { name: "Join the waitlist" }).click();
   await expect(email).not.toBeEditable();
@@ -235,10 +281,102 @@ test("the waiting list never says yes beside another address", async ({ page }) 
   await page.keyboard.type("x");
   await expect(email).toHaveValue("first@example.com");
   answer();
-  await expect(yes).toBeVisible();
+  await expect(yes).toContainText("first@example.com");
   expect(sent).toEqual(["first@example.com"]);
-  await email.fill("second@example.com");
-  await expect(yes).toBeHidden();
+});
+
+for (const colorScheme of ["light", "dark"] as const)
+  test(`a person sees and hears that they are on the list, by ${colorScheme}`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    for (const size of [small, phone, desk])
+      for (const scale of ["100%", "200%"]) {
+        const context = await browser.newContext({ viewport: size, colorScheme });
+        const page = await context.newPage();
+        const sent: string[] = [];
+        let status = 200;
+        await page.route("**/api/waitlist", async (route) => {
+          sent.push(route.request().postDataJSON().email);
+          await route.fulfill({ status, json: { ok: status === 200 } });
+        });
+        await page.goto("/coming-soon");
+        const email = page.getByLabel("Your email");
+        const join = page.getByRole("button", { name: "Join the waitlist" });
+        const yes = page.getByRole("status").filter({ hasText: "You're on the list." });
+        const close = page.getByRole("button", { name: "Close" });
+        await expect(join).toBeEnabled();
+        if (scale === "200%") await doubleText(page);
+        await email.fill(" First@Example.com ");
+        await email.press("Enter");
+        // In view as a whole, under the header, with the focus on it, and it names the address.
+        await expect(yes).toBeFocused();
+        await expect(yes).toContainText("The address we saved: first@example.com");
+        await expect(yes).toBeInViewport({ ratio: 1 });
+        await expect(close).toBeInViewport({ ratio: 1 });
+        const free = await yes.evaluate((el) => {
+          const head = document.querySelector("header > div")?.getBoundingClientRect().bottom ?? 0;
+          return el.getBoundingClientRect().top - Math.max(0, head);
+        });
+        expect(free, `${size.width}, ${scale}`).toBeGreaterThanOrEqual(0);
+        // Keys do not take it away. A new address does, when it is sent.
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("a");
+        await email.fill("second@example.com");
+        await expect(yes).toContainText("first@example.com");
+        status = 502;
+        await email.press("Enter");
+        await expect(page.locator(".tf-page").getByRole("alert")).toBeVisible();
+        await expect(yes).toBeHidden();
+        status = 200;
+        await email.press("Enter");
+        await expect(yes).toContainText("second@example.com");
+        await close.click();
+        await expect(yes).toBeHidden();
+        await expect(email).toBeFocused();
+        expect(sent).toHaveLength(3);
+        await context.close();
+      }
+  });
+
+test("scrolling never blurs the form, and no text shines through the header", async ({ browser }) => {
+  for (const { path, host } of views.filter((view) => /soon|launch/.test(view.name)))
+    for (const size of [small, phone, desk]) {
+      const context = await browser.newContext({ viewport: size, extraHTTPHeaders: { "x-forwarded-host": host } });
+      const page = await context.newPage();
+      await page.goto(path);
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll("#top .tf-in")].every((el) => getComputedStyle(el).opacity === "1")
+      );
+      for (const top of [200, 400, 600]) {
+        await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
+        await page.waitForTimeout(100);
+        const seen = await page.evaluate(() => {
+          const around: string[] = [];
+          for (let el = document.querySelector("form[data-join]"); el; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (Number(style.opacity) < 1 || !/^(?:none|blur\(0px\))$/.test(style.filter)) around.push(el.className);
+          }
+          const paint = document.createElement("canvas").getContext("2d");
+          if (!paint) throw new Error("no canvas");
+          paint.fillStyle = getComputedStyle(document.querySelector(".tf-nav-bar") as Element).backgroundColor;
+          paint.fillRect(0, 0, 1, 1);
+          return { around, header: paint.getImageData(0, 0, 1, 1).data[3] };
+        });
+        expect(seen).toEqual({ around: [], header: 255 });
+      }
+      await context.close();
+    }
+});
+
+test("the meter never passes what it did not measure", async ({ page }) => {
+  const line = (style: string) => `<p style="font: 200 15px sans-serif; ${style}">Thin and half see-through</p>`;
+  await page.setContent(
+    `<body style="background: #fff">${line("color: rgb(0 0 0 / 30%); font-size: 7px")}${line("color: #fff")}${line("color: #000; font-size: 20px")}</body>`
+  );
+  const [faint, none, clear] = await paintedContrast(page);
+  expect(faint?.contrast).toBeGreaterThan(1);
+  expect(faint?.contrast).toBeLessThan(4.5);
+  expect(none?.contrast).toBe(1);
+  expect(clear?.contrast).toBeGreaterThan(15);
 });
 
 test("the front page has the seal mark, an indigo button and one way to sign up", async ({ page }) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { dirFor, type Lang } from "@/lib/i18n";
@@ -15,6 +15,8 @@ const copy = {
     consent:
       "By joining, you agree that Tempo Flow can save your email and use it to send one message when your spot opens. We use a browser cookie to limit repeat submissions.",
     joined: "You're on the list. We'll send one email when your spot opens.",
+    saved: "The address we saved:",
+    close: "Close",
     limited: "Too many attempts. Please try again in a few minutes.",
     error: "That didn't go through. Try again in a moment.",
   },
@@ -34,7 +36,7 @@ const SANS = "'Source Sans 3',sans-serif";
  */
 export function WaitlistForm({ note }: { note: ReactNode }) {
   const [status, setStatus] = useState<Status>("idle");
-
+  const [saved, setSaved] = useState("");
 
   /** Posts the email to /api/waitlist and sets the joined or error state. Ignores a second submit while one is sending. */
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -44,6 +46,7 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
     }
     const data = new FormData(event.currentTarget);
     setStatus("sending");
+    setSaved(String(data.get("email")).trim().toLowerCase());
     try {
       const request = {
         method: "POST",
@@ -58,30 +61,49 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
     }
   }
 
-  /** An answer belongs to the address it was sent with. Typing another one takes it away. */
-  const onEdit = () => setStatus((now) => (now === "sending" ? now : "idle"));
-
-  return <WaitlistView lang="en" note={note} status={status} onSubmit={onSubmit} onEdit={onEdit} />;
+  return (
+    <WaitlistView
+      lang="en"
+      note={note}
+      status={status}
+      saved={saved}
+      onSubmit={onSubmit}
+      onClose={() => setStatus("idle")}
+    />
+  );
 }
 
 export function WaitlistView({
   lang,
   note,
   status,
+  saved,
   onSubmit,
-  onEdit,
+  onClose,
 }: {
   lang: Lang;
   note: ReactNode;
   status: Status;
+  /** The address that was saved, as it stands on the list. */
+  saved?: string;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onEdit?: () => void;
+  onClose?: () => void;
 }) {
   const text = copy.en;
   // Leave the uncontrolled input editable while scripts load. A disabled
   // default submitter also prevents implicit submission with Enter.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  // On a small phone the answer stands under the first view, and the pressed button is off by then.
+  // So the answer gets the focus: it is seen, and a screen reader says it. It stays until it is
+  // closed or another address is sent.
+  const answer = useRef<HTMLParagraphElement>(null);
+  const email = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (status !== "joined") return;
+    answer.current?.focus({ preventScroll: true });
+    answer.current?.parentElement?.scrollIntoView({ block: "nearest" });
+  }, [status]);
   return (
     <div lang="en" dir={dirFor("en")}>
       <form
@@ -117,6 +139,7 @@ export function WaitlistView({
             {text.email}
           </label>
           <Input
+            ref={email}
             id="tf-email-hero"
             className="tf-field"
             name="email"
@@ -129,13 +152,13 @@ export function WaitlistView({
             maxLength={254}
             // Locked, not disabled, while it is sent: focus stays where it is.
             readOnly={status === "sending"}
-            onChange={onEdit}
             style={{
               width: "100%",
               minWidth: "0",
-              height: "48px",
+              height: "auto",
+              minHeight: "48px",
               boxSizing: "border-box",
-              padding: "0 16px",
+              padding: "8px 16px",
               border: "1.5px solid var(--tp-line-control)",
               borderRadius: "10px",
               background: "var(--tp-input)",
@@ -156,10 +179,11 @@ export function WaitlistView({
           disabled={!ready || status === "sending"}
           aria-busy={status === "sending"}
           style={{
-            height: "48px",
-            padding: "0 22px",
+            height: "auto",
+            minHeight: "48px",
+            padding: "8px 22px",
             border: "none",
-            borderRadius: "999px",
+            borderRadius: "24px",
             background: "var(--tp-accent)",
             color: "var(--tp-on-accent)",
             fontFamily: SANS,
@@ -178,6 +202,8 @@ export function WaitlistView({
         {/* biome-ignore lint/a11y/useSemanticElements: the export's markup; a paragraph keeps its block layout */}
         <p
           role="status"
+          ref={answer}
+          tabIndex={-1}
           style={{
             margin: "12px 0 0",
             fontFamily: SANS,
@@ -186,7 +212,23 @@ export function WaitlistView({
           }}
         >
           {text.joined}
+          {saved && (
+            <>
+              {" "}
+              {text.saved} <strong dir="ltr">{saved}</strong>
+            </>
+          )}
         </p>
+        <Button
+          type="button"
+          className="tf-close"
+          onClick={() => {
+            onClose?.();
+            email.current?.focus();
+          }}
+        >
+          {text.close}
+        </Button>
       </div>
       <div hidden={status !== "error" && status !== "limited"}>
         <p

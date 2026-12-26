@@ -17,14 +17,12 @@ export function Header({ nav }: { nav: ReactNode }) {
       }}
     >
       <div
-        className="tf-glass tf-nav-bar"
+        className="tf-nav-bar"
         style={{
-          background: "var(--tf-glass)",
-          WebkitBackdropFilter: "blur(18px) saturate(150%)",
-          backdropFilter: "blur(18px) saturate(150%)",
+          background: "var(--tp-paper)",
           border: "1px solid var(--tf-rim)",
           boxShadow:
-            "inset 0 1px 0 var(--tf-gleam),0 24px 48px -24px var(--tf-cast),0 2px 6px -2px var(--tf-hair)",
+            "inset 0 1px 0 var(--tf-gleam),0 8px 18px -12px var(--tf-cast)",
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",

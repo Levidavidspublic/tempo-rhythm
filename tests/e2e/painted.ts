@@ -1,30 +1,54 @@
 import type { Page } from "@playwright/test";
 
-/** Text lines on the screen now: where they are and what they say. */
-function lines(page: Page) {
-  return page.evaluate(() => {
+type Line = { text: string; x: number; y: number; w: number; h: number };
+
+/** Lines of text: those whole on the screen now, or with `all` those of the whole page. */
+export function lines(page: Page, all = false): Promise<Line[]> {
+  return page.evaluate((all) => {
     const found: { text: string; x: number; y: number; w: number; h: number }[] = [];
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const el = node.parentElement;
-      if (!el || !node.textContent?.trim() || el.closest("svg, script, style, nextjs-portal, [aria-hidden=true]")) continue;
+      if (!el || !node.textContent?.trim() || el.closest("svg, script, style, nextjs-portal, .tf-trap, [aria-hidden=true]")) continue;
       if (!el.checkVisibility({ visibilityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const r of range.getClientRects()) {
-        if (r.width < 4 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        if (top && !top.contains(el) && !el.contains(top)) continue; // under the sticky header
+        if (r.width < 4) continue;
+        if (!all) {
+          if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (top && !top.contains(el) && !el.contains(top)) continue; // under the sticky header
+        }
         found.push({ text: node.textContent.trim().slice(0, 40), x: r.left, y: r.top, w: r.width, h: r.height });
       }
     }
     return found;
+  }, all);
+}
+
+/** Reads the whole page, screen by screen. A text that was on no screen is a fault of its own. */
+export async function wholePageContrast(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  const { height, step } = await page.evaluate(() => {
+    const head = document.querySelector("header")?.getBoundingClientRect().height ?? 0;
+    return { height: document.documentElement.scrollHeight, step: Math.max(200, innerHeight - head - 160) };
   });
+  const read: { text: string; strokes: number; contrast: number }[] = [];
+  for (let top = 0; top < height; top += step) {
+    await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), top);
+    read.push(...(await paintedContrast(page)));
+  }
+  const seen = new Set(read.map((line) => line.text));
+  const missed = (await lines(page, true)).filter((line) => !seen.has(line.text)).map((line) => line.text);
+  return { read, missed };
 }
 
 /**
  * Contrast as it is painted: two pictures of the screen, with and without its letters. For each line
  * the letter is the middle colour of its strokes, and the ground is the worst pixel behind them.
+ * Letters too thin to have a heart are measured by their strongest pixels. A line of which nothing is
+ * painted has a contrast of 1, the lowest there is: what was not measured never passes.
  */
 export async function paintedContrast(page: Page) {
   // The dev server's own badge lies over the page.
@@ -72,10 +96,18 @@ export async function paintedContrast(page: Page) {
             const i = (y * full.width + x) * 4;
             strokes.push({ letter: light(full.data, i), ground: light(bare.data, i) });
           }
+        const thin = strokes.length === 0;
+        for (let y = top; thin && most > 0 && y < bottom; y++)
+          for (let x = left; x < right; x++) {
+            if (changed(x, y) < most * 0.9) continue;
+            const i = (y * full.width + x) * 4;
+            strokes.push({ letter: light(full.data, i), ground: light(bare.data, i) });
+          }
         const letters = strokes.map((s) => s.letter).sort((a, b) => a - b);
         const letter = letters[letters.length >> 1] ?? 0;
         const contrast = strokes.map((s) => (Math.max(letter, s.ground) + 0.05) / (Math.min(letter, s.ground) + 0.05));
-        return { text: line.text, strokes: strokes.length, contrast: Math.round(Math.min(...contrast) * 100) / 100 };
+        const lowest = contrast.reduce((low, one) => Math.min(low, one), contrast[0] ?? 1);
+        return { text: line.text, strokes: strokes.length, contrast: Math.round(lowest * 100) / 100 };
       });
     },
     { at, pictures: [withText, without] }

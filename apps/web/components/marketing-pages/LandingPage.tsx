@@ -163,8 +163,8 @@ export function LandingPage() {
             <Does icon={Repeat} title={features.routines.title} body={features.routines.body} />
             <Does icon={Compass} title={features.find.title} body={features.find.body}>
               <p>
-                <Kbd className="h-7 px-2 text-small">{features.find.keys}</Kbd>{" "}
-                <Kbd className="h-7 px-2 text-small">{features.find.macKeys}</Kbd>
+                <Kbd className="h-auto min-h-7 px-2 py-0.5 text-small leading-normal">{features.find.keys}</Kbd>{" "}
+                <Kbd className="h-auto min-h-7 px-2 py-0.5 text-small leading-normal">{features.find.macKeys}</Kbd>
               </p>
             </Does>
           </ul>

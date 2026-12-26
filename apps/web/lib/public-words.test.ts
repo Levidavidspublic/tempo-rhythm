@@ -180,9 +180,9 @@ describe("the public pages wear one look", () => {
       (at[1] ?? "")
         .slice(0, at[1]?.indexOf("}"))
         .split(";")
-        .map((line) => [line.split(":")[0] ?? "", line.split(":").slice(1).join(":")].map((part) => part.trim().toLowerCase()))
+        .map((line) => [line.split(":")[0] ?? "", line.split(":").slice(1).join(":")].map((part) => part.trim()))
         .filter(([name = ""]) => /^(?:--tp-|color-scheme)/.test(name))
-        .map(([name, value = ""]) => [name, color(value, "[rgba]")?.join() ?? value.replace(/\s+/g, " ")])
+        .map(([name, value = ""]) => [name, color(value.toLowerCase(), "[rgba]")?.join() ?? value.replace(/\s+/g, " ")])
     );
   }
 
@@ -197,5 +197,9 @@ describe("the public pages wear one look", () => {
     const start = "a {";
     expect(list("a { --tp-ink: #12161D; }", start)).toEqual(list("a{ }a {--tp-ink:rgb(18 22 29)}".slice(4), start));
     expect(list("a { --tp-ink: red; --tp-seal: red }", start)).not.toEqual(list("a { --tp-ink: red }", start));
+    // To the browser --tp-Ink is another name than --tp-ink.
+    expect(list("a { --tp-Ink: red }", start)).not.toEqual(list("a { --tp-ink: red }", start));
+    expect(list("a { --TP-ink: red }", start)).not.toEqual(list("a { --tp-ink: red }", start));
+    expect(list("a { --tp-ink: RED }", start)).toEqual(list("a { --tp-ink: red }", start));
   });
 });

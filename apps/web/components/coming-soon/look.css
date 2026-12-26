@@ -112,8 +112,48 @@
 .tf-launch .tf-beta[class] {
   opacity: 1;
 }
+/* The washes behind the closing words are lighter than the export's, so every word stands out. */
+.tf-page #signin .tf-wc-layer[class] {
+  opacity: 0.6;
+}
+/* Under the words, the mascot's glow stays on its own side of the gap. */
+@media (max-width: 1000px) {
+  .tf-page #signin .tf-fade-close > [aria-hidden="true"] {
+    inset: -4% -32% -28% !important;
+  }
+}
+/* The answer is a line of text with a quiet way to put it away. */
+.tf-page [data-joined] {
+  scroll-margin-block: 96px 24px;
+  overflow-wrap: anywhere;
+}
+.tf-page .tf-close {
+  min-height: 44px;
+  margin-inline-start: -14px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 22px;
+  background: transparent;
+  font: 600 16px / 1.4 "Source Sans 3", sans-serif;
+  color: var(--tp-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
 .tf-launch #signin .tf-beta[class] {
   color: var(--tf-on-band);
+}
+/* A button of two lines is as round as a button of one. */
+.tf-page .tf-tab[data-slot] {
+  padding-block: 8px;
+  border-radius: 22px;
+}
+.tf-launch .tf-beta[class] {
+  box-sizing: border-box;
+  border-radius: 24px;
+}
+.tf-launch #signin .tf-beta[class] {
+  padding-block: 8px;
 }
 /* Large text makes the page longer, never wider. */
 .tf-page :is(h1, h2, h3, p, li, label, a, button) {
@@ -129,7 +169,7 @@
     padding-top: 24px !important;
   }
   .tf-page #top .tf-wc-layer[class] {
-    opacity: 0.6;
+    opacity: 0.5;
   }
   .tf-page .tf-inside > div {
     grid-template-columns: minmax(0, 1fr);
@@ -150,8 +190,14 @@
   }
   .tf-launch .tf-nav-bar[class] {
     display: flex;
-    flex-wrap: nowrap !important;
     padding: 8px 6px 8px 14px;
+    border-radius: 31px;
+  }
+  /* One row as long as the longest words fit beside each other. Large text takes two. */
+  .tf-launch header nav > .tf-beta[class] {
+    flex: 1 1 90px;
+    justify-content: flex-end;
+    text-align: end;
   }
   .tf-launch header a[href="#demo"][href] {
     display: none;
@@ -161,6 +207,12 @@
   }
 }
 @media (max-width: 360px) {
+  .tf-launch .tf-nav-bar[class] {
+    gap: 4px;
+  }
+  .tf-launch header nav > .tf-beta[class] {
+    padding-inline: 2px;
+  }
   .tf-page #top[id] {
     padding-top: 8px !important;
   }
