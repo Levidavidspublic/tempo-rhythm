@@ -46,6 +46,11 @@ Today as in the approved drawing `docs/contracts/look/tempo.html`. Built on `wav
 - **Any font.** The date, the headings of the day and the sentence about a drag are as high as their letters, so a fallback font does not stick out of its line. The tests run in four font families.
 - **Large letters on a narrow rule.** When a name has no room beside its time, the time stands under it and the card is as high as both; what follows moves down. Below 12 em the hours are "10" instead of "10:00". The gutter has one number, in `today.css`; `DayRule.tsx` reads it from the wood.
 - **The habits answer has one door**, `goodJournal` in `Habits.tsx`. An answer that is not good is refused whole.
+- **What the lifted card shows is what is saved.** Each move and each scroll draws the new time at once; letting go only takes what was drawn. While a hand has a card the day stays as it was drawn, and the browser may not use the ruler as its scroll anchor.
+- **While a card is lifted** a pill says its time over the visible page: at the bottom, or at the top when the hand is low. It and the word about a refused move lie in the page's own grid row (`Float`), so they always end above the dock. Escape ends the lift wherever the focus is.
+- **The time form** hangs on the lower edge of the page under 720 pixels, else beside the handle, always whole. It names its card.
+- **The height of a card** is read from a real copy of it, once for each size and kind of letters. The card and the copy take their words from one function (`saysOf`), so "tomorrow 0:00" counts too.
+- **A refused time** is said where the person is: after a drag at the bottom above the dock, for eight seconds; from the time form inside the form, until the next try or until it closes. About another tab both have Reload. No word floats longer than eight seconds.
 - **What is said about a drag** stands in the room of the hint: above the rule, and on a phone under its first part.
 - **One list that fails** says so in its own place (`Safe.tsx` round messages and habits, and a check of the answer in `Habits.tsx`). The rest of Today stays.
 

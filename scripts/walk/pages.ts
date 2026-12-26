@@ -1317,4 +1317,34 @@ export const steps: AreaStep[] = [
 			await expect(source).toHaveValue("Keep" + body);
 		},
 	},
+	{
+		name: "Daily note follows Tomorrow from Today and keeps the original deadline",
+		async run({ page, width, button, flow, rows, user }) {
+			await flow("daily-note");
+			const today = await page.locator(".period-nav bdi").innerText();
+			const [pref] = await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+			const zone = pref?.time_zone ?? await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+			const due = calendar(zone).at(shift(today, -1), "12:00");
+			const title = "Move the easel " + width, anchor = "Leave the brushes " + width;
+			await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+				values(${user.id},${title},'todo','medium',${due},1,1),(${user.id},${anchor},'todo','medium',${due},2,2)`;
+			await flow("today");
+			await button("Left over from before").click();
+			const line = page.locator(".day-later li").filter({ hasText: title });
+			await line.getByRole("button", { name: "Tomorrow" }).click();
+			await expect(line).toHaveCount(0);
+			const [saved] = await rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and title=${title}`;
+			expect(saved.day).toBe(shift(today, 1));
+			expect(Number(saved.due_at)).toBe(due);
+			await flow("daily-note");
+			await expect(button("Save page")).toBeEnabled();
+			await button("Next").click();
+			const task = page.locator("label.row").filter({ hasText: title });
+			await expect(task).toContainText("by yesterday");
+			await button("Previous").click();
+			await button("Previous").click();
+			await expect(page.getByRole("checkbox", { name: anchor })).toBeVisible();
+			await expect(task).toHaveCount(0);
+		},
+	},
 ];

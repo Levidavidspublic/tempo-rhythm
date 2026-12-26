@@ -194,7 +194,7 @@ export type UniversalChatViewProps = {
   notice?: string | null;
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
-  onInput: (text: string) => void;
+  onInput: (text: string, fromMessage?: boolean) => void;
   onSend: () => void;
   /** P07: files added to this chat. */
   uploads?: readonly UploadChip[];
@@ -818,8 +818,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         notice={notice}
         onModel={setModel}
         onIntensity={setIntensity}
-        onInput={(value) => {
-          setInput(value);
+        onInput={(value, fromMessage) => {
+          coach.write(value, fromMessage);
           setError(null);
           if (!busy) setPhase("");
         }}

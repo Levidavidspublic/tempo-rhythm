@@ -11,6 +11,10 @@ import {
 import { validDay } from "./dates";
 
 export const undoWindow = 300000;
+// A practice client can also drive the full workspace. Keep its writes in memory.
+const practiceClients = new WeakSet<Backend>();
+export const isPractice = (client: Backend) => practiceClients.has(client);
+
 // One closure per explicit practice session. Never shared with the live adapter.
 export function practice() {
   const uid = uuid();
@@ -276,6 +280,7 @@ export function practice() {
       return fail("forbidden");
     },
   };
+  practiceClients.add(client);
   return {
     account: structuredClone(account),
     client,

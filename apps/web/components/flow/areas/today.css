@@ -340,9 +340,14 @@
   font: 400 1.4em / 1 var(--tp-font-sans);
   color: var(--tp-ink-muted);
 }
+@media (max-width: 430px) {
+  .tf[data-tempo-flow] .today-main > form.line::before {
+    display: none;
+  }
+}
 .tf[data-tempo-flow] .today-main > form.line > label {
   display: flex;
-  flex: 1 1 8rem;
+  flex: 1 1 0;
   height: 44px;
   min-width: 0;
   justify-content: flex-end;
@@ -510,11 +515,86 @@
 .tf[data-tempo-flow] .rule-say[data-told="true"] > .rule-hint {
   visibility: hidden;
 }
+/* Over the visible page, in its own row between the header and the dock. So it is always whole and never behind a bar. */
+.tf[data-tempo-flow] .rule-float {
+  position: absolute;
+  z-index: 6;
+  grid-row: 2;
+  grid-column: 1;
+  inset: auto 18px 6px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.tf[data-tempo-flow] .rule-float[data-top="true"] {
+  inset-block: 12px auto;
+}
+.tf[data-tempo-flow] :is(.rule-pill, .rule-refused > .rule-problem) {
+  max-width: 100%;
+  padding: 6px 16px;
+  border: 1px solid var(--tp-line-strong);
+  border-radius: 18px;
+  background: var(--tp-floating);
+  color: var(--tp-ink);
+  box-shadow: var(--tp-shadow-lift);
+  font: 600 1em / 1.4 var(--tp-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* A refusal: its words can scroll on a low page, its button is always there. */
+.tf[data-tempo-flow] .rule-refused {
+  max-height: calc(100% - 24px);
+}
+.tf[data-tempo-flow] .rule-refused > .rule-problem {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 1px 8px;
+  min-height: 0;
+  padding-block-end: 4px;
+  font-size: 0.85em;
+  pointer-events: auto;
+}
+.tf[data-tempo-flow] .rule-refused .rule-word {
+  min-height: 0;
+  overflow-y: auto;
+}
+.tf[data-tempo-flow] .rule-form .rule-problem {
+  display: grid;
+  justify-items: start;
+  padding: 6px 10px 2px;
+  font-size: 0.85em;
+  line-height: 1.3;
+}
+/* The day has its own pane here, 372 pixels wide and 18 from the edge. */
+@container today-page (min-width: 940px) {
+  .tf[data-tempo-flow] .rule-float {
+    inset: auto 26px 26px auto;
+    width: 356px;
+  }
+  .tf[data-tempo-flow] .rule-refused > .rule-problem:has(button) {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+.tf[data-tempo-flow] .rule-form {
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 36px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tf[data-tempo-flow] .rule-form h3 {
+  overflow-wrap: anywhere;
+}
 .tf[data-tempo-flow] .rule-told {
   font-size: 0.9em;
 }
 .tf[data-tempo-flow] .rule-parts {
   container: rule-width / inline-size;
+  /* The browser must not hold on to a card while it is dragged: it would scroll the whole page with it. */
+  overflow-anchor: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
@@ -696,6 +776,8 @@
 /* No room beside each other: the time under the name, and the card as high as both. DayRule.tsx counts the lines. */
 .tf[data-tempo-flow] [data-stack="true"] .rule-open > .struck {
   display: block;
+}
+.tf[data-tempo-flow] [data-stack="true"][data-long-name="true"] .rule-open > .struck {
   max-height: 2.5em;
   overflow: clip;
   overflow-clip-margin: 4px;

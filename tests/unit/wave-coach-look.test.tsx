@@ -22,6 +22,9 @@ async function launchFixture() {
     const drafts=openDrafts("local");
     window.leave=()=>drafts.clear();
     const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    window.kept=[];
+    view.cal={at:()=>0};
+    view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
     const Screen=location.pathname==="/chat"?Chat:Coach;
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
   `,
@@ -167,7 +170,8 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
 
 const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
 const tooLong = "That message is too long. Try a shorter one.";
-const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft"] as const;
+const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task", "one multiline task",
+  "review back", "review reload", "review list", "review skill", "review length", "review choice", "short warning"] as const;
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
     const { browser, css, bundle } = await fixture();
@@ -188,6 +192,7 @@ for (const scenario of cases) {
       const turns = chats.map((chat, i) => ({
         ...chat, role: i % 2 ? "assistant" : "user", content: "Old " + i, createdAt: i,
       }));
+      let asks = 0;
       let step = 0;
       const open = async () => {
         await page.goto("http://localhost:3115/coach");
@@ -201,18 +206,20 @@ for (const scenario of cases) {
         const { op, text, archived } = route.request().postDataJSON();
         if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : chats } });
         if (op === "open") return route.fulfill({ json: { chat: { turns } } });
+        if (op === "coach") return route.fulfill({ json: { name: "Plan", steps: ["First", "Second", "Third"] } });
         if (op === "stuck") return route.fulfill({ json: { firstStep: "Step " + ++step, minutes: 1 } });
         if (op === "proposals.accept") return route.fulfill({ json: {
           proposal: { ...memory, status: "accepted", undoUntil: Date.now() + 300000 },
         } });
         if (op !== "ask") return route.fulfill({ json: { proposals: [] } });
+        asks++;
         if (text === "no model") return route.fulfill({
           status: 502, json: { error: "No AI model is set up yet.", code: "provider" },
         });
         if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
         if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
         return route.fulfill({ json: {
-          text: "One whole answer.", meta: { intensity: "fast" },
+          text: scenario === "keep a task" ? "Add milk" : "One whole answer.", meta: { intensity: "fast" },
           proposals: scenario === "cards after help" ? [memory] : [],
         } });
       });
@@ -259,6 +266,161 @@ for (const scenario of cases) {
         await help();
         await check(button("Undo")).toBeVisible();
         await check(page.getByText(/Not saved yet/)).toHaveCount(0);
+      } else if (scenario === "keep a task") {
+        await send("How do I add a task?");
+        await check(page.getByText("Add milk", { exact: true })).toBeVisible();
+        await check(button("Keep as a task")).toHaveCount(0);
+        const kept = () => page.evaluate(() => (window as Window & { kept: string[] }).kept);
+        const requests = [
+          [390, "תזכירי לי לקחת  2.5 מ״ג בשעה 8", "לשמור כמשימה"],
+          [1280, "Remind me at 8 to take  2.5 mg of medicine.", "Keep as a task"],
+        ] as const;
+        const saved: string[] = [];
+        for (const [width, words, label] of requests) {
+          await page.setViewportSize({ width, height: 844 });
+          await box.fill(words);
+          await button("Send").click();
+          const keep = button(label);
+          await check(keep).toBeEnabled();
+          const warning = page.getByText("Finish your current draft first.", { exact: true });
+          const reply = page.locator("[data-role=assistant]").last();
+          const before = await reply.boundingBox();
+          await box.fill("Unsent draft");
+          await check(keep).toBeEnabled();
+          await check(warning).toHaveCount(0);
+          await keep.click();
+          await check(warning).toHaveCount(1);
+          await check(box).toHaveValue("Unsent draft");
+          expect(await reply.boundingBox()).toEqual(before);
+          await box.fill("");
+          await keep.click();
+          await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+          await check(box).toHaveValue(words);
+          await button("Plan tasks").click();
+          await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+          expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
+          await check(button("Accept and save")).toBeVisible();
+          expect(await kept()).toEqual(saved);
+          await button("Accept and save").click();
+          await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+          saved.push(words);
+          expect(await kept()).toEqual(saved);
+          expect(asks).toBe(saved.length + 1);
+        }
+      } else if (scenario === "one multiline task") {
+        const words = `Remind me to take my “blue” pills at 8:
+  2.5 mg  warfarin (not 25)
+תרופה ב-8, "אחרי" אוכל`;
+        const kept = () => page.evaluate(() => (window as Window & { kept: string[] }).kept);
+        await box.fill(words);
+        await button("Send").click();
+        await button("Keep as a task").click();
+        await check(box).toHaveValue(words);
+        await button("Plan tasks").click();
+        expect(await page.locator(".coach-tools section p").textContent()).toBe(words);
+        await check(page.locator(".coach-tools section p")).toHaveCSS("white-space", "pre-wrap");
+        expect(await kept()).toEqual([]);
+        await button("Accept and save").click();
+        await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+        expect(await kept()).toEqual([words]);
+        await button("Add").click();
+        await button("Draft an action").click();
+        await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+        await box.fill("First\nSecond");
+        await button("Plan tasks").click();
+        await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
+        await button("Accept and save").click();
+        expect(await kept()).toEqual([words, "First", "Second"]);
+      } else if (scenario.startsWith("review ")) {
+        const words = "Remind me to take my blue pills at 8:\n  2.5 mg  warfarin (not 25)\nwith food";
+        const one = page.getByRole("radio", { name: "One task", exact: true });
+        const split = page.getByRole("radio", { name: "One task per line (3)" });
+        const shown = () => page.locator(".coach-tools section li p").allTextContents();
+        const kept = () => page.evaluate(() => (window as Window & { kept: string[] }).kept);
+        const plan = async () => {
+          await button("Add").click();
+          await button("Draft an action").click();
+          await button("Plan tasks").click();
+        };
+        const accept = async (expected: string[]) => {
+          expect(await shown()).toEqual(expected);
+          expect(await kept()).toEqual([]);
+          await button("Accept and save").click();
+          await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+          expect(await kept()).toEqual(expected);
+        };
+        await box.fill(words);
+        await button("Send").click();
+        await button("Keep as a task").click();
+        if (scenario === "review back" || scenario === "review reload") {
+          if (scenario === "review back") await button("Back to messages").click();
+          else await open();
+          await check(box).toHaveValue(words);
+          await box.press("End");
+          await box.press("Control+End");
+          await box.press("!");
+          await plan();
+          await check(one).toBeChecked();
+          await accept([words + "!"]);
+        } else if (scenario === "review skill") {
+          await button("Find a skill for this task").click();
+          await button("Use steps as draft").click();
+          await button("Plan tasks").click();
+          await check(split).toBeChecked();
+          await accept(["First", "Second", "Third"]);
+        } else if (scenario === "review list") {
+          await button("Plan tasks").click();
+          await split.check();
+          await button("Back to messages").click();
+          await button("Keep as a task").click();
+          await box.fill("milk\n  bread\n\neggs");
+          await button("Plan tasks").click();
+          await check(split).toBeChecked();
+          await button("Cancel").click();
+          await check(page.getByRole("heading", { name: "Draft an action" })).toBeFocused();
+          await button("Back to messages").click();
+          await box.fill("milk\n bread\n\neggs!");
+          await open();
+          await plan();
+          await check(split).toBeChecked();
+          await accept(["milk", "bread", "eggs!"]);
+        } else if (scenario === "review length") {
+          const long = "a".repeat(311) + "\n" + "b".repeat(311);
+          await box.fill(long);
+          await button("Plan tasks").click();
+          await one.check();
+          await check(page.getByText("This is too long for one task (623 of 500 characters).")).toBeVisible();
+          await check(button("Accept and save")).toBeDisabled();
+          await check(box).toHaveValue(long);
+          await page.getByRole("radio", { name: "One task per line (2)" }).check();
+          await accept(long.split("\n"));
+        } else {
+          await box.fill("");
+          await box.fill(words);
+          await button("Plan tasks").click();
+          await check(split).toBeChecked();
+          await one.check();
+          await open();
+          await box.fill(words + "!");
+          await plan();
+          await check(one).toBeChecked();
+          await accept([words + "!"]);
+        }
+      } else if (scenario === "short warning") {
+        await page.setViewportSize({ width: 390, height: 400 });
+        for (let i = 0; i < 6; i++) {
+          await box.fill("Add milk " + i);
+          await button("Send").click();
+          await check(page.locator("[data-role=assistant]")).toHaveCount(i + 1);
+        }
+        await box.fill("Another draft");
+        const keep = button("Keep as a task").last();
+        await keep.scrollIntoViewIfNeeded();
+        const reply = page.locator("[data-role=assistant]").last();
+        const before = await reply.boundingBox();
+        await keep.click();
+        await check(page.getByText("Finish your current draft first.")).toBeInViewport({ ratio: 1 });
+        expect(await reply.boundingBox()).toEqual(before);
       } else if (scenario === "step and draft") {
         await button("I’m stuck").click();
         const obstacle = page.getByLabel(/What is in the way/);
