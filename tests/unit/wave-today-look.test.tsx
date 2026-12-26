@@ -10,7 +10,7 @@ import { coachWord, type WordInput } from "../../apps/web/components/today/coach
 import { ruleDay, type RuleItem } from "../../apps/web/components/today/rule";
 import { threeThings } from "../../apps/web/components/today/three";
 import { goodJournal } from "../../apps/web/components/habits/Habits";
-import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { launchChrome } from "./launch-chrome";
 
 const HOUR = 3600000;
@@ -344,7 +344,9 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, zone = "Asia/Jerusalem" }) => {
+  import { memoryStore } from "${web}/lib/projects/store";
+  import { createTempoBackend } from "${web}/../../packages/utils/src/tempo-backend";
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -356,9 +358,20 @@ const fixture = `
     window.release = () => { window.state.hold = false; waiting.splice(0).forEach((go) => go()); };
     const task = async (title, more = {}) => { const id = uuid(); await c.create(uid, "tasks", { id, title, status: "todo", priority: "medium", dueAt: at("00:00"), ...more }); ids.push(id); return id; };
     window.addFresh = async (title) => { fresh.add(title); await task(title); };
+    window.moveBank = async (doOn) => {
+      const row = (await c.list(uid, "tasks")).find(t => t.title === "Bank");
+      await c.update(uid, "tasks", row._id, { doOn });
+    };
+    window.taskRows = () => c.list(uid, "tasks");
+    for (const row of matrix ?? []) await task(row.title, row);
+    if (picks) {
+      await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "draft",
+        energy: "medium", intention: "Before lunch", topTaskIds: picks.map(i => ids[i]) });
+      window.readPlan = async () => (await c.list(uid, "day_plans"))[0];
+    }
     if (!empty) {
       for (const t of only ?? ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
-      await task("Bank", { dueAt: cal.at("2026-12-24") }); ids.pop();
+      await task("Bank", { doOn: bankDay, dueAt: cal.at("2026-12-24") }); ids.pop();
       if (about) await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "committed", intention: "Finish before lunch", energy: "medium" });
       const block = async (title, s, m, kind, taskId, days = 0) => { const id = uuid(), start = at(s) + days * 86400000; await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
         blocks.push({ id, taskId: taskId ?? null, firstStep: taskId ? "Open the old one." : null, status: "planned" }); };
@@ -369,6 +382,28 @@ const fixture = `
       await c.create(uid, "habits", { id: uuid(), name: "Walk", cadence: "daily" });
       window.state.cards = [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: "There is room.", from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
         payload: { title: "Tape", localDate: day, startMinute: 960, durationMinutes: 15, startsAtMs: at("16:00"), endsAtMs: at("16:15") } }];
+    }
+    if (loseTick) {
+      await c.create(uid, "notes", { id: uuid(), title: day, body: "Hello", pageType: "daily", date: day });
+      // As in the live snapshot, only the planning read carries do_on.
+      const bank = (await list(uid, "tasks")).find(t => t.title === "Bank");
+      memoryStore.task(bank._id, { userId: uid, doOn: bankDay });
+      const plain = c.list;
+      c.list = async (o, k) => (await plain(o, k)).map(r => k === "tasks" ? { ...r, doOn: undefined } : r);
+      // Let the real backend attach the private reconciliation id on transport loss.
+      const email = "fixture@example.invalid";
+      const gate = { user_id: uid, email, approval_status: "approved", is_active: true,
+        deleted_at: null, role: "user", user_type: "paid" };
+      const profile = { user_id: uid, name: "Dana", full_name: null, onboarded_at: 1 };
+      const backend = createTempoBackend({
+        auth: { getCurrentUser: async () => ({ data: { user: { id: uid, email, emailVerified: true } }, error: null }) },
+        database: { from: table => ({
+          select: () => ({ eq: async () => ({ data: [table === "account_gate" ? gate : profile], error: null }) }),
+          update: () => { throw new Error("Lost response"); },
+        }) },
+      });
+      const update = c.update;
+      c.update = (...args) => args[1] === "tasks" ? backend.update(...args) : update(...args);
     }
     window.fetch = async (url, init) => {
       const u = String(url), b = JSON.parse(init.body), J = (x) => Response.json(x); log.push(u.split("/").pop() + ":" + b.op);
@@ -1103,10 +1138,240 @@ describe("Today on the screen", () => {
     await button("Left over from before").click();
     await seen(page.locator("[data-task]").getByText("Bank", { exact: true })).toBeVisible();
     await button("Tomorrow").click();
+    const bank = () => page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+    await seen.poll(bank).toMatchObject({ doOn: "2026-12-28", dueAt: cal.at("2026-12-24") });
     await seen(page.getByText("Bank", { exact: true })).toHaveCount(0);
+    await button("Bring to today").click();
+    await seen.poll(bank).toMatchObject({ doOn: day, dueAt: cal.at("2026-12-24") });
+    await seen(page.locator("[data-task]").getByText("Bank", { exact: true })).toHaveCount(1);
+    await seen(page.locator(".day-later").getByText("Bank", { exact: true })).toHaveCount(0);
+    await close();
+  }, 60000);
+
+  test("No date clears the plan and keeps the past deadline", async () => {
+    const { page, button, close } = await show({ bankDay: "2026-12-26" });
+    await button("Left over from before").click();
+    const bank = () => page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+    await button("No date").click();
+    await seen.poll(bank).toMatchObject({ doOn: null, dueAt: cal.at("2026-12-24") });
+    await seen(page.getByText("Still due 24 December", { exact: true })).toBeVisible();
     await close();
   }, 60000);
 });
+
+test("another tab changes the planned day before No date, Tomorrow or Bring to today", async () => {
+  for (const action of ["No date", "Tomorrow", "Bring to today"]) {
+    for (const bankDay of [null, "2026-12-26"]) {
+      const { page, button, close } = await show({ bankDay });
+      await button("Left over from before").click();
+      const changed = bankDay ? null : "2026-12-28";
+      await page.evaluate((day) => (window as Win).moveBank(day), changed);
+      await button(action).click();
+      await seen(page.getByText("This record changed or expired. Reload to continue.")).toBeVisible();
+      const bank = await page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+      expect(bank).toMatchObject({ doOn: changed, dueAt: cal.at("2026-12-24") });
+      await close();
+    }
+  }
+}, 60000);
+
+test("Daily note keeps Bank on its planned day after an unconfirmed tick and Reload", async () => {
+  const { page, button, close } = await show({
+    path: "/daily-note", bankDay: day, loseTick: true,
+    matrix: [{ title: "Old reminder", dueAt: cal.at("2026-12-24") }],
+  }, 1280);
+  const bank = page.getByRole("checkbox", { name: /Bank/ });
+  await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-27");
+  await seen(bank).toBeVisible();
+  await button("Coach panel").click();
+  await seen(button("Close coach")).toBeVisible();
+  await bank.click();
+  await seen(page.getByText(/Save unconfirmed/)).toBeVisible();
+  await button("Reload").click();
+  await seen(page.getByText(/Found 1 of 1 records/)).toBeVisible();
+  await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-27");
+  await seen(bank).toBeVisible();
+  for (let i = 0; i < 3; i++) await button("Previous").click();
+  await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-24");
+  await seen(page.getByRole("checkbox", { name: "Old reminder" })).toBeVisible();
+  await seen(bank).toHaveCount(0);
+  await close();
+}, 60000);
+
+test("Daily note follows Tomorrow and Bring to today, leaving the old deadline visible only as words", async () => {
+  for (const action of ["Tomorrow", "Bring to today"]) {
+    const { page, button, close } = await show({ mock: true, matrix: [{ title: "Old reminder", dueAt: cal.at("2026-12-24") }] });
+    await button("Left over from before").click();
+    await page.locator(".day-later li").filter({ hasText: "Bank" }).getByRole("button", { name: action }).click();
+    await seen(page.getByText(/^Planned for /)).toBeVisible();
+    await page.evaluate(() => (window as Win).go("/daily-note"));
+    const bank = page.getByRole("checkbox", { name: /Bank/ });
+    await seen(page.getByRole("heading", { name: "Tasks for this day" })).toBeVisible();
+    if (action === "Tomorrow") {
+      await seen(bank).toHaveCount(0);
+      await button("Next").click();
+    }
+    await seen(bank).toBeVisible();
+    await seen(page.locator("label.row").filter({ has: bank })).toContainText("by Thursday 24 December");
+    for (let i = 0; i < (action === "Tomorrow" ? 4 : 3); i++) await button("Previous").click();
+    await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-24");
+    await seen(page.getByRole("checkbox", { name: "Old reminder" })).toBeVisible();
+    await seen(bank).toHaveCount(0);
+    await close();
+  }
+}, 60000);
+
+test("Daily note uses the person's day across midnight and includes Quick add without a deadline", async () => {
+  for (const zone of ["America/New_York", "Asia/Kathmandu"]) {
+    const local = calendar(zone), tomorrow = shift(day, 1);
+    const { page, button, close } = await show({
+      zone, mock: true, empty: true, now: new Date(local.at(day, "23:55")).toISOString(),
+      matrix: [{ title: "Midnight task", doOn: shift(day, -1), dueAt: local.at(tomorrow, "00:15") }],
+    });
+    await page.getByLabel("Quick add", { exact: true }).fill("Buy string");
+    await button("Add task").click();
+    await seen(page.locator("[data-task]").getByText("Buy string", { exact: true })).toBeVisible();
+    await page.clock.fastForward(local.at(tomorrow, "00:01") - await page.evaluate(() => Date.now()));
+    await seen(page.locator(".today-three").getByText("Midnight task", { exact: true })).toBeVisible();
+    await page.evaluate(() => (window as Win).go("/daily-note"));
+    await seen(page.locator(".period-nav bdi")).toHaveText(tomorrow);
+    await seen(page.getByRole("checkbox", { name: "Midnight task" })).toBeVisible();
+    await button("Previous").click();
+    await seen(page.getByRole("checkbox", { name: "Buy string" })).toBeVisible();
+    await seen(page.getByRole("checkbox", { name: "Midnight task" })).toHaveCount(0);
+    await close();
+  }
+}, 60000);
+
+test("Quick add keeps short day words on one phone line and names the full date", async () => {
+  for (const width of [390, 320]) {
+    const { page, close } = await show({}, width);
+    const form = page.locator("form.quick-add");
+    const trigger = form.getByRole("button", { name: /Day to work on it/ });
+    for (const [date, text] of [["27", "Today"], ["28", "Tomorrow"], ["30", "30 Dec"]]) {
+      if (date !== "27") {
+        await trigger.click();
+        await page.locator(`[data-slot=calendar] td[data-day="2026-12-${date}"] button`).click();
+      }
+      await seen(trigger).toHaveText(text);
+      expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await seen(trigger).toHaveAccessibleName(new RegExp(date + " December 2026"));
+      expect((await form.boundingBox())!.height).toBeLessThanOrEqual(52);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await close();
+  }
+}, 60000);
+
+test("Today keeps Quick add’s named day with the draft from Tasks", async () => {
+  for (const width of [390, 1280]) {
+    const { page, close } = await show({ path: "/tasks" }, width);
+    const date = page.locator(".quick-add input[name=do]");
+    const title = page.getByLabel("Quick add", { exact: true });
+    await title.fill("Choose paint");
+    await date.fill(shift(day, 1));
+    await page.evaluate(() => (window as Win).go("/today"));
+    await page.locator(".today-three").waitFor();
+    await seen(title).toHaveValue("Choose paint");
+    await seen(date).toHaveValue(shift(day, 1));
+    await seen(page.getByRole("button", { name: /Day to work on it: .*28 December/ })).toBeVisible();
+    await close();
+  }
+}, 60000);
+
+test("Let it go refuses a stale row and cancels a current one", async () => {
+  for (const stale of [true, false]) {
+    const { page, button, close } = await show();
+    await button("Left over from before").click();
+    if (stale) await page.evaluate(() => (window as Win).moveBank("2026-12-28"));
+    await button("Let it go").click();
+    if (stale) await seen(page.getByText("This record changed or expired. Reload to continue.")).toBeVisible();
+    else await seen(page.getByText("Let go. You can find it under Cancelled in Tasks.")).toBeVisible();
+    const bank = await page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+    expect(bank).toMatchObject(stale ? { status: "todo", doOn: "2026-12-28" } : { status: "cancelled" });
+    await close();
+  }
+}, 60000);
+
+test("Commit plan shows and preserves picks outside today in their saved order", async () => {
+  const { page, button, close } = await show({ empty: true, path: "/plan", picks: [1, 0], matrix: [
+    { title: "Past", doOn: null, dueAt: cal.at(shift(day, -1)) },
+    { title: "Later", doOn: shift(day, 1), dueAt: null },
+    { title: "Other", doOn: shift(day, 2), dueAt: null },
+  ] });
+  const readPlan = () => page.evaluate(() => (window as Win).readPlan());
+  const before = await readPlan();
+  expect(before.topTaskIds).toHaveLength(2);
+  for (const name of ["Past", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  await seen(page.getByRole("checkbox", { name: "Other" })).toHaveCount(0);
+  await button("Commit plan").click();
+  await seen.poll(readPlan).toMatchObject({ status: "committed", topTaskIds: before.topTaskIds });
+  await close();
+}, 60000);
+
+test("A finished pick frees a slot and is omitted when committing the open picks", async () => {
+  const { page, button, close } = await show({ empty: true, path: "/plan", picks: [0, 1, 2], matrix: [
+    { title: "Finished", status: "done", completedAt: at("08:00") },
+    { title: "Past", doOn: shift(day, -1), dueAt: null },
+    { title: "Later", doOn: shift(day, 1), dueAt: null },
+    { title: "Third" },
+  ] });
+  const readPlan = () => page.evaluate(() => (window as Win).readPlan());
+  const before = await readPlan();
+  await seen(page.getByRole("checkbox", { name: "Finished" })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Third" }).check();
+  await button("Commit plan").click();
+  await seen.poll(readPlan).toMatchObject({ status: "committed" });
+  const saved = await readPlan();
+  expect(saved.topTaskIds).toHaveLength(3);
+  expect(saved.topTaskIds.slice(0, 2)).toEqual(before.topTaskIds.slice(1));
+  expect(saved.topTaskIds).not.toContain(before.topTaskIds[0]);
+  await close();
+}, 60000);
+
+test("Plan can link any open task, with today first", async () => {
+  const { page, button, close } = await show({ empty: true, path: "/plan", matrix: [
+    { title: "Later", doOn: shift(day, 1), dueAt: null },
+    { title: "Past", doOn: shift(day, -1), dueAt: null },
+    { title: "Loose", dueAt: null },
+    { title: "Now", doOn: day },
+    { title: "Cancelled", status: "cancelled" },
+  ] });
+  await button("Schedule block").click();
+  await page.getByRole("combobox", { name: "Kind" }).click();
+  await page.getByRole("option", { name: "Task", exact: true }).click();
+  await page.getByRole("combobox", { name: "Link" }).click();
+  const links = page.getByRole("option");
+  await seen(links).toHaveCount(5);
+  const titles = (await links.allTextContents()).slice(1);
+  expect(titles[0]).toBe("Now");
+  expect(titles.sort()).toEqual(["Later", "Loose", "Now", "Past"]);
+  await close();
+}, 60000);
+
+test("SQL day cases on the open page through midnight", async () => {
+  const cases = [...read(join(web, "../../insforge/tests/today-by-day.sql")).matchAll(/\((-?\d),(-?\d),'(\w+)'\)/g)];
+  expect(cases).toHaveLength(16);
+  for (const zone of ["Asia/Jerusalem", "Asia/Kathmandu", "America/New_York"]) {
+    const local = calendar(zone);
+    const matrix = cases.map(([, p, d]) => ({
+      title: p + "/" + d,
+      doOn: p === "9" ? null : shift(day, Number(p)),
+      dueAt: d === "9" ? null : local.at(shift(day, Number(d)), "00:15"),
+    }));
+    const { page, close } = await show({ empty: true, mock: true, matrix, zone });
+    await page.locator(".today-three").waitFor();
+    for (const [, p, d, bucket] of cases) {
+      const label = page.getByText(p + "/" + d, { exact: true });
+      expect(await label.count()).toBe(bucket === "future" ? 0 : 1);
+      expect(await page.locator(".day-later").getByText(p + "/" + d, { exact: true }).count()).toBe(bucket === "left" ? 1 : 0);
+    }
+    await page.clock.fastForward(local.at(shift(day, 1), "00:01") - await page.evaluate(() => Date.now()));
+    await seen(page.getByText("1/9", { exact: true })).toHaveCount(1);
+    await seen(page.locator(".day-later").getByText("0/9", { exact: true })).toHaveCount(1);
+    await close();
+  }
+}, 60000);
 
 const families = [undefined, "sans-serif", "serif", "monospace"];
 

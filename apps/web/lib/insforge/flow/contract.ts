@@ -53,6 +53,7 @@ export type Fields = {
     energy?: Level | null;
     timeEstimate?: number | null;
     flexibility?: "fixed" | "elastic" | null;
+    doOn?: string | null;
     dueAt?: number | null;
     completedAt?: number | null;
     projectId?: string | null;
