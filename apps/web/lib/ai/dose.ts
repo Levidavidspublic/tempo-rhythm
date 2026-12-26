@@ -165,10 +165,11 @@ function wall(text: string): string {
 }
 /** The wall in chatWithBudget. An earlier message that names one goes. `own`, which route() let through, stays. */
 export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage[] =>
-  messages.flatMap(({ role, content, own }, i) => {
+  messages.flatMap(({ own, ...message }, i) => {
+    const { role, content } = message;
     const early = !own && role !== "system" && i < messages.length - 1 && !content.startsWith("<room-brief>");
-    if (early) return namesMedicine(content) ? [] : [{ role, content }];
-    return [{ role, content: own ? content.split(own).map(wall).join(own) : wall(content) }];
+    if (early) return namesMedicine(content) ? [] : [message];
+    return [{ ...message, content: own ? content.split(own).map(wall).join(own) : wall(content) }];
   });
 
 const EVERY = /\bevery .*\bhours?\b|(?<!\p{L})כל .*שע(?:ה|ות|תיים)/u;

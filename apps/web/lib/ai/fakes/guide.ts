@@ -1,10 +1,21 @@
 // A simulated reading of the made-up registration form in the walk. No per-user or turn state.
 import { inflateSync } from "node:zlib";
 import { FAKE_REPLIES } from "../fake-replies";
+import { HELP_MARK, MARK } from "../dose-lines";
+
+export function guideSample(ask: string, field: string, hebrew: boolean) {
+  if (ask === "Guide sample A") return "help";
+  if (ask === "Guide sample B") return "sample-b";
+  if (ask === "Guide sample C") return "label";
+  return field + (hebrew ? "-he" : "");
+}
 
 const reply = (sees: string, step: string | null) =>
   JSON.stringify({ sees, step, finished: step === null });
 export const guideReplies: Readonly<Record<string, string>> = {
+  "tool:guide-help": HELP_MARK,
+  "tool:guide-sample-b": MARK,
+  "tool:guide-label": reply("Form", "Select the Advil label."),
   "tool:guide-name": reply("Registration form", "Enter your name in Name."),
   "tool:guide-email": reply("Registration form", "Enter your email in Email."),
   "tool:guide-finished": reply("The form is filled in.", null),

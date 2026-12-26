@@ -6,7 +6,10 @@ import {
   estimateUsd,
   rpcLedger,
 } from "../../../ai/budget";
-import { fakeReading } from "../../../ai/fakes/guide";
+import { conversationRoute } from "../../../ai/crisis";
+import { leaveMedicine, markedAnswer, saysMedicine } from "../../../ai/dose";
+import { MarkError } from "../../../ai/dose-lines";
+import { fakeReading, guideSample } from "../../../ai/fakes/guide";
 import { priceFor } from "../../../ai/prices";
 import { pictureModels } from "../../../guide/models";
 import {
@@ -263,24 +266,27 @@ function plainLine(value: unknown) {
   return line;
 }
 
-function readAnswer(text: string) {
+const ownReply = (own: string) => ({ own, step: null, finished: false });
+
+function readAnswer(text: string, ask: string) {
   const fenced = /^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i.exec(text.trim());
   const a = JSON.parse(fenced?.[1] ?? text);
   if (typeof a?.finished !== "boolean") throw Error();
   const sees = plainLine(a.sees);
-  if (a.finished && (a.step === null || a.step === "")) return guideWords(sees, null);
+  if (a.finished && (a.step === null || a.step === "")) return guideWords(sees, null, ask);
   const step = plainLine(a.step);
   if (
     /(?:^|\s)\d+[.)]\s+.+\s\d+[.)]\s+|[•▪]\s+.+[•▪]\s+/.test(step) ||
     /\S\s*(?:→|←|⇒|->|<-|=>)\s*\S|\s[-–—]\s.+\s[-–—]\s/.test(step)
   )
     throw Error();
-  return guideWords(sees, step);
+  return guideWords(sees, step, ask);
 }
 
 // All model words, including Hebrew and the fake, pass here before display or speech.
-// Apply the shared dose.ts check to both lines here when it lands.
-function guideWords(sees: string, step: string | null) {
+function guideWords(sees: string, step: string | null, ask: string) {
+  if (saysMedicine(sees, ask) || (step && saysMedicine(step, ask)))
+    return ownReply(leaveMedicine(ask));
   return { sees, step, finished: step === null };
 }
 
@@ -328,6 +334,8 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
     } catch {
       return fail("validation");
     }
+    const route = conversationRoute(ask, []);
+    if (route.own !== undefined) return ownReply(route.own);
     let text: string;
     try {
       const ledger = rpcLedger(async (name, args) => {
@@ -349,7 +357,7 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         {
           role: "system",
           content: fake
-            ? `[[tool:guide-${sample.field}${inHebrew(ask) ? "-he" : ""}]] ${instructions}`
+            ? `[[tool:guide-${guideSample(ask, sample.field, inHebrew(ask))}]] ${instructions}`
             : instructions,
         },
         fake
@@ -381,15 +389,18 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         ledger.record = (row, extra) =>
           record(row.tokensIn + row.tokensOut === 0 ? { ...row, costUsd: estimate } : row, extra);
       }
-      text = (await chatWithBudget(call, { ledger, deps })).text;
+      const reply = await chatWithBudget(call, { ledger, deps });
+      if (reply.cut) return fail("unconfirmed");
+      text = reply.text;
     } catch (error) {
+      if (error instanceof MarkError) return ownReply(markedAnswer(error.code, ask));
       if (error instanceof BudgetError) return fail("rate-limit");
       if (error instanceof ProviderError && error.code === "bad_response")
         return fail("unconfirmed");
       return fail("unavailable");
     }
     try {
-      return readAnswer(text);
+      return readAnswer(text, ask);
     } catch {
       return fail("unconfirmed");
     }
