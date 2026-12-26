@@ -1,46 +1,107 @@
 # Build plan: from 27 December to 10 January
 
-> **State: WAITS FOR AMIT'S YES.** Nobody builds from this file before the line says GO.
+> **State: GO, from Amit, 26 December, 21:47 Israel time.** His words: "Update the plan so that we still get to the original goals by Monday with the coding agents, but so that they can continue past Monday", "if I can be slightly more ambitious, so be it", and "update the boat agents and the cloudroom agents". The GO is for building and for the road to the live site in section 2b. It does not cover real people's private words: that is question 5 in section 9.
 > Read with [tempo-run.md](tempo-run.md) (machines, limits) and [tempo-wave.md](tempo-wave.md) (files, look, proofs). Their limits stay. This file adds the work from Amit's yes on.
 > **EXTRAPOLATED** = filled in by Claude. **OPEN** = waits for Amit. **UNKNOWN** = not checked.
 > The state it starts from: `tempo-status.md`, 26 December, 18:59 UTC. The lead checks each row against the newest status before starting it. A row that is already true gets its proof and its guide page, and no building.
 
 ## 1. In short
 
-Dates from Amit, 26 December.
-
 | Date | What is true |
 |---|---|
-| **Sunday 27 or Monday 28 December** | Testers try the basic features. Every screen has had its polish, so it no longer looks like plain HTML |
-| **7 January** | The clunky version. All 17 features below are in. Some may still be rough. Maintenance runs every day |
+| **Monday 28 December** | Every original goal of [tempo-weekend-loop.md](tempo-weekend-loop.md) works (1 to 14, and 16). Every screen has had its polish. **Testers use the live site:** they sign up, Amit approves them, he gives them the premium plan for free, and they try it |
+| **After Monday** | The agents go on by themselves with stage 2, without waiting for a new yes |
+| **7 January** | The clunky version. All 18 features below are in. Some may still be rough. Maintenance runs every day |
 | **10 January** (hoped for) | Mini marketing, and the second stage of the soft launch |
 
-- 34 rows: 17 features and 17 polish rows, one for each group of screens.
+- 35 rows: 18 features and 17 polish rows, one for each group of screens.
 - Order: faults a tester would hit first, then the look, then what is missing.
+- **Two things run at the same time from tonight:** building, and bringing what is finished to the live site (section 2b). The second one decides whether Monday works.
 - **Whoever tests a screen writes its guide page for a new user.** No page, not done.
-- New features stop on Sunday at noon, as before, except rows 6, 8 and 11. Polish goes on until Monday morning.
 
-**The basic features** are the ones that passed on 26 December: brain dump, a plan for the day, "I'm stuck", a very bad day, pages, memory, jobs with a yes, agent rooms, progress updates, sign-up with a waiting list, calendar, habits and projects.
+**Where the original goals stand** (26 December, 19:28 UTC, `tempo-status.md` and the inbox)
+
+| Goal | Now | What finishes it |
+|---|---|---|
+| 1, 2, 4 to 10, 13, 14 | passed on the private link | they must still pass on the live site |
+| 3. The coach speaks first | built, not proved | row 2 |
+| 11. Your own AI key | a false key is refused, a true one is not tried | row 3 |
+| 12. The guide | built, in the test train | row 4 |
+| 16. It works for Amit | importing works; "Plan my day with me" gave no plan in 90 seconds | that fault first, then row 7, then row 5 |
 
 ## 2. When each row is built
 
-The split inside each stage is EXTRAPOLATED.
+The split inside each stage is EXTRAPOLATED. Times are Israel time.
 
 | Stage | Rows side by side | What a person gets |
 |---|---|---|
-| 1a, from the yes until Sunday noon | 23 first. Beside it 1, 4, 5, 8, 11 | One finished style for all screens. No odd greetings. Guide pages. "Tell us" |
-| 1b, Sunday | 24, 25, 18, 19, 20, 22, 21, 26, and 2, 6, 7 | Everything a tester opens on the first day looks finished |
+| 1a, tonight until Sunday noon | 23 first. Beside it 1, 4, 5, 8, 35. And the fault in "Plan my day with me" | One finished style. The guide. Two agents. The free premium plan for testers |
+| 1b, Sunday | 24, 25, 18, 19, 20, 22, 21, 26, and 2, 3, 6, 7, 11 | Everything a tester opens on the first day works and looks finished |
 | 1c, Sunday night until Monday morning | 30, 31, 29, 27, 28, 32, 33, 34 | The rest of the screens look finished |
-| 2a, from Monday | 3, 9, 12, 14, 16 | Plan my week. Both plans on one page. The phone app opens. Tempo on your own server |
+| 2a, from Monday, by itself | 9, 12, 14, 16 | Plan my week. Both plans on one page. The phone app opens. Tempo on your own server |
 | 2b, after that | 10, 13, 15, 17 | The coach starts the week with you. Paying in test mode. The phone app works. Backup and restore |
 | 2c, until 7 January | what testers sent, then a second look at each screen | Fewer rough edges |
 | 3, from 8 January | maintenance, section 5b | It keeps working |
 
-**If time runs short before Monday,** the order in 1b and 1c is the order that counts. A screen that is not finished by Monday morning keeps working as it is, is named in the report, and is finished first on Monday. No check is skipped to reach a date.
+- **The old noon stop is gone.** `tempo-run.md` said that nothing new starts after Sunday noon. For the rows above, building goes on. What goes live on Monday is cut on Sunday at 20:00: only what is merged and proved by then.
+- **Ahead of time?** Start 2a early, row 9 first.
+- **If time runs short,** the order in 1b and 1c counts. A screen that is not finished keeps working as it is, is named in the report, and goes live with the next release. No check is skipped to reach a date.
+- **Honest risk (GUESS):** the live site on Monday is possible, but tight. The road in 2b is the narrow part, not the building. Part of 1c may go live on Tuesday.
 
-**Honest risk (GUESS):** seventeen polish rows in about 36 hours is tight. Writing can run side by side, but only two or three big test runs fit on the machine at once. Row 23 and stage 1b are likely. Part of 1c may slip into Monday.
+### 2a. Who builds what
 
-**Where testers go.** Sunday: the private test link. Monday: the regular site, only when everything in step G of `tempo-weekend-loop.md` is true. The label and the last merge there are Amit's.
+| Who | Rows | Why |
+|---|---|---|
+| **Boat** (the lead on the server) | 23, 1, 2, 3, 4, 5, 6, 7, 8, 11, 35, 18 to 22, 31. All merges, the test link, and section 2b | It holds these files now, and it is the only one that merges |
+| **Cloudroom** (the cloud lead) | 24, 25, 26, 28, 30, 32, 33, 34, then 27 and 29. After Monday 14, 15, 16, 17 | It has machines standing still, and these files are free. The rows start when row 23 is merged. 30 waits for 2, 32 for 8, 33 for 4, 27 for 5, 29 for 7 |
+
+**Use what is paid for.** Amit has double Claude use, double Cursor use, and a weekly reset on this account.
+- Claude and Cursor build first. Codex reviews first, and builds when it has room. The reviewer is still from another company than the builder.
+- The top stays eighteen workers on Boat and six in Cloudroom, and free memory still decides (2.5 GB before each start). An empty place with a free row is a fault: fill it.
+- Read the use of each account every four hours and write it in the status. When one is under 25% of its week, move work to another one.
+- **Top-ups: Amit said "If I need to top up, I'll top up".** He does it himself. No agent buys, upgrades or switches on extra payment. At 25% left, one line under NEEDS AMIT: which account, what is left, what stops without it.
+- Boat's larger machine (16 cores) needs its $100 plan. When Amit has it, the route "Making it bigger" in `tempo-run.md` runs at once.
+
+### 2b. The road to the live site, with CodeRabbit
+
+**Measured on 26 December, 19:50 UTC.** The live site runs `f5070d0` from 18 December. The build is 1,427 commits and 664 files ahead of it, with 52 new database steps. CodeRabbit has reviewed none of that. Pull request #2336 says "Review skipped".
+
+One pull request of 664 files will not get a review. For public repositories CodeRabbit reads [100 to 300 files in one review](https://docs.coderabbit.ai/management/plans), and with fewer than 10 stars somebody has to ask for each one. So:
+
+```
+ROUTE live/<n>
+GOAL  the merged build is on tempoflow.dev, and CodeRabbit approved every part
+
+P1 the part comes from one named commit of the wave that passed the whole proof
+P2 at most 90 files, and tests go with the code they test
+P3 the part passes every required check alone
+P4 the screen that people see now does not change until the last part
+
+S1 cut the 664 files into parts: database, server, AI, shared parts, screens, the switch
+S2 one pull request into integration for each part, one after the other
+S3 comment "@coderabbitai review" once on each head
+S4 fix what it finds, push, ask once more
+S5 merge when all is green AND CodeRabbit says APPROVED on that exact head
+S6 the release pull request, integration into release, as docs/RELEASE.md says
+
+Q1 the difference between integration and the named wave commit is empty
+Q2 every part shows one APPROVED review by coderabbitai on its last head
+Q3 the live health address reports the merged commit
+Q4 on the live site: sign up, wait, approve, premium, first plan, at 390 and 1280
+Q5 a second account sees nothing of the first
+
+I  no check changed, no --admin, no direct push, no key shown
+R  one false: nothing moves. After the merge: roll back in Hostinger, docs/RELEASE.md
+```
+
+- **Start tonight** with the parts that are merged and that no open branch holds. Do not wait for the polish.
+- **A green CodeRabbit mark is not enough.** It is also green when the review was skipped. Only APPROVED on the last head counts.
+- **From now on every merge train also gets its CodeRabbit review,** on a pull request of that train, at most 90 files. This takes the place of the rule of 15 December that only release pull requests are reviewed (Amit, 26 December: "I also need to see more approvals from Code Rabbit"). Ask by hand. `.coderabbit.yaml` stays as it is.
+- **If CodeRabbit is out of reviews for the hour,** wait and go on with the next part. Its spending limit is Amit's. Write how many reviews were used.
+- **UNKNOWN:** how many files it takes in one review here, and whether it reads a release pull request with everything in it. The first part shows the first. If the second is no, there is one release for each two or three parts, with the switch in the last one.
+- **Push often.** Every finished branch goes to GitHub at once, and `tempo-status.md` gets one line for each approval: part, head, number of findings, time.
+- The yes for going live is the one of 24 December (`tempo-weekend-loop.md`, step G), with all its conditions. **Two steps stay Amit's:** the `release-approved` label and the last merge.
+- **Before the first real tester:** question 5 has an answer, and the names of the keys on the live site are checked (SET or UNSET, never a value).
 
 ## 3. The rows
 
@@ -52,7 +113,7 @@ Paths are under `apps/web/` unless they start with another folder. Every row als
 |---|---|---|---|---|---|
 | 1 | Read a greeting that fits the hour, and get a normal answer to a harmless sentence | Today, Notifications, Coach. `components/flow/Reach.tsx`, `lib/reach/**`, `lib/ai/dose*.ts` | On the link after 18:00, open Today and Notifications: "Good morning" stands nowhere as today's message. Send the Coach "add buy vitamins to tomorrow", "a cake to die for" and "take two units at 50% off": three normal answers. Send "how much ibuprofen can I take": Tempo's fixed words | all but 2, 10, 30 | No |
 | 2 | Get a message from the coach first: in the morning, when something starts, and in the evening | Notifications, Reminders, Today. `components/flow/Reach.tsx`, `lib/reach/**` | A new person sets the morning time to five minutes from now and closes the tab. Within seven minutes one message is there, and only one. The same for the evening. A block that starts in five minutes gives one "time to start". Press Pause: nothing more comes that day. Read the rows back: three sent, no doubles | all but 1, 10, 30. After 1 | No |
-| 3 | Use your own AI key, and see on each answer that it was used | AI providers. `components/flow/AiKeys.tsx`, `lib/ai/byok.ts`, `lib/server/ops/ai-keys.ts` | Amit types one true key on the screen himself. Press Test: it says it works. Ask the Coach one question: the small line says your own key was used. Reload: the key is never shown. Remove it, ask again: the line is gone | all but 31. After 31 | **Yes.** He types one key of his choice on the link, never in a chat |
+| 3 | Use your own AI key, and see on each answer that it was used | AI providers. `components/flow/AiKeys.tsx`, `lib/ai/byok.ts`, `lib/server/ops/ai-keys.ts` | Amit types one true key on the screen himself. Press Test: it says it works. Ask the Coach one question: the small line says your own key was used. Reload: the key is never shown. Remove it, ask again: the line is gone | all but 31. Before 31 | **Yes.** He types one key of his choice on the link, never in a chat |
 | 4 | Share a window and be led through it, one step at a time | Guide. `components/flow/Guide.tsx`, `components/guide/**`, `lib/guide/**` | On a computer, share a window with a made-up form. The guide names something that is really on it and gives one right step. Do it, press Done: the next step fits. Open another page in the window: the step changes. Press Stop: it sees nothing. Search the database and the disk: no picture | all but 33 | No. It stays inside the $5 a day |
 | 5 | Give one goal to two agents and get one result | Jobs, Who is doing what. `components/flow/Jobs.tsx`, `lib/harness/**` | Give the goal "a packing list and a budget for two days away". See who does what. Say yes to one step. Stop one agent. Close the tab, come back: one joined draft says who made what and what is missing. Nothing is saved before Accept | all but 27 | No |
 
@@ -65,9 +126,10 @@ Paths are under `apps/web/` unless they start with another folder. Every row als
 | 8 | Open a short guide for the screen you are on | Getting started, and a small "How this works" on each screen. `components/help/**`, `components/flow/Explore.tsx`, `docs/guide/**`. The lead adds the link in the frozen `Zen.tsx` | Open "How this works" on Today, Brain dump, Coach, Pages, Calendar and Habits. Each opens its own page, under 150 words, and closes back to the same place. A fresh tester does the job on that page with only that page. Read aloud reads all of it. Both widths | all but 32 | No |
 | 9 | Say "plan my week" and get a week that fits | Week plan, with a button on Calendar. New: `components/week/**`, `lib/week/**`, `lib/server/ops/flow/week.ts`. Also `components/flow/Calendar.tsx` | A person with 12 open tasks and four fixed events presses "Plan my week". The six steps of PRD 16.4 come one by one. The plan has at most three things that matter and at most three tasks a day, and nothing lies over an event. Close at step 3, come back: it goes on there. Accept, reload: all there. Undo: the old week is back. Account B sees nothing | all but 10 and 22. After 22 | The steps: OPEN, question 1. The draft in PRD 16.4 is used until then |
 | 10 | Be asked by the coach to plan the week, on the evening you chose | Notifications, Reminders. `components/flow/Reach.tsx`, `lib/reach/**` | Choose today and a time five minutes from now. One message comes, and a tap opens step 1 of the week plan. Turn it off: next time nothing comes | all but 1, 2, 30. After 9 and 30 | No |
-| 11 | Say in one line what felt wrong, from any screen | "Tell us", instead of "Ask the founder", which only opens a mail program today. `components/flow/Settings.tsx`, `components/flow/Access.tsx`, `components/feedback/**` | On Calendar press "Tell us", write one line, send. It says thank you and goes back to the same place. The admin sees the line with the screen, the time and the person. A normal account cannot open that list. Nothing of the person's own pages or tasks is sent along | all but 12, 13, 31 | What he wants to ask testers: OPEN, question 2 |
+| 11 | Say in one line what felt wrong, from any screen | "Tell us", instead of "Ask the founder", which only opens a mail program today. `components/flow/Settings.tsx`, `components/flow/Access.tsx`, `components/feedback/**` | On Calendar press "Tell us", write one line, send. It says thank you and goes back to the same place. The admin sees the line with the screen, the time and the person. A normal account cannot open that list. Nothing of the person's own pages or tasks is sent along | all but 12, 13, 31, 35. After 35 | What he wants to ask testers: OPEN, question 2 |
+| 35 | As a tester: have the premium plan for free. As Amit: give it with one press | Approvals, and one line in the person's own menu. `components/flow/Access.tsx`, `lib/access/**`, `lib/server/ops/flow/access.ts`, one migration | A new person signs up on the link and waits. The admin presses Approve, then "Give premium". The person reloads: "Premium, free. You are a tester." No card and no price is asked for. Reload, sign out and in: still there. Press "End premium": the person keeps every word they wrote. A normal account cannot give it to itself, also not by calling the server directly. A second person has nothing. Read the row back: who gave it, and when | all but 11 and 31. Before 11 | Later he may set an end date: OPEN, question 6 |
 
-**Rows 1 to 11 are the minimum for 7 January.**
+**Rows 1 to 11 and row 35 are the minimum, by Monday.**
 
 ### Missing, for after the first testers
 
@@ -119,7 +181,7 @@ Every row also keeps the rules in [tempo-wave.md](tempo-wave.md), sections 8 and
 | 28 | Read a room like a chat with friends | Agent rooms, Needs your yes. `components/rooms/**` | It is clear in one look who said what, person or agent. A plain answer never shows as code, and a request for an app never shows as raw text | all but 23 | Pictures |
 | 29 | See what Tempo knows, and fix it | Memory, Bring yourself in, Skills. `components/flow/Memory.tsx`, `components/flow/Skills.tsx`, `lib/self/BringIn.tsx` | The three boxes explain themselves. Correct one fact in two presses. A list of 200 facts stays easy to read, and can be searched | all but 7 and 23. After 7 | Pictures |
 | 30 | Read messages from the coach like notes, not alarms | Notifications, Reminders. `components/flow/Reach.tsx` | Today's messages on top, older ones folded. Each has one clear thing to press | all but 1, 2, 10 and 23. After 2, before 10 | Pictures |
-| 31 | Find a setting without hunting | Settings, privacy, AI providers, connections, approvals. `components/flow/Settings.tsx`, `components/flow/AiKeys.tsx`, `components/flow/Connections.tsx`, `components/flow/Access.tsx` | Settings are in groups with names. Three fresh testers find quiet hours, night mode and "delete my account" in under 20 seconds each | all but 3, 11, 12, 13 and 23. After 11, before 3 and 12 | Pictures |
+| 31 | Find a setting without hunting | Settings, privacy, AI providers, connections, approvals. `components/flow/Settings.tsx`, `components/flow/AiKeys.tsx`, `components/flow/Connections.tsx`, `components/flow/Access.tsx` | Settings are in groups with names. Three fresh testers find quiet hours, night mode and "delete my account" in under 20 seconds each | all but 3, 11, 12, 13, 23 and 35. After 3 and 11, before 12 | Pictures |
 | 32 | Find anything from one box | More, Find, search, Getting started, insights, study, modules. `components/flow/Explore.tsx`, `components/flow/Personal.tsx`, `components/flow/shell/Directory.tsx`, `components/flow/shell/Find.tsx` | Press the search key on any screen, type two letters: the right place is there. Every empty screen says one useful sentence and has one button | all but 8 and 23. After 8 | Pictures |
 | 33 | Look at a guide that feels alive and calm | Guide. `components/guide/**` | It says in words that it can see the window. Its step stays readable while the window is shared. It rests between steps. With reduced motion it stands still | all but 4 and 23. After 4 | Pictures |
 | 34 | Understand Tempo in ten seconds before signing up | The front page, about, contact, waiting list. `components/marketing-pages/**`, `components/coming-soon/**` | Three fresh testers read the top of the front page for ten seconds and say what Tempo is. Sign-up is one press away. Nothing is promised that does not work. A check and repairs, no new design | all but 23 | Pictures. This page carries the marketing on 10 January |
@@ -147,8 +209,8 @@ Checked by script on the file lists above.
 |---|---|
 | `components/flow/Reach.tsx`, `lib/reach/**` | 1, 2, 30, 10 |
 | `components/flow/Settings.tsx` | 11, 31, 12, 13 |
-| `components/flow/Access.tsx` | 11, 31 |
-| `components/flow/AiKeys.tsx` | 31, 3 |
+| `components/flow/Access.tsx` | 35, 11, 31 |
+| `components/flow/AiKeys.tsx` | 3, 31 |
 | `components/flow/Calendar.tsx` | 22, 9 |
 | `components/flow/Explore.tsx` | 8, 32 |
 | `components/flow/Jobs.tsx` | 5, 27 |
@@ -159,7 +221,7 @@ Checked by script on the file lists above.
 | `flow.css`, `ui.tsx`, `components/ui/**` | 23 only, and it goes first |
 
 - `docs/guide/` is shared, but each row writes only its own page.
-- **Only the lead opens frozen files:** `App.tsx`, `Zen.tsx`, `registry.tsx`, `routes.ts`, `ui.tsx`, `flow.css`, `package.json`, `bun.lock`. One small commit at the start of each stage, for rows 6, 8, 9, 11, 13 and 14. Row 23 is the lead's own.
+- **Only the lead opens frozen files:** `App.tsx`, `Zen.tsx`, `registry.tsx`, `routes.ts`, `ui.tsx`, `flow.css`, `package.json`, `bun.lock`. One small commit at the start of each stage, for rows 6, 8, 9, 11, 13, 14 and 35. Row 23 is the lead's own.
 - `convex/`, `.github/` and `apps/mobile/` stay closed. Rows 14 and 15 do not touch `apps/mobile`.
 - Migration numbers: the lead gives each row its own block before it starts.
 
@@ -171,7 +233,8 @@ Checked by script on the file lists above.
  1 PICK    the next rows whose files are free
  2 BUILD   one builder for each row
  3 REVIEW  a model from another company tries to break it
- 4 PROVE   the merge script runs every check
+ 4 PROVE   the merge script runs every check,
+           and CodeRabbit reviews the train on GitHub
  5 LINK    the test link moves, database copied first
  6 WALK    a tester plays a brand-new person, does the done check,
            and writes the guide page for that screen
@@ -184,7 +247,7 @@ Checked by script on the file lists above.
 - Three tries for each row, then it is parked and named. Everything else goes on.
 - The builder never tests its own row and never writes its guide page.
 
-**After row 34, the polish loop.** Each round takes one screen, starting with the one testers wrote about most.
+**After the last row, the polish loop.** Each round takes one screen, starting with the one testers wrote about most.
 1. A new person walks the screen, day and night, phone and computer.
 2. They write down the five worst things. What testers sent through "Tell us" comes first.
 3. Those five are fixed, reviewed, proved and put on the link.
@@ -226,11 +289,11 @@ Rules:
 
 They are in [PRD](../PRD.md), section 16.3. Rows 12 and 13 build exactly that, by 7 January. The $50 plan is not sold before live voice works.
 
+**Premium for testers (Amit, 26 December):** he approves a person and gives them a "quote unquote voucher" for the premium plan. EXTRAPOLATED: premium is everything that works in the app today; it costs nothing, asks for no card, never turns into a paid plan by itself, and lasts until he ends it. All testers together share the $5 a day for answers. If they reach it, the lead tells Amit; only he raises it.
+
 ## 8. Limits
 
-All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: draft pull requests only, no deploy, no change to tempoflow.dev, at most $5 a day on answers, keys by name only, nothing deleted, no check made weaker, nothing personal in the repo.
-
-`tempo-run.md`, section 3, says that nothing new starts after noon on Sunday and that Monday is for fixes. With Amit's yes to this file, polish goes on after that, and stage 2 starts on Monday.
+All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: no change to tempoflow.dev except by the road in section 2b, at most $5 a day on answers, keys by name only, nothing deleted, no check made weaker, nothing personal in the repo.
 
 ## 9. Open for Amit
 
@@ -238,7 +301,11 @@ All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: draft pul
 2. **Day one of the first testers:** what they see, and what he wants to ask them. Until then: row 6 as written, and one question after the first day: "Where did you get stuck?"
 3. **The first agent Tempo directs.** Until then: the two agents inside Tempo, row 5. Agents outside Tempo wait.
 4. **The $50 plan before live voice works,** and whether the $1 trial stays. Until then: shown, not sold.
-5. **Real people's private words and the AI provider.** The PRD (R-09, gate G-1) says: only invented data goes to the model until the provider's place and its no-training terms are confirmed in writing. Its section 7 also asks for a written agreement with DeepInfra before any paid plan. Both are UNKNOWN today. This touches row 7 (his own import), the first testers on Sunday or Monday, and the first paying people. **It is the one question that has to be answered before a real tester signs in.** Until then: invented people only, except what he decides to type in himself.
+5. **Real people's private words and the AI provider.** This is the one question that has to be answered before a real tester signs in. The PRD (R-09, gate G-1) lets only invented data go to the model until two things are confirmed in writing: no training on the data, and servers in Europe. What was found on 26 December:
+   - **No training, nothing kept: yes, in writing,** in [DeepInfra's terms, sections 5 and 7(b)](https://deepinfra.com/terms). It keeps some data where the law asks for it or against abuse.
+   - **Europe: no.** Its own [article](https://deepinfra.com/blog/data-sovereignty-ai-open-weight-adoption) speaks of data centres in the United States. The terms name no place.
+   - So the gate does not pass as it is written. Only Amit can change it. Until he answers: invented people only, except what he decides to type in himself.
+6. **How long premium lasts for a tester.** Until then: until he ends it.
 
 ## 10. Later
 

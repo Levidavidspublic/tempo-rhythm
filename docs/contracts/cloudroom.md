@@ -89,6 +89,33 @@ The way to do it: measure where the seconds go, rank the list, change one thing,
 - `cloud/speed` starts from that branch once it is reviewed, and goes on with the longest single steps: the two of 20 s that wait for a clock (`reach: ended start ...`), the habits step of 15 s, typing at 30 ms a key where the test does not need it.
 - **A step is never removed, skipped or loosened to win time.** Waiting for a real clock may become a clock the test sets, if the same thing is still proved. Each change has its seconds before and after, three runs each.
 
+## 5b. Your work from 26 December, 21:47 (AMIT)
+
+His words: "Update the plan so that we still get to the original goals by Monday with the coding agents, but so that they can continue past Monday", and "update the boat agents and the cloudroom agents". The plan is [week-28-dec.md](week-28-dec.md). Its state is GO.
+
+**You stop waiting.** These rows are yours, one branch each. The lead on the server does not start them.
+
+| Order | Row | Branch | Starts when |
+|---|---|---|---|
+| 1 | 24 sign-up, code, waiting | `cloud/look-signup` | row 23 is merged. Until then: study, and draw the screen |
+| 1 | 25 Brain dump | `cloud/look-capture` | the same |
+| 1 | 26 Habits, goals, routines, focus | `cloud/look-habits` | the same |
+| 1 | 28 rooms, Needs your yes | `cloud/look-rooms` | the same |
+| 1 | 34 front page and waiting list | `cloud/look-front` | now. It uses its own style files |
+| 2 | 30 Notifications | `cloud/look-reach` | row 2 is merged |
+| 2 | 32 More, Find, search | `cloud/look-find` | row 8 is merged |
+| 2 | 33 the guide's look | `cloud/look-guide` | row 4 is merged |
+| 2 | 27 Jobs, and points 2 and 5 of U | `cloud/look-jobs` | row 5 is merged |
+| 2 | 29 Memory, Skills | `cloud/look-memory` | row 7 is merged |
+| 3, after Monday | 14, 15 the phone app | `cloud/phone` | stage 1 is merged |
+| 3, after Monday | 16, 17 self-hosting | `cloud/self-host` | stage 1 is merged |
+
+- The files, the done check and the six steps of polish stand in the plan, section 3. The answers you had before stay valid.
+- Changing the look changes nothing a screen can do. Every older walk step still passes.
+- **Push each finished branch to GitHub at once.** CodeRabbit reviews it with its merge train. The lead on the server opens those pull requests; you repair what CodeRabbit finds in your files.
+- **After Monday you go on** with order 3 without a new yes. The credits of section 6 hold until Monday 09:00. Before that, write under NEEDS AMIT how many plan credits are left and what they pay for.
+- Builders: Claude first, Codex reviews first. A builder never reviews its own work.
+
 ## 6. Credits and models
 
 - 42,000 plan credits and 20,000 bought ones were there on 25 December at 13:41. Typical work costs about 100 an hour for each agent, heavy work 500 or more, a sleeping machine nothing.

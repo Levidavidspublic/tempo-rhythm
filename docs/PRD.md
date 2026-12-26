@@ -378,7 +378,7 @@ These are dated targets. They are not delivered work and not a promise that all 
 
 ### 13.4 Unresolved gates and decisions
 
-- **G-1. Provider privacy verification.** Check EU hosting and no-training terms in writing for each model service before any sensitive data is sent to it. A gate, not an implementation claim. Status: **UNKNOWN**.
+- **G-1. Provider privacy verification.** Check EU hosting and no-training terms in writing for each model service before any sensitive data is sent to it. A gate, not an implementation claim. Status: **OPEN, not passed** (26 December). No training and no storage stand in [DeepInfra's terms](https://deepinfra.com/terms), sections 5 and 7(b). EU hosting does not: its own blog speaks of data centres in the United States. Amit decides, see §16.7.
 - **G-2. Voice evidence.** Tested browser and capture source, plus English and Hebrew results. Status: **UNKNOWN**.
 - **G-3. Integration access.** For each of Slack, Gmail, Outlook and WhatsApp: a supported API, an access route and secret setup. Status: **UNKNOWN**.
 - **G-4. Inbox source access.** Which links, PDFs, transcripts and social references Tempo may lawfully and technically read. Status: **UNKNOWN**.
@@ -518,6 +518,8 @@ Decided: $20 is the essential plan and stays affordable. $50 adds live voice (Am
 - A larger plan, where Tempo does things for the person, comes later.
 - OPEN: whether the $1 trial stays.
 
+**Testers (Amit, 26 December):** he approves a person and gives them the premium plan for free, like a voucher. Row 35 of the [build plan](./contracts/week-28-dec.md).
+
 ### 16.4 "Plan my week"
 
 EXTRAPOLATED until Amit answers. On the evening the person chose, the coach says the week can be planned. It takes about ten minutes, one thing on each screen, and it can stop at any moment and go on later.
@@ -553,4 +555,4 @@ None of the three pages names a coach that plans the week with you. That does no
 2. What the first testers see on day one, and what he wants to ask them.
 3. Which of his agents Tempo directs first.
 4. What the $50 plan gives before live voice works, and whether the $1 trial stays.
-5. Gate G-1 (§13.4) and the written DeepInfra agreement (§7) are still UNKNOWN. Real testers and his own import both meet them.
+5. Gate G-1 (§13.4) is not passed: no training is in writing, EU hosting is not there. The written DeepInfra agreement (§7) is still UNKNOWN. Real testers and his own import both meet them.
