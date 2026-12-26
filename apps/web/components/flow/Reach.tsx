@@ -155,11 +155,10 @@ export function startStillOpen(item: ReachItem, now: number): boolean {
   return true;
 }
 
-/** An evening wrap-up belongs to its own evening: not before its hour, and not on the morning after. */
+/** An evening wrap-up belongs to its own evening: not before its hour, never in a morning, and not on another day. */
 function eveningStands(item: ReachItem, now: number, cal: Cal) {
   if (item.kind !== "evening") return true;
-  const [day, today] = [cal.date(item.sentAt), cal.date(now)];
-  return day === today ? item.sentAt <= now : day > today;
+  return cal.date(item.sentAt) === cal.date(now) && item.sentAt <= now && cal.time(now) >= "12:00";
 }
 
 /**

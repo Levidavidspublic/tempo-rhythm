@@ -137,6 +137,8 @@ export const steps: AreaStep[] = [
 			assert.equal(sent.length, 1);
 			assert.equal(sent[0].kind, "evening");
 			assert(sent[0].body.includes(title));
+			// The wrap-up stands in its own evening only, so the page's clock goes there. "skip two" puts it back.
+			await walk.page.clock.setSystemTime(new Date(at(2, "20:31")));
 			await sees(walk, sent[0].body);
 			// Three moments, three rows, in that day.
 			const day = await walk.rows`select kind from coach_outreach where user_id = ${walk.user.id} and sent_at >= ${at(2, "00:00")} and sent_at < ${at(3, "00:00")}`;
@@ -154,6 +156,7 @@ export const steps: AreaStep[] = [
 			]);
 			await tap(walk, "Skip this one");
 			await expect(card(walk)).toHaveCount(0);
+			await walk.page.clock.setSystemTime(new Date());
 			const morning = await twice(walk, 3, "08:30");
 			assert.equal(morning.length, 1);
 			await sees(walk, morning[0].body);

@@ -9,7 +9,7 @@ import { threeThings } from "@/components/today/three";
 import { useMessage } from "@/components/today/use-message";
 import { Card } from "@/components/ui/card";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
-import { shift } from "@/lib/insforge/flow/dates";
+import { onlyDay, shift, zonesOf } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { dayLists } from "@/lib/projects/board";
 import { saveTodayTask } from "@/lib/projects/store";
@@ -119,7 +119,7 @@ export function Today() {
     run(() => saveTodayTask(client, uid, mock, task, { doOn }), () => {
       const due = task.dueAt == null ? "" : new Intl.DateTimeFormat("en-GB", {
         timeZone: cal.timeZone, day: "numeric", month: "long",
-      }).format(task.dueAt);
+      }).format(cal.startOfDay(onlyDay(task.dueAt, zonesOf(cal)) ?? cal.date(task.dueAt)));
       setChange({
         id: task._id, day, bring: !!doOn && doOn > day,
         message: !doOn && due ? "Still due " + due : doOn ? "Planned for " + dates.day(doOn) : "No date",
@@ -183,7 +183,7 @@ export function Today() {
     next: isNext && {
       id: isNext._id, title: isNext.title, priority: isNext.priority, status: isNext.status,
       picked: top.includes(isNext._id), dueAt: isNext.dueAt, minutes: isNext.timeEstimate,
-      timed: isNext.dueAt != null && isNext.dueAt > from && isNext.dueAt < to,
+      timed: isNext.dueAt != null && isNext.dueAt > from && isNext.dueAt < to && !onlyDay(isNext.dueAt, zonesOf(cal)),
     },
     items,
     ...(idea && { idea: {

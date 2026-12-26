@@ -321,7 +321,11 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     return () => observer.disconnect();
   }, [focusDraft, full, data, busy]);
   const pref = snapshot.rows.user_preferences?.[0];
-  const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Until a zone is chosen the account has UTC, so its first days can be saved in that.
+  const cal = calendar(pref?.timeZone || here, [
+    ...new Set((snapshot.rows.day_plans ?? []).flatMap((p) => p.timezone ?? [])), here, "UTC",
+  ]);
   const theme = useZenTheme(pref?.theme);
   const ops = operations(client, uid, (item) => {
     if (active.current)

@@ -461,7 +461,7 @@ export function MarkdownEditor({
     if (!note || mock || ![next, saved.body].some(hasInlineTask)) return;
     return {
       noteId: note._id, title, body: next, before: saved.body,
-      dueAt: cal.at(note.pageType === "daily" && note.date ? note.date : day, "12:00"),
+      dueAt: cal.startOfDay(note.pageType === "daily" && note.date ? note.date : day),
     };
   }
   function save(next: string) {
@@ -839,7 +839,7 @@ function Templates() {
               const body = independent(page.body);
               const id = !mock && hasInlineTask(body)
                 ? (await callFlow<{ noteId: string }>("pages", "from_template", {
-                    title: page.title, body, before: "", dueAt: cal.at(day, "12:00"),
+                    title: page.title, body, before: "", dueAt: cal.startOfDay(day),
                   })).noteId
                 : await create("notes", { title: page.title, body, pageType: "plain" });
               go("page", id);

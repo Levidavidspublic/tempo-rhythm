@@ -1,4 +1,4 @@
-import { calendar, shift } from "../insforge/flow/dates";
+import { calendar, onlyDay, shift } from "../insforge/flow/dates";
 
 /** Use the workspace zone for day boundaries, and the browser for the clock convention. */
 export function words(zone: string, now = Date.now(), locale?: string) {
@@ -28,9 +28,11 @@ export function words(zone: string, now = Date.now(), locale?: string) {
   const when = (ms: number) => day(cal.date(ms)) + " " + time(ms);
   const range = (start: number, end: number) =>
     when(start) + " – " + (cal.date(start) === cal.date(end) ? time(end) : when(end));
-  // Workspace task dates without a time are stored at the local start of day.
-  const due = (ms: number) =>
-    "by " + (ms === cal.startOfDay(cal.date(ms)) ? day(cal.date(ms)) : when(ms));
+  // `saved` are the zones a day without an hour may have been saved in.
+  const due = (ms: number, saved: readonly string[] = []) => {
+    const date = onlyDay(ms, [zone, ...saved]);
+    return "by " + (date ? day(date) : when(ms));
+  };
   return { day, time, hour, wall, when, range, due };
 }
 

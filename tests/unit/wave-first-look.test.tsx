@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, expect as browserExpect, type Page } from "@playwright/test";
 import { spawnSync } from "bun";
-import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { dateWords } from "../../apps/web/lib/projects/board";
 import { words } from "../../apps/web/lib/time/words";
 import { launchChrome } from "./launch-chrome";
 
@@ -29,13 +30,15 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  const zone = "Asia/Jerusalem";
-  window.start = async ({ path, theme = "light", mock = false, reach = [], tasks = ["Invoice", "\\u05dc\\u05e7\\u05e0\\u05d5\\u05ea \\u05d7\\u05dc\\u05d1"], block, card }) => {
+  const home = "Asia/Jerusalem";
+  window.start = async ({ path, theme = "light", mock = false, reach = [], tasks = ["Invoice", "\\u05dc\\u05e7\\u05e0\\u05d5\\u05ea \\u05d7\\u05dc\\u05d1"], block, card, zone = home, plan, due = [] }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
     await c.create(uid, "user_preferences", { timeZone: zone, theme });
     for (const title of tasks) await c.create(uid, "tasks", { id: uuid(), title, status: "todo", priority: "medium", dueAt: at("00:00") });
+    for (const [title, dueAt] of due) await c.create(uid, "tasks", { id: uuid(), title, status: "todo", priority: "medium", dueAt });
+    if (plan) await c.create(uid, "day_plans", { id: uuid(), localDate: "2026-12-01", timezone: plan, status: "draft" });
     if (block) await c.writeTimeBlock(uid, { action: "create", id: uuid(), localDate: day, title: "Read", startMinute: 540, durationMinutes: 60, startsAtMs: at("09:00"), endsAtMs: at("10:00"), kind: "focus" });
     const cards = card ? [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: null, from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
       payload: { title: "Tape", localDate: day, startMinute: 1290, durationMinutes: 15, startsAtMs: at("21:30"), endsAtMs: at("21:45") } }] : [];
@@ -204,6 +207,17 @@ describe("F4 the evening wrap-up", () => {
         await page.close();
       }
     }, 60000);
+  test("the sentence is not on Today at 09:30, whatever day the message is from", async () => {
+    for (const size of sizes)
+      for (const days of [-7, -2, -1, 0, 1, 2])
+        for (const time of ["08:00", "20:30", "23:55"]) {
+          const sentAt = cal.at(shift("2026-12-27", days), time);
+          const page = await show("/today", size, { now: "09:30", reach: [{ ...evening("2026-12-27"), sentAt, dueAt: sentAt }] });
+          await page.locator(".reach[data-loaded]").waitFor({ state: "attached" });
+          expect([days, time, await page.locator("body").innerText()]).toEqual([days, time, expect.not.stringContaining("That’s the day.")]);
+          await page.close();
+        }
+  }, 90000);
   test("last night's stays in the Inbox", async () => {
     const page = await show("/notifications", sizes[0], { reach: [evening("2026-12-26")] });
     await seen(page.locator(".reach-list")).toContainText("That’s the day.");
@@ -243,6 +257,61 @@ describe("F5 one way to write an hour", () => {
         await page.close();
       }
     }, 60000);
+});
+
+describe("F7 a day without an hour", () => {
+  const zones = ["Asia/Jerusalem", "Europe/Berlin", "UTC", "America/Los_Angeles"];
+  // An ordinary day, and the days on which the clock changes in one of the zones.
+  const days = ["2026-12-24", "2026-03-08", "2026-03-27", "2026-03-29", "2026-10-25", "2026-11-01"];
+  test("is named without one in every zone, wherever it was saved", () => {
+    for (const saved of zones)
+      for (const shown of zones)
+        for (const day of days) {
+          const here = calendar(shown, [saved]);
+          const said = dateWords({ dueAt: calendar(saved).startOfDay(day), today: shift(day, -3), cal: here, compact: "list" });
+          expect([saved, shown, day, said]).toEqual([saved, shown, day, "by " + words(shown, here.startOfDay(shift(day, -3))).day(day)]);
+        }
+    // The day whose midnight is skipped begins at one.
+    const lebanon = calendar("Asia/Beirut", []);
+    expect(words("Asia/Beirut", lebanon.at("2026-03-28", "12:00"), "en-GB").due(lebanon.startOfDay("2026-03-29"))).toBe("by tomorrow");
+  });
+  test("a chosen hour stays, also when other zones are known", () => {
+    for (const shown of zones)
+      for (const day of days) {
+        const here = calendar(shown, zones);
+        for (const time of ["09:30", "14:15", "23:45"])
+          expect(dateWords({ dueAt: here.at(day, time), today: day, cal: here, compact: "list" })).toMatch(/^by today \d+:\d\d [AP]M$/);
+      }
+  });
+  for (const shown of zones)
+    test(`on Calendar, Today, Tasks and Plan in ${shown}`, async () => {
+      const saved = zones[(zones.indexOf(shown) + 1) % zones.length];
+      const due = [
+        ["Own day", calendar(shown).startOfDay("2026-12-27")], ["Other day", calendar(saved).startOfDay("2026-12-29")],
+        ["At an hour", calendar(shown).at("2026-12-27", "14:15")],
+      ];
+      for (const path of ["/calendar", "/today", "/tasks", "/plan"]) {
+        const page = await show(path, sizes[1], { now: "12:15", zone: shown, plan: saved, tasks: [], due });
+        const line = (title: string) => (path === "/calendar" ? page.locator(".cal-task") : page.locator(".content li, .content label, .content .row")).filter({ hasText: title }).first();
+        await seen(line("At an hour")).toContainText("2:15 PM");
+        // Today and Plan list only what is due today.
+        for (const title of ["/today", "/plan"].includes(path) ? ["Own day"] : ["Own day", "Other day"]) {
+          await seen(line(title)).toContainText(title === "Own day" ? /by today/ : /by Tuesday/);
+          expect([path, title, await line(title).innerText()]).toEqual([path, title, expect.not.stringMatching(/\d:\d\d/)]);
+        }
+        await page.close();
+      }
+    }, 60000);
+  test("on a card", async () => {
+    const { renderToStaticMarkup } = await import("../../apps/web/node_modules/react-dom/server");
+    const { createElement } = await import("../../apps/web/node_modules/react");
+    const { Context } = await import("../../apps/web/components/flow/ui");
+    const { ProposalCard } = await import("../../apps/web/components/flow/ProposalCard");
+    const say = (dueAt: number) => renderToStaticMarkup(createElement(Context.Provider, { value: { cal: calendar("Europe/Berlin", ["Asia/Jerusalem"]) } as Win },
+      createElement(ProposalCard, { area: "coach", proposal: { id: "c", kind: "task", title: "Pay", payload: { title: "Pay", dueAt }, confidence: 1, why: null, from: { area: "coach", id: null }, status: "pending", createdAt: 1, undoUntil: null } })));
+    expect(say(cal.startOfDay("2026-12-24"))).toContain("due 2026-12-24<");
+    expect(say(calendar("Europe/Berlin").at("2026-12-24", "14:15"))).toContain("due 2026-12-24 2:15 PM");
+  });
 });
 
 describe("F6 the coach asks for words only after Send", () => {
