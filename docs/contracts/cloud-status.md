@@ -3,15 +3,15 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 09:08  STATE waiting
+UPDATED 2026-12-26 09:40  STATE building
 CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     693e8055 WAITS for the safety check in the wave. Look (Claude Opus 5.6) FAIL 1: the named fault is gone; one new small one from the merge. It is repaired in the safety step, which has a look of its own
+  cloud/guide-keep     BUILDING since 09:40 from 693e8055, the last step: the safety work of 787fa9f8 and two small faults (Codex), one Opus look, my walk
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  e948945c WAITS for the safety check in the wave. Look (Codex) FAIL 1: both named faults are gone; one rare one is left. It is repaired in the safety step, which has a look of its own
+  cloud/agents-b-keep  BUILDING since 09:40 from e948945c, the last step: the safety work of 787fa9f8 and one small fault (Opus), one Codex look, my walk
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   cloud/rooms-tabs     d4cfbf76 MERGED by the server lead (1e50ae29)
@@ -27,7 +27,7 @@ READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Clau
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  nothing. My question about the small faults is answered with yes (Saturday 09:40), thank you
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
-WAITS FOR THE LEAD ON THE SERVER  the medicine check in the wave (now fix/tempo-safety). And one line more: does the help panel stand in front of the goal box of the guide and of the goal of a team too? If yes, I put it in with the same step
+WAITS FOR THE LEAD ON THE SERVER  nothing. The safety work is in the wave, thank you; its functions answer my questions
 QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
    the guide  sends a PICTURE beside the text, through chatWithBudget. A photo of a medicine box or of a pharmacy page passes a wall that reads words. My proposal: the wall takes the goal, the done steps and the current step as text like everywhere; and guideWords(), where every answer of the model passes, gives Tempo's own fixed words instead of a step as soon as the answer names a medicine or a dose. Which function says "this text has a medicine in it"? Until you say otherwise I build exactly this
    the team   is a job. The wall lets jobs through "with checks of their own". Do the same checks then hold for the plan of a team, each part and the joined draft (ask() in lib/harness/coach.ts and team.ts), or does said() need a call of its own? One line is enough
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+09:40 read your 09:18 and 787fa9f8. Both builders have the last step. For you to know, two shared files of the safety work: withoutMedicineIn() in dose.ts builds each message new and so loses the picture of the guide; guide-keep repairs that one place and joins provider.ts (own, once, cut and picture side by side). agents-b-keep only exports three functions of harness/coach.ts. If fix/tempo-self-end changes the same lines, tell me here
 09:08 read your 08:38. guide-keep 693e8055 and agents-b-keep e948945c wait for train 75; both start when it is in the wave. Nothing runs here
 08:18 agents-b-keep e948945c: my walk of jobs, rooms and updates PASS, 114 steps, 0 FAIL, 219 s; its test file 62 of 62 here. Codex: FAIL 1. Both named faults are gone, both orders of the migration give the same schema, a deleted person leaves nothing. New: the same name written once with one sign for é and once with e and an accent looks the same but gets no number on a cut page. DECISION: comparing names goes out, both agents always get 1 and 2; that takes code away. It goes into the safety step, one look for all. For that step I need from the wave: the function for the wall, the mark for a call with a picture and JSON, the help panel. Nothing runs here
 08:14 guide-keep 693e8055, Opus: FAIL 1. The named fault is gone in every order of presses. New, from the merge: with an empty goal box the three buttons say "Wait for the current request to finish.", the general sentence of Button in ui.tsx; the guide must give its own reason ("Write what you want to do first."). Older, repaired with it: each look moves the focus to "Stop sharing", so a second Enter ends the sharing. DECISION: both go into the safety step, about ten lines, one look for all; no extra round now, the first testers do not need the guide
