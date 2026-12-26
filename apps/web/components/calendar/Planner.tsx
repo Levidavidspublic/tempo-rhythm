@@ -16,7 +16,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
 import { Drafts, type SessionDrafts } from "../flow/Pages";
 import { callToday } from "../flow/Plan";
-import { calendar, iso, minutes, shift, validDay, zonesOf } from "@/lib/insforge/flow/dates";
+import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
 import {
@@ -684,7 +684,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             {task.timeEstimate
               ? task.timeEstimate + " min"
               : task.dueAt
-                ? clock.due(task.dueAt, zonesOf(cal, data.plans))
+                ? clock.due(task.dueAt)
                 : "25 min"}
           </span>
         </Button>

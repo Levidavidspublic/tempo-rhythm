@@ -3,7 +3,7 @@ import { AnswerText } from "@/components/coach-crisis/Help";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
-import { clock, minutes, onlyDay, shift, zonesOf, type calendar } from "@/lib/insforge/flow/dates";
+import { clock, minutes, shift, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { words } from "@/lib/time/words";
 import { Area, Button, Field, Form, useFlow } from "./ui";
@@ -186,7 +186,7 @@ function details({ kind, payload: p }: Proposal, cal: Cal) {
         : kind === "memory"
           ? [text(p.sector)]
           : [
-              typeof p.dueAt === "number" && `due ${onlyDay(p.dueAt, zonesOf(cal)) ?? moment(p.dueAt, cal)}`,
+              typeof p.dueAt === "number" && `due ${moment(p.dueAt, cal)}`,
               typeof p.timeEstimate === "number" && `${p.timeEstimate} min`,
               p.priority && `${text(p.priority)} priority`,
               p.energy && `${text(p.energy)} energy`,

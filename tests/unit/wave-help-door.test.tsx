@@ -391,7 +391,11 @@ for (const thread of [false, true]) test("320 x 640 composer, existing thread: "
       await fits(page);
     }
     await visible();
+    // The words come only after Send on an empty field, and take no room away from the others.
+    await check(page.getByText("Write a message first.")).toHaveCount(0);
+    await button(page, "Send").click();
     await check(page.getByText("Write a message first.")).toBeInViewport({ ratio: 1 });
+    await visible();
     const help = button(page, "Help is available");
     expect(await help.innerText()).toBe("Help");
     if (thread) {

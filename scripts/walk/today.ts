@@ -883,6 +883,12 @@ export const steps: AreaStep[] = [
       const accepted = page.locator(".proposal-card[data-status=accepted]").filter({ hasText: revised });
       await expect(accepted).toContainText(move ? "tomorrow" : "today", { useInnerText: true });
       const row = move ? accepted : page.locator("[data-move-id='" + saved.id + "']");
+      if (!move) {
+        // Where three things meet, the third is behind "+1 more".
+        const more = page.locator(`[data-more~="${saved.id}"]`);
+        await expect(row.or(more)).toHaveCount(1);
+        if (await more.count()) await more.click();
+      }
       await expect(row).toContainText(revised);
       await row.scrollIntoViewIfNeeded();
       console.log(width, scenario, plan, preference, 200, before, "to", before + 1, saved.day);

@@ -111,12 +111,14 @@ export function CoachMessage({
 }) {
   const { cal } = useFlow();
   const { from, open, later } = said[item.kind];
+  // The sentence of a morning or a start names hours itself, as it was sent. One card has one clock.
+  const clock = item.kind === "morning" ? "This morning" : item.kind === "start" ? "" : words(cal.timeZone).time(item.sentAt);
   return (
     <>
       <div className="line">
         <h2 className="eyebrow">{from}</h2>
         <small>
-          <time dateTime={new Date(item.sentAt).toISOString()}>{words(cal.timeZone).time(item.sentAt)}</time>
+          <time dateTime={new Date(item.sentAt).toISOString()}>{clock}</time>
         </small>
       </div>
       <p dir="auto" className="reach-said">
@@ -155,19 +157,23 @@ export function startStillOpen(item: ReachItem, now: number): boolean {
   return true;
 }
 
-/** An evening wrap-up belongs to its own evening: not before its hour, never in a morning, and not on another day. */
-function eveningStands(item: ReachItem, now: number, cal: Cal) {
+/**
+ * An evening wrap-up belongs to its own evening: not before its hour, never in a morning, and not on another day.
+ * `eveningAt` is the person's evening as it is set now. It can be later than when the message came.
+ */
+function eveningStands(item: ReachItem, now: number, cal: Cal, eveningAt = "12:00") {
   if (item.kind !== "evening") return true;
-  return cal.date(item.sentAt) === cal.date(now) && item.sentAt <= now && cal.time(now) >= "12:00";
+  const time = cal.time(now);
+  return cal.date(item.sentAt) === cal.date(now) && item.sentAt <= now && time >= "12:00" && time >= eveningAt;
 }
 
 /**
  * Both lists from one now: the waiting card, and everything else as history.
  * A message waits for 18 hours at most. Older ones only stay in the list.
  */
-export function reachFocus(items: ReachItem[], now: number, cal: Cal) {
+export function reachFocus(items: ReachItem[], now: number, cal: Cal, eveningAt?: string) {
   const waiting = items.find(
-    (i) => i.state === "sent" && i.sentAt > now - 18 * 3600_000 && startStillOpen(i, now) && eveningStands(i, now, cal),
+    (i) => i.state === "sent" && i.sentAt > now - 18 * 3600_000 && startStillOpen(i, now) && eveningStands(i, now, cal, eveningAt),
   );
   return { waiting, earlier: items.filter((i) => i !== waiting) };
 }
@@ -185,7 +191,7 @@ function Newest({
   const { run, go, cal } = useFlow();
   const [, setTick] = useState(0);
   const now = given ?? Date.now();
-  const item = reach ? reachFocus(reach.items, now, cal).waiting : undefined;
+  const item = reach ? reachFocus(reach.items, now, cal, reach.settings.eveningAt).waiting : undefined;
   const ends = item?.kind === "start" ? (item as ClockItem).endsAtMs : undefined;
   useEffect(() => {
     if (typeof ends !== "number") return;
@@ -234,7 +240,7 @@ export function Reminders() {
   const { rows, answers, answer, cal, day, go } = useFlow();
   const { reach, load } = useReach();
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
-  const shown = reachFocus(reach?.items ?? [], Date.now(), cal).waiting?.body;
+  const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
     <>
       <Newest reach={reach} load={load} />
@@ -454,7 +460,7 @@ export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
   const [now, setNow] = useState(() => Date.now());
-  const { waiting, earlier } = reachFocus(reach?.items ?? [], now, cal);
+  const { waiting, earlier } = reachFocus(reach?.items ?? [], now, cal, reach?.settings.eveningAt);
   const ends = waiting?.kind === "start" ? (waiting as ClockItem).endsAtMs : undefined;
   useEffect(() => {
     if (typeof ends !== "number") return;

@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { type Browser, chromium, expect as browserExpect, type Page } from "@playwright/test";
 import { spawnSync } from "bun";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
-import { dateWords } from "../../apps/web/lib/projects/board";
 import { words } from "../../apps/web/lib/time/words";
 import { launchChrome } from "./launch-chrome";
 
@@ -30,15 +29,13 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  const home = "Asia/Jerusalem";
-  window.start = async ({ path, theme = "light", mock = false, reach = [], tasks = ["Invoice", "\\u05dc\\u05e7\\u05e0\\u05d5\\u05ea \\u05d7\\u05dc\\u05d1"], block, card, zone = home, plan, due = [] }) => {
+  const zone = "Asia/Jerusalem";
+  window.start = async ({ path, theme = "light", mock = false, reach = [], tasks = ["Invoice", "\\u05dc\\u05e7\\u05e0\\u05d5\\u05ea \\u05d7\\u05dc\\u05d1"], block, card, eveningAt = "20:30" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
     await c.create(uid, "user_preferences", { timeZone: zone, theme });
     for (const title of tasks) await c.create(uid, "tasks", { id: uuid(), title, status: "todo", priority: "medium", dueAt: at("00:00") });
-    for (const [title, dueAt] of due) await c.create(uid, "tasks", { id: uuid(), title, status: "todo", priority: "medium", dueAt });
-    if (plan) await c.create(uid, "day_plans", { id: uuid(), localDate: "2026-12-01", timezone: plan, status: "draft" });
     if (block) await c.writeTimeBlock(uid, { action: "create", id: uuid(), localDate: day, title: "Read", startMinute: 540, durationMinutes: 60, startsAtMs: at("09:00"), endsAtMs: at("10:00"), kind: "focus" });
     const cards = card ? [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: null, from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
       payload: { title: "Tape", localDate: day, startMinute: 1290, durationMinutes: 15, startsAtMs: at("21:30"), endsAtMs: at("21:45") } }] : [];
@@ -51,7 +48,7 @@ const fixture = `
         return J({ blocks: (await c.list(uid, "time_blocks")).map((r) => ({ ...r, id: r._id, version: r.updatedAt })), events: [] });
       if (b.op === "proposals.list") return J({ proposals: cards });
       if (u.endsWith("/habits")) return J({ day, items: [], removed: [], keep: null, seen: null, mood: null, blocks: [] });
-      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach } : { settings: { timezone: zone, pausedUntil: null }, here: false });
+      if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach } : { settings: { timezone: zone, pausedUntil: null, eveningAt }, here: false });
       if (b.op === "ask") window.asked++;
       return J({ chats: [], proposals: [] });
     };
@@ -82,6 +79,8 @@ beforeAll(async () => {
   const inline = (file: string): string => read(file).replace(/@import "(\..*?)";/g, (_, p) => inline(join(file, "..", p)));
   const tailwind = await load("postcss")([load("@tailwindcss/postcss")({ base: web })]).process(read(from), { from });
   css = [tailwind.css, read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")), inline(join(flow, "flow.css")),
+    // Calendar's sheet loads this one first. Without it the month is a list.
+    read(load.resolve("@fullcalendar/react/skeleton.css")),
     // The screens bring these themselves.
     ...["projects", "habits", "calendar", "rooms", "updates", "keys", "guide", "access"].map((area) => read(join(flow, "areas", area + ".css")).replace(/@import .*;/g, ""))].join("\n");
   browser = await launchChrome({
@@ -181,7 +180,7 @@ describe("F3 Now and the numbers of the hours", () => {
           const page = await show("/calendar", size, { now, locale, theme });
           const found = await page.evaluate(() => {
             const now = (document.querySelector(".cal-now span") as HTMLElement).getBoundingClientRect();
-            const hours = [...document.querySelectorAll<HTMLElement>(".cal-hour span")];
+            const hours = [...document.querySelectorAll<HTMLElement>(".cal-hour span:not([data-covered=true])")];
             return {
               touch: hours.filter((el) => { const b = el.getBoundingClientRect(); return b.bottom > now.top && b.top < now.bottom && b.right > now.left && b.left < now.right; }).map((el) => el.textContent),
               count: hours.length,
@@ -192,6 +191,71 @@ describe("F3 Now and the numbers of the hours", () => {
           await page.close();
         }
     }, 120000);
+});
+
+describe("F3 the edges of the day", () => {
+  for (const size of [[320, 640], ...sizes] as const)
+    test(`Now is whole at midnight and at the end, and no hour is lost to a screen reader, at ${size[0]}`, async () => {
+      for (const now of ["00:00", "00:05", "06:15", "23:50", "23:59"]) {
+        const page = await show("/calendar", size, { now });
+        const found = await page.evaluate((now) => {
+          const grid = document.querySelector(".cal-scroll") as HTMLElement;
+          // The very top, the very end, or the line in the middle.
+          grid.scrollTop = now > "12:00" ? grid.scrollHeight : now < "01:00" ? 0 : (document.querySelector(".cal-now") as HTMLElement).offsetTop - 100;
+          const box = grid.getBoundingClientRect();
+          const badge = (document.querySelector(".cal-now span") as HTMLElement).getBoundingClientRect();
+          return { above: Math.min(0, Math.round(badge.top - box.top)), below: Math.min(0, Math.round(box.bottom - badge.bottom)) };
+        }, now);
+        expect([now, found]).toEqual([now, { above: 0, below: 0 }]);
+        const text = await page.locator(".cal-column").first().ariaSnapshot();
+        expect(text).toContain("12 AM 1 AM 2 AM");
+        expect(text).toContain("5 AM 6 AM 7 AM");
+        expect(text).toContain("10 PM 11 PM");
+        await page.close();
+      }
+    }, 60000);
+});
+
+describe("the narrowest phones", () => {
+  test("the arrow of the date opens the picker, and Previous has its own place", async () => {
+    for (const width of [320, 330, 331, 345, 360, 370, 371, 390])
+      for (const view of ["Day", "Month"]) {
+        const page = await show("/calendar", [width, 640]);
+        await button(page, view).click();
+        const heading = page.locator(".cal-heading");
+        const before = await heading.innerText();
+        const [date, back] = [(await heading.boundingBox())!, (await button(page, "Previous").boundingBox())!];
+        expect([width, view, date.x + date.width <= back.x + 0.5]).toEqual([width, view, true]);
+        for (const name of ["Previous", "Next", "Today", "New"]) {
+          const box = (await button(page, name).first().boundingBox())!;
+          expect([width, name, Math.round(box.width) >= 44, Math.round(box.height) >= 44]).toEqual([width, name, true, true]);
+        }
+        const arrow = (await heading.locator("svg").boundingBox())!;
+        await page.mouse.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
+        await seen(page.locator("[data-slot=calendar]")).toBeVisible();
+        expect(await heading.innerText()).toBe(before);
+        await page.close();
+      }
+  }, 90000);
+  test("Month is whole and does not scroll sideways", async () => {
+    for (const width of [320, 345, 370, 390]) {
+      const page = await show("/calendar", [width, 640]);
+      await button(page, "Month").click();
+      await seen(page.locator(".cal-date")).toHaveCount(42);
+      const found = await page.evaluate(() => {
+        const sheet = document.querySelector(".content") as HTMLElement;
+        const box = sheet.getBoundingClientRect();
+        const out = [...document.querySelectorAll(".cal-month th, .cal-date")].filter((el) => {
+          const b = el.getBoundingClientRect();
+          return b.left < box.left + 1 || b.right > box.right - 1;
+        }).length;
+        const [monday, sunday] = [0, 6].map((i) => document.querySelectorAll(".cal-date")[i].getBoundingClientRect());
+        return { row: Math.round(monday.top - sunday.top), out, scrolls: sheet.scrollWidth > sheet.clientWidth };
+      });
+      expect([width, found]).toEqual([width, { row: 0, out: 0, scrolls: false }]);
+      await page.close();
+    }
+  }, 60000);
 });
 
 describe("F4 the evening wrap-up", () => {
@@ -218,6 +282,17 @@ describe("F4 the evening wrap-up", () => {
           await page.close();
         }
   }, 90000);
+  test("a later evening, set after the message came, hides it until then", async () => {
+    for (const [now, there] of [["20:31", 0], ["21:29", 0], ["21:30", 1], ["21:31", 1]] as const) {
+      const page = await show("/today", sizes[0], { now, eveningAt: "21:30", reach: [evening("2026-12-27")] });
+      await page.locator(".reach[data-loaded]").waitFor({ state: "attached" });
+      expect([now, await page.getByText("That’s the day.").count()]).toEqual([now, there]);
+      await page.close();
+    }
+    const page = await show("/notifications", sizes[0], { now: "21:29", eveningAt: "21:30", reach: [evening("2026-12-27")] });
+    await seen(page.locator(".reach-list")).toContainText("That’s the day.");
+    await page.close();
+  }, 60000);
   test("last night's stays in the Inbox", async () => {
     const page = await show("/notifications", sizes[0], { reach: [evening("2026-12-26")] });
     await seen(page.locator(".reach-list")).toContainText("That’s the day.");
@@ -259,59 +334,16 @@ describe("F5 one way to write an hour", () => {
     }, 60000);
 });
 
-describe("F7 a day without an hour", () => {
-  const zones = ["Asia/Jerusalem", "Europe/Berlin", "UTC", "America/Los_Angeles"];
-  // An ordinary day, and the days on which the clock changes in one of the zones.
-  const days = ["2026-12-24", "2026-03-08", "2026-03-27", "2026-03-29", "2026-10-25", "2026-11-01"];
-  test("is named without one in every zone, wherever it was saved", () => {
-    for (const saved of zones)
-      for (const shown of zones)
-        for (const day of days) {
-          const here = calendar(shown, [saved]);
-          const said = dateWords({ dueAt: calendar(saved).startOfDay(day), today: shift(day, -3), cal: here, compact: "list" });
-          expect([saved, shown, day, said]).toEqual([saved, shown, day, "by " + words(shown, here.startOfDay(shift(day, -3))).day(day)]);
-        }
-    // The day whose midnight is skipped begins at one.
-    const lebanon = calendar("Asia/Beirut", []);
-    expect(words("Asia/Beirut", lebanon.at("2026-03-28", "12:00"), "en-GB").due(lebanon.startOfDay("2026-03-29"))).toBe("by tomorrow");
-  });
-  test("a chosen hour stays, also when other zones are known", () => {
-    for (const shown of zones)
-      for (const day of days) {
-        const here = calendar(shown, zones);
-        for (const time of ["09:30", "14:15", "23:45"])
-          expect(dateWords({ dueAt: here.at(day, time), today: day, cal: here, compact: "list" })).toMatch(/^by today \d+:\d\d [AP]M$/);
-      }
-  });
-  for (const shown of zones)
-    test(`on Calendar, Today, Tasks and Plan in ${shown}`, async () => {
-      const saved = zones[(zones.indexOf(shown) + 1) % zones.length];
-      const due = [
-        ["Own day", calendar(shown).startOfDay("2026-12-27")], ["Other day", calendar(saved).startOfDay("2026-12-29")],
-        ["At an hour", calendar(shown).at("2026-12-27", "14:15")],
-      ];
-      for (const path of ["/calendar", "/today", "/tasks", "/plan"]) {
-        const page = await show(path, sizes[1], { now: "12:15", zone: shown, plan: saved, tasks: [], due });
-        const line = (title: string) => (path === "/calendar" ? page.locator(".cal-task") : page.locator(".content li, .content label, .content .row")).filter({ hasText: title }).first();
-        await seen(line("At an hour")).toContainText("2:15 PM");
-        // Today and Plan list only what is due today.
-        for (const title of ["/today", "/plan"].includes(path) ? ["Own day"] : ["Own day", "Other day"]) {
-          await seen(line(title)).toContainText(title === "Own day" ? /by today/ : /by Tuesday/);
-          expect([path, title, await line(title).innerText()]).toEqual([path, title, expect.not.stringMatching(/\d:\d\d/)]);
-        }
-        await page.close();
-      }
-    }, 60000);
-  test("on a card", async () => {
-    const { renderToStaticMarkup } = await import("../../apps/web/node_modules/react-dom/server");
-    const { createElement } = await import("../../apps/web/node_modules/react");
-    const { Context } = await import("../../apps/web/components/flow/ui");
-    const { ProposalCard } = await import("../../apps/web/components/flow/ProposalCard");
-    const say = (dueAt: number) => renderToStaticMarkup(createElement(Context.Provider, { value: { cal: calendar("Europe/Berlin", ["Asia/Jerusalem"]) } as Win },
-      createElement(ProposalCard, { area: "coach", proposal: { id: "c", kind: "task", title: "Pay", payload: { title: "Pay", dueAt }, confidence: 1, why: null, from: { area: "coach", id: null }, status: "pending", createdAt: 1, undoUntil: null } })));
-    expect(say(cal.startOfDay("2026-12-24"))).toContain("due 2026-12-24<");
-    expect(say(calendar("Europe/Berlin").at("2026-12-24", "14:15"))).toContain("due 2026-12-24 2:15 PM");
-  });
+describe("F5 one clock on one card", () => {
+  test("the heading of a morning or a start has no hour beside the sentence that was sent", async () => {
+    for (const [kind, body] of [["morning", "For today: Read at 14:00. Shall we start there?"], ["start", "It’s 08:30. Read can start now."]]) {
+      const page = await show("/today", sizes[0], { now: "08:40", reach: [{ ...evening("2026-12-27"), kind, body, sentAt: cal.at("2026-12-27", "08:30") }] });
+      const card = page.locator(".reach-card");
+      await seen(card).toContainText(body);
+      expect((await card.innerText()).match(/\d{1,2}:\d\d( [AP]M)?/g)).toHaveLength(1);
+      await page.close();
+    }
+  }, 30000);
 });
 
 describe("F6 the coach asks for words only after Send", () => {

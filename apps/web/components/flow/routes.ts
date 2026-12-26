@@ -24,7 +24,7 @@ export const routes = {
     "nags"
   ),
   dump: route("/brain-dump", "Brain dump", "כל מה שבראש"),
-  daily: route("/daily-note", "Daily note", "דף יומי", "notes", "day_plans"),
+  daily: route("/daily-note", "Daily note", "דף יומי", "notes"),
   weekly: route("/week", "Weekly page", "דף שבועי", "notes"),
   plan: route(
     "/plan",
@@ -37,13 +37,13 @@ export const routes = {
     "day_plans"
   ),
   calendar: route("/calendar", "Calendar", "לוח שנה", "calendar_events", "time_blocks"),
-  tasks: route("/tasks", "Tasks", "משימות", "tasks", "notes", "day_plans"),
+  tasks: route("/tasks", "Tasks", "משימות", "tasks", "notes"),
   priority: route("/tasks/priority", "Priority", "עדיפות", "tasks"),
   energy: route("/tasks/energy", "Energy", "אנרגיה", "tasks"),
   checklists: route("/tasks/checklists", "Checklists", "רשימות בדיקה", "tasks"),
-  projects: route("/projects", "Projects", "פרויקטים", "notes", "tasks", "day_plans"),
-  project: route("/projects/:id", "Project", "פרויקט", "notes", "tasks", "day_plans"),
-  board: route("/projects/:id/kanban", "Project board", "לוח הפרויקט", "notes", "tasks", "day_plans"),
+  projects: route("/projects", "Projects", "פרויקטים", "notes", "tasks"),
+  project: route("/projects/:id", "Project", "פרויקט", "notes", "tasks"),
+  board: route("/projects/:id/kanban", "Project board", "לוח הפרויקט", "notes", "tasks"),
   notes: route("/notes", "Notes", "דפים", "notes"),
   newPage: route("/notes/new", "New page", "דף חדש", "templates", "flow_items"),
   page: route("/notes/:id", "Page", "דף", "notes"),

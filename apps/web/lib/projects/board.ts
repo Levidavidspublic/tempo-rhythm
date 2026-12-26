@@ -1,6 +1,6 @@
 import { words } from "@/lib/time/words";
 import type { Row } from "@/lib/insforge/flow/contract";
-import { shift, week, calendar, zonesOf } from "@/lib/insforge/flow/dates";
+import { shift, week, calendar } from "@/lib/insforge/flow/dates";
 
 type Task = Row<"tasks">;
 type Cal = ReturnType<typeof calendar>;
@@ -91,7 +91,7 @@ export function dateWords({
     const planned = doOn && !(compact === "today" && doOn === today)
       ? unfinished && doOn < today ? `was planned for ${dates.day(doOn)}` : `for ${dates.day(doOn)}`
       : "";
-    return [planned, left && "left over", dueAt != null && dates.due(dueAt, zonesOf(cal))].filter(Boolean).join(" · ");
+    return [planned, left && "left over", dueAt != null && dates.due(dueAt)].filter(Boolean).join(" · ");
   }
   const weekday = (date: string) =>
     new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(new Date(date));

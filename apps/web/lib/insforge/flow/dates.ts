@@ -22,8 +22,7 @@ export function isoMonday(key: string) {
 export const clock = (minute: number) =>
   [Math.floor(minute / 60), minute % 60].map((v) => String(v).padStart(2, "0")).join(":");
 export const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-/** `saved` names other zones this person's days may have been saved in. Only `onlyDay` uses them. */
-export function calendar(timeZone: string, saved: readonly string[] = []) {
+export function calendar(timeZone: string) {
   const fmt = new Intl.DateTimeFormat("sv-SE", {
     timeZone,
     year: "numeric",
@@ -73,32 +72,5 @@ export function calendar(timeZone: string, saved: readonly string[] = []) {
       (e.endsAtMs != null ? e.endsAtMs > startOfDay(day) : e.startsAtMs >= startOfDay(day))
     );
   }
-  return { timeZone, saved, date, time, at, startOfDay, intersects };
+  return { timeZone, date, time, at, startOfDay, intersects };
 }
-const calendars = new Map<string, ReturnType<typeof calendar> | null>();
-function known(zone: string) {
-  if (!calendars.has(zone)) {
-    try {
-      calendars.set(zone, calendar(zone));
-    } catch {
-      // An older browser may not know a zone that the database does.
-      calendars.set(zone, null);
-    }
-  }
-  return calendars.get(zone);
-}
-/**
- * The day of a task that has a day and no hour, else undefined. Such a day is saved as the first moment of it, on the
- * clock the person had then. The row does not keep that zone, so every zone that is known of the person is tried.
- */
-export function onlyDay(ms: number, zones: readonly string[]) {
-  for (const zone of new Set(zones)) {
-    const cal = known(zone);
-    if (!cal) continue;
-    const day = cal.date(ms);
-    if (cal.startOfDay(day) === ms) return day;
-  }
-}
-/** The zones to try for a person's day, the one in use first. `plans` adds those of saved plans that a screen read itself. */
-export const zonesOf = (cal: Pick<ReturnType<typeof calendar>, "timeZone" | "saved">, plans: readonly { timezone?: string | null }[] = []) =>
-  [cal.timeZone, ...cal.saved, ...plans.flatMap((p) => p.timezone ?? [])];

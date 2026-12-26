@@ -1528,6 +1528,11 @@ async function compareDraft(page: Page, saved: string, mine: string) {
 	await seen(button(page, "Use saved text")).toBeVisible();
 	await seen(button(page, "Keep my draft")).toBeVisible();
 }
+/** The two lines of times of a comparison, each as a whole: the saved one first. The hours are written here by hand. */
+async function compareTimes(page: Page, saved: RegExp, mine: RegExp) {
+	const lines = editor(page).locator("p").filter({ hasText: / · \d{1,2}:\d\d [AP]M · / });
+	await seen(lines).toHaveText([saved, mine]);
+}
 
 for (const [i, mode] of ["restore", "drag", "open"].entries())
 	steps.push({
@@ -1565,8 +1570,10 @@ for (const [i, mode] of ["restore", "drag", "open"].entries())
 				assert.equal(Number(changed[0].starts_at_ms), cal.at(day, when));
 				if (mode === "open") await button(page, "Save").click();
 				else await newBlock(page);
-				await compareDraft(page, said(when), title + " newer");
-				await seen(editor(page)).toContainText(said("09:00"));
+				await compareDraft(page, changed[0].title, title + " newer");
+				const shown = when === "10:00" ? "10:00 AM" : "3:00 PM";
+				const line = (hour: string) => new RegExp("^" + day + " · " + hour + " · \\d+$");
+				await compareTimes(page, line(shown), line("9:00 AM"));
 				await seen(editor(page)).toContainText(changed[0].title);
 				assert.deepEqual(await read(), changed);
 				if (mode === "drag") {
@@ -1579,7 +1586,8 @@ for (const [i, mode] of ["restore", "drag", "open"].entries())
 					await editor(page).waitFor({ state: "hidden" });
 					assert(asked);
 					await newBlock(page);
-					await compareDraft(page, said(when), title + " newer");
+					await compareDraft(page, changed[0].title, title + " newer");
+					await compareTimes(page, line(shown), line("9:00 AM"));
 					await button(page, "Use saved text").click();
 					assert.deepEqual(await read(), changed);
 					assert.deepEqual(await pageDrafts(page), []);
@@ -1635,7 +1643,10 @@ steps.push({
 			assert.equal(Number(before[0].starts_at_ms), cal.at(day, "13:00"));
 			await setTime("10:00", "11:00");
 			await button(page, "Save").click();
-			await compareDraft(page, said("13:00"), said("10:00"));
+			await compareDraft(page, "New time", "Your draft");
+			const range = (from: string, to: string) =>
+				new RegExp("^Timed · " + day + " · " + from + " · " + day + " · " + to + "$");
+			await compareTimes(page, range("1:00 PM", "2:00 PM"), range("10:00 AM", "11:00 AM"));
 			assert.deepEqual(await read(), before);
 			await button(page, "Keep my draft").click();
 			await button(page, "Save").click();
