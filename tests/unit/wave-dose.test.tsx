@@ -503,7 +503,8 @@ describe.serial("the other places", () => {
     await ask("What is next?", "Sort tiles.", {}, (name, op) => name === "flow_coach" && op === "context" ? {
       memories: [{ id: unlucky, content: "My studio is blue" }, { id: A, content: "Take B12" }],
       tasks: [{ id: unlucky, title: "Sort tiles" }], notes: [{ id: unlucky, title: "Glaze notes" }], dial: 5,
-    } : undefined);
+    // The whole tasks, that a title is checked with.
+    } : name === "flow_coach" && op === "open_tasks" ? { tasks: [{ id: unlucky, title: "Sort tiles" }] } : undefined);
     const prompt = requests.join("\n");
     for (const text of ["My studio is blue", "Sort tiles", "Glaze notes"]) expect(prompt).toContain(text);
     expect(prompt).not.toContain("Take B12");
