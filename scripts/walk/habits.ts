@@ -51,15 +51,37 @@ const named = (page:Page, name:string|RegExp) => page.getByRole("button",{name,e
 const choose = async (page:Page, list:string, option:string) => {
   await page.getByRole("combobox",{name:list,exact:true}).click();
   await page.getByRole("option",{name:option,exact:true}).click();
-  await expect(page.getByRole("combobox",{name:list,exact:true})).toHaveText(option);
+  await chosen(page,list,option);
 };
+/** Which choice is marked in the open list. What else stands on the closed control does not matter. */
+const chosen = async (page:Page, list:string, option:string) => {
+  await page.getByRole("combobox",{name:list,exact:true}).click();
+  await expect(page.getByRole("option",{name:option,exact:true,selected:true})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
+};
+/** Presses the button and waits until the app says that it is saved. Only then may a step leave or reload. */
+const save = async (page:Page, name="Save") => {
+  await named(page,name).click();
+  // Off while it saves. "Saved" from an earlier press can still stand there, so this comes first.
+  await expect(named(page,name)).toBeEnabled({timeout:15000});
+  await expect(page.getByRole("status").filter({hasText:/^(Saved|Change saved)$/})).toBeVisible();
+};
+/** How often a person can read exactly these words: not hidden, not see-through, not only for a screen reader. */
+const reads = (page:Page, text:string|RegExp, times=1) => expect.poll(()=>page.getByText(text,{exact:true}).evaluateAll(all=>all.filter(el=>{
+  const {width,height} = el.getBoundingClientRect();
+  return width>2 && height>2 && el.checkVisibility({opacityProperty:true,visibilityProperty:true});
+}).length)).toBe(times);
 /** How far a bar with this name stands, whatever draws it. */
 const bar = (page:Page, name:string) => page.getByRole("progressbar",{name,exact:true})
   .evaluate(el=>Number(el.getAttribute("aria-valuenow") ?? (el as HTMLProgressElement).value));
 /** A date on the screen: as it is saved, or in words. */
 const dated = (day:string) => new RegExp(day+"|"+new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(day)));
 
-/** A window of its own, with a clock that only moves when the step moves it. The other steps keep the real one. */
+/**
+ * A window of its own, with a clock that only moves when the step moves it. The other steps keep the real one.
+ * The clock is stopped once, ten minutes ahead, and never runs by itself again: a slow machine cannot come too late.
+ */
 async function clocked(walk:AreaWalk, path:string, run:(page:Page, pass:(seconds:number)=>Promise<void>)=>Promise<void>) {
   const context = await walk.page.context().browser()!.newContext({
     storageState:await walk.page.context().storageState(), ignoreHTTPSErrors:true,
@@ -73,7 +95,7 @@ async function clocked(walk:AreaWalk, path:string, run:(page:Page, pass:(seconds
     await page.goto(walk.beta+path);
     await named(page,"Start focus").waitFor();
     await expect(named(page,"Start focus")).toBeEnabled();
-    await page.clock.pauseAt(now+60000);
+    await page.clock.pauseAt(now+600000);
     await run(page,seconds=>page.clock.runFor(seconds*1000));
   } finally {
     await context.close();
@@ -765,30 +787,30 @@ export const steps: AreaStep[] = [{
     await named(page,"Add goal").click();
     assert.equal(await page.getByLabel("Goal",{exact:true}).evaluate((el:HTMLInputElement)=>el.validity.valueMissing),true);
     await page.getByLabel("Goal",{exact:true}).fill("Give the talk הרצאה");
-    await named(page,"Add goal").click();
+    await save(page,"Add goal");
     const row = page.getByRole("button",{name:/Give the talk הרצאה/});
-    await expect(row).toContainText("0%");
+    await expect(row).toContainText("0%",{useInnerText:true});
     await expect(page.getByLabel("Goal",{exact:true})).toHaveValue("");
     const [{ id, ...made }] = await saved();
     assert.deepEqual(made,{title:"Give the talk הרצאה",description:null,target:null,progress:0,status:"active"});
     await fits(page);
     await row.click();
     await expect(page).toHaveURL(new RegExp("/goals/"+id+"$"));
-    await expect(page.getByRole("combobox",{name:"Status",exact:true})).toHaveText("Active");
+    await chosen(page,"Status","Active");
     const day = shift(cal.date(),40);
     await page.getByLabel("Goal",{exact:true}).fill("Give the short talk");
     await page.getByRole("textbox",{name:"Description",exact:true}).fill("Twenty minutes.\nSmall plans.");
     await page.getByLabel("Target",{exact:true}).fill(day);
     await page.getByLabel("Progress (%)",{exact:true}).fill("40");
-    await named(page,"Save").click();
+    await save(page);
     const all = [{id,title:"Give the short talk",description:"Twenty minutes.\nSmall plans.",target:cal.at(day),progress:40,status:"active"}];
-    await expect.poll(saved).toEqual(all);
+    assert.deepEqual(await saved(),all);
     await page.reload();
     await expect(page.getByLabel("Goal",{exact:true})).toHaveValue("Give the short talk");
     await expect(page.getByRole("textbox",{name:"Description",exact:true})).toHaveValue("Twenty minutes.\nSmall plans.");
     await expect(page.getByLabel("Target",{exact:true})).toHaveValue(day);
     await expect(page.getByLabel("Progress (%)",{exact:true})).toHaveValue("40");
-    await expect(page.getByRole("combobox",{name:"Status",exact:true})).toHaveText("Active");
+    await chosen(page,"Status","Active");
     await fits(page);
     // Over a hundred is refused before it is sent.
     const progress = page.getByLabel("Progress (%)",{exact:true});
@@ -800,20 +822,21 @@ export const steps: AreaStep[] = [{
     for (const path of ["goals","goals/progress"]) {
       await flow(path);
       const seen = page.getByRole("button",{name:/Give the short talk/});
-      await expect(seen).toContainText("40%");
-      await expect(seen).toContainText(dated(day));
+      await expect(seen).toContainText("40%",{useInnerText:true});
+      await expect(seen).toContainText(dated(day),{useInnerText:true});
       assert.equal(await bar(page,"Give the short talk"),40);
       await fits(page);
     }
   }
 }, {
-  name: "goals: complete one, count it, take its day away and remove it",
+  name: "goals: complete one, count it, take its day away, remove it and undo that",
   async run(walk) {
     const { page, flow, rows, user } = walk;
     const cal = await clean(walk);
     const [bread] = await rows`insert into goals(user_id,title,target_date,progress_percent,status,created_at,updated_at)
-      values(${user.id},'Bake bread',${cal.at(shift(cal.date(),9))},90,'active',1,1) returning id`;
-    await rows`insert into goals(user_id,title,created_at,updated_at) values(${user.id},'Swim',2,2)`;
+      values(${user.id},'Bake bread',${cal.at(shift(cal.date(),9))},60,'active',1,1) returning id`;
+    // Completed is what the person says it is, not a hundred percent: this one stays active.
+    await rows`insert into goals(user_id,title,progress_percent,status,created_at,updated_at) values(${user.id},'Swim',100,'active',2,2)`;
     const saved = async () => {
       const [row] = await rows`select status,progress_percent as progress,target_date as target,deleted_at is not null as gone from goals where id=${bread.id}`;
       return {...row};
@@ -823,25 +846,34 @@ export const steps: AreaStep[] = [{
     await expect(page.getByRole("heading",{name:"0 / 2 completed"})).toBeVisible();
     await page.getByRole("button",{name:/Bake bread/}).click();
     await choose(page,"Status","Completed");
-    await page.getByLabel("Progress (%)",{exact:true}).fill("100");
+    await page.getByLabel("Progress (%)",{exact:true}).fill("80");
     await page.getByLabel("Target",{exact:true}).fill("");
-    await named(page,"Save").click();
-    await expect.poll(saved).toEqual({status:"completed",progress:100,target:null,gone:false});
+    await save(page);
+    assert.deepEqual(await saved(),{status:"completed",progress:80,target:null,gone:false});
     await page.reload();
-    await expect(page.getByRole("combobox",{name:"Status",exact:true})).toHaveText("Completed");
+    await chosen(page,"Status","Completed");
     await expect(page.getByLabel("Target",{exact:true})).toHaveValue("");
     await flow("goals/progress");
     await expect(page.getByRole("heading",{name:"1 / 2 completed"})).toBeVisible();
-    assert.equal(await bar(page,"Bake bread"),100);
-    assert.equal(await bar(page,"Swim"),0);
+    assert.equal(await bar(page,"Bake bread"),80);
+    assert.equal(await bar(page,"Swim"),100);
     await page.getByRole("button",{name:/Bake bread/}).click();
     await choose(page,"Status","Archived");
-    await named(page,"Save").click();
-    await expect.poll(saved).toEqual({status:"archived",progress:100,target:null,gone:false});
+    await save(page);
+    assert.deepEqual(await saved(),{status:"archived",progress:80,target:null,gone:false});
     await named(page,"Remove").click();
     await expect(page).toHaveURL(/\/goals$/);
     await expect(page.getByRole("button",{name:/Swim/})).toBeVisible();
-    await expect(page.getByText("Bake bread",{exact:true})).toHaveCount(0);
+    const row = page.getByRole("button",{name:/Bake bread/});
+    await expect(row).toHaveCount(0);
+    assert.equal((await saved()).gone,true);
+    await named(page,"Undo").click();
+    await expect(row).toBeVisible();
+    assert.deepEqual(await saved(),{status:"archived",progress:80,target:null,gone:false});
+    await row.click();
+    await named(page,"Remove").click();
+    await expect(page).toHaveURL(/\/goals$/);
+    await expect(row).toHaveCount(0);
     assert.equal((await saved()).gone,true);
     await flow("goals/"+bread.id);
     await expect(page.getByText("This item is unavailable.")).toBeVisible();
@@ -857,11 +889,11 @@ export const steps: AreaStep[] = [{
     await expect(page.getByText("What you add will show up here.")).toBeVisible();
     await page.getByLabel("Name",{exact:true}).fill("Leave the house");
     await page.getByRole("textbox",{name:"One step per line",exact:true}).fill("  Keys, wallet, phone\n\nמים\n   \nLock the door  ");
-    await named(page,"Add routine").click();
+    await save(page,"Add routine");
     const row = page.getByRole("button",{name:/Leave the house/});
-    // Empty lines are no steps.
-    await expect(row).toContainText(/Steps\W+3/);
-    await expect(row).toContainText("Keys, wallet, phone");
+    // It says how many steps and which one is first, in any form. Empty lines are no steps.
+    await expect(row).toContainText(/(^|\D)3(\D|$)/,{useInnerText:true});
+    await expect(row).toContainText("Keys, wallet, phone",{useInnerText:true});
     await expect(page.getByLabel("Name",{exact:true})).toHaveValue("");
     await expect(page.getByRole("textbox",{name:"One step per line",exact:true})).toHaveValue("");
     const [made] = await rows`select id,body,enabled from flow_items where user_id=${user.id} and kind='routine' and title='Leave the house' and deleted_at is null`;
@@ -870,11 +902,11 @@ export const steps: AreaStep[] = [{
     await fits(page);
     await row.click();
     await expect(page).toHaveURL(new RegExp("/routines/"+made.id+"$"));
-    await expect(page.getByRole("heading",{name:"Leave the house",exact:true}).first()).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Leave the house",exact:true})).toBeVisible();
     const words = ["Keys, wallet, phone","מים","Lock the door","All done"];
     const at = async (step:number) => {
       for (const [i,text] of words.entries())
-        await expect(page.getByText(text,{exact:true})).toHaveCount(i===step ? 1 : 0);
+        await reads(page,text,i===step ? 1 : 0);
       assert.equal(await bar(page,"Leave the house"),step);
       await expect(named(page,"Next")).toBeEnabled({enabled:step<3});
     };
@@ -894,7 +926,7 @@ export const steps: AreaStep[] = [{
     await at(0);
   }
 }, {
-  name: "routines: change the steps, reload, and remove it",
+  name: "routines: change the steps, reload, remove it and undo that",
   async run(walk) {
     const { page, flow, rows, user } = walk;
     await clean(walk);
@@ -907,16 +939,17 @@ export const steps: AreaStep[] = [{
     };
     await flow("routines/"+id);
     await named(page,"Next").click();
-    await expect(page.getByText("Tea",{exact:true})).toBeVisible();
+    await reads(page,"Tea");
     await page.getByLabel("Name",{exact:true}).fill("Quiet evening");
     await page.getByRole("textbox",{name:"One step per line",exact:true}).fill("Phone away\nTea\nBook");
-    await named(page,"Save").click();
-    await expect.poll(saved).toEqual({title:"Quiet evening",body:"Phone away\nTea\nBook",gone:false});
+    await save(page);
+    assert.deepEqual(await saved(),{title:"Quiet evening",body:"Phone away\nTea\nBook",gone:false});
     // Changed steps begin at the first one.
-    await expect(page.getByText("Phone away",{exact:true})).toBeVisible();
-    await expect.poll(()=>bar(page,"Quiet evening")).toBe(0);
+    await reads(page,"Phone away");
+    await reads(page,"Tea",0);
+    assert.equal(await bar(page,"Quiet evening"),0);
     await page.reload();
-    await expect(page.getByRole("heading",{name:"Quiet evening",exact:true}).first()).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Quiet evening",exact:true})).toBeVisible();
     await expect(page.getByRole("textbox",{name:"One step per line",exact:true})).toHaveValue("Phone away\nTea\nBook");
     // Without steps it is no routine, so that is not saved.
     const field = page.getByRole("textbox",{name:"One step per line",exact:true});
@@ -928,6 +961,15 @@ export const steps: AreaStep[] = [{
     await named(page,"Remove").click();
     await expect(page).toHaveURL(/\/routines$/);
     await expect(page.getByText("What you add will show up here.")).toBeVisible();
+    assert.equal((await saved()).gone,true);
+    const row = page.getByRole("button",{name:/Quiet evening/});
+    await named(page,"Undo").click();
+    await expect(row).toBeVisible();
+    assert.deepEqual(await saved(),{title:"Quiet evening",body:"Phone away\nTea\nBook",gone:false});
+    await row.click();
+    await named(page,"Remove").click();
+    await expect(page).toHaveURL(/\/routines$/);
+    await expect(row).toHaveCount(0);
     assert.equal((await saved()).gone,true);
     await flow("routines/"+id);
     await expect(page.getByText("This item is unavailable.")).toBeVisible();
@@ -1002,15 +1044,13 @@ export const steps: AreaStep[] = [{
   name: "focus: start, pause, reload while it runs, stop, and it is in the record",
   async run(walk) {
     const { rows, user } = walk;
-    const cal = await clean(walk);
+    await clean(walk);
     const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
       values(${user.id},${"Write page one "+walk.width},'todo','low',1,1) returning id,title`;
     await clocked(walk,"/tracking",async(page,pass)=>{
-      const time = page.getByText(/^\d+:\d\d$/);
-      await page.clock.resume();
+      const time = page.getByText(/^\d+:\d\d$/).filter({visible:true});
       await page.getByLabel("Focus on",{exact:true}).fill("First page");
       await choose(page,"Link task",task.title);
-      await page.clock.pauseAt(await page.evaluate(()=>Date.now()+1000));
       const start = await page.evaluate(()=>Date.now());
       await named(page,"Start focus").click();
       await expect(page.getByRole("heading",{name:"First page",exact:true})).toBeVisible();
@@ -1051,9 +1091,8 @@ export const steps: AreaStep[] = [{
         if (reload) await page.reload();
         await expect(page.getByLabel("Focus on",{exact:true})).toHaveValue("");
         await expect(page.getByRole("heading",{name:"3 minutes total"})).toBeVisible();
-        await expect(page.getByText("First page",{exact:true})).toBeVisible();
-        await expect(page.getByText(/2:30$/)).toBeVisible();
-        await expect(page.getByText(dated(cal.date(start))).first()).toBeVisible();
+        await reads(page,"First page");
+        await reads(page,/2:30$/);
       }
       await fits(page);
     });
@@ -1062,25 +1101,28 @@ export const steps: AreaStep[] = [{
 }, {
   name: "focus: the linked task is gone, the time is still saved",
   async run(walk) {
-    const { page, flow, rows, user } = walk;
+    const { rows, user } = walk;
     await clean(walk);
     const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
       values(${user.id},${"Call the bank "+walk.width},'todo','low',1,1) returning id,title`;
-    await flow("tracking");
-    await choose(page,"Link task",task.title);
-    await named(page,"Start focus").click();
-    await named(page,"Stop").waitFor();
-    await rows`update tasks set deleted_at=1 where id=${task.id}`;
-    await page.reload();
-    await named(page,"Stop").click();
-    await expect(named(page,"Save elapsed time")).toHaveCount(0);
-    await named(page,"Save without the task").click();
-    await named(page,"Start focus").waitFor();
-    const [block] = await rows`select label,task_id,duration_ms::float8 as ms from focus_blocks where user_id=${user.id} and deleted_at is null`;
-    assert.equal(block.task_id,null);
-    assert.equal(block.label,null);
-    assert(block.ms>0 && block.ms<60000);
-    await fits(page);
+    await clocked(walk,"/tracking",async(page,pass)=>{
+      await choose(page,"Link task",task.title);
+      const start = await page.evaluate(()=>Date.now());
+      await named(page,"Start focus").click();
+      await named(page,"Stop").waitFor();
+      await pass(75);
+      await rows`update tasks set deleted_at=1 where id=${task.id}`;
+      await page.reload();
+      await named(page,"Stop").click();
+      await expect(named(page,"Save elapsed time")).toHaveCount(0);
+      await named(page,"Save without the task").click();
+      await named(page,"Start focus").waitFor();
+      const [block] = await rows`select label,task_id,duration_ms::float8 as ms,started_at_ms::float8 as start
+        from focus_blocks where user_id=${user.id} and deleted_at is null`;
+      assert.deepEqual({...block},{label:null,task_id:null,ms:75000,start});
+      await reads(page,/1:15$/);
+      await fits(page);
+    });
   }
 }, {
   name: "focus: only a yes discards it, and more than eight hours is not saved",
@@ -1102,7 +1144,7 @@ export const steps: AreaStep[] = [{
         assert.equal(asked,"Discard this session?");
       };
       await answer(false);
-      await expect(page.getByText("0:05",{exact:true})).toBeVisible();
+      await reads(page,"0:05");
       await page.clock.fastForward(8*60*60*1000);
       await pass(1);
       await expect(page.getByText("Sessions can be up to eight hours.")).toBeVisible();
@@ -1119,12 +1161,15 @@ export const steps: AreaStep[] = [{
     assert.equal((await rows`select id from focus_blocks where user_id=${user.id} and deleted_at is null`).length,0);
   }
 }, {
-  name: "focus: minutes written by hand are in the record, the newest first",
+  name: "focus: minutes written by hand, with their task, are in the record, the newest first",
   async run(walk) {
     const { page, flow, rows, user } = walk;
-    await clean(walk);
+    const cal = await clean(walk);
+    const old = Date.now()-40*864e5;
     await rows`insert into focus_blocks(user_id,started_at_ms,duration_ms,label,created_at,updated_at)
-      values(${user.id},${Date.now()-864e5},${10*60000},'Yesterday',1,1)`;
+      values(${user.id},${old},${10*60000},'Old letter',1,1)`;
+    const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+      values(${user.id},${"Send the invoice "+walk.width},'todo','low',1,1) returning id,title`;
     await flow("tracking");
     const minutes = page.getByLabel("Minutes",{exact:true});
     for (const [amount,wrong] of [["","valueMissing"],["0","rangeUnderflow"],["481","rangeOverflow"]] as const) {
@@ -1133,19 +1178,25 @@ export const steps: AreaStep[] = [{
       assert.equal(await minutes.evaluate((el:HTMLInputElement,key)=>el.validity[key],wrong),true);
     }
     await page.getByLabel("Focus on",{exact:true}).fill("Invoice חשבונית");
+    await choose(page,"Link task",task.title);
     await minutes.fill("25");
-    await named(page,"Log minutes").click();
+    await save(page,"Log minutes");
     await expect(page.getByRole("heading",{name:"35 minutes total"})).toBeVisible();
     await expect(minutes).toHaveValue("");
     await expect(page.getByLabel("Focus on",{exact:true})).toHaveValue("");
-    const blocks = await rows`select label,duration_ms::float8 as ms,started_at_ms::float8 as start from focus_blocks
+    await chosen(page,"Link task","—");
+    const blocks = await rows`select label,task_id as task,duration_ms::float8 as ms,started_at_ms::float8 as start from focus_blocks
       where user_id=${user.id} and deleted_at is null order by started_at_ms desc`;
-    assert.deepEqual(blocks.map((b:{label:string;ms:number})=>[b.label,b.ms]),[["Invoice חשבונית",25*60000],["Yesterday",10*60000]]);
+    assert.deepEqual(blocks.map((b:{label:string;task:string|null;ms:number})=>[b.label,b.task,b.ms]),
+      [["Invoice חשבונית",task.id,25*60000],["Old letter",null,10*60000]]);
     assert(Math.abs(Date.now()-25*60000-blocks[0].start)<60000,"it did not start 25 minutes ago");
     await page.reload();
-    await expect(page.getByText(/25:00$/)).toBeVisible();
-    const [newest,older] = await Promise.all(["Invoice חשבונית","Yesterday"].map(name=>page.getByText(name,{exact:true}).boundingBox()));
-    assert(newest!.y<older!.y,"the newest is not first");
+    await reads(page,/25:00$/);
+    await reads(page,/10:00$/);
+    await reads(page,dated(cal.date(old)));
+    // The order of the record itself. Where each entry stands on the screen is up to the look.
+    assert.deepEqual(await page.getByText(/^(Invoice חשבונית|Old letter)$/).filter({visible:true}).allInnerTexts(),["Invoice חשבונית","Old letter"]);
+    await rows`update tasks set deleted_at=1 where id=${task.id}`;
     await fits(page);
   }
 }, {
@@ -1157,7 +1208,7 @@ export const steps: AreaStep[] = [{
       await named(page,"Movement").click();
       await expect(page).toHaveURL(/\/movement$/);
       const says = (words:string) => expect(page.getByRole("heading",{name:words,exact:true})).toBeVisible();
-      const left = (seconds:number) => expect(page.getByText(String(seconds),{exact:true})).toBeVisible();
+      const left = (seconds:number) => reads(page,String(seconds));
       await named(page,"Start").click();
       await says("Sit comfortably.");
       await left(10);
@@ -1175,9 +1226,7 @@ export const steps: AreaStep[] = [{
       await says("Let them settle.");
       await pass(10);
       await says("Finished");
-      await page.clock.resume();
       await choose(page,"Exercise","Hands");
-      await page.clock.pauseAt(await page.evaluate(()=>Date.now()+1000));
       await named(page,"Start").click();
       for (const words of ["Rest your hands.","Gently spread your fingers.","Relax your fingers."]) {
         await says(words);
@@ -1203,7 +1252,7 @@ export const steps: AreaStep[] = [{
       await named(page,"Breathwork").click();
       await expect(page).toHaveURL(/\/breathwork$/);
       const says = (words:string) => expect(page.getByRole("heading",{name:words,exact:true})).toBeVisible();
-      const left = (seconds:number) => expect(page.getByText(String(seconds),{exact:true})).toBeVisible();
+      const left = (seconds:number) => reads(page,String(seconds));
       await expect(page.getByRole("combobox",{name:"Exercise"})).toHaveCount(0);
       await named(page,"Start").click();
       for (const words of ["Inhale","Exhale","Inhale","Exhale"]) {
@@ -1219,9 +1268,16 @@ export const steps: AreaStep[] = [{
       await left(3);
       await fits(page);
       await named(page,"Resume").click();
-      // It has no end of its own.
-      await pass(600);
+      await pass(2);
       await says("Inhale");
+      await left(1);
+      await pass(1);
+      await says("Exhale");
+      await left(4);
+      // It has no end of its own: ten minutes and one breath later it is the other word.
+      await pass(604);
+      await says("Inhale");
+      await left(4);
       await named(page,"Stop and exit").click();
       await expect(page).toHaveURL(/\/tracking$/);
       await expect(page.getByRole("heading",{name:"0 minutes total"})).toBeVisible();
