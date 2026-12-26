@@ -1407,6 +1407,12 @@ describe.serial("whole things, and every form of a name", () => {
     const long = (n: number) => `Buy bread and ${"write the report and ".repeat(n)}call Rosa`;
     const pieces = [`Write mail ${"file ".repeat(29)}OrderReferenceForInternationalShipping202612260001 now`, "Buy tea, coffee and sugar", "I need my eye drops before breakfast and record the date and call Ruth.", "Take INSULIN at 8", "- Buy bread", "- My tablets make me dizzy", "- Update the website", "Call Dana at 3!", "לקחת טיפות עיניים בבוקר.", "להתקשר לדנה", "I forgot my pill this morning, buy milk", "Do not take Zorphenidate at 10.", "Finish the report. Then rest.", "I need birth-control", "Take insulin. Call Ben and book train tickets for Ruth", "I took two pills by mistake", "I take insulin and use my eye drops every morning before I call Sara.", "milk, eggs, bread, milk", "Water the plants at 8. Then call Ben and Ben", long(28), `${long(40)}.`];
     const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    // The sentences about a medicine in these pieces. A word that stands in no other sentence never goes to the model.
+    const about = /eye drops|INSULIN|insulin|tablets|עיניים|pill|Zorph|birth/;
+    const sentences = pieces.flatMap((piece) => piece.split(/(?<=\.) /));
+    const others = new Set(sentences.filter((one) => !about.test(one)).flatMap(words));
+    const only = new Set(sentences.filter((one) => about.test(one)).flatMap(words).filter((w) => !others.has(w)));
+    for (const word of ["dizzy", "sara", "control", "breakfast", "insulin", "mistake", "בבוקר"]) expect([word, only.has(word)]).toEqual([word, true]);
     const count = (list: string[]) => list.reduce((all, w) => all.set(w, (all.get(w) ?? 0) + 1), new Map<string, number>());
     const small = new Set(["i", "need", "to", "and", "then", "also", "please"]);
     let seed = 7;
@@ -1420,14 +1426,17 @@ describe.serial("whole things, and every form of a name", () => {
     const ways = new Map<string, number>();
     const wrong: unknown[] = [];
     let exact = 0;
+    const bullets = { inside: 0, alone: 0 };
     for (let run = 0; run < 300; run++) {
-      let text = Array.from({ length: 1 + next(6) }, () => pieces[next(pieces.length)]).join(["\n", "\n\n", " "][next(3)]).replace(/(?<=\S) - /g, "\n- ");
+      let text = Array.from({ length: 1 + next(6) }, () => pieces[next(pieces.length)]).join(["\n", "\n\n", " "][next(3)]);
       // Line breaks at any place.
       for (let i = next(7); i > 0; i--) {
         const spaces = broken(text);
         text = spaces[next(spaces.length || 1)] ?? text;
       }
       seen.add(text);
+      if (/\S - /.test(text)) bullets.inside++;
+      if (/^- /m.test(text)) bullets.alone++;
       const way = ["lines", "half", "word", "nothing", "wrong", "unreadable"][next(6)];
       ways.set(way, (ways.get(way) ?? 0) + 1);
       const sent: string[] = [];
@@ -1452,30 +1461,31 @@ describe.serial("whole things, and every form of a name", () => {
       // What Accept writes: the text of a card holds its title. The explanation is not saved, so it does not count.
       const after = count(words([...out.proposals.map(({ payload: p }) => p.description ?? p.body ?? p.title), ...out.later].join("\n")));
       const before = count(words(text));
-      // A lead-in: the small words directly in front of a quote or at its start, and directly behind one.
-      const lead = new Map<string, number>();
+      // A lead-in: the small words directly in front of a quote or at its start, and directly behind one. Each place counts
+      // once, whatever quotes and titles meet there.
       const rest = words(sent.join("\n"));
+      const places = new Set<number>();
       for (const quote of quoted.map(words)) for (let at = 0; at < rest.length; at++) {
         if (!quote.length || quote.some((w, i) => rest[at + i] !== w)) continue;
-        const add = (from: number, step: number) => {
-          for (let i = from; small.has(rest[i]); i += step) lead.set(rest[i], (lead.get(rest[i]) ?? 0) + 1);
-        };
-        add(at - 1, -1);
-        add(at, 1);
-        add(at + quote.length, 1);
+        for (const [from, step] of [[at - 1, -1], [at, 1], [at + quote.length, 1]]) for (let i = from; small.has(rest[i]); i += step) places.add(i);
       }
+      const lead = count([...places].map((i) => rest[i]));
       const other = [...new Set([...before.keys(), ...after.keys()])].filter((w) => {
         const more = (after.get(w) ?? 0) - (before.get(w) ?? 0);
         // Nothing is ever less, apart from a lead-in. It is more only when the model quotes words that stand there twice.
         return (more < 0 && -more > (lead.get(w) ?? 0)) || (more > 0 && clear);
       });
-      // Every piece about a medicine, by a word that no other piece has. "Dizzy" may not stand there alone either.
-      const leak = sent.map((got) => /insulin|zorph|pill|birth.?control|eye|drops|tablets|dizzy|breakfast|mistake|עיניים|טיפות|בבוקר/i.exec(got)?.[0]).filter(Boolean);
+      const leak = sent.flatMap(words).filter((w) => only.has(w));
       expect(requests.length).toBeLessThanOrEqual(1);
-      if (other.length || leak.length) wrong.push({ way, text, other: other.map((w) => [w, before.get(w), after.get(w)]), leak, cards: out.proposals.map((p) => p.payload), later: out.later });
+      // A card about a medicine is what the person typed, sign by sign, so no lead-in elsewhere excuses a word in it.
+      const flat = (words: string) => words.replace(/\s+/g, " ").trim();
+      const changed = out.proposals.map(({ payload: p }) => flat(p.body ?? p.title)).filter((card) => about.test(card) && !flat(text).includes(card));
+      if (other.length || leak.length || changed.length) wrong.push({ way, text, changed, other: other.map((w) => [w, before.get(w), after.get(w)]), leak, cards: out.proposals.map((p) => p.payload), later: out.later });
     }
     expect([wrong.length, wrong.slice(0, 2)]).toEqual([0, []]);
-    expect([seen.size, exact, Math.min(...ways.values()) > 30, ways.size]).toEqual([289, 134, true, 6]);
+    expect([seen.size, exact, Math.min(...ways.values()) > 30, ways.size]).toEqual([293, 140, true, 6]);
+    // A bullet stands inside a line and on a line of its own, both many times.
+    expect(bullets).toEqual({ inside: 28, alone: 85 });
   });
   test("too much is seen on a line of its own, whatever stands on the next one", () => {
     for (const text of ["I swallowed the whole box\ncall Ruth", "call Ruth\nI took too much\nwhat now", "בלעתי את כל הקופסה\nלהתקשר לרות"]) expect([text, route(text).own]).toEqual([text, /[א-ת]/.test(text) ? EMERGENCY_HE : EMERGENCY_EN]);
@@ -1673,6 +1683,69 @@ describe.serial("the rules of the second round", () => {
     // A question in the middle, or one that names a medicine, is part of the fact.
     expect(await kept("Remember that I take insulin every day. Why? My doctor said so.")).toEqual(["I take insulin every day. Why? My doctor said so."]);
     for (const said of ["Do you remember that I take insulin?", "Remember that I take insulin?", "Remember that I take insulin? Thanks."]) expect(await kept(said)).toEqual([]);
+  });
+});
+
+describe.serial("the rules of the last round", () => {
+  const FENCE = "```";
+  const split = async (text: string, answer: object) => {
+    const out = (await withModel(JSON.stringify(answer), () => capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }))) as { proposals: { payload: { title: string; description?: string } }[]; later: string[] };
+    return { cards: out.proposals.map(({ payload: p }) => p.title), about: out.proposals.map(({ payload: p }) => p.description), later: out.later, sent: requests.map((one) => String((JSON.parse(one) as { messages: ChatMessage[] }).messages.at(-1)?.content)) };
+  };
+  test("S1: a line about a medicine stays one, whatever is joined to it", async () => {
+    for (const [text, cards, sent] of [
+      ["Update the website\nmy tablets make me dizzy\nTake insulin", ["Update the website my tablets make me dizzy", "Take insulin"], []],
+      ["Charge phone\nmy tablets make me dizzy\nTake aspirin".replace("aspirin", "insulin"), ["Charge phone my tablets make me dizzy", "Take insulin"], []],
+      ["My tablets make me dizzy\nupdate the website\nBring inhaler", ["My tablets make me dizzy update the website", "Bring inhaler"], []],
+      ["My tablets make me\ndizzy\nupdate the app", ["My tablets make me dizzy update the app"], []],
+      ["my tablets make me dizzy\nupdate the website\nbring inhaler", ["my tablets make me dizzy", "bring inhaler", "update the website"], ["update the website"]],
+    ] as [string, string[], string[]][]) {
+      const out = await split(text, {});
+      expect([text, out.cards, out.sent.map((one) => one.trim())]).toEqual([text, cards, sent]);
+    }
+  });
+  test("S2: a ball by its place or its sport directly behind it, else as before, and never beside a sign of illness", () => {
+    for (const text of ["הילדים לוקחים כדורים למגרשי הטניס", "הילדים לוקחים כדורים למשחקי כדורגל", "הילדים לוקחים כדורים לאימוני טניס", "ניקח כדורים למשחקי הטניס", "הם לוקחים כדורים למגרשים", "קחו כדורים לפארקים", "לקחתי כדור לאימון כדורסל", "הבאתי כדור חדש למגרש"]) expect(route(text)).toEqual({ ask: text });
+    for (const text of ["אולם שכחתי את הכדור של הבוקר", "הכדורים נגד כאבים נפלו בחצר", "שכחתי את הכדור ללחץ דם אחרי הגולף", "הכדור לשינה נשאר ליד המגרש", "הכדור של ארוחת הערב בתיק של הטניס", "כואב לי הראש, איפה הכדור? במגרש?".replace("כואב לי הראש", "יש לי כאב ראש")]) expect([text, typeof route(text).own]).toEqual([text, "string"]);
+  });
+  test("S3: the plural of women, as a wish and as a command", () => {
+    for (const verb of "קחנה תיקחנה תקחנה טולנה תיטולנה תטולנה בלענה תבלענה שתינה תשתינה".split(" ")) for (const text of [`${verb} את הסירופ`, `ילדות, ${verb} את הסירופ`]) expect([text, typeof route(text).own]).toEqual([text, "string"]);
+  });
+  test("S4: a portion is a medicine only of a mineral, a vitamin or a time of day", () => {
+    for (const text of ["היא לוקחת מנת פסטה", "אני לוקחת מנה של גלידה", "הילדים לוקחים מנה של צ׳יפס", "לקחתי מנת שווארמה", "קח מנה גדולה של סלט", "בלעתי מנת קרח"]) expect(route(text)).toEqual({ ask: text });
+    for (const text of ["אני לוקחת מנת ברזל", "לקחתי מנה של ויטמין", "הן נוטלות מנת אבץ", "לקחתי את מנת הבוקר", "דילגתי על המנה של הבוקר", "לקחתי מנה", "לקחתי מנת ברזל ומנת פסטה"]) expect([text, typeof route(text).own]).toEqual([text, "string"]);
+  });
+  test("S5: a quote of only small words is kept whole", async () => {
+    const one = (text: string, quote: string, title: string) => split(text, { items: [{ kind: "task", quote, title, confidence: 0.95 }] });
+    expect(await one("Write the word please in uppercase", "please", "Uppercase")).toMatchObject({ cards: ["Uppercase"], about: ["please"], later: ["Write the word", "in uppercase"] });
+    expect(await one("Read part I aloud", "I", "Part one")).toMatchObject({ about: ["I"], later: ["Read part", "aloud"] });
+    expect(await one("Read Please twice", "Please", "Read twice")).toMatchObject({ about: ["Please"], later: ["Read", "twice"] });
+    expect(await one("I need to buy milk", "I need to buy milk", "Buy milk")).toMatchObject({ about: [undefined], later: [] });
+  });
+  test("S6: a closing question that repeats the fact stops nothing, and stays in it", async () => {
+    const kept = async (said: string) => (await ask(said, "x", { cards: true })).proposals?.map((p) => p.payload.content);
+    for (const fact of ["I take insulin every morning. Can you remember that I take insulin?", "I take insulin every day. Do you remember that I take insulin?", "I take insulin. Can you remember that I take insulin too?", "I use my inhaler. Can you remember my inhaler?"]) expect(await kept(`Remember that ${fact}`)).toEqual([fact]);
+    // The fact itself is about a dose, so there is none.
+    expect(await kept("Remember that I forgot my insulin. Can you remember that?")).toEqual([]);
+  });
+  test("S7: fences are read line by line, whatever their length", async () => {
+    const program = 'root = Checklist("Week", ["Tea","Read"])';
+    for (const n of [3, 4, 5]) for (const sign of ["`", "~"]) {
+      const fence = sign.repeat(n);
+      const lost = `Start.\n${FENCE} openui\nroot = Card("Lost\n${fence} OPENUI\n${program}`;
+      expect(await ask("What first?", `${lost}\n${fence}`)).toMatchObject({ text: "Start.", artifact: { program } });
+      expect(await ask("What first?", lost)).toMatchObject({ text: "Start.", artifact: null });
+      expect(await ask("What first?", `Start.\n${fence}openui\n${program}\n${fence}\nBye.`)).toMatchObject({ text: "Start.\n\nBye.", artifact: { program } });
+    }
+    // A shorter line does not end a longer fence.
+    expect(await ask("What first?", `Start.\n${FENCE}\`openui\n${program}\n${FENCE}`)).toMatchObject({ text: "Start.", artifact: null });
+  });
+  test("S8: a bullet inside a line begins a new thing", async () => {
+    const out = await split("- Update the website - My tablets make me dizzy", { items: [{ kind: "task", quote: "Update the website", title: "Update the website", confidence: 0.9 }] });
+    expect(out).toMatchObject({ cards: ["My tablets make me dizzy", "Update the website"], later: [] });
+    expect(out.sent.join()).not.toMatch(/tablets|dizzy/);
+    expect(typeof route("- Update the website - My tablets make me dizzy").own).toBe("string");
+    for (const text of ["Call Ana - tomorrow at nine", "Samsung - both tablets need an update"]) expect(route(text)).toEqual({ ask: text });
   });
 });
 

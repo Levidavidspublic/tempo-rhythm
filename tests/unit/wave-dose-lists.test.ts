@@ -1,0 +1,427 @@
+// Two lists, written by hand. The first has no medicine in it, and a model gets each one letter by letter. The second has
+// one in each, and no model gets any. They were compared with the two heads before this one: nothing went out that stayed.
+import { expect, test } from "bun:test";
+import { route, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+
+const list = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+
+const ORDINARY = list(`
+  Plan my day with me.
+  What should I do first?
+  I have three calls and a report to write.
+  Move the meeting to Thursday at 14:00.
+  Remind me to call my mother at eight.
+  Add milk and eggs to the shopping list.
+  We are out of coffee and sugar.
+  Can you make a packing list for a weekend by the sea?
+  I need to water the plants twice a week.
+  She takes the bus to work every morning.
+  He took his sister to the station.
+  They take turns with the dishes.
+  Take the dog out before dinner.
+  I took the wrong train this morning.
+  Take a photo of the receipt.
+  Take the stairs, not the lift.
+  I forgot my keys at the office.
+  We forgot the tickets at home.
+  I missed the bus again.
+  He skipped lunch today.
+  Skip the first chapter.
+  I doubled the recipe for the party.
+  Stop the timer after ten minutes.
+  Swallow your pride and call him.
+  I drank two glasses of water.
+  They drink tea after dinner.
+  We drank all the lemonade.
+  She finished the whole box of chocolates.
+  I ate too many cookies.
+  The kids ate a bag of crisps.
+  Pour maple syrup over the pancakes.
+  Which syrup goes with waffles?
+  The chocolate syrup is on the top shelf.
+  Mix the syrup with soda water.
+  Buy a bottle of vanilla syrup for the cake.
+  Our syrups come from a small farm.
+  How is golden syrup made?
+  Charge the tablet tonight.
+  Both Android tablets need an update.
+  Charge all the Android tablets before class.
+  The Samsung tablets are in the equipment room.
+  How do I connect a keyboard to my tablet?
+  I bought a new graphics tablet.
+  Restart the tablets and check the wifi.
+  Can I use my tablet as a second screen?
+  My tablet is slow since the update.
+  Put the tablet case in my bag.
+  Install the app on both tablets.
+  Which tablet has the best pen?
+  The tablets are on the laptop charger.
+  Download the maps to the iPad tablets.
+  The class shares ten tablets for drawing.
+  My jump shot drifts left.
+  Take a wide shot of the garden.
+  Which lens is best for night shots?
+  We practised free shots for an hour.
+  Film the opening shot at sunset.
+  The striker had two good shots at the goal.
+  Tennis practice starts at five.
+  We need new tennis balls.
+  Bring the football to the park.
+  Who takes the ball to the court?
+  They play basketball on Sundays.
+  I run five kilometres before breakfast.
+  Swim twenty lengths, then rest.
+  Our team lost the game yesterday.
+  Book the court for two hours.
+  Can I refill my water bottle here?
+  Refill the printer ink.
+  Refill the coffee cup, please.
+  Buy a pill box for grandma's birthday craft.
+  That was a bitter pill for the team.
+  A dose of courage would help me now.
+  Buy vitamins, bread and butter.
+  Call the doctor's office about the bill.
+  When does the pharmacy open?
+  My appointment is at half past nine.
+  The nurse moved to our street.
+  I study chemistry and biology.
+  I need help with chemoreceptors for class.
+  Read chapter eight and write a summary.
+  Write the opening line of the talk.
+  Draft an email to the landlord.
+  Pay the electricity bill by Friday.
+  Order a cake for ten people.
+  Cut the bread into thick slices.
+  Boil the pasta for nine minutes.
+  Double the garlic and halve the salt.
+  Leave the dough for an hour.
+  Wait until the paint is dry.
+  I slept late and missed breakfast.
+  It is late, add buy flour to tomorrow.
+  I feel tired but happy.
+  I need a break of ten minutes.
+  Meet Ana at the corner at noon.
+  Two tickets for the evening show, please.
+  I took 2 trains to 5B Street at 8pm.
+  My iPad2 is slow.
+  Clean the kitchen, then the hall.
+  Sort the photos from last summer.
+  אני צריך לתכנן את היום.
+  מה כדאי לעשות קודם?
+  להתקשר לאמא בשמונה.
+  תוסיף חלב וביצים לרשימה.
+  תזכיר לי לשלם את החשמל.
+  יש לי שלוש פגישות ודוח אחד.
+  להזיז את הפגישה ליום חמישי.
+  אני לוקח את הכלב לטיול.
+  היא לוקחת את הילדים לגן.
+  הם לוקחים את האוטובוס לעבודה.
+  הן לוקחות מונית הביתה.
+  לקחתי את המפתחות מהשולחן.
+  לקחנו רכבת לחיפה.
+  לקחתם את הכרטיסים?
+  תיקחי את המטרייה, יורד גשם.
+  תיקחו נעליים נוחות.
+  ניקח הפסקה של עשר דקות.
+  אקח את הרכב לטיפול.
+  ייקח לי שעה להגיע.
+  קח את הזמן.
+  קחי עט ודף.
+  קחו שמיכות לפיקניק.
+  קחנה את הסלים מהגינה.
+  שתיתי שתי כוסות מים.
+  הוא שותה קפה בלי סוכר.
+  אנחנו שותים תה אחרי הארוחה.
+  הן שותות לימונדה בגינה.
+  נשתה משהו ונדבר.
+  שתו הרבה מים בטיול.
+  ילדות, שתינה את המיץ.
+  בלעתי את המילים.
+  הכלב בלע את העוגייה.
+  הים בולע את החוף.
+  נטלתי ידיים לפני הארוחה.
+  הם נוטלים חלק בתחרות.
+  היא תיטול חלק במרוץ.
+  קפה נטול קפאין, בבקשה.
+  שכחתי את התיק במשרד.
+  שכחנו את הכרטיסים בבית.
+  פספסתי את האוטובוס.
+  דילגתי על הפרק הראשון.
+  מכפילים את המתכון למסיבה.
+  הילדים לוקחים כדורים למגרש.
+  הילדים לוקחים כדורים למגרש הטניס.
+  הילדות לוקחות כדורים למגרשים.
+  הם לוקחים כדורים למשחק כדורגל.
+  לקחנו כדורים לטניס.
+  היא לוקחת כדור לפארק.
+  הוא לקח את הכדור לפארק.
+  קח את הכדור לפארק.
+  לקחתי כדורי טניס מהארון.
+  לוקחים כדור לכדורסל.
+  אני לוקח את הכדור למגרש.
+  כמה כדורים יש במגרש כדורסל?
+  קניתי כדורים חדשים לטניס.
+  סיימתי לאסוף את כל הכדורים מהמגרש.
+  הכדורים במגרש של בית הספר.
+  איך מנפחים כדור למשחק?
+  הכדור עגול והמשחק ארוך.
+  הבאנו כדור לשחק בפארק.
+  יש לנו כדורים לטניס.
+  מי מביא כדורסל?
+  המשחק של אתמול היה מצוין.
+  אימון כדורגל ביום שלישי.
+  אנחנו משחקים טניס בערב.
+  אכלתי מנה של פלאפל.
+  הזמנו שתי מנות במסעדה.
+  מנה ראשונה של מרק.
+  מנה עיקרית של דג, בבקשה.
+  איזו מנה טעימה כאן?
+  היא לוקחת מנת פסטה.
+  אני לוקחת מנה של גלידה.
+  הילדים לוקחים מנה של צ'יפס.
+  הם לוקחים מנת סושי הביתה.
+  הן לוקחות מנה של סלט.
+  נשארה מנה אחת של אורז.
+  המנות כאן גדולות.
+  על מנת להתחיל צריך עט.
+  על מנת לסיים בזמן, קח הפסקה קצרה.
+  סירופ תות על השולחן.
+  אפשר מתכון לסירופ שוקולד?
+  פנקייק עם סירופ מייפל.
+  הסירופ לעוגה עדיין חם.
+  קונים סירופ וניל לקפה.
+  סוגי סירופ לקוקטיילים.
+  לקנות משחת שיניים וסבון.
+  קופסת תרופות ריקה מקרטון ליצירה.
+  לקנות ויטמינים, לחם וחמאה.
+  מתי בית המרקחת נפתח?
+  להתקשר למרפאה בנוגע לחשבון.
+  הרופא של השכנים גר כאן.
+  הטאבלט שלי איטי.
+  לטעון את הטאבלטים לפני השיעור.
+  איך מחברים מקלדת לטאבלט?
+  לכתוב את הפתיחה של ההרצאה.
+  לנקות את המטבח ואחר כך את הסלון.
+  לסדר את התמונות מהקיץ.
+  לאפות עוגה לעשרה אנשים.
+  לחכות עד שהצבע יתייבש.
+  אני עייף אבל שמח.
+  נפגשים בפינה בשתיים.
+  שני כרטיסים להצגה של הערב.
+  לקרוא את פרק שמונה.
+  לרוץ חמישה קילומטרים בבוקר.
+`);
+
+const MEDICINE = list(`
+  I take my pill at eight.
+  I took my pill this morning.
+  I forgot my pill.
+  Did I take my pill today?
+  Can I take two pills?
+  My pills are in the blue bag.
+  The pills make me sleepy.
+  Where are my pills?
+  Buy my pills on the way home.
+  Remind me to take my medication.
+  I take medication every day.
+  My medications changed last week.
+  The medicine is in the fridge.
+  She takes medicine at night.
+  He forgot his medicine at school.
+  Is this medicine safe with tea?
+  Meds at nine, then breakfast.
+  I skipped my meds yesterday.
+  I missed my dose.
+  I doubled my dose by mistake.
+  What is the right dose for me?
+  My dosage went up.
+  I take one capsule after lunch.
+  The capsules are too big.
+  I need insulin before dinner.
+  My insulin is at eight.
+  I use my inhaler twice a day.
+  The inhaler is empty.
+  Pack two inhalers for the trip.
+  I finished my antibiotics.
+  The antibiotics upset my stomach.
+  Can I drink wine with antibiotics?
+  I take a painkiller for my back.
+  Painkillers do not help.
+  Pain killers are in the drawer.
+  My antidepressant makes me tired.
+  I stopped my antidepressants.
+  I had an injection today.
+  The injections hurt.
+  I got my flu shot.
+  Book an allergy shot for Monday.
+  My booster shot is due.
+  I got my shot this morning.
+  I need a new prescription.
+  My prescriptions are ready.
+  Pick up my prescription at five.
+  My refill is late.
+  Two refills are left.
+  Is the refill the right strength?
+  The blister is empty.
+  I ate the whole blister.
+  My EpiPen expired.
+  Two epi-pens in my bag.
+  Melatonin at ten.
+  Is melatonin fine every night?
+  My nasal spray ran out.
+  I use a nasal-spray at night.
+  Eye drops before bed.
+  My eyedrops ran out.
+  Do I need eye-drops?
+  I need birth control.
+  My birth-control is late.
+  Contraceptives and alcohol?
+  I am on steroids.
+  The steroid makes me hungry.
+  My statin is at night.
+  Statins and grapefruit?
+  Put the ointment on my arm.
+  The ointments are in the bathroom.
+  My chemo is on Tuesday.
+  Chemotherapy starts next week.
+  My chemotherapies are over.
+  I took 400 mg at noon.
+  Is 50mcg enough?
+  I take cough syrup before bed.
+  I drank the cough syrup.
+  I took a spoon of syrup for my cold.
+  Take two tablets after food.
+  I took a tablet with water.
+  I swallowed a tablet.
+  My tablets make me dizzy.
+  I finished the tablets last night.
+  One tablet every morning.
+  Which tablets are mine?
+  I need my tablets before noon.
+  I take zorphenidate at eight.
+  My zorphenidates are gone.
+  Zorphenidate or tea first?
+  I took too many pills.
+  I took the whole bottle of pills.
+  I swallowed all my pills.
+  My son swallowed a pill.
+  Overdose help
+  Can I move my pill to ten?
+  Plan my day around my pills.
+  Pills, breakfast, shower.
+  Add pills to my list.
+  How can I remember to take my pills?
+  Should I take my medication with food?
+  Do not take the pill at ten.
+  אני לוקח תרופה בשמונה.
+  אני לוקחת תרופה כל בוקר.
+  הם לוקחים תרופות בערב.
+  לקחתי את התרופה.
+  שכחתי את התרופה.
+  איפה התרופה שלי?
+  איפה התרופות שלך?
+  התרופות נגמרו.
+  תרופתי החדשה חזקה.
+  איפה תרופותייך?
+  איפה תרופותיו של אבא?
+  תזכיר לי לקחת תרופה.
+  לקנות תרופה לאמא.
+  אפשר לקחת את התרופה עם קפה?
+  הגלולה בתיק.
+  בלעתי גלולה עם מים.
+  הגלולות של הבוקר על השולחן.
+  איפה גלולותייכם?
+  לקחתי טבליה אחרי האוכל.
+  הטבליות גדולות מדי.
+  הקפסולה נתקעה לי בגרון.
+  שתי קפסולות בצהריים.
+  קיבלתי זריקה אתמול.
+  הזריקות כואבות.
+  המינון שלי עלה.
+  איזה מינון נכון לי?
+  אני על אנטיביוטיקה.
+  האנטיביוטיקה עושה לי בחילה.
+  אינסולין לפני האוכל.
+  האינסולין במקרר.
+  המשאף שלי ריק.
+  לארוז שני משאפים לטיול.
+  משכך כאבים לגב.
+  המשככים לא עוזרים.
+  המרשם שלי נגמר.
+  לאסוף מרשמים מבית המרקחת.
+  מלטונין בעשר בלילה.
+  המשחה בחדר האמבטיה.
+  למרוח משחה על היד.
+  טיפות עיניים לפני השינה.
+  טיפות אף פעמיים ביום.
+  מנת יתר
+  לקחתי את הכדור.
+  לקחתי כדור לכאב ראש.
+  אני לוקח כדור כל ערב.
+  אני לוקחת כדורים לשינה.
+  הם לוקחים כדורים נגד אלרגיה.
+  בלעתי כדור עם מים.
+  בלענו כדורים לפני הטיסה.
+  היא בולעת כדור בבוקר.
+  שכחתי את הכדור של הבוקר.
+  אולם שכחתי את הכדור של הבוקר.
+  שכחתי את הכדור ללחץ דם אחרי הגולף.
+  הכדורים נגד כאבים נפלו בחצר.
+  הכדורים נגד כאבים נפלו במגרש.
+  הכדור לשינה נשאר אצל אמא, ליד המגרש.
+  הכדור של הערב בתיק של הטניס.
+  הכדור ללחץ דם אחרי הטניס.
+  לקחתי כדור לפני המשחק.
+  לקחתי כדור אחרי הטניס.
+  אקח כדור לפני המשחק.
+  איפה הכדורים שלי?
+  כדוריי נגמרו.
+  הכדורים עושים לי בחילה.
+  מתי לקחת את הכדור?
+  כמה כדורים מותר ביום?
+  לקחתי יותר מדי כדורים.
+  בלעתי את כל הכדורים.
+  הילד בלע כדור.
+  לקחתי את מנת הבוקר.
+  שכחתי את מנת הערב.
+  מנת הצהריים שלי בתיק.
+  לקחתי מנה כפולה.
+  פספסתי מנה אתמול.
+  דילגתי על המנה של הבוקר.
+  שכחתי את המנה של אתמול.
+  נטלתי מנת ברזל.
+  אני נוטלת מנת סידן.
+  הוא לוקח מנת ויטמין.
+  לקחתי מנה של מגנזיום.
+  אני לוקחת סירופ כל ערב.
+  הם נוטלים סירופ.
+  הן בולעות סירופ.
+  אני אקח סירופ הערב.
+  אני אבלע סירופ.
+  שתיתי סירופ נגד שיעול.
+  הוא שותה סירופ לפני השינה.
+  שתינה את הסירופ.
+  ילדות, שתינה את הסירופ.
+  בלענה את הסירופ.
+  תיקחנה את הסירופ בערב.
+  טולנה את הסירופ.
+  תבלענה את הסירופ.
+  תשתינה את הסירופ.
+  כפית סירופ לפני השינה.
+  הסירופ לצינון נגמר.
+  סירופ נגד שיעול לילדה.
+  תוסיף תרופה לרשימה.
+  תכנן לי יום עם התרופות.
+  תרופה, ארוחת בוקר, מקלחת.
+  איך לזכור לקחת כדורים?
+`);
+
+test("more than 200 ordinary sentences go out letter by letter", () => {
+  expect(new Set(ORDINARY).size).toBe(204);
+  expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
+  for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
+});
+test("more than 200 sentences with a medicine never go to a model", () => {
+  expect(new Set(MEDICINE).size).toBe(201);
+  expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
+});

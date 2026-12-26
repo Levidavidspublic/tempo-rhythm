@@ -10,15 +10,43 @@ export const MAX_FALLBACK_CHARS = 2000;
 
 export type ChatArtifact = { kind: "openui"; program: string; fallback: string };
 
+type Card = { start: number; end: number; program: string; whole: boolean };
 /**
- * The one pattern for a card: its fence in any spelling, the program, and the closing fence when there is one. The fence of
- * a next card closes nothing. It can stand in a quotation.
+ * The cards of an answer, line by line. A fence of three or more ticks or tildes with "openui" opens one, and a line of
+ * nothing but the same sign, at least as many, ends it. An opener inside an open card means that the first one had no end.
  */
-const CARD = /(?:^[ \t>]+)?(`{3,}|~{3,})[ \t]*openui\b[ \t]*\r?\n?((?:(?!\1|(?:`{3,}|~{3,})[ \t]*openui\b)[\s\S])*)(\1[`~]*(?![ \t]*openui\b))?/gim;
+function cardsOf(text: string): Card[] {
+  const cards: Card[] = [];
+  let open: { card: Card; fence: string } | null = null;
+  let at = 0;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    const opener = /^(?:[ \t>]*|.*?(?=(?:`{3,}|~{3,})[ \t]*openui[ \t]*$))(`{3,}|~{3,})[ \t]*openui\b(.*)$/i.exec(line);
+    const words = opener ? line.slice(0, line.indexOf(opener[1])) : "";
+    if (opener) {
+      // A card on one line has its end there too.
+      const [first, whole] = opener[2].trimEnd().endsWith(opener[1]) ? [opener[2].trimEnd().slice(0, -opener[1].length), true] : [opener[2], false];
+      const card = { start: at + (/^[ \t>]*$/.test(words) ? 0 : words.length), end: at + line.length, program: first, whole };
+      if (open) open.card.end = card.start;
+      cards.push(card);
+      open = whole ? null : { card, fence: opener[1] };
+    } else if (open) {
+      const mark = line.replace(/^[ \t]*(?:>[ \t]?)*/, "").trim();
+      open.card.end = at + line.length;
+      if (mark.length >= open.fence.length && [...mark].every((c) => c === open?.fence[0])) {
+        open.card.whole = true;
+        open = null;
+      } else open.card.program += `\n${line.replace(/^[ \t]*>[ \t]?/, "")}`;
+    }
+    at += raw.length + 1;
+  }
+  return cards;
+}
+const without = (text: string, cards: Card[]) => cards.reduceRight((out, { start, end }) => out.slice(0, start) + out.slice(end), text);
 /** A card without an end is no card. */
 export function withoutOpenCard(text: string): string {
-  const out = text.replace(CARD, (card, _fence, _body, end) => (end ? card : ""));
-  return out === text ? text : out.trimEnd();
+  const open = cardsOf(text).filter((card) => !card.whole);
+  return open.length ? without(text, open).trimEnd() : text;
 }
 const STRING = /"((?:[^"\\\n]|\\.)*)"/g;
 
@@ -47,16 +75,15 @@ function tidy(text: string): string {
  * A block that is empty or too long is not kept as an artifact: its words stay in the text.
  */
 export function splitArtifact(answer: string): { text: string; artifact: ChatArtifact | null } {
-  let artifact: ChatArtifact | null = null;
-  const long: string[] = [];
-  const text = withoutOpenCard(answer).replace(CARD, (_all, _fence, body: string) => {
-    const program = body.replace(/^[ \t]*>[ \t]?/gm, "").trim();
-    if (program.length > MAX_PROGRAM_CHARS) long.push(fallbackText(program));
-    else if (program) artifact ??= { kind: "openui", program, fallback: fallbackText(program) };
-    return "";
-  });
-  if (text === answer) return { text, artifact };
-  return { text: tidy([tidy(text), ...long].filter(Boolean).join("\n\n")), artifact };
+  const cards = cardsOf(answer);
+  if (!cards.length) return { text: answer, artifact: null };
+  const programs = cards.filter((card) => card.whole).map((card) => card.program.trim()).filter(Boolean);
+  const long = programs.filter((program) => program.length > MAX_PROGRAM_CHARS).map(fallbackText);
+  const program = programs.find((one) => one.length <= MAX_PROGRAM_CHARS);
+  return {
+    text: tidy([tidy(without(answer, cards)), ...long].filter(Boolean).join("\n\n")),
+    artifact: program ? { kind: "openui", program, fallback: fallbackText(program) } : null,
+  };
 }
 
 /** An artifact from the database or the server, checked before it is kept or drawn. */

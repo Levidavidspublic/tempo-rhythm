@@ -26,8 +26,8 @@ import {
   type MemoryAnswer,
   memoryMessage,
   parseCoachContext,
-  ownMedicine,
   splitMemory,
+  statementOf,
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
@@ -360,8 +360,8 @@ export async function chatOp(
   if (own !== undefined) {
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
-    // The fact is read without an "OK?" behind it, which makes no question about a dose of it.
-    const told = cards && !doseTalk(ownMedicine(text) || text, theirs) ? askedToRemember(text) : null;
+    // A question behind the fact, such as "Can you remember that?", makes no question about a dose of it.
+    const told = cards && !doseTalk(statementOf(text), theirs) ? askedToRemember(text) : null;
     memory = splitMemory(own, [], told ? text : "");
   } else if (stuck) {
     out = tempo;

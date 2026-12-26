@@ -327,10 +327,13 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   }
   // A title is short. The other words of the quote stand in the description, unless the AI was unsure of some of them.
   for (const { item, at } of placed) {
-    if (holds(item.title, text.slice(at.start, at.end).replace(LEAD, ""))) keep(at);
+    // Small words are a lead-in only with another word behind them in the quote.
+    const quote = text.slice(at.start, at.end);
+    const core = quote.replace(LEAD, "");
+    if (holds(item.title, hasWord(core) ? core : quote)) keep(at);
     if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
     if (whole(text, loose).some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;
-    item.payload.description ??= text.slice(at.start, at.end);
+    item.payload.description ??= quote;
     keep(at);
   }
   if (!about) {
