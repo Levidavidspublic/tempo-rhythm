@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 20:37 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 21:31 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -36,10 +36,17 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   fix/tempo-keys-form MERGED at 7607f37 (3b9fd4f, train 19)
 GOALS (walked on the link at 25a8d99, 26 Dec 15:30, one new invented person, real model, 10 answers; details in the LOG) 1 pass, 2 pass, 3 not tested (its messages come at their hours only), 4 pass, 5 pass, 6 pass, 7 pass, 8 pass, 9 pass, 10 pass (progress in the app), 11 part (a false key is refused with a clear sentence; a true key is not tried), 12 not on the link, 13 pass, 14 pass
 TEST LINK at 7bae554 since 18:54 on 26 Dec (the Coach knows the list, bring yourself in, train 97; guide not on it). Before that at 25a8d99 since 12:51 (the merged wave, the testers' version; private; same address and data, same mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
+NEEDS AMIT one yes before part 1 is merged: merging it into integration makes GitHub run its 52 database steps on the hosted PREVIEW database by itself (insforge-deploy.yml, INSFORGE_DEPLOY_ENABLED is true). They only add, each has an undo, and the live database is not touched. tempo-run.md section 5 says nothing runs against a hosted database, and his words of today do not speak of it. Until then: the pull request, the checks and CodeRabbit go on, the merge waits
 NEEDS AMIT later, once for each release: his own label release-approved on the release pull request. Nothing now for the road to the live site
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+21:31 (26 Dec) TRAIN 103 FAIL, nothing merged. On the desktop every check was true (8,260 tests, 41 SQL fixtures, build, scans) except the walk. The steps about time zones that had timed out all passed in the repeat. The group with Coach, Jobs and "bring yourself in" passed every step the first time, but its process ended with an error, so the rule ran it again, and there one step fell at 390: "the Coach knows the list of Today", where a second person signs in on the same browser. After it the browser stayed signed in as that second person, so the later steps fell too.
+  CAUSE NOT KNOWN YET: that one step runs again on the boat with its answer written down.
+  TRAIN 104 sent: the same three branches and fix/tempo-elsewhere 8a6eeb0.
+  LOST TIME: the desktop took 82 minutes under other work, for a few minutes it did not answer, and the proof began all checks again on the boat. That blocked the builders' own checks there from about 21:00. Stopped at 21:29.
+  live/1: 253 files, 1,341 unit tests, all migrations and fixtures pass. In its browser run on GitHub's own test list two tests fell; they are compared with integration as it is now before the pull request opens.
+  AGENTS.md: draft pull request #2339 for Amit's look.
 20:37 (26 Dec) AMIT'S WORDS arrived through the planning chat, copied word for word (AGENTS.md allows that way). The lead reads them so:
   Started now: CodeRabbit on the branches and the parts; merging a part into integration by the protected pull request flow, only with every required check green and CodeRabbit APPROVED on that exact head.
   Not used yet: the $20 a day. Today stands at $0.97, so the limit stays at $5 until it is needed.
