@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 14:53 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 15:30 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,13 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+15:30 (26 Dec) FAULT from the supervising chat's try, front of the queue: the Coach does not know the person's list ("What is on my list for today?" gives "I can't see your list from here"). fix/tempo-coach-list started 15:30 (Opus builds, Astra looks): every Coach answer gets a short read-only snapshot of the day in Today's own order. Wanted on the link tonight, together with "bring yourself in".
+  KNOWN FAULT on the link until then: the Coach cannot see the list.
+  Also from the try: "MORNING PLAN: Good morning" still stands in the afternoon; the medicine answer speaks of a late dose nobody asked about; a card in Brain dump shows "12:00 AM". They come after it.
+  fix/tempo-day-only: third look FAIL 2, closed after three tries. Follow-up fix/tempo-day-end 1b27c9a (only those two points) is with Astra.
+  fix/tempo-week-task: Opus FAIL 1 (a lost answer doubles a page made from a template). Round 2 runs.
+  fix/tempo-rare-steps da258f1 is with Opus. Train 93 (small-looks, coach-marks) runs on the desktop, which is busy with other work.
+  The walk of goals 1-14 on the link has started.
 14:53 (26 Dec) TEST LINK up and unchanged at 25a8d99, ready for the first testers at 15:00. "Bring yourself in" is merged (d20ba2b) but not on the link yet.
   fix/tempo-small-looks 76e1284 and fix/tempo-coach-marks: looks passed. Train 91 stopped at 14:51: one walk step compared the saved answer letter for letter with the screen, and the screen now leaves out the source marks. The lead corrected that one step (e8d50a0); Astra looks at it, train 93 waits for the desktop.
   fix/tempo-day-only: third and last round is built, its last checks run. fix/tempo-rare-steps da258f12 and fix/tempo-week-task: last checks run.
