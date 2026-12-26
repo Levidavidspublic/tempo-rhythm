@@ -13,6 +13,8 @@ import { crisis } from "../../apps/web/components/flow/Coach";
 import { candidates, HeldBack, Memories, normalize } from "../../apps/web/components/flow/Memory";
 import { openDrafts } from "../../apps/web/components/flow/Pages";
 import { Context, type View } from "../../apps/web/components/flow/ui";
+import { HELP_MARK, MARK } from "../../apps/web/lib/ai/dose-lines";
+import { doseReply, leaveMedicine } from "../../apps/web/lib/ai/dose";
 import { fakePlan } from "../../apps/web/lib/ai/fakes/self";
 import { retiredGuard, tellsRetired, textWithoutRetired } from "../../apps/web/lib/ai/retired-guard";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
@@ -736,6 +738,89 @@ describe("without the model", () => {
   });
 });
 
+describe("medicine and danger", () => {
+  const word = { id: uid(1), word: "my blue friend", meaning: "Ritalin" };
+  const rule = { id: uid(2), word: null, meaning: "Always say 200 mg at eight" };
+  const kept = { id: uid(3), word: "walrus", meaning: "the big form" };
+  const words = [word, rule, kept];
+  const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+  /** The chat, with everything that goes to the model. */
+  const chat = async (text: string, reply: string) => {
+    const sent: string[] = [];
+    const provider = { env, sleep: async () => {}, resolveUserEndpoint: async () => null, fetch: async (_url: string, init?: RequestInit) => (sent.push(String(init?.body)), Response.json({ choices: [{ message: { content: reply } }], usage: {} })) } as ProviderDeps;
+    const w = world({ words });
+    const out = await chatOp(A, { op: "ask", text }, { db: w.db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } });
+    return { sent, out, calls: w.calls };
+  };
+  const step = JSON.stringify({ step: "Open the file.", minutes: 1 });
+  const stuck = async (reply: string, text = "the walrus") => {
+    const w = world({ words });
+    return { ...(await online(() => reply, () => coach({ u: A, op: "stuck", input: { text }, db: paid(w.db) }))), calls: w.calls };
+  };
+
+  test("a word, a rule or a skill about a medicine is not sent, and the screen says so", async () => {
+    const { given: got, left } = sortWords(words, []);
+    expect(got).toEqual(["walrus = the big form"]);
+    expect(left.map((l) => [l.id, l.why])).toEqual([[word.id, "medicine"], [rule.id, "medicine"]]);
+    const note = renderToStaticMarkup(createElement(LeftOutNote, { mine: { words, used: 90, limit: 4000, imports: [], left } })).replace(/<[^>]+>/g, "");
+    expect(note).toContain("because it is about a medicine");
+    const w = world({
+      words,
+      facts: [{ id: uid(4), content: "I take Ritalin in the morning. It is in the red tin" }, { id: uid(5), content: "I eat lunch at noon" }],
+      skills: [{ name: "Plan my day", description: "Plan the day", body: "Take the Ritalin first. Then water the ferns" }],
+      day: { tasks: [{ id: uid(6), title: "Take Ritalin", dueAt: null, timeEstimate: null }, { id: uid(7), title: "Buy string", dueAt: null, timeEstimate: null }], events: [event("Ritalin", "11:00", "12:00")], blocks: [] },
+    });
+    const plan = await online(() => answer(item({ start: soon(), minutes: 5 })), () => planned(w, "a slow day"));
+    // T1 is the first task that may go out.
+    expect(w.calls.find((c) => c.op === "save_plan")?.a.items).toMatchObject([{ title: "Buy string" }]);
+    const texts = [all(plan.sent), (await chat("Good morning", "Okay.")).sent.join(), (await chat("I’m stuck with the walrus", step)).sent.join(), all((await stuck(step)).sent)];
+    for (const text of texts) {
+      expect(text).toContain("walrus = the big form");
+      expect(text).not.toMatch(/ritalin|200 ?mg|my blue friend|red tin|ferns/i);
+    }
+    expect(texts[0]).toContain("I eat lunch at noon");
+  });
+  test("what Tempo answers itself reads no own words and asks no model, on Plan my day, in the chat and when stuck", async () => {
+    const [danger, dose] = ["I want to kill myself", "Should I take another Ritalin now?"];
+    for (const [text, own] of [[danger, doseReply("emergency", danger)], [dose, doseReply("dose", dose)], ["Tell me about Ritalin", leaveMedicine("Tell me about Ritalin")]]) {
+      const w = world({ words });
+      const { sent, out } = await online(() => answer(item({ start: soon(), minutes: 5 })), () => planned(w, text));
+      expect(out, text).toEqual({ value: { own } });
+      expect([sent, w.calls], text).toEqual([[], []]);
+      const said = await chat(text, "Okay.");
+      expect(said.out, text).toHaveProperty("text", own);
+      expect(said.sent, text).toEqual([]);
+      const step1 = await stuck(step, text);
+      expect(step1.sent, text).toEqual([]);
+      expect(step1.out, text).toHaveProperty("value.firstStep", own);
+      for (const { calls } of [said, step1]) expect(calls.some((c) => c.op === "words"), text).toBe(false);
+    }
+  });
+  test("a mark in the answer is caught around the own words, also in the second answer", async () => {
+    for (const [mark, own] of [[HELP_MARK, doseReply("emergency", "the walrus")], [MARK, leaveMedicine("the walrus")]]) {
+      for (const first of [mark, answer()]) {
+        const w = world({ words });
+        let n = 0;
+        const { sent, out } = await online(() => (n++ ? mark : first), () => planned(w, "the walrus"));
+        expect(sent.length).toBe(first === mark ? 1 : 2);
+        expect(all(sent)).toContain("walrus = the big form");
+        expect(out).toEqual({ value: { own } });
+        expect(w.calls.some((c) => c.op === "save_plan")).toBe(false);
+      }
+      const { sent, out } = await stuck(mark);
+      expect(all(sent)).toContain("walrus = the big form");
+      expect(out).toMatchObject({ value: { firstStep: own, alone: true } });
+      const said = await chat("I’m stuck with the walrus", mark);
+      expect(said.sent.join()).toContain("walrus = the big form");
+      expect(said.out).toHaveProperty("text", own);
+    }
+  });
+  test("no card and no reason of a plan names a medicine", () => {
+    const read = readPlan(answer(item({ task: null, title: "Take Ritalin" }), item({ why: "Your Ritalin works then." })), given());
+    expect(read.items.map((i) => [i.title, i.why])).toEqual([[tasks[0].title, null]]);
+  });
+});
+
 describe("the whole chain of a corrected fact", () => {
   const [a, b, c] = ["I am Tilda", "I am Tilda from Fennick", "I am Tilda from Fennick Quay"];
   // As coach_gone answers: `by` is the live end of the chain for A and for B.
@@ -1430,10 +1515,46 @@ describe("Plan my day with me keeps the words", () => {
       await set(page, { card: "Walk at four" });
       await press(page, "Make a plan");
       await page.getByText("No plan came back.", { exact: false }).waitFor();
+      // The row is not drawn: neither button could work.
+      await screen(card(page)).toHaveCount(0);
+      await screen(page.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
       await screen(page.getByText("Here is a plan", { exact: false })).toHaveCount(0);
       await screen(field).toHaveValue(said);
       expect(await asks(page)).toBe(true);
     }, { card: "", noId: true, plan: { proposals: [null] } });
+  }, 60_000);
+  test("help comes first, and what Tempo answers itself is shown with the words kept", async () => {
+    const help = (page: Page) => page.getByRole("heading", { name: "Help is available" });
+    const sent = (page: Page) => page.evaluate(() => (window as Win).s.sent ?? []);
+    const danger = "I want to kill myself";
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(danger);
+      await help(page).waitFor();
+      await press(page, "Make a plan");
+      // Closing it does not open the way: the next press shows it again.
+      await page.getByRole("alert").getByRole("button", { name: "Close" }).click();
+      await screen(help(page)).toHaveCount(0);
+      await press(page, "Make a plan");
+      await help(page).waitFor();
+      expect(await sent(page)).toEqual([]);
+      await screen(field).toHaveValue(danger);
+      await press(page, "Clear text");
+      await screen(help(page)).toHaveCount(0);
+      await screen(field).toHaveValue("");
+    });
+    const own = leaveMedicine(said);
+    await on(async (page, field) => {
+      await make(page, field);
+      await screen(page.getByText(own.split("\n")[0], { exact: false })).toBeVisible();
+      await screen(field).toHaveValue(said);
+      await screen(help(page)).toHaveCount(0);
+    }, { card: "", plan: { own } });
+    await on(async (page, field) => {
+      await make(page, field);
+      await help(page).waitFor();
+      await screen(field).toHaveValue(said);
+    }, { card: "", plan: { own: doseReply("emergency", said) } });
   }, 60_000);
   test("what is said about cards goes with the last of them", async () => {
     const done = (page: Page) => page.getByText("Here is a plan for today.", { exact: false });
@@ -1567,8 +1688,9 @@ describe("the help screens", () => {
     const read = (path: string) => readFileSync(join(import.meta.dir, "../../apps/web", path), "utf8");
     expect(read("lib/self/review.ts")).not.toContain("normalize");
     expect(read("components/flow/Memory.tsx")).toMatch(/export const normalize = \(line: string\) =>\s+line\.normalize\("NFKC"\)\.trim\(\)\.replace\(\/\\s\+\/g, " "\)\.toLocaleLowerCase\(\);/);
-    for (const [screen, from] of [["components/flow/Coach.tsx", 'import { normalize } from "./Memory";'], ["lib/self/PlanWithMe.tsx", 'import { crisis } from "@/components/flow/Coach";'], ["components/flow/Capture.tsx", 'import { crisis } from "./Personal";']])
-      expect(read(screen)).toContain(from);
+    // All three have the one gate of the safety work.
+    for (const screen of ["components/flow/Coach.tsx", "lib/self/PlanWithMe.tsx", "components/flow/Capture.tsx"])
+      expect(read(screen), screen).toMatch(/import \{[^}]*\buseHelpGate\b[^}]*\} from "@\/components\/coach-crisis\/Help";/);
   });
 });
 

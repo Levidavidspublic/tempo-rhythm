@@ -1,6 +1,6 @@
 // "Plan my day with me" on Today. The answer is the normal day cards below it, and nothing is saved before Accept.
 import { useContext, useEffect, useRef, useState } from "react";
-import { crisis } from "@/components/flow/Coach";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { Drafts } from "@/components/flow/Pages";
 import { refreshDay } from "@/components/flow/Plan";
 import { Area, Button, useFlow } from "@/components/flow/ui";
@@ -8,7 +8,7 @@ import { reason } from "../insforge/flow/contract";
 import { callSelf } from "./client";
 import { type Morning, useMorning } from "./morning";
 
-type Answer = { proposals?: ({ id?: unknown } | null)[]; full?: boolean; cut?: boolean };
+type Answer = { proposals?: ({ id?: unknown } | null)[]; full?: boolean; cut?: boolean; own?: unknown };
 export const EMPTY = "No plan came back. You can change the words or try again.";
 export const NO_PLAN = "I couldn’t plan with you just now. “Suggest my day” below still works.";
 
@@ -22,6 +22,8 @@ function noteOf(answer: Morning["answer"], day: string, cards: { id: string }[])
         : "";
     case "waiting":
       return cards.length ? "Some cards still wait for your yes or no. Decide on those first, then ask again." : "";
+    case "own":
+      return answer.own ?? "";
     case "full":
       return "There’s no free time left today. You can move a block to make space.";
     case "lost":
@@ -37,7 +39,15 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
   const { morning, read: here, change } = useMorning(useContext(Drafts));
   const { text, opened, asking } = morning;
   const note = noteOf(morning.answer, day, cards);
-  const write = (next: string) => change({ text: next });
+  const gate = useHelpGate();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [closed, close] = useState(false);
+  const worried = gate.read(text);
+  const write = (next: string) => {
+    gate.reset();
+    close(false);
+    change({ text: next });
+  };
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
   useEffect(() => {
@@ -52,6 +62,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
 
   async function plan() {
     if (here().asking) return;
+    if (worried) return close(false);
     setBusy(true);
     change({ asking: true, answer: undefined });
     try {
@@ -67,6 +78,8 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
         }
         lost = true;
       }
+      // Tempo answers this itself. No model was asked, or it said that it should not answer.
+      if (typeof out?.own === "string" && out.own) return change({ answer: { day, is: "own", own: out.own } });
       // What the answer says counts only with the cards that are really there. A lost one can have made them too.
       const cards = await refreshDay(uid, day, cal.timeZone).catch(() => []);
       const made = Array.isArray(out?.proposals) ? out.proposals : undefined;
@@ -89,14 +102,6 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
     <section className="self-plan" aria-busy={busy}>
       {!opened ? (
         <Button onClick={() => change({ opened: true })}>Plan my day with me</Button>
-      ) : crisis(text) ? (
-        <div role="alert">
-          <h2>Help is available</h2>
-          <p>
-            If you are in danger or thinking of hurting yourself, contact your local emergency number now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for emotional support.
-          </p>
-          <Button onClick={() => write("")}>Clear text</Button>
-        </div>
       ) : (
         <form
           onSubmit={(event) => {
@@ -105,6 +110,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
           }}
         >
           <Area
+            ref={field}
             label="What is on your mind? (optional)"
             name="morning"
             rows={4}
@@ -113,6 +119,21 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
             readOnly={busy}
             onChange={(e) => write(e.target.value)}
           />
+          {worried && !closed && (
+            <Help
+              hint={worried.hint}
+              typing
+              close={() => {
+                gate.close(worried);
+                close(true);
+                field.current?.focus();
+              }}
+              clear={() => {
+                write("");
+                field.current?.focus();
+              }}
+            />
+          )}
           <div className="line">
             <Button className="primary" type="submit" disabled={asking}>
               {asking ? "Planning…" : "Make a plan"}
@@ -121,7 +142,8 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
           </div>
         </form>
       )}
-      {note && <output>{note}</output>}
+      {note && <output dir="auto"><AnswerText text={note} /></output>}
+      <ReplyHelp text={note} />
     </section>
   );
 }

@@ -2,6 +2,8 @@
 // The answer is only a list of ideas. Each one is checked here and again in SQL, and becomes a card that waits for a
 // yes. So a skill or a memory can change what the AI suggests, and nothing else: there is no tool to call, no field
 // that saves, and at most three cards, whatever a text asks for.
+import { namesMedicine, saysMedicine } from "../ai/dose";
+import { MarkError } from "../ai/dose-lines";
 import type { ChatMessage } from "../ai/provider";
 import { asSent as line, tellsRetired, withoutRetired } from "../ai/retired-guard";
 import { calendar } from "../insforge/flow/dates";
@@ -18,8 +20,8 @@ const MINUTE = 60_000;
 
 const block = (name: string, rows: string[]) => [`<<<${name}`, ...(rows.length ? rows : ["(none)"]), `${name}>>>`].join("\n");
 
-/** What the coach does not get of the words and rules, and why: no room, or it repeats something changed or forgotten. */
-export type LeftOut = { id: string; text: string; why: "full" | "old" };
+/** What the coach does not get of the words and rules, and why: no room, it repeats something changed or forgotten, or it is about a medicine. */
+export type LeftOut = { id: string; text: string; why: "full" | "old" | "medicine" };
 /** The words and rules that the coach gets, and the ones it does not. The prompt and the screen both use this. */
 export function sortWords(raw: unknown, retired: readonly string[] | null): { given: string[]; left: LeftOut[] } {
   const given: string[] = [];
@@ -30,6 +32,7 @@ export function sortWords(raw: unknown, retired: readonly string[] | null): { gi
     const text = row.word === null ? row.meaning : `${row.word} = ${row.meaning}`;
     const sent = row.word === null ? `Rule: ${text}` : text;
     if (tellsRetired(sent, retired) || tellsRetired(`${row.word ?? ""} ${row.meaning}`, retired)) left.push({ id: row.id ?? "", text, why: "old" });
+    else if (saysMedicine(sent)) left.push({ id: row.id ?? "", text, why: "medicine" });
     else if (used + wordSize(row) > MAX_WORDS_TOTAL) left.push({ id: row.id ?? "", text, why: "full" });
     else {
       used += wordSize(row);
@@ -152,7 +155,7 @@ export function planMessages(g: Given): ChatMessage[] {
   const cal = calendar(day.plan.timezone);
   const span = (from: number, to: number) => `${cal.time(from)}-${cal.date(to) === day.plan.date ? cal.time(to) : "24:00"}`;
   // What is planned stays busy also when its name may not be told.
-  const name = (title: string) => (tellsRetired(title, retired) ? "Busy" : line(title, 200));
+  const name = (title: string) => (tellsRetired(title, retired) || namesMedicine(title) ? "Busy" : line(title, 200));
   const weekday = new Date(`${day.plan.date}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
   const { mood } = day.plan;
   const today = [
@@ -219,6 +222,10 @@ export function readPlan(answer: string, g: Given): Read {
       wrong("it needs a task tag or a title.");
       continue;
     }
+    if (saysMedicine(title)) {
+      wrong("leave that one out.");
+      continue;
+    }
     const minutes = row.minutes;
     if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < MIN_MINUTES || minutes > MAX_MINUTES) {
       wrong(`minutes must be a whole number from ${MIN_MINUTES} to ${MAX_MINUTES}.`);
@@ -246,7 +253,7 @@ export function readPlan(answer: string, g: Given): Read {
       taskId: task?.id ?? null,
       startsAtMs: from,
       minutes,
-      why: why && why.length <= 200 && !/\d{4}-\d\d-\d\d/.test(why) ? why : null,
+      why: why && why.length <= 200 && !/\d{4}-\d\d-\d\d/.test(why) && !saysMedicine(why) ? why : null,
     });
     if (task) taken.add(task.id);
     for (const use of Array.isArray(row.uses) ? row.uses : []) if (typeof use === "string") used.add(use.replace(/[[\]\s]/g, ""));
@@ -270,8 +277,11 @@ export async function makePlan(g: Given, ask: (messages: ChatMessage[]) => Promi
     { role: "user", content: `Some of that can't be used.\n${first.problems.slice(0, 6).join("\n")}\nSend the whole JSON again with these fixed.` },
   ]).then(
     (text) => readPlan(text, g),
-    // The good part of the first answer is still good.
-    () => null
+    // The good part of the first answer is still good. Not when the model says that this needs help or is about a medicine.
+    (error) => {
+      if (error instanceof MarkError) throw error;
+      return null;
+    }
   );
   const best = again && again.items.length >= first.items.length ? again : first;
   return best.items.length ? best : null;

@@ -4,6 +4,9 @@
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { dialMessage, readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
+import { conversationDose, conversationRoute } from "../../../ai/crisis";
+import { markedAnswer, medicineFree } from "../../../ai/dose";
+import { MarkError } from "../../../ai/dose-lines";
 import { withFakePlan, withFakeStep } from "../../../ai/fakes/self";
 import { type ChatMessage, isFakeMode } from "../../../ai/provider";
 import { type Retired, fold, retiredGuard, tellsRetired, textWithoutRetired, wordingsAgainst, withoutRetired } from "../../../ai/retired-guard";
@@ -69,6 +72,9 @@ async function planDay(db: Rpc, u: string, input: Input) {
   const { date, browserZone } = input;
   const written = input.text ?? "";
   if (typeof date !== "string" || !validDay(date) || typeof written !== "string" || written.length > MAX_MORNING) return fail("validation");
+  // The same front door as the chat: what Tempo answers itself reads nothing and asks no model.
+  const { own: answer } = conversationRoute(written, []);
+  if (answer !== undefined) return { own: answer };
   const args = { date, ...(typeof browserZone === "string" ? { browserZone } : {}) };
   const guard = guardOf(db, u);
   const day = (await flowSql(db, "flow_today", u, "open_day", args)) as unknown as Day;
@@ -79,7 +85,7 @@ async function planDay(db: Rpc, u: string, input: Input) {
   if (!retired.wordings) return fail("unavailable");
   // A morning text can be an old note that was pasted. What repeats an old fact stays here, and the person reads that.
   const text = textWithoutRetired(written.trim(), retired);
-  const tasks = openTasks(day, retired.wordings);
+  const tasks = medicineFree(openTasks(day, retired.wordings).filter((t) => conversationDose(t.title) !== "emergency"));
   const about = [text, ...tasks.map((t) => t.title), ...withoutRetired(day.events, retired.wordings).map((e) => e.title)].join("\n").slice(0, 8000);
   const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
   const find = (what: string) => flowSql(db, "flow_coach", u, "context", { text: what });
@@ -89,13 +95,13 @@ async function planDay(db: Rpc, u: string, input: Input) {
     ownWords(db, u, guard),
     db("connect_library", { u, op: "index", a: {} }).catch(() => ({ items: [] })),
   ]);
-  const known = [byText, byDay].flatMap((raw) => (raw ? contextWithoutRetired(raw, retired).memories : [])) as Row[];
+  const known = [byText, byDay].flatMap((raw) => (raw ? medicineFree(contextWithoutRetired(raw, retired).memories) : [])) as Row[];
   const skills = [];
-  for (const skill of fittingSkills(withoutRetired(rows<SkillRow>(index.items), retired.wordings), about)) {
+  for (const skill of fittingSkills(medicineFree(withoutRetired(rows<SkillRow>(index.items), retired.wordings)), about)) {
     const loaded = await db("connect_library", { u, op: "load", a: { id: skill.id, description: skill.description } }).catch(() => null);
     const body = loaded?.body;
-    // A skill that repeats an old fact is held back whole, like a memory.
-    if (typeof body === "string" && !tellsRetired(`${skill.name}: ${body}`, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
+    // A skill that repeats an old fact or names a medicine is held back whole, like a memory.
+    if (typeof body === "string" && medicineFree([body]).length && !tellsRetired(`${skill.name}: ${body}`, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
   }
   const signal = AbortSignal.timeout(PATIENCE_MS);
   const plan = await makePlan(
@@ -145,6 +151,7 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
       try {
         return await planDay(db, u, input);
       } catch (error) {
+        if (error instanceof MarkError) return { own: markedAnswer(error.code, String(input.text ?? "")) };
         const code = reason(error);
         return fail(code === "validation" ? code : "unavailable");
       }

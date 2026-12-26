@@ -8,7 +8,7 @@ export type Morning = {
   text: string;
   opened: boolean;
   /** What the last answer was. The page works out from this, and from the cards it shows, what it says. */
-  answer?: { day: string; is: "plan" | "waiting" | "full" | "empty" | "lost"; ids?: string[]; cut?: boolean };
+  answer?: { day: string; is: "plan" | "waiting" | "full" | "empty" | "lost" | "own"; own?: string; ids?: string[]; cut?: boolean };
   /** The words went out, and the answer is not here yet. */
   asking: boolean;
 };

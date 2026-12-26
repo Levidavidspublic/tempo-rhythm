@@ -30,8 +30,8 @@ const tooMany = (n: number) => `Undoing this would bring back ${number(n)} ${n =
 /** Never a rule that is left out without a word. */
 export function LeftOutNote({ mine: { left, words, used, limit } }: { mine: Mine }) {
   if (!left) return words.length ? <p role="alert">I couldn’t check your words just now, so the coach may answer without them. Reload to try again.</p> : null;
-  const names = (why: "full" | "old") => left.filter((one) => one.why === why).map((one) => `“${short(one.text)}”`).join(", ");
-  const [full, old] = [names("full"), names("old")];
+  const names = (why: "full" | "old" | "medicine") => left.filter((one) => one.why === why).map((one) => `“${short(one.text)}”`).join(", ");
+  const [full, old, medicine] = [names("full"), names("old"), names("medicine")];
   return (
     <>
       {full && (
@@ -42,6 +42,11 @@ export function LeftOutNote({ mine: { left, words, used, limit } }: { mine: Mine
       {old && (
         <p role="alert">
           The coach doesn’t get <bdi>{old}</bdi>, because it repeats something you changed or forgot.
+        </p>
+      )}
+      {medicine && (
+        <p role="alert">
+          The coach doesn’t get <bdi>{medicine}</bdi>, because it is about a medicine.
         </p>
       )}
     </>
