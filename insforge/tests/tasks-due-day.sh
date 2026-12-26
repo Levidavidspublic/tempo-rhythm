@@ -59,9 +59,11 @@ check "(select count(*) from information_schema.role_table_grants where table_na
 for role in anon authenticated; do
   if sql -c "set role $role" -c 'select count(*) from public.tasks_due_day_undone' >/dev/null 2>&1; then echo "$role reads the list"; exit 1; fi
 done
-# The older code runs in between: a changed moment and a new title.
+# The older code runs in between: a changed moment, a cleared one and a new title. The cleared one stays empty
+# in every comparison below, so a migration that fills in a missing moment is caught.
 sql <<'SQL'
 update public.tasks set due_at=due_at+3600000 where title='Moved';
+update public.tasks set due_at=null where title='Cleared';
 update public.tasks set title='Renamed too' where title='Renamed';
 SQL
 saved=$(rows)

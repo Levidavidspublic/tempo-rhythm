@@ -5,7 +5,7 @@ import { userEndpointResolver } from "../../../ai/byok";
 import { conversationDose } from "../../../ai/crisis";
 import { isMedicineTask, medicineFree, saysMedicine } from "../../../ai/dose";
 import { isFakeMode } from "../../../ai/provider";
-import { calendar } from "../../../insforge/flow/dates";
+import { calendar, dueWord } from "../../../insforge/flow/dates";
 import { type Input, type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql, refusedMedicine } from "./proposals";
 
@@ -32,16 +32,14 @@ export function choices(text: string, ids: string[]): Picked[] {
 /** The tasks of the day that a suggestion may name. A medicine is never one. */
 async function openTasks(db: Rpc, u: string, args: Input) {
   const day = await flowSql(db, "flow_today", u, "open_day", args) as {
-    tasks: { id: string; title: string; doOn: string | null; dueAt: number | null; dueOn?: string | null; timeEstimate: number | null }[];
+    tasks: { id: string; title: string; doOn: string | null; dueAt: number | null; dueOn?: string | null; dueDay?: string | null; timeEstimate: number | null }[];
     blocks: { taskId: string | null; status: string }[];
-    plan: { timezone: string; taskZone?: string; mode: string };
+    plan: { timezone: string; mode: string };
   };
   if (calendar(day.plan.timezone).date() !== args.date || day.plan.mode === "small") return [];
   const taken = new Set(day.blocks.filter(b => b.status !== "skipped").map(b => b.taskId));
-  // A deadline is on the reader's own clock, as in SQL. The plan's clock is for the blocks.
-  const cal = calendar(day.plan.taskZone ?? day.plan.timezone);
   return medicineFree(day.tasks.filter(t => !taken.has(t.id) && conversationDose(t.title) !== "emergency")).slice(0, 40)
-    .map(t => ({ ...t, due: cal.dueWord(t, String(args.date)) }));
+    .map(({ dueDay, ...t }) => ({ ...t, due: dueWord(dueDay, String(args.date)) }));
 }
 
 const ROOM = "There is room here, with a little time to pause.";

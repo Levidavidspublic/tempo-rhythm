@@ -132,11 +132,11 @@ select pg_temp.patch('public.flow_capture(uuid,text,jsonb)',
   $q$select id,title,status,do_on,due_at,updated_at$q$, $q$select id,title,status,do_on,due_at,due_on,updated_at$q$);
 
 -- Today, and the morning message: the day in the person's own zone.
--- taskZone goes along, so the server reckons a deadline on that same clock. timezone stays the clock of the blocks.
+-- dueDay is the date of the deadline for the reader. It is reckoned here once, so the server only compares dates and
+-- needs no second time zone, which JavaScript may not even know.
 select pg_temp.patch('public.flow_today(uuid,text,jsonb)',
-  $q$'date',d,'timezone',zone,$q$,
-  $q$'date',d,'timezone',zone,'taskZone',task_zone,$q$,
-  $q$'dueAt',due_at,'timeEstimate'$q$, $q$'dueAt',due_at,'dueOn',due_on,'timeEstimate'$q$,
+  $q$'dueAt',due_at,'timeEstimate'$q$, $q$'dueAt',due_at,'dueOn',due_on,
+        'dueDay',coalesce(due_on,(to_timestamp(due_at/1000.0) at time zone task_zone)::date),'timeEstimate'$q$,
   $q$public.task_day_bucket(do_on,due_at,d,task_zone)$q$,
   $q$public.task_day_bucket(do_on,public.task_due_at(due_at,due_on,task_zone),d,task_zone)$q$,
   $q$priority,created_at,id,due_at

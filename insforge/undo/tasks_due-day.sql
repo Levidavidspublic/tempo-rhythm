@@ -85,15 +85,14 @@ select pg_temp.patch('public.flow_capture(uuid,text,jsonb)',
   $q$'dueAt',x.due_at,'dueOn',x.due_on)$q$,
   $q$'dueAt',x.due_at)$q$);
 select pg_temp.patch('public.flow_today(uuid,text,jsonb)',
-  $q$'date',d,'timezone',zone,'taskZone',task_zone,$q$,
-  $q$'date',d,'timezone',zone,$q$,
   $q$priority,created_at,id,public.task_due_at(due_at,due_on,task_zone) as due_at
 $q$,
   $q$priority,created_at,id,due_at
 $q$,
   $q$public.task_day_bucket(do_on,public.task_due_at(due_at,due_on,task_zone),d,task_zone)$q$,
   $q$public.task_day_bucket(do_on,due_at,d,task_zone)$q$,
-  $q$'dueAt',due_at,'dueOn',due_on,'timeEstimate'$q$,
+  $q$'dueAt',due_at,'dueOn',due_on,
+        'dueDay',coalesce(due_on,(to_timestamp(due_at/1000.0) at time zone task_zone)::date),'timeEstimate'$q$,
   $q$'dueAt',due_at,'timeEstimate'$q$);
 select pg_temp.patch('public.reach_morning(uuid,date,text,bigint)',
   $q$public.task_day_bucket(t.do_on,public.task_due_at(t.due_at,t.due_on,zone),day,zone)$q$,
