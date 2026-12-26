@@ -2,6 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
@@ -61,7 +62,7 @@ function direct(w: AreaWalk) {
 		return row.r;
 	};
 	const db = async (name: string, args: Record<string, unknown>) =>
-		["flow_coach", "flow_reach", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
+		["flow_coach", "flow_reach", "flow_today", "chat_thread", "source_context"].includes(name) ? call(name, args.op ?? args.q, args.a) : {};
 	const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
 	const provider = {
 		env,
@@ -701,6 +702,71 @@ export const steps: AreaStep[] = [
 				}
 				await fits(w);
 			}
+		},
+	},
+	{
+		name: "the Coach knows the list of Today",
+		async run(w) {
+			const day = await w.page.evaluate(() => new Intl.DateTimeFormat("sv-SE").format());
+			const [first, later, own] = [`Untie the lantern ${w.width}`, `Order the winter rope ${w.width}`, `Only the other one ${w.width}`];
+			await w.rows`insert into tasks(user_id,title,status,priority,flexibility,do_on,created_at,updated_at) values
+				(${w.user.id},${first},'todo','high','fixed',${day}::date,1,1),
+				(${w.user.id},${later},'todo','low',null,${day}::date+7,1,1)`;
+			await w.navigate("today");
+			const lines = w.page.locator(".today-main > :not(.today-folds) .today-task, .today-folds .today-fold:not(.day-later) .today-task");
+			await expect(lines.filter({ hasText: first })).toHaveCount(1);
+			// What the screen shows, in its order. The pretend model can only know it from the message about the day.
+			const shown = await lines.evaluateAll((all) =>
+				all.filter((one) => one.querySelector(".struck")?.getAttribute("data-done") === "false").map((one) => one.querySelector(".today-name")?.textContent ?? ""));
+			const [{ n: open }] = await w.rows`select count(*)::int as n from tasks where user_id = ${w.user.id} and deleted_at is null and status in ('todo','in_progress')`;
+			await newChat(w);
+			const names = shown.filter((name) => !namesMedicine(name)).slice(0, 12).map((name) => name.replace(/\s+/g, " ").trim());
+			const list = await say(w, "What is on my list for today?");
+			assert(list.startsWith("On your list for today: "));
+			let from = 0;
+			for (const name of names) {
+				const at = list.indexOf(name.slice(0, 100), from);
+				assert(at >= from, "the order of Today");
+				from = at + 1;
+			}
+			assert(!list.includes(later));
+			const next = await say(w, "מה כדאי לי לעשות קודם היום?");
+			assert(next.includes(names[0]));
+			assert((await say(w, "How many tasks do I have open?")).includes(`You have ${open} open tasks`));
+			// The same person with nothing open: the rows are set aside and come back at the end.
+			await w.rows`update tasks set deleted_at = 424242 where user_id = ${w.user.id} and deleted_at is null and status in ('todo','in_progress')`;
+			try {
+				await newChat(w);
+				const nothing = await say(w, "What is on my list for today?");
+				assert(nothing.includes("Nothing is on your list yet.") && !names.some((name) => nothing.includes(name)));
+				assert((await say(w, "כמה משימות פתוחות יש לי?")).includes("יש לך 0 משימות"));
+			} finally {
+				await w.rows`update tasks set deleted_at = null where user_id = ${w.user.id} and deleted_at = 424242`;
+			}
+			// Another person, with their own session. Their welcome screen belongs to their own walk, so only the address is used.
+			const [{ since }] = await w.rows`select (extract(epoch from clock_timestamp())*1000)::bigint as since`;
+			await w.rows`insert into tasks(user_id,title,status,priority,flexibility,do_on,created_at,updated_at) values(${w.other.id},${own},'todo','high','fixed',${day}::date,1,1)`;
+			const leave = async () => {
+				await w.page.locator("header .exit").click();
+				await w.page.waitForURL(/\/sign-in/);
+			};
+			await leave();
+			try {
+				await w.signBackIn(true);
+				const theirs = await w.page.evaluate(async () => {
+					const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
+						body: JSON.stringify({ op: "ask", text: "What is on my list for today?", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+					return (await r.json()) as { text: string };
+				});
+				assert(theirs.text.includes(own) && !theirs.text.includes(first));
+			} finally {
+				await w.rows`update tasks set deleted_at = 1 where user_id = ${w.other.id} and title = ${own}`;
+				await w.rows`update tasks set deleted_at = 1 where user_id = ${w.user.id} and title in (${first}, ${later})`;
+				await w.rows`delete from messages where user_id = ${w.other.id} and created_at >= ${since}`;
+				await w.rows`delete from conversations where user_id = ${w.other.id} and created_at >= ${since}`;
+			}
+			await leave();
+			await w.signBackIn();
 		},
 	},
 ];

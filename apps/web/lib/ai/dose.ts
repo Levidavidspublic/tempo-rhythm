@@ -100,10 +100,14 @@ const WISH = /^.*?(?:\b(?:(?:check)?lists?|plan(?:s|ning)?|routines?)\b(?:\s+[\w
 /** A wish for a plan or a list with other things in it too, not to put something on one. */
 const isOneOfMany = (said: string) => PLANS.test(plain(said)) && !/\b(?:to|on) (?:my|the|a) (?:\w+ )?list|[לב]רשימ/i.test(said) && !plainParts(said).some(asksToTake) &&
   said.replace(WISH, "").split(/[\n,:;+&/.]| - | and | ו(?=\p{L})/iu).map((one) => plain(one)).some((one) => /\p{L}/u.test(one) && !names(one) && !PLANS.test(one));
+const actOf = (t: string) => t.replace(NOT_TAKEN, " ");
+/** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
+export const tookTooMuch = (said: string, t = plain(said).replace(NO_TRIGGER, "then")) =>
+  ALONE.test(actOf(t)) || (said.includes("\n") && ALONE.test(actOf(plain(said.replace(/\n/g, ". ")))));
 function readTalk(said: string): DoseTalk {
   const t = plain(said).replace(NO_TRIGGER, "then");
-  const act = t.replace(NOT_TAKEN, " ");
-  if (ALONE.test(act) || (said.includes("\n") && ALONE.test(plain(said.replace(/\n/g, ". ")).replace(NOT_TAKEN, " ")))) return "emergency";
+  const act = actOf(t);
+  if (tookTooMuch(said, t)) return "emergency";
   if (!namesMedicine(said)) return null;
   if (/\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act))) return "emergency";
   const parts = plainParts(said).map(asPills);
