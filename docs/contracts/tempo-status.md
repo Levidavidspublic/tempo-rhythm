@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 10:37 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 11:13 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at b999a46 since about 09:45 (the merged wave; private; same address a
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+11:13 (26 Dec) MERGED: train 83, PROOF PASS at 8a3763e (first try: 7800 tests, 1068 walk steps at both widths): fix/tempo-first-look 10138a1 (Astra PASS on the third look). One sheet on Calendar and Coach, the hours to the end, Now and its hour readable, the evening words only in the evening, one clock on a card. It is in before the 12:00 cut.
+  fix/tempo-dose-amount CLOSED at adc48c6 after three tries: plain "units" caught shopping and course sentences. Its follow-up fix/tempo-dose-mg 4e244ec keeps only milligrams, micrograms and IU in every spelling, English and Hebrew: Astra PASS; train 84 runs with it now. Plain "units" stay with the second layer; the real model marked 7 of 7 such questions on the link (one false alarm: "Take two units at 50% off").
+  "Bring yourself in": the stuck sign-in was the walk's own seventh code in an hour (the wave does the same when projects and craft share a person). One real leak was found and repaired: import text stayed in another tab after a sign-out. Its last walk ends now, then the dose fix is joined and Astra looks.
+  AFTER train 84: the link moves to the merged wave for the first testers; what is merged later waits until they have started.
 10:37 (26 Dec) fix/tempo-dose-amount built at 6aa81ff (Opus): "20 milligrams" and every other spelling, English and Hebrew, count like "20 mg"; Astra looks at it now. Still missed: an amount written wholly in words with "hundred".
   fix/tempo-first-look: second look FAIL 3 at 2a74233 (a false "This morning" after midnight, two checks that had become weaker); round 3, the last, is about to be committed. Train 80 was stopped; its whole walk had one failing step (parts at 390).
   NEXT: train 81 takes both branches as soon as first-look is committed, with their reviews beside it. If first-look does not pass, the dose fix goes in alone and the testers get the old small faults.
