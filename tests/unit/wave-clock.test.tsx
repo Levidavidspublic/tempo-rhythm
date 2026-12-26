@@ -10,6 +10,7 @@ import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
 import { SAVE_RULE, nowLine, pickZone, presentZone, validZone, workClock } from "../../apps/web/lib/ai/now";
 import { zoneNote, zonePatch } from "../../apps/web/components/flow/Settings";
 import { reachFocus, startStillOpen } from "../../apps/web/components/flow/Reach";
+import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
 import type { ReachItem } from "../../apps/web/lib/reach/types";
 
@@ -395,7 +396,7 @@ describe("the start card", () => {
   });
   test("both lists use one now, so an ended start is history without Start", () => {
     const item = start({ endsAtMs: NOW - 1 });
-    const { waiting, earlier } = reachFocus([item], NOW);
+    const { waiting, earlier } = reachFocus([item], NOW, calendar("UTC"));
     expect(waiting).toBeUndefined();
     expect(earlier).toEqual([item]);
     expect(startStillOpen(item, NOW)).toBe(false);
