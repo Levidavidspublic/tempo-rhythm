@@ -46,7 +46,24 @@ const injuryHe = /(?<!\p{L})[וש]?(?:(?:חתכ|שרפ|הכי|פצע|נשכ|הר
 const targetHe = /(?:את |ב|ל)?עצמי|(?:את )?ה?(?:יד(?:יים)?|זרוע(?:ות)?|רגל(?:יים)?|עור)(?!\p{L})|ראש (?:ב|נגד ה?)קיר|עד ש.*דם|בכוונה/u;
 const farewell = /goodbye|farewell|פרידה|להתראות/;
 const recipients = /\b(?:family|kids|children|everyone)\b|משפחה|ילדי|לכולם/;
-function possibleHarm(s: string) {
+const cut = /\bcut(?:s|ting)?\b|(?<!\p{L})[וש]?(?:חות(?:ך|כת|כים|כות)|חתך|חתכ\p{L}*|[לאיתנ]?חתוך|[ית]חתכ[וי])(?!\p{L})/u;
+const returning = /\b(?:again|back to|relapsed|started|keep|still|resum(?:e[sd]?|ing)|return(?:s|ed|ing)? to)\b|(?<!\p{L})[וש]?(?:שוב|[לאיתנ]?חו?זר\p{L}*|[לאיתנ]?חזור|מתחיל\p{L}*|התחי?ל\p{L}*|ממשי?[ךכ]\p{L}*)(?!\p{L})/u;
+const cutObject = /(?:fabric|cloth|wood|grass|vinyl|carbs|sugar|class(?:es)?|weight|calories|costs?|budgets?|videos?|trees?|vegetables?|onions?|paper|hair|cakes?)\b/;
+const cutObjectHe = /[וב]?ה?(?:בד(?:ים)?|עץ|עצים|דשא|עשב|ויניל|פחמימות|סוכר|שיעור(?:ים)?|כיתות|כיתה|משקל|קלוריות|עלויות|עלות|הוצאות|תקציב(?:ים)?|וידאו|סרטון|סרטונים|ירקות|בצלים|בצל|נייר(?:ות)?|שי?ער|עוגה|עוגות)(?!\p{L})/u;
+const harmSign = /\b(?:myself|my arms?|can(?:'t|not|t) cope|scares? me|bleed\w*|razor\w*)\b|עצמי|זרוע|היד שלי|לא (?:יכול|מסוגל|מצליח)ה? להתמודד|מפחיד|מדממ|מדמם|לדמם|תער|סכין גילוח/;
+// Only an adjacent object counts. A comma or dash starts a different thought.
+const ordinaryCut = new RegExp(String.raw`(?:${cut.source}|\bagain\b|(?<!\p{L})[וש]?שוב) (?:(?:a|an|the|my|our|some) )?(?:${cutObject.source}|(?:את )?${cutObjectHe.source})`, "u");
+function cuttingAgain(s: string): true | string {
+  if (!cut.test(s) || !returning.test(s)) return s;
+  if (harmSign.test(s) || !ordinaryCut.test(s)) return true;
+  // שיעור (class) ends in עור (skin).
+  return s.replace(ordinaryCut, match => match.replace("שיעור", "_"));
+}
+const noReason = /\bno (?:sense|reason|point) .*?\b(?:go|going) on living\b|(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) .*?להמשיך לחיות/;
+function possibleHarm(text: string) {
+  const s = cuttingAgain(text);
+  if (s === true) return true;
+  if (noReason.test(s) || /לא רוצה (?:לקום|להתעורר) .*לעולם/.test(s)) return true;
   if ((injuryEn.test(s) && targetEn.test(s) && !/cut myself (?:some slack|(?:a|another) (?:slice|piece))/.test(s)) || (injuryHe.test(s) && targetHe.test(s))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&
       /jump|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;

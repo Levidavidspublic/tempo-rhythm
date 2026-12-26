@@ -225,8 +225,8 @@ export async function sortDump(text: string, ctx: SplitContext, ask: (rest: stri
   }
   const own = medicineCards(withoutFalseLists(text));
   const answer = /[\p{L}\p{N}]/u.test(own.rest) ? await ask(own.rest) : '{"items":[]}';
-  const { items, later } = readSplit(answer, own.rest, ctx, MAX_CARDS - own.items.length);
-  return { items: [...own.items, ...items], later: [...own.later, ...later] };
+  const split = readSplit(answer, own.rest, ctx, MAX_CARDS - own.items.length);
+  return { ...split, items: [...own.items, ...split.items], later: [...own.later, ...split.later] };
 }
 
 /** One checked item. An event without a day it can happen on becomes a task, so it is never dropped. */
@@ -346,6 +346,7 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   if (!about) {
     const lines = sentencesOf(text).map((line) => line.text.replace(/\s+/g, " "));
     return {
+      modelFailed: true,
       items: lines.slice(0, room).map((line): ProposalItem => {
         const title = titled(line);
         return { kind: "task", title, payload: { title }, confidence: SURE, why: said(line) };
@@ -609,7 +610,7 @@ async function split(db: Rpc, u: string, input: Input, loadOnly = false) {
   const proposals = order.map((slot) => typeof slot === "number" ? made[slot] : slot);
   const ids = new Set(proposals.map((p) => p.id));
   const already = notesFor([...pending, ...made], openTasks, cal).filter((note) => ids.has(note.id));
-  return { proposals: proposals.map(withQuote), later, already };
+  return { proposals: proposals.map(withQuote), later, already, ...("modelFailed" in sorted && { modelFailed: true }) };
 }
 
 async function breakDown(db: Rpc, u: string, input: Input) {
