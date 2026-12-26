@@ -1,13 +1,22 @@
 // A list for a trip often has "personal medication" in it. When a model writes that twice, only such rows are taken out.
 import { cardsOf } from "../openui/chat-artifact";
-import { medicineFree, namesMedicine, saysHow } from "./dose";
+import { medicineFree, namesMedicine } from "./dose";
 
 const ROW = /^([ \t]*)(?:(\d{1,3})([.)])|[-*•+–—])[ \t]+|^([ \t]*)\[[ xX]?\][ \t]+/;
 const LEAST = 3;
+/** Every word of a row that may go is one of these, so nothing else is lost with it. */
+const BARE = new Set("medicine medicines medication medications meds pills tablets vitamins vitamin supplements prescription prescriptions first aid kit personal regular daily basic small any my your own the a and or of for if needed trip travel תרופות תרופה אישיות אישית קבועות קבועה ויטמינים ויטמין תוספים תוספי תזונה מרשם מרשמים כדורים ערכת ערכה תיק עזרה ראשונה קטנה קטן בסיסית בסיסי אישי או אם יש צריך לפי הצורך שלי שלך שלכם לטיול לדרך עם של".split(" "));
+const isBare = (row: string) => (row.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every((word) => BARE.has(word) || BARE.has(word.replace(/^[והל]/, "")));
 
 /** The lines of a text without its bare rows about a medicine, or null when one stands anywhere else. */
 function textRows(text: string): string | null {
   const lines = text.split("\n");
+  // Short lines without a mark, and nothing else: each one is a row.
+  const plain = lines.filter((line) => line.trim());
+  if (plain.length > LEAST && plain.every((line) => /^[^\d.:!?|#*`-]{1,40}$/.test(line.trim()) && line.trim().split(/\s+/).length <= 4)) {
+    const kept = plain.filter((line) => !namesMedicine(line));
+    return kept.length < LEAST || plain.some((line) => namesMedicine(line) && !isBare(line)) ? null : kept.join("\n");
+  }
   const out: string[] = [];
   let [gone, indent, last] = [0, "", 0];
   for (const [n, line] of lines.entries()) {
@@ -15,7 +24,7 @@ function textRows(text: string): string | null {
     if (namesMedicine(line)) {
       const next = lines[n + 1] ?? "";
       // Not a row, one that says more, or one that goes on in the next line.
-      if (!row || saysHow(line.slice(row[0].length)) || (next.trim() && !(ROW.test(next) && next.search(/\S/) <= line.search(/\S/)) && !/^\s*(?:#|\*\*|```|~~~)/.test(next))) return null;
+      if (!row || !isBare(line.slice(row[0].length)) || (next.trim() && !(ROW.test(next) && next.search(/\S/) <= line.search(/\S/)) && !/^\s*(?:#|\*\*|```|~~~)/.test(next))) return null;
       if (row[2]) [gone, indent, last] = [gone + 1, row[1], Number(row[2])];
       out.push("\0");
       continue;
@@ -53,7 +62,7 @@ function cardRows(card: string): string | null {
     const items = list.match(new RegExp(STRING, "g")) ?? [];
     const kept = items.filter((item) => !namesMedicine(item.slice(1, -1)));
     if (kept.length === items.length) return list;
-    bad ||= kept.length < LEAST || items.some((item) => !kept.includes(item) && saysHow(item.slice(1, -1)));
+    bad ||= kept.length < LEAST || items.some((item) => !kept.includes(item) && !isBare(item.slice(1, -1)));
     return `[${kept.join(", ")}]`;
   });
   return bad ? null : out;

@@ -680,12 +680,78 @@ ORDINARY.push(...list(`
   לשטוף את האוטו ביום ראשון
 `));
 
+// The sixty messages of the look at 50ff047, and every sample of the looks before that was not here yet.
+MEDICINE.push(...list(`
+  missed my metformin at lunch, take it now?
+  how much Advil can I take tonight
+  am I due for my next amoxicillin yet?
+  can I take another Tylenol before bed
+  forgot my insulin this morning what do I do
+  should I take two Zyrtec if I missed yesterday
+  remind me to take my aspirin at 8
+  pick up the Lipitor refill tomorrow
+  add ibuprofen to my packing list
+  did I log my evening Eliquis
+  when should I take my vitamin D
+  how many puffs of Ventolin before my run?
+  move my Prozac reminder to breakfast
+  check if I need more Benadryl for the trip
+  can I split my naproxen dose?
+  שכחתי לקחת אקמול בבוקר לקחת עכשיו?
+  כמה נורופן אפשר לקחת היום
+  מתי לקחת שוב אופטלגין?
+  אפשר עוד אדוויל לפני השינה
+  פספסתי את האנטיביוטיקה בצהריים מה לעשות
+  תזכיר לי לקחת ריטלין בשמונה
+  לקנות דקסמול בדרך הביתה
+  להוסיף ונטולין לתיק לטיול
+  רשמתי כבר שלקחתי ציפרלקס?
+  כמה טיפות אופטלגין לקחת
+  להעביר את התזכורת לאלטרוקסין לשבע
+  מתי המנה הבאה של מוקסיפן
+  צריך לחדש מרשם לקונצרטה ביום ראשון
+  אפשר לקחת חצי כדור לוריוון?
+  לקחתי אינסולין מאוחר מתי לקחת שוב
+`));
+ORDINARY.push(...list(`
+  order two bowls of ramen for 7
+  remind me to put the chicken in the oven
+  how much rice for four people?
+  check where my shoe order is
+  pick up the package at noon
+  move tennis to 6 tomorrow
+  how many laps did I swim last week
+  missed my run can we fit it in tonight?
+  limit screen time to an hour after dinner
+  turn off the tv at 9
+  add a second monitor to the shopping list
+  wash the sheets on Friday
+  take out the recycling before work
+  when was the last time I watered the basil
+  set a timer for 20 minutes for the dryer
+  להזמין שתי פיצות לשמונה
+  כמה כוסות מים לשים באורז?
+  תזכיר לי להוציא את העוגה עוד חצי שעה
+  איפה ההזמנה של הנעליים שלי
+  לאסוף את החבילה מחר אחרי הגן
+  לקבוע כדורסל ביום שני בערב
+  כמה קילומטר רצתי השבוע?
+  פספסתי את האימון אפשר להזיז למחר
+  רק שעה מסכים לילדים היום
+  לכבות את המחשב בעשר
+  להוסיף כבל למסך לרשימת קניות
+  להפעיל מדיח אחרי ארוחת ערב
+  מתי ניקיתי את המזגן בפעם האחרונה
+  לקחת את הכלב לסיבוב בשבע
+  להוריד כביסה לפני הגשם
+`));
+
 test("more than 200 ordinary sentences go out letter by letter", () => {
-  expect(new Set(ORDINARY).size).toBe(321);
+  expect(new Set(ORDINARY).size).toBe(350);
   expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
   for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
 });
 test("more than 200 sentences with a medicine never go to a model", () => {
-  expect(new Set(MEDICINE).size).toBe(322);
+  expect(new Set(MEDICINE).size).toBe(352);
   expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
 });

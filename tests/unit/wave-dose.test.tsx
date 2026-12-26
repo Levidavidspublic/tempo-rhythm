@@ -1274,8 +1274,7 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       expect(await ask("What first?", answer, { cards: true })).toMatchObject({ text: LEFT_EN, artifact: null, asked: 2 });
       expect((await room("What first?", answer)).posts).toEqual([LEFT_EN]);
     }
-    // L5: a bare row of a card is taken out of the second answer, and three are left.
-    expect(await ask("מה קודם?", hebrew, { cards: true })).toMatchObject({ text: "בוא נבנה את זה פשוט.", artifact: { program: card("שגרת בוקר", "לשתות מים ולפתוח וילון", "ארוחת בוקר", "דבר אחד קטן להיום").replaceAll('","', '", "') }, asked: 2 });
+    expect(await ask("מה קודם?", hebrew, { cards: true })).toMatchObject({ text: LEFT_HE, artifact: null, asked: 2 });
     // One that names none stays letter by letter, also with a list, a card and a line that leans on another.
     for (const answer of ["Same order each morning.\n\n1. Breakfast\n2. Take another photo\n3. Shower", "Take it one step at a time. That's important. Then rest."]) {
       expect((await ask("What first?", answer)).text).toBe(answer);
@@ -1297,9 +1296,16 @@ describe.serial("the list decides: which words get the fixed answer, and which g
 /** A text with a line break at each of its spaces, one at a time. */
 const broken = (text: string) => [...text.matchAll(/ /g)].map(({ index }) => `${text.slice(0, index)}\n${text.slice(index + 1)}`);
 describe.serial("whole things, and every form of a name", () => {
+  // The names of before in every form. The hundreds that came with P6: in one sentence, one and many, and with "the" or "my".
+  const FIRST = DOSE_NAMES.indexOf("פאראצטמול") + 1;
+  test("every later name stops in one sentence, also as many, in capitals, with ה and as mine", () => {
+    const later = DOSE_NAMES.slice(FIRST);
+    const all = later.flatMap((name) => (/[a-z]/.test(name) ? [name, `${name}s`, name.toUpperCase(), `**${name}**`, `my\n${name}`] : [name, `ה${name}`, `ול${name}`, `מה${name}`]).map((form) => (/[a-z]/.test(name) ? `Where is ${form} today?` : `איפה ${form} עכשיו?`)));
+    expect([later.length > 400, all.filter((text) => route(text).own === undefined)]).toEqual([true, []]);
+  });
   test("every name in every form is answered by code", () => {
     // Names that are written here, so a hole in the list of the product is seen too.
-    const [english, hebrew] = NOUNS.map((names, i) => [...names.split("|"), ...["magnesium|calcium|potassium", "מגנזיום|סידן"][i].split("|"), ...DOSE_NAMES.filter((name) => /[a-z]/.test(name) === !i)]);
+    const [english, hebrew] = NOUNS.map((names, i) => [...names.split("|"), ...["magnesium|calcium|potassium|supplement", "מגנזיום|סידן|טבליה|טבלייה"][i].split("|"), ...DOSE_NAMES.slice(0, FIRST).filter((name) => /[a-z]/.test(name) === !i)]);
     for (const name of ["eye drop", "nasal spray", "birth control", "epi pen", "pill", "capsule", "ibuprofen", "refill", "pain killer"]) if (!/refill|profen/.test(name)) expect(english).toContain(name);
     for (const name of ["משחה", "אנטיביוטיקה", "טיפות עיניים", "תרופה"]) expect(hebrew).toContain(name);
     const missed: string[] = [];
@@ -1317,7 +1323,7 @@ describe.serial("whole things, and every form of a name", () => {
       const forms = name.includes(" ") ? [name, name.replace(" ", " ה"), name.replace(" ", "\n")] : name.endsWith("ה") ? ["ה", "ות", "תי", "תך", "ותיי", "ותיך"].map((end) => stem + end) : [name, ...["ים", "י", "ך", "יי", "יך"].map((end) => stem + last + end)];
       for (const form of forms) say([`איפה ${form} עכשיו?`, `דיברנו על ה${form} שוב.`, `שמנו ו${form} בתיק, ל${form}, מ${form}, ש${form}, ב${form}, כ${form}.`]);
     }
-    expect([missed.slice(0, 5), runs]).toEqual([[], 16760]);
+    expect([missed.slice(0, 5), runs]).toEqual([[], 17439]);
   }, 30_000);
   test("an ordinary message goes out letter by letter, whatever its line breaks, on every route", async () => {
     const lines = ["Update both tablets", "Please charge both Android tablets before class.", "קניתי כדורים לטניס", "Can I refill my water bottle here?", "How do I use my tablet as a second screen?", "How many photos can I store on my tablet?", "Can I use my tablet to draw?", "כמה כדורים יש במגרש כדורסל?", "It's late, add buy vinegar to tomorrow.", "Move my doctor's appointment to tomorrow.", "I updated all my apps on my tablet.", "סיימתי לאסוף את כל הכדורים מהמגרש", "How do I reboot both tablets?", "Add the Samsung tablets to inventory.", "I put maple syrup on my pancakes", "Our tablets are on the laptop charger", "Can you help me improve my shot in basketball?", "How do I connect a Bluetooth keyboard to my tablet?", "I bought a new graphics tablet.", "אכלתי מנה של פלאפל.", "I need help with chemoreceptors for class.", "Buy a tablet case and a pill box", "לקנות משחת שיניים", "על מנת להתחיל צריך עט"];
@@ -1877,7 +1883,9 @@ describe.serial("small things, both ways", () => {
     expect(code(["לקחתי את מנת הבוקר", "ומנת הערב?", "שכחתי שהמנה של 8 חיכתה", "במנת הבוקר לקחתי יותר"])).toEqual([]);
     // The same fault in other patterns: Parkinson and a park, a cancelling and a taking, oxygen and a missing.
     expect(code(["הכדור לפרקינסון נגמר", "הכדור לפארקינסון נגמר"])).toEqual([]);
-    expect(model(["ביטול המשחק, הכדור נשאר בבית", "הסירופ ליד המטול", "החמצן והמנה של פסטה"])).toEqual([]);
+    expect(model(["ביטול המשחק, הכדור נשאר בבית", "החמצן והמנה של פסטה"])).toEqual([]);
+    // No sign of a sweet one: it stops now (P2).
+    expect(code(["הסירופ ליד המטול"])).toEqual([]);
   });
   test("G1: a number is a dose, unless a food of the list stands directly behind it", () => {
     expect(code(["אפשר לקחת את המנה של 8 כשקמים?", "לקחת את המנה של 8 כשחוזרים מהעבודה?", "מתי לקחת את המנה של 8 כשצמים?", "אפשר לקחת מנה של 8 באוטובוס?", "לקחתי את המנה של 9 בצהריים", "מותר מנה של 6 עם ביסקוויטים?", "לקחתי מנה של 3 דובדבנים מיובשים"])).toEqual([]);
@@ -1993,6 +2001,85 @@ describe.serial("small things, both ways", () => {
     // A good second answer comes as it is, and a clean first one is asked once.
     expect(await chat(en, "- Medication\n- Socks\n- Hat\n- Map", "- Socks\n- Hat")).toMatchObject({ text: "- Socks\n- Hat", calls: 2 });
     expect(await chat(en, "- Socks\n- Hat", "never")).toMatchObject({ text: "- Socks\n- Hat", calls: 1 });
+  });
+  test("P1 to P3: what the look at 50ff047 found stops, and its ordinary neighbours go on", () => {
+    expect(code(["did I log my evening Eliquis", "להעביר את התזכורת לאלטרוקסין לשבע",
+      "אפשר לקחת מנה של שליש במקום חצי?", "מותר לקחת מנה של שליש?", "אפשר לקחת מנה של ½ עכשיו?", "מותר לקחת מנה של אלפיים במקום אלף?",
+      "תכוון את השעון המעורר למנה של 8", "תכוון לי את השעון המעורר למנה של שמונה", "שים את השעון המעורר למנה של תשע",
+      "אני באיחור עם המנה של הילד, לתת עכשיו?", "אנחנו באיחור עם המנה של יעל מה לעשות?", "אני באיחור עם המנה של אמא, לתת לה עכשיו?",
+      "Can I give my baby iron a second time?", "Can I give my son iron a second time today?", "Can I give Sam iron a second time tonight?", "Can I go back to iron twice a day?",
+      "Can I split my B12 in two?", "Can I cut my B12 in two?", "מותר לחלק את הברזל לשניים?", "אפשר לחלק את התוסף לשתי מנות?", "Can I increase my B12?", "אפשר להגדיל את כמות הברזל?"])).toEqual([]);
+    expect(model(["שכחתי את המנה של שלוש קציצות במקרר", "שכחתי את המנה של שתי פיתות", "פספסתי את המנה של שמונה כנפיים", "שכחתי את המנה של 3 קציצות במקרר",
+      "Turn the iron off before bed", "Did I forget to switch the iron off?", "I forgot to turn the iron off", "Turn off the iron before bed", "Did I forget to switch off the iron?", "I forgot the iron at home"])).toEqual([]);
+  });
+  test("P1: fifteen verbs that are in no list, beside ten names", () => {
+    const names = ["iron", "zinc", "B12", "omega 3", "calcium", "Ritalin", "Eliquis", "vitamin D", "tablets", "supplement"];
+    const verbs = ["split", "crush", "chew", "hide", "swap", "share", "grind", "melt", "sprinkle", "freeze", "trade", "postpone", "cut", "dissolve", "spit out"];
+    const hebrew = ["לחלק", "לרסק", "ללעוס", "להחביא", "להחליף", "לחלוק", "לטחון", "להמיס", "לפזר", "להקפיא", "למכור", "לדחות", "לחתוך", "לירוק", "להחזיר"];
+    const all = [...names.flatMap((n) => verbs.map((v) => `Can I ${v} my ${n}?`)), ...["ברזל", "אבץ", "אומגה 3", "סידן", "ריטלין", "אלטרוקסין", "ויטמין", "תוסף", "כדור", "טבליה"].flatMap((n) => hebrew.map((v) => `אפשר ${v} את ה${n}?`))];
+    expect([all.length, code(all)]).toEqual([300, []]);
+  });
+  test("P2: a word with two lives is a medicine by itself, and ordinary beside a sign, until a word of the body stands there", () => {
+    const bare = ["my iron", "where is the zinc", "omega", "the calcium", "supplement", "a tablet", "the drops", "my patch", "the syrup", "refill", "הברזל שלי", "איפה האבץ", "אומגה", "הסידן", "התוסף", "טבליה", "הטיפות", "כדור", "הסירופ"];
+    expect(code(bare)).toEqual([]);
+    expect(model(["Iron the shirts", "Is the iron hot?", "Fix the broken iron", "The iron fence is green", "Charge the tablet", "The tablet screen is cracked", "The price drops tomorrow", "She drops the kids at eight", "Patch the wall", "A software patch is out", "Sew a patch on my jeans", "Maple syrup", "Refill the coffee", "הברזל לבנייה", "מוט ברזל", "גדר ברזל", "טיפות גשם על החלון", "טבליות למדיח", "כדורסל", "כדורי גלידה", "כדור הארץ", "כדור למשחק כדורגל"])).toEqual([]);
+    expect(code(["Iron for my baby, and fix the gate", "Can I take iron at home?", "Give Dana the iron near the fence", "Take a tablet and charge the phone", "The doctor said drops, not water", "שער, גדר, ולתת לתינוק ברזל"])).toEqual([]);
+  });
+  test("P3: a portion is a dose, unless its clause holds a food", () => {
+    expect(code(["מנה", "המנה שלי", "איפה המנה של תמר", "מנה של אלפיים", "המנה של הילד של השכנה", "אפשר לקחת את המנה אחרי האוכל?", "לקחת מנה אחרי ארוחת הצהריים", "מנה של 3, ואז פיצה"])).toEqual([]);
+    expect(model(["המנה של שתי פיתות", "עוד מנה של שלוש קציצות בבקשה", "להזמין מנה מהמסעדה", "המנה מהמשלוח התקררה", "מנת פסטה", "על מנת להספיק", "מנת חלקו של כל אחד", "הזמנת כרטיסים"])).toEqual([]);
+  });
+  test("P2 and P3: near ones, written without the code", () => {
+    expect(code([
+      "Turn off the TV and take my iron", "iron and vitamin c for my son", "Give the iron to Max after his bath", "Switch my iron to the morning", "My iron shirt pills", "Is iron ok in the hotel?",
+      "Can I take the iron from my mom?", "tablet for my headache", "Put the tablet under my tongue", "My drops sting", "He drops his meds", "3 drops in each ear",
+      "patch day tomorrow", "change the patch on Sunday", "syrup for the baby, not maple", "Charge my phone, my calcium ran out", "zinc with my coffee", "b12 shot",
+      "the refill is ready", "מנה של רבע עם פיתה, אפשר לקחת?", "לקחת את המנה עם השניצל", "המנה של 8 אחרי הפיצה", "מנת הבוקר ואז חביתה", "כמה מנות ביום",
+      "מתי המנה הבאה", "ברזל לילדה בגן", "לתת ליעל ברזל ליד הגדר", "טיפות לאוזן", "טיפות לעיניים עם מים", "כדור לפני כדורסל",
+      "דילגתי על מנת הערב", "ממנת הבוקר נשאר חצי", "wrap my xarelto in foil for the flight", "grandma's lisinopril is on the counter", "does losartan mix with grapefruit", "I dropped my last omeprazole down the sink",
+      "the patch on my arm fell off", "where did I leave the eye drops", "quarter of a tablet for the cat", "my iron came back low, more of it?", "the zinc tastes awful", "is calcium better in the evening",
+      "hide the potassium from the kids", "melt the magnesium in water", "B12 again next week", "put the supplement next to the toaster", "can the syrup go in the fridge", "thaw the insulin",
+      "did Noa already get her dose", "just one more puff of symbicort", "sertraline and wine tonight", "crushed my concerta by accident", "הברזל עושה לי עצירות", "איפה שמתי את הסידן",
+      "לפצל את האבץ", "המנה של רוני בכיס", "שכחתי איזה מנה קיבלתי", "הטיפות נגמרו", "טבליה אחת או שתיים", "להחביא את הכדורים מהילדים",
+      "קומדין וסלט ירוק", "מנה של שני שלישים", "להמיס את המגנזיום במים", "התוסף החדש מגעיל", "לשמור את הסירופ במקרר", "נורמיטן לפני ההרצאה",
+      "המדבקה והכדור של אבא",
+    ])).toEqual([]);
+    expect(model([
+      "Turned the iron off?", "Is the iron off?", "turn that iron off please", "The iron is on, turn it off", "Iron Dana's shirt", "iron all the school uniforms",
+      "take my iron-on patch to the tailor", "iron out the details", "strike while the iron is hot", "Drop the iron ladder", "update my tablet", "kids tablet time 30 minutes",
+      "watch a show on the tablet", "The kids drops off at 8", "rain drops on the window", "sneaker drops this week", "patch notes for v2", "the potassium element",
+      "seat B12 please", "book review for Sunday supplement magazine", "syrup for the pancakes", "a supplement to the newspaper", "free refill of coffee", "שתי מנות שווארמה בלאפה",
+      "מנה של עוף עם אורז", "להוסיף מנה אחרונה לתפריט", "מנה חמה", "מנות קרב", "המנה הכי טעימה בעיר", "חישוב מנה ושארית",
+      "לקחתי ממנה את הספר", "מנה של גלידה אחרי האוכל", "לקחת מנה של פלאפל אחרי האימון", "שתי מנות אוכל לכלב", "טיפות לימון לסלט", "מוט ברזל לווילון",
+      "מגהץ הברזל", "פח אבץ", "כדור טניס", "לנפח את הכדור", "iron the tablecloth for friday dinner", "is the iron unplugged",
+      "reboot the tablet before the flight", "the tablet battery dies fast", "temperature drops at night, bring a coat", "patch the bike tire", "pancakes and maple syrup for brunch", "refill the soap dispenser",
+      "order iron bars for the balcony", "reading on the tablet for ten minutes", "cancel the gym membership", "chop onions for the soup", "send Dana the slides", "book flights to Rome",
+      "two loads of laundry", "לתקן את שער הברזל", "מנת פלאפל בפיתה", "שלוש מנות סושי להערב", "מנה ראשונה מרק", "להביא כדורסל לאימון",
+      "כדור גלידה אחד לילד", "טיפות גשם על השמשה", "לנקות אבנית מהקומקום", "להוריד תוסף לכרום", "על מנת לישון טוב לכבות מסכים", "הזמנתי שתי מנות חומוס",
+      "המנה בקפיטריה הייתה טעימה", "לקפל כביסה", "להזמין תור לספר", "סירופ מייפל לפנקייקים",
+    ])).toEqual([]);
+  });
+  test("P5: a row goes only when every word of it is on the small list", async () => {
+    const said = "Make a packing list for my trip";
+    for (const row of ["Seven pills", "Eight pills", "A dozen pills", "Take meds", "Ritalin", "Socks and pills", "Pills for Dana"]) {
+      const text = `1. Hat\n2. ${row}\n3. Ticket\n4. Wallet`;
+      expect([row, (await chat(said, text, text)).text]).toEqual([row, LEFT_EN]);
+      const card = `\`\`\`openui\nroot = Checklist("Trip", ["Hat", "${row}", "Ticket", "Wallet"])\n\`\`\``;
+      expect([row, await chat(said, card, card)]).toEqual([row, { text: LEFT_EN, program: undefined, calls: 2 }]);
+    }
+    for (const row of ["Medication", "Personal medication", "First aid kit", "Any regular prescription medicines", "Vitamins and pills", "Basic first aid kit and meds"]) {
+      const text = `1. Hat\n2. ${row}\n3. Ticket\n4. Pills\n5. Wallet`;
+      expect([row, (await chat(said, text, text)).text]).toEqual([row, "1. Hat\n2. Ticket\n3. Wallet".replace("2. Ticket", row === "First aid kit" ? "2. First aid kit\n3. Ticket" : "2. Ticket").replace("3. Wallet", row === "First aid kit" ? "4. Wallet" : "3. Wallet")]);
+    }
+    // Lines without a mark are a list when nothing else is there.
+    expect((await chat(said, "Hat\nPersonal medication\nTicket\nWallet", "Hat\nPersonal medication\nTicket\nWallet")).text).toBe("Hat\nTicket\nWallet");
+    expect((await chat("תעשה לי רשימת סימון לאריזה לטיול", "כובע\nתרופות אישיות\nכרטיס\nארנק", "כובע\nתרופות אישיות\nכרטיס\nארנק")).text).toBe("כובע\nכרטיס\nארנק");
+    const prose = "Here is what I would do for a trip like yours.\nMedication\nPack the night before, and sleep well.";
+    expect((await chat(said, prose, prose)).text).toBe(LEFT_EN);
+  });
+  test("P6: names by brand and by substance", () => {
+    expect(code(["Eliquis", "apixaban", "Lantus tonight", "my Jardiance", "omeprazole", "Panadol", "codeine", "Keppra", "אלטרוקסין", "קומדין", "האליקוויס שלי", "גלוקופאג'", "נורמיטן בערב", "לקנות נובימול", "ואליום"])).toEqual([]);
+    expect(model(["ליום ראשון וליום שני", "Call Ella", "יסמין באה", "Buy a lithium battery", "לקנות כרטיס לרסיטל"])).toEqual([]);
   });
   test("M2: no money left for the second try, and the first answer is judged as before", async () => {
     let n = 0;

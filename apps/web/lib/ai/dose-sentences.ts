@@ -1,5 +1,5 @@
 // The sentences a person wrote about a medicine, which code sorts by itself in a brain dump.
-import { type DoseTalk, doseTalk, itemsApart, namesMedicine, sentencesIn } from "./dose";
+import { type DoseTalk, doseTalk, isNameOver, isTaking, itemsApart, namesMedicine, sentencesIn } from "./dose";
 import { endsAt, type Sentence, sentencesOf } from "./sentences";
 
 type Kind = Exclude<DoseTalk, null> | "task";
@@ -10,12 +10,12 @@ const kindOf = (text: string): Kind | null => doseTalk(text) ?? (namesMedicine(t
 const wrapped = (a: string, b: string) =>
   [1, 2].some((n) => {
     const [end, start] = [a.split(/\s+/).slice(-n).join(" "), b.split(/\s+/)[0]];
-    return namesMedicine(`${end} ${start}`) && !namesMedicine(end) && !namesMedicine(start);
+    return isNameOver(end, start);
   });
 /** Does a line end with a word of taking, so that the next one says what? "Take" and "INSULIN at 8". */
 const hangs = (line: string) => {
   const last = line.split(/\s+/).at(-1) ?? "";
-  return !namesMedicine(last) && namesMedicine(`${last} syrup`);
+  return !namesMedicine(last) && isTaking(last);
 };
 type Thing = Sentence & { lines: Sentence[]; hit: boolean };
 /**

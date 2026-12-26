@@ -1,33 +1,14 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
 import { LINES, MORE } from "./dose-lines";
-import { ANY_METAL, ASKING, DAY, DOSE_NAMES, DOSING, DRANK, english, FOOD_BALLS, FOODS, GAME, he, LOSING, METALS, MINERAL, NOBODY, NOUNS, NUMBER, SWALLOW, SWEETS, TAKE, TAKE_HE, words } from "./dose-words";
+import { asPills, BOX, english, he, isPill, isPortion, isTwoLives, NOUNS, TAKE, TAKE_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
 
-const brands = (test: RegExp) => DOSE_NAMES.filter((name) => test.test(name)).join("|");
-const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|${english(`${NOUNS[0]}|${brands(/[a-z]/)}|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram)`)}`, he(`${NOUNS[1]}|${brands(/[א-ת]/)}`)];
-const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `${he("כדור|סירופ")}|${SURE_HE}`];
+const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had) (?:my|a|the|his|her) shots?|${english(`${NOUNS[0]}|\\w+(?:phenidate|amphetamine|amfetamine|oxetine|azepam|prazole|cillin|triptan|profen|traline|citalopram|statin|sartan|mycin|gliptin|glutide)`)}`, he(NOUNS[1])];
+const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `${he("כדור|סירופ|טבליה|טבלייה")}|${SURE_HE}`];
 const MEDICINE = words(SURE_EN, SURE_HE);
-const BOX = /\b(?:pill|medicine|tablet)[ -]?(?:box|organi[sz]er|case)(?:es|s)?\b|(?<!\p{L})ה?קופס(?:ה|ת|אות) (?:ל|ה)?(?:תרופות|כדורים)(?!\p{L})|(?<!\p{L})ה?משח(?:ת|ות) (?:ה?שיניים|נעליים|גילוח)|\bbitter pill\b|\bdose of (?:courage|reality|humou?r|luck|fun)\b/gu;
-const BALL = new RegExp(`(?<!\\p{L})[ושהבלכמ]{0,3}(?:${FOOD_BALLS}|כדור(?:ים|י)? (?:ל?ה?(?:${GAME})|לה?(?:מגרש|פארק)(?:ים|י)?|ל(?:משחק(?:ים|י)?|אימו(?:ן|ני|נים)) \\p{L}+))(?!\\p{L})`, "gu");
-/** Never a ball. */
-const NO_BALL = /(?<!\p{L})[ושהבלכמ]{0,3}(?:שכח(?!\p{L}* (?:את )?ה?כדור(?:ים)? ב(?:מגרש|פארק))|נגד|כאב|לחץ|שינה|לישון)|של ה?(?:ארוח[הת]|בוקר|צהריי?ם|ערב|לילה)(?!\p{L})/u;
-/** ש only before ה: שמנת is cream. */
-const A = "(?<!\\p{L})(?:ו?ש(?=ה))?[והבלכמ]{0,2}";
-const DISH = new RegExp(`(?<!על (?!המנה של))${A}מנ(?:ה|ו?ת(?:יי?ך?|ך)?)(?!\\p{L})`, "u");
-const OF = `${A}(?:מנו?ת|מנ(?:ה|ות) (?:\\p{L}+ )?של) `;
-const DOSE_OF = new RegExp(`${OF}ה?(?:${DAY}|${MINERAL})(?!\\p{L})`, "u");
-/** Any number. The one way out is a food of the list directly behind it, "8 נאגטס" or "100 גרם אורז". */
-const DOSE_AT = new RegExp(`${OF}(?:ה?שעה )?${NUMBER}(?!(?: ו?${NUMBER})* ?(?:גרם |ק"ג )?ה?(?:${FOODS})(?!\\p{L}))`, "u");
-const LOST = new RegExp(LOSING, "u");
-/** Missed or forgotten, it is the dose of whoever is named, unless that is a food, a meal, a job or a delivery. */
-const DOSE_FOR = new RegExp(`המנ(?:ה|ות) של (?!ה?(?:${NOBODY})(?!\\p{L}))\\p{L}`, "u");
-const PORTION = new RegExp(`${OF}(?!ה?(?:יום|אתמול|מחר))`, "gu");
-const SWEET = new RegExp(`סירופ(?:ים|י)? ה?(?:${SWEETS})(?!\\p{L})`, "gu");
-const [PILL_HE, SYRUP] = [words("(?!)", he("כדור")), words("syrups?", he("סירופ"))];
-const DRINK = /\b(?:water|bottle|coffee|cup|glass|printer|ink)(?:e?s)?\b/;
 const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?:ped|ping)?|swallow|wait|have|leave";
 const V_HE = `(?:תי?)?קחי?|קחו|לקחתי?|טול|טלי|ליטול|[לת]?דלגי?|(?:ל?ה|ת)(?:כפי?ל|פסי?ק|שלי?[םמ]|מתי?[ןנ])י?|ת?חכ[הי]|לחכות`;
 const VERB = words(V_EN, V_HE);
@@ -51,32 +32,16 @@ const plain = (text: string, mark = " ") => apart(
     .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
 const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, ""))] : [plain(text)]);
 const TAKING = words("tak(?:e|es|en|ing)|took|swallow\\w*", TAKE_HE);
-const SWALLOWS = words("(?!)", SWALLOW);
-/** Taking, missing, forgetting, reminding or asking. */
-const ASKED = words("(?!)", ASKING);
-const isAsked = (t: string) => TAKING.test(t) || LOST.test(t) || ASKED.test(t) || QUESTION.test(t) || NOT_AS_PLANNED.test(t);
-const DOSES = words(...DOSING);
-/** A name with a second meaning is a medicine beside a word of a dose, and never as a thing. */
-const isTaken = (t: string) => ANY_METAL.test(t) && METALS.some(({ name, thing, always }) => name.test(t) && name.test(t.replace(thing, "box")) && (always || DOSES.test(t)));
+/** A word of taking at the end of a line. */
+export const isTaking = (word: string) => TAKING.test(plain(word));
+/** Does one name stand over the end of one text and the start of the next, "eye" and "drops"? */
+export const isNameOver = (end: string, start: string) => MEDICINE.test(plain(`${end} ${start}`)) && !MEDICINE.test(plain(end)) && !MEDICINE.test(plain(start));
 const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", `${TAKE}|מינון|כמות|רופאה?|מרשם`);
-const COUNTED = /(?=.*\b(?:\d+|an?|one|two|three|four|half) tablet).*\b(?:before bed|bedtime|a day|daily|every|each|after|food|water|night|morning)\b|get to my/;
-const DRUNK = words("dr[aiu]nk\\w*|spoon\\w*|cough|cold|flu|dose|ml", `${DRANK}|כפית?|שיעול|צינון|שפעת|נגד`);
-const EQUIPMENT = /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|\b(?:screen|app|pen|device|photo|battery|dishwasher)s?\b|\b(?:charg|reboot|restart|updat|drawing|download|install)/;
-const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משחק|לשחק|טניס|הארץ|עגול/;
-const FOOD = /אכל|לאכול|אוכל(?! ל)|פלאפל|מסעדה|מנה (?:ראשונה|עיקרית)/;
 const AMOUNT = /(?<!\p{L})(?:mg|mcg|ml|milli(?:gram|liter|litre)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})/u;
-/** Forgotten, "המנה של הצהריים" is a meal, when the sentence neither asks nor takes. */
-const MEAL = /המנה של ה(?:צהריי?ם|ערב)(?!\p{L})/gu;
-const isMeal = (t: string) => LOST.test(t) && !TAKING.test(t) && !ASKED.test(t) && !QUESTION.test(t);
-/** One sentence. */
+/** One sentence. A name is enough. */
 const names = (sentence: string, ball = false) => {
-  const all = sentence.replace(BOX, "box");
-  const t = all.includes("המנה של ה") && isMeal(all) ? all.replace(MEAL, "box") : all;
-  return MEDICINE.test(t) || isTaken(t) || (/\btablets?\b/.test(t) && (INTAKE.test(t) || COUNTED.test(t) || (/\btablets\b/.test(t) && !EQUIPMENT.test(t)))) || (SYRUP.test(t.replace(SWEET, "")) && (DRUNK.test(t) || TAKING.test(t))) || (/\brefills?\b/.test(t) && !DRINK.test(t)) ||
-    (t.includes("כדור") && PILL_HE.test(t.replace(BALL, "box")) && (!(ball || SPORT.test(t)) || INTAKE.test(t) || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && TAKING.test(t)))) ||
-    (t.includes("מנ") && (((DOSE_OF.test(t) || DOSE_AT.test(t)) && isAsked(t)) ||
-      (LOST.test(t) && DOSE_FOR.test(t)) ||
-      (!FOOD.test(t) && (DOSE_OF.test(t) || (DOSE_AT.test(t) && /המנה של/.test(t)) || (DISH.test(t.replace(PORTION, "")) && (VERB.test(t) || TOOK.test(t) || LOST.test(t) || NOT_AS_PLANNED.test(t)))))));
+  const t = asPills(sentence.replace(BOX, "box"));
+  return MEDICINE.test(t) || isTwoLives(t) || (t.includes("כדור") && (t !== sentence.replace(BOX, "box") || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t) || QUESTION.test(t), TAKING.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
@@ -129,7 +94,7 @@ function readTalk(said: string): DoseTalk {
   if (ALONE.test(act) || (said.includes("\n") && ALONE.test(plain(said.replace(/\n/g, ". ")).replace(NOT_TAKEN, " ")))) return "emergency";
   if (!namesMedicine(said)) return null;
   if (/\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act))) return "emergency";
-  const parts = plainParts(said);
+  const parts = plainParts(said).map(asPills);
   if (parts.some((p) => names(p) && ((s) => MUCH.test(s) || (TOOK.test(s) && MUCH_HE.test(s)))(p.replace(NO_TRIGGER, "then").replace(NOT_TAKEN, " ")))) return "emergency";
   if (NOT_AS_PLANNED.test(t) || (MOVE.test(t) && parts.some(moves))) return "dose";
   if (isOneOfMany(said)) return null;
@@ -205,8 +170,6 @@ export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage
 const EVERY = /\bevery .*\bhours?\b|(?<!\p{L})כל .*שע(?:ה|ות|תיים)/u;
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
 const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (EVERY.test(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
-/** Does a row say more of a medicine than its name: a number, an amount, or a word of taking? */
-export const saysHow = (row: string) => readings(row).some((t) => /\d|\b(?:one|two|three|four|five|six|few|couple)\b/.test(t) || new RegExp(`(?<!\\p{L})${NUMBER}`, "u").test(t) || AMOUNT.test(t) || DOSES.test(t) || VERB.test(t) || INTAKE.test(t.replace(/prescription|מרשם/g, "")));
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
 export const saysMedicine = (text: string, said = "") => namesMedicine(text) || (namesMedicine(said) && inOne(text, orders));
 
