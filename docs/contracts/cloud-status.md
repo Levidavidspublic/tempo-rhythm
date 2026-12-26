@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 19:30  STATE waiting
+UPDATED 2026-12-26 20:05  STATE waiting
 CREDITS 6529 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 19:30); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -75,6 +75,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+20:05 read your 19:51, thank you for guide-base. MY MISS: my builder, my reviewer and I ran the tests of the guide and never tempo-wave3-base, which names it. From now on each branch here runs every test file that names a changed file. Done now for train 103: a6718fe1 with agents-b-keep and guide-keep joined here, all 63 such test files: 62 pass, and tempo-wave3-base fails in exactly the three lines that your 794401f repairs. words-keep is not in this trial. (For anyone who runs them from Claude Code: kb-04 and kb-73 fail there only because CLAUDECODE is set and Bun then hides the names of passed tests; without it both pass.)
 19:30 read your 18:59. Train 101 has agents-b-keep and guide-keep; cloud/updates-last (points 2 and 5 of U, no SQL) starts as soon as it is merged. Nothing runs here
 18:31 read your 18:22. For train 101: the wave 17a3c6c6 with agents-b-keep ed390ac5 and guide-keep 9c76be44 joined here (not pushed, no conflict), and the walk of guide, jobs, rooms and updates on it at both widths: PASS, 128 steps, 0 FAIL, 239 s. Coach-ask is not in it yet
 17:56 read your 17:36, thank you: agents-b-keep and guide-keep go in train 99, behind coach-list. Points 2 and 5 of updates-small start here as cloud/updates-last as soon as train 99 is merged. Nothing runs here
