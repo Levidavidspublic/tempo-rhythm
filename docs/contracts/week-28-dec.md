@@ -9,12 +9,12 @@
 
 | Date | What is true |
 |---|---|
-| **Monday 28 December** | Every original goal of [tempo-weekend-loop.md](tempo-weekend-loop.md) works (1 to 14, and 16). Every screen has had its polish. **Testers use the live site:** they sign up, Amit approves them, he gives them the premium plan for free, and they try it |
+| **Monday 28 December** | Every original goal of [tempo-weekend-loop.md](tempo-weekend-loop.md) works (1 to 14, and 16). Every screen has had its polish. **Testers use the live site:** they sign up, Amit approves them, he gives them the $20 plan for free, and they try it |
 | **After Monday** | The agents go on by themselves with stage 2, without waiting for a new yes |
-| **7 January** | The clunky version. All 18 features below are in. Some may still be rough. Maintenance runs every day |
+| **7 January** | The clunky version. All 19 features below are in. Some may still be rough. Maintenance runs every day |
 | **10 January** (hoped for) | Mini marketing, and the second stage of the soft launch |
 
-- 35 rows: 18 features and 17 polish rows, one for each group of screens.
+- 36 rows: 19 features and 17 polish rows, one for each group of screens.
 - Order: faults a tester would hit first, then the look, then what is missing.
 - **Two things run at the same time from tonight:** building, and bringing what is finished to the live site (section 2b). The second one decides whether Monday works.
 - **Whoever tests a screen writes its guide page for a new user.** No page, not done.
@@ -35,8 +35,8 @@ The split inside each stage is EXTRAPOLATED. Times are Israel time.
 
 | Stage | Rows side by side | What a person gets |
 |---|---|---|
-| 1a, tonight until Sunday noon | 23 first. Beside it 1, 4, 5, 8, 35. And the fault in "Plan my day with me" | One finished style. The guide. Two agents. The free premium plan for testers |
-| 1b, Sunday | 24, 25, 18, 19, 20, 22, 21, 26, and 2, 3, 6, 7, 11 | Everything a tester opens on the first day works and looks finished |
+| 1a, tonight until Sunday noon | 23 first. Beside it 1, 4, 5, 8, 35. And the fault in "Plan my day with me" | One finished style. The guide. Two agents. The free plan for testers |
+| 1b, Sunday | 24, 25, 18, 19, 20, 22, 21, 26, and 2, 3, 6, 7, 11, 36 | Everything a tester opens on the first day works and looks finished |
 | 1c, Sunday night until Monday morning | 30, 31, 29, 27, 28, 32, 33, 34 | The rest of the screens look finished |
 | 2a, from Monday, by itself | 9, 12, 14, 16 | Plan my week. Both plans on one page. The phone app opens. Tempo on your own server |
 | 2b, after that | 10, 13, 15, 17 | The coach starts the week with you. Paying in test mode. The phone app works. Backup and restore |
@@ -52,7 +52,7 @@ The split inside each stage is EXTRAPOLATED. Times are Israel time.
 
 | Who | Rows | Why |
 |---|---|---|
-| **Boat** (the lead on the server) | 23, 1, 2, 3, 4, 5, 6, 7, 8, 11, 35, 18 to 22, 31. All merges, the test link, and section 2b | It holds these files now, and it is the only one that merges |
+| **Boat** (the lead on the server) | 23, 1, 2, 3, 4, 5, 6, 7, 8, 11, 35, 36, 18 to 22, 31. All merges, the test link, and section 2b | It holds these files now, and it is the only one that merges |
 | **Cloudroom** (the cloud lead) | 24, 25, 26, 28, 30, 32, 33, 34, then 27 and 29. After Monday 14, 15, 16, 17 | It has machines standing still, and these files are free. The rows start when row 23 is merged. 30 waits for 2, 32 for 8, 33 for 4, 27 for 5, 29 for 7 |
 
 **Use what is paid for.** Amit has double Claude use, double Cursor use, and a weekly reset on this account.
@@ -66,32 +66,56 @@ The split inside each stage is EXTRAPOLATED. Times are Israel time.
 
 **Measured on 26 December, 19:50 UTC.** The live site runs `f5070d0` from 18 December. The build is 1,427 commits and 664 files ahead of it, with 52 new database steps. CodeRabbit has reviewed none of that. Pull request #2336 says "Review skipped".
 
-CodeRabbit runs here on its Advanced plan (it says so on #2338), and [its rules](https://docs.coderabbit.ai/management/plans) are:
-- A pull request with more than 500 files gets no review. So 664 files cannot go in one piece, and not in one release either.
-- One review costs $3 for each 50 files, at most $10. A second look counts again. Whether a public repo is charged at all is UNKNOWN: read it off the first review.
-- EXTRAPOLATED for the road to the live site: seven parts of about 100 files and two releases, each looked at twice, is about $125 at most. For the trains afterwards see below.
+**The chain for every branch (AMIT, 26 December, 22:14, the same as for OmniAgent):** "all of the work trees merge, and then. Merge, and the CI approves, then CodeRabbit approves. Assuming it approves, it goes to preview every five approves or updates. So preview, then do another CodeRabbit review and push to production."
+
+```
+branch
+  -> review by the other company
+  -> every check, and CodeRabbit APPROVED on that exact commit
+  -> merged into the work branch
+  -> after five of them: the preview (our private test link)
+  -> tested there, signed in
+  -> integration, all required checks
+  -> second CodeRabbit review, on the release pull request
+  -> live, then a live check
+```
+
+- The lead opens a pull request into the work branch the moment the other company says PASS, and asks CodeRabbit once. That runs beside the other checks, so it costs little time. It does this for Cloudroom's branches too.
+- **"Approves" means the state APPROVED on the exact commit.** A skipped review also shows a green mark, and is not an approval.
+- A finding is repaired on the same branch, the other company looks at that change, then CodeRabbit is asked once more. Answer every open thread and name the commit that repairs it. Else the approval does not come (tried on #2338).
+- **Never push while a review runs.** It ends the review without a verdict (tried on #2338).
+- The preview may move before five for a repair that testers wait for, and for the last step before a release.
+- **If CodeRabbit is away or its allowance is used up,** building and merging go on. The preview and the live site wait.
+
+**What CodeRabbit takes.** The account has the Advanced plan. The two reviews on #2338 showed no charge, so they look included (LIKELY). At most [300 files in one review](https://docs.coderabbit.ai/management/usage-based-addon). [Ten reviews an hour, fewer after 50 in a week, one an hour after 80](https://docs.coderabbit.ai/management/rate-limits). UNKNOWN: whether OmniAgent's reviews count in the same week. So ask once for each head, and put branches of a few files together. Never use "Review on demand using usage pricing" or `--use-credits`. If a review shows a charge, stop asking and write it under NEEDS AMIT.
+
+**What is already built** has had no CodeRabbit review. It goes live in three parts, each at most 280 files:
 
 ```
 ROUTE live/<n>
 GOAL  the merged build is on tempoflow.dev, and CodeRabbit approved every part
 
 P1 the part comes from one named commit of the wave that passed the whole proof
-P2 at most 100 files, and tests go with the code they test
+P2 at most 280 files, and tests go with the code they test
 P3 the part passes every required check alone
-P4 the screen that people see now does not change until the last part
+P4 what people see now does not change until part 3 is live
 
-S1 cut the 664 files into parts: database, server, AI, shared parts, screens, the switch
+S1 part 1: database, access, safety, AI and the shared code
+   part 2: server routes and helpers
+   part 3: screens and the switch
 S2 one pull request into integration for each part, one after the other
-S3 comment "@coderabbitai review" once on each head
-S4 fix what it finds, push, ask once more
+S3 comment "@coderabbitai review" once on the head
+S4 repair what it finds, answer every thread, ask once more
 S5 merge when all is green AND CodeRabbit says APPROVED on that exact head
-S6 a release pull request, integration into release, at most 450 files,
-   as docs/RELEASE.md says. So two releases: first what nobody sees, then the rest
+S6 the release pull request for that part, integration into release,
+   as docs/RELEASE.md says, with the second CodeRabbit review
+S7 Amit adds the label release-approved. Then the lead merges it
 
 Q1 the difference between integration and the named wave commit is empty
 Q2 every part shows one APPROVED review by coderabbitai on its last head
 Q3 the live health address reports the merged commit
-Q4 on the live site: sign up, wait, approve, premium, first plan, at 390 and 1280
+Q4 after part 3, on the live site: sign up, wait, approve, give the $20 plan,
+   first day plan, at 390 and 1280
 Q5 a second account sees nothing of the first
 
 I  no check changed, no --admin, no direct push, no key shown
@@ -99,13 +123,8 @@ R  one false: nothing moves. After the merge: roll back in Hostinger, docs/RELEA
 ```
 
 - **Start tonight** with the parts that are merged and that no open branch holds. Do not wait for the polish.
-- **A green CodeRabbit mark is not enough.** It is also green when the review was skipped. Only APPROVED on the last head counts.
-- **From now on merged trains also get their CodeRabbit review.** To keep the cost sane, trains are put together: one pull request about every six hours, at most 100 files. This takes the place of the rule of 15 December that only release pull requests are reviewed (Amit, 26 December: "I also need to see more approvals from Code Rabbit"). Ask by hand. `.coderabbit.yaml` stays as it is.
-- **The spending limit in CodeRabbit is Amit's,** and no agent changes it. Write the cost so far in the status. If CodeRabbit stops because of the limit: one line under NEEDS AMIT, and building goes on.
-- Ask for a second look only when the findings are repaired, never after every push.
-- **Do not push to a branch while its review runs.** Tried on #2338: a push in the middle ended the review without a verdict, and the message became "Review skipped". Take the review of the exact head, or ask again.
 - **Push often.** Every finished branch goes to GitHub at once, and `tempo-status.md` gets one line for each approval: part, head, number of findings, time.
-- The yes for going live is the one of 24 December (`tempo-weekend-loop.md`, step G), with all its conditions. **Two steps stay Amit's, for each release:** the `release-approved` label and the last merge.
+- The yes for going live is the one of 24 December (`tempo-weekend-loop.md`, step G), with all its conditions, and the chain above. **One step stays Amit's for each release: the `release-approved` label.** The guard on GitHub asks for his own mark on the exact commit, and no agent puts it there for him. After it, the lead does the last merge (EXTRAPOLATED from "push to production").
 - **Before the first real tester:** gate G-1 is passed or changed in writing by Amit (question 5), and the names of the keys on the live site are checked (SET or UNSET, never a value).
 
 ## 3. The rows
@@ -132,9 +151,10 @@ Paths are under `apps/web/` unless they start with another folder. Every row als
 | 9 | Say "plan my week" and get a week that fits | Week plan, with a button on Calendar. New: `components/week/**`, `lib/week/**`, `lib/server/ops/flow/week.ts`. Also `components/flow/Calendar.tsx` | A person with 12 open tasks and four fixed events presses "Plan my week". The six steps of PRD 16.4 come one by one. The plan has at most three things that matter and at most three tasks a day, and nothing lies over an event. Close at step 3, come back: it goes on there. Accept, reload: all there. Undo: the old week is back. Account B sees nothing | all but 10 and 22. After 22 | The steps: OPEN, question 1. The draft in PRD 16.4 is used until then |
 | 10 | Be asked by the coach to plan the week, on the evening you chose | Notifications, Reminders. `components/flow/Reach.tsx`, `lib/reach/**` | Choose today and a time five minutes from now. One message comes, and a tap opens step 1 of the week plan. Turn it off: next time nothing comes | all but 1, 2, 30. After 9 and 30 | No |
 | 11 | Say in one line what felt wrong, from any screen | "Tell us", instead of "Ask the founder", which only opens a mail program today. `components/flow/Settings.tsx`, `components/flow/Access.tsx`, `components/feedback/**` | On Calendar press "Tell us", write one line, send. It says thank you and goes back to the same place. The admin sees the line with the screen, the time and the person. A normal account cannot open that list. Nothing of the person's own pages or tasks is sent along | all but 12, 13, 31, 35. After 35 | What he wants to ask testers: OPEN, question 2 |
-| 35 | As a tester: have the premium plan for free. As Amit: give it with one press | Approvals, and one line in the person's own menu. `components/flow/Access.tsx`, `lib/access/**`, `lib/server/ops/flow/access.ts`, one migration | A new person signs up on the link and waits. The admin presses Approve, then "Give premium". The person reloads: "Premium, free. You are a tester." No card and no price is asked for. Reload, sign out and in: still there. Press "End premium": the person keeps every word they wrote. A normal account cannot give it to itself, also not by calling the server directly. A second person has nothing. Read the row back: who gave it, and when | all but 11 and 31. Before 11 | Later he may set an end date: OPEN, question 6 |
+| 35 | As a tester: have the $20 plan for free. As Amit: give a plan with one press | Approvals, and one line in the person's own menu. `components/flow/Access.tsx`, `lib/access/**`, `lib/server/ops/flow/access.ts`, one migration | A new person signs up on the link and waits. The admin presses Approve, then "Give the $20 plan". The person reloads: "The $20 plan, free. You are a tester." No card is asked for. Reload, sign out and in: still there. Amit's own account shows "The $50 plan". Nobody sees a tool that does not work yet, so live voice does not show. Press "End plan": the person keeps every word they wrote. A normal account cannot give itself a plan, also not by calling the server directly. Read the row back: who gave it, and when | all but 11 and 31. Before 11 and 36 | How long the gift lasts: OPEN, question 6 |
+| 36 | Use Tempo without one busy person using up the day for everybody | No screen of its own. `lib/ai/budget.ts`, one migration | Two limits, each with its own count: for every tester, and for Amit's side together (he, the agent account, all test runs). An invented tester reaches the limit: a calm sentence says when it goes on, and nothing they typed is lost. A second tester and Amit still get answers. Two requests at the same moment cannot pass the limit together. All older limit tests still pass | all but 35. After 35 | No. The numbers are in section 7 |
 
-**Rows 1 to 11 and row 35 are the minimum, by Monday.**
+**Rows 1 to 11, 35 and 36 are the minimum, by Monday.**
 
 ### Missing, for after the first testers
 
@@ -226,7 +246,7 @@ Checked by script on the file lists above.
 | `flow.css`, `ui.tsx`, `components/ui/**` | 23 only, and it goes first |
 
 - `docs/guide/` is shared, but each row writes only its own page.
-- **Only the lead opens frozen files:** `App.tsx`, `Zen.tsx`, `registry.tsx`, `routes.ts`, `ui.tsx`, `flow.css`, `package.json`, `bun.lock`. One small commit at the start of each stage, for rows 6, 8, 9, 11, 13, 14 and 35. Row 23 is the lead's own.
+- **Only the lead opens frozen files:** `App.tsx`, `Zen.tsx`, `registry.tsx`, `routes.ts`, `ui.tsx`, `flow.css`, `package.json`, `bun.lock`. One small commit at the start of each stage, for rows 6, 8, 9, 11, 13, 14, 35 and 36. Row 23 is the lead's own.
 - `convex/`, `.github/` and `apps/mobile/` stay closed. Rows 14 and 15 do not touch `apps/mobile`.
 - Migration numbers: the lead gives each row its own block before it starts.
 
@@ -294,11 +314,18 @@ Rules:
 
 They are in [PRD](../PRD.md), section 16.3. Rows 12 and 13 build exactly that, by 7 January. The $50 plan is not sold before live voice works.
 
-**Premium for testers (Amit, 26 December):** he approves a person and gives them a "quote unquote voucher" for the premium plan. EXTRAPOLATED: premium is everything that works in the app today; it costs nothing, asks for no card, never turns into a paid plan by itself, and lasts until he ends it. All testers together share the $5 a day for answers. If they reach it, the lead tells Amit; only he raises it.
+**Who has which plan in the test (AMIT, 26 December, 22:14):** every tester gets the **$20 plan** for free, his "voucher". Amit has the **$50 plan**. "Limit the usage to what the tools can actually do": a person only sees what really works. The gift asks for no card and never turns into a paid plan by itself.
+
+| AI use in the test | Limit | From |
+|---|---|---|
+| Each tester | $10 a month, and $1 a day | EXTRAPOLATED: OmniAgent's testers get half of the price of their plan. The same half of $20 |
+| Amit's side: he, the agent account, all tests | $20 a day at most, all together | AMIT, for OmniAgent, and "the same thing for TempoFlow" |
+
+Until row 36 is live there is one limit for everybody together. It is $5 a day now, and may go up to $20 while testers are in.
 
 ## 8. Limits
 
-All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: no change to tempoflow.dev except by the road in section 2b, at most $5 a day on answers, keys by name only, nothing deleted, no check made weaker, nothing personal in the repo.
+All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: no change to tempoflow.dev except by the road in section 2b, the limits of section 7 on answers, keys by name only, nothing deleted, no check made weaker, nothing personal in the repo.
 
 ## 9. Open for Amit
 
@@ -310,7 +337,7 @@ All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: no change
    - **No training, nothing kept: yes, in writing,** in [DeepInfra's terms, sections 5 and 7(b)](https://deepinfra.com/terms). It keeps some data where the law asks for it or against abuse.
    - **Europe: no.** Its own [article](https://deepinfra.com/blog/data-sovereignty-ai-open-weight-adoption) speaks of data centres in the United States. The terms name no place.
    - So the gate does not pass as it is written. Only Amit can change it. Until he answers: invented people only, except what he decides to type in himself.
-6. **How long premium lasts for a tester.** Until then: until he ends it.
+6. **How long the free plan lasts for a tester.** Until then: until he ends it.
 
 ## 10. Later
 

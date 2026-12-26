@@ -112,7 +112,8 @@ His words: "Update the plan so that we still get to the original goals by Monday
 
 - The files, the done check and the six steps of polish stand in the plan, section 3. The answers you had before stay valid.
 - Changing the look changes nothing a screen can do. Every older walk step still passes.
-- **Push each finished branch to GitHub at once.** CodeRabbit reviews it with its merge train. The lead on the server opens those pull requests; you repair what CodeRabbit finds in your files.
+- **The chain (AMIT, 22:14):** your other company says PASS, you push the branch at once and write READY. The lead on the server opens the pull request and asks CodeRabbit. You repair what it finds in your files, answer each thread with the commit that repairs it, and never push while its review runs. Every five approved branches go to the preview. A second CodeRabbit review comes before the live site.
+- **Plans in the test:** testers have the $20 plan for free, Amit the $50 plan. Never show a tool that does not work yet.
 - **After Monday you go on** with order 3 without a new yes. The credits of section 6 hold until Monday 09:00. Before that, write under NEEDS AMIT how many plan credits are left and what they pay for.
 - Builders: Claude first, Codex reviews first. A builder never reviews its own work.
 

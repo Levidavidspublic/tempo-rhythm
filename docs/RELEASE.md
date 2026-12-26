@@ -14,8 +14,9 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    `scope-guard`. CodeRabbit does not review these PRs.
    CodeRabbit reviews only PRs into `release`: the integration → release PR and recovery PRs ("Recover the live site").
    Nobody (agent or script) asks it to review any other PR.
-   **Changed by Amit, 26 December:** the parts that bring the December build into `integration`, and each merge train after it, are
-   reviewed too. An agent asks once for each head. See `docs/contracts/week-28-dec.md`, section 2b. Automatic re-review is off, so after every push to a PR
+   **Changed by Amit, 26 December, 22:14:** CodeRabbit reviews twice. First every branch, before it counts for the preview, and
+   the parts that bring the December build into `integration`. Then the release PR. Amit still adds `release-approved` on the
+   exact head. After that the lead may do the merge of step 4. See `docs/contracts/week-28-dec.md`, section 2b. Automatic re-review is off, so after every push to a PR
    into `release`, comment `@coderabbitai review` on it once to get a review of the new head commit.
 2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
 3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
