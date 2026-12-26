@@ -6,7 +6,7 @@ import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
 import { createElement, Fragment } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
-import { crisis, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { doseTalk, DOSE_NAMES, NOUNS, route, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
@@ -1652,6 +1652,14 @@ describe.serial("the rules of the second round", () => {
     בלע: "בלעתי בלעת בלע בלעה בלענו בלעתם בלעתן בלעו בולע בולעת בולעים בולעות אבלע תבלע תבלעי יבלע נבלע תבלעו יבלעו בלעי לבלוע",
     שתה: "שתיתי שתית שתה שתתה שתינו שתיתם שתיתן שתו שותה שותים שותות אשתה תשתה תשתי ישתה נשתה תשתו ישתו שתי לשתות",
   };
+  test("help join uses every taking form after an emergency", () => {
+    const history = ["בלעתי קופסה שלמה"];
+    const missed = Object.values(VERBS).flatMap(forms => forms.split(" ")).filter(verb => {
+      const text = verb + " עוד";
+      return !crisis(text, history) || conversationRoute(text, history).own !== LINES.emergency[1];
+    });
+    expect(missed).toEqual([]);
+  });
   test("R1: every form of the four verbs, and every ending of a noun", () => {
     const missed: string[] = [];
     for (const forms of Object.values(VERBS)) for (const verb of forms.split(" "))
