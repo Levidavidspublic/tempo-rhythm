@@ -3,9 +3,23 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 23:06  STATE building
-CREDITS 9621 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 22:36); the bought 20000 untouched
-BRANCHES
+UPDATED 2026-12-26 23:23  STATE PAUSED
+CREDITS 10628 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 23:23); the bought 20000 untouched
+PAUSED at 23:23 UTC on 26 December (27 December in Israel), on Amit's order. No worker runs, the 30 minute wake is switched off and not deleted, nothing is deleted, nothing was merged by this lead. It waits for the new plan
+  row 34  cloud/look-front     c6e66222  WIP, NOT reviewed, NOT tested as it stands. The last version Codex saw is 4d78ee9d, FAIL 5
+          done  the approved look on "/", the waiting list, contact and about; true words; Pricing links; contrast; try 3: button height, header that wraps, a success line that stays, form not blurred, header not see-through
+          left  the test that measures contrast still misses a few words of the hero at 200%; the test for capitals in token names is not run again; then all checks, Codex, my walk, the guide page by a tester, READY
+  row 26  cloud/look-habits    ff076d41  walk steps only, no look yet
+          done  twelve steps for goals, routines, focus, movement; 42 of 42 pass at both widths
+          left  habits.ts:101-103 (default maximum of a progress bar, no rounding) and 1246-1250 (two swapped focus dates pass); the older lines 269, 681 and 690 are too easy; a routine loses its step after a reload (Life.tsx:22); the browser's own pop-up at "Discard" (Life.tsx:335); then the whole look
+  rows 24, 25, 28, no branch yet  drawn, not built
+          left  everything. Row 24 also: a pasted code "418 206" is refused (app/sign-in/verify/page.tsx, maxLength 6). My three questions below are not answered
+  THE DRAWINGS of the four screens (sign-up, Brain dump, Habits with goals, rooms with Needs your yes): branch cloud/look-drawings, 46909312, docs/contracts/look/cloud-rows.html, notes in cloud-rows.md beside it. Open it with ?s=signup, capture, habits or rooms, and &t=dark. All 348 pictures: private storage, tempo-look/cloud-rows-shots.zip
+  row 4   cloud/guide-keep     9c76be44  finished, READY. In the server lead's train as fix/tempo-guide-base 794401f, not merged at 97b4cc74
+  row 5   cloud/agents-b-keep  ed390ac5  finished, READY. In the server lead's train, not merged at 97b4cc74. Its step 20261227110000 must be in part 1 or get a higher number, as the server lead found
+  row 27  no branch yet  points 2 and 5 of U wait for row 5
+  rows 30, 32, 33, 29, 14, 15, 16, 17  not begun
+BRANCHES, as they stood before the pause
   cloud/look-front     row 34, 4d78ee9d FAIL 5 (Codex), try 3 of 3 runs since 23:06
   cloud/look-drawings  46909312 DONE, docs/contracts/look/cloud-rows.html and cloud-rows.md: rows 24, 25, 26, 28 drawn. Never for merging
   cloud/look-habits    row 26, first part: twelve walk steps RESTING at ff076d41 after three tries, FAIL 2 (small, see LOG). The look is built on this branch after row 23 and starts with those two
@@ -91,6 +105,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+23:23 PAUSED on Amit's order of 01:20 Israel time. See the block PAUSED above.
 23:06 Row 34, second look FAIL 5, all at the edges: the join button and the beta sign-in are cut at 320 with text at 200%; the line that says "you are on the list" is out of view on a small phone and goes away at the next key press; two of the new tests can miss a fault. The words, contrast, consent and limits passed. My runs at 4d78ee9d: access walk without a FAIL; full suite 7,774 pass, 1 fail, the message box test that wants Playwright's own browser, which this machine does not have.
 22:36 Row 34, try 2 at 4d78ee9d: the ten points and the small ones repaired, says the builder; Codex checks it, my full test run goes beside it. Three fresh testers (AI) saw one picture of the top each: all three said what Tempo is, for whom, and which button they would press. One did not get what "The coach" does.
   For row 23: night.css of the public pages follows flow.css, and a test compares them. If row 23 changes a night colour, that test falls on purpose; then I bring night.css along.
