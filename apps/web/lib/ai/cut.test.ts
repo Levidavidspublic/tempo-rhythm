@@ -57,3 +57,13 @@ test("the provider's word for it is read: words are trimmed, JSON is left as it 
   expect((await ask("One.", "stop")).cut).toBeUndefined();
   await expect(ask(null, "stop")).rejects.toMatchObject({ code: "bad_response" });
 });
+test("a block in any fence is whole or gone", () => {
+  for (const [cut, whole] of [
+    ["Done.\n~~~text\nunfinished.", "Done."],
+    ["Done.\n````md\n```js\na.\n```\nstill open.", "Done."],
+    ["Done.\n```js\n~~~\na.", "Done."],
+    ["Done.\n~~~text\nfinished.\n~~~", "Done.\n~~~text\nfinished.\n~~~"],
+    ["Done.\n````md\n```js\na.\n```\n````\nMore. And", "Done.\n````md\n```js\na.\n```\n````\nMore."],
+    ["It costs ~~10~~ 8. And", "It costs ~~10~~ 8."],
+  ]) expect([cut, wholeSentences(cut)]).toEqual([cut, whole]);
+});
