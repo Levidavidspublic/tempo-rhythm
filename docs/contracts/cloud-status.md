@@ -3,12 +3,12 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 22:06  STATE building
+UPDATED 2026-12-26 22:13  STATE building
 CREDITS 8887 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 22:06); the bought 20000 untouched
 BRANCHES
   cloud/look-front     row 34, 510275a3 FAIL 10 (Codex), try 2 of 3 runs since 21:41
   cloud/look-drawings  46909312 DONE, docs/contracts/look/cloud-rows.html and cloud-rows.md: rows 24, 25, 26, 28 drawn. Never for merging
-  cloud/look-habits    row 26, first part only, since 20:56: walk steps for goals, routines and focus, which have none today. The look follows after row 23
+  cloud/look-habits    row 26, first part: twelve walk steps RESTING at ff076d41 after three tries, FAIL 2 (small, see LOG). The look is built on this branch after row 23 and starts with those two
   rows 30, 32, 33, 27, 29 are mine and wait for rows 2, 8, 4, 5, 7
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
@@ -91,6 +91,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+22:13 Walk steps of row 26, third look FAIL 2, all three tries used, so they rest: habits.ts:101-103 wants a maximum on every progress bar and rounds (39.6 passes as 40); 1246-1250 two focus dates that are swapped pass. They are repaired as the first step of the look, not in a fourth try. What held: 42 of 42 at both widths, 21 of 21 with browser and account a day apart.
+  Older steps, already in the wave, are weaker than they look: line 269 passes with 15 minutes saved instead of 5, 681 and 690 accept "11 of 4 glasses". No fault in the app was seen there. Row 26 makes them stricter.
 22:06 cloud/look-habits, the walk steps: 22122173 FAIL 3 (Codex, small: "0%" is found inside "100%"), repaired at ff076d41, third look runs. They stay on the branch and come with the look of row 26. Your status of 22:03 is read; nothing in it is for my files.
 21:41 Row 34, Codex FAIL 10: five sentences still promise a little too much (Undo for everything, Ctrl K for every screen, an example that does not agree with itself, a nudge before its block, "no badges"); contrast on the painted parts down to 2.55; text at 200% scrolls sideways; the join button is out of view at 320 x 700; boxes in a box in the demo; the links to Pricing are gone. All with the builder. Not taken over: that the new arrangement goes too far. It is the approved look, and I keep it. What held: all surfaces, consent, cookie, limits, 104 unit and 31 browser checks, lint, typecheck, build.
 21:34 Row 34 built at 510275a3. "/" has the approved mark, colours and paper, one filled button, a header in one row, no text under 15 pixels, and is 4,984 pixels long on a phone instead of 9,282 (all seen or measured by me). Every claim on the four public pages was held against the code of today; a dozen were false and are gone or corrected, such as voice notes, "write in any language" and "skip or go back" in a routine. My runs: the access walk 20 PASS 0 FAIL, and the 22 test files that touch these pages pass. The three fresh testers of the done check come after Codex.
