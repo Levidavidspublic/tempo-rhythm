@@ -1,11 +1,12 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
+import { keepTaskLabel } from "@/lib/ai/keep-task";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
-import { ChatArtifactView } from "./ChatArtifact";
+import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
@@ -14,13 +15,14 @@ export type CoachTools = {
   storageKey: string;
   mock: boolean;
   text: string;
-  write: (text: string) => void;
+  write: (text: string, fromMessage?: boolean) => void;
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
   tools: (unread: boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
+  actionSaved?: boolean;
 };
 
 const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
@@ -120,6 +122,31 @@ export function CoachThread({
     following.current = true;
     onSend();
   }
+  const [conflict, setConflict] = useState(false);
+  useEffect(() => {
+    if (!conflict) return;
+    const timer = setTimeout(() => setConflict(false), 4000);
+    return () => clearTimeout(timer);
+  }, [conflict]);
+  function keepTask(text: string) {
+    const label = keepTaskLabel(text);
+    if (!label) return null;
+    return (
+      <Button
+        className="link"
+        aria-disabled={busy || props.uploading}
+        onClick={() => {
+          if (busy || props.uploading) return;
+          if (input && input.trim() !== text) return setConflict(true);
+          setConflict(false);
+          onInput(text, true);
+          show("draft");
+        }}
+      >
+        {label}
+      </Button>
+    );
+  }
   const draft = panel === "draft";
   const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
@@ -131,6 +158,7 @@ export function CoachThread({
         {announcement && `Coach: ${announcement}`}
       </span>
       <div className="coach-head">
+        {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
         {!mock && (
           <>
@@ -225,9 +253,10 @@ export function CoachThread({
                 <p className="tp-msg__text" dir="auto">
                   {turn.content}
                 </p>
+                {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
-                    {turn.artifact && <ChatArtifactView artifact={turn.artifact} />}
+                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
                         {[
@@ -251,6 +280,7 @@ export function CoachThread({
         <UploadChips uploads={props.uploads ?? []} />
       </div>
       {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
+      {coach.actionSaved && <output>Action saved.</output>}
       {phase && <output aria-live="polite">{phase}</output>}
       {props.error && (
         <div className="line" role="alert">
@@ -280,7 +310,10 @@ export function CoachThread({
           placeholder="Write to your coach"
           value={input}
           readOnly={busy}
-          onChange={(e) => onInput(e.target.value)}
+          onChange={(e) => {
+            setConflict(false);
+            onInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
               e.preventDefault();
@@ -337,6 +370,7 @@ export function CoachThread({
               type="submit"
               aria-label="Send"
               disabled={!canSend}
+              disabledReason={mock ? "Chat is off in practice." : draft ? "Finish drafting first." : !input.trim() ? "Write a message first." : undefined}
             >
               <ArrowUp />
             </Button>
