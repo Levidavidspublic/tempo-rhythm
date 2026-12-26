@@ -322,3 +322,12 @@ After the review FAIL 4 at 971a24c.
 - A waiting card without a real id or a time is not drawn.
 - After a sign-out the words, the files and the kept import text are gone in every tab of that person, and no tab asks before a reload.
 - "This plan used" is not shown for now. The server still keeps what a plan used (`plan` in `flow_self`).
+
+## fix/tempo-plan-room
+
+- **Why a plan did not come:** the plan asked for 2,000 tokens, and the model's own thinking counts in them. A cut JSON is thrown away in `chatWithBudget`, after it was paid for and after the help and medicine marks in it were read. `makePlan` only caught an error of its second call, so an error of the first one ended it, and no second call was made.
+- **The room is 5,000 tokens** for each of the two calls. The longest whole answer seen took 1,909 and the cut ones stopped at 2,000, so twice the longest is 4,000. `estimateUsd` counts this room, so the money for all of it is set aside before each call, inside the one limit of the day.
+- **A first answer that is cut, empty or too slow leads to one second call** with less thinking (`fast`) and a smaller order: one or two items, short reasons. A first answer that could be read, but has items that do not fit, still gets its list of what was wrong. That second call uses `fast` too, because less time is left.
+- **One minute for all of it.** The first call is stopped after 37 seconds, the second one 58 seconds after the request came in. Two seconds are for saving the cards. A call that was stopped is not sent again.
+- A half answer is never used, also not the whole items in it.
+- With the pretend model only. How often a real model needs the second call, and whether it thinks less with `fast`, is UNKNOWN.
