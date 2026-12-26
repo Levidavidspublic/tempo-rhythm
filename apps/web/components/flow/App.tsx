@@ -347,10 +347,11 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     setFailure(undefined);
     setSaved(false);
     try {
-      await write();
+      const out = (await write()) as { proposal?: { status?: string } } | undefined;
       if (!active.current || (!fromCoach && seq !== gen.current)) return;
       after?.();
-      setSaved(true);
+      // The server refused, and the card says why. Then nothing was saved.
+      setSaved(out?.proposal?.status !== "rejected");
       await currentLoad.current();
     } catch (e) {
       if (!active.current || (!fromCoach && seq !== gen.current)) return;

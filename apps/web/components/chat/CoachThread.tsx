@@ -1,3 +1,5 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
@@ -19,7 +21,7 @@ export type CoachTools = {
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
-  tools: (unread: boolean) => ReactNode;
+  tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
   actionSaved?: boolean;
@@ -30,6 +32,8 @@ const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
 export function CoachThread({
   coach,
   history,
+  inlineHelp,
+  stopForHelp,
   phase,
   announcement,
   limited,
@@ -39,6 +43,8 @@ export function CoachThread({
 }: UniversalChatViewProps & {
   coach: CoachTools;
   history: ReactNode;
+  inlineHelp?: ReactNode;
+  stopForHelp: () => boolean;
   onNew: () => void;
   phase: string;
   announcement: string;
@@ -58,12 +64,12 @@ export function CoachThread({
   const wasHelping = useRef(false);
   const previousPanel = useRef(panel);
   useLayoutEffect(() => {
-    if (wasHelping.current && !props.help) box.current?.focus();
+    if (wasHelping.current && !props.help && !inlineHelp) box.current?.focus();
     else if (previousPanel.current && !panel && document.activeElement === document.body)
       box.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
-    wasHelping.current = !!props.help;
-  }, [panel, props.help]);
+    wasHelping.current = !!(props.help || inlineHelp);
+  }, [panel, props.help, inlineHelp]);
   const bottom = useCallback(() => {
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")
@@ -148,8 +154,37 @@ export function CoachThread({
     );
   }
   const draft = panel === "draft";
+  const failed = (!!props.error && phase === "Answer failed.") || !!last?.modelFailed;
   const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
+  // On a small phone the failure and its actions scroll with the answer.
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const phone = window.matchMedia("(max-width: 360px)");
+    const resize = () => setCompact(phone.matches);
+    resize();
+    phone.addEventListener("change", resize);
+    return () => phone.removeEventListener("change", resize);
+  }, []);
+  const inThread = compact && failed && !panel;
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
+  const feedback = (
+    <>
+      {phase && <output aria-live="polite">{phase}</output>}
+      {props.error && (
+        <div className="line" role="alert">
+          {props.error}
+          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {!busy && phase && retryable && (
+            <Button onClick={() => {
+              box.current?.focus();
+              onSend();
+            }}>Try again</Button>
+          )}
+        </div>
+      )}
+      {failed && panel !== "step" && <div className="line"><HelpDoor failure /></div>}
+    </>
+  );
   return (
     <>
     {props.help && <div className="coach-space">{props.help}</div>}
@@ -205,7 +240,7 @@ export function CoachThread({
           history
         ) : panel ? (
           <>
-            {tools(unread)}
+            {tools(unread, stopForHelp)}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -251,11 +286,12 @@ export function CoachThread({
             >
               <MessageContent>
                 <p className="tp-msg__text" dir="auto">
-                  {turn.content}
+                  {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
+                    <ReplyHelp text={turn.content} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
@@ -278,22 +314,11 @@ export function CoachThread({
         {props.uploading && <output>Adding a file…</output>}
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />
+        {inThread && feedback}
       </div>
       {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
       {coach.actionSaved && <output>Action saved.</output>}
-      {phase && <output aria-live="polite">{phase}</output>}
-      {props.error && (
-        <div className="line" role="alert">
-          {props.error}
-          {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
-          {!busy && phase && retryable && (
-            <Button onClick={() => {
-              box.current?.focus();
-              onSend();
-            }}>Try again</Button>
-          )}
-        </div>
-      )}
+      {!inThread && feedback}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
       <form
         data-component="Composer"
@@ -321,6 +346,7 @@ export function CoachThread({
             }
           }}
         />
+        {inlineHelp}
         <div className="coach-row">
           {!mock && (
             <Input
@@ -351,6 +377,7 @@ export function CoachThread({
               onChange={(e) => props.onIntensity(e.target.value as Intensity)}
             />
           )}
+          {!failed && panel !== "step" && <HelpDoor />}
           {busy && phase ? (
             <Button
               key="stop"

@@ -1,12 +1,15 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
-import { ASK_NAME, aboutMinutes, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
-import { fail, type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
+import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
+import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { normalize } from "./Memory";
+import { doseSentence } from "@/lib/ai/dose";
+import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { Nowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
@@ -14,24 +17,7 @@ import { SkillCoach } from "./Skills";
 import { Button, Field, Select, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
-export function crisis(input: string) {
-  return /suicid|kill (myself|me)|end (my life|it all)|self[ -]?harm|hurt(ing)? myself|want to die|don['’]?t want to live|להתאבד|אובדנ|התאבדות|למות|לפגוע בעצמי|לשים קץ לחיי|להרוג את עצמי|לא רוצה לחיות/i.test(
-    normalize(input)
-  );
-}
-function Help({ clear }: { clear: () => void }) {
-  return (
-    <section role="alert">
-      <h2>Help is available</h2>
-      <p>
-        If you are in danger or thinking of hurting yourself, contact your local emergency number
-        now. Reach out to someone you trust. In Israel, call 101 for an emergency or 1201 for
-        emotional support.
-      </p>
-      <Button onClick={clear}>Clear text</Button>
-    </section>
-  );
-}
+export { crisis };
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
 function Stuck() {
@@ -72,8 +58,19 @@ function Stuck() {
     if (step) heading.current?.focus();
   }, [step]);
 
+  const title = tasks.find((task) => task._id === taskId)?.title ?? "";
+  const gate = useHelpGate();
+  const field = useRef<HTMLInputElement>(null);
+  const worried = gate.read(text, [title], title);
+  const [closed, close] = useState(false);
   async function ask(nextDone: string[], nextTooBig: string[]) {
     if (busy) return;
+    if (worried) {
+      close(false);
+      if (worried.hint) return;
+      show({ firstStep: doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
+      return;
+    }
     setBusy(true);
     warn("");
     try {
@@ -87,6 +84,7 @@ function Stuck() {
           tooBig: nextTooBig,
         }),
       });
+      if (typeof next.firstStep !== "string" || !next.firstStep.trim()) throw Error("Missing step");
       setDone(nextDone);
       setTooBig(nextTooBig);
       show(next);
@@ -110,19 +108,29 @@ function Stuck() {
     event.preventDefault();
     void ask([], []);
   };
-  if (crisis(text)) return <Help clear={() => write("")} />;
+  const emergency = emergencyAnswer(step?.firstStep);
+  function closeHelp() {
+    gate.close(worried);
+    requestAnimationFrame(() => field.current?.focus());
+    close(true);
+    show(undefined);
+  }
   const naming = step?.askNext === ASK_NAME;
   return (
+    <>
     <section className="coach-stuck" aria-busy={busy}>
       {step && (
         <div className="coach-step">
-          <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>
+          {!step.alone && <small>{done.length ? `Step ${done.length + 1}` : "First step"}</small>}
           <h2 ref={heading} tabIndex={-1} dir="auto">
-            {step.firstStep}
+            <AnswerText text={step.firstStep} />
           </h2>
-          <p className="quiet">
-            {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}
-          </p>
+          <ReplyHelp text={step.firstStep} />
+          {!step.alone && (
+            <p className="quiet">
+              {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}
+            </p>
+          )}
         </div>
       )}
       {!step && <h2>Stuck on something?</h2>}
@@ -132,7 +140,7 @@ function Stuck() {
             <Select
               label="Which task?"
               value={tasks.some((t) => t._id === taskId) ? taskId : ""}
-              onChange={(e) => pick(e.target.value)}
+              onChange={(e) => { gate.reset(); close(false); pick(e.target.value); }}
               items={{
                 "": "Something else",
                 ...Object.fromEntries(tasks.map((t) => [t._id, t.title])),
@@ -140,15 +148,19 @@ function Stuck() {
             />
           )}
           <Field
+            ref={field}
             label="What is in the way? (optional)"
             value={text}
             maxLength={1000}
-            onChange={(e) => write(e.target.value)}
+            onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
+          {worried && !closed && <Help hint={worried.hint} close={closeHelp} typing />}
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>
         </form>
+      ) : step.alone ? (
+        <Button onClick={emergency ? closeHelp : restart}>Close</Button>
       ) : (
         <div className="line">
           <Button
@@ -168,7 +180,7 @@ function Stuck() {
       )}
       {busy && <output>Finding one small step…</output>}
       {problem && <p role="alert">{problem}</p>}
-      {step && done.length > 0 && (
+      {step && !step.alone && done.length > 0 && (
         <div>
           <h3>Done so far</h3>
           <ul>
@@ -181,6 +193,8 @@ function Stuck() {
         </div>
       )}
     </section>
+    <HelpDoor failure={!!problem || fallbackStep(step?.firstStep)} />
+    </>
   );
 }
 
@@ -286,7 +300,6 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const oneTask = taskMode === "one";
   const titles = oneTask ? [text] : lines;
   const tooLong = proposal === "tasks" && titles.some(title => title.length > 500);
-  const help = crisis(text) ? <Help clear={() => write("")} /> : null;
   const starters = (waiting: boolean) => (
     <div className="coach-start">
       <p>
@@ -303,7 +316,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       {waiting && <p>Wait for Coach to finish before drafting an action.</p>}
     </div>
   );
-  const tools = (unread: boolean) => panel && (
+  const tools = (unread: boolean, stopForHelp: () => boolean) => panel && (
     <div className="stack coach-tools">
       <div className="line">
         <Button className="link" onClick={() => toggle("")}>
@@ -383,10 +396,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
                 className="primary"
                 disabled={tooLong}
                 disabledReason="Shorten the long task before saving."
-                onClick={() =>
+                onClick={() => {
+                  if (stopForHelp()) return;
                   run(
                     async () => {
-                      if (crisis(text)) return fail("validation");
                       if (proposal === "tasks")
                         return client.addPlan(
                           uid,
@@ -409,8 +422,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       savedAction(true);
                       show("");
                     }
-                  )
-                }
+                  );
+                }}
               >
                 Accept and save
               </Button>
@@ -473,7 +486,6 @@ function Conversation({ storageKey }: { storageKey: string }) {
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError, actionSaved }}
-      help={() => help}
       cards={(state) => <Cards {...state} />}
     />
   );

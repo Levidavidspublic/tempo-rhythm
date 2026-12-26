@@ -3,6 +3,8 @@
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
 import { agentSession } from "../access/visit";
+import { withoutMedicineIn } from "./dose";
+import { HELP_MARK, markOf, MarkError, stampDose } from "./dose-lines";
 import { priceFor } from "./prices";
 import {
   buildChatBody,
@@ -11,6 +13,7 @@ import {
   chat,
   INTENSITY_SETTINGS,
   isFakeMode,
+  ProviderError,
   type ProviderDeps,
 } from "./provider";
 
@@ -100,9 +103,11 @@ export function dailyCapUsd(env: Record<string, string | undefined>): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_BUDGET_USD;
 }
 
+/** What is really sent. Every call to a model goes through chatWithBudget, so every one has the medicine rule (dose.ts). */
+const withRule = (input: ChatInput): ChatInput => ({ ...input, messages: stampDose(input.messages) });
 /** The prompt in tokens, at most: one for each byte of everything that is sent. A token is never less than a byte. */
 const promptTokens = (input: ChatInput, model: string) =>
-  Buffer.byteLength(JSON.stringify(buildChatBody(input, model, true)));
+  Buffer.byteLength(JSON.stringify(buildChatBody(withRule(input), model, true)));
 
 /** The most one call can cost: that prompt in, and all the tokens the answer may use. Rounded up, never down. */
 export function estimateUsd(input: ChatInput, model: string): number {
@@ -117,6 +122,8 @@ export type BudgetOptions = {
   ledger: Ledger;
   deps?: ProviderDeps;
   app?: string;
+  /** Only for a job. */
+  keepsMedicine?: true;
 };
 
 const liveEnvDeps = (): ProviderDeps => ({
@@ -174,7 +181,16 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
   return { state, send };
 }
 
-export async function chatWithBudget(input: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+/** The second layer: the model says that this is about a medicine. It was paid for, and nobody gets the answer. */
+function unmarked(out: ChatOutput): ChatOutput {
+  const mark = markOf(out.text);
+  if (mark) throw new MarkError(mark === HELP_MARK ? "help" : "medicine");
+  return out;
+}
+
+/** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
+export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+  const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
@@ -187,7 +203,7 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
       { estimate: estimateUsd(input, "practice") }
     );
     if (recorded && !recorded.ok) throw new BudgetError();
-    return chat(input, deps);
+    return unmarked(await chat(withRule(input), deps));
   }
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   const most = estimateUsd(input, model);
@@ -195,7 +211,7 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
-    out = await chat(input, { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
+    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
   } catch (error) {
     if (paid?.state.refused) throw paid.state.refused;
     throw error;
@@ -217,5 +233,8 @@ export async function chatWithBudget(input: ChatInput, options: BudgetOptions): 
     },
     hold ? { hold } : undefined
   );
+  unmarked(out);
+  // Half a JSON is no answer, also when it can be read. It was paid for all the same.
+  if (out.cut && input.json) throw new ProviderError("bad_response");
   return out;
 }
