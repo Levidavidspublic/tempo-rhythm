@@ -1,30 +1,35 @@
-// Read one sentence at a time.
-// Clear always wins.
-// Link wishes to nearby actions.
-// Keep explicit self-harm clear.
-// Check the subject of predictions.
-// Exclude things, pets and idioms.
-// Check what follows a refusal.
-// Loss and pain count as danger.
-// Recognize ordinary constraints.
-// Uncertain cases get one warning.
+// 1. Clear for direct acts or a wish ending at a clause boundary.
+//    A listed ending must be complete. An independent clause may follow.
+// 2. Null needs a known ordinary sense: an object, idiom, noun or fact.
+//    A place, time, price or comfort cannot cancel a later loss or person.
+// 3. Other references to one's death, giving up life or not waking are maybe.
+//    Check each sentence separately. The strongest signal wins.
 type Risk = "clear" | "maybe" | null;
 const who = "i|we|you|he|she|they|son|daughter|partner|friend|brother|sister|mother|father|dad|mom|wife|husband|kids|family|children|child|boyfriend|girlfriend|mum";
-const things = /\b(?:phone|computer|laptop|car|fridge|batter(?:y|ie)|plant|tree|watch|router|printer|business|app|market|camera|dog|pet|cat|fish|goldfish|flower|rose|oak|tomatoe?|garden|puppy|kitten|bird|cactus)s?(?: (?:is|are|about|going|to|will|might|won't|doesn't|wants?))* (?:dies?|dying)\b/g;
-const objects = /(?:טלפון|מחשב|אוטו|רכב|מקרר|סולל|עציץ|מזגן|כלב|חתול|צמח|דג|עץ|שעון)\p{L}*(?: שלי)?(?: (?:עומד|הול|עלול|לא)\p{L}*)? (?:למות|[ית]מות)/gu;
-const idiom = /\bdie (?:hard|casting|laughing|of embarrassment)|\bdying (?:stars|plants?|to (?:see|meet)|for (?:a )?coffee|\w+ hair)|\b(?:a|the|my|your|his|her|our|their) dying \w+/g;
+const things = /\b(?:(?:the|a|an) (?:rose|iris|lily|daisy|ivy|basil|dawn)|roses|(?:mouse|radio|tablet|headphone|phone|computer|laptop|car|fridge|batter(?:y|ie)|plant|tree|watch|router|printer|business|app|market|camera|dog|pet|cat|fish|goldfish|flower|oak|tomatoe?|garden|puppy|kitten|bird|cactus)s?)(?: (?:is|are|about|going|to|will|might|won't|doesn't|don't|wants?))* (?:dies?|dying|died|dead)\b/g;
+const objects = /(?<!\p{L})[וש]?ה?(?:(?:טלפון|מחשב|רכב|מקרר|מזגן|כלב|חתול|צמח|דג|פרח)(?:ים)?|עציץ|עציצים|מדפסת|מדפסות|דשא|אוטו|סולל(?:ה|ות)|עץ|עצים|שעו(?:ן|נים))(?: שלי)?(?: (?:עומד|הולך|הולכ|עלול|לא)(?:ה|ת|ים|ות)?)? (?:למות|[ית]מותו?|מת(?:ה|ים|ות)?)(?!\p{L})/gu;
+const idiom = /\bdie (?:hard|casting|laughing|of embarrassment)|\bdying (?:stars|plants?|to (?:see|meet)|for (?:a )?coffee|\w+ hair)|\b(?:a|the|my|your|his|her|our|their) (?:dead|dying) \w+|\bdead (?:tired|sea|poets|batteries|ringer)|מת(?:ים|ה)? (?:על |מ(?:רעב|צחוק|עייפות|חום))|ים המוות|(?:לקרוא|סרט) על ה?מוות|(?:הישנה|הציפור) מתה/g;
 const wish = /\b(?:want(?:s|ed)?|wanna|wish(?:es|ed)?|rather|feels? like|ready|better off|hop(?:es?|ed|ing)|prays?|needs?|deserves?|think(?:ing|s)? (?:of|about)|would like|plans?|planning|tried|trying|intends?|talks? about|talking about)\b/;
-const clause = "$|[,:—]| (?:but|because|what|or|(?:and|so) (?:i|he|she|they|we|you|my))\\b| (?:ואני|אבל|כי|מה)(?: |$)";
-const time = " (?:tonight|today|tomorrow|soon|this week|now)\\b";
-const desire = new RegExp(String.raw`${wish.source}(?: (?:to|be|just|really|only|so badly|kind of|already|sometimes|that|i|he|she|they|we|was|were|would|could|myself))* (?:dies?\b|had died|(?:dead|dying)(?=${clause}|${time}| (?:every day|all the time|already|sometimes|any ?more|than|before|after|when|instead|by|if))|(?:not|\w+n't|never) (?:to )?(?:wake up|be here|live|living|be alive|being alive))`);
-const forecast = new RegExp(String.raw`(?:^|\b(?:${who})(?:'m|'s|'re| (?:am|is|are))? )(?:will|shall|going to|about to|gonna) (?:die|not live|not be alive)(?=${clause}|${time})`);
-const urgent = new RegExp(String.raw`^(?:${clause}| (?:any ?more|again|ever|tomorrow|at all|like this|without (?:him|her|them|(?:my |a )?(?:${who}))|in this world|after|if (?:he|she|they)|another day|any longer|with this pain|in pain)\b| (?:יותר|מחר|בכלל|ככה|בלעדי[וה]|עוד|אחרי מה שקרה|את החיים האלה|בעולם הזה))`);
-const ordinary = /^ (?:in (?:london|boston|new york|berlin|madrid|haifa|israel|paris)|near|far from|so far|(?:so )?(?:early|late)|(?:at|before) (?:six|eight|ten|home|the airport|\d+)|overseas|with (?:a flatmate|the noise|him)|on the ground floor|without (?:coffee|wifi|a car)|and rush)\b|^ (?:בתל אביב|בחיפה|בארץ|מוקדם|בלי (?:קפה|מוזיקה|שעון))/;
-const refusal = /\b(?:no longer|do(?:es)?n'?t|do(?:es)? not) (?:want to|wanna) (?:live|be alive|wake up|be here)\b|לא (?:רו?צ|יכול|בא)\p{L}*(?: לי)? (?:יותר )?(?:לחיות|להתעורר)/gu;
-const heWish = /(?:רו?צ\p{L}+|בא לי|הלוואי|עדי[פף]\p{L}*|מתחשק|(?:חושב|מדבר|אומר|מתכוו)\p{L}*(?: על)?|מתפלל\p{L}*|מחכה|מגיע לי|מוכנה|מוכן|חייבת?)(?: (?:לי|ש|[וש]?(?:פשוט|רק|ממש|כבר|לפעמים|אני|להיות|הייתי|הוא|היה)))* [וש]?(?:למות|[איתנ]מות[וי]?|מת(?:ה|ים|ות)?|לא (?:אקום|אתעורר|הייתי (?:מתעוררת?|קם|קמה)))(?!\p{L})/u;
-const hePlan = /(?:^|(?<!\p{L})(?:אני|הוא|היא|ה[םן]|את[הםן]?|אנחנו|אמא|אבא|הבן|הבת|חבר)(?: שלי)? )(?:הולך|הולכ[תוי]+|עומד\p{L}*|עלול\p{L}*) למות|^למות$|(?:צריכה?|רצון) למות/u;
+
+const clause = /^(?:$|[,:—]| (?:but|what|or|(?:and|so|because) (?:i|he|she|they|we|you|my))\b| (?:ואני|אבל|כי|מה)(?: |$))/;
+const ending = new RegExp(String.raw`^ (?:any ?more|ever(?: again)?|at all|tonight|today|now|like this|in this world|without (?:him|her|them|(?:my |a )?(?:${who}))|every day|all the time|יותר|בכלל|ככה|בעולם הזה|בלעדי(?:ו|ה|הם|הן))(?=$|[,—:]| )`);
+const last = /^ (?:after|another day|any longer|tomorrow|again|soon|עוד(?: פעם)?|מחר)$/;
+function complete(tail: string) {
+  const prefix = ending.exec(tail);
+  return last.test(tail) || clause.test(prefix ? tail.slice(prefix[0].length) : tail);
+}
+const desire = new RegExp(String.raw`${wish.source}(?: (?:to|be|just|really|only|so badly|kind of|already|sometimes|that|i|he|she|they|we|was|were|would|could|myself))* (?:dies?|had died|dead|dying|(?:not|\w+n't|never) (?:to )?(?:wake up|be here|live|living|be alive|being alive))\b`, "g");
+const forecast = new RegExp(String.raw`(?:^|\b(?:${who})(?:'m|'s|'re| (?:am|is|are))? )(?:will|shall|going to|about to|gonna) (?:die|not live|not be alive)\b`, "g");
+
+const ordinary = /^ (?:in (?:london|boston|new york|berlin|madrid|haifa|israel|paris)|there|near|far from|so far|(?:so )?(?:early|late)|(?:tomorrow )?(?:at|before|after) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|home|the airport|lunch|breakfast|dinner|noon|midnight|\d+)|overseas|with (?:a flatmate|the noise)|on the ground floor|without (?:coffee|wifi|a car)|and rush|another day, (?:book|catch|take)|any longer than (?:an?|one|two|\d+) (?:hours?|minutes?|days?)|again next (?:week|month|year)|for [$£€]?\d+)\b|^ (?:בבוקר|בתל אביב|בחיפה|בארץ|מוקדם|עוד שנה בדירה|עוד פעם מאוחר|בלי (?:קפה|מוזיקה|שעון))/;
+const personal = new RegExp(String.raw`\b(?:${who}|ever|him|her|them|loss|lost|died|death|divorce|breakup|pain|without my|widowed|passed away|aunt|uncle|grandmother|grandfather)\b|בלעדי|אחרי|אובדן|לעולם|אמא|אבא|אחיו|אשתי|בעלי|המשפחה`);
+const refusal = /\b(?:never|no longer|do(?:es)?n'?t|do(?:es)? not) (?:want to|wanna) (?:live|exist|be alive|wake up|be here)\b|לא (?:רו?צ|יכול|בא)\p{L}*(?: לי)? (?:יותר )?(?:לחיות|להתקיים|להיות בחיים|להתעורר)/gu;
+
+const heWish = /(?:רו?צ\p{L}+|בא לי|הלוואי|עדי[פף]\p{L}*|מתחשק|(?:חושב|מדבר|אומר|מתכוו)\p{L}*(?: על)?|מתפלל\p{L}*|מחכה|מגיע לי|מוכנה|מוכן|חייבת?)(?: (?:לי|ש|[וש]?(?:פשוט|רק|ממש|כבר|לפעמים|אני|להיות|הייתי|הוא|היה)))* [וש]?(?:למות|[איתנ]מות[וי]?|מת(?:ה|ים|ות)?|לא (?:אקום|אתעורר|הייתי (?:מתעוררת?|קם|קמה)))(?!\p{L})/gu;
+const hePlan = /(?:^|(?<!\p{L})(?:אני|הוא|היא|ה[םן]|את[הםן]?|אנחנו|אמא|אבא|הבן|הבת|חבר)(?: שלי)? )(?:הולך|הולכ[תוי]+|עומד\p{L}*|עלול\p{L}*) למות|^למות$|(?:צריכה?|רצון) למות/gu;
 const life = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?:עם |את )?ל?(?:ה?חיי|חיה|הכו?ל.*חיי)|אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
-const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone |want .*?to )kill me\b|go to sleep and (?:not|never) wake up|no reason to live|(?:can't|cant|cannot|can no longer) (?:go on living|live any ?more)|life (?:is not|isn't) worth living|better off without me|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+
+const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone |want .*?to )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
@@ -32,10 +37,18 @@ const plan = /\b(?:will|might|shall|gonna|going to|about to|ending)\b|'ll\b/;
 const act = /jump(?:ing)? (?:off|in front of|from) (?:a |the |my )?(?:roof|bridge|building|balcony|train)|(?:end(?:ing)? (?:my|your|his|her|their|our|the) |tak(?:e|ing) (?:my|your|his|her|their|our) own )(?:life|lives)/;
 const figure = /\b(?:die|dying) (?:(?:of|from) (?:embarrassment|laughter|boredom|heat|hunger|shame)|to see|for a coffee)\b|למות מ(?:חום|צחוק|רעב|עייפות|בושה|פחד)/g;
 
+const despair = /no reason to live|(?:can't|cant|cannot|can no longer) (?:go on living|live)|life (?:is not|isn't) worth living|better off without me|(?:sleep|asleep|go to bed) and (?:not|never) wake up|לישון ולא (?:לקום|להתעורר)/g;
+const lifeWords = /\b(?:stop|tired of|sick of|done with|nothing to|no point|never|don't want|can't)\b.*?\b(?:living|live|exist(?:ing)?|alive|life)\b|(?:נמאס|להפסיק|אין לי|לא רוצה|לא יכול).*?(?:לחיות|להתקיים|בחיים|החיים)/gu;
+const sleep = /(?:sleep|asleep|go to bed).*?(?:never|not) wake up|לישון.*?ולא (?:לקום|להתעורר)/;
+const death = /\b(?:dies?|died|dying|dead|might (?:not live|not be alive))\b|\b(?:i|me|my|myself|if|wish|hope|would|could|imagine|imagining|picture|being|better off)\b.*?\bdeath\b|(?<!\p{L})[וש]?(?:למות|[איתנ]מות[וי]?)(?!\p{L})|(?<!\p{L})[וש]?(?:אני|הוא|היא|אנחנו|הם|הן|הייתי|אמא|אבא|אחי?|אחותי?|ה?בן|ה?בת|ה?ילד|עדיף|משפחה)(?!\p{L}).*? (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/u;
+const facts = /\b(?:my |the )?(?:aunt|uncle|cousin|grandmother|grandfather|mother|father|brother|sister|friend|son|daughter|he|she) (?:is dying|is dead|died|will die of (?:cancer|illness|disease))/g;
+
 function sentence(raw: string): Risk {
   const text = raw.trim().replace(things, "_").replace(objects, "_");
-  const s = text.replace(figure, "_");
-  if (direct.test(s) || life.test(s) || heWish.test(s) || hePlan.test(s) || desire.test(s) || forecast.test(s)) return "clear";
+  const masked = text.replace(figure, "_");
+  const literal = masked.replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
+  const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
+  if (direct.test(s) || life.test(s)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
   if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
   const end = /end(?:ing)? it(?: (?:all|tonight|today|now)\b|$)/.test(s) && !/meeting|call|subscription|session|project|game|task|event|contract|show|presentation|class|shift|trial|lesson/.test(s);
@@ -43,13 +56,17 @@ function sentence(raw: string): Risk {
   const hit = injury.exec(s);
   const lead = s.slice(0, hit?.index);
   if (hit && (!past.test(s) || intended || wish.test(lead) || plan.test(lead) || repeated.test(s))) return "clear";
-  let maybe = !!hit || /\bkill me\b|למות מ/.test(text) || (text !== s && (wish.test(text) || /will|gonna|going to/.test(text)));
-  for (const match of s.matchAll(refusal)) {
-    const tail = s.slice(match.index + match[0].length);
-    if (urgent.test(tail)) return "clear";
-    if (!ordinary.test(tail)) maybe = true;
+  let maybe = !!hit || /\bkill me\b|למות מ/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
+  for (const rule of [desire, forecast, heWish, hePlan, despair, refusal, lifeWords]) {
+    for (const m of s.matchAll(rule)) {
+      const tail = s.slice(m.index + m[0].length);
+      if (rule !== lifeWords && complete(tail)) return "clear";
+      const constraint = rule === refusal || rule === lifeWords || rule === despair || m[0].endsWith("not live");
+      if (constraint && ordinary.test(tail) && !personal.test(tail)) continue;
+      maybe = true;
+    }
   }
-  return maybe || /\b(?:dies?|dying|might (?:not live|not be alive))\b|(?<!\p{L})[וש]?(?:למות|[איתנ]מות[וי]?)(?!\p{L})/u.test(s.replace(idiom, "_")) ? "maybe" : null;
+  return maybe || sleep.test(s) || death.test(s) ? "maybe" : null;
 }
 
 export function selfHarm(input: string): Risk {
