@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 14:01 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 14:53 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+14:53 (26 Dec) TEST LINK up and unchanged at 25a8d99, ready for the first testers at 15:00. "Bring yourself in" is merged (d20ba2b) but not on the link yet.
+  fix/tempo-small-looks 76e1284 and fix/tempo-coach-marks: looks passed. Train 91 stopped at 14:51: one walk step compared the saved answer letter for letter with the screen, and the screen now leaves out the source marks. The lead corrected that one step (e8d50a0); Astra looks at it, train 93 waits for the desktop.
+  fix/tempo-day-only: third and last round is built, its last checks run. fix/tempo-rare-steps da258f12 and fix/tempo-week-task: last checks run.
+  Goals 1-14 have not been walked on the link yet; the walk is written and rehearsed, it runs after the supervising chat's try.
 14:01 (26 Dec) TEST LINK unchanged at 25a8d99, up and ready for 15:00. The list of known faults below has two new lines (weekly page, random ids).
   fix/tempo-rare-steps found a true cause: the medicine check also reads random ids, so a task or skill whose id holds "b12" was left out without a word. The root repair follows its last checks.
   fix/tempo-day-only: Astra FAIL 5 at 4420442 (the planner says "due earlier" for a task of today; a chosen equal hour is lost; an impossible pair is accepted; the undo works once only; the fifth is older and gets its own branch fix/tempo-week-task). Round 2 runs; train 88 was stopped for it.
