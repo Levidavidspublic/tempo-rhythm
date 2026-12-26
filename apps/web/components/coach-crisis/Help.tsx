@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { answerContent } from "@/components/chat/answer";
 import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
 
 const target = { minWidth: 44, minHeight: 44 };
@@ -9,7 +10,7 @@ const phoneStyle = { ...target, display: "inline-flex", alignItems: "center", ju
 /** A model reply can follow a fixed line. Only the fixed line gets links. */
 export function AnswerText({ text }: { text?: string | null }) {
   return text?.split(/(\n)/).map((line, row) => {
-    if (!phoneLine(line)) return line;
+    if (!phoneLine(line)) return answerContent(line);
     return line.split(/\b(101|1201)\b/g).map((part, index) => index % 2
       ? <a key={row + "-" + index} href={`tel:${part}`} style={phoneStyle}>{part}</a>
       : part);

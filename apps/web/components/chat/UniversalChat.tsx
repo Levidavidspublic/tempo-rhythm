@@ -9,6 +9,7 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { talkOf } from "@/lib/ai/dose";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { answerWords } from "./answer";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -745,7 +746,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setPhase("");
         gate.reset();
         setInput("");
-        announce(out.text);
+        announce(answerWords(out.text));
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [

@@ -884,3 +884,77 @@ for (const screen of ["chat", "room"]) {
     } finally { await page.close(); }
   }, 30000);
 }
+
+test("Coach history keeps sources under the answer and lays out Hebrew checklists and English paths", async () => {
+  const { browser, bundle, css } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const path = "Coach → Add → Draft an action → Plan tasks → Accept and save";
+  const chat = { id: "12345678-0000-4000-8000-000000000001", updatedAt: 1, title: "Menu" };
+  const turns = [
+    { id: "user", role: "user", content: "Keep [S1]", createdAt: 1 },
+    {
+      id: "reply", role: "assistant", createdAt: 2,
+      content: `פתחו ${path} עכשיו [S1, S2]. Try [S6] again [S1].`,
+      sources: [{ ref: "S1", kind: "file", name: "Guide", id: "guide" }],
+      artifact: { kind: "openui", program: `root = Checklist("התחלה", ["בחרו ${path} [S1]", "שתו מים", "נוחו", "סיימו"])` },
+    },
+  ];
+  try {
+    await page.route("**/*", route => {
+      if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body:
+        `<style>*{box-sizing:border-box}body,fieldset{min-width:0;margin:0;padding:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+      const { op, archived } = route.request().postDataJSON();
+      return route.fulfill({ json: op === "open" ? { chat: { turns } } : { chats: archived ? [] : [chat], proposals: [] } });
+    });
+    await page.goto("http://localhost:3321/chat");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await page.getByRole("button", { name: "Your chats" }).click();
+    await page.getByTitle("Menu").click();
+    const card = page.locator('[data-component="ChatChecklist"]');
+    await check(card).toBeVisible();
+    const reply = page.locator('[data-role="assistant"] .tp-msg__text');
+    const label = card.locator("label").first();
+    const box = await label.getByRole("checkbox").boundingBox();
+    const words = await label.locator(":scope > span").boundingBox();
+    const count = await card.getByText("0/4").boundingBox();
+    const title = await card.getByText("התחלה").boundingBox();
+    expect({
+      user: await page.locator('[data-role="user"] .tp-msg__text').innerText(),
+      answer: await reply.innerText(),
+      item: await label.innerText(),
+      boxRight: box!.x >= words!.x + words!.width,
+      countLeft: count!.x + count!.width <= title!.x,
+      paths: await page.locator("bdi[dir=ltr]").allInnerTexts(),
+    }).toEqual({
+      user: "Keep [S1]", answer: `פתחו ${path} עכשיו. Try again.`, item: `בחרו ${path}`,
+      boxRight: true, countLeft: true, paths: [path, path],
+    });
+    await check(page.locator('[data-component="SourceChips"]')).toContainText("Guide");
+    await page.evaluate(() => {
+      speechSynthesis.speak = utterance => { document.body.dataset.spoken = utterance.text; };
+    });
+    await page.locator('[data-component="ReadAloudButton"]').click();
+    expect(await page.evaluate(() => document.body.dataset.spoken)).toBe(await reply.innerText());
+    await label.click();
+    await check(card.getByText("1/4")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally { await page.close(); }
+}, 30000);
+
+test("Rooms hide each unfinished source list in replies and preserve human text", async () => {
+  const { browser, bundle } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const tag = "[S1, S2]";
+  const messages = [
+    { id: "original", sender_kind: "human", body: "Keep [S1]" },
+    ...Array.from(tag, (_, i) => ({ id: String(i), sender_kind: "agent", body: "Go " + tag.slice(0, i + 1) })),
+  ];
+  try {
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" }));
+    await page.goto("http://localhost:3321/room");
+    await page.addScriptTag({ content: "window.historyMessages=" + JSON.stringify(messages) });
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await check(page.locator('[data-sender=human] .tp-small')).toHaveText("Keep [S1]");
+    expect(await page.locator('[data-sender=agent] .tp-small').allInnerTexts()).toEqual(Array(tag.length).fill("Go"));
+  } finally { await page.close(); }
+}, 30000);
