@@ -218,6 +218,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     },
     []
   );
+  const readPlannedTasks = useCallback(() => plannedTasks(client, uid, mock), [client, uid, mock]);
   const load = useCallback(async () => {
     const seq = ++gen.current;
     const rows = {} as Tables;
@@ -228,7 +229,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       await Promise.all(
         [...reads, "user_preferences" as const].map(async (key) => {
           let data = key === "tasks" && plannedTaskScreens.has(screen)
-            ? await plannedTasks(client, uid, mock)
+            ? await readPlannedTasks()
             : await client.list(uid, key);
           if (key === "flow_items") {
             const kind =
@@ -261,7 +262,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
         report(e);
       }
     }
-  }, [client, uid, screen, path, valid, report, mock]);
+  }, [client, uid, screen, path, valid, report, readPlannedTasks]);
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
@@ -386,6 +387,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     mock,
     exit: leave,
     client,
+    readPlannedTasks,
     prefs: pref ?? {},
     focus,
     setFocus,

@@ -3,7 +3,6 @@ import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
 import { dateWords, taskDay } from "@/lib/projects/board";
-import { plannedTasks } from "@/lib/projects/store";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { Timer } from "./Life";
@@ -318,7 +317,7 @@ export function Prose({
 // The shell reloads its rows after writes. On return from another tab read
 // the current note again, bringing the daily task list along with it.
 function usePageSnapshot(note: Note | undefined, daily: boolean) {
-  const { rows, client, uid, mock } = useFlow();
+  const { rows, client, uid, mock, readPlannedTasks } = useFlow();
   const noteId = note?._id;
   const [snapshot, update] = useState<{
     base: typeof rows;
@@ -333,7 +332,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       try {
         const [notes, tasks] = await Promise.all([
           foreground ? client.list(uid, "notes") : rows.notes,
-          daily ? plannedTasks(client, uid, mock) : undefined,
+          daily ? readPlannedTasks() : undefined,
         ]);
         if (generation === current)
           update({ base: rows, note: notes.find(n => n._id === noteId), tasks });
@@ -356,7 +355,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [rows, client, uid, mock, noteId, daily]);
+  }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
   const active = snapshot?.base === rows ? snapshot : undefined;
   return { note: active?.note ?? note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
 }
