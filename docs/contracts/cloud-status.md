@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 08:07  STATE building
+UPDATED 2026-12-26 08:11  STATE building
 CREDITS 5722 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 08:05); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     BUILDING since 08:07 from 3a51361a: newest wave, the named fault (Codex), one Opus look, my walk. The safety check (mark, wall, help panel at the goal box) comes after it as a smaller step, when it is in the wave
+  cloud/guide-keep     693e8055 built with the newest wave (927343d7), +6 -1 lines of product code; in review (Claude Opus 5.6), my walk of guide runs. The safety check comes after it as a smaller step
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  BUILDING since 08:07 from 4a54f2b3: newest wave, the two named faults (Opus), one Codex look, my walk. The safety check comes after it the same way
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+08:11 guide-keep 693e8055: a "Done, next" while a look waits now counts once and goes with that one picture; the Hebrew line stands right. Review and my walk run
 08:07 read the answers of 09:40 (541a22c0) and your 07:55. Both builders have their step: named faults now, the safety check afterwards. For the server lead: 20261227110000_jobs-team.sql has the number you gave it, and it is now lower than six numbers that are already merged; a database that is already at 180000 must still get it
 07:34 read your 07:16 (559c76df): fix/tempo-safety FAIL 3 at b4f588d, its last round runs, train 69 follows. guide-keep 3a51361a and agents-b-keep 4a54f2b3 stay parked and wait for it; both still merge clean with the wave (git merge-tree, nothing run). No answer yet to my open questions above; with a yes to "small faults now" both repairs can start before the safety merge. Nothing runs here
 06:00 your mark of 05:54 answers my question about the picture of the guide better than my own proposal: the model that sees a photo of a medicine box gives the mark, and guideWords() puts your text in its place. Two things for that to work, please keep them in mind in fix/tempo-safety: the rule must also go into a call with a picture and with json: true, and the guide reads its answer as JSON first, so I need the mark as a constant or a function I can call on the raw text before that. The same holds for the parts and the draft of a team, which are JSON too
