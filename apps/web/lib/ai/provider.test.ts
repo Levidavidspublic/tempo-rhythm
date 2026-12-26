@@ -93,7 +93,7 @@ describe("fake provider", () => {
 describe("intensity", () => {
   test("fast / think / super set the documented request fields", () => {
     const expected = {
-      fast: { reasoning_effort: "low", max_tokens: 800 },
+      fast: { reasoning_effort: "low", max_tokens: 1800 },
       think: { reasoning_effort: "medium", max_tokens: 2000 },
       super: { reasoning_effort: "high", max_tokens: 8000 },
     } as const;

@@ -1,7 +1,10 @@
 import "../../../ai/fakes/pages";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
+import { conversationDose, phoneLine } from "../../../ai/crisis";
+import { MarkError } from "../../../ai/dose-lines";
+import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
-import { fail, validId } from "../../../insforge/flow/contract";
+import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
@@ -28,7 +31,13 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (op !== "draft") return context;
   const note = context.note as { id: string; title: string; body: string } | null;
   if (note && note.id !== input.noteId) return fail("missing");
-  const response = await chatWithBudget(
+  const title = note?.title ?? String(input.ask).trim().slice(0, 100);
+  const from = { area: "coach" as const, id: note?.id ?? null };
+  // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
+  const refused = (help = false) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
+  if (conversationDose([input.ask, note?.title, note?.body].join("\n").split("\n").filter(line => !phoneLine(line)).join("\n")) === "emergency") return refused(true);
+  if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
+  const draft = await chatWithBudget(
     {
       userId: u,
       intensity: "think",
@@ -42,17 +51,23 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
       ],
     },
     { ledger: rpcLedger(db) }
-  );
-  const title = note?.title ?? String(input.ask).trim().slice(0, 100);
+  ).catch((error) => {
+    if (error instanceof MarkError) return error;
+    throw error;
+  });
+  if (draft instanceof MarkError) return refused(draft.code === "help");
+  const { text, cut } = draft;
+  // Half a page must not take the place of a whole one, and neither must an empty one. A page that names a medicine is no draft.
+  if ((note && cut) || !text.trim() || namesMedicine(text)) return fail("unavailable");
   const payload = note
     ? {
         noteId: note.id,
         before: note.body,
-        after: response.text,
+        after: text,
       }
-    : { title, body: response.text, pageType: "plain" };
+    : { title, body: text, pageType: "plain" };
   const { proposals } = await propose(db, u, {
-    from: { area: "coach", id: note?.id ?? null },
+    from,
     items: [{ kind: "page", title, payload, confidence: 0.7, why: "You asked for a draft." }],
   });
   return { proposal: proposals[0] };

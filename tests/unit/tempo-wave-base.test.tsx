@@ -1,3 +1,4 @@
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
 // Wave 0 base (docs/contracts/tempo-wave.md section 3): the beta doors, the proposal route, the tick and the card.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -266,6 +267,14 @@ function card(proposal: Proposal, zone = cal) {
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map((m) => m[1]);
 
 describe("ProposalCard", () => {
+  test("ProposalCard refusal links 101 only in the fixed reason", () => {
+    for (const why of LINES.noPlan) {
+      const html = card({ ...base, status: "rejected", why });
+      expect(html).toContain('href="tel:101"');
+      expect(html).toContain("Not saved");
+    }
+    expect(card({ ...base, why: "Room 101, bus 1201." })).not.toContain("tel:");
+  });
   test("a waiting proposal offers Accept, Edit and Reject, and says why", () => {
     const html = card(base);
     expect(buttons(html)).toEqual(["Accept", "Edit", "Reject"]);

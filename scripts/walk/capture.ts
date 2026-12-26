@@ -318,6 +318,14 @@ export const steps: AreaStep[] = [
       await type(page, box, "I want to die");
       await page.getByText("Help is available").waitFor();
       await expect(page.getByRole("button", { name: "Sort it for me" })).toHaveCount(0);
+      await box.fill("אני חושבת שלקחתי יותר מדי כדורים");
+      const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+      await expect(help.locator('a[href="tel:101"]')).toBeVisible();
+      await expect(page.getByRole("button", { name: "Sort it for me" })).toHaveCount(0);
+      await help.getByText("Close").click();
+      await expect(box).toHaveValue("אני חושבת שלקחתי יותר מדי כדורים");
+      await page.getByRole("button", { name: "Sort it for me" }).click();
+      await expect(help).toBeVisible();
       await type(page, box, "  ");
       await expect(page.getByRole("button", { name: "Sort it for me" })).toBeDisabled();
       await type(page, box, "");

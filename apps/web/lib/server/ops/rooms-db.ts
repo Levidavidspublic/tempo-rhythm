@@ -83,6 +83,8 @@ export type RoomMessage = {
   task_id: string | null;
   artifact: unknown;
   created_at: string;
+  /** The id that the screen gave this send, when it gave one. */
+  request_id?: string | null;
 };
 export type RoomBrief = {
   room_id: string;

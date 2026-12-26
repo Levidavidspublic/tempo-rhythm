@@ -4,6 +4,7 @@
 // becomes a proposal, and forgetting becomes a question. The person decides on both.
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
+import { line as tempoLine, namesMedicine, saysMedicine, sentencesIn } from "./dose";
 import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
@@ -102,8 +103,34 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
-/** Takes the block out of an answer and checks it against the facts that were in the prompt. */
-export function splitMemory(answer: string, memories: readonly Fact[], said: string): MemoryAnswer {
+const ASKS = /\?[?!]*["”'’)]*$/;
+/** The fact behind "remember that" up to its first closing question. That part says whether it is about a dose. */
+export function statementOf(said: string): string {
+  const fact = askedToRemember(said) ?? said;
+  const all = sentencesIn(fact);
+  let end = all.length;
+  while (end > 1 && ASKS.test(all[end - 1].text)) end--;
+  return end < all.length ? fact.slice(0, all[end].start) : fact;
+}
+/**
+ * The fact behind "remember that" when it names a medicine: all of it, as one. Only questions behind it that name none are
+ * left out, such as "OK?". No fact when the request itself is a question.
+ */
+function ownMedicine(said: string): string {
+  let fact = askedToRemember(said) ?? said;
+  if (!namesMedicine(fact)) return "";
+  const [first, ...rest] = sentencesIn(fact);
+  if (ASKS.test(first.text)) return "";
+  while (rest.length && ASKS.test(rest[rest.length - 1].text) && !namesMedicine(rest[rest.length - 1].text)) fact = fact.slice(0, rest.pop()?.start);
+  return fact.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Takes the block out of an answer and checks it against the facts that were in the prompt. A fact about a medicine is
+ * kept once, as the whole of what they asked to remember. When it is too long nothing is kept, and the answer says so.
+ * `talk`: all the person's words so far.
+ */
+export function splitMemory(answer: string, memories: readonly Fact[], said: string, talk = said): MemoryAnswer {
   let raw: Record<string, unknown> = {};
   const text = answer
     // An answer that was cut off has no closing fence. The rest of it is not for the person either.
@@ -135,18 +162,22 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
       why: replaces ? `This replaces: “${replaces.content.slice(0, 400)}”` : "You said this in our chat.",
     });
   };
-  for (const row of Array.isArray(raw.remember) ? raw.remember : [])
-    if (row && typeof row.content === "string")
-      keep(row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+  let medicine = false;
+  for (const row of Array.isArray(raw.remember) ? raw.remember : []) {
+    if (!row || typeof row.content !== "string") continue;
+    const about = saysMedicine(row.content, talk);
+    if (!about || !medicine) keep(about ? ownMedicine(said) : row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+    medicine ||= about;
+  }
   const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined));
 
   // A plain request always gets its card, also from a model that forgot the block.
   const wanted = askedToRemember(said);
-  if (wanted && !items.length && !/\?\s*$/.test(wanted)) keep(wanted, undefined, 0.9);
+  if (wanted && !items.length) keep(namesMedicine(wanted) ? ownMedicine(said) : /\?\s*$/.test(wanted) ? "" : wanted, undefined, 0.9);
   const unwanted = askedToForget(said);
   if (unwanted && !forget.size) {
     const fact = closestFact(unwanted, memories);
     if (fact) forget.add(fact);
   }
-  return { text, items, forget: [...forget].slice(0, MAX_ITEMS) };
+  return { text: ownMedicine(said).length > MAX_FACT ? tempoLine("tooLong", said) : text, items, forget: [...forget].slice(0, MAX_ITEMS) };
 }

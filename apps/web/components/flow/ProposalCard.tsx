@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AnswerText } from "@/components/coach-crisis/Help";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
@@ -242,6 +243,7 @@ export function ProposalCard({
     setProposal(out.proposal);
     edit(false);
     onChange?.(out.proposal, out.savedId);
+    return out;
   }
   const line = details(proposal, cal);
   const title = heading(proposal);
@@ -263,7 +265,7 @@ export function ProposalCard({
         {line && <p>{line}</p>}
         {proposal.why && (
           <p className="quiet" dir="auto">
-            {proposal.why}
+            <AnswerText text={proposal.why} />
           </p>
         )}
       </div>

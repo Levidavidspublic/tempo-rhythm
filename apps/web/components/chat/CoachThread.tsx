@@ -1,3 +1,4 @@
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
@@ -19,7 +20,7 @@ export type CoachTools = {
   panel: string;
   show: (panel: string) => void;
   toggle: (panel: string) => void;
-  tools: (unread: boolean) => ReactNode;
+  tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
   actionSaved?: boolean;
@@ -30,6 +31,8 @@ const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
 export function CoachThread({
   coach,
   history,
+  inlineHelp,
+  stopForHelp,
   phase,
   announcement,
   limited,
@@ -39,6 +42,8 @@ export function CoachThread({
 }: UniversalChatViewProps & {
   coach: CoachTools;
   history: ReactNode;
+  inlineHelp?: ReactNode;
+  stopForHelp: () => boolean;
   onNew: () => void;
   phase: string;
   announcement: string;
@@ -58,12 +63,12 @@ export function CoachThread({
   const wasHelping = useRef(false);
   const previousPanel = useRef(panel);
   useLayoutEffect(() => {
-    if (wasHelping.current && !props.help) box.current?.focus();
+    if (wasHelping.current && !props.help && !inlineHelp) box.current?.focus();
     else if (previousPanel.current && !panel && document.activeElement === document.body)
       box.current?.focus({ preventScroll: true });
     previousPanel.current = panel;
-    wasHelping.current = !!props.help;
-  }, [panel, props.help]);
+    wasHelping.current = !!(props.help || inlineHelp);
+  }, [panel, props.help, inlineHelp]);
   const bottom = useCallback(() => {
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")
@@ -212,7 +217,7 @@ export function CoachThread({
           history
         ) : panel ? (
           <>
-            {tools(unread)}
+            {tools(unread, stopForHelp)}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -258,11 +263,12 @@ export function CoachThread({
             >
               <MessageContent>
                 <p className="tp-msg__text" dir="auto">
-                  {turn.content}
+                  {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
+                    <ReplyHelp text={turn.content} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     <div className="coach-used">
                       <span>
@@ -329,6 +335,7 @@ export function CoachThread({
             }
           }}
         />
+        {inlineHelp}
         <div className="coach-row">
           {!mock && (
             <Input

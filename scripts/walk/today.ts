@@ -178,6 +178,7 @@ export const steps: AreaStep[] = [
       // A suggestion ends when its start has come, and the first may start at the next five minute mark. Ask well before one.
       const left = 300_000 - (Date.now() % 300_000);
       if (left < 60_000) await page.waitForTimeout(left + 1_000);
+      await button("Suggest my day").evaluate((el) => el.scrollIntoView({ block: "center" }));
       const requested = Date.now();
       await button("Suggest my day").click();
       await page.locator(ready).waitFor();
@@ -594,6 +595,36 @@ export const steps: AreaStep[] = [
       const [privateDay] = await rows`select flow_today(${other.id},'open_day',
         jsonb_build_object('date',${date}::text)) as data`;
       assert(!JSON.stringify(privateDay.data).includes(saved.id));
+    },
+  },
+  {
+    name: "help before a request on Today",
+    needs: ["rest and Later"],
+    async run({ page, button, flow, rows, user }) {
+      await flow("today");
+      const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
+      assert(id);
+      const title = "בלעתי קופסה שלמה";
+      const [task] = await rows`select title,updated_at from tasks where user_id=${user.id} and id=${id}`;
+      assert(task);
+      const calls: string[] = [];
+      page.on("request", r => {
+        if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") calls.push("stuck");
+      });
+      try {
+        const [changed] = await rows`update tasks set title=${title},updated_at=updated_at+1
+          where user_id=${user.id} and id=${id} returning title`;
+        assert.equal(changed.title, title);
+        await flow("today");
+        await expect(page.locator("[data-task]:has(.day-start)")).toContainText(title);
+        await button("I'm stuck").click();
+        const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+        await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+        await help.getByText("Close").click();
+        assert.deepEqual(calls, []);
+      } finally {
+        await rows`update tasks set title=${task.title},updated_at=${task.updated_at} where user_id=${user.id} and id=${id}`;
+      }
     },
   },
   {
@@ -1415,6 +1446,47 @@ export const steps: AreaStep[] = [
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
       await rows`update day_plans set timezone=${zone}
         where user_id=${user.id} and local_date=${calendar(zone).date()} and deleted_at is null`;
+    },
+  },
+  {
+    name: "no dose in the suggestions",
+    needs: ["restore browser and plan clocks"],
+    async run({ page, width, user, rows, api, flow }) {
+      // Leave space for an actual proposal even near midnight, after the earlier drag tests.
+      const original = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const { plan: zone, date } = suggestionClock(Date.now());
+      const cal = calendar(zone);
+      const [before] = await rows`select timezone,top_task_ids from day_plans
+        where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      try {
+        const title = "Take my allergy pill at 8 " + width;
+        const from = "today:" + date;
+        for (const { id } of await rows`select id from flow_proposals
+          where user_id=${user.id} and from_id=${from} and status='pending'`)
+          await api("today", "proposals.reject", { id });
+        // The first task that SQL would choose.
+        const [task] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+          values(${user.id},${title},'todo','high',${cal.startOfDay(date)},0,0) returning id`;
+        await rows`update day_plans set timezone=${zone},top_task_ids=array[${task.id}::uuid]
+          where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+        const out = await api("today", "suggest_day", { date });
+        assert.equal(out.status, 200);
+        assert(!JSON.stringify(out.data).includes(title));
+        const made = await rows`select status from flow_proposals where user_id=${user.id} and title=${title}`;
+        assert(made.length > 0 && made.every((card: { status: string }) => card.status === "rejected"));
+        await flow("today");
+        await page.locator(ready).waitFor();
+        await expect(page.locator(cards).filter({ hasText: title })).toHaveCount(0);
+        // The person's own task is still theirs.
+        const [own] = await rows`select title,status from tasks where user_id=${user.id} and title=${title} and deleted_at is null`;
+        assert.deepEqual({ ...own }, { title, status: "todo" });
+        await rows`update tasks set deleted_at=1 where user_id=${user.id} and title=${title}`;
+      } finally {
+        await rows`update user_preferences set time_zone=${original} where user_id=${user.id}`;
+        if (before) await rows`update day_plans set timezone=${before.timezone},top_task_ids=${before.top_task_ids}::uuid[]
+          where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      }
     },
   },
   {

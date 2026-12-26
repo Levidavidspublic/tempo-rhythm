@@ -87,8 +87,16 @@ async function pickDay(p: Page, date: string) {
 		date,
 	);
 	const choice = picker.locator('button[data-day="' + target + '"]');
-	for (let i = 0; i < 3 && !(await choice.count()); i++)
+	// A press right after a page change can get lost, so each one is seen to turn the page before the next.
+	const somewhere = picker.locator("button[data-day]").nth(10);
+	for (let i = 0; i < 6 && !(await choice.count()); i++) {
+		const before = await somewhere.getAttribute("data-day");
 		await picker.getByRole("button", { name: /next month/i }).click();
+		for (let n = 0; n < 20; n++) {
+			if ((await somewhere.getAttribute("data-day")) !== before) break;
+			await p.waitForTimeout(50);
+		}
+	}
 	await choice.click();
 }
 async function newBlock(page: Page) {

@@ -1,3 +1,5 @@
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
+import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
@@ -463,6 +465,11 @@ export function StepsCard({ proposal, onChange }: { proposal: Proposal; onChange
     </section>
   );
 }
+export function StepAnswer({ text }: { text?: string }) {
+  if (emergencyAnswer(text)) return <ReplyHelp text={text} />;
+  return <output dir="auto">{text && <><strong>Start here:</strong> <AnswerText text={text} /></>}</output>;
+}
+
 function BreakDown({ task }: { task: Task }) {
   const { run } = useFlow();
   const [level, setLevel] = useState("3");
@@ -494,13 +501,7 @@ function BreakDown({ task }: { task: Task }) {
           </Button>
         </div>
       )}
-      <output dir="auto">
-        {broken && (
-          <>
-            <strong>Start here:</strong> {broken.firstStep}
-          </>
-        )}
-      </output>
+      <StepAnswer text={broken?.firstStep} />
       {broken && (
         <ol>
           {broken.steps.map((step, i) => (
