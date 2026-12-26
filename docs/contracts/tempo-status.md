@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 16:18 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 17:03 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+17:03 (26 Dec) fix/tempo-coach-list bbff4d2: the first five points are gone, Astra's second look FAIL 4 (a title with Hebrew vowel marks slips past the emergency check; one failed read loses a good day; the pretend model needs a question mark; one lost test line). Round 3, the last, runs since 17:02. Then its train, then the link moves with "bring yourself in".
+  Train 95 stopped by one unit test that raced with the calendar's redraw; the test waits now (fix/tempo-view-wait 49c942c, Astra PASS). Train 96 runs since 16:50 with six branches, each with a passed look: small-looks, coach-marks, day-end, week-task, rare-steps a545529, view-wait.
+  fix/tempo-small-words f62b110: Astra FAIL 2 (part of a personal greeting can stay in the Inbox; two medicine answers still differ); round 2 runs. It meets small-looks in one file and is joined after train 96.
+  fix/tempo-elsewhere (Codex) looks for the cause of a calendar walk step that falls now and then at 1280.
 16:18 (26 Dec) fix/tempo-coach-list 3741cdf is built (the Coach knows the list, the open count, today's hours, what is left over and the feeling, in Today's own order); tried with the pretend model only, Astra looks at it. Next: its train, then the link moves (database copied first) with "bring yourself in".
   fix/tempo-day-end 5385706: Astra PASS. fix/tempo-week-task 6f0a66c: Opus PASS (one rare case left: Reload while still offline can double a page from a template). fix/tempo-coach-marks e8d50a0: Astra PASS on the corrected walk step.
   Train 93 stopped, nothing merged: the desktop was busy with other work for over 70 minutes, the boat took over, and its test folder held an old package link, so the type check fell for code that is right. The folder is renewed and the type check passes there. Train 95 runs since 16:17 with four branches: small-looks, coach-marks, day-end, week-task.
