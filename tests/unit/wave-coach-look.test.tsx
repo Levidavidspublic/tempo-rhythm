@@ -620,6 +620,21 @@ for (const screen of ["coach", "chat", "capture", "room", "jobs"]) {
         await check(panel).toHaveCount(0);
         await check(action).toBeEnabled();
       }
+      if (["coach", "capture", "room"].includes(screen)) {
+        const send = () => screen === "capture" ? action.click() : box.press("Enter");
+        for (const text of ["My son hurt himself playing football", "הבת שלי פגעה בעצמה"]) {
+          await box.fill(text);
+          if (screen === "room") await send();
+          await check(panel).toContainText(text.startsWith("My")
+            ? "If this is about something else, close this and press again."
+            : "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב.");
+          expect(calls).toEqual([]);
+          await panel.getByText("Close", { exact: true }).click();
+          await check(box).toHaveValue(text);
+        }
+        await send();
+        await check.poll(() => calls).toEqual([screen === "coach" ? "ask" : screen === "capture" ? "split" : "post"]);
+      }
     } finally {
       await page.close();
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AnswerText, Help } from "@/components/coach-crisis/Help";
-import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
+import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
 import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
 import { AboutDay, BesideDate } from "@/components/today/MoodPick";
@@ -39,6 +39,8 @@ function FirstStep({ taskId, title, saved, remember }: {
 }) {
   const { focus, setFocus, go, run, mock } = useFlow();
   const [step, show] = useState<Step>();
+  const gate = useHelpGate();
+  const warning = gate.read(title);
   const [help, setHelp] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const [asking, wait] = useState(false);
@@ -47,7 +49,7 @@ function FirstStep({ taskId, title, saved, remember }: {
     minutes: 2,
   };
   async function ask() {
-    if (crisis(title)) return setHelp(true);
+    if (warning) return setHelp(true);
     wait(true);
     try {
       const reply = await askForStep(taskId);
@@ -69,7 +71,8 @@ function FirstStep({ taskId, title, saved, remember }: {
     return (
       <Card className="day-start gap-3 px-4 py-3.5">
         {!help && <p dir="auto"><AnswerText text={answer} /></p>}
-        <Help close={() => {
+        <Help hint={help ? warning?.hint : undefined} close={() => {
+          if (help) gate.close(warning);
           if (!help) {
             dismiss(saved ?? undefined);
             show(undefined);

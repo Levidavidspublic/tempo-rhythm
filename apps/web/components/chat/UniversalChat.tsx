@@ -7,8 +7,7 @@
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { AnswerText, Help, ReplyHelp } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/crisis";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -684,14 +683,15 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [typing, setTyping] = useState(false);
   const [dismissed, dismiss] = useState<string>();
   const earlier = turns.slice(-20).filter((turn) => turn.role === "user").map((turn) => turn.content);
-  const worried = crisis(input, earlier);
+  const gate = useHelpGate();
+  const worried = gate.read(input, earlier);
   const helping = worried && dismissed !== input
-    ? <Help typing={typing} close={() => dismiss(input)} clear={() => { dismiss(undefined); setInput(""); }} />
+    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
     : help?.(input, () => setInput(""));
   function stopForHelp() {
     if (!worried) return false;
     setTyping(false);
-    dismiss(undefined);
+    gate.reset(); dismiss(undefined);
     return true;
   }
   const send = async () => {
@@ -732,6 +732,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       if (request.current !== controller) return;
       if (typeof out.text === "string" && out.meta) {
         setPhase("");
+        gate.reset();
         setInput("");
         announce(out.text);
         const meta = out.meta as AnswerMeta;
@@ -837,7 +838,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         onIntensity={setIntensity}
         onInput={(value, fromMessage) => {
           setTyping(Math.abs(value.length - input.length) === 1);
-          dismiss(undefined);
+          gate.reset(); dismiss(undefined);
           coach.write(value, fromMessage);
           setError(null);
           if (!busy) setPhase("");
@@ -892,7 +893,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           onModel={setModel}
           onIntensity={setIntensity}
           onInput={(text) => {
-            dismiss(undefined);
+            gate.reset(); dismiss(undefined);
             setInput(text);
             if (error) setError(null);
           }}

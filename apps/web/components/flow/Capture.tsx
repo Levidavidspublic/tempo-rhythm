@@ -3,8 +3,7 @@ import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
-import { crisis } from "@/lib/ai/crisis";
-import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
+import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, To, useFlow } from "./ui";
 
@@ -379,7 +378,8 @@ export function Capture() {
   cardsRef.current = cards;
   const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
   const box = useRef<HTMLTextAreaElement>(null);
-  const worried = crisis(text);
+  const gate = useHelpGate();
+  const worried = gate.read(text);
   const tooLong = text.length > MAX_TEXT;
   const [entryStart] = useState(() => cal.startOfDay(day));
   const grouped = groupCards(cards, result, entryStart);
@@ -494,6 +494,7 @@ export function Capture() {
     });
   }
   function edit(next: string) {
+    gate.reset();
     setHelp("typing");
     set(next);
     setSorted(undefined);
@@ -518,7 +519,7 @@ export function Capture() {
             </p>
           )}
           {worried && help !== "closed" ? (
-            <Help close={() => { setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
+            <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
             </Help>

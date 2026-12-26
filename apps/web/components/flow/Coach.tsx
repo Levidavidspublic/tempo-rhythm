@@ -8,7 +8,7 @@ import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contr
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { doseSentence } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
-import { AnswerText, Help, ReplyHelp } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { Nowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
@@ -58,12 +58,14 @@ function Stuck() {
   }, [step]);
 
   const title = tasks.find((task) => task._id === taskId)?.title ?? "";
-  const worried = crisis(text, [title]);
+  const gate = useHelpGate();
+  const worried = gate.read(text, [title], title);
   const [closed, close] = useState(false);
   async function ask(nextDone: string[], nextTooBig: string[]) {
     if (busy) return;
-    if (worried || crisis(title)) {
+    if (worried) {
       close(false);
+      if (worried.hint) return;
       show({ firstStep: doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
       return;
     }
@@ -105,6 +107,7 @@ function Stuck() {
   };
   const emergency = emergencyAnswer(step?.firstStep);
   function closeHelp() {
+    gate.close(worried);
     close(true);
     show(undefined);
   }
@@ -132,7 +135,7 @@ function Stuck() {
             <Select
               label="Which task?"
               value={tasks.some((t) => t._id === taskId) ? taskId : ""}
-              onChange={(e) => pick(e.target.value)}
+              onChange={(e) => { gate.reset(); close(false); pick(e.target.value); }}
               items={{
                 "": "Something else",
                 ...Object.fromEntries(tasks.map((t) => [t._id, t.title])),
@@ -143,9 +146,9 @@ function Stuck() {
             label="What is in the way? (optional)"
             value={text}
             maxLength={1000}
-            onChange={(e) => { close(false); write(e.target.value); }}
+            onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
-          {worried && !closed && <Help close={closeHelp} typing />}
+          {worried && !closed && <Help hint={worried.hint} close={closeHelp} typing />}
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>

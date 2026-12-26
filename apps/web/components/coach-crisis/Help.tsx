@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef } from "react";
-import { emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
 
 const target = { minWidth: 44, minHeight: 44 };
 const phoneStyle = { ...target, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", textDecoration: "underline" };
@@ -16,9 +16,32 @@ export function AnswerText({ text }: { text?: string | null }) {
   });
 }
 
-type Actions = { close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
+export type Warning = { key: string; hint?: string };
 
-export function Help({ close, clear, typing, children }: Actions) {
+/** A dismissal belongs to one draft. An emergency always blocks another send. */
+export function useHelpGate() {
+  const [allowed, allow] = useState<string>();
+  function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
+    const parts = [concern(text, earlier)];
+    if (other) parts.push(concern(other), concern(other + "\n" + text));
+    const key = JSON.stringify([text, other]);
+    if (parts.includes("clear")) return { key };
+    if (!parts.includes("maybe") || allowed === key) return null;
+    const hint = /[א-ת]/.test(key)
+      ? "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב."
+      : "If this is about something else, close this and press again.";
+    return { key, hint };
+  }
+  return {
+    read,
+    close: (warning: Warning | null) => allow(warning?.hint ? warning.key : undefined),
+    reset: () => allow(undefined),
+  };
+}
+
+type Actions = { hint?: string; close?: () => void; clear?: () => void; typing?: boolean; children?: ReactNode };
+
+export function Help({ hint, close, clear, typing, children }: Actions) {
   const phone = useRef<HTMLAnchorElement>(null);
   const focus = !!close && !typing;
   // Don't steal the caret from an editable field or move focus through old replies.
@@ -42,6 +65,7 @@ export function Help({ close, clear, typing, children }: Actions) {
         If you are in danger or thinking of hurting yourself, contact your local emergency number
         now. Reach out to someone you trust.
       </p>
+      {hint && <p dir="auto">{hint}</p>}
       {children}
       {close && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

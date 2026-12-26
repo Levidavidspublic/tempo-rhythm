@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Help, ReplyHelp } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/crisis";
+import { Help, ReplyHelp, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
@@ -50,7 +49,8 @@ export function Jobs() {
 function JobList() {
   // "Who is doing what" opens this screen with one job's id.
   const { run, id: chosen } = useFlow();
-  const [help, setHelp] = useState(false);
+  const gate = useHelpGate();
+  const [help, setHelp] = useState<Warning>();
   const [jobs, setJobs] = useState<Job[]>();
   const [cards, setCards] = useState<Proposal[]>([]);
   const [gone, setGone] = useState(false);
@@ -131,20 +131,21 @@ function JobList() {
         </section>
       )}
       <section
-        onInput={() => setHelp(false)}
+        onInput={() => { gate.reset(); setHelp(undefined); }}
         onSubmitCapture={(event) => {
           if (!(event.target instanceof HTMLFormElement)) return;
           const data = new FormData(event.target);
           const goal = String(data.get("goal"));
           const doneWhen = String(data.get("doneWhen") ?? "");
-          if (crisis(goal) || crisis(doneWhen, [goal]) || crisis(goal + "\n" + doneWhen)) {
+          const warning = gate.read(doneWhen, [goal], goal);
+          if (warning) {
             event.preventDefault();
             event.stopPropagation();
-            setHelp(true);
+            setHelp(warning);
           }
         }}
       >
-        {help && <Help close={() => setHelp(false)} />}
+        {help && <Help hint={help.hint} close={() => { gate.close(help); setHelp(undefined); }} />}
         <Form
           clear
           label="Plan this job"

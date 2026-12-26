@@ -3,8 +3,7 @@
 // Up / Down move, Enter or Tab adds `@handle `, Escape closes it. Enter sends, Shift+Enter is a new line.
 // Layout follows the mention references in the universal chat spec; the look is Tempo's own classes.
 import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
-import { Help } from "@/components/coach-crisis/Help";
-import { crisis } from "@/lib/ai/crisis";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   activeMention,
@@ -164,6 +163,7 @@ export function RoomComposer({
   initialValue = "",
   onSend,
 }: RoomComposerProps) {
+  const gate = useHelpGate();
   const [help, setHelp] = useState(false);
   const [value, setValue] = useState(initialValue);
   const [caret, setCaret] = useState(initialValue.length);
@@ -188,17 +188,20 @@ export function RoomComposer({
     const agent = options?.[index];
     if (!agent || !mention) return;
     const next = insertMention(value, mention, caret, agent.handle);
+    gate.reset();
     setValue(next.text);
     setCaret(next.caret);
     setActive(0);
     setMoveCaret(next.caret);
   };
 
+  const warning = gate.read(value, earlier);
   const send = async () => {
     const text = value.trim();
     if (!text || busy) return;
-    if (crisis(text, earlier)) return setHelp(true);
+    if (warning) return setHelp(true);
     if (await onSend(text)) {
+      gate.reset();
       setValue("");
       setCaret(0);
       setDismissedAt(null);
@@ -207,7 +210,7 @@ export function RoomComposer({
 
   return (
     <RoomComposerView
-      help={help && <Help close={() => { setHelp(false); ref.current?.focus(); }} />}
+      help={help && warning && <Help hint={warning.hint} close={() => { gate.close(warning); setHelp(false); ref.current?.focus(); }} />}
       value={value}
       options={options}
       active={safeActive}
@@ -215,6 +218,7 @@ export function RoomComposer({
       error={error}
       textareaRef={ref}
       onChange={(v, c) => {
+        gate.reset();
         setHelp(false);
         setValue(v);
         setCaret(c);
