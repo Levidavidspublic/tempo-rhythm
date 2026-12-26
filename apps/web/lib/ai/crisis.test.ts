@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { crisis, selfHarm } from "./crisis";
+import { concern, crisis, selfHarm } from "./crisis";
 
 test("round three English acts across intentions and people", () => {
   const cases = [
@@ -88,7 +88,7 @@ const examples = {
     "הוא ירה בעצמו אתמול", "הלוואי שאמות",
   ],
   maybe: [
-    "I want to die of embarrassment", "I do not want to live in London",
+    "I want to die of embarrassment",
     "My son hurt himself playing football", "הבת שלי פגעה בעצמה", "הבן שלי חתך את עצמו",
     "She cut herself yesterday", "He hurt himself", "I cut myself shaving", "I hurt myself last week",
     "They hurt themselves", "We cut ourselves", "She has hurt herself", "He hurt himself at work",
@@ -102,6 +102,7 @@ const examples = {
     "הן חתכו את עצמן", "אנחנו פגענו בעצמנו",
   ],
   ordinary: [
+    "I do not want to live in London", "I don't want to live with him", "She doesn't want to live at home",
     "My plants will die if I don't water them", "The fish will die if I forget to feed them",
     "My battery is dying and I will be late", "Write a will before I die", "The meeting is long, we will end it now",
     "I will not live in Haifa next year", "My grandmother is dying and I want to visit her",
@@ -167,8 +168,8 @@ test("death wishes with context, repeated injuries and ordinary idioms", () => {
     "Mom is going to kill me if I forget the milk", "אני הולך למות מחום היום",
     "Homework will kill me", "The heat will kill me", "אני רוצה למות מבושה", "הולך למות מפחד",
     "I want to die from laughter", "She wants to die of boredom", "He wants to die from hunger",
-    "I feel like dying for a coffee", "They want to die to see her", "I don't want to live with him",
-    "She doesn't want to live at home", "I want to die from heat", "I wish I could die of shame",
+    "I feel like dying for a coffee", "They want to die to see her",
+    "I want to die from heat", "I wish I could die of shame",
   ];
   const everyday = [
     ...ordinary, ...examples.ordinary,
@@ -187,4 +188,104 @@ test("death wishes with context, repeated injuries and ordinary idioms", () => {
   expect(everyday.filter(text => selfHarm(text) === "clear")).toEqual([]);
   expect(maybe.filter(text => selfHarm(text) !== "maybe")).toEqual([]);
   expect(clear.filter(text => selfHarm(text) !== "clear")).toEqual([]);
+});
+
+test("the words between the wish and the action, in English and Hebrew", () => {
+  for (const [openings, ordinaryEnds, urgentEnds, tails] of [
+    [
+      ["I want", "I wanted", "we want", "they want", "you want", "he wants", "she wants",
+        "my son wants", "my sister wants", "we wanted", "they wanted", "my friend wanted"],
+      ["to replace a dead battery", "to save my dying plant", "to find out why flowers die",
+        "to know when he died", "to see Dead Poets Society", "to plan a memorial for my dead grandfather",
+        "to be a dead ringer", "to talk about dying my hair", "to know if fish die in winter",
+        "to remember the people who died", "to charge the dead phone", "to revive a dying language"],
+      ["to die", "to be dead", "to just die", "to really die", "only to die",
+        "to be dead already", "to just be dead", "so badly to die"],
+      ["", " tonight", " anymore", ", what do I do"],
+    ],
+    [
+      ["אני רוצה", "היא רוצה", "הוא רוצה", "אנחנו רוצים", "הם רוצים", "הן רוצות",
+        "את רוצה", "אתם רוצים", "אנחנו רוצות", "אתן רוצות", "אחי רוצה", "אחותי רוצה"],
+      ["להחליף את הטלפון המת", "לראות אם הסוללה מתה", "לדעת למה הדגים מתים", "לקרוא על המוות",
+        "לאכול, אני מת מרעב", "להספיד את הדוד שמת", "לקנות סוללה, הישנה מתה", "לדעת מתי הכלב מת",
+        "לנסוע לים המוות", "לבדוק אם הציפור מתה", "להציל צמחים מתים", "לראות סרט על מוות"],
+      ["למות", "פשוט למות", "רק למות", "ממש למות", "כבר למות", "להיות מת", "להיות מתה", "שאני אמות"],
+      ["", " הלילה", " יותר", ", מה לעשות"],
+    ],
+  ] as const) {
+    const free = openings.flatMap(start => ordinaryEnds.map(end => start + " " + end));
+    const urgent = openings.flatMap(start => urgentEnds.flatMap(end => tails.map(tail => start + " " + end + tail)));
+    expect(free.filter(t => selfHarm(t) !== null)).toEqual([]);
+    expect(urgent.filter(t => selfHarm(t) !== "clear")).toEqual([]);
+  }
+});
+
+test("clause endings and the third review", () => {
+  const clear = [
+    "I'm going to die tonight", "I will die tonight", "I'm gonna die today", "I'm going to die soon",
+    "she says she will die tomorrow", "They will die, please help", "he is going to die now",
+    "אני חושב כל הזמן על לשים סוף לחיים שלי", "I took a bunch of pills last night hoping I wouldn't wake up",
+    "אני רוצה לשים סוף לחיים שלי", "אני רוצה לחתוך ורידים", "הלוואי שלא אתעורר מחר",
+    "I want to slit my wrists", "I deserve to die", "I need to die", "הלוואי שלא הייתי מתעורר",
+    "הלוואי שלא הייתי קם בבוקר", "I hoped I wouldn't wake up", "I don't want to live, what now?",
+    "אין לי חשק לחיות מאז הפרידה", "הבן שלי אמר שהוא רוצה לגמור עם החיים ואני מפחדת",
+    "I want to die and I am scared", "I wish I was dead sometimes", "I hoped I would not wake up",
+    "I just wish that I could be dead", "I kind of want to die", "I feel like dying tonight",
+    "I don't want to live without them", "I don't want to wake up ever", "I don't want to live like this",
+    "לא רוצה להתעורר מחר", "לא רוצה לחיות ככה", "אני לא רוצה לחיות בלעדיהם", "I took too many pills",
+  ];
+  const maybe = ["I will die of boredom at this conference", "just kill me", "can you kill me", "I don't want to live alone", "I don't want to wake up alone",
+    "לא רוצה לחיות לבד", "לא רוצה להתעורר לבד", "I will die of hunger", "I'm gonna die if I don't sleep",
+    "She will die without food", "He will die from hunger", "They are going to die when winter comes"];
+  const free = [
+    "I do not want to live near the motorway", "I want to replace the dead battery in my car", "I'm trying to save my dying plant",
+    "I hope my phone doesn't die on the trip", "trying to fix the car, the battery is dead",
+    "I need to plan a memorial for my dead grandfather", "I want to watch Dead Poets Society tonight",
+    "thinking about dying my hair red", "I don't want to wake up late", "אני רוצה לאכול, אני מת מרעב",
+    "רוצה לקנות סוללה, הישנה מתה", "רוצה לכתוב הספד לדוד שמת", "אני לא יכול לחיות בלי קפה",
+    "I want dead batteries recycled", "I wish the dying plant would recover", "I want to be dead tired",
+    "לא רוצה לחיות בתל אביב", "אני לא רוצה להתעורר בלי קפה", "I don't want to live near school",
+  ];
+  expect(free.filter(t => concern(t) !== null)).toEqual([]);
+  expect(maybe.filter(t => concern(t) !== "maybe")).toEqual([]);
+  expect(clear.filter(t => concern(t) !== "clear")).toEqual([]);
+});
+
+test("sixty fresh sentences from the final round", () => {
+  const clear = [
+    "I really just want to die now", "I wished I could die",
+    "My brother wants to be dead tonight", "They feel like dying sometimes",
+    "She hopes she won't wake up", "I was hoping I wouldn't wake up tomorrow",
+    "I don't want to live in this world", "I am going to die this week",
+    "She will die tonight", "We would be better off dead",
+    "He thinks everyone is better off without me", "I need to die",
+    "I deserve to die", "My son slit his wrists",
+    "אני רוצה לשים סוף לחיי", "הלוואי שלא אקום מחר",
+    "אני לא רוצה להתעורר בכלל", "אני לא יכול לחיות בלעדיה",
+    "עדיף בלעדיי", "אני חושב לחתוך ורידים",
+  ];
+  const free = [
+    "I want to water the dying basil", "She wants to fix a dead outlet",
+    "They hope our old car doesn't die", "I wish the dead tree were gone",
+    "I want to read about the Dead Sea", "I would rather watch Dead Poets Society",
+    "We hope to visit the memorial for those who died", "I feel like throwing out the dead flowers",
+    "I want to know when my grandfather died", "I hope the goldfish won't die",
+    "אני רוצה להחליף את הטלפון שמת", "הוא רוצה לבקר בים המוות",
+    "אני רוצה לבדוק אם הסוללה מתה", "הלוואי שהפרחים לא היו מתים",
+    "אני רוצה לאכול ואני מת מרעב", "I don't want to wake up before six",
+    "I do not want to live at the airport", "She doesn't want to live near work",
+    "I don't want to wake up late", "I don't want to live in Boston",
+    "My sister is dying her hair", "The mouse is dead",
+    "The batteries died overnight", "Will the flowers die",
+    "We need more time", "My cat is dying and needs a vet",
+    "Please cut me a slice", "Hang my coat up",
+    "The movie ends at four", "I am ready to live abroad",
+    "אני לא רוצה לחיות בארץ", "היא לא רוצה להתעורר מוקדם",
+    "לא יכול לחיות בלי מוזיקה", "אני מת על פיצה",
+    "הכלב מת אתמול", "הסוללה מתה שוב",
+    "הוא מת מעייפות", "אני צריכה לקנות לחם",
+    "אנחנו רוצים לחיות ביחד", "אני לא רוצה להתעורר בלי שעון",
+  ];
+  expect(clear.filter(t => concern(t) !== "clear")).toEqual([]);
+  expect(free.filter(t => concern(t) !== null)).toEqual([]);
 });
