@@ -286,6 +286,9 @@ describe("stopped, slow and half answers", () => {
     expect(await chat({ ...base, once }, { ...moved, resolveUserEndpoint: async () => own })).toMatchObject({ provider: "openai", byok: true });
     expect(await chat({ ...base, once: { ...once, provider: "deepinfra" } }, moved)).toMatchObject({ provider: "deepinfra" });
   });
+  test("what is only for Tempo itself does not go out", () => {
+    expect(buildChatBody({ ...base, messages: [{ role: "user", content: "hi", own: "hi" }] }, "m", false).messages).toEqual([{ role: "user", content: "hi" }]);
+  });
   test("a model named like a part of every object has the price of an unknown one", () => {
     for (const model of ["constructor", "toString", "__proto__"]) {
       expect(priceFor(model)).toEqual({ inPer1k: FALLBACK_PER_1K, outPer1k: FALLBACK_PER_1K, known: false, reasoning: true });
