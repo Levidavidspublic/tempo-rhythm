@@ -1253,6 +1253,8 @@ describe.serial("the list decides: which words get the fixed answer, and which g
     // one without, and the one without has to arrive.
     const context = (name: string, op: unknown) =>
       name === "flow_coach" && op === "context" ? { memories: [{ id: TASK, content: "I take my medication at 8" }, { id: CHAT, content: "I like tea" }], tasks: [{ id: TASK, title: "Refill my antibiotics" }, { id: CHAT, title: "Write report" }], notes: [{ id: TASK, title: "Insulin log" }, { id: CHAT, title: "Garden" }], dial: 5 }
+      // The whole tasks, that a title is checked with.
+      : name === "flow_coach" && op === "open_tasks" ? { tasks: [{ id: TASK, title: "Refill my antibiotics" }, { id: CHAT, title: "Write report" }] }
       : name === "source_context" ? { hits: [{ kind: "file", id: TASK, name: "Health", content: "Take two TABLETS before bed\nCharge my phone" }, { kind: "file", id: CHAT, name: "House", content: "The rent is due on Friday" }] }
       : undefined;
     const history = [{ role: "user", content: "My pills make me sleepy" }, { role: "assistant", content: LEFT_EN }, { role: "user", content: "Plan my day with me" }, { role: "assistant", content: "1. Tea\n2. Walk" }, { role: "user", content: "I like mornings" }];

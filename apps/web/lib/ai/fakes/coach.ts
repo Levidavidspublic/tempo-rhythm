@@ -1,8 +1,8 @@
 // Canned AI replies for the coach area, used when AI_PROVIDER=fake.
 // Key: `tool:coach-<name>`. Put `[[tool:coach-<name>]]` in the system message to get that reply.
-import { DAY_UNREAD } from "../coach-day";
 import { askedToForget, askedToRemember, closestFact } from "../coach-memory";
 import { FAKE_REPLIES } from "../fake-replies";
+import { DAY_UNREAD } from "../now";
 
 export const coachReplies: Readonly<Record<string, string>> = {
   "tool:coach-stuck-1": JSON.stringify({ step: "Open the right file.", minutes: 1 }),
@@ -49,7 +49,8 @@ export function fakeMemoryReply(messages: readonly { role: string; content: stri
 export function fakeDayReply(messages: readonly { role: string; content: string }[]): string | null {
   const last = messages.findLast((m) => m.role === "user")?.content ?? "";
   const hebrew = /\p{Script=Hebrew}/u.test(last);
-  const asked = /on my list|מה יש לי .*ברשימה/i.test(last) ? "list" : /do first today|לעשות קודם היום/i.test(last) ? "first" : /how many tasks|כמה משימות/i.test(last) ? "count" : null;
+  // Only a question. "Actually, I prefer one thing on my list" is for the memory.
+  const asked = !/\?\s*$/.test(last) ? null : /on my list|מה יש לי .*ברשימה/i.test(last) ? "list" : /do first today|לעשות קודם היום/i.test(last) ? "first" : /how many tasks|כמה משימות/i.test(last) ? "count" : null;
   if (!asked) return null;
   const system = messages.filter((m) => m.role === "system").map((m) => m.content);
   if (system.includes(DAY_UNREAD)) return "I can't read your list right now. It is on the Today screen.";
@@ -60,9 +61,15 @@ export function fakeDayReply(messages: readonly { role: string; content: string 
     return hebrew ? `יש לך ${open} משימות פתוחות.` : `You have ${open} open tasks.`;
   }
   const names = [...day.matchAll(/^\d+\. (.+?)(?: \((?:started|due)[^()]*\))?$/gm)].map((hit) => hit[1]);
-  const held = Number(/^# Without a name here: (\d+) of the list/m.exec(day)?.[1] ?? 0);
-  if (!names.length && !held) return hebrew ? "עוד אין כלום ברשימה." : "Nothing is on your list yet.";
-  if (asked === "first") return hebrew ? `אפשר להתחיל עם ${names[0]}.` : `Start with ${names[0]}.`;
+  const all = Number(/^# On Today: (\d+)/m.exec(day)?.[1] ?? 0);
+  const held = Number(/^# Without a name here: (\d+) on Today/m.exec(day)?.[1] ?? 0);
+  if (!all) return hebrew ? "עוד אין כלום ברשימה." : "Nothing is on your list yet.";
+  // A held one, or no names at all: only the number can be told.
+  const small = /^# Their small day shows one thing now(?:: (.+)|, .*)$/m.exec(day);
+  const first = small ? small[1] : names[0];
+  if (asked === "first" ? !first : !names.length)
+    return hebrew ? `במסך Today יש ${all}. אין לי כאן את השמות.` : `There ${all === 1 ? "is 1 thing" : `are ${all} things`} on the Today screen. I don't have the names here.`;
+  if (asked === "first") return hebrew ? `אפשר להתחיל עם ${first}.` : `Start with ${first}.`;
   const more = held && (hebrew ? ` ויש עוד ${held} במסך Today.` : ` There ${held === 1 ? "is" : "are"} ${held} more on the Today screen.`);
   return `${hebrew ? "ברשימה שלך להיום:" : "On your list for today:"} ${names.join(", ")}.${more || ""}`;
 }

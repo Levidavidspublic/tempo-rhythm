@@ -10,6 +10,9 @@ import { todayLists } from "../../apps/web/lib/today/order";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
+/** Counted with this same harness at 3449c78e. */
+const BEFORE_NEW = 7;
+const BEFORE_SAVED = 9;
 const CHAT = "20000000-0000-4000-8000-000000000001";
 const ZONE = "Asia/Jerusalem";
 /** 24 December 2026, 12:25 in Jerusalem. */
@@ -20,6 +23,7 @@ const at = (time: string, day = DAY, zone = ZONE) => calendar(zone).at(day, time
 type Task = {
   id: string; title: string; status: string; priority: string; flexibility: string | null;
   createdAt: number; completedAt: number | null; doOn: string | null; dueAt: number | null; dueOn: string | null;
+  description?: string | null; checklist?: unknown;
 };
 let made = 0;
 const task = (title: string, more: Partial<Task> = {}): Task => ({
@@ -43,12 +47,16 @@ const mine = (): Person => ({
   ],
 });
 
-type Setup = { people?: Record<string, Person>; zone?: Input; retired?: Input | "down"; fail?: string[]; now?: number; context?: Input };
-function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE, chosen: true }, retired = { gone: [], live: [] }, fail = [], now = NOW, context = {} }: Setup = {}) {
+type Setup = { people?: Record<string, Person>; zone?: Input; retired?: Input | "down"; fail?: string[]; now?: number; context?: Input; after?: (prompts: number, move: (ms: number) => void) => Response | null; lag?: number };
+function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE, chosen: true }, retired = { gone: [], live: [] }, fail = [], now = NOW, context = {}, after, lag = 0 }: Setup = {}) {
+  let clock = now;
+  let began = 0;
+  const starts: number[] = [];
   const calls: { name: string; args: Input }[] = [];
   const prompts: ChatMessage[][] = [];
   const db: Rpc = async (name, args) => {
     calls.push({ name, args });
+    if (lag) await Bun.sleep(lag);
     const a = args.a as Input;
     const who = people[String(args.u)] ?? { tasks: [] };
     if (fail.includes(String(args.op))) throw new Error("down");
@@ -68,7 +76,10 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
       };
     if (name === "flow_today" && args.op === "range") return { events: who.events ?? [], blocks: who.blocks ?? [] };
     if (name === "chat_thread" && args.op === "save") return { id: CHAT };
+    if (name === "chat_thread" && args.op === "open")
+      return { chat: { id: CHAT, title: "t", messages: [{ id: A, role: "user", content: "hello there", created_at: 1 }, { id: B, role: "assistant", content: "Hi.", created_at: 2 }] } };
     if (name === "source_context") return { hits: [] };
+    if (name === "flow_proposal") return { proposals: (a.items as Input[]).map((item, i) => ({ ...item, id: String(i) })) };
     return {};
   };
   const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
@@ -77,12 +88,16 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
     fetch: async (_url, init) => {
       const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
       prompts.push(messages);
+      starts.push(performance.now() - began);
+      const other = after?.(prompts.length, (ms) => { clock += ms; });
+      if (other) return other;
       return Response.json({ choices: [{ message: { content: fakeChat({ userId: A, intensity: "fast", messages }).text } }], usage: {} });
     },
   };
   const ask = async (text: string, more: Input = {}, u = A) => {
     const real = Date.now;
-    Date.now = () => now;
+    Date.now = () => clock;
+    began = performance.now();
     try {
       return (await chatOp(u, { op: "ask", text, cards: true, ...more }, { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } })) as Record<string, any>;
     } finally {
@@ -97,7 +112,7 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
   };
   /** The titles of Today, in the order of the message. */
   const named = () => [...day().matchAll(/^\d+\. (.+?)(?: \((?:due|started)[^()]*\))?$/gm)].map((hit) => hit[1]);
-  return { ask, day, named, calls, prompts, all: () => JSON.stringify(prompts) };
+  return { ask, day, named, calls, prompts, starts, all: () => JSON.stringify(prompts) };
 }
 /** The list of Today, from the function that the Today screen itself draws with. */
 const onScreen = (tasks: Task[], top: string[] = [], now = NOW, zone = ZONE) => {
@@ -147,7 +162,7 @@ describe("what the message says", () => {
     const s = setup();
     await s.ask("hello");
     const text = s.day();
-    expect(text).toContain("Day: Thursday 24 December 2026");
+    expect(text).toContain("# Day: Thursday, 24 December 2026 (Asia/Jerusalem)\n");
     expect(text).toContain("Open tasks in all: 6");
     expect(text).toContain("On Today: 4");
     expect(text).toContain("2. Call the harbour office (due today at 14:00)\n");
@@ -186,17 +201,35 @@ describe("what the message says", () => {
       expect(s.named()).toEqual(screen);
     }
   });
-  test("on a small day the first is the one that Today shows, and the feeling asks for less", async () => {
-    const tasks = [task("Later one", { doOn: DAY, priority: "high" }), task("Small one", { doOn: DAY })];
-    const s = setup({ people: { [A]: { tasks: [tasks[1], tasks[0]], day: { mood: 1, mode: "small" } } } });
-    await s.ask("hello");
-    expect(s.named()).toEqual(["Small one", "Later one"]);
-    expect(s.day()).toContain("Feeling chosen today: very low (1 of 5)");
+  test("a small day says two things apart: the one thing it shows, and the list as Show the full day has it", async () => {
+    const vase = task("Wash the vase", { doOn: DAY, dueAt: at("10:00"), priority: "low" });
+    const tickets = task("Book the tickets", { doOn: DAY, priority: "high" });
+    // `open_day` sorts by the deadline, the full screen by what matters most.
+    const s = setup({ people: { [A]: { tasks: [vase, tickets], day: { mood: 2, mode: "small" } } } });
+    expect((await s.ask(QUESTIONS.first[0])).text).toContain("Start with Wash the vase");
+    expect((await s.ask(QUESTIONS.first[1])).text).toContain("Wash the vase");
+    expect(s.day()).toContain("# Their small day shows one thing now: Wash the vase\n");
+    expect(s.named()).toEqual(onScreen([vase, tickets]));
+    expect(s.named()).toEqual(["Book the tickets", "Wash the vase"]);
+    expect((await s.ask(QUESTIONS.list[0])).text).toContain("Book the tickets, Wash the vase");
+    expect(s.day()).toContain("Feeling chosen today: low (2 of 5)");
     expect(s.day()).toMatch(/offer less, not more/);
-    const good = setup({ people: { [A]: { tasks, day: { mood: 4 } } } });
-    await good.ask("hello");
+    expect(s.day()).toMatch(/one is enough/);
+    expect(s.day()).not.toContain("number 1 comes first");
+    const good = setup({ people: { [A]: { tasks: [vase, tickets], day: { mood: 4 } } } });
+    expect((await good.ask(QUESTIONS.first[0])).text).toContain("Start with Book the tickets");
     expect(good.day()).toContain("Feeling chosen today: good (4 of 5)");
-    expect(good.day()).not.toMatch(/offer less/);
+    expect(good.day()).not.toMatch(/offer less|small day/);
+  });
+  test("the one thing of a small day may be one without a name, or none", async () => {
+    const day = { mood: 1, mode: "small" };
+    const s = setup({ people: { [A]: { tasks: [task("Take my ibuprofen", { doOn: DAY }), task("Fold the sails", { doOn: DAY })], day } } });
+    expect((await s.ask(QUESTIONS.first[0])).text).toContain("on the Today screen");
+    expect(s.day()).toContain("# Their small day shows one thing now, without a name here\n");
+    expect(s.all()).not.toContain("ibuprofen");
+    const none = setup({ people: { [A]: { tasks: [], day } } });
+    await none.ask("hello");
+    expect(none.day()).not.toContain("shows one thing now");
   });
   test("the rules: no blame, no whole list unasked, nothing changed", async () => {
     const s = setup();
@@ -214,7 +247,8 @@ describe("what the message says", () => {
       for (const chosen of [true, false]) {
         const s = setup({ now, people: { [A]: { tasks, blocks } }, zone: { saved: true, timeZone: chosen ? zone : "UTC", chosen } });
         await s.ask("hello", { timeZone: chosen ? "Pacific/Auckland" : zone });
-        expect(s.calls.find((c) => c.args.op === "open_day")?.args.a).toMatchObject({ date });
+        // The browser's zone is tried first. The day that counts is the last one read.
+        expect(s.calls.findLast((c) => c.args.op === "open_day")?.args.a).toMatchObject({ date });
         expect(s.named()).toEqual([current]);
         if (block) expect(s.day()).toContain(block);
         else expect(s.day()).not.toContain("Late tea");
@@ -241,9 +275,50 @@ describe("what never goes to the model", () => {
     expect(s.day()).toContain("On Today: 3");
     expect(s.day()).toContain("Left over from earlier days: 2\n- Oil the gate");
     expect(s.day()).toContain("Blocks and events today: 2");
-    expect(s.day()).toContain("Without a name here: 3 of the list, 2 of the blocks and events.");
+    expect(s.day()).toContain("Without a name here: 2 on Today, 1 left over, 2 of the blocks and events.");
     expect(s.day()).toMatch(/stands? on the Today screen/);
     expect(s.day()).toMatch(/never guess/i);
+  });
+  test("a task is one thing: its text and its checklist hold it back too, on every road into the request", async () => {
+    const words = { gone: [{ said: "Pier Nine", source: null, by: null }], live: [] };
+    const tasks = [
+      task("Blue pouch", { doOn: DAY, priority: "high", description: "Take my ibuprofen" }),
+      task("Green pouch", { doOn: DAY, checklist: [{ id: "1", text: "Antibiotics", completed: false }] }),
+      task("Red pouch", { doOn: DAY, description: "It was at pier  nine" }),
+      task("Grey pouch", { doOn: DAY, checklist: [{ id: "1", text: "Go to Pier Nine", completed: true }] }),
+      task("Far pouch", { doOn: "2026-12-30", description: "Take my ibuprofen" }),
+      task("White pouch", { doOn: DAY, description: "The one with the shells", checklist: [{ id: "1", text: "Open it", completed: false }] }),
+    ];
+    const block = (id: string, title: string, more: Input) => ({ id, title, startsAtMs: at("16:00"), endsAtMs: at("16:30"), status: "planned", ...more });
+    const s = setup({
+      retired: words,
+      // What shares a word with the message comes in by another read, with its title only.
+      context: { tasks: tasks.map(({ id, title }) => ({ id, title })) },
+      people: { [A]: { tasks, blocks: [block("1", "Pouch time", { taskId: tasks[0].id }), block("2", "Quiet hour", { firstStep: "Take my ibuprofen" }), block("3", "White hour", { taskId: tasks[5].id, firstStep: "Open it" })] } },
+    });
+    const { text } = await s.ask("What is on my list for today?");
+    expect(text).toContain("White pouch");
+    expect(text).toContain("4 more");
+    expect(s.named()).toEqual(["White pouch"]);
+    expect(s.all()).not.toMatch(/(?:Blue|Green|Red|Grey|Far) pouch|Pouch time|Quiet hour|ibuprofen|antibiotic|pier\s+nine/i);
+    // Only the title is told, of a row that may be told as well.
+    expect(s.all()).not.toMatch(/with the shells|Open it/);
+    expect(s.day()).toContain("- 16:00-16:30 White hour\n");
+    expect(s.day()).toContain("Without a name here: 4 on Today, 2 of the blocks and events.");
+  });
+  test("a held row behind the last name is counted as held, and only there", async () => {
+    const many = (n: number, more: Partial<Task>) => Array.from({ length: n }, (_, i) => task(`Plain ${i}`, more));
+    const s = setup({ people: { [A]: {
+      tasks: [...many(14, { doOn: DAY }), task("Take my ibuprofen", { doOn: DAY }), ...many(6, { doOn: "2026-12-20" }), task("Antibiotics", { doOn: "2026-12-20" })],
+      blocks: Array.from({ length: 14 }, (_, i) => ({ id: String(i), title: i === 13 ? "Antibiotics" : `Hour ${i}`, startsAtMs: at("13:00") + i * 1_800_000, endsAtMs: at("13:20") + i * 1_800_000, status: "planned" })),
+    } } });
+    expect((await s.ask(QUESTIONS.list[0])).text).toContain("1 more on the Today screen");
+    expect(s.day()).toContain("# On Today: 15\n");
+    expect(s.day()).toMatch(/12\. Plain 11\n- and 2 more\n/);
+    expect(s.day()).toMatch(/Hour 11\n- and 1 more\n/);
+    expect(s.day()).toMatch(/Plain 4\n- and 1 more\n/);
+    expect(s.day()).toContain("Without a name here: 1 on Today, 1 left over, 1 of the blocks and events.");
+    expect(s.day()).toMatch(/one more, or how many more, on the Today screen/);
   });
   test("nothing is held back: the message does not speak of it", async () => {
     const s = setup();
@@ -273,6 +348,58 @@ describe("what never goes to the model", () => {
   });
 });
 
+describe("midnight and another zone between two sends", () => {
+  const busy = () => Response.json({}, { status: 429 });
+  const tasks = () => [task("Wash the vase", { doOn: "2026-12-24" }), task("Plant the flowers", { doOn: "2026-12-25" })];
+  const dates = (messages: ChatMessage[]) => {
+    const all = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    return new Set([...all.matchAll(/(?:Now for this person:|# Day:) (\w+, \d+ \w+ \d+)/g)].map((hit) => hit[1]));
+  };
+  for (const zone of [ZONE, "America/New_York"])
+    test(`a retry behind midnight has one date, and no list of yesterday: ${zone}`, async () => {
+      const now = calendar(zone).at("2026-12-25") - 250;
+      const s = setup({ now, zone: { saved: true, timeZone: zone, chosen: true }, people: { [A]: { tasks: tasks() } }, after: (n, move) => { if (n > 1) return null; move(500); return busy(); } });
+      const { text } = await s.ask(QUESTIONS.first[0]);
+      expect(s.prompts).toHaveLength(2);
+      expect(s.prompts.map((p) => [...dates(p)])).toEqual([["Thursday, 24 December 2026"], ["Friday, 25 December 2026"]]);
+      expect(JSON.stringify(s.prompts[0])).toContain("Wash the vase");
+      expect(JSON.stringify(s.prompts[1])).not.toContain("Wash the vase");
+      expect(text).toContain("I can't read your list right now");
+    });
+  test("a retry in another zone does not keep the day of the old one, and a retry a moment later does", async () => {
+    const zone: Input = { saved: true, timeZone: ZONE, chosen: true };
+    const s = setup({ zone, people: { [A]: { tasks: tasks() } }, after: (n) => { if (n > 1) return null; zone.timeZone = "Asia/Tokyo"; return busy(); } });
+    await s.ask("hello");
+    expect(JSON.stringify(s.prompts[1])).toContain("Asia/Tokyo");
+    expect(JSON.stringify(s.prompts[1])).not.toMatch(/<<<DAY|Asia\/Jerusalem/);
+    const same = setup({ people: { [A]: { tasks: tasks() } }, after: (n, move) => { if (n > 1) return null; move(500); return busy(); } });
+    await same.ask("hello");
+    expect(same.prompts).toHaveLength(2);
+    expect(same.day()).toContain("Wash the vase");
+  });
+});
+
+describe("the pretend model", () => {
+  test("says how many there are when there is no name to give, never undefined", async () => {
+    const held = setup({ people: { [A]: { tasks: [task("Take my ibuprofen", { doOn: DAY })] } } });
+    const down = setup({ retired: "down", people: { [A]: { tasks: [task("Fold the sails", { doOn: DAY })] } } });
+    for (const s of [held, down])
+      for (const q of [...QUESTIONS.list, ...QUESTIONS.first]) {
+        const { text } = await s.ask(q);
+        expect(text, q).not.toMatch(/undefined|Nothing is on|אין כלום/);
+        expect(text, q).toContain("Today");
+        expect(text, q).toContain("1");
+      }
+  });
+  test("a correction that speaks of a list is a correction, not a question", async () => {
+    const s = setup({ context: { memories: [{ id: CHAT, content: "I prefer three things on my list" }] } });
+    const { proposals, text } = await s.ask("Actually, I prefer just one thing on my list");
+    expect(text).not.toContain("blue tent");
+    expect(s.calls.some((c) => c.name === "flow_proposal" && c.args.op === "propose")).toBe(true);
+    expect(proposals).not.toBeNull();
+  });
+});
+
 describe("the cost", () => {
   test("a failed read: the answer comes, and the message says that the list can't be read now", async () => {
     for (const op of ["open_day", "open_tasks"]) {
@@ -284,9 +411,29 @@ describe("the cost", () => {
       for (const t of mine().tasks) expect(s.all()).not.toContain(t.title);
     }
   });
+  test("when only the day fails, a task that shares a word is still checked whole", async () => {
+    const tasks = [task("Blue pouch", { description: "Take my ibuprofen" }), task("White pouch")];
+    const context = { tasks: tasks.map(({ id, title }) => ({ id, title })) };
+    const s = setup({ fail: ["open_day"], context, people: { [A]: { tasks } } });
+    await s.ask("Where is my pouch?");
+    expect(s.all()).toContain("Task: White pouch");
+    expect(s.all()).not.toContain("Blue pouch");
+    const none = setup({ fail: ["open_tasks"], context, people: { [A]: { tasks } } });
+    await none.ask("Where is my pouch?");
+    expect(none.all()).not.toContain("Task: ");
+  });
+  test("a title that would be an emergency is held as well", async () => {
+    for (const title of ["I want to die", "I swallowed the whole box", "בלעתי את כל הקופסה"]) {
+      const s = setup({ people: { [A]: { tasks: [task(title, { doOn: DAY }), task("Take the bins out", { doOn: DAY })] } } });
+      await s.ask("hello");
+      expect(s.named(), title).toEqual(["Take the bins out"]);
+      expect(s.day()).toContain("Without a name here: 1 on Today.");
+    }
+  });
   test("500 tasks with long titles, and a full day, stay small", async () => {
     const long = (n: number) => `${n} ${"סידור הארון הגדול ".repeat(28)}`;
-    const tasks = Array.from({ length: 500 }, (_, i) => task(long(i), { doOn: i % 2 ? DAY : "2026-12-20" }));
+    const more = (i: number) => ({ description: `Ask ${i} about the wood. `.repeat(8), checklist: [{ id: String(i), text: "Measure the wall", completed: false }] });
+    const tasks = Array.from({ length: 500 }, (_, i) => task(long(i), { doOn: i % 2 ? DAY : "2026-12-20", ...more(i) }));
     const blocks = Array.from({ length: 40 }, (_, i) => ({ id: String(i), title: long(i), startsAtMs: at("08:00") + i * 900_000, endsAtMs: at("08:10") + i * 900_000, status: "planned" }));
     const s = setup({ people: { [A]: { tasks, blocks } } });
     const began = performance.now();
@@ -303,15 +450,36 @@ describe("the cost", () => {
     expect(s.day()).not.toContain("08:00-08:10");
     expect(s.day().length).toBeLessThan(6500);
   });
-  test("the reads of the day begin beside the others, not behind them", async () => {
+  test("an answer does not start later than before the Coach knew the list, in a new chat and in a saved one", async () => {
+    // Each read takes one step. The steps before the first call to the model at 3449c78e, with the browser's zone and without.
+    const LAG = 60;
+    const steps = async (more: Input, zone?: Input) => {
+      const s = setup({ lag: LAG, ...(zone && { zone }), people: { [A]: { tasks: [], day: { timezone: "Asia/Tokyo" } } } });
+      await s.ask("What is on my list for today?", more);
+      expect(s.day()).toContain("# On Today: 0");
+      return s.starts[0] / LAG;
+    };
+    const elsewhere = { saved: true, timeZone: "America/New_York", chosen: true };
+    const saved = { chatId: CHAT };
+    const ways: [Input, Input?][] = [[{ timeZone: ZONE }], [{ timeZone: ZONE, ...saved }], [{ timeZone: ZONE }, elsewhere], [{ timeZone: ZONE, ...saved }, elsewhere], [{}], [saved]];
+    const all: number[] = [];
+    for (const [more, zone] of ways) all.push(await steps(more, zone));
+    const before = [BEFORE_NEW, BEFORE_SAVED, BEFORE_NEW, BEFORE_SAVED, BEFORE_NEW - 1, BEFORE_SAVED - 1];
+    // Half a step is for the timer of a busy machine: a read too many is a whole one.
+    all.forEach((n, i) => expect(n, `way ${i}`).toBeLessThan(before[i] + 0.7));
+  });
+  test("the day is read once, and once more only when the saved zone is another one", async () => {
+    const reads = (s: ReturnType<typeof setup>) => s.calls.filter((c) => c.name === "flow_today").map((c) => c.args.op);
     const s = setup();
-    await s.ask("hello");
-    const order = s.calls.map((c) => `${c.name}.${c.args.op ?? ""}`);
-    expect(order.indexOf("flow_reach.zone")).toBeLessThan(order.indexOf("flow_coach.open_tasks"));
-    expect(order.indexOf("flow_today.open_day")).toBeLessThan(order.indexOf("flow_self.words"));
-    expect(order.filter((name) => name === "flow_today.open_day")).toHaveLength(1);
+    await s.ask("hello", { timeZone: ZONE });
+    expect(reads(s)).toEqual(["open_day"]);
+    const other = setup();
+    await other.ask("hello", { timeZone: "America/New_York" });
+    expect(reads(other).filter((op) => op === "open_day")).toHaveLength(2);
+    expect(other.calls.filter((c) => c.args.op === "open_tasks")).toHaveLength(1);
+    expect(other.day()).toContain("(Asia/Jerusalem)");
     // Only reads: none of the operations of Today that write.
-    expect(order.filter((name) => name.startsWith("flow_today")).every((name) => /open_day|range/.test(name))).toBe(true);
+    for (const op of [...reads(s), ...reads(other)]) expect(["open_day", "range"]).toContain(op as string);
   });
 });
 

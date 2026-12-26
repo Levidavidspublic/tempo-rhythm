@@ -38,7 +38,7 @@ import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { keepTaskLabel } from "../../ai/keep-task";
-import { personClock, withFreshClock, withSaveRule } from "../../ai/now";
+import { dayOfClock, nowLine, personClock, presentZone, withFreshClock, withSaveRule } from "../../ai/now";
 import {
   type AnswerMeta,
   DEFAULT_MODEL_ID,
@@ -414,7 +414,9 @@ export async function chatOp(
       const hits = await Promise.all((kept(raw.hits) as Hit[]).map((hit) => wholeHit(u, hit, deps)));
       return { ...raw, hits: medicineFree(hits), failed: medicineFree(kept(raw.failed)) };
     };
-    const [sources, { known, dial }, day] = await Promise.all([
+    // The zone is read once for the day and the clock line. withFreshClock reads it again for every send.
+    const zoned = clockNow.zone();
+    const [sources, { known, dial }, day, words] = await Promise.all([
       searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
         async (raw) => {
@@ -423,16 +425,19 @@ export async function chatOp(
         },
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
-      daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), clockNow.zone, guard),
+      daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), { browser: presentZone(a.timeZone), own: zoned }, guard),
+      // Self area: the person's own words and rules go into every answer that a model gives.
+      ownWords(deps.db, u, guard),
     ]);
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
     found = { items: withoutRetired(sources.items, wordings), failed: withoutRetired(sources.failed, wordings) };
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
-    const clock = await clockNow();
-    // Self area: the person's own words and rules go into every answer that a model gives.
-    const words = await ownWords(deps.db, u, guard);
+    const { zone, known: zoneKnown } = await zoned;
+    const clock = nowLine(Date.now(), zone, zoneKnown);
+    // A task that the day holds back is not named here either.
+    known.tasks = known.tasks.filter((task) => day.mayName(task.id));
     const system = [
       SYSTEM,
       clock,
@@ -441,7 +446,7 @@ export async function chatOp(
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,
       memoryMessage(known),
-      day,
+      dayOfClock(day.message, clock),
       contextMessage(found),
     ].filter((content) => content !== null);
     // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).

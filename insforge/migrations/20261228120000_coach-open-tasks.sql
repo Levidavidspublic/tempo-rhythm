@@ -1,5 +1,6 @@
 -- Undo: insforge/undo/coach_open-tasks.sql. The Coach knows the person's list (apps/web/lib/ai/coach-day.ts).
 -- One more read of flow_coach, only for our own server code: apps/web/lib/server/ops/flow/coach.ts does not let it through.
+-- A task is checked whole (docs/specs/tempo-wave/dose.md, B), so its text and checklist come too. Only titles go to a model.
 -- All open tasks, also those of a later day, with what the order of the Today screen looks at (lib/today/order.ts). What was
 -- finished in the last two days comes too, because one that the person chose for today keeps its place there.
 create or replace function public.flow_coach(u uuid, op text, a jsonb) returns jsonb
@@ -8,7 +9,7 @@ declare reply jsonb;
 begin
   if op = 'open_tasks' then
     if u is null then raise insufficient_privilege; end if;
-    return jsonb_build_object('tasks',coalesce((select jsonb_agg(jsonb_build_object('id',t.id,'title',t.title,'status',t.status,
+    return jsonb_build_object('tasks',coalesce((select jsonb_agg(jsonb_build_object('id',t.id,'title',t.title,'description',t.description,'checklist',t.checklist,'status',t.status,
         'priority',t.priority,'flexibility',t.flexibility,'createdAt',t.created_at,'completedAt',t.completed_at,
         -- due_on is a column of tasks_due-day.sql, that may come before or after this one.
         'doOn',t.do_on,'dueAt',t.due_at,'dueOn',to_jsonb(t)->'due_on') order by t.created_at,t.id)

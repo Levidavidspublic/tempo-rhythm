@@ -17,10 +17,12 @@ begin
     (a,'dropped','cancelled','low',null,null,null,null,null,5,5),
     (a,'gone','todo','low',null,null,null,null,6,6,6),
     (b,'secret of b','todo','low',null,null,null,null,null,1,1);
-  select string_agg(t::text,'|' order by t.id) into before from public.tasks t;
   result := public.flow_coach(a,'open_tasks','{}')->'tasks';
   assert (select array_agg(x->>'title') from jsonb_array_elements(result) x) = array['loose','next week','just done'], result::text;
   assert result->0 @> '{"status":"todo","priority":"high","flexibility":"fixed","createdAt":1,"doOn":null,"dueAt":null}', result::text;
+  update public.tasks set description='the long one',checklist='[{"id":"1","text":"Open it","completed":false}]' where user_id=a and title='loose';
+  select string_agg(t::text,'|' order by t.id) into before from public.tasks t;
+  assert public.flow_coach(a,'open_tasks','{}')#>'{tasks,0}' @> '{"description":"the long one","checklist":[{"text":"Open it"}]}';
   assert result->1 @> jsonb_build_object('doOn',current_date+7,'dueAt',5), result::text;
   assert public.flow_coach(gen_random_uuid(),'open_tasks','{}') = '{"tasks":[]}';
   -- It reads only, and the other operations are the ones that were there.
