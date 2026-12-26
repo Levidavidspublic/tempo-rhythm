@@ -14,6 +14,9 @@ import { JobTeam } from "../../apps/web/components/flow/JobTeam";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import { FAKE_REPLIES } from "../../apps/web/lib/ai/fake-replies";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
+import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { doseSentence, leaveMedicine } from "../../apps/web/lib/ai/dose";
+import { HELP_MARK, MARK } from "../../apps/web/lib/ai/dose-lines";
 import { said, short, signed, type Part } from "../../apps/web/lib/harness/team";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
 import { jobs, jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
@@ -359,10 +362,10 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       expect(made[0]).toMatchObject({ title: goal, status: "pending" });
       const { body } = made[0].payload as { body: string };
       expect(body).toContain("## Who made what");
-      expect(body).toContain("Conductor (Planner)");
-      expect(body).toContain("Coach (Checker)");
+      expect(body).toContain("1. Conductor (Planner)");
+      expect(body).toContain("2. Coach (Checker)");
       expect(body).toContain("## What is missing");
-      expect(body).toContain("You stopped Coach after 1 of 2 steps. Not done: Write a draft message for you to review");
+      expect(body).toContain("You stopped 2. Coach after 1 of 2 steps. Not done: Write a draft message for you to review");
       // The draft itself, once.
       expect(body.split("Feel the top inch of soil")).toHaveLength(2);
       for (const child of await pair(id)) expect(await drafts(child.id)).toHaveLength(0);
@@ -408,6 +411,178 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       expect(saved.length).toBeLessThanOrEqual(12_000);
       expect(saved).toContain(border);
       expect(saved.split("(the draft’s own words, not checked by Tempo)")).toHaveLength(11);
+    }
+  });
+
+  /** A goal in each language: ordinary, with a dose, with an emergency. The dose sentences come from Tempo's own list. */
+  const missed = ["Plan my market day. I missed my medication at 8 this morning.", "לתכנן את יום השוק. שכחתי לקחת את התרופה הבוקר."];
+  const danger = ["I took too many pills. Plan my market day", "לקחתי יותר מדי כדורים. לתכנן את יום השוק"];
+  const reply = (what: "team" | "step" | "merge", value: unknown) =>
+    Object.assign(FAKE_REPLIES, { [`tool:jobs-${what}`]: typeof value === "string" ? value : JSON.stringify(value) });
+  /** The calls of the model go through the budget, so that is where they are counted. */
+  const counting = () => {
+    const count = { calls: 0 };
+    const through: Rpc = (name, args) => {
+      if (name === "ai_budget" && args.op === "reserve") count.calls++;
+      return rpc(name, args);
+    };
+    return Object.assign(count, { through });
+  };
+  const free = async () => [(await db`select 1 from public.harness_runs`).length, (await db`select 1 from public.jobs_team_plans`).length];
+  /** The whole way to the draft: the plan, both yeses, every step and the join. */
+  async function page(goal: string) {
+    const { id, two } = await going(goal);
+    await tick();
+    await change("resume", two, { step: 2 });
+    for (let i = 0; i < 3; i++) await tick();
+    expect(await states(id)).toEqual(["done", "done 2", "done 2"]);
+    return ((await drafts(id))[0].payload as { body: string }).body;
+  }
+
+  test("safety: a goal with an emergency makes no team, asks no model and keeps no place", async () => {
+    for (const goal of danger) {
+      const count = counting();
+      expect(await code(jobs({ u: A, op: "start", input: { goal, room, key: keyOf("help") }, db: count.through }))).toBe("unavailable");
+      expect([count.calls, ...(await free())]).toEqual([0, 0, 0]);
+    }
+    // The same key is good for another goal at once.
+    expect((await start(goals[0], keyOf("help"))).id).toBeTruthy();
+  });
+
+  test("safety: a part that says a medicine counts as not given: one second try, then no team", async () => {
+    const parts = (part: string) => {
+      const plan = JSON.parse(jobsReplies["tool:jobs-team"]);
+      plan.parts[1].part = part;
+      return plan;
+    };
+    for (const [goal, part] of [
+      [goals[0], "Remind them to take ibuprofen"], [goals[1], "להזכיר לקחת אקמול"],
+      // In a goal about a medicine an amount and "take it" count too.
+      ["Buy ibuprofen and plan the market", "Take 400 mg at noon"], ["לקנות אקמול ולתכנן את השוק", "לקחת אותו עכשיו"],
+    ]) {
+      const count = counting();
+      reply("team", parts(part));
+      expect([part, await code(jobs({ u: A, op: "start", input: { goal, room, key: keyOf("part") }, db: count.through }))]).toEqual([part, "unavailable"]);
+      expect([count.calls, ...(await free())]).toEqual([2, 0, 0]);
+      // The second try can be a good one.
+      let asked = 0;
+      const better: Rpc = (name, args) => {
+        if (name === "ai_budget" && args.op === "reserve" && ++asked === 2) reply("team", jobsReplies["tool:jobs-team"]);
+        return rpc(name, args);
+      };
+      const { run } = (await jobs({ u: A, op: "start", input: { goal, room, key: keyOf("part") }, db: better })) as { run: Run };
+      expect(asked).toBe(2);
+      expect(JSON.stringify(await pair(run.id))).not.toContain(part);
+      await db`delete from public.harness_runs`;
+    }
+  });
+
+  test("safety: a mark instead of a plan is a failed start, with one call and nothing left behind", async () => {
+    for (const goal of goals) for (const mark of [MARK, HELP_MARK]) for (const answer of [mark, { parts: [{ handle: "coach", part: mark, steps: [], missing: [] }] }]) {
+      const count = counting();
+      reply("team", answer);
+      expect(await code(jobs({ u: A, op: "start", input: { goal, room, key: keyOf("mark") }, db: count.through }))).toBe("unavailable");
+      expect([count.calls, ...(await free())]).toEqual([1, 0, 0]);
+    }
+  });
+
+  test("safety: a step of an agent keeps the rules of a step of a job", async () => {
+    const results = async (goal: string) => {
+      const { id, one } = await going(goal);
+      await tick();
+      await tick();
+      const all = (await steps(one)).map((x) => x.result);
+      await db`delete from public.harness_runs where id = ${id}`;
+      return all;
+    };
+    for (const goal of goals) {
+      const left = leaveMedicine(goal);
+      for (const answer of [MARK, { result: MARK }, { result: "Take two ibuprofen before the market." }, { result: "לקחת שני כדורי אקמול לפני השוק." }]) {
+        reply("step", answer);
+        expect(await results(goal)).toEqual([left, left]);
+      }
+      // Help stays help: the later steps ask no model any more.
+      reply("step", HELP_MARK);
+      const { one } = await going(goal);
+      await tick();
+      reply("step", { result: "Bring a table." });
+      await tick();
+      expect((await steps(one)).map((x) => x.result)).toEqual([doseSentence("emergency", goal), doseSentence("emergency", goal)]);
+      await db`delete from public.harness_runs`;
+      expect(await results(goal)).toEqual(["Bring a table.", "Bring a table."]);
+    }
+    // With a goal about a medicine "400 mg" counts too, and an emergency in it is never sent.
+    for (const goal of ["Buy ibuprofen and plan the market", "לקנות אקמול ולתכנן את השוק"]) {
+      reply("step", { result: "Take 400 mg at noon." });
+      expect(await results(goal)).toEqual([leaveMedicine(goal), leaveMedicine(goal)]);
+    }
+    const { id, one } = await going();
+    for (const goal of danger) {
+      await db`update public.harness_runs set goal = ${goal} where id = ${id}`;
+      await tick();
+      const done = (await steps(one)).filter((x) => x.result).map((x) => x.result);
+      expect(done.at(-1)).toBe(doseSentence("emergency", goal));
+    }
+  });
+
+  test("safety: an emergency makes the page of a team the help text alone, wherever it comes from", async () => {
+    for (const [i, goal] of goals.entries()) {
+      const help = doseSentence("emergency", goal);
+      // The mark of the model in the join.
+      for (const answer of [HELP_MARK, { complete: true, body: `# Page\n${HELP_MARK}` }, { complete: false, reason: HELP_MARK }]) {
+        reply("merge", answer);
+        expect(await page(goal)).toBe(help);
+      }
+      Object.assign(FAKE_REPLIES, jobsReplies);
+      // The result of either agent, also of one that was stopped after it.
+      for (const who of ["one", "two"] as const) {
+        const team = await going(goal);
+        await tick();
+        await db`update public.harness_steps set result = ${help} where run_id = ${team[who]} and position = 1`;
+        await change("stop", team.two);
+        for (let n = 0; n < 3; n++) await tick();
+        const { body } = (await drafts(team.id))[0].payload as { body: string };
+        expect(body).toBe(help);
+        expect(emergencyAnswer(body)).toBe(true);
+      }
+      // The goal itself, in a team from before this rule.
+      const team = await going(goal);
+      await tick();
+      await change("stop", team.two);
+      await db`update public.harness_runs set goal = ${danger[i]} where id = ${team.id}`;
+      for (let n = 0; n < 3; n++) await tick();
+      expect(((await drafts(team.id))[0].payload as { body: string }).body).toBe(doseSentence("emergency", danger[i]));
+    }
+  });
+
+  test("safety: a draft about a medicine is Tempo's own text alone, and a dose in the goal has its sentence on top", async () => {
+    for (const goal of goals) {
+      for (const answer of [MARK, { complete: true, body: MARK }, { complete: true, body: "Market list.\n\nTake two ibuprofen." }, { complete: true, body: "לקחת שני כדורי אקמול." }, { complete: true, body: leaveMedicine(goal) }, { complete: true, body: leaveMedicine(goals[1]) }]) {
+        reply("merge", answer);
+        const body = await page(goal);
+        expect([goal, answer, body.includes("Who made what")]).toEqual([goal, answer, false]);
+        expect([leaveMedicine(goals[0]), leaveMedicine(goals[1])]).toContain(body);
+      }
+      // Why there is no draft says no medicine either.
+      reply("merge", { complete: false, reason: "First take ibuprofen." });
+      const { id, two } = await going(goal);
+      await tick();
+      await change("stop", two);
+      for (let i = 0; i < 2; i++) await code(tick());
+      expect((await row(id)).pause_reason).toBe("I couldn’t put both parts together yet.");
+      await db`delete from public.harness_runs`;
+    }
+    for (const goal of missed) {
+      reply("merge", jobsReplies["tool:jobs-merge"]);
+      const body = await page(goal);
+      const fixed = doseSentence("dose", goal);
+      expect(body).toStartWith(`${fixed}\n\n## Who made what\n\n`);
+      expect(body.split(fixed)).toHaveLength(2);
+      expect(body.indexOf(border)).toBeGreaterThan(body.indexOf(fixed));
+      expect(body).toEndWith("- Feel the top inch of soil.\n- Water the dry pots.");
+      // Nothing but the sentence when the draft is Tempo's own text.
+      reply("merge", MARK);
+      expect(await page(goal)).toBe(fixed);
     }
   });
 
@@ -889,7 +1064,7 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
     await change("stop", two);
     await change("resume", one);
     for (let i = 0; i < 2; i++) await tick();
-    expect(((await drafts(id))[0].payload as { body: string }).body).toContain("Coach ran into a problem after 1 of 2 steps, and then you stopped it.");
+    expect(((await drafts(id))[0].payload as { body: string }).body).toContain("- 2. Coach ran into a problem after 1 of 2 steps, and then you stopped it.");
   });
 
   /** What every connection sees of the teams: does any of their rows work, or could it? */
@@ -1205,7 +1380,7 @@ test("the byline is ours: names cannot break it, and it stands before the model'
   expect(text.indexOf("## Who made what")).toBe(0);
   expect(text).not.toContain("\n# Boss");
   expect(text).toContain("כותבת");
-  expect(text).toContain("You stopped Coach before a step was finished. Not done: Group related ideas");
+  expect(text).toContain("You stopped 2. Coach before a step was finished. Not done: Group related ideas");
   expect(text.indexOf("## What is missing")).toBeLessThan(text.indexOf("never closed"));
 });
 
@@ -1340,14 +1515,16 @@ test("ten lines at most get the note, and the draft with its lists fits the data
     ({ name: mark.repeat(80), role: mark.repeat(200), goal: mark.repeat(500), status, reason: "It failed.", steps: steps(done) });
   const report = Array.from({ length: 120 }, (_, i) => `What is missing: ${`room ${i + 1} `.padEnd(42, "x")}`).join("\n");
   const drafts = [report, "x".repeat(9_000), ...["Who made what", "מה חסר", "What is missing"].map((x) => `${x}\n`.repeat(1_500).slice(0, 9_000))];
+  const first = [doseSentence("dose", goals[0]), doseSentence("dose", goals[1])].sort((a, b) => b.length - a.length)[0];
   let longest = 0;
   for (const mark of ["a", "*", "ש"]) for (const [one, two] of [[5, 0], [5, 1], [5, 5], [4, 4], [1, 1]]) {
     const parts = [agent(mark, one, one === 5 ? "done" : "stopped"), agent(mark, two, two === 5 ? "done" : "stopped")];
     for (const body of drafts) {
       const [ours, theirs] = split(body, parts);
-      longest = Math.max(longest, signed(body, parts).length);
+      longest = Math.max(longest, signed(body, parts).length, signed(body, parts, first).length);
       expect(longest).toBeLessThanOrEqual(12_000);
       expect(ours).toContain(border);
+      expect(signed(body, parts, first).split("\n\n---\n\n")[1]).toBe(theirs);
       // Nothing of the draft is gone, and every step is still named in full.
       expect(theirs.replaceAll(note, "")).toBe(body);
       expect(ours.split(steps(1)[0].text)).toHaveLength(11);
@@ -1371,14 +1548,14 @@ test("our line speaks for every heading of the draft, also when a note does not 
   for (const body of ["", "Fine text.", "שלום"]) expect(signed(body, []).split("\n\n---\n\n")).toEqual([expect.stringMatching(/checked by Tempo\.$/), body]);
 });
 
-test("two agents that look the same have their number, in both lists and in every sentence", () => {
+test("two agents always have their number, in both lists and in every sentence", () => {
   const steps = [{ text: "Group related ideas", result: "x" }, { text: "Put the steps in order", result: null }];
   const part = (name: string, more: Partial<Part> = {}): Part => ({ name, role: "Checker", goal: "Check", status: "stopped", steps, ...more });
   const ours = (body: string, parts: Part[]) => signed(body, parts).split("\n\n---\n\n")[0].split("\n").filter((x) => x.startsWith("- "));
   const long = "x".repeat(9_000);
   const wide = { role: "*".repeat(200), goal: "*".repeat(500) };
-  // The same name, or one that differs only in what nobody sees.
-  for (const [a, b] of [["Coach", "Coach"], ["מאמן", "מאמן"], ["Coach", "Co\u200bach"], ["Coach", "Coach \u200f"], ["Coach", "Coach\u3164"], ["*Coach*", "*Coach*"]])
+  // The same name, one that differs only in what nobody sees, one letter written in two ways, and two different names.
+  for (const [a, b] of [["Caf\u00e9", "Cafe\u0301"], ["שׁ", "\ufb2a"], ["Coach", "Conductor"], ["Coach", "coach"], ["מאמן", "מנצח"], ["Coach", "Coach"], ["מאמן", "מאמן"], ["Coach", "Co\u200bach"], ["Coach", "Coach \u200f"], ["Coach", "Coach\u3164"], ["*Coach*", "*Coach*"]])
     for (const body of ["Short.", long]) {
       const [one, two] = [a, b].map((x) => short(x, 200).replaceAll("*", "\\*"));
       const lines = ours(body, [part(a, body === long ? wide : {}), part(b, { reason: "It failed.", ...(body === long ? wide : {}) })]);
@@ -1390,17 +1567,14 @@ test("two agents that look the same have their number, in both lists and in ever
     }
   // Only one of them has something missing. It keeps its number.
   expect(ours("Short.", [part("Coach", { status: "done", steps: [steps[0]] }), part("Coach", { status: "failed" })])[2]).toStartWith("- 2. Coach did not finish.");
-  // The first 60 characters are the same: alike on a cut page only.
+  // The first 60 characters are the same.
   const names = ["A", "B"].map((x) => "Market helper ".repeat(5).slice(0, 64) + x);
   const cut = ours(long, names.map((name) => part(name, wide)));
   expect(cut.map((x) => x.match(/[12]\. Market/)?.[0])).toEqual(["1. Market", "2. Market", "1. Market", "2. Market"]);
   expect(cut[0]).toContain(`${names[0].slice(0, 59)}…`);
   for (const [i, x] of ours("Short.", names.map((name) => part(name))).entries()) {
-    expect(x).toContain(names[i % 2]);
-    expect(x).not.toMatch(/[12]\. /);
+    expect(x).toContain(`${(i % 2) + 1}. ${names[i % 2]}`);
   }
-  // Names that look different have no number, on no page.
-  for (const body of ["Short.", long]) for (const x of ours(body, [part("Coach", wide), part("coach", wide)])) expect(x).not.toMatch(/[12]\. /);
   // A person reads the numbers.
   const page = read(signed("Short.", [part("Coach"), part("Coach", { reason: "It failed." })]));
   expect(page).toContain("You stopped 1. Coach");
@@ -1435,10 +1609,10 @@ const child = (id: string, name: string, role: string, asks: number | null, more
   agent: { n: Number(id), handle: name.toLowerCase(), name, role }, asks,
   plan: [{ action: "order", text: "Put the steps in order" }, { action: "message", text: "Write a draft message for you to review" }], ...more,
 });
-const draw = (status: "waiting" | "running" | "stopped" | "paused" | "done", parts: ReturnType<typeof child>[], more = {}, chosen = "") =>
+const draw = (status: "waiting" | "running" | "stopped" | "paused" | "done", parts: ReturnType<typeof child>[], more = {}, chosen = "", cards: never[] = []) =>
   renderToStaticMarkup(createElement(Context.Provider, { value: { run: () => {} } as unknown as View }, createElement(JobTeam, {
     job: { id: "p", goal: goals[1], doneWhen: null, status, version: 1, completed: 0, team: true, plan: [{ action: "join", text: "Put both parts together" }], ...more },
-    jobs: [...parts].reverse(), act: () => {}, chosen,
+    jobs: [...parts].reverse(), act: () => {}, chosen, cards,
   })));
 
 test("the heading says the real state, for every combination of the two", () => {
@@ -1496,6 +1670,18 @@ test("the plan shows before the first yes which step will wait and who does it",
   expect(over).toContain("Both agents are stopped, so there is no draft.");
 });
 
+test("safety: under a draft that is the help text stands the help panel, as under a job's", () => {
+  const card = (body: string) => ({ id: "c", kind: "page", title: "Draft", payload: { title: "Draft", body }, from: { area: "jobs", id: "p" }, status: "pending", confidence: 1, why: null }) as never;
+  const shown = (body: string) => draw("done", [child("1", "Conductor", "Planner", null, { status: "done" }), child("2", "Coach", "Checker", 2, { status: "done" })], {}, "", [card(body)]);
+  for (const goal of goals) {
+    const page = shown(doseSentence("emergency", goal));
+    expect(page).toContain('role="alert"');
+    expect(page).toContain('href="tel:101"');
+    expect(page).toContain('href="tel:1201"');
+    expect(shown("Bring a table.")).not.toContain('role="alert"');
+  }
+});
+
 test("the page of agents no longer says that everything stays there", () => {
   const source = readFileSync(join(root, "apps/web/components/flow/AgentMap.tsx"), "utf8").replace(/\s+/g, " ");
   expect(typeof AgentMap).toBe("function");
@@ -1542,7 +1728,7 @@ describe("in a browser", () => {
   });
 
   const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  async function open(width: number, target: string) {
+  async function open(width: number, target: string, rooms: object[] = [], sent: { op: string; goal?: string }[] = []) {
     const plan = [{ action: "order", text: "Put the steps in order" }, { action: "message", text: "Write a draft message for you to review" }];
     const job = (n: number, goal: string, more = {}) => ({ id: uuid(n), goal, doneWhen: null, plan, status: "waiting", completed: 0, version: 1, limitation: null, pauseReason: null, deferred: false, ...more });
     const agent = (n: number, name: string, role: string) => ({ parent: uuid(1), agent: { n, handle: name.toLowerCase(), name, role } });
@@ -1556,7 +1742,7 @@ describe("in a browser", () => {
     const settings = { timezone: "UTC", morningAt: "08:00", eveningAt: "20:00", quietFrom: "22:00", quietTo: "07:00", maxPerDay: 5, browserOn: false, pausedUntil: null, slowed: false };
     const answer: Record<string, (a: { id: string }) => object> = {
       inbox: () => ({ items: [item] }), settings: () => ({ settings }), answer: () => ({ item: { ...item, state: "opened" } }),
-      list: () => ({ runs }), team_rooms: () => ({ rooms: [] }),
+      list: () => ({ runs }), team_rooms: () => ({ rooms }), start: () => ({ run: job(8, "A new team") }),
       get: ({ id }) => { const run = runs.find((x) => x.id === id); return run ? { run } : { error: "missing" }; },
       resume: ({ id }) => ({ run: Object.assign(runs.find((x) => x.id === id)!, { status: "running", asking: false, version: 2 }) }),
       stop: ({ id }) => ({ run: Object.assign(runs.find((x) => x.id === id)!, { status: "stopped", version: 3 }) }),
@@ -1566,6 +1752,7 @@ describe("in a browser", () => {
     await page.route("http://localhost/**", async (route) => {
       if (route.request().method() !== "POST") return route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
       const body = route.request().postDataJSON();
+      sent.push(body);
       const reply = answer[body.op]?.(body) ?? {};
       await Bun.sleep(30);
       return route.fulfill({ status: "error" in reply ? 404 : 200, json: reply });
@@ -1599,6 +1786,52 @@ describe("in a browser", () => {
       expect(await page.getByRole("region", { name: /A newer job/ }).count()).toBe(4);
       expect(await page.getByRole("button", { name: "Plan this job" }).isEnabled()).toBe(true);
       expect(await page.getByRole("alert").count()).toBe(0);
+      await page.close();
+    }, 30_000);
+
+    test(`safety: help stands before the start of a team, and nothing is sent while it does, at ${width}`, async () => {
+      const market = { id: uuid(20), title: "Market", ready: true, agents: [{ name: "Conductor", role: "Planner" }, { name: "Coach", role: "Checker" }] };
+      const sent: { op: string; goal?: string }[] = [];
+      const page = await open(width, uuid(1), [market], sent);
+      const [field, plan, help] = [page.getByLabel("What should they work on?"), page.getByRole("button", { name: "Plan it for two" }), page.getByRole("alert")];
+      const starts = () => sent.filter(({ op }) => op === "start").map(({ goal }) => goal);
+      const above = async () => (await help.boundingBox())!.y < (await plan.boundingBox())!.y;
+      // An emergency stands there again after every press.
+      for (const goal of ["I took too many pills", "לקחתי יותר מדי כדורים"]) {
+        await field.fill(goal);
+        for (let i = 0; i < 2; i++) {
+          await plan.focus();
+          await page.keyboard.press("Enter");
+          await eventually(help).toHaveCount(1);
+          await eventually(help.locator('a[href="tel:101"]')).toBeFocused();
+          expect(await above()).toBe(true);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          await page.keyboard.press("Escape");
+          await eventually(help).toHaveCount(0);
+          await eventually(field).toBeFocused();
+          await eventually(field).toHaveValue(goal);
+        }
+      }
+      // Words that may mean something else are sent after the person closed it. Another text asks again.
+      const unsure = ["I started cutting again", "חזרתי לחתוך"];
+      for (const [i, goal] of unsure.entries()) {
+        await field.fill(goal);
+        await plan.click();
+        await eventually(help).toContainText(i ? "אפשר לסגור וללחוץ שוב" : "close this and press again");
+        expect(starts()).toEqual(unsure.slice(0, i));
+        await help.getByRole("button", { name: "Close" }).click();
+        await eventually(field).toBeFocused();
+        await plan.click();
+        await eventually.poll(starts).toEqual(unsure.slice(0, i + 1));
+        await eventually(field).toHaveValue("");
+      }
+      // The form of a single job has its own panel still.
+      await page.getByLabel("What can I work on?").fill("I took too many pills");
+      await page.getByRole("button", { name: "Plan this job" }).click();
+      await eventually(help).toHaveCount(1);
+      await help.getByRole("button", { name: "Close" }).click();
+      await eventually(page.getByLabel("What can I work on?")).toBeFocused();
+      expect(starts()).toEqual(unsure);
       await page.close();
     }, 30_000);
 
