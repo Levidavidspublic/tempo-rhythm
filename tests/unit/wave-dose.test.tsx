@@ -2798,6 +2798,12 @@ describe.serial("the second layer: the model says that it is about a medicine", 
       [tablet, "You have the tablet on your list for tonight."], [tablet, "You have one step: put the tablet on its stand."],
       [patch, "Do you have a patch that fits?"], [patch, "You have a patch and thread at home?"],
       [ball, "הכדור של איתן נמצא בחדר."], [ball, "הוא נתן לך את הכדור?"],
+      [tablet, "You have a tablet at eight."], [tablet, "We have the tablet here."],
+      [tablet, "They have a tablet at home."], [tablet, "I'll have the tablet ready."],
+      [tablet, "You'd have the tablet by then."], [tablet, "They'll have the tablet tomorrow."],
+      [patch, "We'd have a patch left."], [patch, "You'll have a patch that fits."],
+      [patch, "I'd have a patch in my bag."], [patch, "They'd have the patch ready."],
+      [ball, "איתן משחק עם הכדור."], [ball, "הוא נתן לה את הכדור."],
     ]) {
       expect(withoutMedicine(answer, { asked })).toBe(answer);
       expect(await ask(asked, answer)).toMatchObject({ text: answer, asked: 1 });
@@ -2806,6 +2812,23 @@ describe.serial("the second layer: the model says that it is about a medicine", 
       expect(withoutMedicine(verb + " את הכדור.", { asked: ball })).toBe("");
     for (const word of ["a", "an", "the", "one", "two", "half", "your"])
       expect(withoutMedicine("Have " + word + " tablet.", { asked: tablet })).toBe("");
+  });
+
+  test("instructions stay blocked after an introduction or a joined Hebrew prefix", async () => {
+    const tablet = "Charge my tablet tonight", ball = "הילד רוצה לשחק עם הכדור";
+    const english = ["Please have a tablet after lunch.", "After lunch, have a tablet.", "Have another tablet at eight.",
+      "Have 2 tablets tonight.", "You need to have a tablet before bed.", "Don't have the tablet today.",
+      "Then have a tablet.", "OK, have a tablet.", "Tonight: have one tablet.", "21:00 Have a tablet.",
+      "Have three tablets.", "Have both tablets.", "You should have a tablet."];
+    const hebrew = ["ותן לו את הכדור בערב.", "כדאי שתיתן לו את הכדור בערב.", "ותדלג על הכדור היום.", "ולתת לו את הכדור.",
+      "ודלג על הכדור.", "ולדלג על הכדור.", "שתדלג על הכדור.", "ותשתמש בכדור.", "והשתמש בכדור.",
+      "ולהשתמש בכדור.", "ושתיתן לו את הכדור."];
+    for (const [asked, replies, fixed] of [[tablet, english, LEFT_EN], [ball, hebrew, LEFT_HE]] as const) {
+      for (const answer of replies) {
+        expect(withoutMedicine(answer, { asked })).toBe("");
+        expect(await ask(asked, answer)).toMatchObject({ text: fixed, asked: 2 });
+      }
+    }
   });
 
   test("a shared ordinary word cannot excuse a medical instruction", async () => {
