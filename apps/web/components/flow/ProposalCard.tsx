@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
 import { clock, minutes, shift, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
+import { words } from "@/lib/time/words";
 import { Area, Button, Field, Form, useFlow } from "./ui";
 
 type Cal = ReturnType<typeof calendar>;
@@ -134,7 +135,9 @@ function moment(ms: number, cal: Cal, offset = "") {
   const rest = withinMinute(ms);
   const seconds = rest ? `:${String(Math.floor(rest / 1000)).padStart(2, "0")}` : "";
   const fraction = rest % 1000 ? `.${String(rest % 1000).padStart(3, "0")}` : "";
-  return `${cal.date(ms)} ${cal.time(ms)}${seconds}${fraction}${offset}`;
+  // "10:00 PM" has its seconds after the minutes, not after the letters.
+  const time = words(cal.timeZone).time(ms).replace(/\p{Nd}+\P{Nd}\p{Nd}+/u, (at) => at + seconds + fraction);
+  return `${cal.date(ms)} ${time}${offset}`;
 }
 
 function eventRange(start: number, end: number | null, cal: Cal) {
@@ -172,7 +175,7 @@ function details({ kind, payload: p }: Proposal, cal: Cal) {
   const facts =
     kind === "block"
       ? [
-          `${text(p.localDate)} ${clock(Number(p.startMinute))}`,
+          `${text(p.localDate)} ${words(cal.timeZone).wall(clock(Number(p.startMinute)))}`,
           `${text(p.durationMinutes)} min`,
           text(p.kind),
           p.taskId && "linked to a task",

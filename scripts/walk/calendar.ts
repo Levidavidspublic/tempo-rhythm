@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { expect, type Page, type Route } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { words } from "../../apps/web/lib/time/words";
 import type { AreaStep } from "../tempo-walk";
 
 const folder = process.env.TEMPO_CALENDAR_PICTURES || "/tmp/tempo-calendar";
 const seen = expect.configure({ timeout: 15000 });
+/** "15:05" as the walk's browser, which is in American English, writes it. */
+const said = words("UTC", 0, "en-US").wall;
 const button = (page: Page, name: string) =>
 	page.getByRole("button", { name, exact: true });
 function fetchPlain(route: Route) {
@@ -316,7 +319,7 @@ export const steps: AreaStep[] = [
 						"true",
 					);
 					await seen(move(page, title).locator("..")).toContainText(
-						cal.time(at).replace(/^0/, ""),
+						said(cal.time(at)),
 					);
 					await check(at, 45);
 				}
@@ -327,7 +330,7 @@ export const steps: AreaStep[] = [
 			at += 900000;
 			await seen(page.locator(".cal output")).toHaveText("Saved");
 			await check(at, 45);
-			await seen(move(page, title).locator("..")).toContainText(cal.time(at));
+			await seen(move(page, title).locator("..")).toContainText(said(cal.time(at)));
 			await drag(page, "Move or change length of " + title, 24);
 			await seen(
 				page.locator(".cal-piece").filter({ hasText: title }),
@@ -879,7 +882,7 @@ steps.push({
 		await open();
 		const marks = page.locator(".cal-more");
 		await seen(marks).toHaveCount(2);
-		await seen(marks.last()).toContainText("15:05", { useInnerText: true });
+		await seen(marks.last()).toContainText(said("15:05"), { useInnerText: true });
 		assert(
 			await marks.evaluateAll(
 				(els) =>
@@ -1554,8 +1557,8 @@ for (const [i, mode] of ["restore", "drag", "open"].entries())
 				assert.equal(Number(changed[0].starts_at_ms), cal.at(day, when));
 				if (mode === "open") await button(page, "Save").click();
 				else await newBlock(page);
-				await compareDraft(page, when, title + " newer");
-				await seen(editor(page)).toContainText("09:00");
+				await compareDraft(page, said(when), title + " newer");
+				await seen(editor(page)).toContainText(said("09:00"));
 				await seen(editor(page)).toContainText(changed[0].title);
 				assert.deepEqual(await read(), changed);
 				if (mode === "drag") {
@@ -1568,7 +1571,7 @@ for (const [i, mode] of ["restore", "drag", "open"].entries())
 					await editor(page).waitFor({ state: "hidden" });
 					assert(asked);
 					await newBlock(page);
-					await compareDraft(page, when, title + " newer");
+					await compareDraft(page, said(when), title + " newer");
 					await button(page, "Use saved text").click();
 					assert.deepEqual(await read(), changed);
 					assert.deepEqual(await pageDrafts(page), []);
@@ -1624,7 +1627,7 @@ steps.push({
 			assert.equal(Number(before[0].starts_at_ms), cal.at(day, "13:00"));
 			await setTime("10:00", "11:00");
 			await button(page, "Save").click();
-			await compareDraft(page, "13:00", "10:00");
+			await compareDraft(page, said("13:00"), said("10:00"));
 			assert.deepEqual(await read(), before);
 			await button(page, "Keep my draft").click();
 			await button(page, "Save").click();

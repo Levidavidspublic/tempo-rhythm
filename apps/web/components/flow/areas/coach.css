@@ -12,9 +12,7 @@
 }
 
 .tf[data-tempo-flow] .content:has(.coach-space) {
-  max-width: 800px;
   padding: clamp(12px, 2vw, 24px);
-  margin-block: 12px;
 }
 .tf[data-tempo-flow] .content:has(.coach-space) > .page-head {
   display: none;
@@ -126,7 +124,7 @@
 .tf[data-tempo-flow] .coach-row > button {
   min-width: 44px;
 }
-.tf[data-tempo-flow] .coach-row > button:last-child {
+.tf[data-tempo-flow] .coach-row > :is([type="submit"], [aria-label="Stop"]) {
   margin-inline-start: auto;
 }
 .tf[data-tempo-flow] .coach-row [data-slot="field-label"] > span:first-child,
@@ -227,7 +225,6 @@
 @media (max-width: 920px) {
   .tf[data-tempo-flow] > main > .content:has(.coach-space) {
     min-height: 0;
-    margin-block: 0;
   }
   .tf[data-tempo-flow] > main > .content:has(.coach-space) > fieldset,
   .tf[data-tempo-flow] > main > .content > fieldset > .coach-space {

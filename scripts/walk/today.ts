@@ -536,7 +536,7 @@ export const steps: AreaStep[] = [
         const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
         const cal = calendar(zone);
         const start = Number(block.starts_at_ms);
-        await expect(row).toContainText(cal.time(start) + " to " + cal.time(Number(block.ends_at_ms)));
+        await expect(row).toContainText(await displayedTime(page, start, zone) + " to " + await displayedTime(page, Number(block.ends_at_ms), zone));
         const day = new Intl.DateTimeFormat("en-GB", {
           timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
         }).format(start);

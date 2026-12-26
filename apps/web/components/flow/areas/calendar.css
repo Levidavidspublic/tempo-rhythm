@@ -2,9 +2,6 @@
 
 .tf[data-screen="calendar"] .content:has(.cal) {
   padding: clamp(12px, 1.4vw, 22px);
-  width: calc(100% - 24px);
-  margin: 12px auto;
-  max-width: none;
 }
 .tf[data-screen="calendar"] .page-head:has(+ fieldset .cal) {
   position: absolute;
@@ -130,8 +127,24 @@
   font-weight: 650;
   max-width: 100%;
 }
+/* The hours fill the sheet down to its end and scroll inside. The tasks beside them may be longer: then the page scrolls. */
+.tf[data-screen="calendar"] .content:has(.cal-timeline) > fieldset,
+.tf[data-screen="calendar"] fieldset.cal:has(.cal-timeline) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.tf fieldset.cal:has(.cal-timeline) {
+  grid-template-rows: minmax(0, 1fr);
+}
+.tf .cal-main:has(.cal-timeline) {
+  display: flex;
+  flex-direction: column;
+}
 .tf .cal-timeline {
   --rule: 60px;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 .tf .cal-head,
 .tf .cal-scroll {
@@ -149,7 +162,8 @@
   border-bottom: 3px solid var(--tp-seal);
 }
 .tf .cal-scroll {
-  height: clamp(340px, 65dvh, 880px);
+  flex: 1 0 auto;
+  height: 340px;
   overscroll-behavior: contain;
   isolation: isolate;
 }
@@ -378,9 +392,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .tf[data-screen="calendar"] .content:has(.cal) {
-    width: 100%;
-    margin: 0;
-    padding: 10px;
+    padding: 10px 2px;
   }
   .tf .cal-tools {
     display: grid;
@@ -418,9 +430,6 @@
     left: 10%;
     right: 10%;
   }
-  .tf .cal-scroll {
-    height: 54dvh;
-  }
   .tf .cal-head button {
     padding-inline: 2px;
   }
@@ -450,6 +459,13 @@
 
 .tf .cal .cal-more[data-shifted="true"] {
   font-size: 13px;
+}
+/* Room for "+1" and "12:45 PM". */
+.tf .cal-column:has([data-shifted="true"]) {
+  --cal-more-width: 56px;
+}
+.tf .cal[data-view="Day"] .cal-column:has([data-shifted="true"]) {
+  --cal-more-width: 78px;
 }
 .tf .cal:not([data-view="Day"]) .cal-more[data-shifted="true"] {
   flex-direction: column;

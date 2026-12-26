@@ -24,7 +24,7 @@ const trip: Proposal = {
   createdAt: 1,
   undoUntil: null,
 };
-const range = "2027-01-02 22:00:05.123 – 2027-01-04 09:30:50.456";
+const range = "2027-01-02 10:00:05.123 PM – 2027-01-04 9:30:50.456 AM";
 
 let browser: Browser;
 let js: string;

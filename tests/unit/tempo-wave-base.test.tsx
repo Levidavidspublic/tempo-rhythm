@@ -316,14 +316,14 @@ describe("ProposalCard", () => {
         payload: { title: "Trip", startsAtMs: Date.parse(start), endsAtMs: end && Date.parse(end) },
       });
     expect(event("2027-10-30T22:45Z", "2027-10-30T23:15Z")).toContain(
-      "2027-10-31 01:45 +03 – 2027-10-31 01:15 +02"
+      "2027-10-31 1:45 AM +03 – 2027-10-31 1:15 AM +02"
     );
-    expect(event("2027-10-30T23:15Z")).toContain("2027-10-31 01:15 +02, no end time");
+    expect(event("2027-10-30T23:15Z")).toContain("2027-10-31 1:15 AM +02, no end time");
     expect(event("2027-03-25T23:45Z", "2027-03-26T00:15Z")).toContain(
-      "2027-03-26 01:45 +02 – 2027-03-26 03:15 +03"
+      "2027-03-26 1:45 AM +02 – 2027-03-26 3:15 AM +03"
     );
     expect(event("2027-01-01T12:00Z", "2027-07-01T12:00Z")).toContain(
-      "2027-01-01 14:00 +02 – 2027-07-01 15:00 +03"
+      "2027-01-01 2:00 PM +02 – 2027-07-01 3:00 PM +03"
     );
   });
 
@@ -331,7 +331,7 @@ describe("ProposalCard", () => {
     const start = Date.UTC(2027, 0, 1, 10, 0, 5);
     const payload = { title: "Call", startsAtMs: start + 123, endsAtMs: start + 456 };
     expect(card({ ...base, kind: "event", payload }, calendar("UTC"))).toContain(
-      "2027-01-01 10:00:05.123 – 2027-01-01 10:00:05.456"
+      "2027-01-01 10:00:05.123 AM – 2027-01-01 10:00:05.456 AM"
     );
   });
 
@@ -346,7 +346,7 @@ describe("ProposalCard", () => {
       startsAtMs: Date.UTC(1970, 0, 1, 23, 59, 5),
       endsAtMs: Date.UTC(1970, 0, 1, 23, 59, 50),
     });
-    expect(card(event, utc)).toContain("1969-12-31 23:59:05 – 1969-12-31 23:59:50");
+    expect(card(event, utc)).toContain("1969-12-31 11:59:05 PM – 1969-12-31 11:59:50 PM");
   });
 
   test("shows the title and the times that Accept saves, not the title beside them", () => {
@@ -356,11 +356,11 @@ describe("ProposalCard", () => {
     const trip = event({ title: "Trip", startsAtMs: starts, endsAtMs: ends });
     expect(trip).toContain("Trip");
     expect(trip).not.toContain("Preview");
-    expect(trip).toContain("2027-01-02 22:00 – 2027-01-04 09:30");
+    expect(trip).toContain("2027-01-02 10:00 PM – 2027-01-04 9:30 AM");
     expect(event({ title: "Call", startsAtMs: starts + 5000, endsAtMs: starts + 50000 })).toContain(
-      "2027-01-02 22:00:05 – 2027-01-02 22:00:50"
+      "2027-01-02 10:00:05 PM – 2027-01-02 10:00:50 PM"
     );
-    expect(event({ title: "Call", startsAtMs: starts })).toContain("2027-01-02 22:00, no end time");
+    expect(event({ title: "Call", startsAtMs: starts })).toContain("2027-01-02 10:00 PM, no end time");
     // The stored end day is not part of the event. The card names the last day that is.
     expect(event({ title: "Trip", startDate: "2027-01-02", endDate: "2027-01-05" })).toContain("2027-01-02 – 2027-01-04, all day");
     expect(event({ title: "Trip", startDate: "2027-01-02", endDate: "2027-01-03" })).toContain("2027-01-02, all day");
@@ -384,10 +384,10 @@ describe("ProposalCard", () => {
         checklist: [{ id: "1", text: "Find the letter", completed: false }],
       },
     });
-    for (const words of ["Ask about the fee", "high priority", "low energy", "10 min", "fixed", "due 2027-01-02 09:00", "Money", "part of another task", "Find the letter"])
+    for (const words of ["Ask about the fee", "high priority", "low energy", "10 min", "fixed", "due 2027-01-02 9:00 AM", "Money", "part of another task", "Find the letter"])
       expect(html, words).toContain(words);
     const block = card({ ...base, kind: "block", payload: { title: "Rest", localDate: "2027-01-02", startMinute: 540, durationMinutes: 25, kind: "break", taskId: uuid() } });
-    for (const words of ["2027-01-02 09:00", "25 min", "break", "linked to a task"]) expect(block, words).toContain(words);
+    for (const words of ["2027-01-02 9:00 AM", "25 min", "break", "linked to a task"]) expect(block, words).toContain(words);
     expect(card({ ...base, kind: "page", payload: { title: "Day", body: "", pageType: "daily", date: "2027-01-02" } })).toContain("daily page, 2027-01-02");
   });
   test("a title-only edit keeps every instant, to the millisecond", () => {

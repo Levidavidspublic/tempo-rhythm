@@ -148,7 +148,14 @@ export function CoachThread({
     );
   }
   const draft = panel === "draft";
-  const canSend = !mock && !draft && !busy && !props.uploading && !!input.trim();
+  const empty = !input.trim();
+  const off = mock || draft || busy || !!props.uploading;
+  const canSend = !off && !empty;
+  // How often Send was pressed with nothing in the field. Each time the words are new, so they are read out again.
+  const [pressed, press] = useState(0);
+  useEffect(() => {
+    if (!empty) press(0);
+  }, [empty]);
   const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
   return (
     <>
@@ -300,6 +307,7 @@ export function CoachThread({
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend) send();
+          else if (!off) press((n) => n + 1);
         }}
       >
         <Textarea
@@ -369,12 +377,13 @@ export function CoachThread({
               className="primary"
               type="submit"
               aria-label="Send"
-              disabled={!canSend}
-              disabledReason={mock ? "Chat is off in practice." : draft ? "Finish drafting first." : !input.trim() ? "Write a message first." : undefined}
+              disabled={off}
+              disabledReason={mock ? "Chat is off in practice." : draft ? "Finish drafting first." : undefined}
             >
               <ArrowUp />
             </Button>
           )}
+          {!off && empty && pressed > 0 && <small key={pressed} role="alert">Write a message first.</small>}
         </div>
       </form>
     </div>

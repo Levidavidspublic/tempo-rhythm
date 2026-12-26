@@ -15,6 +15,7 @@ export function useDrag(
   const origin = useRef<{ x: number; y: number; date?: string } | null>(null);
   const [preview, show] = useState("");
   const suppress = useRef(false);
+  const clock = words(cal.timeZone);
   function handlers(source: Source, click: () => void) {
     function target(e: Pointer) {
       const down = origin.current;
@@ -34,7 +35,7 @@ export function useDrag(
         : undefined;
       if ("task" in source)
         return {
-          label: words(cal.timeZone).day(date) + " · " + (point ? cal.time(point) : "Find a place"),
+          label: clock.day(date) + " · " + (point ? clock.time(point) : "Find a place"),
           apply: () => plan(source.task, date, point),
         };
       const { item, resize } = source;
@@ -59,7 +60,7 @@ export function useDrag(
       if (at === start && length === duration(item)) return;
       return {
         label:
-          words(cal.timeZone).day(cal.date(at)) + " · " + cal.time(at) + " · " + length + " min",
+          clock.day(cal.date(at)) + " · " + clock.time(at) + " · " + length + " min",
         apply: () => move(item, at, length, true),
       };
     }
