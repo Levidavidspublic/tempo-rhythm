@@ -956,6 +956,78 @@ describe("the guide in a browser", () => {
       await p.close();
     });
   }
+  async function openHelp(p: Page) {
+    await button(p, "Help is available").press("Enter");
+    const phone = p.getByRole("dialog").locator('a[href="tel:101"]');
+    await phone.waitFor();
+    await p.waitForFunction(() => document.activeElement?.getAttribute("href") === "tel:101");
+    return phone;
+  }
+  test.each([
+    "ordinary",
+    "Stop",
+    "help",
+    "photo",
+    "60th",
+  ])("reply focus stays with the person: %s", async (place) => {
+    const photo = place === "photo";
+    const { p } = photo ? await screen(390) : await shared();
+    if (place === "60th") {
+      for (let i = 1; i < 59; i++) {
+        await p.clock.fastForward(10100);
+        await button(p, "Done, next").click();
+        await p.waitForFunction(() => !document.body.textContent?.includes("Looking now…"));
+      }
+    }
+    if (photo) await p.getByLabel("What do you want to do?").fill(goal);
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await p.route("**/api/flow/guide", async (r) => {
+      await wait;
+      await r.fulfill({ json: { sees: "Registration form", step: emailStep, finished: false } });
+    });
+    if (photo) {
+      const picker = p.waitForEvent("filechooser");
+      await button(p, "Use camera").press("Enter");
+      await (await picker).setFiles({
+        name: "form.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(part(blank).data, "base64"),
+      });
+    } else {
+      await p.clock.fastForward(11000);
+      await button(p, "Done, next").press("Enter");
+    }
+    await p.getByText("Looking now…").waitFor();
+    await p.waitForFunction(() => !!document.activeElement?.closest(".guide-scene"));
+    let target = button(p, "Done, next");
+    if (place === "Stop") {
+      await p.keyboard.press("Shift+Tab");
+      target = button(p, "Stop sharing");
+      expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+    } else if (place !== "ordinary") {
+      target = await openHelp(p);
+    }
+    release();
+    await p.getByText(emailStep, { exact: true }).waitFor();
+    if (place === "60th") await p.getByText(/stopped looking after 60/).waitFor();
+    await p.evaluate(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+    await p.close();
+  }, 30000);
+  test("reply focus stays in help when the browser ends sharing", async () => {
+    const { p } = await shared();
+    const phone = await openHelp(p);
+    await p.evaluate(() => (window as any).stream.getTracks()[0].dispatchEvent(new Event("ended")));
+    await p.getByText("Share a window", { exact: true }).waitFor();
+    expect(await phone.evaluate((el) => el === document.activeElement)).toBe(true);
+    await p.close();
+  });
   test("a pending replacement leaves the same step, live region and voice intact", async () => {
     const { p } = await shared();
     await p.evaluate(() => {
