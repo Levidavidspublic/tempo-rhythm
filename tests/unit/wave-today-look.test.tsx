@@ -1151,6 +1151,70 @@ test("another tab changes the planned day before No date, Tomorrow or Bring to t
   }
 }, 60000);
 
+test("Daily note follows Tomorrow and Bring to today, leaving the old deadline visible only as words", async () => {
+  for (const action of ["Tomorrow", "Bring to today"]) {
+    const { page, button, close } = await show({ mock: true, matrix: [{ title: "Old reminder", dueAt: cal.at("2026-12-24") }] });
+    await button("Left over from before").click();
+    await page.locator(".day-later li").filter({ hasText: "Bank" }).getByRole("button", { name: action }).click();
+    await seen(page.getByText(/^Planned for /)).toBeVisible();
+    await page.evaluate(() => (window as Win).go("/daily-note"));
+    const bank = page.getByRole("checkbox", { name: /Bank/ });
+    await seen(page.getByRole("heading", { name: "Tasks for this day" })).toBeVisible();
+    if (action === "Tomorrow") {
+      await seen(bank).toHaveCount(0);
+      await button("Next").click();
+    }
+    await seen(bank).toBeVisible();
+    await seen(page.locator("label.row").filter({ has: bank })).toContainText("by Thursday 24 December");
+    for (let i = 0; i < (action === "Tomorrow" ? 4 : 3); i++) await button("Previous").click();
+    await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-24");
+    await seen(page.getByRole("checkbox", { name: "Old reminder" })).toBeVisible();
+    await seen(bank).toHaveCount(0);
+    await close();
+  }
+}, 60000);
+
+test("Daily note uses the person's day across midnight and includes Quick add without a deadline", async () => {
+  for (const zone of ["America/New_York", "Asia/Kathmandu"]) {
+    const local = calendar(zone), tomorrow = shift(day, 1);
+    const { page, button, close } = await show({
+      zone, mock: true, empty: true, now: new Date(local.at(day, "23:55")).toISOString(),
+      matrix: [{ title: "Midnight task", doOn: shift(day, -1), dueAt: local.at(tomorrow, "00:15") }],
+    });
+    await page.getByLabel("Quick add", { exact: true }).fill("Buy string");
+    await button("Add task").click();
+    await seen(page.locator("[data-task]").getByText("Buy string", { exact: true })).toBeVisible();
+    await page.clock.fastForward(local.at(tomorrow, "00:01") - await page.evaluate(() => Date.now()));
+    await seen(page.locator(".today-three").getByText("Midnight task", { exact: true })).toBeVisible();
+    await page.evaluate(() => (window as Win).go("/daily-note"));
+    await seen(page.locator(".period-nav bdi")).toHaveText(tomorrow);
+    await seen(page.getByRole("checkbox", { name: "Midnight task" })).toBeVisible();
+    await button("Previous").click();
+    await seen(page.getByRole("checkbox", { name: "Buy string" })).toBeVisible();
+    await seen(page.getByRole("checkbox", { name: "Midnight task" })).toHaveCount(0);
+    await close();
+  }
+}, 60000);
+
+test("Quick add keeps short day words on one phone line and names the full date", async () => {
+  for (const width of [390, 320]) {
+    const { page, close } = await show({}, width);
+    const form = page.locator("form.quick-add");
+    const trigger = form.getByRole("button", { name: /Day to work on it/ });
+    for (const [date, text] of [["27", "Today"], ["28", "Tomorrow"], ["30", "30 Dec"]]) {
+      if (date !== "27") {
+        await trigger.click();
+        await page.locator("button[data-day]").filter({ hasText: new RegExp("^" + date + "$") }).first().click();
+      }
+      await seen(trigger).toHaveText(text);
+      await seen(trigger).toHaveAccessibleName(new RegExp(date + " December 2026"));
+      expect((await form.boundingBox())!.height).toBeLessThanOrEqual(52);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await close();
+  }
+}, 60000);
+
 test("Today keeps Quick add’s named day with the draft from Tasks", async () => {
   for (const width of [390, 1280]) {
     const { page, close } = await show({ path: "/tasks" }, width);
