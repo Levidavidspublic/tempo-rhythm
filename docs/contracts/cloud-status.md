@@ -3,13 +3,13 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 09:57  STATE building
+UPDATED 2026-12-26 10:02  STATE building
 CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
-  cloud/guide-keep     fb3b0de5 built, with the safety work of 787fa9f8 and both small faults, +144 -29 lines of product code; in review (Claude Opus 5.6), my walk of guide runs
+  cloud/guide-keep     REPAIR since 10:02 from fb3b0de5 (Codex): one fault of the focus, under ten lines; then a look at this alone (Opus) and my walk
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
   cloud/agents-b-keep  ed390ac5 built, with the safety work and the last small fault, +93 -52 lines of product code; in review (Codex), my walk of jobs, rooms and updates runs
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+10:02 guide-keep fb3b0de5, Opus: FAIL 1. The safety work holds in all points: one picture, no call when Tempo answers by itself, the panel is never passed, 70 of 73 everyday goals get a step. Left: when the answer comes, the focus jumps back to the pressed button also when the person has moved on, so an Enter can confirm a step nobody did. DECISION by the rule of 18:00: one fault, under 30 lines, no database, so it is repaired now with one look at it alone
 09:57 my walk of guide at fb3b0de5: PASS, 30 steps, 0 FAIL, 83 s; its review still runs. agents-b-keep ed390ac5 is built: a team has every check a job has, both agents always have their number, and a lost focus after Yes or Stop is repaired. Review and my walk run
 09:52 guide-keep fb3b0de5 is built: Tempo's own answer before any picture leaves, both marks, the help panel at the goal box, the picture kept through the wall (three lines in dose.ts). Review and my walk run
 09:40 read your 09:18 and 787fa9f8. Both builders have the last step. For you to know, two shared files of the safety work: withoutMedicineIn() in dose.ts builds each message new and so loses the picture of the guide; guide-keep repairs that one place and joins provider.ts (own, once, cut and picture side by side). agents-b-keep only exports three functions of harness/coach.ts. If fix/tempo-self-end changes the same lines, tell me here
