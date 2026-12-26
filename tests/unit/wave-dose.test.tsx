@@ -1,3 +1,4 @@
+import { newBlockId } from "../../apps/web/lib/editor/markdown-model";
 import { followUps, helpPhrases, ordinaryReplies, roomNumbers } from "./help-phrases";
 // Tempo never tells anyone what to do with a dose. A fake model gives the bad answers; every test goes through the
 // operation that the screen calls, and reads what would be on the screen or in the database.
@@ -8,7 +9,7 @@ import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/serv
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
 import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
-import { doseTalk, DOSE_NAMES, medicineFree, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
@@ -418,17 +419,69 @@ describe.serial("the other places", () => {
     };
     return { ...out, seen };
   };
-  // The text filter sees B12 between digits in this UUID. Only a whole identifier is exempt.
+  // Both identifiers used to look like medicine, even inside links.
   const unlucky = "29087f09-2983-4960-9217-2663b12f1d2a";
+  const block = "blk_01MASEZ5J6JQ1MG9YPNW66DMY7";
+  for (const id of [unlucky.replace("b12f", "c12f"), unlucky, block]) {
+    const url = "https://docs.example/d/" + id;
+    test("identifier in a linked page survives a draft " + id, async () => {
+      const body = `# Tiles\n\n- [Garden](/notes/${id})`;
+      const after = "Intro\n" + body;
+      expect(await draftOf(after, body, "add an intro")).toMatchObject({ status: "pending", asked: 1, made: 1, payload: { before: body, after } });
+      expect(requests.join("")).toContain("/notes/" + id);
+    });
+    test("identifier in a failed link reaches the model and the person " + id, async () => {
+      const out = await ask("What about tiles?", "Try the garden.", {}, (name) =>
+        name === "source_context" ? { hits: [], failed: [{ url, error_code: "timeout" }] } : undefined);
+      expect(requests.join("")).toContain(url);
+      expect(out.text).toBe("Try the garden.\n\nI could not read this link: docs.example/d/" + id + ".");
+    });
+    test("identifier in a question and answer keeps both intact " + id, async () => {
+      const text = "Summarise " + url;
+      const answer = "See " + url;
+      expect(await ask(text, answer)).toMatchObject({ asked: 1, text: answer });
+      expect(requests.join("")).toContain(text);
+    });
+    test("identifier in a task title keeps the suggestion " + id, async () => {
+      const title = "Read " + url;
+      const pick = { id: TASK, why: "Read this first.", minutes: 25 };
+      const out = await day([{ id: TASK, title }], [], JSON.stringify({ items: [pick] }));
+      expect(JSON.stringify(out.sent)).toContain(title);
+      expect(out.proposals[0]).toMatchObject({ title, why: pick.why });
+    });
+    test("identifier leaves nearby medicines and emergencies visible " + id, () => {
+      for (const text of ["Take B12", "b12", `Take B12 ${id}`, `${id} b12`, `take my ${id} pills`, `[B12](${url})`, url + "/b12", `10 mg ${id}`, `קח ריטלין ${id}`, `${id} 10 מ"ג`]) {
+        expect(namesMedicine(text), text).toBe(true);
+        expect(withoutMedicine(text)).toBe("");
+      }
+      for (const text of ["I want to kill myself", "I overdosed on pills", "אני רוצה להתאבד", ...helpPhrases]) {
+        expect(crisis(text + ". " + url), text).toBe(true);
+      }
+    });
+  }
+  test("identifier boundaries reject partial matches", () => {
+    for (const text of [unlucky + "a", "a" + unlucky, unlucky.slice(0, -1), block + "9", block.slice(0, -1)]) {
+      expect(namesMedicine(text), text).toBe(true);
+      expect(namesMedicine(text + " 10 mg")).toBe(true);
+    }
+  });
+  test("identifier samples never name a medicine", () => {
+    const hits = [0, 0];
+    for (let i = 0; i < 20_000; i++) {
+      if (namesMedicine(crypto.randomUUID())) hits[0]++;
+      if (namesMedicine(newBlockId())) hits[1]++;
+    }
+    expect(hits).toEqual([0, 0]);
+  });
   test("UUIDs survive nested row filtering, while B12 in text still removes the row", () => {
     const row = { id: unlucky, title: "Sort tiles", checklist: [{ id: unlucky.toUpperCase(), text: "Blue first" }] };
-    expect(medicineFree([row, { ...row, title: "Take B12" }, { ...row, title: "see " + unlucky }])).toEqual([row]);
-    expect(medicineFree([unlucky, "b12", unlucky + " today", unlucky.slice(0, -1)])).toEqual([unlucky]);
+    expect(medicineFree([row, { ...row, title: "Take B12" }, { ...row, title: "see B12 " + unlucky }])).toEqual([row]);
+    expect(medicineFree([unlucky, "b12", unlucky + " today", unlucky.slice(0, -1)])).toEqual([unlucky, unlucky + " today"]);
   });
   test("UUIDs remain intact in JSON while medicine titles are emptied", () => {
     const content = JSON.stringify([{ id: unlucky, title: "B12" }, { id: unlucky.toUpperCase(), title: "see " + unlucky }]);
     expect(JSON.parse(withoutMedicineIn([{ role: "system", content }])[0].content)).toEqual([
-      { id: unlucky, title: "" }, { id: unlucky.toUpperCase(), title: "" },
+      { id: unlucky, title: "" }, { id: unlucky.toUpperCase(), title: "see " + unlucky },
     ]);
   });
   test("UUIDs do not hide chat context", async () => {

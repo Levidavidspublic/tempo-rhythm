@@ -20,19 +20,27 @@ const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|no
 const DOTTED_IU = new RegExp(`(?<=(?<!\\w)${NUMBER_EN}[ -]?)i ?\\.? ?u(?: ?\\.|(?!\\w))`, "g");
 /** "Advil200mg" is three words, and "I. U." behind a number is one. */
 const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ").replace(DOTTED_IU, "iu");
-const plain = (text: string, mark = " ") => apart(
-  /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? text.replace(/\s+/g, " ").trim().toLowerCase() : text
-    .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
-    .replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
-    .normalize("NFKC")
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u0591-\u05bd\u05bf-\u05c7]/g, "")
-    .replace(/[*_~#`>]+/g, mark)
-    .replace(/[\u2018\u2019\u05f3]/g, "'")
-    .replace(/[\u2010-\u2015]/g, "-")
-    .replace(/(?<!\p{L})\u03bcg(?!\p{L})/giu, "mcg")
-    .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
-    .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
-const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, ""))] : [plain(text)]);
+// UUIDs and block IDs can spell B12 or 1MG. Keep one word between their neighbours
+// in the reading only, so links, prompts and saved text keep their original IDs.
+const IDENTIFIER = /(?<![\p{L}\p{N}_])(?:[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}|blk_[0-9A-HJKMNP-TV-Z]{26})(?![\p{L}\p{N}_])/gu;
+const maskIds = (text: string) => text.length < 30 ? text : text.replace(IDENTIFIER, "identifier");
+const plain = (input: string, mark: " " | "" | "join" = " ") => {
+  const masked = maskIds(input);
+  const text = mark === "join" ? masked.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, "") : masked;
+  return apart(
+    /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? text.replace(/\s+/g, " ").trim().toLowerCase() : text
+      .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
+      .replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
+      .normalize("NFKC")
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u0591-\u05bd\u05bf-\u05c7]/g, "")
+      .replace(/[*_~#`>]+/g, mark === "" ? "" : " ")
+      .replace(/[\u2018\u2019\u05f3]/g, "'")
+      .replace(/[\u2010-\u2015]/g, "-")
+      .replace(/(?<!\p{L})\u03bcg(?!\p{L})/giu, "mcg")
+      .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
+      .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
+};
+const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text, "join")] : [plain(text)]);
 const TAKING = words("tak(?:e|es|en|ing)|took|swallow\\w*", TAKE_HE);
 /** A word of taking at the end of a line. */
 export const isTaking = (word: string) => TAKING.test(plain(word));
@@ -145,12 +153,7 @@ export const leaveMedicine = (said: string) => line("any", said) + more(said);
 
 export const markedAnswer = (code: "help" | "medicine", said: string) => code === "help" ? line("emergency", said) : leaveMedicine(said);
 
-// A UUID can contain a medicine name such as B12. Only a whole identifier is metadata.
-const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-const textsOf = (thing: unknown): string => {
-  if (typeof thing === "string") return UUID.test(thing) ? "" : thing;
-  return thing && typeof thing === "object" ? Object.values(thing).map(textsOf).join("\n\n") : "";
-};
+const textsOf = (thing: unknown): string => (typeof thing === "string" ? thing : thing && typeof thing === "object" ? Object.values(thing).map(textsOf).join("\n\n") : "");
 /** What the app puts beside a message. Each is one thing, read as it was saved, and goes whole. */
 export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thing) => !namesMedicine(textsOf(thing)));
 
@@ -162,7 +165,7 @@ function wall(text: string): string {
     if (!JSON_LINE.test(line)) return line;
     return line.replace(TEXT, (quoted) => {
       const value = quoted.slice(1, -1).replace(/\\[nr]/g, "\n");
-      return !UUID.test(value) && namesMedicine(value) ? '""' : quoted;
+      return namesMedicine(value) ? '""' : quoted;
     });
   });
   const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(TEXT, (s) => " ".repeat(s.length)) : l)).join("\n");
