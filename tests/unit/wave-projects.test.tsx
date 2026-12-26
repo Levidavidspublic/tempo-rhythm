@@ -131,6 +131,14 @@ describe("the words and the next step", () => {
       1
     );
     expect(groups.map((g) => g.week)).toEqual(["2026-12-14", "2026-12-21", "2026-12-28"]);
+    const local = calendar("Asia/Jerusalem");
+    for (const [today, doOn, monday] of [
+      ["2026-12-27", "2026-12-28", "2026-12-21"],
+      ["2026-12-28", "2026-12-27", "2026-12-28"],
+    ]) {
+      const row = { id: "due today", doOn, dueAt: local.at(today, "00:15") };
+      expect(weekGroups([row], today, 1, local)).toEqual([{ week: monday, ids: [row.id] }]);
+    }
     const undated = weekGroups([{ id: "4", doOn: null, dueAt: null }], TODAY, 1);
     expect(undated).toEqual([{ week: "none", ids: ["4"] }]);
     expect(weekLabel("none", TODAY)).toBe("No day yet");

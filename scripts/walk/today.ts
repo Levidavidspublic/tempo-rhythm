@@ -1477,11 +1477,11 @@ export const steps: AreaStep[] = [
       const due = cal.at(yesterday, "11:15");
       const [task] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
         values(${user.id},'Two tabs','todo','medium',${due},1,1) returning id`;
-      const read = async () => (await rows`select do_on::text as day,due_at,updated_at from tasks
+      const read = async () => (await rows`select do_on::text as day,due_at,updated_at,status from tasks
         where user_id=${user.id} and id=${task.id}`)[0];
       const second = await page.context().newPage();
       try {
-        for (const action of ["Tomorrow", "Bring to today", "No date"]) {
+        for (const action of ["Tomorrow", "Bring to today", "No date", "Let it go"]) {
           for (const clear of [false, true]) {
             await rows`update tasks set do_on=${clear ? yesterday : null},updated_at=updated_at+1 where id=${task.id}`;
             await flow("today");

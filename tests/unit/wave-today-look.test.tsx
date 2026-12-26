@@ -344,7 +344,7 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, bankDay, zone = "Asia/Jerusalem" }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, bankDay, picks, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -362,6 +362,11 @@ const fixture = `
     };
     window.taskRows = () => c.list(uid, "tasks");
     for (const row of matrix ?? []) await task(row.title, row);
+    if (picks) {
+      await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "draft",
+        energy: "medium", intention: "Before lunch", topTaskIds: picks.map(i => ids[i]) });
+      window.readPlan = async () => (await c.list(uid, "day_plans"))[0];
+    }
     if (!empty) {
       for (const t of only ?? ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
       await task("Bank", { doOn: bankDay, dueAt: cal.at("2026-12-24") }); ids.pop();
@@ -1144,6 +1149,36 @@ test("another tab changes the planned day before No date, Tomorrow or Bring to t
       await close();
     }
   }
+}, 60000);
+
+test("Let it go refuses a stale row and cancels a current one", async () => {
+  for (const stale of [true, false]) {
+    const { page, button, close } = await show();
+    await button("Left over from before").click();
+    if (stale) await page.evaluate(() => (window as Win).moveBank("2026-12-28"));
+    await button("Let it go").click();
+    if (stale) await seen(page.getByText("This record changed or expired. Reload to continue.")).toBeVisible();
+    else await seen(page.getByText("Let go. You can find it under Cancelled in Tasks.")).toBeVisible();
+    const bank = await page.evaluate(async () => (await (window as Win).taskRows()).find((t: { title: string }) => t.title === "Bank"));
+    expect(bank).toMatchObject(stale ? { status: "todo", doOn: "2026-12-28" } : { status: "cancelled" });
+    await close();
+  }
+}, 60000);
+
+test("Commit plan shows and preserves picks outside today in their saved order", async () => {
+  const { page, button, close } = await show({ empty: true, path: "/plan", picks: [1, 0], matrix: [
+    { title: "Past", doOn: null, dueAt: cal.at(shift(day, -1)) },
+    { title: "Later", doOn: shift(day, 1), dueAt: null },
+    { title: "Other", doOn: shift(day, 2), dueAt: null },
+  ] });
+  const readPlan = () => page.evaluate(() => (window as Win).readPlan());
+  const before = await readPlan();
+  expect(before.topTaskIds).toHaveLength(2);
+  for (const name of ["Past", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  await seen(page.getByRole("checkbox", { name: "Other" })).toHaveCount(0);
+  await button("Commit plan").click();
+  await seen.poll(readPlan).toMatchObject({ status: "committed", topTaskIds: before.topTaskIds });
+  await close();
 }, 60000);
 
 test("Plan can link any open task, with today first", async () => {

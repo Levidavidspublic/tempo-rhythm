@@ -1112,4 +1112,48 @@ export const steps: AreaStep[] = [
       assert.equal(row.status, "todo");
     },
   },
+  {
+    name: "Projects and Today agree on Tomorrow in both directions",
+    needs: ["open a project and see the next step"],
+    async run(walk) {
+      const { page, width, rows, user } = walk;
+      const project = "Kitchen " + width, title = "Choose paint " + width;
+      await openProject(walk, project);
+      await page.getByRole("tab", { name: "List" }).click();
+      const today = await page.locator("input[name=do]").inputValue();
+      const tomorrow = shiftDay(today, 1);
+      await page.locator("input[name=task]").fill(title);
+      await walk.button("Add task").click();
+      await expect(walk.button(title)).toBeVisible();
+      const read = async () => (await rows`select id,do_on::text as day,due_at from tasks
+        where user_id=${user.id} and title=${title} and deleted_at is null`)[0];
+      const task = await read();
+      assert.equal(task.day, today);
+      const dates = page.getByRole("tab", { name: "Dates" });
+      await dates.click();
+      const dated = page.locator(".projects-dates").filter({ hasText: title });
+      await dated.getByRole("button", { name: "Tomorrow" }).click();
+      await expect(dated.locator("small")).toHaveText("for tomorrow");
+      assert.deepEqual(await read(), { ...task, day: tomorrow, due_at: null });
+      await walk.flow("today");
+      const line = page.locator('[data-task="' + task.id + '"]');
+      await expect(page.locator(".today-three")).toBeVisible();
+      await expect(line).toHaveCount(0);
+
+      const saturday = shiftDay(today, -1 - new Date(today).getUTCDay());
+      const due = Date.parse(saturday) - 86400000;
+      await rows`update tasks set do_on=${saturday},due_at=${due},updated_at=updated_at+1 where id=${task.id}`;
+      await walk.flow("today");
+      await walk.button("Left over from before").click();
+      await line.getByRole("button", { name: "Tomorrow" }).click();
+      await expect(line).toHaveCount(0);
+      await openProject(walk, project);
+      await dates.click();
+      await expect(dated.locator("small")).toHaveText(/^for tomorrow · by /);
+      const moved = await read();
+      assert.equal(moved.id, task.id);
+      assert.equal(moved.day, tomorrow);
+      assert.equal(Number(moved.due_at), due);
+    },
+  },
 ];
