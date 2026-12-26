@@ -5,12 +5,14 @@ import { MarkError } from "../../../ai/dose-lines";
 import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
-import { validDay } from "../../../insforge/flow/dates";
+import { validDay, week } from "../../../insforge/flow/dates";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
-  if (op === "save_tasks" || op === "from_template") {
-    const { noteId, body, title, dueAt, dueOn, before } = input;
+  if (op === "save_tasks" || op === "from_template" || op === "create_week") {
+    const { noteId, body, title, dueAt, dueOn, before, date } = input;
+    if (op === "create_week" && (typeof date !== "string" || !validDay(date) ||
+        week(date) !== date || before !== "" || noteId != null)) return fail("validation");
     if ((op === "save_tasks" && (typeof noteId !== "string" || !validId(noteId))) || typeof body !== "string" ||
         typeof before !== "string" || typeof title !== "string" || !title.trim() ||
         title.length > 500 || !Number.isSafeInteger(dueAt) ||
@@ -20,14 +22,39 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
     ));
     // Postgres counts characters, while the codec indexes UTF-16 units.
     let cursor = 0, start = 1;
-    const tasks = parseTempoBlocks(body).flatMap(part => {
+    const parts = parseTempoBlocks(body);
+    const tasks = parts.flatMap(part => {
       if (part.kind !== "valid" || part.block.type !== "task") return [];
       start += Array.from(body.slice(cursor, part.start)).length;
       cursor = part.start;
       return [{ source: part.source, block: part.block, existing: previous.has(part.block.id), start }];
     });
-    return flowSql((name, args) => db(name, { ...args, previous_body: before }),
+    const result = await flowSql((name, args) => db(name, {
+      ...args, previous_body: before, ...(op === "create_week" && { week_start: date }),
+    }),
       "flow_pages", u, op, { noteId, title, body, tasks, dueAt, ...(dueOn != null && { dueOn }) });
+    if (op !== "create_week" || typeof result.current !== "string") return result;
+
+    // Another tab won. Only combine task inserts, never replace prose or
+    // restore an older version of a task on retry. The normal writer checks
+    // the winning body again under lock before applying the combined edit.
+    if (!tasks.length || (title !== date && title !== result.title) || parts.some(p =>
+      p.kind === "valid" ? p.block.type !== "task" : p.source.trim()
+    )) return fail("conflict");
+    const present = new Set(parseTempoBlocks(result.current).flatMap(p =>
+      p.kind === "valid" && p.block.type === "task" ? [p.block.id] : []
+    ));
+    const missing = tasks.filter(t => !present.has(t.block.id));
+    if (!missing.length) return { saved: true, noteId: result.noteId };
+    const merged = [result.current, ...missing.map(t => t.source)].join("\n\n");
+    // A trailing open Markdown fence could swallow the appended blocks.
+    const ids = new Set(parseTempoBlocks(merged).flatMap(p =>
+      p.kind === "valid" && p.block.type === "task" ? [p.block.id] : []
+    ));
+    if (missing.some(t => !ids.has(t.block.id))) return fail("conflict");
+    return pages({ u, op: "save_tasks", db, input: {
+      noteId: result.noteId, title: result.title, before: result.current, body: merged, dueAt, dueOn,
+    } });
   }
   const context = await flowSql(db, "flow_pages", u, op, input);
   if (op !== "draft") return context;

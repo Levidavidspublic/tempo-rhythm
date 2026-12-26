@@ -995,6 +995,28 @@ const keepSteps: AreaStep[] = [
 
 export const steps: AreaStep[] = [
 	{
+		name: "First weekly task",
+		async run(area) {
+			const { flow, rows, user, page, button, width } = area;
+			const title = "Weekly draft " + width;
+			await flow("week");
+			await button("Next").click();
+			await write(page.getByLabel("Inline task", { exact: true }), title);
+			await button("Insert").click();
+			await save(area);
+			const read = () => rows`select id, due_on::text as day from tasks where user_id=${user.id} and title=${title}`;
+			const first = await read();
+			expect(first).toHaveLength(1);
+			const [pref] = await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+			const zone = pref?.time_zone ?? await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+			expect(first[0].day).toBe(calendar(zone).date(Date.now()));
+			await save(area);
+			expect(await read()).toEqual(first);
+			await flow("tasks");
+			await expect(page.getByRole("checkbox", { name: title, exact: true })).toHaveCount(1);
+		},
+	},
+	{
 		name: "Checklist at item end",
 		async run(area) {
 			const { flow, rows, user, page } = area;

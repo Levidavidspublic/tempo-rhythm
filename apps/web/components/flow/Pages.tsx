@@ -458,7 +458,11 @@ export function MarkdownEditor({
       </>
     );
   function taskInput(next: string) {
-    if (!note || mock || ![next, saved.body].some(hasInlineTask)) return;
+    if (mock || ![next, saved.body].some(hasInlineTask)) return;
+    if (!note) {
+      if (period !== "weekly" || !date) return;
+      return { date, title, body: next, before: "", ...cal.onlyDay(day) };
+    }
     return {
       noteId: note._id, title, body: next, before: saved.body,
       ...cal.onlyDay(note.pageType === "daily" && note.date ? note.date : day),
@@ -467,7 +471,7 @@ export function MarkdownEditor({
   function save(next: string) {
     const input = taskInput(next);
     const oversized = !!input && new TextEncoder().encode(
-      JSON.stringify({ ...input, op: "save_tasks" })
+      JSON.stringify({ ...input, op: note ? "save_tasks" : "create_week" })
     ).length > 512 * 1024;
     warn(oversized);
     if (oversized) return;
@@ -480,9 +484,10 @@ export function MarkdownEditor({
     if (!title.trim() || parseTempoBlocks(next).some(part =>
       part.kind === "broken" && part.errorCode === "duplicate_id"
     )) return fail("validation");
-    if (input) return callFlow("pages", "save_tasks", input);
+    if (note && input) return callFlow("pages", "save_tasks", input);
     if (note) return update("notes", note._id, { body: next, title });
     try {
+      if (input) return await callFlow("pages", "create_week", input);
       return await create("notes", {
         title,
         body: next.trim() ? next : emptyPage(period ?? "plain", date),
