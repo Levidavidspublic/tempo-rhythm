@@ -12,8 +12,12 @@ export const coachReplies: Readonly<Record<string, string>> = {
 
 Object.assign(FAKE_REPLIES, coachReplies);
 
-/** A correction: "Actually, I prefer one thing on my list". Not "Actually, what is on my list?". */
-const CHANGE = /^actually,?\s+(?!what(?:['’]s| is| should)\b|how many\b|is\b)([\s\S]+)$/i;
+/**
+ * A correction: "Actually, I prefer one thing on my list", also "Actually, what matters is one thing on my list".
+ * Not a question: one that begins like one and has its mark, or that asks for the list, the first task or the count.
+ */
+const CHANGE =
+  /^actually,?\s+(?!(?:what|how|which|who|when|where|why|can|could|would|will|do(?! not)|does|is|are|should|tell|show)\b[^?]*\?|what(?:['’]s| is) on my list\b|what should i\b|how many\b|is (?:anything|there)\b)([\s\S]+)$/i;
 
 /**
  * The chat with memory. It reads the facts from the prompt, as a real model would, so an answer can only

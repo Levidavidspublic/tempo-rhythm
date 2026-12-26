@@ -416,6 +416,18 @@ describe("the pretend model", () => {
       expect(text, said).not.toContain("blue tent");
       expect(m.calls.some((c) => c.name === "flow_proposal" && c.args.op === "propose"), said).toBe(true);
     }
+    // Both begin alike. Only the first two ask.
+    for (const q of ["Actually, can you tell me what's on my list?", "Actually, what else is on my list?"]) {
+      const m = setup({ context: known, people: { [A]: { tasks: [task("Wash the vase", { doOn: DAY })] } } });
+      expect((await m.ask(q)).text, q).toContain("Wash the vase");
+      expect(m.calls.some((c) => c.name === "flow_proposal"), q).toBe(false);
+    }
+    const m = setup({ context: known, people: { [A]: { tasks: [task("Wash the vase", { doOn: DAY })] } } });
+    const cleft = "what is most important to me is having one thing on my list";
+    expect((await m.ask(`Actually, ${cleft}`)).text).not.toContain("Wash the vase");
+    const proposed = JSON.stringify(m.calls.filter((c) => c.name === "flow_proposal" && c.args.op === "propose"));
+    expect(proposed).toContain(cleft);
+    expect(proposed).toContain(CHAT);
     const plain = await s.ask("Actually, I prefer just one thing on my list", { cards: false });
     expect(plain.text).not.toContain("Wash the vase");
     const gone = await s.ask("Forget the three things on my list");
