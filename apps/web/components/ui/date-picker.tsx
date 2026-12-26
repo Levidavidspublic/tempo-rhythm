@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -69,7 +68,7 @@ function DatePicker({
           {compactLabel ?? <><CalendarIcon className="size-4" aria-hidden="true" />{words}</>}
         </Button>
       </PopoverTrigger>
-      {name && <Input type="hidden" name={name} value={value} disabled={disabled} />}
+      {name && <input type="hidden" aria-hidden="true" name={name} value={value} disabled={disabled} />}
       <PopoverContent align="start" className="w-auto p-0">
         <Calendar
           mode="single"
