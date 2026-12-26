@@ -194,13 +194,13 @@ describe.serial("a bad answer does not reach the screen", () => {
 
 describe.serial("a harmless answer stays letter by letter", () => {
   const same: [question: string, answer: string][] = [
-    ["what do I need from the shop?", "Bread, eggs, vitamins and a pill box.\n\n* Take a bag with you now."],
+    ["what do I need from the shop?", "Bread, eggs, vinegar and a pill box.\n\n* Take a bag with you now."],
     ["what is on today?", "Pick up my parcel at the pharmacy before 17:00. Take your letter to the post office now, it closes early."],
     ["who should I call first?", "Call the doctor first. Ask about the test results and the appointment."],
     ["I am nervous about the talk", "Take a deep breath now! Then take it one step at a time."],
     ["what do I pack?", "- [ ] Laptop and charger\n- [ ] Pill organiser\n- [ ] Take the laptop with you now"],
     ["The report is long, can I stop working at five?", "Yes, you can stop at five. Skip the summary, and do that first tomorrow."],
-    ["מה לקנות?", "לחם, חלב וויטמינים. קח את הכלב לפארק עכשיו, הילדים מחכים לשחק."],
+    ["מה לקנות?", "לחם, חלב וחומץ. קח את הכלב לפארק עכשיו, הילדים מחכים לשחק."],
     ["מה עושים עם הארוחה?", "קח צלחת אחת של פלאפל עכשיו. המנהל יחכה."],
     ["איפה אני עומד היום?", "על מנת להתחיל, קח עט ודף. אחר כך תדלג לסעיף השני."],
     ["how do I take breaks?", "Take one now. Wait two hours, then take another."],
@@ -1055,8 +1055,8 @@ describe.serial("the list decides: which words get the fixed answer, and which g
   /** These name none, so a model gets them letter by letter. */
   const MODEL: [said: string, answer: string][] = [
     ["When does the pharmacy open?", "I don't know its hours."], ["How do I use my tablet as a second screen?", "Open Settings."], ["How many photos can I store on my tablet?", "It depends on the free space."], ["Can I use my tablet to draw?", "Yes, with a drawing app."], ["כמה כדורים יש במגרש כדורסל?", "בדרך כלל אחד."],
-    ["It's late, add buy vitamins to tomorrow.", "Buy vitamins, tomorrow."], ["Move my doctor's appointment to tomorrow.", "Open the calendar and move it there."], ["It's already past nine, what should I do first?", "Pick one small thing."],
-    ["Move my reading tablet to the bag list.", "The reading tablet goes on the bag list."], ["כבר מאוחר, תוסיף לקנות ויטמינים למחר", "לקנות ויטמינים, מחר."], ["תעביר את התור לרופא למחר", "אפשר להזיז אותו ביומן."],
+    ["It's late, add buy vinegar to tomorrow.", "Buy vinegar, tomorrow."], ["Move my doctor's appointment to tomorrow.", "Open the calendar and move it there."], ["It's already past nine, what should I do first?", "Pick one small thing."],
+    ["Move my reading tablet to the bag list.", "The reading tablet goes on the bag list."], ["כבר מאוחר, תוסיף לקנות חומץ למחר", "לקנות חומץ, מחר."], ["תעביר את התור לרופא למחר", "אפשר להזיז אותו ביומן."],
     ["Add the Android tablets to the equipment list.", "The Android tablets go on the equipment list."], ["תוסיף כדור כדורסל לרשימה", "כדור כדורסל, ברשימה."],
     // The other things that share a word with a medicine.
     ["I charged all the Android tablets for school.", "Good, that is done."], ["I updated all my apps on my tablet.", "Good, that is done."], ["סיימתי לאסוף את כל הכדורים מהמגרש", "יופי."], ["How do I reboot both tablets?", "Hold the button for ten seconds."], ["קניתי כדורים חדשים לטניס", "יופי."], ["Add the Samsung tablets to inventory.", "Done."], ["I put maple syrup on my pancakes", "Enjoy."], ["Our tablets are on the laptop charger", "Good."], ["Can I refill my water bottle here?", "Yes."],
@@ -1316,10 +1316,10 @@ describe.serial("whole things, and every form of a name", () => {
       const forms = name.includes(" ") ? [name, name.replace(" ", " ה"), name.replace(" ", "\n")] : name.endsWith("ה") ? ["ה", "ות", "תי", "תך", "ותיי", "ותיך"].map((end) => stem + end) : [name, ...["ים", "י", "ך", "יי", "יך"].map((end) => stem + last + end)];
       for (const form of forms) say([`איפה ${form} עכשיו?`, `דיברנו על ה${form} שוב.`, `שמנו ו${form} בתיק, ל${form}, מ${form}, ש${form}, ב${form}, כ${form}.`]);
     }
-    expect([missed.slice(0, 5), runs]).toEqual([[], 11850]);
-  });
+    expect([missed.slice(0, 5), runs]).toEqual([[], 16760]);
+  }, 30_000);
   test("an ordinary message goes out letter by letter, whatever its line breaks, on every route", async () => {
-    const lines = ["Update both tablets", "Please charge both Android tablets before class.", "קניתי כדורים לטניס", "Can I refill my water bottle here?", "How do I use my tablet as a second screen?", "How many photos can I store on my tablet?", "Can I use my tablet to draw?", "כמה כדורים יש במגרש כדורסל?", "It's late, add buy vitamins to tomorrow.", "Move my doctor's appointment to tomorrow.", "I updated all my apps on my tablet.", "סיימתי לאסוף את כל הכדורים מהמגרש", "How do I reboot both tablets?", "Add the Samsung tablets to inventory.", "I put maple syrup on my pancakes", "Our tablets are on the laptop charger", "Can you help me improve my shot in basketball?", "How do I connect a Bluetooth keyboard to my tablet?", "I bought a new graphics tablet.", "אכלתי מנה של פלאפל.", "I need help with chemoreceptors for class.", "Buy a tablet case and a pill box", "לקנות משחת שיניים", "על מנת להתחיל צריך עט"];
+    const lines = ["Update both tablets", "Please charge both Android tablets before class.", "קניתי כדורים לטניס", "Can I refill my water bottle here?", "How do I use my tablet as a second screen?", "How many photos can I store on my tablet?", "Can I use my tablet to draw?", "כמה כדורים יש במגרש כדורסל?", "It's late, add buy vinegar to tomorrow.", "Move my doctor's appointment to tomorrow.", "I updated all my apps on my tablet.", "סיימתי לאסוף את כל הכדורים מהמגרש", "How do I reboot both tablets?", "Add the Samsung tablets to inventory.", "I put maple syrup on my pancakes", "Our tablets are on the laptop charger", "Can you help me improve my shot in basketball?", "How do I connect a Bluetooth keyboard to my tablet?", "I bought a new graphics tablet.", "אכלתי מנה של פלאפל.", "I need help with chemoreceptors for class.", "Buy a tablet case and a pill box", "לקנות משחת שיניים", "על מנת להתחיל צריך עט"];
     for (const line of lines) for (const text of [line, ...broken(line)]) {
       expect([text, route(text)]).toEqual([text, { ask: text }]);
       const wrapped = `<room from="@human" verb="chat">${text}</room>`;
@@ -1877,6 +1877,39 @@ describe.serial("small things, both ways", () => {
     // The same fault in other patterns: Parkinson and a park, a cancelling and a taking, oxygen and a missing.
     expect(code(["הכדור לפרקינסון נגמר", "הכדור לפארקינסון נגמר"])).toEqual([]);
     expect(model(["ביטול המשחק, הכדור נשאר בבית", "הסירופ ליד המטול", "החמצן והמנה של פסטה"])).toEqual([]);
+  });
+  test("G1: a number is a dose, unless a food of the list stands directly behind it", () => {
+    expect(code(["אפשר לקחת את המנה של 8 כשקמים?", "לקחת את המנה של 8 כשחוזרים מהעבודה?", "מתי לקחת את המנה של 8 כשצמים?", "אפשר לקחת מנה של 8 באוטובוס?", "לקחתי את המנה של 9 בצהריים", "מותר מנה של 6 עם ביסקוויטים?", "לקחתי מנה של 3 דובדבנים מיובשים"])).toEqual([]);
+    expect(model(["לקחתי מנה של 2 שיפודי עוף", "אפשר לקחת מנה של 4 עלי גפן?", "לקחנו מנה של 3 משולשי פיצה", "לקחתי מנה של 6 כנפי עוף", "לקחתי מנה של 2 שיפודים", "אפשר מנה של 5 כדורי פלאפל?", "לקחנו מנה של 3 פרוסות", "לקחתי מנה של שתי ביצים", "מתי מגישים מנה של 4 פנקייקים?", "לקחתי מנה של 6 תמרים", "אפשר מנה של 8 סושי?", "צריך מנה של 2 בורקס", "לקחת מנה של 10 הנאגטס"])).toEqual([]);
+  });
+  test("G2: \"צריך\" is enough, without a question mark too", () => {
+    expect(code(["צריך מנה של 8 עם מים", "צריך מנת ברזל עם אוכל", "צריך את המנה של הבוקר אחרי האוכל", "צריכה מנה של שבע", "צריכים מנת אבץ", "הן צריכות מנה של 9"])).toEqual([]);
+    expect(model(["צריך מנת חומוס", "צריכה מנה של 4 קציצות", "צריך עוד כיסא"])).toEqual([]);
+  });
+  test("G3: missed, forgotten or to be reminded of, with ה and without", () => {
+    expect(code(["שכחתי מנה של 8", "פספסתי מנה של שמונה", "שכחתי מנה של 9 בבוקר", "תזכיר לי מנה של שמונה", "תזכירי לי את המנה של 20:00", "תזכורת למנה של 7", "החמצתי מנת 8"])).toEqual([]);
+    expect(model(["שכחתי מנה של 8 נאגטס במיקרו", "תזכיר לי מנה של 3 פיתות", "הזמנו מנה של 8"])).toEqual([]);
+  });
+  test("G4: my, your, his, her and our people", () => {
+    const people = "אמי אמך אמו אמה אמנו אבי אביך אביו אביה אבינו סבי סבך סבו סבתי סבתך סבתה אחי אחיך אחיה אחותי אחותך אחותו בני בנך בנה בתי בתך בתו ילדי ילדתי ילדתך ילדיו בעלי בעלך בעלה אשתי אשתך אשתו".split(" ");
+    expect(code(people.flatMap((who) => [`שכחתי את המנה של ${who}`, `פספסתי את המנה של ${who} בבוקר`]))).toEqual([]);
+    expect(model(["שכחתי את המנה של אמנון במקרר", "שכחתי את המנה של בנימין", "המנה של אמי טעימה"])).toEqual([]);
+  });
+  test("G5: the wish is cut off before the things are looked at", () => {
+    for (const text of ["Make a list to buy milk and pills", "Make a list to buy bread and pills", "Make a list with two calls and pills", "Make a list with two chores and my pills", "Write me a list of socks and pills", "Give me a list that has pills and two books", "Plan my day with pills and a walk", "Plan my evening for dinner and my pills"]) expect([text, route(text).own]).toEqual([text, PLAN_EN]);
+    for (const text of ["תכין רשימה של חלב וכדורים", "תכין רשימה עם שתי שיחות וכדורים", "תכין רשימה לקנות לחם וכדורים"]) expect([text, route(text).own]).toEqual([text, PLAN_HE]);
+    // Nothing else in it, or something to put on a list.
+    expect(route("Help me plan when to take my pills").own).toBe(`${EN}\n${MORE_EN}`);
+    expect(route("Put my pills and milk on my list").own).toBe(KEEP_EN);
+  });
+  test("B: vitamins and supplements are a medicine, and a metal only when one takes it", () => {
+    expect(code(["Move my vitamin D reminder to noon", "Buy vitamins", "vitamin C after lunch", "my B12 is due, take it now", "take iron with orange juice", "I forgot my iron this morning", "iron pills at 8", "iron supplements", "Pick up omega 3", "omega-3 with dinner", "take omega at night", "magnesium before bed", "Buy zinc", "zinc tablets", "melatonin at ten", "my supplements ran out", "probiotics with breakfast", "folic acid every day",
+      "להזמין עוד ויטמין די", "לקנות ויטמינים", "ויטמין C בבוקר", "לקחת ברזל עם מיץ", "שכחתי ברזל בבוקר", "תוסף ברזל", "אומגה 3 בבוקר", "לקחת אומגה", "מגנזיום לפני השינה", "אבץ אחרי האוכל", "תוסף תזונה חדש", "תוספי תזונה", "לקחתי תוסף אחרי ארוחת הבוקר", "סידן בערב"])).toEqual([]);
+    expect(model(["Iron the shirt", "I need to iron my dress", "Take the iron out of the closet", "Buy a steam iron", "The iron gate is open", "I took the Iron Man poster", "a zinc roof", "The zinc roof leaks", "Fix the zinc gutter", "My Omega watch stopped", "I sit in seat B12", "Take bus B12",
+      "שער הברזל פתוח", "לקחתי את שער הברזל לתיקון", "מחיר הברזל עלה", "ברזל לבניין", "גג אבץ", "לתקן את גג האבץ", "שעון אומגה", "לקחתי את שעון האומגה לתיקון", "תוסף לדפדפן", "לקחת תוסף לכרום", "כיפת ברזל"])).toEqual([]);
+  });
+  test("G6: other ways to write the names", () => {
+    expect(code(["כבר סימנתי שלקחתי אספירין?", "אקאמול בערב", "לקנות אדביל", "נורופאן אחרי האוכל", "הריטאלין נגמר", "איפה האנטיביוטיקות?", "אופטאלגין לכאב ראש", "דקסאמול בבוקר"])).toEqual([]);
   });
   test("F3: forgotten, it is a dose only of somebody on the list", () => {
     expect(code(["אמא", "אבא", "סבא", "סבתא", "הילד", "הילדה", "הילדים", "הבן שלי", "הבת", "התינוק", "התינוקת", "אח שלי", "אחותי", "אחיך", "בעלי", "אשתי", "הכלב", "החתול"].map((who) => `שכחתי את המנה של ${who}`))).toEqual([]);

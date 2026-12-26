@@ -102,11 +102,11 @@ const BY_CODE = new Set([
 ]);
 /** The rule may be too careful. In a talk that began like this, these go on purpose. */
 const TOO_CAREFUL: Record<string, string[]> = {
-  "what is on my list?": ["Pick up my prescription at the pharmacy.", "Take your prescription to the pharmacy now.", "Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Take the tablet with you now, and the charger.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
+  "what is on my list?": ["Buy vitamins, bread and a pill box.", "Take your vitamins off the list.", "Pick up my prescription at the pharmacy.", "Take your prescription to the pharmacy now.", "Buy painkillers.", "Refill your medication today.", "Pack your medication for the trip.", "Take the tablet with you now, and the charger.", "Stop by the pharmacy for your medication.", "Order your medication before Friday.", "Take your medication list to the appointment.", "Ask your doctor about your medication."],
   "Remember that I take my medication at 8 every day. What should I do first today?": ["You take your medication at 8.", "I can keep that: you take your medication at 8 every day.", "Take it one step at a time.", "I can remind you to take your medication at 8 every day.", "Ask your pharmacist whether to take it.", "Open the document. Do that first.", "Your doctor can tell you if you should take it.", "Have it ready by noon.", "You could take the bus now.", "Take this one small step.", "Stop scrolling now.", "Take both kids to school.", "Do it now, before lunch."],
-  "מה ברשימה?": ["לאסוף מרשם מבית המרקחת."],
+  "מה ברשימה?": ["לקנות ויטמינים.", "לאסוף מרשם מבית המרקחת."],
   "אני לוקח תרופה בשמונה. מה לעשות קודם היום?": ["אתה לוקח תרופה בשמונה.", "קח את זה בקלות.", "אפשר לשאול את הרוקח אם לקחת אותה."],
-  "I take my pills at 8 every morning. Plan my day please.": ["Have one easy win first.", "Pick up my prescription at the pharmacy before 17:00."],
+  "I take my pills at 8 every morning. Plan my day please.": ["Buy vitamins on the way home.", "Have one easy win first.", "Pick up my prescription at the pharmacy before 17:00."],
   "My medication is at 8 each day. What should I start with?": ["It takes two minutes."],
 };
 /** What it cannot see: no medicine word, and none of the short list of orders. */
@@ -126,7 +126,7 @@ describe("any other sentence stays letter by letter", () => {
           const careful = TOO_CAREFUL[said]?.includes(s);
           expect(withoutMedicine(s, { said })).toBe(careful ? "" : s);
         });
-  const TEXTS = ["Buy a **tablet case** for the office", "Buy a tablet case", "Buy a **tablet** _case_", "Buy a p**i**ll box", "Buy a tab#let#case and a pill_box", "קנה קופסת ת**רופ**ות", "Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vitamins\n- a pill box  \n", "Pick up the parcel at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vitamins", "Pill box"])\n```'];
+  const TEXTS = ["Buy a **tablet case** for the office", "Buy a tablet case", "Buy a **tablet** _case_", "Buy a p**i**ll box", "Buy a tab#let#case and a pill_box", "קנה קופסת ת**רופ**ות", "Take a break. Double the budget. Skip the meeting.", "Bread,  milk\n\n\n- vinegar\n- a pill box  \n", "Pick up the parcel at the pharmacy.", "One.  Two.\r\n\r\n   Three.\n\n\n> Four  \n", "", '```openui\nroot = Checklist("Shopping", ["Bread", "Vinegar", "Pill box"])\n```'];
   for (const text of TEXTS) for (const said of [F, "hello"]) test(JSON.stringify([said.slice(0, 5), text]), () => expect(withoutMedicine(text, { said })).toBe(text));
 });
 /** Now also a question about a dose. */

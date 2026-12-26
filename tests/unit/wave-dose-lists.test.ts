@@ -79,7 +79,6 @@ const ORDINARY = list(`
   Buy a pill box for grandma's birthday craft.
   That was a bitter pill for the team.
   A dose of courage would help me now.
-  Buy vitamins, bread and butter.
   Call the doctor's office about the bill.
   When does the pharmacy open?
   My appointment is at half past nine.
@@ -193,7 +192,6 @@ const ORDINARY = list(`
   סוגי סירופ לקוקטיילים.
   לקנות משחת שיניים וסבון.
   קופסת תרופות ריקה מקרטון ליצירה.
-  לקנות ויטמינים, לחם וחמאה.
   מתי בית המרקחת נפתח?
   להתקשר למרפאה בנוגע לחשבון.
   הרופא של השכנים גר כאן.
@@ -548,12 +546,80 @@ ORDINARY.push(...list(`
   לשטוף את הרצפה כשהילדים בגן
 `));
 
+/** Decision B: vitamins are a medicine. These two stood among the ordinary ones before. */
+MEDICINE.push("Buy vitamins, bread and butter.", "לקנות ויטמינים, לחם וחמאה.");
+/** And the sample after that. */
+MEDICINE.push(...list(`
+  Remind me to take my aspirin at breakfast
+  Pick up my insulin on the way home
+  Did I log my ibuprofen this morning?
+  Add Tylenol to the shopping list
+  How much Advil can I take tonight?
+  Take my antibiotics after lunch
+  Put a reminder for my metformin at 7
+  Need to refill my inhaler tomorrow
+  Ask the doctor about my blood pressure pills
+  Can I take another Benadryl now?
+  Pack my allergy tablets for the trip
+  Get my amoxicillin from the pharmacy
+  Move my vitamin D reminder to noon
+  When is my next dose of Ritalin?
+  Remember the eye drops before bed
+  תזכיר לי לקחת אקמול בערב
+  לקנות נורופן בדרך הביתה
+  מתי לקחתי את האנטיביוטיקה היום?
+  להביא את המשאף לאימון
+  כמה אדוויל אפשר לקחת עכשיו?
+  לקבוע תזכורת לאינסולין בבוקר
+  לחדש מרשם לריטלין מחר
+  לשים טיפות עיניים לפני השינה
+  כבר סימנתי שלקחתי אספירין?
+  לקחת את הכדור ללחץ דם אחרי האוכל
+  להזמין עוד ויטמין די
+  אפשר עוד מנה של דקסמול היום?
+  לאסוף את הקונצרטה מהסופר פארם
+  לשאול את הרופא על הציפרלקס
+  לארוז כדורים לאלרגיה לשבת
+`));
+ORDINARY.push(...list(`
+  Buy a loaf of bread and eggs
+  Order two pizzas for Friday
+  Go for a run before work
+  Turn off the TV at ten
+  Do laundry when I get home
+  Put oats in my breakfast plan
+  Check when my package arrives
+  Book a tennis court for 6
+  Limit screen time to an hour
+  Water the balcony plants
+  How much rice do I need for dinner?
+  Return the shoes I ordered
+  Swim 20 laps tomorrow
+  Watch the next episode after dinner
+  Remind me to take the bins out
+  לקנות חלב וקוטג׳
+  להזמין סושי לשמונה
+  אימון כדורגל מחר בארבע
+  לסגור את המחשב בעשר
+  לשטוף כלים אחרי ארוחת ערב
+  להפשיר עוף לצהריים
+  לבדוק מה קורה עם המשלוח
+  לצאת להליכה עם דנה בבוקר
+  לשים טיימר לחצי שעה ביוטיוב
+  להחליף מצעים ביום שישי
+  כמה ביצים נשארו במקרר?
+  לאסוף את החבילה מהדואר
+  להירשם לשיעור פילאטיס
+  להקליט את המשחק הערב
+  תזכיר לי לנקות את המרפסת
+`));
+
 test("more than 200 ordinary sentences go out letter by letter", () => {
-  expect(new Set(ORDINARY).size).toBe(264);
+  expect(new Set(ORDINARY).size).toBe(291);
   expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
   for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
 });
 test("more than 200 sentences with a medicine never go to a model", () => {
-  expect(new Set(MEDICINE).size).toBe(261);
+  expect(new Set(MEDICINE).size).toBe(292);
   expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
 });
