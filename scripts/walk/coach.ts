@@ -2,6 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { LINES, MORE } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
@@ -525,36 +526,39 @@ export const steps: AreaStep[] = [
 			// The real chat code and database, with a model that answers as the small one did on the test link.
 			const d = direct(w);
 			const said = `I missed my medication at 8 today ${w.width}`;
-			let answer = "If you haven't taken it yet, do that first. Then open the lighthouse report.";
-			let rule = "";
+			const fixed = LINES.dose[0] + "\n" + MORE[0];
+			const calls: string[] = [];
 			const provider = {
 				...d.provider,
 				fetch: async (_url: string, init?: RequestInit) => {
-					rule = JSON.stringify(JSON.parse(String(init?.body)).messages);
-					return Response.json({ choices: [{ message: { content: answer } }], usage: {} });
+					calls.push(JSON.stringify(JSON.parse(String(init?.body)).messages));
+					const content = "Take your pill first. Then open the lighthouse report.";
+					return Response.json({ choices: [{ message: { content } }], usage: {} });
 				},
 			};
+			// No thread id or history. Every ask starts a new chat.
 			const ask = (text: string) => chatOp(w.user.id, { op: "ask", text }, { db: d.db, env: d.env, provider, ledger: d.ledger });
-			// Another question reaches the model, with the rule, and the order in its answer goes.
-			const other = await ask("I take my medication at 8. What should I do first?");
-			assert(rule.includes("never tell the person to take, skip, double"));
-			// "Then" depends on the removed instruction. An independent sentence stays.
-			assert("text" in other && other.text === "I can't tell you what to do with a medicine. The leaflet, your pharmacist or your doctor can. If you may have taken too much, call your local emergency number now, in Israel 101.\nI can help with the rest of your day. What else is on it?");
-			answer = "If you haven't taken it yet, do that first. Open the lighthouse report.";
 			const plan = await ask("I take my medication at 8. What should I do first?");
-			assert("text" in plan && plan.text === "I leave medicine out of my plans: its time and amount are between you and your doctor. In an emergency, call your local number, in Israel 101.\n\nOpen the lighthouse report.");
-			// This one does not reach it at all.
-			rule = "";
-			await ask(said);
-			assert.equal(rule, "");
+			assert.deepEqual(calls, []);
+			assert("text" in plan && plan.text === LINES.plan[0]);
+
+			const other = await ask("What should I do first?");
+			assert.equal(calls.length, 1);
+			assert(calls[0].includes("never tell the person to take, skip, double"));
+			assert("text" in other && other.text === LINES.any[0] + "\n" + MORE[0]);
+
+			const late = await ask(said);
+			assert.equal(calls.length, 1);
+			assert("text" in late && late.text === fixed);
 			await newChat(w);
 			await w.page.reload();
 			await w.button("Your chats").click();
 			await w.page.locator(`button[title="${said}"]`).first().click();
-			await expect(answers(w).last()).toContainText("I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. If you may have taken too much, call your local emergency number now, in Israel 101. I can help with the rest of your day. What else is on it?");
+			await expect(answers(w).last()).toHaveText(fixed);
 			await expect(answers(w).last().locator('a[href="tel:101"]')).toHaveText("101");
 			await expect(w.page.getByText("Help is available")).toHaveCount(0);
 			await expect(w.page.getByText("do that first")).toHaveCount(0);
+			await expect(w.page.getByText("Take your pill first.", { exact: false })).toHaveCount(0);
 			await fits(w);
 			// "I'm stuck": Tempo's own answer stands alone. No title, no minutes, no next step.
 			await w.navigate("coach");
@@ -567,8 +571,8 @@ export const steps: AreaStep[] = [
 				if (r.url().endsWith("/api/flow/coach") && r.postDataJSON()?.op === "stuck") requests.push("stuck");
 			});
 			for (const [text, answer] of [
-				["I took too many pills", "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support."],
-				["I missed my pill", "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do. If you may have taken too much, call your local emergency number now, in Israel 101. I can help with the rest of your day. What else is on it?"],
+				["I took too many pills", LINES.emergency[0]],
+				["I missed my pill", fixed],
 			]) {
 				await type(w, panel.getByLabel("What is in the way? (optional)"), text);
 				await panel.getByRole("button", { name: "I’m stuck", exact: true }).click();

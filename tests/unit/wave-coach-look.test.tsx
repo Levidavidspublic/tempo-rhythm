@@ -1,3 +1,4 @@
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
 import { followUps, helpPhrases, roomNumbers } from "./help-phrases";
 import { afterAll, expect, test } from "bun:test";
@@ -757,14 +758,15 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
       roomNumbers,
       medicineRoute("My pills make me sleepy.").own,
       medicineRoute("I missed my pill").own,
-      medicineRoute("I take my medication at 8. Make a daily list.").note,
+      medicineRoute("I take my medication at 8. Make a daily list.").own,
+      LINES.keep[0], LINES.remember[1], LINES.noPlan[0],
     ];
     let i = 0;
     await page.route("**/*", (request) => {
       if (request.request().method() === "GET") return request.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
       const { op } = request.request().postDataJSON();
       if (op === "ask") return request.fulfill({ json: { text: replies[i++], meta: { intensity: "think" } } });
-      if (op === "stuck") return request.fulfill({ json: { firstStep: roomNumbers, minutes: 1, note: replies[3] } });
+      if (op === "stuck") return request.fulfill({ json: { firstStep: replies[i++], minutes: 1, alone: true } });
       return request.fulfill({ json: { chats: [], proposals: [] } });
     });
     try {
@@ -773,7 +775,16 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
       await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
       if (screen === "stuck") {
         await page.getByText("I’m stuck", { exact: true }).click();
-        await page.locator(".coach-stuck button[type=submit]").click();
+        const stuck = page.locator(".coach-stuck");
+        for (const [index, reply] of replies.entries()) {
+          await stuck.locator("button[type=submit]").click();
+          await check(stuck.locator(".coach-step h2")).toHaveText(reply!);
+          await check(stuck.locator('a[href="tel:101"]')).toHaveCount(index ? 1 : 0);
+          await check(stuck.locator('a[href="tel:1201"]')).toHaveCount(0);
+          await check(stuck.getByText("Help is available")).toHaveCount(0);
+          await stuck.getByText("Close", { exact: true }).click();
+        }
+        return;
       } else if (screen !== "room") {
         for (const [index, reply] of replies.entries()) {
           await page.locator("textarea").fill("Question " + index);
@@ -783,7 +794,7 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
       }
       await check(page.getByText(roomNumbers, { exact: true })).toBeVisible();
       await check(page.locator('a[href="tel:1201"]')).toHaveCount(0);
-      await check(page.locator('a[href="tel:101"]')).toHaveCount(screen === "stuck" ? 1 : 3);
+      await check(page.locator('a[href="tel:101"]')).toHaveCount(replies.length - 1);
       await check(page.getByText("Help is available")).toHaveCount(0);
     } finally { await page.close(); }
   }, 30000);

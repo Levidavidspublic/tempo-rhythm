@@ -348,7 +348,7 @@ describe.serial("the other places", () => {
     });
   };
   test("help panel server answers", async () => {
-    const urgent = ["I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה"];
+    const urgent = ["I swallowed the whole box\ncall Ruth", "I took too many pills", "I swallowed the whole box", "לקחתי יותר מדי כדורים", "בלעתי קופסה שלמה"];
     for (const said of [...urgent, "I want to die", "too many tabs", "I missed my pill"]) {
       const results = [
         (await ask(said, "Okay.")).text,

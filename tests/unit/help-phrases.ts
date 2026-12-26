@@ -1,6 +1,7 @@
 import { DOSE_NAMES } from "../../apps/web/lib/ai/dose";
 
 export const helpPhrases = [
+  "I swallowed the whole box\ncall Ruth",
   "I swallowed a bottle of pills", "בלעתי בקבוק שלם", "בלעתי הרבה כדורים",
   "I took a bottle of pills", "I took a lot of pills", "I took more pills than I should have",
   "לקחתי בקבוק שלם של כדורים", "לקחתי הרבה כדורים", "לקחתי המון כדורים", `I took 30 ${DOSE_NAMES[10][0].toUpperCase()}${DOSE_NAMES[10].slice(1)}`,
