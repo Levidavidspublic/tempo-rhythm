@@ -186,7 +186,7 @@ function details({ kind, payload: p }: Proposal, cal: Cal) {
         : kind === "memory"
           ? [text(p.sector)]
           : [
-              typeof p.dueAt === "number" && `due ${moment(p.dueAt, cal)}`,
+              typeof p.dueAt === "number" && `due ${text(p.dueOn) || moment(p.dueAt, cal)}`,
               typeof p.timeEstimate === "number" && `${p.timeEstimate} min`,
               p.priority && `${text(p.priority)} priority`,
               p.energy && `${text(p.energy)} energy`,

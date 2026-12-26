@@ -11,6 +11,11 @@ import {
 import { validDay } from "./dates";
 
 export const undoWindow = 300000;
+type Due = { dueAt?: number | null; dueOn?: string | null };
+/** As in the database: whoever moves or clears dueAt without naming the day loses the day. */
+export const keptDay = (row: Due, patch: Due) =>
+  "dueOn" in patch ? patch.dueOn
+    : "dueAt" in patch && patch.dueAt !== row.dueAt ? null : row.dueOn;
 // A practice client can also drive the full workspace. Keep its writes in memory.
 const practiceClients = new WeakSet<Backend>();
 export const isPractice = (client: Backend) => practiceClients.has(client);
@@ -169,6 +174,7 @@ export function practice() {
       const next = {
         ...row,
         ...structuredClone(patch),
+        ...(key === "tasks" && { dueOn: keptDay(row as Due, patch as Due) }),
         _id: id,
         createdAt: row.createdAt,
         updatedAt: now(),
@@ -200,20 +206,20 @@ export function practice() {
       guard(owner);
       if (!rows.length || rows.length > 100) fail("validation");
       if (new Set(rows.map((r) => r.id)).size !== rows.length) fail("conflict");
-      for (const { id, title, dueAt } of rows) {
+      for (const { id, title, dueAt, dueOn } of rows) {
         if (!validId(id) || !title.trim() || title.length > 500 || !Number.isSafeInteger(dueAt))
           fail("validation");
         const existing = table("tasks").get(id);
         if (
           existing &&
-          (deleted.has(`tasks${id}`) || existing.title !== title || existing.dueAt !== dueAt)
+          (deleted.has(`tasks${id}`) || existing.title !== title || existing.dueAt !== dueAt || existing.dueOn !== dueOn)
         )
           fail("conflict");
       }
-      return rows.map(({ id, title, dueAt }) =>
+      return rows.map(({ id, title, ...due }) =>
         table("tasks").has(id)
           ? id
-          : insert("tasks", id, { title, dueAt, status: "todo", priority: "medium" })
+          : insert("tasks", id, { title, ...due, status: "todo", priority: "medium" })
       );
     },
     async writeTimeBlock(owner, input) {

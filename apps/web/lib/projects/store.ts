@@ -1,4 +1,4 @@
-import { isPractice } from "@/lib/insforge/flow/practice";
+import { isPractice, keptDay } from "@/lib/insforge/flow/practice";
 import { fail, type Backend, type Row } from "@/lib/insforge/flow/contract";
 import getInsforgeClient from "@/lib/insforge/client";
 import type { Extra } from "./board";
@@ -11,6 +11,7 @@ export type TaskSave = {
   title?: string;
   doOn?: string | null;
   dueAt?: number | null;
+  dueOn?: string | null;
   waitingFor?: string | null;
   completedAt?: number | null;
 };
@@ -38,6 +39,7 @@ type TaskHold = Extra & {
   title: string;
   status: Task["status"];
   dueAt: number | null;
+  dueOn?: string | null;
   projectId: string | null;
   updatedAt: number;
   userId: string;
@@ -108,6 +110,7 @@ function memoryLive(uid: string) {
       const next = {
         ...row,
         ...patch,
+        dueOn: keptDay(row, patch),
         updatedAt: version + 1,
         completedAt: patch.status === "done" ? (patch.completedAt ?? Date.now()) : patch.status ? null : undefined,
       };
@@ -141,12 +144,13 @@ export function liveStore(uid: string, mock: boolean): Live {
     projectId: (row.project_id as string | null) ?? null,
     status: row.status as Task["status"],
     dueAt: (row.due_at as number | null) ?? null,
+    dueOn: (row.due_on as string | null) ?? null,
     doOn: (row.do_on as string | null) ?? null,
     waitingFor: (row.waiting_for as string | null) ?? null,
     updatedAt: Number(row.updated_at),
     userId: uid,
   });
-  const columns = "id,title,status,due_at,do_on,waiting_for,updated_at,project_id";
+  const columns = "id,title,status,due_at,due_on,do_on,waiting_for,updated_at,project_id";
   return {
     async tasks() {
       const rows: ReturnType<typeof taskRow>[] = [];
@@ -226,6 +230,7 @@ export function liveStore(uid: string, mock: boolean): Live {
       if (patch.title !== undefined) body.title = patch.title;
       if (patch.doOn !== undefined) body.do_on = patch.doOn;
       if (patch.dueAt !== undefined) body.due_at = patch.dueAt;
+      if (patch.dueOn !== undefined) body.due_on = patch.dueOn;
       if (patch.waitingFor !== undefined) body.waiting_for = patch.waitingFor;
       const { data, error } = await db
         .from("tasks")
@@ -234,7 +239,7 @@ export function liveStore(uid: string, mock: boolean): Live {
         .eq("user_id", uid)
         .eq("updated_at", version)
         .is("deleted_at", null)
-        .select("id,title,status,due_at,do_on,waiting_for,updated_at,completed_at,project_id");
+        .select("id,title,status,due_at,due_on,do_on,waiting_for,updated_at,completed_at,project_id");
       if (error) fail("unavailable");
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) {
@@ -247,6 +252,7 @@ export function liveStore(uid: string, mock: boolean): Live {
         projectId: (row.project_id as string | null) ?? null,
         status: row.status as Task["status"],
         dueAt: (row.due_at as number | null) ?? null,
+        dueOn: (row.due_on as string | null) ?? null,
         doOn: (row.do_on as string | null) ?? null,
         waitingFor: (row.waiting_for as string | null) ?? null,
         updatedAt: Number(row.updated_at),
@@ -392,7 +398,7 @@ export async function plannedTasks(
       const extra = days.get(row._id);
       if (!extra) return row;
       if (practice) return { ...row, doOn: extra.doOn };
-      return { ...row, doOn: extra.doOn, dueAt: extra.dueAt, updatedAt: extra.updatedAt };
+      return { ...row, doOn: extra.doOn, dueAt: extra.dueAt, dueOn: extra.dueOn, updatedAt: extra.updatedAt };
     });
   }
   return fail("stale");

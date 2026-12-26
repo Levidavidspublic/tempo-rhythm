@@ -5,14 +5,16 @@ import { MarkError } from "../../../ai/dose-lines";
 import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
+import { validDay } from "../../../insforge/flow/dates";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (op === "save_tasks" || op === "from_template") {
-    const { noteId, body, title, dueAt, before } = input;
+    const { noteId, body, title, dueAt, dueOn, before } = input;
     if ((op === "save_tasks" && (typeof noteId !== "string" || !validId(noteId))) || typeof body !== "string" ||
         typeof before !== "string" || typeof title !== "string" || !title.trim() ||
-        title.length > 500 || !Number.isSafeInteger(dueAt)) return fail("validation");
+        title.length > 500 || !Number.isSafeInteger(dueAt) ||
+        (dueOn != null && (typeof dueOn !== "string" || !validDay(dueOn)))) return fail("validation");
     const previous = new Set(parseTempoBlocks(before).flatMap(p =>
       p.kind === "valid" && p.block.type === "task" ? [p.block.id] : []
     ));
@@ -25,7 +27,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
       return [{ source: part.source, block: part.block, existing: previous.has(part.block.id), start }];
     });
     return flowSql((name, args) => db(name, { ...args, previous_body: before }),
-      "flow_pages", u, op, { noteId, title, body, tasks, dueAt });
+      "flow_pages", u, op, { noteId, title, body, tasks, dueAt, ...(dueOn != null && { dueOn }) });
   }
   const context = await flowSql(db, "flow_pages", u, op, input);
   if (op !== "draft") return context;

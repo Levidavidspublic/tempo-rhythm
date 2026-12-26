@@ -461,7 +461,7 @@ export function MarkdownEditor({
     if (!note || mock || ![next, saved.body].some(hasInlineTask)) return;
     return {
       noteId: note._id, title, body: next, before: saved.body,
-      dueAt: cal.at(note.pageType === "daily" && note.date ? note.date : day, "12:00"),
+      ...cal.onlyDay(note.pageType === "daily" && note.date ? note.date : day),
     };
   }
   function save(next: string) {
@@ -601,8 +601,8 @@ function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
         }}>
           <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
           <bdi>{task.title}</bdi>
-          {task.dueAt != null && cal.date(task.dueAt) !== date && (
-            <small>{dateWords({ dueAt: task.dueAt, today: day, cal, compact: "list" })}</small>
+          {task.dueAt != null && cal.dueDay(task) !== date && (
+            <small>{dateWords({ dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, compact: "list" })}</small>
           )}
         </label>
       ))}
@@ -839,7 +839,7 @@ function Templates() {
               const body = independent(page.body);
               const id = !mock && hasInlineTask(body)
                 ? (await callFlow<{ noteId: string }>("pages", "from_template", {
-                    title: page.title, body, before: "", dueAt: cal.at(day, "12:00"),
+                    title: page.title, body, before: "", ...cal.onlyDay(day),
                   })).noteId
                 : await create("notes", { title: page.title, body, pageType: "plain" });
               go("page", id);
