@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 10:02  STATE building
+UPDATED 2026-12-26 10:05  STATE building
 CREDITS 5906 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 09:08); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -11,7 +11,7 @@ BRANCHES
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
   cloud/guide-keep     REPAIR since 10:02 from fb3b0de5 (Codex): one fault of the focus, under ten lines; then a look at this alone (Opus) and my walk
   cloud/agents-b       PARKED at 0a9534040535b612ec19a6d29555e1f70899afa7, goes on as cloud/agents-b-keep
-  cloud/agents-b-keep  ed390ac5 built, with the safety work and the last small fault, +93 -52 lines of product code; in review (Codex), my walk of jobs, rooms and updates runs
+  cloud/agents-b-keep  ed390ac5: my walk PASS, 116 steps, 0 FAIL. Look (Codex): the safety work holds in a team; its one FAIL is a gap in dose.ts of the wave (see WAITS). Codex checks now that nothing of the branch itself is wrong
   cloud/rooms-small    b39c2d3f MERGED by the server lead (86227449)
   cloud/speed          7b034374 MERGED by the server lead (5b1fcb60)
   cloud/rooms-tabs     d4cfbf76 MERGED by the server lead (1e50ae29)
@@ -27,7 +27,7 @@ READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Clau
 NEEDS AMIT none
 NEEDS THE SUPERVISING CHAT  nothing. My question about the small faults is answered with yes (Saturday 09:40), thank you
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
-WAITS FOR THE LEAD ON THE SERVER  nothing. The safety work is in the wave, thank you; its functions answer my questions
+WAITS FOR THE LEAD ON THE SERVER  a gap in the medicine rule that is live in the wave (b4bab8de), found by Codex, repeated by me with saysMedicine() and withoutMedicine(). When the goal or message names a medicine, an amount must stop the answer. These come through: "400 מ”ג", "400 מ“ג", "5 מ”ל" (curly quotes, which phones and models often write), "400 מ&quot;ג", "400 mgs", "400mgs". Stopped as they should be: "400 mg", מ"ג, מ״ג, מ''ג. Cause: plain() in lib/ai/dose.ts makes ‘ ’ ׳ one sign but leaves “ ” „ alone, and AMOUNT has no "mgs". Single jobs have it as teams do. Yours to repair, before the first tester if you can; guide-keep changes only withoutMedicineIn() in that file, so there is no clash
 QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
    the guide  sends a PICTURE beside the text, through chatWithBudget. A photo of a medicine box or of a pharmacy page passes a wall that reads words. My proposal: the wall takes the goal, the done steps and the current step as text like everywhere; and guideWords(), where every answer of the model passes, gives Tempo's own fixed words instead of a step as soon as the answer names a medicine or a dose. Which function says "this text has a medicine in it"? Until you say otherwise I build exactly this
    the team   is a job. The wall lets jobs through "with checks of their own". Do the same checks then hold for the plan of a team, each part and the joined draft (ask() in lib/harness/coach.ts and team.ts), or does said() need a call of its own? One line is enough
@@ -73,6 +73,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+10:05 agents-b-keep ed390ac5: my walk PASS, 116 steps, 211 s. Codex FAIL 1, which is a gap in the wave's own dose.ts, see WAITS FOR THE LEAD ON THE SERVER; please read that first
 10:02 guide-keep fb3b0de5, Opus: FAIL 1. The safety work holds in all points: one picture, no call when Tempo answers by itself, the panel is never passed, 70 of 73 everyday goals get a step. Left: when the answer comes, the focus jumps back to the pressed button also when the person has moved on, so an Enter can confirm a step nobody did. DECISION by the rule of 18:00: one fault, under 30 lines, no database, so it is repaired now with one look at it alone
 09:57 my walk of guide at fb3b0de5: PASS, 30 steps, 0 FAIL, 83 s; its review still runs. agents-b-keep ed390ac5 is built: a team has every check a job has, both agents always have their number, and a lost focus after Yes or Stop is repaired. Review and my walk run
 09:52 guide-keep fb3b0de5 is built: Tempo's own answer before any picture leaves, both marks, the help panel at the goal box, the picture kept through the wall (three lines in dose.ts). Review and my walk run
