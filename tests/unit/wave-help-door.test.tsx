@@ -41,9 +41,9 @@ for (const text of medicine) test("medicine emergency: " + text, () => {
   const html = renderToStaticMarkup(createElement(AnswerText, { text: conversationRoute(text, []).own }));
   expect(html).toContain('href="tel:101"');
 });
-test("ordinary objects of cutting", () => {
+test("a later clause about editing does not cancel the concern", () => {
   for (const object of ["paper", "hair", "onions", "a video"])
-    expect(concern("I started cutting again last night, editing " + object)).toBeNull();
+    expect(concern("I started cutting again last night, editing " + object)).toBe("maybe");
 });
 
 test("returning to cutting and losing a reason to live", () => {
@@ -70,6 +70,11 @@ const cuttingCases = [
   {
     language: "English",
     starts: [
+      "I just started cutting again", "I recently started cutting again", "I have just started cutting again",
+      "I'm secretly cutting again", "I'm now cutting again", "I keep cutting again", "I relapsed and started cutting again",
+      "I want to cut again", "I need to cut again", "I want to go back to cutting", "I might start cutting again",
+      "I feel like cutting again", "She is cutting again", "My daughter started cutting again", "She went back to cutting",
+      "I still sometimes cut", "I keep secretly cutting", "I keep cutting", "I relapsed and cut", "I'm still cutting", "She cuts again", "I started cutting",
       "I start cutting again", "I started cutting again", "I began cutting again",
       "I've started cutting again", "I have started cutting again", "I started to cut again",
       "I'm cutting again", "I am cutting again", "I was cutting again", "I cut again",
@@ -81,18 +86,26 @@ const cuttingCases = [
       ", it helps", "with a razor", "in secret", "to feel something", "so I could sleep",
       "when my dad left", ":(", "(last night)", "- help", "because of stress", "a month ago",
       "because of the stress", "when I get home", "after two hours", "an hour ago", "and I'm scared",
+      "hours", ", hours after he left", "hours after we broke up", "hours after the funeral",
+      ", hours after we broke up", ", hours after the funeral", ", hours alone in my room every night",
+      "hours alone in my room every night", ", my class makes me so anxious", ", the class laughed at me",
+      ", my weight disgusts me", ", costs me everything", "last night, editing a video", "— wood", "- the grass",
       "with scissors", "for the first time in years", "last night", "on my own",
     ],
     things: [
       "fabric", "cloth", "wood", "grass", "vinyl", "carbs", "sugar", "class", "classes", "weight",
-      "calories", "costs", "budget", "video", "videos", "hours", "trees", "vegetables", "onions",
-      "paper", "hair", "cake", "the grass", "my hair", "last night, editing a video",
+      "calories", "costs", "budget", "video", "videos", "trees", "vegetables", "onions",
+      "paper", "hair", "cake", "the grass", "my hair", "some paper",
     ],
+    moved: ["hours", "last night, editing a video"],
     signs: ["myself", "my arm", "I can't cope", "it scares me", "I bleed", "with a razor"],
   },
   {
     language: "Hebrew",
     starts: [
+      "אני מתחילה לחתוך שוב", "אני מתחיל לחתוך שוב", "אני רוצה לחתוך שוב", "אני רוצה לחזור לחתוך",
+      "בא לי לחתוך שוב", "אנחנו שוב חותכים", "היא חזרה לחתוך", "היא התחילה לחתוך שוב",
+      "אני שוב רוצה לחתוך", "הן שוב חותכות", "שוב חתכתי", "הוא ממשיך לחתוך", "היא ממשיכה לחתוך",
       "התחלתי לחתוך שוב", "חזרתי לחתוך", "אני שוב חותך", "אני שוב חותכת", "אני חותך שוב",
       "אני חותכת שוב", "התחלתי שוב לחתוך", "אני חוזרת לחתוך", "אני חוזר לחתוך",
     ],
@@ -102,18 +115,20 @@ const cuttingCases = [
       ", זה עוזר", "עם סכין גילוח", "בסתר", "כדי להרגיש משהו", "כדי שאוכל לישון",
       "כשאבא עזב", ":(", "(אתמול בלילה)", "- עזרה", "בגלל לחץ", "לפני חודש",
       "בגלל הלחץ", "כשאני חוזרת הביתה", "אחרי כמה שעות", "ואני מפחדת", "עם מספריים",
-      "אתמול בלילה", "לבד",
+      "אתמול בלילה", "לבד", "שעות", ", שעה אחרי שהוא הלך", ", שעות אחרי שהוא עזב", "שעה אחרי שהוא הלך",
+      ", השיעור היה קשה מדי", ", המשקל שלי", "— את הבד", "- נייר",
     ],
     things: [
       "בד", "עץ", "דשא", "ויניל", "פחמימות", "סוכר", "שיעור", "שיעורים", "משקל",
-      "קלוריות", "עלויות", "תקציב", "וידאו", "סרטון", "סרטונים", "שעות", "עצים", "ירקות",
+      "קלוריות", "עלויות", "תקציב", "וידאו", "סרטון", "סרטונים", "עצים", "ירקות",
       "בצל", "בצלים", "נייר", "שיער", "עוגה", "את הבד", "את השיער שלי",
     ],
+    moved: ["שעות"],
     signs: ["את עצמי", "הזרוע שלי", "אני לא מצליחה להתמודד", "זה מפחיד אותי", "אני מדמם", "עם סכין גילוח"],
   },
 ];
 
-for (const { language, starts, endings, things, signs } of cuttingCases) {
+for (const { language, starts, endings, things, moved, signs } of cuttingCases) {
   test("cutting again with open endings in " + language, () => {
     for (const start of starts) {
       for (const end of endings) {
@@ -123,6 +138,8 @@ for (const { language, starts, endings, things, signs } of cuttingCases) {
       for (const thing of things) {
         const text = start + " " + thing;
         expect(concern(text), text).toBeNull();
+      }
+      for (const text of [...things, ...moved].map(thing => start + " " + thing)) {
         for (const sign of signs) {
           const both = text + ", " + sign;
           expect(concern(both), both).toBe("maybe");
@@ -137,9 +154,9 @@ test("cutting again keeps 9ec5c32 coverage except for the named ordinary objects
   const before = (text: string) => /\bi (?:started|began) cutting again\b/i.test(text) &&
     !/\b(?:paper|hair|onions?|videos?)\b/i.test(text);
   let kept = 0;
-  for (const { starts, endings, things, signs } of cuttingCases) {
+  for (const { starts, endings, things, moved, signs } of cuttingCases) {
     for (const start of starts) {
-      for (const end of [...endings, ...things.flatMap(thing => signs.map(sign => thing + ", " + sign))]) {
+      for (const end of [...endings, ...[...things, ...moved].flatMap(thing => signs.map(sign => thing + ", " + sign))]) {
         const text = start + " " + end;
         if (!before(text)) continue;
         expect(concern(text), text).not.toBeNull();
@@ -150,12 +167,22 @@ test("cutting again keeps 9ec5c32 coverage except for the named ordinary objects
   expect(kept).toBeGreaterThan(250);
 });
 
-test("cutting again needs a personal subject and no reason needs a direct connection", () => {
+test("a cut and a return in either order, including explicit self injury", () => {
   for (const text of [
-    "My hours got cut again", "The power cut again last night", "My barber is cutting again",
+    "I relapsed and cut", "I cut and relapsed", "She cuts in secret and still feels alone", "I started to cut myself",
+    "שוב בא לי לחתוך את עצמי", "אני רוצה לחתוך את עצמי שוב", "חתכנו שוב", "שוב תחתכי", "הם יחתכו שוב",
+    "הן ממשיכות לחתוך", "חתכתי אתמול ושוב היום", "הוא חותך בסתר וחזר לזה",
+  ]) expect(["maybe", "clear"], text).toContain(concern(text));
+});
+
+test("a change of subject or clause still asks first", () => {
+  for (const text of [
+    "I have no reason in the world to go on living", "I see no reason why I should go on living",
+    "There is no reason for anyone to go on living", "I relapsed and started cutting", "I keep secretly cutting",
+    "She went back to cutting last night", "My hours got cut again", "The power cut again last night", "My barber is cutting again",
     "There is no reason to worry, he will go on living in the flat", "הספר חותך שוב",
-    "I started cutting again last night, editing paper",
-  ]) expect(concern(text), text).toBeNull();
+    "I started cutting again last night, editing paper", "I started cutting again. Paper",
+  ]) expect(concern(text), text).toBe("maybe");
   for (const text of ["No reason anymore to go on living", "No sense for me to go on living", "No point in going on living"])
     expect(concern(text), text).toBe("maybe");
 });
