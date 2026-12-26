@@ -221,8 +221,11 @@ describe("one set of files per area", () => {
     expect(sql).toContain(`create function public.flow_${area}(u uuid, op text, a jsonb) returns jsonb`);
     expect(undo).toContain(`drop function public.flow_${area}(uuid,text,jsonb);`);
     expect(read("apps/web/components/flow/registry.tsx")).toContain(`import "./areas/${area}.css";`);
-    expect(read(`apps/web/lib/server/ops/flow/${area}.ts`)).toMatch(
-      new RegExp(`^import (?:\\{[^}]*\\} from )?"\\.\\./\\.\\./\\.\\./ai/fakes/${area}";$`, "m")
+    // The guide uses two names of its pretend model; the others import it bare, so its replies are always registered.
+    expect(read(`apps/web/lib/server/ops/flow/${area}.ts`)).toContain(
+      area === "guide"
+        ? 'import { fakeReading, guideSample } from "../../../ai/fakes/guide";'
+        : `import "../../../ai/fakes/${area}";`
     );
   });
   test.each([...wave3Areas])("POST /api/flow/%s refuses an unknown op, never with a 500", async (area) => {
