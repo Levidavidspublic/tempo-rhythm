@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 18:59 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 19:51 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,12 @@ TEST LINK at 7bae554 since 18:54 on 26 Dec (the Coach knows the list, bring your
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+19:51 (26 Dec) TRAIN 101 STOPPED by the lead: three older test lines (tests/unit/tempo-wave3-base.test.tsx) still asked for the empty guide screen. The product code is not the cause. The lead's joined trial before the train had not run that file; the trial now runs every test file that names a changed file.
+  FOR THE CLOUD LEAD: cloud/guide-keep 9c76be4 goes on as fix/tempo-guide-base 794401f, the same code plus those test lines. Astra's first look at the lines: FAIL 1 (a check had become weaker for three other areas), repaired, second look runs. Nothing to do for you.
+  TRAIN 103 sent: agents-b-keep ed390ac, guide-base 794401f, words-keep a0490dc. Migrations, undo and all 41 SQL fixtures pass on the joined code.
+  "Bring yourself in" on the link with 200 memories, 36 word pairs, 20 skills: saved in under 3 seconds, stays after a reload, the Coach uses it, Undo and Delete my account pass. NOT PROVED: "Plan my day with me" gave no plan after 90 seconds, cause not known yet, next try 19:56.
+  Six "bring yourself in" steps timed out at 1280 in train 101 while the desktop was very busy; the same 84 steps all pass on the boat.
+  fix/tempo-elsewhere 8a6eeb0 (walk script only): round 2 done, Opus looks.
 18:59 (26 Dec) TEST LINK MOVED to 7bae554 at 18:54 (database copied first, app stopped while the migrations ran). New on it: the Coach knows the list, "bring yourself in", days without an invented hour, the small looks. The new-tester walk passes, 11 steps.
   The list with the real model, two invented people, 14 answers, both widths and languages: every answer has the right tasks, count and hours; the second person sees nothing of the first. 10 of 14 pass the script. The other 4: three times the Coach begins with the task due tonight instead of number 1 of Today, and gives the reason; once the Hebrew answer translates the titles.
   "Bring yourself in" with 200 memories, 36 word pairs and 20 skills is being tried there now.
