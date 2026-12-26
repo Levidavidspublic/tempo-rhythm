@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 22:59 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 23:21 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,10 @@ NEEDS AMIT later, once for each release: his own label release-approved on the r
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+23:21 (26 Dec) TRAIN 106 runs since 22:58 on the desktop, slowly: another program of Amit's works there and goes first. One step timed out once ("habits: amounts, timer, three views", 1280). None of the four branches touches Habits; in the runs kept on that machine it fell 8 times and passed 76 times. It gets its second try.
+  wave5/tempo-intro (row 6, the first five minutes) 0231cf9: the road works, but Opus says FAIL 6: a lost answer makes a task twice, the task stands beside the sheet at 1280, Undo loses the words, an errand with a medicine in it is a dead end, a double press on Start finishes the task, the draft stays in the browser after Sign out. Round 2 of 3 runs (Astra).
+  wave5/tempo-plans: round 2 of 3 runs again since 23:09. LEAD ERROR: the start script did not hand over the order for the repair; repaired in the script. fix/tempo-plan-room round 2: repaired at 2282971, checks run.
+  Part 1 (#2341): fix/cr1-data DONE at 181e2b9 (four of CodeRabbit's 12 major points, the two on undo, and the small ones on data; ten new database steps; the 52 old ones unchanged). Opus reviews it. fix/cr1-words (the other eight) is in its last checks.
 22:59 (26 Dec) TRAIN 105 FAIL, nothing merged. One step fell twice at both widths: "afternoon hides this morning's plan on Today". It belongs to fix/tempo-words-keep. The step moves the page's clock forward to noon; just after midnight in Israel that is almost twelve hours, and the page signs itself out on the way (likely, to be proved). It passed at 22:36 and 23:00 Israel time and fell at 00:41 and 00:56. Cursor repairs the step so that it is true at any hour, Astra looks.
   Every other group of train 105 passed. TRAIN 106 runs without that branch: agents-b-keep, guide-base, elsewhere, coach-other-day.
   "Plan my day with me" (fix/tempo-plan-room 38eafd5): the repair of the cut answer works, but Astra's review says FAIL 3: a safety answer can be lost to a slow write, saving can pass one minute, and a stopped try can still send a paid request. Round 2 of 3 runs. NOT on the link yet.
