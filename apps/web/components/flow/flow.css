@@ -1719,6 +1719,8 @@
   transform-origin: left center;
   transform: scaleX(0);
 }
+/* The stroke is as long as the words, not as the row. */
+.tf .row:has(input:checked) button.text { flex: 0 1 auto; margin-inline-end: auto; }
 .tf .row:has(input:checked) button.text::after {
   transform: scaleX(1);
   transition: transform 230ms var(--ease);
@@ -2007,3 +2009,12 @@
 .tf [data-slot="empty"][data-state="loading"]::before { background: var(--tp-accent); }
 .tf [data-slot="empty"][data-state="error"]::before { background: var(--tp-seal); }
 .tf [data-slot="empty"][data-state="error"] [data-slot="empty-description"] { color: var(--tp-ink); }
+
+/* A quiet button is as wide as its words, also when it stands alone under a form. */
+.tf:not(.auth) :where(.content > fieldset, .content section, .content form, .content .stack) > :where([data-slot="button"][data-variant="outline"]:not(.grow, .result)) {
+  align-self: flex-start;
+}
+.tf :where([data-slot="button"][data-variant="outline"][aria-pressed="false"]) {
+  border-color: var(--tp-line);
+  border-block-end-color: var(--tp-line-strong);
+}
