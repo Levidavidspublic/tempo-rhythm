@@ -172,6 +172,7 @@ begin
       values(u,'scrypt$1$1$1$fixture$fixture',1,1);
     insert into public.ai_holds(user_id,app,day,usd,created_at) values(u,'tempo',current_date,0,1);
     insert into public.update_settings(user_id,created_at,updated_at) values(u,1,1);
+    insert into public.jobs_team_plans(user_id,key) values(u,gen_random_uuid());
     insert into public.agent_updates(user_id,who_kind,who_id,who_key,name,kind,run,body,at,once_key,created_at,updated_at)
       values(u,'job',job,'job','Job','start','run','Hi',1,'once',1,1);
     insert into public.connect_jobs(user_id,task_id,connection_id,path,input,state)
