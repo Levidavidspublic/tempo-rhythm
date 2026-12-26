@@ -310,3 +310,18 @@ test("8,000 signs said and 12,000 answered take under 50 ms", () => {
     expect([piece, Math.min(...times) < 50]).toEqual([piece, true]);
   }
 });
+test("a counted dose is one with every number, and work with tablets is not", () => {
+  const numbers = ["Two", "Four", "Five", "Six", "Seven", "Ten", "Eleven", "Fourteen", "Twenty", "A couple of", "A few", "Several"];
+  for (const many of numbers) {
+    expect([many, withoutMedicine(`${many} tablets before bed while I read.`)]).toEqual([many, ""]);
+    expect([many, withoutMedicine(`${many} drops after dinner while the rain falls.`)]).toEqual([many, ""]);
+    for (const verb of ["Charge", "Update", "Read on"]) {
+      const work = `${verb} ${many.toLowerCase()} tablets before bed.`;
+      expect(withoutMedicine(work)).toBe(work);
+    }
+  }
+  expect(withoutMedicine("Have seven tablets before bed while I read.")).toBe("");
+  expect(withoutMedicine("חמש טבליות לפני השינה בזמן שאני קוראת.")).toBe("");
+  for (const text of ["חמש טבליות מדיח לפני השינה.", "Read five pages before bed.", "Five games on the tablet after dinner.", "Eleven emails before lunch."])
+    expect(withoutMedicine(text)).toBe(text);
+});
