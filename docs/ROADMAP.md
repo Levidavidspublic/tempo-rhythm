@@ -1,6 +1,6 @@
 # Tempo Flow: Roadmap
 
-> **Last updated 2026-10-03** (IDT) · Written by Grok Bot from the sources below · Decisions are Amit's.
+> **Last updated 2026-12-26** (IDT) · Written by Grok Bot from the sources below · Decisions are Amit's.
 > **Sources:** factory-v2 product docs v2 (20 Sep 2026): `06-ROADMAP.md` with its 30 Sep decision update · Basic Memory notes `Factory Decisions — 2026-09-18`, `Factory merge and deploy policy` (30 Sep), `Weekend factory plan 2026-10-02`, `Weekend goals 2026-10-02`, `Next week — factory decisions and research 2026-10-03` (updates 15:25, 15:32, 15:38) · plan-v4 `PLAN-FINAL.md` (3 Oct 15:44 IDT) · plan-v3 `WEEKEND-PLAN.md` · umbrella [#546](https://github.com/Division6066/tempo-rhythm/issues/546) and the 3 Oct run log.
 > **Markers:** UNKNOWN = not known or not decided. (EXTRAPOLATED) = Grok Bot's own fill, not a decision. Newer Amit decisions win over older sources; conflicts are listed in §7.
 > **Companion docs:** [PRD](./PRD.md) · [TRD](./TRD.md) · [App flow](./APP-FLOW.md) · [UI brief](./UI-BRIEF.md) · [Backend schema](./BACKEND-SCHEMA.md)
