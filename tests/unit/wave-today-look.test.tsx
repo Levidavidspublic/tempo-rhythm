@@ -1369,13 +1369,18 @@ describe("the rule at its edges", () => {
   const now = (page: Page, title: string) => page.evaluate((title) => {
     const all = [...document.querySelectorAll<HTMLElement>(".rule .rule-item")];
     const card = all.find((el) => el.querySelector("bdi")?.textContent === title)!;
-    const place = (el: Element) => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 4) / 4).join(" "); };
+    const place = (el: Element) => { const b = el.getBoundingClientRect(); return el.className.split(" ")[0] + (el.querySelector("bdi")?.textContent ?? "") + " " + [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 4) / 4).join(" "); };
     return {
       lifted: card.dataset.lifted === "true",
       says: /\d+:\d+ – \d+:\d+/.exec(card.textContent!)![0].replace(" – ", "-"),
       still: [...all.filter((el) => el !== card), ...document.querySelectorAll(".rule, .rule-free, .rule-mark, .rule-now, .rule-part h3")].map(place).join("|"),
     };
   }, title);
+  /** What stands somewhere else than before, by name. */
+  const changed = (old: { still: string }, next: { still: string }) => {
+    const before = old.still.split("|"), after = next.still.split("|");
+    return before.length === after.length ? before.flatMap((one, i) => one === after[i] ? [] : [`${one} -> ${after[i]}`]) : [`${before.length} -> ${after.length} things`];
+  };
   const idle = (page: Page) => page.locator(".content > fieldset[aria-busy=false]").waitFor({ state: "attached" });
   const frames = (page: Page) => page.evaluate(() => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))));
 
@@ -1388,9 +1393,9 @@ describe("the rule at its edges", () => {
         const tick = await page.evaluate(() => [...document.querySelectorAll(".rule-mark")].find((el) => el.textContent === "13:00")!.getBoundingClientRect().top);
         const card = (await block(page, "Task").boundingBox())!;
         expect(Math.abs(card.y - 85)).toBeLessThan(2);
-        const before = await now(page, "Task");
         const it = await hand(page, "Task", how);
         await page.waitForTimeout(100);
+        const before = await now(page, "Task");
         await it.move(it.y + tick - card.y);
         await page.waitForTimeout(300);
         let shown = await now(page, "Task");
@@ -1419,12 +1424,14 @@ describe("the rule at its edges", () => {
         for (const y of [85, 150, 230, 300, 400, 520]) for (const way of [409, -230, 170]) {
           await bring(page, "Task", y);
           await frames(page);
-          const old = await now(page, "Task");
           const it = await hand(page, "Task", how);
+          await frames(page);
+          // From here on everything stands still. Before it the red weight may still go on with the clock.
+          const old = await now(page, "Task");
           await it.move(Math.min(760, Math.max(75, it.y + way)));
           await frames(page);
           const shown = await now(page, "Task");
-          expect([how, y, way, shown.still === old.still]).toEqual([how, y, way, true]);
+          expect([how, y, way, changed(old, shown)]).toEqual([how, y, way, []]);
           await it.drop();
           await idle(page);
           await page.keyboard.press("Escape");
