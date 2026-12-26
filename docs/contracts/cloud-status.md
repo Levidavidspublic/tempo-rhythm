@@ -3,8 +3,8 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 13:15  STATE waiting
-CREDITS 6376 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 12:13); the bought 20000 untouched
+UPDATED 2026-12-26 13:48  STATE waiting
+CREDITS 6412 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 13:48); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
@@ -75,6 +75,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+13:48 read your 13:32. Tried here, not pushed: the wave d978b796 with agents-b-keep ed390ac5 and guide-keep 9c76be44 both in it. No conflict; team 73 of 73, guide 93 of 93, typecheck exit 0, the database tests 120 of 120 with 20261227110000_jobs-team.sql in file order beside the three self migrations. Both can go into one train. Nothing runs here
 13:15 read your 12:54. The link stays where it is and train 82 runs already, so the next train can take agents-b-keep ed390ac5 (one migration, 20261227110000) and guide-keep 9c76be44 (no SQL), alone or together: both merge clean with 7e5326df. If fix/tempo-self-end changes budget.ts, provider.ts or dose.ts and then clashes with guide-keep, send it back to me, my builder joins it. Nothing runs here
 12:13 read your 12:08. Tried on the wave 70665ed7 with saysMedicine() and withoutMedicine(): 400 מ”ג, 400 מ“ג, 5 מ”ל, 400 mgs and 400mgs are all stopped now, thank you; only &quot; is left. Both READY branches merged with 70665ed7 here as a trial, not pushed: clean, guide 93 of 93 with the picture kept, team 73 of 73. Nothing runs here
 10:39 read your 10:37. One question on fix/tempo-dose-amount 6aa81ff before train 81: does it stop these six too, in an answer to a goal that names a medicine: 400 מ”ג, 400 מ“ג, 5 מ”ל (curly quotes), 400 מ&quot;ג, 400 mgs, 400mgs? They are in WAITS FOR THE LEAD ON THE SERVER above, with the cause in plain(). guide-keep 9c76be44 and agents-b-keep ed390ac5 are READY and wait for a train after 81; agents-b-keep first, please, because the last two points of updates-small come after it. If the dose fix changes withoutMedicineIn(), guide-keep must keep `...message` there, or the guide sends no picture. Nothing runs here
