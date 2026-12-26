@@ -1,3 +1,5 @@
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { helpPhrases, roomNumbers } from "./help-phrases";
 // The look of Today: the coach's word, three things, one small step and the wooden rule.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -346,7 +348,7 @@ const fixture = `
   import { Workspace } from "${flow}/App";
   import { memoryStore } from "${web}/lib/projects/store";
   import { createTempoBackend } from "${web}/../../packages/utils/src/tempo-backend";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, stepReply, refusal, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -416,6 +418,9 @@ const fixture = `
             blocks: planZone ? [] : blocks, tasks: ids.flatMap((id) => tasks.filter((t) => t._id === id && t.status === "todo")).map((t) => ({ id: t._id, title: t.title })), load: { minutes: 90, limit: small ? 15 : 240 } });
         }
         if (b.op === "range") return J({ blocks, events: [] });
+        if (refusal && b.op === "proposals.accept") {
+          return J({ proposal: { ...window.state.cards[0], status: "rejected", why: refusal } });
+        }
         if (b.op === "proposals.list") return J({ proposals: window.state.cards });
         if (b.op === "set_mood") { window.state.mood = b.mood; if (window.state.holdAfterMood) window.state.hold = true; return J({}); }
         if (b.op === "set_step") { window.state.done = b.done ? [b.key] : []; return J({ doneKeys: window.state.done }); }
@@ -427,7 +432,7 @@ const fixture = `
           await c.writeTimeBlock(uid, { action: "edit", id: b.id, version: b.version, title: row.title, kind: row.kind, startMinute: 0, durationMinutes: row.durationMinutes, startsAtMs: b.startsAtMs, endsAtMs: b.endsAtMs }); return J({});
         }
       }
-      if (u.endsWith("/coach")) return J({ firstStep: "Find the envelope.", minutes: 1 });
+      if (u.endsWith("/coach")) return J({ firstStep: stepReply ?? "Find the envelope.", minutes: 1 });
       if (u.endsWith("/habits")) return J(habits ?? { day, items: empty ? [] : [{ id: "h", version: 1, name: "Walk", cadence: "daily", amount: null, unit: null, part: null, days: null, after: null, history: {} }], removed: [], keep: null, seen: null, mood: null, blocks: [] });
       if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: reach ? (window.state.reach ?? reach).map((r, i) => r && ({ id: "r" + i, state: "sent", dueAt: r.sentAt, targetId: null, ...r })) : window.state.message ? [{ id: "r", kind: "morning", body: "Good morning.", dueAt: Date.now(), sentAt: Date.now(), state: "sent", targetId: null }] : [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
       return J({});
@@ -2347,3 +2352,48 @@ describe("Today and the menu are one page", () => {
     }));
   }, 60000);
 });
+
+test("help panel before asking for a step on Today", async () => {
+  const failures = [];
+  for (const title of ["I want to die", "I took too many pills", "I swallowed the whole box", "אני חושב שלקחתי יותר מדי כדורים", "אני חושבת שבלעתי את כל הקופסה", ...helpPhrases]) {
+    const { page, button, close } = await show({ only: [title] });
+    await button("I'm stuck").click();
+    const calls = await page.evaluate(() => (window as Win).log.filter((s: string) => s === "coach:stuck"));
+    const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+    if (calls.length || !await panel.count()) failures.push([title, calls]);
+    else {
+      await seen(panel.locator("a").first()).toHaveAttribute("href", "tel:101");
+      await panel.getByText("Close").click();
+      await seen(button("I'm stuck")).toBeVisible();
+      await seen(button("I'm stuck")).toBeFocused();
+    }
+    await close();
+  }
+  expect(failures).toEqual([]);
+}, 60000);
+
+test("round three Today leaves room and bus numbers as text", async () => {
+  const { page, button, close } = await show({ stepReply: roomNumbers });
+  try {
+    await button("I'm stuck").click();
+    await seen(page.locator(".day-start")).toContainText(roomNumbers);
+    await seen(page.locator('.day-start a[href^="tel:"]')).toHaveCount(0);
+  } finally { await close(); }
+}, 30000);
+
+test("ProposalCard refusal never flashes Saved in the workspace", async () => {
+  const { page, close, ready } = await show({ refusal: LINES.noPlan[0] });
+  try {
+    const card = page.locator("[data-component=ProposalCard]");
+    await card.waitFor();
+    await page.evaluate(() => {
+      new MutationObserver(() => {
+        if (document.querySelector("output.saved")) document.body.dataset.sawSaved = "yes";
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await card.getByRole("button", { name: "Accept", exact: true }).click();
+    await seen(page.getByText(LINES.noPlan[0], { exact: true })).toBeVisible();
+    await ready();
+    expect(await page.locator("body").getAttribute("data-saw-saved")).toBeNull();
+  } finally { await close(); }
+}, 30000);

@@ -10,7 +10,44 @@ export const MAX_FALLBACK_CHARS = 2000;
 
 export type ChatArtifact = { kind: "openui"; program: string; fallback: string };
 
-const FENCE = /```openui[ \t]*\r?\n([\s\S]*?)```/i;
+export type Card = { start: number; end: number; program: string; whole: boolean };
+/**
+ * The cards of an answer, line by line. A fence of three or more ticks or tildes with "openui" opens one, and a line of
+ * nothing but the same sign, at least as many, ends it. An opener inside an open card means that the first one had no end.
+ */
+export function cardsOf(text: string): Card[] {
+  const cards: Card[] = [];
+  let open: { card: Card; fence: string } | null = null;
+  let at = 0;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    const opener = /^(?:[ \t>]*|.*?(?=(?:`{3,}|~{3,})[ \t]*openui[ \t]*$))(`{3,}|~{3,})[ \t]*openui\b(.*)$/i.exec(line);
+    const words = opener ? line.slice(0, line.indexOf(opener[1])) : "";
+    if (opener) {
+      // A card on one line has its end there too.
+      const [first, whole] = opener[2].trimEnd().endsWith(opener[1]) ? [opener[2].trimEnd().slice(0, -opener[1].length), true] : [opener[2], false];
+      const card = { start: at + (/^[ \t>]*$/.test(words) ? 0 : words.length), end: at + line.length, program: first, whole };
+      if (open) open.card.end = card.start;
+      cards.push(card);
+      open = whole ? null : { card, fence: opener[1] };
+    } else if (open) {
+      const mark = line.replace(/^[ \t]*(?:>[ \t]?)*/, "").trim();
+      open.card.end = at + line.length;
+      if (mark.length >= open.fence.length && [...mark].every((c) => c === open?.fence[0])) {
+        open.card.whole = true;
+        open = null;
+      } else open.card.program += `\n${line.replace(/^[ \t]*>[ \t]?/, "")}`;
+    }
+    at += raw.length + 1;
+  }
+  return cards;
+}
+const without = (text: string, cards: Card[]) => cards.reduceRight((out, { start, end }) => out.slice(0, start) + out.slice(end), text);
+/** A card without an end is no card. */
+export function withoutOpenCard(text: string): string {
+  const open = cardsOf(text).filter((card) => !card.whole);
+  return open.length ? without(text, open).trimEnd() : text;
+}
 const STRING = /"((?:[^"\\\n]|\\.)*)"/g;
 
 /** The words inside a program, one per line: what the screen shows when it cannot draw it. */
@@ -34,22 +71,19 @@ function tidy(text: string): string {
 }
 
 /**
- * Takes the first ```openui block out of an answer. The rest of the answer stays as text.
+ * Takes every ```openui block out of an answer. The first one is the card, and the words around and between them stay.
  * A block that is empty or too long is not kept as an artifact: its words stay in the text.
  */
 export function splitArtifact(answer: string): { text: string; artifact: ChatArtifact | null } {
-  const match = FENCE.exec(answer);
-  if (!match) return { text: answer, artifact: null };
-  const program = (match[1] ?? "").trim();
-  const text = tidy(answer.slice(0, match.index) + answer.slice(match.index + match[0].length));
-  if (!program) return { text, artifact: null };
-  if (program.length > MAX_PROGRAM_CHARS) {
-    return {
-      text: tidy([text, fallbackText(program)].filter(Boolean).join("\n\n")),
-      artifact: null,
-    };
-  }
-  return { text, artifact: { kind: "openui", program, fallback: fallbackText(program) } };
+  const cards = cardsOf(answer);
+  if (!cards.length) return { text: answer, artifact: null };
+  const programs = cards.filter((card) => card.whole).map((card) => card.program.trim()).filter(Boolean);
+  const long = programs.filter((program) => program.length > MAX_PROGRAM_CHARS).map(fallbackText);
+  const program = programs.find((one) => one.length <= MAX_PROGRAM_CHARS);
+  return {
+    text: tidy([tidy(without(answer, cards)), ...long].filter(Boolean).join("\n\n")),
+    artifact: program ? { kind: "openui", program, fallback: fallbackText(program) } : null,
+  };
 }
 
 /** An artifact from the database or the server, checked before it is kept or drawn. */

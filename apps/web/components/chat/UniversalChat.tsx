@@ -6,7 +6,9 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { talkOf } from "@/lib/ai/dose";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -259,6 +261,11 @@ export function UploadChips({ uploads }: { uploads: readonly UploadChip[] }) {
 export function UniversalChatView(props: UniversalChatViewProps) {
   const { t } = useLocale();
   const inputId = useId();
+  const wasHelping = useRef(false);
+  useEffect(() => {
+    if (wasHelping.current && !props.help) document.getElementById(inputId)?.focus();
+    wasHelping.current = !!props.help;
+  }, [inputId, props.help]);
   const { turns, busy, error, notice, input } = props;
   const fileRef = useRef<HTMLInputElement>(null);
   return (
@@ -282,8 +289,9 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           <div key={turn.id} className="tp-msg" data-role={turn.role}>
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
-              {turn.content}
+              {turn.role === "assistant" ? <AnswerText text={turn.content} /> : turn.content}
             </p>
+            {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
             {turn.role === "assistant" && turn.artifact ? (
               <LazyArtifact artifact={turn.artifact} />
             ) : null}
@@ -676,11 +684,25 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setNotice(null);
   }, [busy, reset]);
 
-  const helping = help?.(input, () => setInput(""));
-  const blocked = !!helping;
+  // A phrase can end differently ("I took the whole box to the car"). Keep the
+  // caret in the composer during typing, then focus the phone on Send.
+  const [typing, setTyping] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
+  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
+  const gate = useHelpGate();
+  const worried = gate.read(input, earlier);
+  const helping = worried && dismissed !== input
+    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
+    : help?.(input, () => setInput(""));
+  function stopForHelp() {
+    if (!worried) return false;
+    setTyping(false);
+    gate.reset(); dismiss(undefined);
+    return true;
+  }
   const send = async () => {
     const text = input.trim();
-    if (!text || busy || blocked || practice || uploading || request.current) return;
+    if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     session?.pending(stop);
@@ -716,6 +738,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       if (request.current !== controller) return;
       if (typeof out.text === "string" && out.meta) {
         setPhase("");
+        gate.reset();
         setInput("");
         announce(out.text);
         const meta = out.meta as AnswerMeta;
@@ -785,6 +808,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     return (
       <CoachThread
         coach={coach}
+        stopForHelp={stopForHelp}
         phase={phase}
         announcement={announcement}
         limited={limited}
@@ -819,6 +843,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         onModel={setModel}
         onIntensity={setIntensity}
         onInput={(value, fromMessage) => {
+          setTyping(Math.abs(value.length - input.length) === 1);
+          gate.reset(); dismiss(undefined);
           coach.write(value, fromMessage);
           setError(null);
           if (!busy) setPhase("");
@@ -828,7 +854,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         uploading={uploading}
         onUpload={(file) => void upload(file)}
         cards={!practice && cards?.({ opened, made })}
-        help={helping}
+        inlineHelp={typing ? helping : null}
+        help={typing ? null : helping}
       />
     );
 
@@ -872,6 +899,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           onModel={setModel}
           onIntensity={setIntensity}
           onInput={(text) => {
+            gate.reset(); dismiss(undefined);
             setInput(text);
             if (error) setError(null);
           }}

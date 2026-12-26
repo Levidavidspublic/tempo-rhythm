@@ -3,8 +3,13 @@
 // count hops, call each agent's adapter (in parallel), save the replies.
 // Nothing here talks to a model directly: adapters do (room-adapters/*).
 // The owner id `u` only ever comes from the server session.
+import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
+import { didNotCome } from "../../ai/cut";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
+import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
@@ -58,6 +63,8 @@ export type Envelope = {
   brief: RoomBrief | null;
   history: { from: string; text: string }[];
   hop: number;
+  /** The message this asks about. A webhook agent sends it back with a later answer. */
+  messageId?: string;
   /** The task this message is about, when it has one (the Executor adapter needs it). */
   taskId?: string | null;
 };
@@ -65,6 +72,8 @@ export type Envelope = {
 export type Reply = {
   kind: "final" | "progress" | "error" | "needs_you";
   text: string;
+  /** The message that a later answer belongs to. */
+  messageId?: string;
   artifact?: unknown;
   call?: AppRequest;
   approval?: { reason: string; message: string; requestId?: string; jobId?: string };
@@ -236,6 +245,8 @@ export type PostResult =
       ok: true;
       message: RoomMessage;
       replayed?: true;
+      /** Code answered this message, also when only an earlier one names a medicine. */
+      own?: true;
       ignored: string[];
       results: TargetOutcome[];
       /** Agent-to-agent follow-ups started by a reply's own @mentions. */
@@ -254,11 +265,13 @@ async function snapshot(u: string, room: string, db: Rpc): Promise<RoomSnapshot 
   };
 }
 
-const historyOf = (messages: readonly RoomMessage[]) =>
-  messages.slice(-HISTORY_SIZE).map((m) => ({
+const historyOf = (messages: readonly RoomMessage[]) => {
+  const { byTempo } = talkOf(messages, m => m.body, m => m.sender_kind === "human");
+  return messages.filter(m => !byTempo.has(m) && ![...LINES.any, ...LINES.emergency].some(line => m.body.startsWith(line))).slice(-HISTORY_SIZE).map((m) => ({
     from: m.sender_kind === "human" ? HUMAN : (m.sender_handle ?? m.sender_kind),
     text: m.body,
   }));
+};
 
 /** Posts a message and runs every agent it reaches. Never throws for an agent's failure. */
 export async function postMessage(
@@ -276,7 +289,7 @@ export async function postMessage(
     ? Object.fromEntries(
         pickTargets(snap, known, input.sender)
           .filter((a) => !needsApproval(snap.rules, HUMAN, a.handle, input.verb ?? "chat"))
-          .map((a) => [a.id, crypto.randomUUID()])
+          .map((a) => [a.id, newTurn(input.requestId as string)])
       )
     : undefined;
   // 1. Save the message.
@@ -355,7 +368,7 @@ type Turn = { handle: string; turn_id: string };
 async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
   const { u, deps, snap } = ctx;
   const room = snap.room.id;
-  const turn = { handle: agent.handle, turn_id: reserved ?? crypto.randomUUID() };
+  const turn = { handle: agent.handle, turn_id: reserved ?? newTurn(ctx.message.request_id ?? ctx.message.id) };
   const renew = () => deps.db("room", { u, op: "heartbeat", a: { room, ...turn } });
   const initial = { room, ...turn, agent_id: agent.id, status: "working" };
   const start = reserved ? await renew() : await roomCall(u, "set_status", initial, deps.db);
@@ -382,6 +395,77 @@ async function beginTurn(ctx: RunCtx, agent: RoomAgent, reserved?: string) {
 
 /** What a person already said yes to: skip that gate when the card's call runs (P15). */
 export type Skip = { rules?: boolean; hops?: boolean };
+
+/**
+ * What an agent says or asks for, as a person may read it (lib/ai/dose.ts). Each talk is what people wrote in the room
+ * up to one message that this may answer, that message last. About a dose, Tempo's own answer takes the place of all
+ * of it. What an app gives back is the person's own data and does not come through here.
+ */
+function safeReply(reply: Reply, talks: string[][]): Reply {
+  const own = talks.map((talk) => conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own);
+  const kinds = talks.map((talk) => conversationDose(talk.at(-1) ?? "", talk.slice(0, -1)));
+  const mark = markOf(JSON.stringify(reply));
+  if (mark) return { kind: reply.kind === "progress" ? "progress" : "final", text: markedAnswer(mark === HELP_MARK || kinds.includes("emergency") ? "help" : "medicine", talks.at(-1)?.at(-1) ?? "") };
+  const fixed = own[kinds.indexOf("emergency")] ?? own[kinds.indexOf("dose")] ?? own.find((text) => text);
+  if (fixed) return { kind: reply.kind === "progress" ? "progress" : "final", text: fixed };
+  const talk = talks.at(-1) ?? [];
+  const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
+  const { call, approval } = reply;
+  if (LINES.emergency.some(line => line === reply.text)) return { kind: "final", text: reply.text };
+  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last }) || leaveMedicine(last) : "");
+  return {
+    ...reply,
+    text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
+    ...(call && { call: call.value === last || !saysMedicine(call.value, all) ? call : undefined }),
+    ...(approval && { approval: { ...approval, message: safe(approval.message) } }),
+  };
+}
+/** What people wrote up to this message. The message itself comes last when a person wrote it. */
+function talkUpTo(messages: readonly RoomMessage[], message: RoomMessage): string[] {
+  const at = messages.findIndex((m) => m.id === message.id);
+  // After a yes the message has the same id and other words. Then both count.
+  const before = messages.slice(0, at < 0 ? undefined : at + (messages[at].body === message.body ? 0 : 1));
+  return talkOf([...before, message], (m) => m.body, (m) => m.sender_kind === "human").words;
+}
+
+/**
+ * The id of a new turn. Its last part is a short hash of the rest and of the message that is asked, so a late answer that
+ * names its turn says which message it answers. `key` is the send's own id, which is known before the message is saved.
+ */
+const turnMark = (start: string, key: string) =>
+  createHash("sha256").update(start + key.toLowerCase()).digest("hex").slice(0, 12);
+function newTurn(key: string): string {
+  const start = crypto.randomUUID().slice(0, 24);
+  return start + turnMark(start, key);
+}
+
+/**
+ * The talks that a late answer may belong to: the one of the turn it names, else of the message it names. When it names
+ * neither: every message that was put to this agent since its last answer. Null when there is none, or when what it
+ * names is not here: then nobody can say what was asked.
+ */
+function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string): string[][] | null {
+  const { messages, agents } = snap;
+  const turn = turnId?.toLowerCase();
+  // A named turn is found or it is not. No message beside it takes its place.
+  const asked = messages.find((m) =>
+    turn === undefined ? m.id === messageId : turn.slice(24) === turnMark(turn.slice(0, 24), m.request_id ?? m.id)
+  );
+  if (asked) return [talkUpTo(messages, asked)];
+  if (turnId !== undefined || messageId !== undefined) return null;
+  const person = { kind: "human", handle: HUMAN } as const;
+  const toThis = messages.filter(
+    (m) =>
+      (m.mentions?.includes(handle) && m.sender_handle !== handle) ||
+      (m.sender_kind === "human" &&
+        !m.mentions?.length &&
+        (agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle)))
+  );
+  if (!toThis.length) return null;
+  const answered = messages.reduce((at, m, i) => (m.sender_handle === handle ? i : at), -1);
+  const open = toThis.filter((m) => messages.indexOf(m) > answered);
+  return (open.length ? open : toThis).map((m) => talkUpTo(messages, m));
+}
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
 async function runAgent(
@@ -446,6 +530,8 @@ async function runAgent(
     control.signal.addEventListener("abort", () => reject(control.signal.reason), { once: true });
   });
   aborted.catch(() => undefined);
+  const talk = talkUpTo(snap.messages, message);
+  const words = conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1));
   const env: Envelope = {
     contract: "tempo-room/v1",
     turnId: turn.turn_id,
@@ -457,14 +543,20 @@ async function runAgent(
     brief: snap.brief,
     history: historyOf(snap.messages),
     hop,
+    messageId: message.id,
     taskId: message.task_id,
   };
   try {
     if (!adapter) return await fail(`@${handle} cannot be reached from here yet.`);
-    const reply = await Promise.race([
-      adapter.send(env, { signal: control.signal, agent }),
-      aborted,
-    ]);
+    // About a medicine Tempo answers itself, so its own agent is not asked: safeReply puts the answer in.
+    // Outside agents have their own progress and callback contract for direct requests.
+    // Never forward danger or a follow-up to a question already answered locally.
+    const fixed = words.own !== undefined && (agent.kind === "builtin" ||
+      LINES.emergency.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
+    const answer: Reply = fixed
+      ? { kind: "final", text: "" }
+      : await Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]);
+    const reply = safeReply(answer, [talk]);
     if (!reply.call) clearTimeout(timer);
     // 7. Save the reply.
     if (reply.kind === "needs_you") {
@@ -495,7 +587,7 @@ async function runAgent(
     }
     if (reply.kind === "error")
       return await fail((reply.text || `@${handle} hit a problem.`).slice(0, 2000));
-    let body = (reply.text || "(empty reply)").slice(0, 20000);
+    let body = reply.text.slice(0, 20000);
     if (reply.call) {
       try {
         const call = appCall(
@@ -561,7 +653,9 @@ async function dispatch(
     await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
   const results = await Promise.all(targets.map((a) => runAgent(ctx, a, {}, turns?.[a.id])));
   const followUps = await passOn(u, snap, results, deps);
-  return { ok: true, message, ignored: unknown, results, followUps };
+  const talk = talkUpTo(snap.messages, message);
+  const own = conversationRoute(talk.at(-1) ?? "", talk.slice(0, -1)).own !== undefined;
+  return { ok: true, message, ...(own && { own }), ignored: unknown, results, followUps };
 }
 
 /** Every message of one round, oldest first: what the brief patch reads (P16). */
@@ -988,13 +1082,13 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   const { op: _op, ...rest } = a;
   if (PASS_THROUGH.has(op)) return roomCall(u, op as Parameters<typeof roomCall>[1], rest, deps.db);
   if (op === "post") {
-    if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim())
+    // Too long is refused before anything is saved or sent, so nobody loses the end of it.
+    if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim() || a.body.length > 20000)
       throw new RoomInputError("bad_body");
     const verb = a.verb ?? "chat";
     if (!(ROOM_VERBS as readonly unknown[]).includes(verb)) throw new RoomInputError("bad_verb");
     if (a.requestId !== undefined && !isUuid(a.requestId))
       throw new RoomInputError("bad_request_id");
-    if (a.requestId && a.body.length > 20000) throw new RoomInputError("bad_body");
     const out = await postMessage(
       u,
       {
@@ -1009,7 +1103,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     );
     // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
     if (out.ok && deps.briefChat && !out.replayed) {
-      const patched = await autoPatchBrief(u, a.room, roundMessages(out), {
+      const patched = await autoPatchBrief(u, a.room, out.own ? [] : roundMessages(out), {
         db: deps.db,
         chat: deps.briefChat,
       });
@@ -1103,10 +1197,15 @@ export async function agentReplyRoute(
     if (!found) return json({}, 404);
     if (!(await verifySignature(found.secret, raw, request.headers.get(SIGNATURE_HEADER))))
       return json({ error: "bad_signature" }, 401);
-    const reply = parseReply(raw);
-    if (!reply) return json({}, 400);
-    if (reply.kind === "progress") return json({ ok: true });
+    const answer = parseReply(raw);
+    if (!answer) return json({}, 400);
+    if (answer.kind === "progress") return json({ ok: true });
     if (head.turnId !== undefined && !isUuid(head.turnId)) return json({}, 400);
+    // Without the talk nobody knows what this answers. Nothing is posted, and the agent can send it again.
+    const snap = await snapshot(found.u, room, db);
+    const talks = snap && talksOf(snap, from, head.turnId, answer.messageId);
+    if (!talks) return json({ error: "try_again" }, 503);
+    const reply = safeReply(answer, talks);
     const error = reply.kind === "error";
     await roomCall(
       found.u,
@@ -1120,7 +1219,7 @@ export async function agentReplyRoute(
         sender_kind: error ? "system" : "agent",
         sender_handle: error ? null : from,
         verb: "report",
-        body: reply.text || (error ? `@${from} hit a problem.` : "(empty reply)"),
+        body: reply.text || `@${from} hit a problem.`,
       },
       db
     );
