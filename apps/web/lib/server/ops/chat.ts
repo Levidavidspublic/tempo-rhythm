@@ -73,7 +73,8 @@ import {
 } from "../../sources/search";
 import { readBodyLimited } from "../read-body";
 import { owner, type Rpc, reply, rpc } from "./connect";
-import { flowSql, propose } from "./flow/proposals";
+import { flowRoute, flowSql, propose } from "./flow/proposals";
+import { askWithWords, ownWords, self } from "./flow/self";
 
 export const MAX_TURNS = 20;
 export const MAX_CHARS = 8000;
@@ -316,8 +317,9 @@ export async function chatOp(
     return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
   const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
   const models = await listModels(u, deps);
-  const pick =
-    typeof a.model === "string" && a.model ? models.find((m) => m.id === a.model) : models[0];
+  // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
+  const chosen = typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
+  const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
   if (!pick)
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
@@ -394,10 +396,10 @@ export async function chatOp(
     }).catch(() => ({ task: null, dial: COACH_DIAL_DEFAULT }));
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
-    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (messages) => {
+    const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(await ownWords(deps.db, u, guard), asked, async (messages) => {
       out = await call({ messages, json: true });
       return out.text;
-    }).catch(ofMark);
+    })).catch(ofMark);
     if (step === "") out = tempo;
     else if (step) modelFailed = fallbackStep(step.firstStep);
     memory.text = words.own ?? (step ? stepReply(step) : fallback);
@@ -427,10 +429,13 @@ export async function chatOp(
     // A guide of Tempo's own is not the person's text, so it only loses the sentence with a medicine.
     found.items = found.items.map((item) => (item.kind === "knowledge" ? { ...item, text: sentencesIn(item.text).map((s) => s.text).filter((s) => !namesMedicine(s)).join(" ") } : item));
     const clock = await clockNow();
+    // Self area: the person's own words and rules go into every answer that a model gives.
+    const words = await ownWords(deps.db, u, guard);
     const system = [
       SYSTEM,
       clock,
       dialMessage(dial),
+      words,
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,
       memoryMessage(known),
@@ -560,6 +565,8 @@ export async function chatRoute(
   identity = owner,
   deps?: Partial<ChatDeps>
 ) {
+  // The self area ("Plan my day with me" and what the person brings in) has no address of its own yet. Same guards.
+  if (new URL(request.url).searchParams.get("area") === "self") return flowRoute(request, self, db, identity);
   if (
     request.headers.get("x-tempo-session") !== "1" ||
     request.headers.get("sec-fetch-site") === "cross-site" ||

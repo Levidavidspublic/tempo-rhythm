@@ -166,8 +166,39 @@ export const savedStep = (blocks: DayBlock[] | undefined, taskId: string) =>
   blocks?.find((b) => b.taskId === taskId && b.status !== "skipped" && b.firstStep)?.firstStep;
 
 /** `chosen` hears that a feeling was picked. `editing`: another form is open on the screen, so a small day waits until it is closed. */
+/** The person can say yes or no only to a card with a real id and a time. A row without them is not drawn. */
+const canDecide = (p: Proposal) => typeof p.id === "string" && p.id.trim() !== "" &&
+  Number(p.payload.endsAtMs) > Number(p.payload.startsAtMs);
+
+async function readDay(date: string, today: string, zone: string) {
+  const [day, { proposals }] = await Promise.all([
+    callToday<DayState>("open_day", { date }).then(async (day) => {
+      if (day.plan.timezone === zone) return day;
+      // The plan keeps the clock it was made with. A block near midnight can be today on this screen and
+      // another day on the plan. `range` reads the same day on the screen's clock, so its first step shows too.
+      const here = await callToday<{ blocks: DayBlock[] }>("range", { from: date, to: date }).catch(() => null);
+      return here ? { ...day, blocks: [...here.blocks, ...day.blocks] } : day;
+    }),
+    callToday<Cards>("proposals.list", { from: { area: "coach", id: "today:" + date } }),
+  ]);
+  const list = proposals.filter(p => p.status !== "pending" ||
+    (canDecide(p) && date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today &&
+      (!p.payload.taskId || day.tasks.some((task) => task.id === p.payload.taskId))));
+  return { day, list };
+}
+const openDays = new Set<{ of: string; take: (next: Awaited<ReturnType<typeof readDay>>) => void }>();
+/** Reads today again for whatever screen of it is open by then. Gives the cards that wait there for a yes. */
+export async function refreshDay(uid: string, today: string, zone: string) {
+  const key = [uid, today, zone].join();
+  // One that opens after this has begun reads for itself, and later than this.
+  const before = [...openDays].filter((one) => one.of === key);
+  const next = await readDay(today, today, zone);
+  for (const one of before) if (openDays.has(one)) one.take(next);
+  return next.list.filter((p) => p.status === "pending" && cardDeadline(p) > Date.now());
+}
+
 export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
-  const { mock, rows, run, day: today, cal, screen } = useFlow();
+  const { mock, rows, run, day: today, cal, screen, uid } = useFlow();
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [list, setList] = useState<Proposal[]>([]);
@@ -189,32 +220,25 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
     // A new Workspace snapshot follows every write, including proposal decisions.
     if (mock || !rows.tasks) return;
     let active = true;
-    Promise.all([
-      callToday<DayState>("open_day", { date }).then(async (day) => {
-        if (day.plan.timezone === zone) return day;
-        // The plan keeps the clock it was made with. A block near midnight can be today on this screen and
-        // another day on the plan. `range` reads the same day on the screen's clock, so its first step shows too.
-        const here = await callToday<{ blocks: DayBlock[] }>("range", { from: date, to: date }).catch(() => null);
-        return here ? { ...day, blocks: [...here.blocks, ...day.blocks] } : day;
-      }),
-      callToday<Cards>("proposals.list", { from: { area: "coach", id: "today:" + date } }),
-    ])
-      .then(([day, list]) => {
-        if (!active) return;
-        set(day);
-        failed(false);
-        setNow(Date.now());
-        setList(list.proposals.filter(p => p.status !== "pending" ||
-          (date === today && calendar(zone).date(Number(p.payload.startsAtMs)) === today &&
-            (!p.payload.taskId || day.tasks.some((task) => task.id === p.payload.taskId)))));
-      })
-      .catch(() => {
-        if (active) failed(true);
-      });
+    const take = (next: Awaited<ReturnType<typeof readDay>>) => {
+      active = false;
+      set(next.day);
+      failed(false);
+      setNow(Date.now());
+      setList(next.list);
+    };
+    readDay(date, today, zone).then(
+      (next) => active && take(next),
+      () => active && failed(true)
+    );
+    // A newer read of the same day takes the place of this one.
+    const one = { of: [uid, date, zone].join(), take };
+    openDays.add(one);
     return () => {
       active = false;
+      openDays.delete(one);
     };
-  }, [date, mock, rows.tasks, today, zone]);
+  }, [date, mock, rows.tasks, today, uid, zone]);
   useEffect(() => {
     // Track the original start even during editing so closing the form applies expiry immediately.
     const next = Math.min(...list.map(p => cardDeadline(p)).filter(deadline => deadline > now));
@@ -326,6 +350,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
     );
   return {
     mood: feeling(), feeling, proposals, undo, state, loading, steps, isSmall,
+    /** The cards on the screen now that wait for a yes. */
+    waiting: state ? cards.filter((p) => p.status === "pending") : [],
     /** The first idea that waits for a yes. */
     idea: cards.find((p) => p.status === "pending"),
     // Before the day is known there is only its shape: never the full page for a moment.

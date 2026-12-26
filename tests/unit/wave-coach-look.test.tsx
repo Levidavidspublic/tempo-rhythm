@@ -1,4 +1,5 @@
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
 import { followUps, helpPhrases, roomNumbers } from "./help-phrases";
 import { afterAll, expect, test } from "bun:test";
@@ -670,6 +671,52 @@ test("help panel uses earlier user turns and appears under an emergency reply", 
     await page.close();
   }
 }, 30000);
+
+for (const list of ["late", "failed"]) {
+  test("the first message is answered when the list of models is " + list, async () => {
+    const { browser, bundle } = await fixture();
+    const page = await browser.newPage();
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    // The real chat op, up to the network.
+    const deps = {
+      db: async (name: string) => (name === "ai_key" ? { keys: [] } : {}),
+      env,
+      provider: {
+        env,
+        sleep: async () => {},
+        resolveUserEndpoint: async () => null,
+        fetch: async () => Response.json({ choices: [{ message: { content: "Start small." } }], usage: {} }),
+      },
+      ledger: { spentToday: async () => 0, record: async () => {} },
+    };
+    const release = Promise.withResolvers<void>();
+    const asked: string[] = [];
+    await page.route("**/*", async (route) => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+      const input = route.request().postDataJSON();
+      if (input.op === "models") {
+        if (list === "failed") return route.fulfill({ status: 500, body: "" });
+        await release.promise;
+      } else if (input.op !== "ask") return route.fulfill({ json: { chats: [], proposals: [] } });
+      else asked.push(input.model);
+      return route.fulfill({ json: await chatOp("00000000-0000-4000-8000-00000000000a", input, deps) });
+    });
+    try {
+      await page.goto("http://localhost:3180/chat");
+      await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+      const box = page.locator("textarea");
+      await box.fill("Help me start");
+      await box.press("Enter");
+      await check(page.locator('[data-role="assistant"]')).toContainText("Start small.");
+      await check(page.getByText("Answer failed.")).toHaveCount(0);
+      expect(asked).toEqual(["tempo-default"]);
+    } finally {
+      release.resolve();
+      await page.close();
+    }
+  }, 30000);
+}
 
 const fixedReply = [medicineRoute("I missed my pill").own, medicineRoute("שכחתי לקחת את התרופה").own].join("\n");
 
