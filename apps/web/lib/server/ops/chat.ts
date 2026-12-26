@@ -30,7 +30,6 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { sentencesApart } from "../../ai/dose-sentences";
 import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, withoutMedicine } from "../../ai/dose";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
@@ -361,8 +360,7 @@ export async function chatOp(
     // Tempo answers this itself: no model, no cost. "Remember that ..." still gets its card, in their own words.
     out = tempo;
     const told = cards && !doseTalk(text, theirs) ? askedToRemember(text) : null;
-    const remember = sentencesApart(told ?? "").map((s) => ({ content: s.text, confidence: 0.9 }));
-    memory = splitMemory(`${own}\n\`\`\`tempo-memory\n${JSON.stringify({ remember })}\n\`\`\``, [], told ? text : "");
+    memory = splitMemory(own, [], told ? text : "");
   } else if (stuck) {
     out = tempo;
     const given: Record<string, unknown> = await flowSql(deps.db, "flow_coach", u, "stuck", {

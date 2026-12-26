@@ -3,7 +3,8 @@
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
 import { agentSession } from "../access/visit";
-import { stampDose, withoutMedicineIn } from "./dose";
+import { withoutMedicineIn } from "./dose";
+import { stampDose } from "./dose-lines";
 import { priceFor } from "./prices";
 import {
   buildChatBody,

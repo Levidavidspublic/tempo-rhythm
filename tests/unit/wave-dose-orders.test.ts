@@ -143,12 +143,12 @@ test("the check itself sees a swap of two titles, a lost card and a medicine tha
   expect(faults({ order, quotes, sent: [quotes[1]] }, await run()).length).toBeGreaterThan(0);
 });
 
-test("a memory: exactly the medicine sentences of the message, once", () => {
+test("a memory: the whole message behind “remember that”, once", () => {
   const wrong: string[] = [];
   for (const [n, order] of TEXTS.entries()) {
     const { text } = write(order);
     const message = order[0].line?.startsWith("-") ? text : `Remember that ${text}`;
-    const own = order.filter((s) => s.medicine).map((s) => s.text).join(" ");
+    const own = order.some((s) => s.medicine) ? flat(text) : "";
     const facts = [...order.map((_, i) => TITLES[n % TITLES.length](order, i)), "I like tea"];
     const remember = facts.map((content) => ({ content, confidence: 0.9 }));
     const { items } = splitMemory(`Done.\n\`\`\`tempo-memory\n${JSON.stringify({ remember })}\n\`\`\``, [], message);

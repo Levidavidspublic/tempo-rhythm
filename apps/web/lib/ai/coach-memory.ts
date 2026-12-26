@@ -5,7 +5,6 @@
 import type { ProposalItem } from "../insforge/flow/contract";
 import { cleanHitText } from "../sources/search";
 import { line as tempoLine, namesMedicine, saysMedicine } from "./dose";
-import { medicineSentences } from "./dose-sentences";
 import { type Retired, tellsRetired, wordingsAgainst } from "./retired-guard";
 
 export type Fact = { id: string; content: string };
@@ -104,15 +103,16 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
-/** What a message says of a medicine: all its sentences that name one, whole, without the "remember that" in front. */
+/** The fact behind "remember that" when it names a medicine: all of it, as one. */
 function ownMedicine(said: string): string {
-  const own = medicineSentences(said).filter((s) => namesMedicine(s.text)).map((s) => s.text).join(" ");
-  return askedToRemember(own) ?? own;
+  const fact = (askedToRemember(said) ?? said).replace(/\s+/g, " ").trim();
+  return namesMedicine(said) ? fact : "";
 }
 
 /**
  * Takes the block out of an answer and checks it against the facts that were in the prompt. A fact about a medicine is
- * kept once, in the person's own words of this message. When it is too long nothing is kept, and the answer says so. `talk`: all the person's words so far.
+ * kept once, as the whole of what they asked to remember. When it is too long nothing is kept, and the answer says so.
+ * `talk`: all the person's words so far.
  */
 export function splitMemory(answer: string, memories: readonly Fact[], said: string, talk = said): MemoryAnswer {
   let raw: Record<string, unknown> = {};

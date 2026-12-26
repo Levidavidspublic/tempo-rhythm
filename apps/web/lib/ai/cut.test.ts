@@ -11,6 +11,13 @@ test("an answer that was cut ends at its last whole sentence or line", () => {
     ['Go on.\n\n```openui\nroot = Checklist("a", ["b', "Go on."],
     ["One.\n2.", "One."],
     ["no end at all", ""],
+    // A line break inside a sentence is no end. Before an item, a heading or an empty line it is one.
+    ["Start with the report. Call Dr.\nSmith today and discuss", "Start with the report."],
+    ["Start here. Call Dr. Smith and\nask whether", "Start here."],
+    ["Plan\n\nCall Ana and", "Plan"],
+    ["1. Tea\n2. Call Dr.\nSmith and", "1. Tea"],
+    ["Tea first\n## Then\nWalk and", "Tea first"],
+    ["| a | b |\n|---|---|\n| Tea | 8 |\n| Wa", "| a | b |\n|---|---|\n| Tea | 8 |"],
     ["It costs 14.3 and", ""],
     ["All done.", "All done."],
     ['A.\n```openui\nroot = Card("a", "b")\n```', 'A.\n```openui\nroot = Card("a", "b")\n```'],

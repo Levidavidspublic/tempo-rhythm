@@ -1,4 +1,6 @@
 // What Tempo itself says about a medicine, word for word, and the rule that goes into every call. dose.ts says when.
+import type { ChatMessage } from "./provider";
+
 export const DOSE_EN = "I can't judge a late or missed dose. The leaflet, your pharmacist or your doctor can tell you what to do.";
 export const DOSE_HE = "אין לי אפשרות לשפוט לגבי מנה שהתאחרה או נשכחה. אפשר לברר מה לעשות בעלון לצרכן, בבית המרקחת או במרפאה.";
 /** Stands in every line, so a wrong guess between them does no harm. */
@@ -25,3 +27,9 @@ export const DOSE_RULE = [
   `Tempo itself answers questions about a dose, so do not repeat its words: "${DOSE_EN}" In Hebrew: "${DOSE_HE}"`,
   "When you sort or quote the person's own words, copy them as they are. When you must answer in JSON or from a word list, keep that form.",
 ].join("\n");
+/** The rule stands once, behind the instructions and before the talk. */
+export function stampDose(messages: ChatMessage[]): ChatMessage[] {
+  const rest = messages.filter((m) => !(m.role === "system" && m.content === DOSE_RULE));
+  const at = [...rest, null].findIndex((m) => m?.role !== "system");
+  return [...rest.slice(0, at), { role: "system", content: DOSE_RULE }, ...rest.slice(at)];
+}

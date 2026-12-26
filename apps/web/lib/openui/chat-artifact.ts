@@ -10,7 +10,7 @@ export const MAX_FALLBACK_CHARS = 2000;
 
 export type ChatArtifact = { kind: "openui"; program: string; fallback: string };
 
-const FENCE = /```openui[ \t]*\r?\n([\s\S]*?)```/i;
+const FENCE = /```[ \t]*openui\b[ \t]*\r?\n?([\s\S]*?)```/gi;
 const STRING = /"((?:[^"\\\n]|\\.)*)"/g;
 
 /** The words inside a program, one per line: what the screen shows when it cannot draw it. */
@@ -34,22 +34,20 @@ function tidy(text: string): string {
 }
 
 /**
- * Takes the first ```openui block out of an answer. The rest of the answer stays as text.
+ * Takes every ```openui block out of an answer. The first one is the card, and the words around and between them stay.
  * A block that is empty or too long is not kept as an artifact: its words stay in the text.
  */
 export function splitArtifact(answer: string): { text: string; artifact: ChatArtifact | null } {
-  const match = FENCE.exec(answer);
-  if (!match) return { text: answer, artifact: null };
-  const program = (match[1] ?? "").trim();
-  const text = tidy(answer.slice(0, match.index) + answer.slice(match.index + match[0].length));
-  if (!program) return { text, artifact: null };
-  if (program.length > MAX_PROGRAM_CHARS) {
-    return {
-      text: tidy([text, fallbackText(program)].filter(Boolean).join("\n\n")),
-      artifact: null,
-    };
-  }
-  return { text, artifact: { kind: "openui", program, fallback: fallbackText(program) } };
+  let artifact: ChatArtifact | null = null;
+  const long: string[] = [];
+  const text = answer.replace(FENCE, (_all, body: string) => {
+    const program = body.trim();
+    if (program.length > MAX_PROGRAM_CHARS) long.push(fallbackText(program));
+    else if (program) artifact ??= { kind: "openui", program, fallback: fallbackText(program) };
+    return "";
+  });
+  if (text === answer) return { text, artifact };
+  return { text: tidy([tidy(text), ...long].filter(Boolean).join("\n\n")), artifact };
 }
 
 /** An artifact from the database or the server, checked before it is kept or drawn. */

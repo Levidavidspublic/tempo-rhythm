@@ -242,6 +242,8 @@ export type PostResult =
       ok: true;
       message: RoomMessage;
       replayed?: true;
+      /** Code answered this message, also when only an earlier one names a medicine. */
+      own?: true;
       ignored: string[];
       results: TargetOutcome[];
       /** Agent-to-agent follow-ups started by a reply's own @mentions. */
@@ -640,7 +642,9 @@ async function dispatch(
     await roomTools(ctx).system("Nobody was asked. Use @ to choose.");
   const results = await Promise.all(targets.map((a) => runAgent(ctx, a, {}, turns?.[a.id])));
   const followUps = await passOn(u, snap, results, deps);
-  return { ok: true, message, ignored: unknown, results, followUps };
+  const talk = talkUpTo(snap.messages, message);
+  const own = route(talk.at(-1) ?? "", talk.slice(0, -1)).own !== undefined;
+  return { ok: true, message, ...(own && { own }), ignored: unknown, results, followUps };
 }
 
 /** Every message of one round, oldest first: what the brief patch reads (P16). */
@@ -1066,13 +1070,13 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   const { op: _op, ...rest } = a;
   if (PASS_THROUGH.has(op)) return roomCall(u, op as Parameters<typeof roomCall>[1], rest, deps.db);
   if (op === "post") {
-    if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim())
+    // Too long is refused before anything is saved or sent, so nobody loses the end of it.
+    if (typeof a.room !== "string" || typeof a.body !== "string" || !a.body.trim() || a.body.length > 20000)
       throw new RoomInputError("bad_body");
     const verb = a.verb ?? "chat";
     if (!(ROOM_VERBS as readonly unknown[]).includes(verb)) throw new RoomInputError("bad_verb");
     if (a.requestId !== undefined && !isUuid(a.requestId))
       throw new RoomInputError("bad_request_id");
-    if (a.requestId && a.body.length > 20000) throw new RoomInputError("bad_body");
     const out = await postMessage(
       u,
       {
@@ -1087,7 +1091,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
     );
     // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
     if (out.ok && deps.briefChat && !out.replayed) {
-      const patched = await autoPatchBrief(u, a.room, roundMessages(out), {
+      const patched = await autoPatchBrief(u, a.room, out.own ? [] : roundMessages(out), {
         db: deps.db,
         chat: deps.briefChat,
       });

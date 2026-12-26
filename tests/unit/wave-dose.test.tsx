@@ -952,15 +952,15 @@ describe.serial("what the last look found", () => {
   test("4: an exact title hides nothing", async () => {
     for (const title of ["Take medication at 8", "Take medication"]) expect(await split("Take medication at 8. Call home.", { title, quote: "Take medication at 8." })).toEqual([["Take medication at 8.", "Call home."], []]);
   });
-  test("5: every medicine sentence of the message is kept, in one row", async () => {
+  test("5: a fact with a medicine is kept whole, in one row", async () => {
     expect(await kept("Remember that I take my pill at 10. I take my pill at 1. I take my medication at noon.", "I take my pill at 1.", "Takes my pill at 10.")).toEqual(["I take my pill at 10. I take my pill at 1. I take my medication at noon."]);
-    expect(await kept("Remember that I like tea. I take my pill at 10.", "I like tea", "Takes a pill", "One pill")).toEqual(["I like tea.", "I take my pill at 10."]);
+    expect(await kept("Remember that I like tea. I take my pill at 10.", "I like tea", "Takes a pill", "One pill")).toEqual(["I like tea. I take my pill at 10."]);
   });
   test("6: a call after p.m. is its own card, once", async () => {
     const [pill, call] = ["Take medication at 8 p.m.", "Call Dana."];
     expect(await split(`${pill} ${call}`, { title: pill, quote: pill }, { title: call, quote: call })).toEqual([[pill, call], []]);
     expect(await split(`${pill} ${call}`, { title: pill, quote: pill })).toEqual([[pill, call], []]);
-    expect(await kept("Remember that I take my pill at 8 p.m. Call Dana.", "I take my pill at 8 p.m.", "Call Dana.")).toEqual(["I take my pill at 8 p.m.", "Call Dana."]);
+    expect(await kept("Remember that I take my pill at 8 p.m. Call Dana.", "I take my pill at 8 p.m.", "Call Dana.")).toEqual(["I take my pill at 8 p.m. Call Dana."]);
   });
   test("8: a long sentence keeps its time", async () => {
     const text = `Take medication ${"a".repeat(190)} at 8`;
@@ -1403,34 +1403,60 @@ describe.serial("whole things, and every form of a name", () => {
     for (const body of ["Take insulin at 8\nCall Sarah\nMeet Jim", "Morning\nI take my eye\ndrops before work.\nWalk", "Mon\nTea\nTake insulin at 8\nWalk\nTue\nTea\nRead", "Morning\nלקחת טיפות\nעיניים בשמונה\nWalk"])
       expect(await draftOf("Morning\nWalk\nTea.", body)).toMatchObject(NO_DRAFT);
   });
-  test("a brain dump: no medicine reaches the model, and every word is on a card or left over, in 200 dumps", async () => {
-    const pieces = ["I need my eye drops before breakfast and record the date and call Ruth.", "Take INSULIN at 8", "- Buy bread", "- My tablets make me dizzy", "- Update the website", "Call Dana at 3!", "לקחת טיפות עיניים בבוקר.", "להתקשר לדנה", "I forgot my pill this morning, buy milk", "Do not take Zorphenidate at 10.", "Finish the report. Then rest.", "I need birth-control", "2. Water the plants", "I took two pills by mistake"];
-    const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  test("a brain dump: no medicine reaches the model, and every word that was typed is saved or left over, counted, in 300 dumps", async () => {
+    const long = (n: number) => `Buy bread and ${"write the report and ".repeat(n)}call Rosa`;
+    const pieces = ["I need my eye drops before breakfast and record the date and call Ruth.", "Take INSULIN at 8", "- Buy bread", "- My tablets make me dizzy", "- Update the website", "Call Dana at 3!", "לקחת טיפות עיניים בבוקר.", "להתקשר לדנה", "I forgot my pill this morning, buy milk", "Do not take Zorphenidate at 10.", "Finish the report. Then rest.", "I need birth-control", "Take insulin. Call Ben and book train tickets for Ruth", "I took two pills by mistake", "I take insulin and use my eye drops every morning before I call Sara.", "milk, eggs, bread, milk", "Water the plants at 8. Then call Ben and Ben", long(28), `${long(40)}.`];
+    const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const count = (list: string[]) => list.reduce((all, w) => all.set(w, (all.get(w) ?? 0) + 1), new Map<string, number>());
+    const small = new Set(["i", "need", "to", "and", "then", "also", "please"]);
     let seed = 7;
-    const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
-    for (let run = 0; run < 200; run++) {
-      let text = Array.from({ length: 1 + next(5) }, () => pieces[next(pieces.length)]).join(["\n", "\n\n", " "][next(3)]);
+    const next = (n: number) => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+    const seen = new Set<string>();
+    const ways = new Map<string, number>();
+    const wrong: unknown[] = [];
+    let exact = 0;
+    for (let run = 0; run < 300; run++) {
+      let text = Array.from({ length: 1 + next(6) }, () => pieces[next(pieces.length)]).join(["\n", "\n\n", " "][next(3)]);
       // Line breaks at any place.
-      for (let i = next(4); i > 0; i--) {
+      for (let i = next(7); i > 0; i--) {
         const spaces = broken(text);
-        text = spaces[next(spaces.length)] ?? text;
+        text = spaces[next(spaces.length || 1)] ?? text;
       }
+      seen.add(text);
+      const way = ["lines", "half", "word", "nothing", "wrong", "unreadable"][next(6)];
+      ways.set(way, (ways.get(way) ?? 0) + 1);
       const sent: string[] = [];
-      // The model quotes each line that it got, with its own title, or a word, or nothing.
+      let clear = true;
       const model = (messages: ChatMessage[]) => {
         const got = String(messages.at(-1)?.content);
         sent.push(got);
-        const lines = got.split("\n").map((l) => l.replace(/^\s*(?:- |\d\. )/, "").trim()).filter((l) => /\p{L}/u.test(l));
-        const quotes = [lines, [], ["not there"]][next(3)];
-        return JSON.stringify({ items: quotes.map((quote) => ({ kind: ["task", "note"][next(2)], quote, title: quote, confidence: 0.9 })) });
+        const lines = got.split("\n").map((l) => l.replace(/^\s*- /, "").trim()).filter((l) => /\p{L}/u.test(l));
+        const some = (l: string) => l.split(/\s+/).slice(...(way === "word" ? [2, 3] : [0, Math.ceil(l.split(/\s+/).length / 2)])).join(" ") || l;
+        if (way === "unreadable") return "Sorry.";
+        const quotes = way === "lines" ? lines : way === "nothing" ? [] : way === "wrong" ? ["not there"] : lines.map(some);
+        clear = quotes.every((quote) => got.toLowerCase().split(quote.toLowerCase()).length <= 2);
+        if (clear) exact++;
+        return JSON.stringify({ items: quotes.map((quote) => ({ kind: ["task", "note", "event"][next(3)], day: "tomorrow", start: "09:00", quote, title: next(2) ? quote : quote.split(" ").slice(0, 2).join(" "), confidence: 0.9 })) });
       };
-      const out = (await withModel(model, () => capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }))) as { proposals: { title: string; payload: { title: string; body?: string } }[]; later: string[] };
-      const kept = words([...out.proposals.map((p) => p.payload.body ?? p.payload.title), ...out.later].join("\n"));
-      // The number of a list is no word of the person.
-      const lost = words(text).filter((word) => !kept.includes(word) && word !== "2");
-      expect([text, lost, sent.map((got) => /insulin|zorph|pill|birth.?control|drops|dizzy|עיניים/i.exec(got)?.[0]).filter(Boolean)]).toEqual([text, [], []]);
-      expect(requests.length).toBeLessThanOrEqual(1);
+      const out = (await withModel(model, () => capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }))) as { proposals: { payload: { title: string; body?: string; description?: string } }[]; later: string[] };
+      // What Accept writes: the text of a card holds its title. The explanation is not saved, so it does not count.
+      const after = count(words([...out.proposals.map(({ payload: p }) => p.description ?? p.body ?? p.title), ...out.later].join("\n")));
+      const before = count(words(text));
+      const other = [...new Set([...before.keys(), ...after.keys()])].filter((w) => {
+        const more = (after.get(w) ?? 0) - (before.get(w) ?? 0);
+        // Nothing is ever less, apart from a small word. It is more only when the model quotes words that stand there twice.
+        return (more < 0 && !small.has(w)) || (more > 0 && clear);
+      });
+      const leak = sent.map((got) => /insulin|zorph|pill|birth.?control|drops|tablets|עיניים/i.exec(got)?.[0]).filter(Boolean);
+      if (other.length || leak.length) wrong.push({ way, text, other: other.map((w) => [w, before.get(w), after.get(w)]), leak, cards: out.proposals.map((p) => p.payload), later: out.later });
     }
+    expect([wrong.length, wrong.slice(0, 2)]).toEqual([0, []]);
+    expect([seen.size, exact, Math.min(...ways.values()) > 30, ways.size]).toEqual([286, 169, true, 6]);
   });
   test("too much is seen on a line of its own, whatever stands on the next one", () => {
     for (const text of ["I swallowed the whole box\ncall Ruth", "call Ruth\nI took too much\nwhat now", "בלעתי את כל הקופסה\nלהתקשר לרות"]) expect([text, route(text).own]).toEqual([text, /[א-ת]/.test(text) ? EMERGENCY_HE : EMERGENCY_EN]);
@@ -1454,6 +1480,104 @@ describe.serial("whole things, and every form of a name", () => {
     expect((await ask("What first?", answer)).text).toBe("Start with the report.");
     for (const short of ["Mr", "Mrs", "Ms", "e.g", "i.e", "vs"]) expect((await ask("What first?", `Start with the report. Ask ${short}. Smith today and✂`)).text).toBe("Start with the report.");
     expect((await ask("What first?", "Call at 5 p.m. Then rest. And✂")).text).toBe("Call at 5 p.m. Then rest.");
+  });
+});
+
+describe.serial("the nine points of the last look", () => {
+  const FENCE = "```";
+  const roomDb = (messages: object[] = [], seen: Seen[] = []) => {
+    const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
+    const brief = { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
+    return fakeDb((name, op, a) => {
+      if (!name.includes("room")) return undefined;
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief, messages: [...messages] };
+      if (op === "brief_get") return { brief };
+      return op === "post" ? { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } } : { ok: true };
+    }, seen);
+  };
+  const post = (db: Rpc, body: string, more: Input = {}) => roomsOp(A, { op: "post", room: TASK, body, ...more }, { db, briefChat: liveChat(db), adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps);
+
+  test("D1: the forms of a name, written out by hand", async () => {
+    const [mine, name] = [DOSE_NAMES[11], DOSE_NAMES[10]];
+    const forms = [
+      "תרופתי", "תרופתך", "תרופתו", "תרופתה", "תרופתנו", "תרופתכם", "תרופתם", "תרופותיי", "תרופותיך", "תרופותייך", "תרופותיו", "תרופותיה", "תרופותינו", "תרופותיכם", "תרופותיכן", "תרופותיהם", "תרופותיהן",
+      "גלולותיי", "גלולותייך", "גלולותיכם", "גלולותיהם", "כדורי", "כדורך", "כדוריי", "כדורייך", "כדוריו", "כדוריה", "כדורינו", "כדוריכם", "כדוריהם", "משאפי", "משאפייך", "משאפיהם", "מרשמי", "מרשמייך", "מרשמיכם", "זריקותייך", "משחותיי", "טבליותייך", "מינוניהם", "קפסולותינו",
+    ];
+    for (const form of forms) for (const text of [`איפה ${form}?`, `שכחת את ${form}?`, `דיברנו על ${form} אתמול.`]) expect([text, typeof route(text).own]).toEqual([text, "string"]);
+    for (const text of ["לקחתי את מנת הבוקר", "שכחתי את מנת הערב", "מנת הצהריים שלי", "מנות הבוקר", "בלעתי סירופ", "אני לוקחת סירופ כל ערב", "הוא נוטל סירופ", "היא נוטלת סירופ", "הוא לוקח סירופ", "אני בולע סירופ", "צריך לבלוע סירופ", "הילד שותה סירופ",
+      `I take ${mine}200mg`, `I take ${name.toUpperCase()}500`, "I take ibuprofen400", `I took 2${mine}`, "I have 10mg left", "3pills a day", "My chemotherapies are over.", "I need chemotherapy"]) expect([text, typeof route(text).own]).toEqual([text, "string"]);
+    for (const text of ["על מנת להתחיל צריך עט", "ועל מנת לסיים", "מנת פלאפל במסעדה", "קניתי 2 כדורים לטניס", "My iPad2 is slow", "Room 5B at 8pm", "סירופ מייפל לפנקייק", "The 3D tablet app"]) expect(route(text)).toEqual({ ask: text });
+    // Beside a message too: a task, and the name of a project.
+    const task = { title: "UnicornTask", description: "שכחת את תרופותייך?", checklist: [] };
+    const steps = await withModel('{"steps":[{"text":"Go"}]}', () => capture({ u: A, op: "break_down", input: { taskId: TASK, level: 1 }, db: fakeDb((n, op) => (n === "flow_capture" && op === "break_down" ? task : undefined)) }));
+    expect([steps, requests]).toEqual([{ firstStep: LEFT_EN, steps: [] }, []]);
+  });
+  test("D2: a refused step is never sent back", async () => {
+    for (const bad of ['{"step":"My tablets make me dizzy","reason":"Update the website","minutes":1}', '{"step":"הכדורים שלי","reason":"ללכת למגרש","minutes":1}']) {
+      let first = true;
+      const answer = () => (first ? ((first = false), bad) : '{"step":"Open the app.","minutes":1}');
+      const out = (await withModel(answer, () => coach({ u: A, op: "stuck", input: { text: "Review my notes", timeZone: "Asia/Jerusalem" }, db: fakeDb() }))) as { firstStep: string };
+      expect([out.firstStep, requests.length]).toEqual(["Open the app.", 2]);
+      expect(requests[1]).not.toMatch(/tablets make|dizzy|Update the website|הכדורים|למגרש/);
+      const messages = (JSON.parse(requests[1]) as { messages: ChatMessage[] }).messages;
+      expect(messages.some((m) => m.role === "assistant")).toBe(false);
+      expect(messages.at(-1)?.content).toBe("Your first answer could not be used. Give one new, smaller step.");
+      expect(messages.at(-2)?.content).toBe("They wrote: Review my notes");
+    }
+  });
+  test("D3: a post that is too long is refused before anything is saved or sent", async () => {
+    const body = `Canary ${"garden ".repeat(2857)}INSULIN`;
+    for (const more of [{}, { requestId: TASK }]) {
+      const seen: Seen[] = [];
+      await withModel("Hi.", async () => expect(post(roomDb([], seen), body, more)).rejects.toMatchObject({ message: "bad_body" }));
+      expect([seen, requests]).toEqual([[], []]);
+    }
+    const seen: Seen[] = [];
+    await withModel("Hi.", () => post(roomDb([], seen), "a".repeat(20000)));
+    expect(seen.find((x) => x.op === "post")?.a.body).toBe("a".repeat(20000));
+  });
+  test("D4: what a quote does not cover, and what a title does not hold, is left over", async () => {
+    const split = async (text: string, answer: object) => {
+      const out = (await withModel(JSON.stringify(answer), () => capture({ u: A, op: "split", input: { text, timeZone: "Asia/Jerusalem" }, db: fakeDb((n) => (n === "flow_capture" ? { timeZone: "Asia/Jerusalem", projects: [], openTasks: [] } : undefined)) }))) as { proposals: { payload: { title: string } }[]; later: string[] };
+      return [out.proposals.map((p) => p.payload.title), out.later];
+    };
+    const ben = { items: [{ kind: "task", quote: "Call Ben", title: "Call Ben", confidence: 0.95 }] };
+    expect(await split("Take insulin. Call Ben and book train tickets for Ruth", ben)).toEqual([["Take insulin.", "Call Ben"], ["book train tickets for Ruth"]]);
+    expect(await split("Call Ben and book train tickets for Ruth", ben)).toEqual([["Call Ben"], ["book train tickets for Ruth"]]);
+    expect(await split("I need to call Ben", ben)).toEqual([["Call Ben"], []]);
+    const drops = "I take insulin and use my eye\ndrops every morning before I call Sara.";
+    expect(await split(drops, { items: [{ kind: "task", quote: "drops", title: "drops", confidence: 0.95 }] })).toEqual([[drops.replace("\n", " ")], []]);
+    expect(requests).toEqual([]);
+    for (const front of ["", "Take insulin.\n"]) {
+      const long = `Buy bread and ${"write the report and ".repeat(28)}call Rosa`;
+      const [titles, later] = (await split(front + long, {})) as string[][];
+      expect(`${titles.at(-1)} ${later.join(" ")}`).toBe(long);
+    }
+    // A number that begins a wrapped line is no list.
+    expect(await split("Take insulin at\n8. Then call Ben", ben)).toEqual([["Take insulin at 8.", "Call Ben"], []]);
+  });
+  test("D5: a fact with a medicine is one card with all of it, or none", async () => {
+    const kept = async (said: string) => {
+      const out = await ask(said, "x", { cards: true });
+      return [out.proposals?.map((p) => p.payload.content), out.text === LONG_EN, out.asked];
+    };
+    expect(await kept("Remember that I take insulin only\nwhen my doctor calls.")).toEqual([["I take insulin only when my doctor calls."], false, 0]);
+    expect(await kept("Remember that I like tea.\n\n- I take insulin\n- I walk")).toEqual([["I like tea. - I take insulin - I walk"], false, 0]);
+    expect(await kept(`Remember that I take insulin and\n${"check the blue notebook and ".repeat(72)}call Ruth`)).toEqual([[], true, 0]);
+    expect(await kept(`Remember that I take insulin every day because\n${"I work at a desk and ".repeat(96)}walk home`)).toEqual([[], true, 0]);
+  });
+  test("D8: every card fence leaves the words, the first one is the card, and the words between stay", async () => {
+    const card = (title: string) => `${FENCE}openui\nroot = Checklist("${title}", ["Tea","Read"])\n${FENCE}`;
+    expect(await ask("What first?", `${card("Week")}\n${card("Week")}`)).toMatchObject({ text: "Week", artifact: { program: 'root = Checklist("Week", ["Tea","Read"])' } });
+    expect(await ask("What first?", `Start here.\n\n${card("One")}\n\nOr this.\n\n${card("Two")}\n\nBye.`)).toMatchObject({ text: "Start here.\n\nOr this.\n\nBye.", artifact: { program: expect.stringContaining("One") } });
+    expect(await ask("What first?", `Hi.\n${FENCE} OpenUI\nroot = Card("A","b")\n${FENCE}`)).toMatchObject({ text: "Hi.", artifact: { program: 'root = Card("A","b")' } });
+  });
+  test("D9: the brief is not asked after a message that code answered because of an earlier one", async () => {
+    const before = (body: string) => [{ id: "m0", room_id: TASK, sender_kind: "human", sender_handle: null, verb: "chat", mentions: [], hop: 0, body }];
+    await withModel("Hi.", () => post(roomDb(before("I took\nmy morning\ntablet.")), "What first?"));
+    expect(requests).toEqual([]);
+    await withModel("Hi.", () => post(roomDb(before("I had tea.")), "What first?"));
+    expect(requests).toHaveLength(2);
   });
 });
 

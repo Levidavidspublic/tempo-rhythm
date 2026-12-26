@@ -1,7 +1,7 @@
 // The rule on medicines, piece by piece. tests/unit/wave-dose.test.tsx proves the same in the real operations.
 import { describe, expect, test } from "bun:test";
-import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, saysMedicine, stampDose, withoutMedicine } from "./dose";
-import { DOSE_EN, DOSE_HE, DOSE_RULE } from "./dose-lines";
+import { DOSE_NAMES, doseReply, doseTalk, isMedicineTask, leaveMedicine, namesMedicine, saysMedicine, withoutMedicine } from "./dose";
+import { DOSE_EN, DOSE_HE, DOSE_RULE, stampDose } from "./dose-lines";
 import { sentencesOf } from "./sentences";
 
 type Said = string | [said: string, earlier: string[]];

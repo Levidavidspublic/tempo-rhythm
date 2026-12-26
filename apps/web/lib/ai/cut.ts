@@ -15,12 +15,19 @@ export function withoutOpenCard(text: string): string {
   return at >= 0 && !text.includes("```", at + 9) ? text.slice(0, at).trimEnd() : text;
 }
 
+const ITEM = /^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]/;
+/** Is this line break an end? Behind a heading or a row, and before an item, a heading, a row, a block or an empty line. Inside a sentence it is not. */
+function lineEnds(text: string, at: number): boolean {
+  const [line, next] = [text.slice(text.lastIndexOf("\n", at - 1) + 1, at), text.slice(at + 1).split("\n", 1)[0]];
+  return /^[ \t]*[#|]/.test(line) || ITEM.test(next) || /^[ \t]*(?:$|[#|>]|```)/.test(next);
+}
+
 /** Up to the last whole sentence, list line or block. Empty when there is none. */
 export function wholeSentences(answer: string): string {
   const text = withoutOpenBlock(answer);
   if (text !== answer && !text) return "";
   let end = 0;
-  for (const hit of text.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0][0] !== "." || endsAt(text, hit.index)) end = hit.index + hit[0].length;
+  for (const hit of text.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? lineEnds(text, hit.index) : hit[0][0] !== "." || endsAt(text, hit.index)) end = hit.index + hit[0].length;
   let out = (text === answer ? text.slice(0, end) : text).trimEnd();
   // A title, a bare number, or "Here is the list:" with nothing under it says nothing.
   for (let before = ""; before !== out; ) {

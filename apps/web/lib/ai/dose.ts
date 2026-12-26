@@ -1,25 +1,22 @@
-// Tempo never says what to do with a medicine (docs/specs/tempo-wave/dose.md), and a model never sees one:
-//   route               the PERSON's words. Code answers all that name one.
-//   medicineFree        what the app puts beside those words.
-//   withoutMedicineIn   the wall in chatWithBudget, behind both.
-//   withoutMedicine     what a MODEL wrote. When it names one, the whole answer goes.
+// Tempo never says what to do with a medicine, and a model never sees one. Who does what: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
-import { DOSE_RULE, LINES, MORE } from "./dose-lines";
+import { LINES, MORE } from "./dose-lines";
 import { BULLET, sentencesOf } from "./sentences";
 
-export function stampDose(messages: ChatMessage[]): ChatMessage[] {
-  const rest = messages.filter((m) => !(m.role === "system" && m.content === DOSE_RULE));
-  const at = [...rest, null].findIndex((m) => m?.role !== "system");
-  return [...rest.slice(0, at), { role: "system", content: DOSE_RULE }, ...rest.slice(at)];
-}
 /** A name in every form: any mark or nothing between its parts, and a plural. */
-const english = (names: string) => `(?:${names.replaceAll(" ", "[ /-]{0,3}")})(?:e?s)?`;
+const english = (names: string) => `(?:${names.replaceAll(" ", "[ /-]{0,3}").replace(/y(?=\|)/g, "(?:y|ies)")})(?:e?s)?`;
+/** "My" to "their". */
+const MY = "(?:י?(?:נו|[ךוה]|[כה][םן])|יי?ך?|[םן])";
 /** With the plural, and "my" or "your" behind both. */
 const he = (names: string) => names.split("|").map((name) => {
   const [stem, end] = [name.slice(0, -1).replaceAll(" ", "[ /-]{0,3}ה?"), name.slice(-1)];
-  return end === "ה" ? `${stem}(?:ה|ו?ת(?:נו|[יךוהםן]|י[יךוה]|ינו)?)` : `${stem}[${end}${{ ך: "כ", ם: "מ", ן: "נ", ף: "פ", ץ: "צ" }[end] ?? ""}](?:ים|ות|נו|[יךוה]|י[יךוה]|ינו)?`;
+  return end === "ה" ? `${stem}(?:ה|ו?ת${MY}?)` : `${stem}[${end}${{ ך: "כ", ם: "מ", ן: "נ", ף: "פ", ץ: "צ" }[end] ?? ""}](?:ים|(?:ות)?${MY}|ות)?`;
 }).join("|");
-const words = (en: string, hebrew: string) => new RegExp(`\\b(?:${en})\\b|(?<!\\p{L})[ושהבלכמ]{0,3}(?:${hebrew})(?!\\p{L})`, "u");
+/** Two patterns: one for both languages reads every word twice. */
+const words = (en: string, hebrew: string) => {
+  const [a, b] = [new RegExp(`\\b(?:${en})\\b`), new RegExp(`(?<!\\p{L})[ושהבלכמ]{0,3}(?:${hebrew})(?!\\p{L})`, "u")];
+  return { test: (t: string) => a.test(t) || (/[א-ת]/.test(t) && b.test(t)) };
+};
 /** In no test. */
 export const DOSE_NAMES = "ritalin concerta adderall vyvanse elvanse strattera focalin medikinet aspirin paracetamol tylenol advil ריטלין קונצרטה ויואנס אטנט אדרל סטרטרה אקמול אדוויל נורופן prozac zoloft xanax nurofen".split(" ");
 /** A space stands for any way to join two parts. */
@@ -29,7 +26,8 @@ const [SURE_EN, SURE_HE] = [`\\d+ ?mc?g|overdos\\w*|(?:get|gets|got|getting|had)
 const [MED_EN, MED_HE] = [`tablets?|syrups?|${SURE_EN}`, `${he("כדור|סירופ")}|${SURE_HE}`];
 const MEDICINE = words(SURE_EN, SURE_HE);
 const BOX = /\b(?:pill|medicine|tablet)[ -]?(?:box|organi[sz]er|case)(?:es|s)?\b|(?<!\p{L})ה?קופס(?:ה|ת|אות) (?:ל|ה)?(?:תרופות|כדורים)(?!\p{L})|(?<!\p{L})ה?משח(?:ת|ות) (?:ה?שיניים|נעליים|גילוח)|\bbitter pill\b|\bdose of (?:courage|reality|humou?r|luck|fun)\b/gu;
-const DISH = words("(?!)", "מנ(?:ה|ו?ת(?:י|ך|יי|יך)|ות)");
+const DISH = /(?<!על |\p{L})[ושהבלכמ]{0,3}מנ(?:ה|ו?ת(?:יי?ך?|ך)?)(?!\p{L})/u;
+const DAY_DOSE = /מנו?ת ה?(?:בוקר|צהריי?ם|ערב|לילה)/;
 const [PILL_HE, SYRUP] = [words("(?!)", he("כדור")), words("syrups?", he("סירופ"))];
 const DRINK = /\b(?:water|bottle|coffee|cup|glass|printer|ink)(?:e?s)?\b/;
 const V_EN = "tak(?:e|en|es|ing)|took|skip(?:ped|ping)?|doubl(?:e|ed|ing)|stop(?:ped|ping)?|swallow|wait|have|leave";
@@ -40,7 +38,9 @@ const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|
 const TOOK = words(TOOK_EN, TOOK_HE);
 const NOT_AS_PLANNED = words("missed|forgot(?:ten)?|skip(?:ped|ping)?|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|already (?:past|after|passed|gone|\\d+|eight|nine|ten)|(?:it's|it is|is|now|well|just) (?:past|after) (?:\\d+|\\w+)|(?:has|have|had|time|hour) passed|passed already|(?:should|can|could|may|must) i (?:\\w+ )?(?:take|have|skip|stop|double)|(?:haven't|didn't|have not|did not|hasn't) (?:\\w+ )?(?:taken|take|had|have)|not taken|(?:was|were) (?:supposed|meant) to|should have", "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|היית[יה]? (?:צריכה?|אמורה?)|כבר (?:אחרי|עבר\\p{L}*|\\d+|שמונה|תשע|עשר)|(?:השעה|הזמן) (?:\\p{L}+ ){0,4}(?:עבר|חלפ)\\p{L}*|עברה? ה(?:שעה|זמן)|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)|לא (?:לקחתי|נטלתי|בלעתי)|(?:אפשר|מותר|כדאי|האם|יכולה?|עדיין)(?: \\p{L}+)? (?:לקחת|ליטול|להפסיק)");
 const OTHERWISE = words("miss(?:ing)?|forget|stop(?:ped|ping)?|less|more|instead|chang(?:e|ed|ing)|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|didn't|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
-const plain = (text: string, mark = " ") =>
+/** A figure that is glued to a word stands alone: "Advil200mg". */
+const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ");
+const plain = (text: string, mark = " ") => apart(
   /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? text.replace(/\s+/g, " ").trim().toLowerCase() : text
     .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
     .replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
@@ -50,20 +50,21 @@ const plain = (text: string, mark = " ") =>
     .replace(/[\u2018\u2019\u05f3]/g, "'")
     .replace(/[\u2010-\u2015]/g, "-")
     .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
-    .replace(/[\s\u05be]+/g, " ").trim().toLowerCase();
+    .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
 const readings = (text: string) => (/[*_~#`>]/.test(text) ? [plain(text), plain(text, ""), plain(text.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, ""))] : [plain(text)]);
-const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", "(?:תי?)?קחי?|קחו|לקחתי?|לקח(?:ה|נו)?|בלע\\p{L}*|ליטול|לבלוע|נטל\\p{L}*|נוטלת?|לוקחת?|מינון|כמות|רופאה?|מרשם");
+const TAKE_HE = "(?:תי?)?קחי?|קחו|לקח\\p{L}*|בלע\\p{L}*|בולעת?|ליטול|לבלוע|נטל\\p{L}*|נוטלת?|לוקח(?:ת|ים|ות)?";
+const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", `${TAKE_HE}|מינון|כמות|רופאה?|מרשם`);
 const COUNTED = /(?=.*\b(?:\d+|an?|one|two|three|four|half) tablet).*\b(?:before bed|bedtime|a day|daily|every|each|after|food|water|night|morning)\b|get to my/;
-const DRUNK = words("tak(?:e|es|en|ing)|took|dr[aiu]nk\\w*|spoon\\w*|swallow\\w*|cough|cold|flu|dose|ml", "לקחת|לקח\\p{L}*|לשתות|ש(?:ות|ת)\\p{L}*|כפית?|שיעול|צינון|שפעת|נגד");
+const DRUNK = words("tak(?:e|es|en|ing)|took|dr[aiu]nk\\w*|spoon\\w*|swallow\\w*|cough|cold|flu|dose|ml", `${TAKE_HE}|לשתות|ש(?:ות|ת)\\p{L}*|כפית?|שיעול|צינון|שפעת|נגד`);
 const EQUIPMENT = /android|ipad|samsung|wi-?fi|bluetooth|laptop|computer|equipment|inventory|graphics|\b(?:screen|app|pen|device|photo|battery|dishwasher)s?\b|\b(?:charg|reboot|restart|updat|drawing|download|install)/;
 const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק|משחק|לשחק|טניס|הארץ|עגול/;
 const FOOD = /אכל|לאכול|אוכל|פלאפל|מסעדה|מנה (?:ראשונה|עיקרית)/;
-const AMOUNT = /(?<!\p{L})(?:mg|mcg|milligrams?|ml|millilit(?:er|re)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})|\d(?:mg|mcg|ml)\b/u;
+const AMOUNT = /(?<!\p{L})(?:mg|mcg|milligrams?|ml|millilit(?:er|re)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})/u;
 /** One sentence. A tablet is also a computer, syrup food, and the Hebrew words for a pill and a dose a ball and a dish. */
 const names = (sentence: string) => {
   const t = sentence.replace(BOX, "box");
   return MEDICINE.test(t) || (/\btablets?\b/.test(t) && (INTAKE.test(t) || COUNTED.test(t) || (/\btablets\b/.test(t) && !EQUIPMENT.test(t)))) || (SYRUP.test(t) && DRUNK.test(t)) || (/\brefills?\b/.test(t) && !DRINK.test(t)) ||
-    (PILL_HE.test(t) && (!SPORT.test(t) || INTAKE.test(t))) || (DISH.test(t) && !FOOD.test(t) && (VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)));
+    (PILL_HE.test(t) && (!SPORT.test(t) || INTAKE.test(t))) || (DISH.test(t) && !FOOD.test(t) && (DAY_DOSE.test(t) || VERB.test(t) || TOOK.test(t) || NOT_AS_PLANNED.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
@@ -101,11 +102,11 @@ const REMEMBERS = words("how .*(?:remember|keep track|not forget)|help me (?:to 
 const PLANS = words("plan(?:s|ning)?|routines?|(?:check)?lists?|what (?:\\w+ ){0,4}first|first (?:thing|today)|where (?:do|should) i (?:start|begin)", "לתכנן|תכנ\\p{L}+|תוכנית|שגר(?:ה|ת)|רשימ(?:ה|ת)|קודם|ה?ראשון|להתחיל|מתחילים");
 const taking = (t: string) => INTAKE.test(t) || AMOUNT.test(t);
 const asksToTake = (t: string) => names(t) && (HOW_MUCH.test(t) ? taking(t) || !(FETCHING.test(t) || /costs?\b|עול(?:ה|ים)/.test(t)) : QUESTION.test(t) && !PLANS.test(t) && !REMEMBERS.test(t) && !/\bwhere\b|איפה/.test(t) && (taking(t) || (/\b(?:next|need|with)\b/.test(t) && !FETCHING.test(t))));
-const plainParts = (said: string) => sentencesIn(said).map((s) => plain(s.text));
+const plainParts = (said: string) => [...new Set(sentencesIn(said).map((s) => plain(s.text)))];
 function readTalk(said: string): DoseTalk {
   const t = plain(said).replace(NO_TRIGGER, "then");
   const act = t.replace(NOT_TAKEN, " ");
-  if (ALONE.test(act) || said.split("\n").some((l) => ALONE.test(plain(l).replace(NOT_TAKEN, " ")))) return "emergency";
+  if (ALONE.test(act) || (said.includes("\n") && ALONE.test(plain(said.replace(/\n/g, ". ")).replace(NOT_TAKEN, " ")))) return "emergency";
   if (!namesMedicine(said)) return null;
   if (/\boverdos|מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act))) return "emergency";
   const parts = plainParts(said);
