@@ -34,11 +34,12 @@ async function openTasks(db: Rpc, u: string, args: Input) {
   const day = await flowSql(db, "flow_today", u, "open_day", args) as {
     tasks: { id: string; title: string; doOn: string | null; dueAt: number | null; dueOn?: string | null; timeEstimate: number | null }[];
     blocks: { taskId: string | null; status: string }[];
-    plan: { timezone: string; mode: string };
+    plan: { timezone: string; taskZone?: string; mode: string };
   };
   if (calendar(day.plan.timezone).date() !== args.date || day.plan.mode === "small") return [];
   const taken = new Set(day.blocks.filter(b => b.status !== "skipped").map(b => b.taskId));
-  const cal = calendar(day.plan.timezone);
+  // A deadline is on the reader's own clock, as in SQL. The plan's clock is for the blocks.
+  const cal = calendar(day.plan.taskZone ?? day.plan.timezone);
   return medicineFree(day.tasks.filter(t => !taken.has(t.id) && conversationDose(t.title) !== "emergency")).slice(0, 40)
     .map(t => ({ ...t, due: cal.dueWord(t, String(args.date)) }));
 }

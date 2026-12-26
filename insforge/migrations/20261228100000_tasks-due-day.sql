@@ -6,17 +6,8 @@
 -- due_at stays, for everything that reads a moment. With a day the database works it out itself: the start of
 -- that day in the person's own time zone. So the two always belong together.
 
--- After an undo the days wait in due_on_undo. A day whose moment was written in the meantime was forgotten there.
-do $$
-begin
-  if exists (select from pg_attribute where attrelid='public.tasks'::regclass and attname='due_on_undo' and not attisdropped) then
-    drop trigger tasks_due_day_set_aside on public.tasks;
-    drop function public.tasks_due_day_set_aside();
-    alter table public.tasks rename column due_on_undo to due_on;
-  else
-    alter table public.tasks add column due_on date;
-  end if;
-end $$;
+-- It always starts empty, also after an undo: nothing is brought back by itself.
+alter table public.tasks add column due_on date;
 
 -- The moment to reckon with in the reader's zone: the first moment of the stored day there, else due_at as it is.
 -- Where a clock change repeats midnight, Postgres picks the second one. The first is midnight with the offset of
@@ -141,7 +132,10 @@ select pg_temp.patch('public.flow_capture(uuid,text,jsonb)',
   $q$select id,title,status,do_on,due_at,updated_at$q$, $q$select id,title,status,do_on,due_at,due_on,updated_at$q$);
 
 -- Today, and the morning message: the day in the person's own zone.
+-- taskZone goes along, so the server reckons a deadline on that same clock. timezone stays the clock of the blocks.
 select pg_temp.patch('public.flow_today(uuid,text,jsonb)',
+  $q$'date',d,'timezone',zone,$q$,
+  $q$'date',d,'timezone',zone,'taskZone',task_zone,$q$,
   $q$'dueAt',due_at,'timeEstimate'$q$, $q$'dueAt',due_at,'dueOn',due_on,'timeEstimate'$q$,
   $q$public.task_day_bucket(do_on,due_at,d,task_zone)$q$,
   $q$public.task_day_bucket(do_on,public.task_due_at(due_at,due_on,task_zone),d,task_zone)$q$,

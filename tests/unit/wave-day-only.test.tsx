@@ -13,6 +13,7 @@ import { memoryStore, saveTask } from "../../apps/web/lib/projects/store";
 import { type Day, openTasks, planMessages } from "../../apps/web/lib/self/plan";
 import { sameCaptureThing } from "../../apps/web/lib/server/ops/flow/capture";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
+import { today } from "../../apps/web/lib/server/ops/flow/today";
 import { words } from "../../apps/web/lib/time/words";
 import { planRow, writable } from "../../packages/utils/src/tempo-schemas";
 
@@ -308,5 +309,41 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
     await inLosAngeles("Direct", /^by tomorrow (3:00|15:00)/);
     await asPerson(() => db`update public.tasks set due_on=${DAY} where id=${id}`);
     await onlyDay("Direct");
+  }, 20_000);
+  test("the plan's clock is for the blocks: a deadline is on the reader's own clock, in both prompts", async () => {
+    // The plan of this day was made in Berlin. The person now reads in Los Angeles, where 23:30 UTC is 15:30.
+    const now = Date.parse("2026-12-29T18:00:00Z"), at = Date.parse("2026-12-29T23:30:00Z");
+    await db`update public.tasks set deleted_at=1 where user_id=${A} and deleted_at is null`;
+    await db`insert into public.day_plans(user_id,local_date,timezone,status,created_at,updated_at) values(${A},${DAY}::date,'Europe/Berlin','draft',1,1)`;
+    await add("Only a day");
+    await db`insert into public.tasks(user_id,title,status,priority,due_at,created_at,updated_at) values(${A},'Send draft','todo','medium',${at},2,2)`;
+    await db`update public.user_preferences set time_zone='America/Los_Angeles' where user_id=${A}`;
+    const open = async (a: object) => (await db`select public.flow_today(${A},'open_day',${JSON.stringify(a)}::text::jsonb) as out`)[0].out;
+    const day = (await open({ date: DAY })) as Day;
+    expect(day.plan).toMatchObject({ timezone: "Europe/Berlin", taskZone: "America/Los_Angeles" });
+    expect(promptOf(day).sort()).toEqual(["Only a day, due today", "Send draft, due today"]);
+
+    const sent: { title: string; due: string; dueAt?: number }[][] = [];
+    const env = { ...process.env }, [realFetch, realNow] = [globalThis.fetch, Date.now];
+    Object.assign(process.env, { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" });
+    Date.now = () => now;
+    // Nothing leaves the machine. The model's answer does not matter here.
+    globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+      sent.push(JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content));
+      return Response.json({ choices: [{ message: { content: "{}" } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    }) as typeof fetch;
+    try {
+      await today({
+        u: A, op: "suggest_day", input: { date: DAY },
+        db: async (name, args) => name !== "flow_today" ? { ok: true, hold: "h" } : args.op === "open_day" ? open(args.a as object) : { proposals: [] },
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+      Date.now = realNow;
+      for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];
+      Object.assign(process.env, env);
+    }
+    const said = sent[0].map(({ title, due, dueAt }) => ({ title, due, dueAt })).sort((a, b) => a.title.localeCompare(b.title));
+    expect(said).toEqual([{ title: "Only a day", due: "today", dueAt: undefined }, { title: "Send draft", due: "today", dueAt: at }]);
   }, 20_000);
 });

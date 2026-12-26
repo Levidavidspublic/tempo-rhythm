@@ -1,24 +1,27 @@
--- Undo for 20261228100000_tasks-due-day.sql. Can be followed by the migration and by this undo again, any number of times.
--- due_at was always written too, so every task keeps its date. It can show an hour again, as before.
--- The days are kept in due_on_undo. The migration takes them back from there.
+-- Undo for 20261228100000_tasks-due-day.sql. The two can follow each other any number of times.
+-- due_at was always written too, so every task keeps its moment. It can show an hour again, as before.
+-- The chosen days are written down in a table that nothing reads and only its owner, project_admin, can open.
+-- A later migration does not bring them back. The rows go with their task, and so with the account.
+create table if not exists public.tasks_due_day_undone (
+  task_id uuid not null,
+  user_id uuid not null,
+  due_on date not null,
+  due_at bigint not null,
+  undone_at timestamptz not null default now(),
+  primary key (task_id, undone_at),
+  foreign key (user_id, task_id) references public.tasks (user_id, id) on delete cascade
+);
+alter table public.tasks_due_day_undone enable row level security;
+revoke all on public.tasks_due_day_undone from public, anon, authenticated;
+insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
+  select id,user_id,due_on,due_at from public.tasks where due_on is not null;
+
 drop trigger tasks_due_day_1_named on public.tasks;
 drop trigger tasks_due_day_2 on public.tasks;
 drop function public.tasks_due_day_named();
 drop function public.tasks_due_day();
 alter table public.tasks drop constraint tasks_due_on_has_due_at;
-alter table public.tasks rename column due_on to due_on_undo;
-
--- The older code does not know the day. Whatever writes the moment now makes the day that was set aside untrue,
--- also when it puts the same moment back later. This is the one thing the undo leaves behind.
-create function public.tasks_due_day_set_aside() returns trigger
-language plpgsql set search_path = pg_catalog, pg_temp as $$
-begin
-  new.due_on_undo := null;
-  return new;
-end $$;
-revoke execute on function public.tasks_due_day_set_aside() from public, anon, authenticated;
-create trigger tasks_due_day_set_aside before update of due_at on public.tasks
-  for each row execute function public.tasks_due_day_set_aside();
+alter table public.tasks drop column due_on;
 
 -- The same replacements as in the migration, the other way round.
 create function pg_temp.patch(f regprocedure, variadic edits text[]) returns void
@@ -82,6 +85,8 @@ select pg_temp.patch('public.flow_capture(uuid,text,jsonb)',
   $q$'dueAt',x.due_at,'dueOn',x.due_on)$q$,
   $q$'dueAt',x.due_at)$q$);
 select pg_temp.patch('public.flow_today(uuid,text,jsonb)',
+  $q$'date',d,'timezone',zone,'taskZone',task_zone,$q$,
+  $q$'date',d,'timezone',zone,$q$,
   $q$priority,created_at,id,public.task_due_at(due_at,due_on,task_zone) as due_at
 $q$,
   $q$priority,created_at,id,due_at

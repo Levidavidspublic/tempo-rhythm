@@ -102,6 +102,10 @@ begin
   k := public.flow_proposal_task(a,'save',gen_random_uuid(),card);
   assert (select due_on=d and due_at=berlin from public.tasks where id=k), 'card';
   begin
+    perform public.flow_proposal_task(a,'check',gen_random_uuid(),card-'dueAt');
+    assert false, 'took a card with a day and no moment';
+  exception when invalid_parameter_value then null; end;
+  begin
     perform public.flow_proposal_task(a,'check',gen_random_uuid(),card||'{"dueOn":"soon"}');
     assert false, 'took a card with a day that is none';
   exception when invalid_parameter_value then null; end;
