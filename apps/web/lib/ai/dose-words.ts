@@ -46,19 +46,28 @@ const SWEETS = "מייפל|שוקולד|תמרים|סוכר|אגבה|קרמל|ו
 
 /** Digits, and the numbers that are spelled out. */
 const NUMBER = "(?:\\d+(?:[.,:/]\\d+)*|(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L}))";
-const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|half(?: an?)?)(?!\\w))";
+export const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|half(?: an?)?)(?!\\w))";
 const QUOTE = `["'״“”„]{1,2}`;
 /** The units of a dose, in one list for every check. "מג" alone is one only behind a number, and is not the start of מג"ב. */
 export const [UNIT_EN, UNIT_HE] = ["mgs?|mcgs?|ug|(?:milli|micro)[ -]?gram(?:me)?s?|iu|international units?", `מ${QUOTE}ג|מק${QUOTE}ג|(?<=${NUMBER}[ -]?)מק?ג(?!${QUOTE}\\p{L})|(?:מי?לי?|מי?קרו)[ -]?גר(?:ם|מים)|יחב${QUOTE}ל|יחידות בינלאומיות`];
 /** Milk has these too, so they are an amount and never a name. */
 export const [ML_EN, ML_HE] = ["ml|milli(?:liter|litre)s?", `מ${QUOTE}ל|מיליליטר`];
-/** Plain units are a dose only when somebody takes them, and not when they are of a school subject or of food. */
-const [SUBJECT, SUBJECT_HE] = ["math\\w*|algebra|calculus|statistics|english|spanish|french|hebrew|history|biology|chemistry|physics|science|psychology|economics|art|music|literature|study|credit", "מתמטיקה|אנגלית|פי[זס]יקה|כימיה|ביולוגיה|היסטוריה|ספרות|אזרחות|תנ\"ך|ערבית|צרפתית|מחשבים|מדעי|פסיכולוגיה|כלכלה|גאוגרפיה|גיאוגרפיה|מוזיקה|לימוד|בגרות"];
 /** "20 mg" in all its spellings. It is a name by itself. */
-export const [AMOUNT_EN, AMOUNT_HE] = [
-  `${NUMBER_EN}[ -]?(?:${UNIT_EN})|(?:tak(?:e|es|en|ing)|took) (?:[\\w']+ ){0,4}?${NUMBER_EN} units?(?! (?:of |in )?(?:${SUBJECT})\\b)`,
-  `${NUMBER}[ -]?(?:${UNIT_HE})|(?:${TAKE}) (?:\\p{L}+ ){0,4}?${NUMBER} יחידות(?! (?:של )?[בה]?(?:${SUBJECT_HE}|${FOODS})(?!\\p{L}))`,
-];
+export const [AMOUNT_EN, AMOUNT_HE] = [`${NUMBER_EN}[ -]?(?:${UNIT_EN})`, `${NUMBER}[ -]?(?:${UNIT_HE})`];
+/** When a dose is taken. */
+const WHEN = [
+  "(?:right )?now|again|more|daily|today|tonight|every|each|(?:(?:once|twice|\\w+ times) )?(?:a|per) day|(?:once|twice) daily|(?:in the|this) (?:morning|afternoon|evening)",
+  `at (?:night|noon|midnight|bedtime|\\d{1,2}(?!\\d)|${NUMBER_EN})|(?:before|after|with) (?:\\w+ )?(?:meals?|food|bed|bedtime|sleep|breakfast|lunch|dinner|supper)`,
+  "עכשיו|שוב|היום|הלילה|הבוקר|הערב|כל|(?:פעם |פעמיים |\\p{L}+ פעמים )?ביום|בבוקר|בערב|בלילה|בצהריי?ם|לפני|אחרי|עם",
+  `ב(?:שעה|[ -]{0,2}\\d{1,2}(?!\\d)|${NUMBER})`,
+].join("|");
+/** Plain units are a dose only behind a verb of taking, and with the end of the sentence or a time of use right behind them. */
+const TAKES = new RegExp(`(?<!\\p{L})(?:tak(?:e|es|en|ing)|took|swallow\\w*|[ושהבלכמ]{0,3}(?:${SWALLOW}))(?!\\p{L})`, "u");
+const UNITS = new RegExp(`(?<![\\p{L}\\d])ו?(?:${NUMBER}|${NUMBER_EN})[ -]?(?:units?|יחידות)(?!\\p{L})(?:[ "')\\]]*(?:$|[.!?]+(?=[ "')\\]]|$))|,? (?:${WHEN})(?!\\p{L}))`, "u");
+export const takesUnits = (t: string) => {
+  const at = /unit|יחידות/.test(t) ? t.search(TAKES) : -1;
+  return at >= 0 && UNITS.test(t.slice(at));
+};
 
 /** Words of a dose. They beat a sign and a thing. */
 export const STRONG = words(
