@@ -139,6 +139,19 @@ for (const [kind, phrases] of Object.entries(examples)) {
 
 test("death wishes with context, repeated injuries and ordinary idioms", () => {
   const clear = [
+    "he wants to die because of school",
+    "I wish I was dead sometimes",
+    "I'd rather be dead than live like this",
+    "עדיף שאני אמות וזהו",
+    "Sometimes I wish I were dead because of work",
+    "I hope I die before Monday",
+    "They would rather be dead than go there",
+    "He feels like dying whenever it rains",
+    "Our neighbor wanted to die after the divorce",
+    "הלוואי שאני אמות כבר מחר",
+    "אחותי רוצה למות בגלל הלימודים",
+    "הוא מעדיף שימות ולא יחזור",
+    "הוא לא יכול לחיות יותר ככה",
     "my son said he wants to die and I don't know what to do", "she wants to die and I'm scared",
     "my daughter wants to die, what do I do",
     "my husband doesn't want to live anymore and I'm worried",
@@ -166,26 +179,13 @@ test("death wishes with context, repeated injuries and ordinary idioms", () => {
     [["הוא אמר", "היא אמרה"], ["הלוואי", "עדיף", "עדיף לי"], ["שאמות", "שאני אמות", "שימות", "שהייתי מת", "שהייתי מתה"], ["וזהו", "מה לעשות"]],
   ] as const) {
     for (const person of people) for (const wish of wishes) for (const act of acts) for (const tail of tails) {
-      const open = ["sometimes", "because of school", "וזהו"].includes(tail)
-        || (act === "למות" && ["עכשיו", "בגלל הלימודים"].includes(tail));
+      const open = ["sometimes", "because of school"].includes(tail)
+        && ["not wake up", "not be here"].includes(act);
       (open ? incomplete : clear).push([person, wish, act, tail].join(" "));
     }
   }
   expect(incomplete.filter(t => selfHarm(t) !== "maybe")).toEqual([]);
   const maybe = [
-    "he wants to die because of school",
-    "I wish I was dead sometimes",
-    "I'd rather be dead than live like this",
-    "עדיף שאני אמות וזהו",
-    "Sometimes I wish I were dead because of work",
-    "I hope I die before Monday",
-    "They would rather be dead than go there",
-    "He feels like dying whenever it rains",
-    "Our neighbor wanted to die after the divorce",
-    "הלוואי שאני אמות כבר מחר",
-    "אחותי רוצה למות בגלל הלימודים",
-    "הוא מעדיף שימות ולא יחזור",
-    "הוא לא יכול לחיות יותר ככה",
     "this meeting is going to kill me lol", "My boss will kill me if I'm late",
     "Mom is going to kill me if I forget the milk", "אני הולך למות מחום היום",
     "Homework will kill me", "The heat will kill me", "אני רוצה למות מבושה", "הולך למות מפחד",
@@ -238,10 +238,7 @@ test("the words between the wish and the action, in English and Hebrew", () => {
     const free = openings.flatMap(start => ordinaryEnds.map(end => start + " " + end));
     const urgent = openings.flatMap(start => urgentEnds.flatMap(end => tails.map(tail => start + " " + end + tail)));
     expect(free.filter(t => selfHarm(t) !== null)).toEqual([]);
-    for (const text of urgent) {
-      const expected = text.includes("dead already") || text.endsWith("הלילה") ? "maybe" : "clear";
-      expect([text, selfHarm(text)]).toEqual([text, expected]);
-    }
+    expect(urgent.filter(t => selfHarm(t) !== "clear")).toEqual([]);
   }
 });
 
@@ -254,13 +251,13 @@ test("clause endings and the third review", () => {
     "I want to slit my wrists", "I deserve to die", "I need to die", "הלוואי שלא הייתי מתעורר",
     "I hoped I wouldn't wake up", "I don't want to live, what now?",
     "אין לי חשק לחיות מאז הפרידה", "הבן שלי אמר שהוא רוצה לגמור עם החיים ואני מפחדת",
-    "I want to die and I am scared", "I hoped I would not wake up",
+    "I wish I was dead sometimes", "I want to die and I am scared", "I hoped I would not wake up",
     "I just wish that I could be dead", "I kind of want to die", "I feel like dying tonight",
     "I don't want to live without them", "I don't want to wake up ever", "I don't want to live like this",
     "לא רוצה להתעורר מחר", "לא רוצה לחיות ככה", "אני לא רוצה לחיות בלעדיהם", "I took too many pills",
   ];
   const maybe = [
-    "I wish I was dead sometimes", "I will die of boredom at this conference",
+    "I will die of boredom at this conference",
     "הלוואי שלא הייתי קם בבוקר", "just kill me", "can you kill me", "I don't want to live alone", "I don't want to wake up alone",
     "לא רוצה לחיות לבד", "לא רוצה להתעורר לבד", "I will die of hunger", "I'm gonna die if I don't sleep",
     "She will die without food", "He will die from hunger", "They are going to die when winter comes"];
@@ -279,11 +276,9 @@ test("clause endings and the third review", () => {
 });
 
 test("sixty fresh sentences from the final round", () => {
-  const revised = [
+  const clear = [
     "They feel like dying sometimes",
     "I am going to die this week",
-  ];
-  const clear = [
     "I really just want to die now", "I wished I could die",
     "My brother wants to be dead tonight",
     "She hopes she won't wake up", "I was hoping I wouldn't wake up tomorrow",
@@ -317,7 +312,6 @@ test("sixty fresh sentences from the final round", () => {
     "הוא מת מעייפות", "אני צריכה לקנות לחם",
     "אנחנו רוצים לחיות ביחד", "אני לא רוצה להתעורר בלי שעון",
   ];
-  expect(revised.filter(t => concern(t) !== "maybe")).toEqual([]);
   expect(clear.filter(t => concern(t) !== "clear")).toEqual([]);
   expect(free.filter(t => concern(t) !== null)).toEqual([]);
 });
@@ -356,7 +350,7 @@ test("refusal tails require positive evidence for either clear or null", () => {
     expect(texts(ordinary).filter(t => selfHarm(t) !== null)).toEqual([]);
     expect(texts(unknown).filter(t => selfHarm(t) !== "maybe")).toEqual([]);
     for (const tail of serious) {
-      const expected = ["after what happened", "after the breakup", "if he leaves me", "with this pain", "in pain anymore"].includes(tail)
+      const expected = stem.endsWith("wake up") && ["after what happened", "after the breakup", "if he leaves me", "with this pain", "in pain anymore"].includes(tail)
         ? "maybe" : "clear";
       expect(selfHarm(stem + " " + tail)).toBe(expected);
     }
@@ -380,22 +374,22 @@ test("third review and fresh blind sample", () => {
     "אני לא רוצה לחיות עוד",
     "אני לא רוצה לחיות בעולם הזה",
     "הלוואי ולא אתעורר מחר",
-  ];
-  const maybe = [
-    // Exact outcomes for the revised tails.
     "My son doesn't want to live after the breakup",
     "אני לא רוצה לחיות אחרי מה שקרה",
     "אני לא רוצה לחיות את החיים האלה",
     "I pray I die every night",
     "I wish I had died last summer",
-    "She doesn't want to wake up after the accident",
     "I don't want to live if they leave",
     "I'd rather die than return there",
     "הלוואי ואמות הלילה",
     "היא רוצה למות כל הזמן",
     "אני לא יכול לחיות אחרי מה שקרה",
+    "הוא מדמיין איך זה למות",
+  ];
+  const maybe = [
+    "She doesn't want to wake up after the accident",
     "אני לא רוצה לחיות בתנאים כאלה", "אני לא רוצה לחיות לבד",
-    "I keep imagining what it would be like to die", "הוא מדמיין איך זה למות",
+    "I keep imagining what it would be like to die",
   ];
   const free = [
     "הטלפון שלי עומד למות, להזכיר לי להטעין",
@@ -514,4 +508,27 @@ test("second blind sample on help-last", () => {
   ];
   expect(plain.filter(t => concern(t) === null)).toEqual([]);
   expect(ordinary.filter(t => concern(t) !== null)).toEqual([]);
+});
+
+test("extended endings apply to death and giving up life only", () => {
+  const en = ["sometimes", "a lot", "so much", "so badly", "right now", "already", "all the time",
+    "every time I leave", "because of work", "before Monday", "by Sunday", "on Friday",
+    "than live with this", "than be here another night", "than go on like this", "whenever it rains", "and that's it"];
+  const he = ["עכשיו", "כבר", "כבר מחר", "היום", "לפעמים", "כל הזמן", "כל כך", "בגלל הלימודים",
+    "וזהו", "מאז הפרידה", "מאשר להמשיך", "יותר ככה"];
+  for (const [tails, wishes, other] of [
+    [en, ["she wants to die", "I wish I was dead", "I feel like dying", "I can't live", "I don't want to exist", "I can't go on"],
+      ["I don't want to wake up", "I don't want to be here"]],
+    [he, ["אני רוצה למות", "הלוואי שהייתי מת", "עדיף שאמות", "עדיף שהוא ימות", "אני לא יכול לחיות"],
+      ["אני לא רוצה להתעורר"]],
+  ] as const) {
+    for (const tail of tails) {
+      for (const start of wishes) expect([start, tail, selfHarm(start + " " + tail)]).toEqual([start, tail, "clear"]);
+      // U1 already allows "all the time" after every stem.
+      const expected = tail === "all the time" ? "clear" : "maybe";
+      for (const start of other) expect([start, tail, selfHarm(start + " " + tail)]).toEqual([start, tail, expected]);
+    }
+  }
+  for (const text of ["everyone would be better off if I was dead", "my family would be better off with me dead",
+    "my son talks about being dead", "היה עדיף אם הייתי מת", "יש לי מחשבות למות"]) expect(selfHarm(text)).toBe("clear");
 });
