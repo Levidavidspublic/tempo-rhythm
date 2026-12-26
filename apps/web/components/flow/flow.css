@@ -27,7 +27,7 @@
 .tf[data-tempo-flow][data-zen-theme="dark"] {
   color-scheme: dark;
   --light: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 3%), transparent 60%);
-  --tp-ground: rgb(18 22 29);
+  --tp-ground: rgb(16 20 27);
   --tp-paper: rgb(26 32 42);
   --tp-input: rgb(30 37 49);
   --tp-sunken: rgb(14 18 24);
@@ -35,9 +35,8 @@
   --tp-ink: rgb(242 236 226);
   --tp-ink-muted: rgb(196 188 176);
   --tp-ink-subtle: rgb(192 183 170);
-  --tp-line: rgb(56 51 45);
-  --tp-line-strong: rgb(92 85 76);
-  --tp-line-control: rgb(127 118 105);
+  --tp-line-strong: rgb(92 101 116);
+  --tp-line-control: rgb(131 141 158);
   --tp-accent: rgb(157 183 216);
   --tp-on-accent: rgb(18 22 29);
   --tp-accent-wash: rgb(34 49 74);
@@ -384,12 +383,14 @@
   border-color: var(--tp-line-strong);
   padding-block-end: 24px;
 }
-.tf :is(.alert, .saved, .undo, [role="alert"]) {
-  padding: 12px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--tp-line);
-  background: var(--tp-sunken);
+.tf :is(.alert, .saved, .undo, [role="alert"]:where(:not([data-slot]))) {
+  padding: 10px 16px;
+  border-radius: 9px;
+  background: var(--tp-soft);
   color: var(--tp-ink);
+}
+.tf :is(.alert, [role="alert"]:where(:not([data-slot]))) {
+  box-shadow: inset 3px 0 0 var(--tp-seal);
 }
 .tf .alert,
 .tf .undo {
@@ -797,19 +798,20 @@
 .tf .segmented {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  background: var(--tp-sunken);
-  padding: 4px;
+  gap: 2px;
+  background: var(--tp-well);
+  box-shadow: var(--tp-shadow-well);
+  padding: 3px;
   border-radius: 12px;
   align-self: flex-start;
 }
 .tf .segmented button {
-  font-size: 0.88em;
-  font-weight: 500;
-  padding: 6px 12px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  padding: 6px 14px;
   border: 0;
   color: var(--tp-ink-muted);
-  border-radius: 8px;
+  border-radius: 9px;
 }
 /* Keep the desktop spacing when the task views have room. */
 @media (max-width: 640px) {
@@ -827,9 +829,9 @@
   }
 }
 .tf .segmented :is([aria-pressed="true"], [aria-current="page"]) {
-  background: var(--tp-paper);
-  box-shadow: var(--tp-shadow-card);
-  color: var(--tp-accent);
+  background: var(--tp-card);
+  box-shadow: var(--tp-shadow-raise);
+  color: var(--tp-ink);
   font-weight: 600;
 }
 .tf .board {
@@ -1492,10 +1494,13 @@
 .tf .proposal-card .proposal-text {
   max-height: 18rem;
   overflow: auto;
-  padding: var(--tp-space-3);
-  border: 1px solid var(--tp-line);
-  background: var(--tp-sunken);
+  padding-inline-start: var(--tp-space-3);
+  border-inline-start: 2px solid var(--tp-line-strong);
   white-space: pre-wrap;
+}
+.tf .proposal-card :is(h4, output) {
+  color: var(--tp-ink-muted);
+  font: 400 0.9375rem / 1.5 var(--tp-font-sans);
 }
 
 /* The chat's Fast / Think / Super thinking switch. Radios are not text fields. */
@@ -1579,7 +1584,7 @@
   display: none !important;
 }
 .tf:not([data-panel="open"]) #workspace-page { flex: 1 1 100% !important; }
-.tf:not(.auth) :is(section:not([aria-live]), .paper, .proposal-card, .composer, .coach-panel) {
+.tf:not(.auth) :is(section:not([aria-live], .proposal-card), .paper, .composer, .coach-panel) {
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -1588,10 +1593,16 @@
   box-shadow: none;
 }
 .tf:not(.auth) fieldset > section:first-child { padding-top: 0; border-top: 0; }
-.tf :is([data-slot="card"]:not(.proposal-card), .set-card) {
+/* A card: a thin line all round, light along the top and dark along the foot. */
+.tf :is([data-slot="card"], .set-card) {
   background: var(--tp-card);
-  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
-  box-shadow: var(--tp-shadow-card);
+  border: 1px solid var(--tp-line);
+  border-block-end-color: var(--tp-edge-dark);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--tp-edge-light), var(--tp-shadow-card);
+}
+.tf:not(.auth) .proposal-card {
+  padding-block: 16px;
 }
 .tf [data-slot="card"] [data-slot="card"] {
   background: transparent;
@@ -1599,29 +1610,38 @@
   padding: 0;
   box-shadow: none;
 }
-.tf [data-slot]:is([role="dialog"], [role="listbox"]:not([cmdk-list]), [role="menu"]) {
+.tf [data-slot]:is([role="dialog"], [role="alertdialog"], [role="listbox"]:not([cmdk-list]), [role="menu"], [data-slot="tooltip-content"]) {
+  /* A card tone on this layer would be darker than the layer itself. */
+  --tp-raised: color-mix(in srgb, var(--tp-floating) 94%, var(--tp-ink));
   background: var(--tp-floating);
   color: var(--tp-ink);
-  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
-  box-shadow: var(--tp-shadow-lift);
+  border-color: var(--tp-line);
+  border-block-end-color: var(--tp-edge-dark);
+  box-shadow: inset 0 1px 0 var(--tp-edge-light), var(--tp-shadow-lift);
 }
 .tf [cmdk-root] { background: transparent; color: inherit; }
 .tf [cmdk-item] { min-height: 44px; font-size: 1rem; }
 .tf [cmdk-item][aria-selected="true"] { background: var(--tp-accent-wash); color: var(--tp-accent); }
-.tf :where(.content, .side-coach) [data-slot="button"][data-variant="outline"]:not([aria-current], [aria-pressed], :disabled, :hover) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--tp-accent);
+/* The quiet button of the drawing: a small raised piece of card. Where the place draws the shape, it stays flat. */
+.tf :where(.content, .side-coach) [data-slot="button"][data-variant="outline"]:not([aria-current], [aria-pressed], :disabled, :hover, :where(.segmented *, .board *, .grid7 *, .palette-list *, .settings-list *, .hero-head + .line *, [data-slot="button-group"] *, .result)) {
+  border-color: var(--tp-line);
+  border-block-end-color: var(--tp-line-strong);
+  background: var(--tp-raised, var(--tp-card));
+  box-shadow: var(--tp-shadow-raise);
+  color: var(--tp-ink);
 }
-.tf button.primary:enabled { box-shadow: var(--tp-shadow-card); }
-.tf fieldset :has(.primary) ~ :is(.primary, :has(.primary)) .primary:enabled,
-.tf fieldset :has(.primary) ~ .primary:enabled,
+.tf button.primary:enabled { box-shadow: var(--tp-shadow-fill); }
+/* One filled button on a sheet, and one in a dialog of its own. The next ones are quiet. */
+.tf fieldset :has(.primary) ~ :is(.primary, :has(.primary)) .primary:enabled:not(:where([role="dialog"] *)),
+.tf fieldset :has(.primary) ~ .primary:enabled:not(:where([role="dialog"] *)),
 .tf fieldset .primary ~ .primary:enabled,
-.tf fieldset .primary ~ * .primary:enabled {
-  background: transparent;
-  color: var(--tp-accent);
-  box-shadow: none;
+.tf fieldset .primary ~ * .primary:enabled:not(:where([role="dialog"] *)),
+.tf [role="dialog"] :has(.primary) ~ :is(.primary, :has(.primary)) .primary:enabled {
+  background: var(--tp-raised, var(--tp-card));
+  color: var(--tp-ink);
+  border-color: var(--tp-line);
+  border-block-end-color: var(--tp-line-strong);
+  box-shadow: var(--tp-shadow-raise);
 }
 .tf :focus-visible { outline: 2px solid var(--tp-accent); outline-offset: 2px; }
 @media (min-width: 921px) {
@@ -1708,9 +1728,9 @@
   border-radius: 12px;
   gap: 2px;
   background: var(--tp-card);
-  box-shadow: var(--tp-shadow-card);
+  box-shadow: inset 0 1px 0 var(--tp-edge-light), var(--tp-shadow-card);
   border: 1px solid var(--tp-line);
-  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  border-block-end-color: var(--tp-edge-dark);
 }
 .tf .message-box textarea {
   min-height: 44px;
@@ -1723,7 +1743,12 @@
   font-size: 1.0625rem;
 }
 .tf .message-tools { display: flex; align-items: center; gap: 4px; }
-.tf .message-tools [data-slot="select-trigger"] { margin-inline-end: auto; }
+.tf .message-tools [data-slot="select-trigger"] {
+  margin-inline-end: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--tp-ink-muted);
+}
 .tf .message-box small:empty { display: none; }
 
 /* Stationary paper beneath each scrolling viewport, never on a scrolling child. */
@@ -1754,7 +1779,8 @@
 .tf .menu-count {
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
-  color: var(--tp-accent);
+  /* The seal, a little nearer to ink: at this size it has to be read on the desk. */
+  color: color-mix(in srgb, var(--tp-seal) 86%, var(--tp-ink));
 }
 .tf .rail[data-folded="true"] .menu-count { display: none; }
 /* The name goes when the buttons need its room. The em grows with the text size of the browser. */
@@ -1788,3 +1814,196 @@
 .tf .side-coach .coach-head h1 {
   display: none;
 }
+
+/* ---- The shared parts, finished ------------------------------------------------------------
+   One place for what a part of components/ui looks like in the Workspace. A screen arranges parts and
+   never draws one. docs/specs/tempo-wave/craft.md says which part is for what. */
+
+/* A place to write: card tone, a thin light line round it and a dark one to write on. */
+.tf :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="date-picker-trigger"]):where(:enabled) {
+  border-color: var(--tp-line);
+  border-block-end-color: var(--tp-line-control);
+}
+.tf :is([data-slot="input"], [data-slot="textarea"]):where([aria-invalid="true"]) {
+  border-block-end: 2px solid var(--tp-seal);
+}
+.tf ::-webkit-calendar-picker-indicator { opacity: 0.6; }
+.tf :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="button"]):where(:disabled) {
+  border-color: transparent;
+}
+.tf [data-slot="field"][data-orientation="vertical"] { gap: 6px; }
+.tf [data-slot="field-label"] { font-weight: 600; }
+.tf [data-slot="button"][data-variant="destructive"]:enabled { box-shadow: var(--tp-shadow-fill); }
+/* The box and its tick look drawn by hand, as in the drawing. */
+.tf [data-slot="checkbox"] {
+  border: 1.7px solid var(--tp-ink-muted);
+  border-radius: 4px 6px 4px 7px / 6px 4px 7px 4px;
+  background: transparent;
+}
+.tf [data-slot="checkbox"][data-state="checked"] { color: var(--tp-done); }
+.tf [data-slot="checkbox"] svg { width: 17px; height: 17px; stroke-width: 3; }
+/* A checkbox that a screen still draws by itself looks the same until its builder uses the part. */
+.tf input[type="checkbox"]:where(:not([data-slot], .set-card *, [aria-hidden="true"])) {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  border: 1.7px solid var(--tp-ink-muted);
+  border-radius: 4px 6px 4px 7px / 6px 4px 7px 4px;
+  background: transparent;
+  color: var(--tp-done);
+}
+.tf input[type="checkbox"]:where(:not([data-slot], .set-card *, [aria-hidden="true"])):checked::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  clip-path: polygon(3% 52%, 17% 40%, 37% 63%, 84% 8%, 98% 20%, 39% 92%);
+}
+@media (forced-colors: active) {
+  .tf input[type="checkbox"]:where(:not([data-slot], .set-card *)) { appearance: auto; }
+}
+.tf [data-slot="switch"][data-state="unchecked"] { box-shadow: var(--tp-shadow-well); }
+
+/* A list: rows on the paper with thin lines, no box round a row. */
+.tf [data-slot="item-group"] {
+  border-block: 1px solid var(--tp-line);
+}
+.tf [data-slot="item-group"] > [data-slot="item"] {
+  min-height: 52px;
+  gap: 4px 15px;
+  padding: 10px 2px;
+  border: 0;
+  border-radius: 0;
+}
+.tf [data-slot="item-group"] > [data-slot="item"] + [data-slot="item"] {
+  border-block-start: 1px solid var(--tp-line);
+}
+/* The row someone has chosen lifts off the paper. */
+.tf [data-slot="item-group"] > [data-slot="item"][aria-current="true"] {
+  padding-inline: 12px;
+  border-radius: 9px;
+  background: var(--tp-card);
+  box-shadow: var(--tp-shadow-card);
+}
+/* Done is one ink stroke, drawn once. */
+.tf [data-slot="item"]:has([data-slot="checkbox"][data-state="checked"]) [data-slot="item-title"] {
+  position: relative;
+  color: var(--tp-ink-muted);
+}
+.tf [data-slot="item"]:has([data-slot="checkbox"]) [data-slot="item-title"] { position: relative; }
+.tf [data-slot="item"]:has([data-slot="checkbox"]) [data-slot="item-title"]::after {
+  content: "";
+  position: absolute;
+  inset: 49% -4px auto;
+  height: 4px;
+  background: var(--tp-ink);
+  clip-path: polygon(0 45%, 33% 21%, 96% 5%, 100% 34%, 62% 56%, 2% 91%);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.tf [data-slot="item"]:has([data-slot="checkbox"][data-state="checked"]) [data-slot="item-title"]::after {
+  transform: scaleX(1);
+  transition: transform 230ms var(--ease);
+}
+
+/* Views of one thing. The Links of ui.tsx with "segmented" look the same. */
+.tf [data-slot="tabs-list"][data-variant="default"] {
+  padding: 3px;
+  gap: 2px;
+  box-shadow: var(--tp-shadow-well);
+}
+.tf [data-slot="tabs-trigger"] { min-height: 38px; font-weight: 400; }
+.tf [data-slot="tabs-trigger"][data-state="active"] { color: var(--tp-ink); font-weight: 600; }
+
+/* A small word about something. Small corners, and never a second filled button. */
+.tf [data-slot="badge"] {
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 0.9375rem;
+}
+.tf [data-slot="badge"][data-variant="default"] { background: var(--tp-accent-wash); color: var(--tp-accent); }
+.tf [data-slot="badge"][data-variant="destructive"] {
+  background: transparent;
+  border-color: var(--tp-seal);
+  color: var(--tp-seal);
+}
+
+/* How far: a wooden bar, and the weight of the metronome on it. */
+.tf [data-slot="progress"] {
+  height: 10px;
+  margin-block: 7px;
+  overflow: visible;
+  clip-path: inset(-8px -9px);
+  background: linear-gradient(var(--tp-wood), var(--tp-wood-dark));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tp-wood-dark) 80%, var(--tp-ink)), inset 0 2px 1px -1px var(--tp-edge-light);
+}
+.tf [data-slot="progress-indicator"] { position: relative; background: transparent; }
+.tf [data-slot="progress-indicator"]::after {
+  content: "";
+  position: absolute;
+  inset: -5px -9px -5px auto;
+  width: 18px;
+  border-radius: 5px;
+  background: var(--tp-accent);
+  box-shadow: var(--tp-shadow-fill);
+}
+[data-zen-theme="dark"].tf [data-slot="progress-indicator"]::after { background: var(--tp-accent-wash); }
+/* Nothing in the Workspace moves in a rhythm. What waits comes up once and stands still. */
+.tf [data-slot="progress"][data-state="indeterminate"] > [data-slot="progress-indicator"] {
+  animation: tp-float 240ms var(--ease) 1;
+}
+.tf [data-slot="skeleton"] { animation: none; background: var(--tp-soft); }
+.tf svg.animate-spin { animation: none; }
+
+/* What floats. */
+.tf :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) { padding: 22px 24px; }
+.tf [data-slot="alert-dialog-header"] { place-items: start; text-align: start; }
+.tf [data-slot^="alert-dialog-"]:where(button) { min-height: 44px; font-size: 1.0625rem; }
+.tf [data-slot="sheet-content"] { padding: 6px 8px; }
+.tf [data-slot="tooltip-content"] { border: 1px solid var(--tp-line); font-size: 0.9375rem; }
+.tf [data-slot="tooltip-content"] > span:has(svg) { display: none; }
+.tf :is([data-slot="dropdown-menu-item"], [data-slot="context-menu-item"], [data-slot="dropdown-menu-sub-trigger"]) { min-height: 44px; }
+.tf :is([data-slot="dropdown-menu-label"], [data-slot="select-label"]) {
+  min-height: 0;
+  color: var(--tp-ink-muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.tf :is([data-slot="dropdown-menu-item"], [data-slot="select-item"])[data-disabled] {
+  opacity: 1;
+  color: var(--tp-ink-subtle);
+}
+.tf [role="menu"] { --color-destructive: color-mix(in srgb, var(--tp-seal) 78%, var(--tp-ink)); }
+.tf [data-slot="popover-title"] { font: 500 1.25rem / 1.2 var(--tp-font-serif); }
+.tf [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  padding: 8px 8px 8px 16px;
+  gap: 12px;
+  background: var(--tp-floating);
+  border-color: var(--tp-line);
+  border-block-end-color: var(--tp-edge-dark);
+  color: var(--tp-ink);
+  font: 400 1.0625rem / 1.4 var(--tp-font-sans);
+  box-shadow: inset 0 1px 0 var(--tp-edge-light), var(--tp-shadow-lift);
+}
+.tf [data-sonner-toast] [data-title] { font-weight: 400; }
+.tf [data-sonner-toast][data-styled="true"] [data-button] {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tp-accent);
+  font: 600 1.0625rem / 1.3 var(--tp-font-sans);
+}
+
+/* Empty, loading and "that went wrong" are one form: a short brush line, a sentence, one next step. */
+.tf [data-slot="empty"] { gap: 10px; padding-block: 6px; }
+.tf [data-slot="empty"]::before {
+  content: "";
+  width: 34px;
+  height: 5px;
+  background: var(--tp-line-strong);
+  clip-path: polygon(0 45%, 33% 21%, 96% 5%, 100% 34%, 62% 56%, 2% 91%);
+}
+.tf [data-slot="empty"][data-state="loading"]::before { background: var(--tp-accent); }
+.tf [data-slot="empty"][data-state="error"]::before { background: var(--tp-seal); }
+.tf [data-slot="empty"][data-state="error"] [data-slot="empty-description"] { color: var(--tp-ink); }
