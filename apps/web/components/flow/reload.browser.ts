@@ -102,6 +102,24 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       // Quick add writes through the SDK. Flow reads the same account's rows on refresh.
       await page.route(origin + "/api/database/records/tasks?*", async (route) => {
         const request = route.request();
+        if (request.method() === "GET") {
+          const params = new URL(request.url()).searchParams;
+          const { client, uid } = active;
+          if (params.get("user_id") !== "eq." + uid || params.get("deleted_at") !== "is.null") {
+            return route.fulfill({ status: 403, json: { message: "Invalid task scope" } });
+          }
+          const cursor = params.get("id")?.replace(/^gt\./, "") ?? "";
+          const tasks = (await client.list(uid, "tasks"))
+            .filter((task) => task._id > cursor)
+            .sort((a, b) => a._id.localeCompare(b._id))
+            .slice(0, Number(params.get("limit")))
+            .map((task) => ({
+              id: task._id, title: task.title, status: task.status, do_on: task.doOn ?? null,
+              due_at: task.dueAt ?? null, waiting_for: null, project_id: task.projectId ?? null,
+              updated_at: task.updatedAt,
+            }));
+          return route.fulfill({ json: tasks });
+        }
         if (request.method() !== "POST") return route.abort();
         const row = request.postDataJSON();
         const client = accounts.get(row.user_id);

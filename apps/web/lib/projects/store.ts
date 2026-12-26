@@ -150,11 +150,13 @@ export function liveStore(uid: string, mock: boolean): Live {
   return {
     async tasks() {
       const rows: ReturnType<typeof taskRow>[] = [];
+      // Bound the extra read across pages so a stalled request reaches Reload.
+      const signal = AbortSignal.timeout(15_000);
       let cursor: string | undefined;
       for (;;) {
         let query = db.from("tasks").select(columns).eq("user_id", uid).is("deleted_at", null);
         if (cursor) query = query.gt("id", cursor);
-        const { data, error, status } = await query.order("id", { ascending: true }).limit(100);
+        const { data, error, status } = await query.order("id", { ascending: true }).limit(100).abortSignal(signal);
         if (status === 401 || status === 403) fail("session");
         if (error || !Array.isArray(data)) fail("unavailable");
         const page = (data as Record<string, unknown>[]).map(taskRow);
