@@ -52,13 +52,11 @@ All project documentation lives under [`./docs/`](./docs/).
 - [`docs/HARD_RULES.md`](./docs/HARD_RULES.md) — non-negotiables. Read this first every session.
 - [`docs/CURSOR_RULES.md`](./docs/CURSOR_RULES.md) — expanded rules with rationale.
 - [`docs/CURSOR_PROMPTS.md`](./docs/CURSOR_PROMPTS.md) — prompt library for Cursor IDE and Cursor Cloud agents.
-- [`docs/brain/TASKS.md`](./docs/brain/TASKS.md) — master task list, owner-tagged.
+- [`docs/contracts/week-28-dec.md`](./docs/contracts/week-28-dec.md) — the build plan: what is built next, and how it is checked.
 - [`docs/SESSION_WORKFLOW.md`](./docs/SESSION_WORKFLOW.md) — `/whats-next` / `/tick-task` session flow.
 - [`docs/CI.md`](./docs/CI.md) — GitHub Actions jobs, required checks, frozen lockfile.
 - [`docs/MOBILE_EAS.md`](./docs/MOBILE_EAS.md) — Expo/EAS project, build profiles, secrets.
 - [`docs/REVENUECAT_SETUP.md`](./docs/REVENUECAT_SETUP.md) — subscription webhook and env vars.
-- [`docs/brain/PRDs/`](./docs/brain/PRDs/) — one PRD per public phase (1.0, 1.1, 1.5, 2.0, 3.0).
-- [`docs/brain/AGENT_SETUP/`](./docs/brain/AGENT_SETUP/) — Tempo-specific setup guides for Zo Computer, Twin.so, Pokee AI, and the overall agent handoff map.
 
 For project-agnostic agent workflow patterns that can be reused across other projects, see the separate `reusable-workflows/` folder distributed alongside this repo.
 
