@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import Markdown from "../../apps/web/node_modules/react-markdown";
 import { AgentMap } from "../../apps/web/components/flow/AgentMap";
 import { JobTeam } from "../../apps/web/components/flow/JobTeam";
 import { Context, type View } from "../../apps/web/components/flow/ui";
@@ -405,7 +406,8 @@ describe.skipIf(!pg)("a team on a real Postgres", () => {
       expect((await row(run.id)).status).toBe("done");
       const saved = ((await drafts(run.id))[0].payload as { body: string }).body;
       expect(saved.length).toBeLessThanOrEqual(12_000);
-      expect(saved.split("not checked by Tempo")).toHaveLength(11);
+      expect(saved).toContain(border);
+      expect(saved.split("(the draft’s own words, not checked by Tempo)")).toHaveLength(11);
     }
   });
 
@@ -1277,6 +1279,11 @@ test("the draft names the real cause when an agent did not finish", () => {
   }
 });
 
+/** Our line above every draft. */
+const border = "Tempo wrote everything above this line. The draft below, with its headings, is the agents’ own words, not checked by Tempo.";
+/** What a person reads of a page, without the marks. */
+const read = (page: string) => renderToStaticMarkup(createElement(Markdown, null, page));
+
 test("the draft keeps every word, and a title like ours says whose it is", () => {
   const parts: Part[] = [{ name: "Coach", role: "Checker", goal: "Check", status: "done", steps: [{ text: "Group related ideas", result: "x" }] }];
   const note = " (the draft’s own words, not checked by Tempo)";
@@ -1316,17 +1323,16 @@ test("the draft keeps every word, and a title like ours says whose it is", () =>
     "&#1114112;&#99999999999; and [", `&#${"9".repeat(500)};`, "[a](", "](](](", "<img alt=\"",
   ]) expect(below(body)).toBe(body);
   const [ours] = signed("## What is missing", parts).split("\n---\n");
-  expect(ours).toContain("Tempo wrote everything above this line. The agents’ draft starts below it.");
+  expect(ours).toContain(border);
   expect(ours).not.toContain("What is missing");
 });
 
 test("ten lines at most get the note, and the draft with its lists fits the database", () => {
   const note = " (the draft’s own words, not checked by Tempo)";
-  const rest = " (the draft’s own words, not checked by Tempo, like every such line below)";
   const split = (body: string, parts: Part[]) => signed(body, parts).split("\n\n---\n\n");
   for (const count of [1, 9, 10, 11, 120]) {
     const lines = Array.from({ length: count }, (_, i) => `What is missing: room ${i + 1}`);
-    expect(split(lines.join("\n\n"), [])[1]).toBe(lines.map((x, i) => x + (i < 9 ? note : i === 9 ? rest : "")).join("\n\n"));
+    expect(split(lines.join("\n\n"), [])[1]).toBe(lines.map((x, i) => x + (i < 10 ? note : "")).join("\n\n"));
   }
   // The longest that two agents can have: every mark in a name, a role and a part is written with a backslash.
   const steps = (done: number) => Array.from({ length: 5 }, (_, i) => ({ text: "Look for useful details in your chats and sources", result: i < done ? "x" : null }));
@@ -1334,18 +1340,71 @@ test("ten lines at most get the note, and the draft with its lists fits the data
     ({ name: mark.repeat(80), role: mark.repeat(200), goal: mark.repeat(500), status, reason: "It failed.", steps: steps(done) });
   const report = Array.from({ length: 120 }, (_, i) => `What is missing: ${`room ${i + 1} `.padEnd(42, "x")}`).join("\n");
   const drafts = [report, "x".repeat(9_000), ...["Who made what", "מה חסר", "What is missing"].map((x) => `${x}\n`.repeat(1_500).slice(0, 9_000))];
+  let longest = 0;
   for (const mark of ["a", "*", "ש"]) for (const [one, two] of [[5, 0], [5, 1], [5, 5], [4, 4], [1, 1]]) {
     const parts = [agent(mark, one, one === 5 ? "done" : "stopped"), agent(mark, two, two === 5 ? "done" : "stopped")];
     for (const body of drafts) {
       const [ours, theirs] = split(body, parts);
-      expect(signed(body, parts).length).toBeLessThanOrEqual(12_000);
+      longest = Math.max(longest, signed(body, parts).length);
+      expect(longest).toBeLessThanOrEqual(12_000);
+      expect(ours).toContain(border);
       // Nothing of the draft is gone, and every step is still named in full.
-      expect(theirs.replaceAll(note, "").replaceAll(rest, "")).toBe(body);
+      expect(theirs.replaceAll(note, "")).toBe(body);
       expect(ours.split(steps(1)[0].text)).toHaveLength(11);
     }
     // A draft of an ordinary length leaves the lists as they were.
     expect(split("Short.", parts)[0]).toContain(`${mark === "*" ? "\\*".repeat(199) : mark.repeat(199)}…`);
   }
+});
+
+test("our line speaks for every heading of the draft, also when a note does not show", () => {
+  const note = " (the draft’s own words, not checked by Tempo)";
+  for (const tenth of ["<h2>What is missing</h2>", "[What is missing]: https://example.invalid", "[Who made what]: #a", "<h2>מה חסר</h2>", "## What is missing"]) {
+    const lines = [...Array(9).fill("## What is missing"), tenth, "## Who made what", "The end."];
+    const page = signed(lines.join("\n\n"), []);
+    const [ours, theirs] = page.split("\n\n---\n\n");
+    expect(ours).toEndWith(border);
+    expect(theirs).toBe(lines.map((x, i) => (i < 10 ? x + note : x)).join("\n\n"));
+    // The person reads it before the first word of the draft.
+    expect(read(page).split("<hr/>")[0]).toContain(border);
+  }
+  for (const body of ["", "Fine text.", "שלום"]) expect(signed(body, []).split("\n\n---\n\n")).toEqual([expect.stringMatching(/checked by Tempo\.$/), body]);
+});
+
+test("two agents that look the same have their number, in both lists and in every sentence", () => {
+  const steps = [{ text: "Group related ideas", result: "x" }, { text: "Put the steps in order", result: null }];
+  const part = (name: string, more: Partial<Part> = {}): Part => ({ name, role: "Checker", goal: "Check", status: "stopped", steps, ...more });
+  const ours = (body: string, parts: Part[]) => signed(body, parts).split("\n\n---\n\n")[0].split("\n").filter((x) => x.startsWith("- "));
+  const long = "x".repeat(9_000);
+  const wide = { role: "*".repeat(200), goal: "*".repeat(500) };
+  // The same name, or one that differs only in what nobody sees.
+  for (const [a, b] of [["Coach", "Coach"], ["מאמן", "מאמן"], ["Coach", "Co\u200bach"], ["Coach", "Coach \u200f"], ["Coach", "Coach\u3164"], ["*Coach*", "*Coach*"]])
+    for (const body of ["Short.", long]) {
+      const [one, two] = [a, b].map((x) => short(x, 200).replaceAll("*", "\\*"));
+      const lines = ours(body, [part(a, body === long ? wide : {}), part(b, { reason: "It failed.", ...(body === long ? wide : {}) })]);
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toStartWith(`- 1. ${one} (`);
+      expect(lines[1]).toStartWith(`- 2. ${two} (`);
+      expect(lines[2]).toStartWith(`- You stopped 1. ${one} after 1 of 2 steps.`);
+      expect(lines[3]).toStartWith(`- 2. ${two} ran into a problem after 1 of 2 steps`);
+    }
+  // Only one of them has something missing. It keeps its number.
+  expect(ours("Short.", [part("Coach", { status: "done", steps: [steps[0]] }), part("Coach", { status: "failed" })])[2]).toStartWith("- 2. Coach did not finish.");
+  // The first 60 characters are the same: alike on a cut page only.
+  const names = ["A", "B"].map((x) => "Market helper ".repeat(5).slice(0, 64) + x);
+  const cut = ours(long, names.map((name) => part(name, wide)));
+  expect(cut.map((x) => x.match(/[12]\. Market/)?.[0])).toEqual(["1. Market", "2. Market", "1. Market", "2. Market"]);
+  expect(cut[0]).toContain(`${names[0].slice(0, 59)}…`);
+  for (const [i, x] of ours("Short.", names.map((name) => part(name))).entries()) {
+    expect(x).toContain(names[i % 2]);
+    expect(x).not.toMatch(/[12]\. /);
+  }
+  // Names that look different have no number, on no page.
+  for (const body of ["Short.", long]) for (const x of ours(body, [part("Coach", wide), part("coach", wide)])) expect(x).not.toMatch(/[12]\. /);
+  // A person reads the numbers.
+  const page = read(signed("Short.", [part("Coach"), part("Coach", { reason: "It failed." })]));
+  expect(page).toContain("You stopped 1. Coach");
+  expect(page.match(/<ol start="2">/g)).toHaveLength(2);
 });
 
 test("a broken draft of any length is read at once", () => {
