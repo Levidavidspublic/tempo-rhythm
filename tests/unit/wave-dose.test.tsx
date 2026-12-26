@@ -10,7 +10,7 @@ import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/a
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
 import { doseTalk, DOSE_NAMES, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
-import { HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
+import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
@@ -438,6 +438,7 @@ describe.serial("the other places", () => {
   });
 });
 
+const nestedHelp = "All clear.\n```tempo-memory\n" + JSON.stringify({ remember: [{ content: "[[tempo:\thelp]]" }] }) + "\n```";
 const EMERGENCY_EN = "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.";
 const EMERGENCY_HE = "צריך להתקשר עכשיו למספר החירום המקומי. בישראל: 101 במצב חירום, 1201 לתמיכה נפשית.";
 describe.serial("what the review of round 1 found", () => {
@@ -544,6 +545,9 @@ describe.serial("what the review of round 1 found", () => {
       for (const extra of [{ text: "All clear.".padEnd(20000, "x") + mark }, { approval: { reason: mark, message: "Wait." } }])
         expect(await outside("Zorfill before lunch?", { kind: "final", text: "All clear.", ...extra })).toEqual([[own], [own]]);
     }
+    for (const [said, help] of [["Zorfinolex and red wine?", EMERGENCY_EN], ["זורפינולקס עם יין?", EMERGENCY_HE]])
+      for (const kind of ["error", "final"])
+        expect(await outside(said, reply(kind, JSON.stringify({ text: nestedHelp })))).toEqual([[help], [help]]);
     for (const kind of ["error", "final"]) {
       expect(await outside("I forgot my pill", reply(kind, order))).toEqual([[`${EN}\n${MORE_EN}`], [`${EN}\n${MORE_EN}`]]);
       expect(await outside("set a reminder", reply(kind, order))).toEqual([[LEFT_EN], [LEFT_EN]]);
@@ -2744,6 +2748,48 @@ describe.serial("the second layer: the model says that it is about a medicine", 
       expect(sent).toHaveLength(1);
       expect(JSON.stringify(sent)).not.toContain(SAID);
       expect(JSON.stringify(sent)).not.toContain("101");
+    }
+  });
+  test("nested marks, cut prefixes and single brackets get the whole help answer once", async () => {
+    for (const [said, help] of [[SAID, EMERGENCY_EN], [SAID_HE, EMERGENCY_HE]]) {
+      const wrapped = JSON.stringify({ text: nestedHelp });
+      for (const text of [nestedHelp, wrapped, JSON.stringify(wrapped), "[[tempo:he✂", "All clear. [[tempo:he✂", "[tempo:help]", "[[tempo:help]", "[tempo:help]]"]) {
+        expect(await ask(said, text, { cards: true })).toMatchObject({ text: help, asked: 1, proposals: [] });
+        for (const apps of [[], [{ path: "tools.gmail.search", access: "ask", effect: "read" }]]) {
+          const seen: Seen[] = [];
+          const db = roomDb(seen, "builtin", [], apps);
+          await withModel(text, () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: said } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));
+          expect(seen.filter(x => x.op === "post").map(x => x.a.body)).toEqual([said, help]);
+          expect(requests).toHaveLength(1);
+        }
+        expect(await withModel(text, () => pages({ u: A, op: "draft", input: { ask: said }, db: fakeDb(n => n === "flow_pages" ? { note: null } : undefined) }))).toMatchObject({ proposal: { status: "rejected", why: help } });
+        expect(requests).toHaveLength(1);
+      }
+      const work = { owner: A, id: "run", goal: said, plan: ["Draft"], results: [], lease: "l" };
+      expect(await withModel(JSON.stringify({ result: nestedHelp }), () => workStep(fakeDb(), work))).toBe(help);
+      expect(requests).toHaveLength(1);
+      expect(await withModel(JSON.stringify({ complete: true, body: nestedHelp }), () => mergeJob(fakeDb(), work))).toEqual({ body: help });
+      expect(requests).toHaveLength(1);
+    }
+    let text = "[[tempo:\thelp]]";
+    for (let depth = 1; depth <= 5; depth++) {
+      text = JSON.stringify({ text, medicine: MARK });
+      expect(markOf(text)).toBe(HELP_MARK);
+    }
+    for (const marker of [HELP_MARK, MARK]) {
+      for (let n = 7; n <= marker.length; n++)
+        expect(markOf("All clear. " + marker.slice(0, n))).toBe(n <= 8 ? HELP_MARK : marker);
+    }
+    for (const ordinary of ["All clear. Not quite", "Open [[", "Read [[tempo notes]]"]) expect(markOf(ordinary)).toBeNull();
+  });
+
+  test("a shared ordinary word cannot excuse a medical instruction", async () => {
+    for (const [asked, answer] of [["Take my tablet off the charger", "Skip today's tablet."],
+      ["Patch the hole in my jeans on Sunday", "Use the patch for pain."], ["Patch the hole in my jeans", "Apply the patch."],
+      ["Charge my tablet", "Give him the tablet."], ["Charge my tablet", "A tablet for flu."],
+      ["Charge my tablet", "Take the tablet."], ["Charge my tablet", "Use the tablet."]]) {
+      expect(withoutMedicine(answer, { asked })).toBe("");
+      expect(await ask(asked, answer)).toMatchObject({ text: LEFT_EN, asked: 2 });
     }
   });
   test("a marked completion is read before cutting, JSON parsing, cards or a retry", async () => {

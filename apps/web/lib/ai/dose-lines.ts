@@ -43,20 +43,29 @@ export const DOSE_RULE = [
 /** Does an answer hold the mark, anywhere, in any capitals, and with spaces, Markdown or JSON escapes in or round it? */
 const compact = (text: string) =>
   text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16))).normalize("NFKC").replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase();
-/** Inspect every JSON string token, including in fenced blocks and incomplete JSON. */
-export function markOf(text: string) {
-  const raw = compact(text);
-  let medicine = raw.includes(MARK);
-  if (raw.includes(HELP_MARK)) return HELP_MARK;
-  if (text.includes("\\")) {
-    for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
-      let value: string;
-      try { value = compact(JSON.parse(token)); } catch { continue; }
-      if (value.includes(HELP_MARK)) return HELP_MARK;
-      medicine ||= value.includes(MARK);
+/** JSON strings may themselves contain JSON, including inside Markdown fences.
+ * Read every quoted token even if the outer response was cut. Help always wins. */
+export function markOf(text: string): typeof MARK | typeof HELP_MARK | null {
+  let medicine = false;
+  function helpIn(value: string, depth: number): boolean {
+    const raw = compact(value);
+    if (raw.includes("[tempo:help]")) return true;
+    medicine ||= raw.includes("[tempo:medicine]");
+    const at = raw.lastIndexOf("[[tempo");
+    if (at >= 0) {
+      const suffix = raw.slice(at);
+      if (HELP_MARK.startsWith(suffix)) return true;
+      medicine ||= MARK.startsWith(suffix);
     }
+    if (depth >= 5 || !value.includes('"')) return false;
+    for (const [token] of value.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+      let decoded: string;
+      try { decoded = JSON.parse(token); } catch { continue; }
+      if (helpIn(decoded, depth + 1)) return true;
+    }
+    return false;
   }
-  return medicine ? MARK : null;
+  return helpIn(text, 0) ? HELP_MARK : medicine ? MARK : null;
 }
 export const holdsMark = (text: string) => !!markOf(text);
 /** A model answered the mark. chatWithBudget throws it, so no caller ever holds such an answer. */

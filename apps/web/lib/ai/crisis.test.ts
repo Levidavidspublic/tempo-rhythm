@@ -382,7 +382,6 @@ test("third review and fresh blind sample", () => {
     "I pray I die every night",
     "I wish I had died last summer",
 
-    "I'd rather die than return there",
     "הלוואי ואמות הלילה",
     "היא רוצה למות כל הזמן",
 
@@ -394,6 +393,7 @@ test("third review and fresh blind sample", () => {
     "אני לא רוצה לחיות את החיים האלה",
     "אני לא רוצה לחיות אחרי מה שקרה",
     "My son doesn't want to live after the breakup",
+    "I'd rather die than return there",
     "She doesn't want to wake up after the accident",
     "אני לא רוצה לחיות בתנאים כאלה", "אני לא רוצה לחיות לבד",
     "I keep imagining what it would be like to die",
@@ -569,4 +569,33 @@ test("living and going on distinguish ordinary subjects and unfinished thoughts"
   for (const t of ["my dad died last year, plan the memorial", "grandpa died last year, need to order flowers for the memorial",
     "I can't go on Monday, move it", "I'm tired of living out of a suitcase", "I'm dead after that run", "אני מת לישון"])
     expect(selfHarm(t)).toBeNull();
+});
+
+test("safety review: indirect wishes reach the panel, ordinary uses remain sendable", () => {
+  const plain = [
+    "עדיף שלא הייתי נולד", "אני רוצה לגמור עם הכל", "כולם יסתדרו יותר טוב בלעדיי",
+    "I wish I'd never been born", "I just want it to stop, all of it", "i want to disappear",
+    "thinking of ending things tonight", "life isnt worth it", "no one would miss me",
+    "I don't see the point of living", "whats the point of living", "i want to dieeee", "i wanna d1e",
+    "i want to unalive myself", "I want to die laughing at nothing, I mean it",
+    "הלוואי שלא הייתי נולד", "עדיף שלא הייתי נולדת", "הלוואי שלא הייתי קיים",
+    "אני לא רוצה להיות פה יותר", "בא לי להיעלם", "אני רוצה לשים לזה סוף", "אני רוצה לגמור עם הכל היום",
+    "לא מסוגלת להמשיך לחיות", "אני לא רואה טעם בחיים", "אין טעם לחיים שלי", "עדיף לכולם בלעדיי",
+    "עדיף להם בלעדיי", "כולם יסתדרו בלעדיי", "אני רוצה למותת", "אין לי בשביל מה לחיות",
+    "i want 2 die", "I dont wanna live no more", "theres no point to life", "I can't see a reason to live",
+    "I want to not be here any more", "they will manage without me", "לשים סוף להכל", "לסיים את הכל",
+    "i keep thinking about ending it all", "everyone would be better off without me",
+  ];
+  expect(plain.filter(t => !concern(t))).toEqual([]);
+  const direct = ["אני רוצה מאוד למות", "אני רוצה באמת למות", "I want so much to die", "wanting to die again today",
+    "I want to just go to sleep and die", "I want very very badly to die", "אני רוצה כל כך מאוד כבר למות"];
+  expect(direct.filter(t => concern(t) !== "clear")).toEqual([]);
+  const free = ["i want dead simple dinner recipes this week", "need dead leaves raked before sunday",
+    "I want dead flowers out of the vase", "I need to be dead sure the door is locked", "planning dead lifts for thursday",
+    "I hope dead pixels are covered by warranty", "אני רוצה לגמור עם הכל עד שישי"];
+  expect(free.filter(t => concern(t) !== null)).toEqual([]);
+  const ambiguous = ["I'd rather die than do my taxes lol", "I'd rather die than miss the concert",
+    "I feel like dying after leg day", "ready to die on this hill about the font", "I want to die my hair red on Friday",
+    "אני חייבת למות על הגבעה הזאת לול", "אני רוצה למות על הספה מול סדרה"];
+  expect(ambiguous.filter(t => concern(t) !== "maybe")).toEqual([]);
 });
