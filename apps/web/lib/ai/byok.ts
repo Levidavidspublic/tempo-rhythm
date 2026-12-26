@@ -281,8 +281,8 @@ type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<strin
 
 /**
  * The BYOK lookup for provider.chat: the user's newest key whose model list has this model.
- * Returns null when there is none, or when the server key is missing (then built-in is used,
- * and the budget guard applies as usual).
+ * Returns null only when there is none (then built-in is used, and the budget guard applies as usual).
+ * A saved key that cannot be opened is an error: the words never move to Tempo's own provider without a word.
  */
 export function userEndpointResolver(
   db: Rpc,
@@ -295,13 +295,7 @@ export function userEndpointResolver(
     const out = await db("ai_key", { u: userId, op: "resolve", a: { model } });
     const k = out.key as StoredKey | null | undefined;
     if (!k?.sealed) return null;
-    let key: CryptoKey;
-    try {
-      key = await serverKey(env);
-    } catch {
-      return null;
-    }
-    const apiKey = await open(key, userId, k.id, k.sealed);
+    const apiKey = await open(await serverKey(env), userId, k.id, k.sealed);
     const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
     if (k.provider !== "custom") return endpoint;
     // Refused: the answer fails. It never moves to Tempo's own key without a word.
