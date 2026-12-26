@@ -1,0 +1,58 @@
+import { expect, spyOn, test } from "bun:test";
+import { crc32, deflateRawSync } from "node:zlib";
+import { skills } from "./skills";
+
+/** A ZIP with these texts in it, each as its own SKILL.md. */
+function zip(texts: Buffer[]) {
+  const [files, list]: [Buffer[], Buffer[]] = [[], []];
+  let offset = 0;
+  texts.forEach((text, i) => {
+    const name = Buffer.from(`s${i}/SKILL.md`), data = deflateRawSync(text);
+    const head = Buffer.alloc(30), entry = Buffer.alloc(46);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(name.length, 26);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(crc32(text), 16);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    files.push(head, name, data);
+    list.push(entry, name);
+    offset += 30 + name.length + data.length;
+  });
+  const end = Buffer.alloc(22), listed = Buffer.concat(list);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(texts.length, 8);
+  end.writeUInt16LE(texts.length, 10);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...files, listed, end]).toString("base64");
+}
+const skill = (size: number) => Buffer.from("---\nname: Plan\ndescription: Plans a day\n---\n".padEnd(size, "a"));
+const send = async (archives: string[]) => {
+  const saved: unknown[] = [];
+  const db = async (_name: string, args: Record<string, unknown>) => (saved.push((args.a as { items: unknown[] }).items.length), {});
+  const done = await skills("u", { op: "import", files: archives.map((data, i) => ({ name: `${i}.zip`, data })) }, db as never).then(() => true, () => false);
+  return { done, saved };
+};
+
+test("all ZIP files of one import share one budget, and nothing is unpacked beyond it", async () => {
+  const big = zip(Array.from({ length: 30 }, () => skill(131_000)));
+  let out = 0;
+  // What the import keeps in memory is what it reads as text.
+  const read = spyOn(TextDecoder.prototype, "decode");
+  try {
+    // 20 archives of 3.9 MB each, in a request of a few kilobytes.
+    expect(await send(Array.from({ length: 20 }, () => big))).toEqual({ done: false, saved: [] });
+    for (const [bytes] of read.mock.calls) out += (bytes as Uint8Array | undefined)?.byteLength ?? 0;
+  } finally {
+    read.mockRestore();
+  }
+  expect(out).toBeLessThan(4_100_000);
+});
+test("the count is one for all ZIP files too, and what fits is saved as before", async () => {
+  const many = zip(Array.from({ length: 251 }, () => skill(60)));
+  expect(await send([many, many])).toEqual({ done: false, saved: [] });
+  expect(await send([many])).toEqual({ done: true, saved: [251] });
+  expect(await send([zip([skill(60)]), zip([skill(131_000), skill(80)])])).toEqual({ done: true, saved: [3] });
+});
