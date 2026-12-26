@@ -17,6 +17,7 @@ import { HELP_MARK, MARK } from "../../apps/web/lib/ai/dose-lines";
 import { doseReply, leaveMedicine } from "../../apps/web/lib/ai/dose";
 import { fakePlan } from "../../apps/web/lib/ai/fakes/self";
 import { retiredGuard, tellsRetired, textWithoutRetired } from "../../apps/web/lib/ai/retired-guard";
+import { MODEL_INFO } from "../../apps/web/lib/ai/prices";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import {
@@ -504,7 +505,7 @@ async function online<T>(reply: (messages: ChatMessage[]) => string | Response |
   const real = globalThis.fetch;
   const set = { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" };
   const before = Object.fromEntries(Object.keys(set).map((key) => [key, process.env[key]]));
-  const sent: { messages: ChatMessage[]; max_tokens: number; tools?: unknown }[] = [];
+  const sent: { messages: ChatMessage[]; max_tokens: number; reasoning_effort?: string; tools?: unknown }[] = [];
   Object.assign(process.env, set);
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
@@ -722,7 +723,7 @@ describe("imported text is advice, never permission", () => {
       () => planned(w)
     );
     // No tool goes along, and the size of the answer is the server's.
-    for (const body of sent) expect([body.tools, body.max_tokens]).toEqual([undefined, 2000]);
+    for (const body of sent) expect([body.tools, body.max_tokens]).toEqual([undefined, 5000]);
     const wrote = w.calls.filter((c) => !["context", "retired", "words", "index", "load", "open_day", "resolve"].includes(String(c.op)) && c.name !== "ai_budget");
     expect(wrote.map((c) => `${c.name} ${c.op}`)).toEqual(["flow_self save_plan"]);
     const items = wrote[0].a.items as object[];
@@ -772,6 +773,161 @@ describe("without the model", () => {
     expect(w.calls.at(-1)).toMatchObject({ name: "flow_today", op: "suggest_day", u: A, a: { date: w.date } });
     expect(w.calls.at(-1)?.a).not.toHaveProperty("picks");
     expect(w.calls.some((c) => c.name === "flow_self")).toBe(false);
+  });
+});
+
+describe("the model thinks long", () => {
+  /** An answer that ran out of room, in the real shape. Thinking counts in the tokens. */
+  const cut = (content: string | null) =>
+    Response.json({ choices: [{ index: 0, message: { role: "assistant", content, reasoning_content: "Hm." }, finish_reason: "length" }], usage: { prompt_tokens: 2367, completion_tokens: 5000 } });
+  const good = () => answer(item({ start: soon(), minutes: 5 }));
+  const half = () => `${good().slice(0, -2)},{"task":"T2","sta`;
+  /** The clock of the server. Nothing here waits: `pass` moves the time, `expire` moves it to the end of the call that runs. */
+  async function timed<T>(run: (clock: { limits: number[]; pass: (ms: number) => void; expire: () => void }) => Promise<T>) {
+    const limits: number[] = [];
+    const stops: AbortController[] = [];
+    const real = Date.now.bind(Date);
+    let ahead = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => real() + ahead);
+    const timeout = spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      limits.push(ms);
+      stops.push(new AbortController());
+      return stops[stops.length - 1].signal;
+    });
+    try {
+      return await run({ limits, pass: (ms) => { ahead += ms; }, expire: () => { ahead += limits[limits.length - 1]; stops[stops.length - 1].abort(); } });
+    } finally {
+      clock.mockRestore();
+      timeout.mockRestore();
+    }
+  }
+  const saved = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.op === "save_plan");
+  const lost = { error: { code: "unavailable" } };
+
+  test("an empty or half answer is asked once more, with less thinking and a shorter order, and the plan comes", async () => {
+    for (const first of [null, "", half(), good(), "<think>Hm"]) {
+      const w = world();
+      let n = 0;
+      const { sent, out } = await online(() => (n++ ? good() : cut(first)), () => planned(w));
+      expect(out, String(first)).toMatchObject({ value: { proposals: [{ title: tasks[0].title }] } });
+      expect(sent.map((s) => [s.reasoning_effort, s.max_tokens])).toEqual([["medium", 5000], ["low", 5000]]);
+      expect(sent[1].messages.at(-1)?.content).toContain("one or two items");
+      // Everything the first call was given is there again, and nothing of the half answer.
+      expect(sent[1].messages.slice(0, -1)).toEqual(sent[0].messages);
+      expect(saved(w).length).toBe(1);
+    }
+  });
+  test("an empty answer that was not cut gets the shorter order too", async () => {
+    let n = 0;
+    const { sent, out } = await online(() => (n++ ? good() : ""), () => planned(world()));
+    expect(out).toHaveProperty("value.proposals.length", 1);
+    expect(sent.map((s) => s.reasoning_effort)).toEqual(["medium", "low"]);
+    expect(sent[1].messages.at(-1)?.content).toContain("one or two items");
+  });
+  test("cut twice: no card, no third call, and Suggest my day still works with the same model", async () => {
+    for (const text of [null, half()]) {
+      const w = world();
+      const { sent, out } = await online(() => cut(text), () => planned(w));
+      expect(out).toMatchObject(lost);
+      expect(sent.length).toBe(2);
+      expect(saved(w)).toEqual([]);
+      const other = await online(() => cut(text), () => today({ u: A, op: "suggest_day", input: { date: w.date }, db: paid(w.db) }));
+      expect(other.out).toHaveProperty("value");
+      expect(w.calls.at(-1)).toMatchObject({ name: "flow_today", op: "suggest_day" });
+    }
+  });
+  test("a good part stays when the second answer is cut", async () => {
+    let n = 0;
+    const w = world();
+    const { out } = await online(() => (n++ ? cut(null) : answer(item({ start: soon(), minutes: 5 }), item({ task: "T99" }))), () => planned(w));
+    expect(out).toHaveProperty("value.proposals.length", 1);
+  });
+  test("both calls fit in one minute: a slow first one is stopped, and the second gets what is left", async () => {
+    await timed(async ({ limits, expire }) => {
+      let n = 0;
+      const { sent, out } = await online(() => (n++ ? good() : (expire(), new Promise<Response>(() => {}))), () => planned(world()));
+      expect(out).toHaveProperty("value.proposals.length", 1);
+      expect(sent.map((s) => s.reasoning_effort)).toEqual(["medium", "low"]);
+      expect(limits.length).toBe(2);
+      expect(limits[0] + limits[1]).toBeLessThan(60_000);
+      expect(limits[1]).toBeGreaterThanOrEqual(20_000);
+    });
+  });
+  test("cut and then too slow: it ends inside the minute, with no card", async () => {
+    await timed(async ({ limits, pass, expire }) => {
+      let n = 0;
+      const w = world();
+      const from = Date.now();
+      const { sent, out } = await online(() => (n++ ? (expire(), new Promise<Response>(() => {})) : (pass(30_000), cut(half()))), () => planned(w));
+      expect(out).toMatchObject(lost);
+      expect([sent.length, limits.length]).toEqual([2, 2]);
+      expect(limits[1]).toBeLessThan(30_000);
+      expect(Date.now() - from).toBeLessThan(60_000);
+      expect(saved(w)).toEqual([]);
+    });
+  });
+  test("a call that was given up is not sent again behind our back", async () => {
+    await timed(async ({ expire }) => {
+      let n = 0;
+      const { sent, out } = await online(
+        () => (n++ ? good() : (expire(), new Response("busy", { status: 503 }))),
+        async () => {
+          const plan = await planned(world());
+          // The provider code waits half a second before it tries again.
+          await Bun.sleep(700);
+          return plan;
+        }
+      );
+      expect(out).toHaveProperty("value.proposals.length", 1);
+      expect(sent.length).toBe(2);
+    });
+  });
+  test("a mark in a cut answer still goes through, first or second", async () => {
+    for (const [mark, own] of [[HELP_MARK, doseReply("emergency", "a slow day")], [MARK, leaveMedicine("a slow day")]])
+      for (const before of [0, 1]) for (const text of [mark, `{"items":[{"task":"T1","why":"${mark.slice(0, -2)}`]) {
+        const w = world();
+        let n = 0;
+        const { sent, out } = await online(() => cut(n++ < before ? null : text), () => planned(w, "a slow day"));
+        expect(out, `${before} ${text}`).toEqual({ value: { own } });
+        expect(sent.length).toBe(before + 1);
+        expect(saved(w)).toEqual([]);
+      }
+  });
+  test("a medicine in the second answer reaches no card", async () => {
+    const w = world();
+    let n = 0;
+    const { out } = await online(() => (n++ ? answer(item({ task: null, title: "Take Ritalin", start: soon(), minutes: 5 })) : cut(null)), () => planned(w));
+    expect(out).toMatchObject(lost);
+    expect(saved(w)).toEqual([]);
+  });
+  test("the money for all the room is set aside before each call, inside the one limit of the day", async () => {
+    const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+    const row = MODEL_INFO[model];
+    const asked: { usd: number; cap: number }[] = [];
+    const w = world();
+    const db = (left: number): Rpc => async (name, args) => {
+      if (name !== "ai_budget") return w.db(name, args);
+      if (args.op !== "reserve") return { ok: true };
+      asked.push(args.a as { usd: number; cap: number });
+      return asked.length > left ? { ok: false } : { ok: true, hold: "h" };
+    };
+    const run = (left: number) =>
+      online(() => cut(null), () => {
+        process.env.TEMPO_DEFAULT_MODEL = model;
+        return self({ u: A, op: "plan_day", input: { date: w.date, text: morning, browserZone: NOON }, db: db(left) });
+      });
+    const { sent } = await run(2);
+    expect([sent.length, asked.length]).toEqual([2, 2]);
+    for (const { usd, cap } of asked) {
+      expect(cap).toBe(5);
+      expect(usd).toBeGreaterThanOrEqual((5000 * row.outPer1k) / 1000);
+      expect(usd).toBeLessThan(0.02);
+    }
+    // No room for the second one: it is never sent.
+    asked.length = 0;
+    const second = await run(1);
+    expect([second.sent.length, asked.length]).toEqual([1, 2]);
+    expect(second.out).toMatchObject(lost);
   });
 });
 

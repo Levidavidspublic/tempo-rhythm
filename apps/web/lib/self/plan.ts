@@ -266,18 +266,26 @@ export function readPlan(answer: string, g: Given): Read {
   return out;
 }
 
-/** Asks once, and once more with what was wrong. Null when neither answer has an item that fits. */
-export async function makePlan(g: Given, ask: (messages: ChatMessage[]) => Promise<string>): Promise<Read | null> {
+/** After an answer that never became whole: the same day again, and a smaller answer. Nothing was read, so nothing is sent back. */
+const SHORTER = 'Your last answer ran out of room or time. Think only briefly now. Send the JSON at once, with one or two items and a "why" of a few words.';
+
+/**
+ * Asks once, and once more with what was wrong. `ask` gives null when no whole answer came: cut, or too slow. The second
+ * time is `brief`: less thinking, because less time is left. Null when neither answer has an item that fits.
+ */
+export async function makePlan(g: Given, ask: (messages: ChatMessage[], brief: boolean) => Promise<string | null>): Promise<Read | null> {
   const messages = planMessages(g);
-  const answer = await ask(messages);
+  const answer = (await ask(messages, false)) ?? "";
   const first = readPlan(answer, g);
   if (!first.problems.length) return first;
-  const again = await ask([
-    ...messages,
-    { role: "assistant", content: answer.slice(0, 8000) || "{}" },
-    { role: "user", content: `Some of that can't be used.\n${first.problems.slice(0, 6).join("\n")}\nSend the whole JSON again with these fixed.` },
-  ]).then(
-    (text) => readPlan(text, g),
+  const more: ChatMessage[] = answer.trim()
+    ? [
+        { role: "assistant", content: answer.slice(0, 8000) },
+        { role: "user", content: `Some of that can't be used.\n${first.problems.slice(0, 6).join("\n")}\nSend the whole JSON again with these fixed.` },
+      ]
+    : [{ role: "user", content: SHORTER }];
+  const again = await ask([...messages, ...more], true).then(
+    (text) => readPlan(text ?? "", g),
     // The good part of the first answer is still good. Not when the model says that this needs help or is about a medicine.
     (error) => {
       if (error instanceof MarkError) throw error;
