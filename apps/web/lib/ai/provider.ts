@@ -174,6 +174,8 @@ async function postOnce(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<Sent> {
+  // Stopped before it went out, or in the wait before a second try.
+  signal?.throwIfAborted();
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {

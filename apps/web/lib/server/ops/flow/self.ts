@@ -18,7 +18,9 @@ import { liveProvider } from "../chat";
 import type { Input, Rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 
-/** The whole wait, with two seconds of the minute left to save the cards. After that "Suggest my day" is the quicker way. */
+/** The whole request, saving too. A save that is not back by then may still have made its cards: the screen reads them again. */
+const REQUEST_MS = 59_500;
+/** The wait for the AI. After that "Suggest my day" is the quicker way. */
 const PATIENCE_MS = 58_000;
 /** The first answer has to be there by then, so that the second one has at least twenty seconds. */
 const FIRST_MS = 37_000;
@@ -75,34 +77,46 @@ async function held(db: Rpc, u: string): Promise<{ held: Held[]; unknown: boolea
   };
 }
 
+/** Not started when no time is left, and not waited for after that. */
+async function within<T>(left: number, work: () => Promise<T>): Promise<T> {
+  if (left <= 0) throw new ProviderError("timeout");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new ProviderError("timeout")), left); });
+  try {
+    return await Promise.race([late, work()]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * One answer for the plan, or null when no whole one came in time. A cut JSON is thrown away in chatWithBudget, after the
- * help and medicine marks in it were read, so a MarkError always goes on. `until` is the end of the whole wait.
+ * help and medicine marks in it were read. A mark counts from the moment the model gave it, so no clock can take it away.
  */
 async function askPlan(db: Rpc, userId: string, messages: ChatMessage[], brief: boolean, until: number): Promise<string | null> {
   const left = until - Date.now();
-  const signal = AbortSignal.timeout(Math.max(0, brief ? left : Math.min(FIRST_MS, left)));
-  const late = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new ProviderError("timeout")), { once: true }));
-  const live = liveProvider(db, process.env);
-  const sleep = async (ms: number) => {
-    await live.sleep(ms);
-    // Nobody waits for it any more, so it is not sent and paid for again.
-    signal.throwIfAborted();
-  };
+  if (left <= 0) return null;
+  const signal = AbortSignal.timeout(brief ? left : Math.min(FIRST_MS, left));
+  let marked: (error: MarkError) => void = () => {};
+  const stop = new Promise<never>((_, no) => {
+    marked = no;
+    signal.addEventListener("abort", () => no(new ProviderError("timeout")), { once: true });
+  });
   try {
     const call = chatWithBudget(
       { userId, intensity: brief ? "fast" : "think", json: true, maxTokens: PLAN_TOKENS, messages, signal },
-      { ledger: rpcLedger(db), deps: { ...live, sleep } }
+      { ledger: rpcLedger(db), deps: liveProvider(db, process.env), marked }
     );
-    return (await Promise.race([late, call])).text;
+    return (await Promise.race([stop, call])).text;
   } catch (error) {
     if (error instanceof ProviderError && (error.code === "bad_response" || error.code === "timeout")) return null;
     throw error;
   }
 }
 
-async function planDay(db: Rpc, u: string, input: Input) {
-  const until = Date.now() + PATIENCE_MS;
+async function planDay(all: Rpc, u: string, input: Input) {
+  const start = Date.now();
+  const db: Rpc = (name, args) => within(start + REQUEST_MS - Date.now(), () => all(name, args));
   const { date, browserZone } = input;
   const written = input.text ?? "";
   if (typeof date !== "string" || !validDay(date) || typeof written !== "string" || written.length > MAX_MORNING) return fail("validation");
@@ -141,7 +155,7 @@ async function planDay(db: Rpc, u: string, input: Input) {
   const plan = await makePlan(
     { day, tasks, memories: fitting(known, about, weekday), skills, words: own, dial: dialMessage(readDial(byDay.dial)), text, now, retired: retired.wordings },
     (messages, brief) => {
-      const ask = (all: ChatMessage[]) => askPlan(db, u, all, brief, until);
+      const ask = (asked: ChatMessage[]) => askPlan(db, u, asked, brief, start + PATIENCE_MS);
       return isFakeMode(process.env) ? withFakePlan(messages, ask) : ask(messages);
     }
   );

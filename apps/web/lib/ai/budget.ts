@@ -124,6 +124,8 @@ export type BudgetOptions = {
   app?: string;
   /** Only for a job. */
   keepsMedicine?: true;
+  /** Told of a mark the moment the model gives it. The error itself comes after the usage is written. */
+  marked?: (error: MarkError) => void;
 };
 
 const liveEnvDeps = (): ProviderDeps => ({
@@ -167,6 +169,11 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
       state.refused = error;
       throw error;
     }
+    if (init.signal?.aborted) {
+      // Stopped while the money was set aside. It never went out, so it costs nothing.
+      await free();
+      init.signal.throwIfAborted();
+    }
     let response: Response;
     try {
       response = await deps.fetch(url, init);
@@ -181,10 +188,14 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
   return { state, send };
 }
 
+function markIn(out: ChatOutput): MarkError | null {
+  const mark = markOf(out.text);
+  return mark && new MarkError(mark === HELP_MARK ? "help" : "medicine");
+}
 /** The second layer: the model says that this is about a medicine. It was paid for, and nobody gets the answer. */
 function unmarked(out: ChatOutput): ChatOutput {
-  const mark = markOf(out.text);
-  if (mark) throw new MarkError(mark === HELP_MARK ? "help" : "medicine");
+  const mark = markIn(out);
+  if (mark) throw mark;
   return out;
 }
 
@@ -216,6 +227,8 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     if (paid?.state.refused) throw paid.state.refused;
     throw error;
   }
+  const mark = markIn(out);
+  if (mark) options.marked?.(mark);
   // An answer always has a cost. When the provider does not count it, all that was set aside is charged.
   const uncounted = out.tokensIn + out.tokensOut === 0;
   const hold = paid?.state.hold;
@@ -233,7 +246,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     },
     hold ? { hold } : undefined
   );
-  unmarked(out);
+  if (mark) throw mark;
   // Half a JSON is no answer, also when it can be read. It was paid for all the same.
   if (out.cut && input.json) throw new ProviderError("bad_response");
   return out;

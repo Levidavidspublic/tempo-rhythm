@@ -893,6 +893,90 @@ describe("the model thinks long", () => {
         expect(saved(w)).toEqual([]);
       }
   });
+  /** The database with one call of the money ledger that takes its time. */
+  const slowly = (w: ReturnType<typeof world>, op: string, wait: () => Promise<void>): Rpc => async (name, args) => {
+    if (name !== "ai_budget") return w.db(name, args);
+    if (args.op === op) await wait();
+    return { ok: true, hold: "h" };
+  };
+  const press = (w: ReturnType<typeof world>, db: Rpc, text = "a slow day") => self({ u: A, op: "plan_day", input: { date: w.date, text, browserZone: NOON }, db });
+
+  test("a mark that the model gave is never lost to the clock, also when the write of the usage is slow, fails or never ends", async () => {
+    const [help, dose] = [doseReply("emergency", "a slow day"), leaveMedicine("a slow day")];
+    const endings = [() => Bun.sleep(15), () => Promise.reject(new Error("down")), () => new Promise<void>(() => {})];
+    for (const [mark, own] of [[HELP_MARK, help], [MARK, dose]]) for (const before of [0, 1]) for (const [i, end] of endings.entries())
+      await timed(async ({ expire }) => {
+        const w = world();
+        let n = 0;
+        let writes = 0;
+        const { sent, out } = await online(
+          () => (n++ === before ? cut(mark) : n <= before ? cut(null) : good()),
+          () => press(w, slowly(w, "record", async () => {
+            if (writes++ !== before) return;
+            expire();
+            await end();
+          }))
+        );
+        expect(out, `${mark} ${before} ${i}`).toEqual({ value: { own } });
+        expect(sent.length).toBe(before + 1);
+        expect(saved(w)).toEqual([]);
+      });
+  });
+  test("saving counts in the minute too: a slow save is not waited for, and says the calm thing", async () => {
+    await timed(async ({ pass }) => {
+      const w = world();
+      let n = 0;
+      const from = Date.now();
+      const db: Rpc = async (name, args) => {
+        if (args.op === "save_plan") await Bun.sleep(3000);
+        return paid(w.db)(name, args);
+      };
+      const { out } = await online(() => (n++ ? (pass(20_900), good()) : (pass(36_900), cut(null))), () => press(w, db));
+      expect(n).toBe(2);
+      expect(Date.now() - from).toBeLessThan(60_000);
+      expect(out).toMatchObject(lost);
+    });
+  });
+  test("a slow read counts in the minute, and after it no model is asked and nothing is saved", async () => {
+    await timed(async ({ pass }) => {
+      const w = world();
+      const db: Rpc = async (name, args) => {
+        if (args.op === "index") pass(59_600);
+        return paid(w.db)(name, args);
+      };
+      const { sent, out } = await online(() => good(), () => press(w, db));
+      expect(out).toMatchObject(lost);
+      expect(sent).toEqual([]);
+      expect(saved(w)).toEqual([]);
+    });
+  });
+  test("a try that has ended sends nothing more: not without the thinking field, and not after money was set aside", async () => {
+    for (const op of ["release", "reserve"])
+      await timed(async ({ expire }) => {
+        const w = world();
+        let n = 0;
+        let slow = 0;
+        const freed: unknown[] = [];
+        const ledger = slowly(w, op, async () => {
+          if (slow++) return;
+          expire();
+          await Bun.sleep(20);
+        });
+        const db: Rpc = (name, args) => (args.op === "release" && freed.push(args.a), ledger(name, args));
+        const { sent, out } = await online(
+          () => (n++ || op === "reserve" ? good() : new Response("reasoning unsupported", { status: 400 })),
+          async () => {
+            const plan = await press(w, db);
+            await Bun.sleep(100);
+            return plan;
+          }
+        );
+        expect(out).toHaveProperty("value.proposals.length", 1);
+        expect(sent.map((s) => s.reasoning_effort), op).toEqual(op === "release" ? ["medium", "low"] : ["low"]);
+        // What was set aside for a call that never went out is free again.
+        expect(freed.length).toBe(1);
+      });
+  });
   test("a medicine in the second answer reaches no card", async () => {
     const w = world();
     let n = 0;
