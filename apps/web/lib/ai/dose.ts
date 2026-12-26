@@ -23,7 +23,7 @@ const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=
 // UUIDs and block IDs can spell B12 or 1MG. Keep one word between their neighbours
 // in the reading only, so links, prompts and saved text keep their original IDs.
 const IDENTIFIER = /(?<![\p{L}\p{N}_])(?:[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}|blk_[0-9A-HJKMNP-TV-Z]{26})(?![\p{L}\p{N}_])/gu;
-const maskIds = (text: string) => text.length < 30 ? text : text.replace(IDENTIFIER, "identifier");
+const maskIds = (text: string) => text.length < 30 ? text : text.replace(IDENTIFIER, " identifier ");
 const plain = (input: string, mark: " " | "" | "join" = " ") => {
   const masked = maskIds(input);
   const text = mark === "join" ? masked.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, "") : masked;

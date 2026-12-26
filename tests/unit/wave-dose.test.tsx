@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/serv
 import { AnswerText, ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
 import { crisis, conversationRoute, emergencyAnswer } from "../../apps/web/lib/ai/crisis";
 import { withoutRows } from "../../apps/web/lib/ai/dose-rows";
-import { doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
+import { doseTalk, DOSE_NAMES, medicineFree, namesMedicine, NOUNS, route, saysMedicine, withoutMedicine, withoutMedicineIn } from "../../apps/web/lib/ai/dose";
 import { parseReply } from "../../apps/web/lib/server/ops/room-adapters/webhook";
 import { markOf, HELP_MARK, DOSE_RULE, holdsMark, LINES, MARK } from "../../apps/web/lib/ai/dose-lines";
 import type { ChatMessage } from "../../apps/web/lib/ai/provider";
@@ -424,6 +424,21 @@ describe.serial("the other places", () => {
   const block = "blk_01MASEZ5J6JQ1MG9YPNW66DMY7";
   for (const id of [unlucky.replace("b12f", "c12f"), unlucky, block]) {
     const url = "https://docs.example/d/" + id;
+    for (const text of [
+      `Take Rit**alin**${id} now.`, `r*italin*${id}`, `[Rit**alin**${id}](/n/x)`,
+      `pi**lls**${id}`, `I took 20 pi**lls**${id}`, `ריט**לין**${id}`,
+      `${id}**Rit**alin`, `${id}**ריט**לין`,
+    ]) {
+      test("medicine touching an identifier survives Markdown removal: " + text, () => {
+        expect(namesMedicine(text)).toBe(true);
+        expect(withoutMedicine(text)).toBe("");
+        expect(medicineFree([{ title: text }])).toEqual([]);
+        expect(withoutMedicineIn([{ role: "user", content: text }])).toEqual([{ role: "user", content: "" }]);
+      });
+    }
+    test("dose touching an identifier keeps its unit " + id, () => {
+      expect(saysMedicine("400 I.U." + id, "my pills")).toBe(true);
+    });
     test("identifier in a linked page survives a draft " + id, async () => {
       const body = `# Tiles\n\n- [Garden](/notes/${id})`;
       const after = "Intro\n" + body;
