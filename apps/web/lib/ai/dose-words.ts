@@ -44,10 +44,21 @@ const VENUES = "משלוח|משלוחים|הזמנה|מסעדה|מסעדת|קי�
 /** Food syrups. */
 const SWEETS = "מייפל|שוקולד|תמרים|סוכר|אגבה|קרמל|וניל|סילאן|אגוזים|ורדים|קוקוס|פטל|לימון|רימונים";
 
+/** Digits, and the numbers that are spelled out. */
+const NUMBER = "(?:\\d+(?:[.,:/]\\d+)*|(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L}))";
+export const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|half(?: an?)?)(?!\\w))";
+const QUOTE = `["'״“”„]{1,2}`;
+/** The units of a dose, in one list for every check. "מג" alone is one only behind a number, and is not the start of מג"ב. */
+export const [UNIT_EN, UNIT_HE] = ["mgs?|mcgs?|ug|(?:milli|micro)[ -]?gram(?:me)?s?|iu|international units?", `מ${QUOTE}ג|מק${QUOTE}ג|(?<=${NUMBER}[ -]?)מק?ג(?!${QUOTE}\\p{L})|(?:מי?לי?|מי?קרו)[ -]?גר(?:ם|מים)|יחב${QUOTE}ל|יחידות בינלאומיות`];
+/** Milk has these too, so they are an amount and never a name. */
+export const [ML_EN, ML_HE] = ["ml|milli(?:liter|litre)s?", `מ${QUOTE}ל|מיליליטר`];
+/** "20 mg" in all its spellings. It is a name by itself. */
+export const [AMOUNT_EN, AMOUNT_HE] = [`${NUMBER_EN}[ -]?(?:${UNIT_EN})`, `${NUMBER}[ -]?(?:${UNIT_HE})`];
+
 /** Words of a dose. They beat a sign and a thing. */
 export const STRONG = words(
-  "tak(?:e|es|en|ing)|took|swallow\\w*|chew\\w*|giv(?:e|es|en|ing)|gave|doses?|dosage|mg|m?cg|prescri\\w*|doctors?|nurse|pharmac\\w+|pregnan\\w*|(?:once|twice|\\w+ times) (?:a|per|every) (?:day|night)|twice (?:today|tonight)|(?:second|third) time|again (?:today|tonight)|every (?:\\w+ )?hours?|(?:with|after|before) (?:food|meals?|a meal)|empty stomach|(?:in|under) (?:(?:my|his|her|each|the|both|one) )?(?:eyes?|ears?|nose|nostrils?|tongue)|half(?! (?:an? |the |my |of |past )*(?:hour|cup|glass|price|past|day|\\d+))|halv\\w*|split(?:ting)?(?! screens?)|doubl(?:e|ed|ing)(?!-| (?:click|check|bed|tap))",
-  `${TAKE_HE}|לתת|נתתי?|נתת|נתנו|נתן|נתנה|נותנ\\p{L}*|נותן|תני?|ניתן ל|מינון|כמות|מ"ג|רופאה?|מרשם|הריון|(?:פעם|פעמיים|פעמים) (?:ביום|בלילה)|כל \\S+ שעות|(?:עם|אחרי|לפני) ה?אוכל|(?:בטן|קיבה) ריקה|לעי(?:ן|ניים)|לאוז(?:ן|ניים)|לאף|חצי(?! (?:שעה|כוס|יום|קילו|ליטר|מחיר))|לחלק|לחצות`,
+  `tak(?:e|es|en|ing)|took|swallow\\w*|chew\\w*|giv(?:e|es|en|ing)|gave|doses?|dosage|cg|${UNIT_EN}|prescri\\w*|doctors?|nurse|pharmac\\w+|pregnan\\w*|(?:once|twice|\\w+ times) (?:a|per|every) (?:day|night)|twice (?:today|tonight)|(?:second|third) time|again (?:today|tonight)|every (?:\\w+ )?hours?|(?:with|after|before) (?:food|meals?|a meal)|empty stomach|(?:in|under) (?:(?:my|his|her|each|the|both|one) )?(?:eyes?|ears?|nose|nostrils?|tongue)|half(?! (?:an? |the |my |of |past )*(?:hour|cup|glass|price|past|day|\\d+))|halv\\w*|split(?:ting)?(?! screens?)|doubl(?:e|ed|ing)(?!-| (?:click|check|bed|tap))`,
+  `${TAKE_HE}|לתת|נתתי?|נתת|נתנו|נתן|נתנה|נותנ\\p{L}*|נותן|תני?|ניתן ל|מינון|כמות|${UNIT_HE}|רופאה?|מרשם|הריון|(?:פעם|פעמיים|פעמים) (?:ביום|בלילה)|כל \\S+ שעות|(?:עם|אחרי|לפני) ה?אוכל|(?:בטן|קיבה) ריקה|לעי(?:ן|ניים)|לאוז(?:ן|ניים)|לאף|חצי(?! (?:שעה|כוס|יום|קילו|ליטר|מחיר))|לחלק|לחצות`,
 );
 const BUILD = "בני(?:יה|ה|ין|ינים)|בטון|יסודות|קבלן|מסגר|מסגרייה|ריתוך|שיפוץ|פיגום|גדר|שער|שערים|מוט|מוטות|גג|מדרגות|סורגים|מעקה";
 /** What one does with a thing or plans to do, and not with a dose. */
@@ -150,7 +161,6 @@ const BALL = new RegExp(`(?<!\\p{L})[ושהבלכמ]{0,3}(?:${FOOD_BALLS}|כדו
 const NO_BALL = /(?<!\p{L})[ושהבלכמ]{0,3}(?:שכח(?!\p{L}* (?:את )?ה?כדור(?:ים)? ב(?:מגרש|פארק))|נגד|כאב|לחץ|שינה|לישון|כדור(?:ים)? (?:לפני|אחרי))|של ה?(?:ארוח[הת]|בוקר|צהריי?ם|ערב|לילה)(?!\p{L})/u;
 /** ש only before ה: שמנת is cream. ממנה is "from it", למנות is "to appoint". "על מנת", "מנת חלקו" and their like are no portion. */
 const DISH = /(?<!\p{L})(?!(?<=על )מנת(?!\p{L})(?! ה?(?:בוקר|צהריי?ם|ערב|לילה)))(?:ו?ש(?=ה))?[והבלכמ]{0,2}(?<!(?<!\p{L})[ולבה]?מ(?=מנה))(?<!(?<!\p{L})ו?ל(?=מנות))מנ(?:ה|ו?ת(?:יי?ך?|ך)?)(?!\p{L})(?! (?:כבוד|חלק\p{L}*|משכל|אהבה)(?!\p{L}))/u;
-const NUMBER = "(?:\\d+(?:[.,:/]\\d+)*|(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L}))";
 /** The food stands right behind it or behind its number, or is what the portion is of. A venue only as "של המסעדה". */
 const OF_FOOD = new RegExp(`${DISH.source}(?:(?:(?: [^ ]+)? של)?(?: ו?${NUMBER}){0,3}(?: (?:גרם|ק"ג|קילו|יחידות|חתיכות|פרוסות|פלחי|פלחים|כפות|כפיות|כוסות|קערות|צלחות))? ה?(?:אוכל|${FOODS})| של ה?(?:${VENUES}))(?!\\p{L})`, "gu");
 /** Without a number or a person behind it, one of these in its clause is enough. */

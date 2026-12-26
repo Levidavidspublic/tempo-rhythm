@@ -618,7 +618,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     const at = item.startsAtMs;
     const eventRow = asEvent(item);
     const label =
-      at == null ? "All day" : cal.time(at) + " to " + cal.time(at + duration(item) * minute);
+      at == null ? "All day" : clock.time(at) + " to " + clock.time(at + duration(item) * minute);
     if (at == null)
       return (
         <Button className="text" onClick={() => eventRow && openEvent(eventRow)}>
@@ -905,10 +905,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
             <DraftComparison
               saved={{
                 title: draft.existing.title,
-                times: Object.values(blockFields(draft.existing)).slice(1).join(" · "),
+                times: Object.values(blockFields(draft.existing)).slice(1).map(clock.wall).join(" · "),
               }}
               title={draft.restored.title}
-              times={[draft.restored.date, draft.restored.time, draft.restored.length].join(" · ")}
+              times={[draft.restored.date, clock.wall(draft.restored.time), draft.restored.length].join(" · ")}
               keep={() => chooseBlock(true)}
               useSaved={() => chooseBlock(false)}
             />

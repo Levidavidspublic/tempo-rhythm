@@ -537,7 +537,7 @@ export const steps: AreaStep[] = [
         const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
         const cal = calendar(zone);
         const start = Number(block.starts_at_ms);
-        await expect(row).toContainText(cal.time(start) + " to " + cal.time(Number(block.ends_at_ms)));
+        await expect(row).toContainText(await displayedTime(page, start, zone) + " to " + await displayedTime(page, Number(block.ends_at_ms), zone));
         const day = new Intl.DateTimeFormat("en-GB", {
           timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
         }).format(start);
@@ -883,6 +883,12 @@ export const steps: AreaStep[] = [
       const accepted = page.locator(".proposal-card[data-status=accepted]").filter({ hasText: revised });
       await expect(accepted).toContainText(move ? "tomorrow" : "today", { useInnerText: true });
       const row = move ? accepted : page.locator("[data-move-id='" + saved.id + "']");
+      if (!move) {
+        // Where three things meet, the third is behind "+1 more".
+        const more = page.locator(`[data-more~="${saved.id}"]`);
+        await expect(row.or(more)).toHaveCount(1);
+        if (await more.count()) await more.click();
+      }
       await expect(row).toContainText(revised);
       await row.scrollIntoViewIfNeeded();
       console.log(width, scenario, plan, preference, 200, before, "to", before + 1, saved.day);

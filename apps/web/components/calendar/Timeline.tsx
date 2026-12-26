@@ -4,6 +4,11 @@ import { words } from "@/lib/time/words";
 import { Button } from "../flow/ui";
 
 export const scale = 1.6;
+/** The label "Now" is drawn over the rule. An hour this close to it, in pixels, has no number: both would touch. */
+const above = 38;
+const below = 16;
+/** The label stands 13 pixels above its line and is 24 high. At either end of the day it stays inside. */
+const badge = (top: number, height: number) => Math.min(Math.max(-13, -2 - top), height - top - 26);
 const weekday = new Intl.DateTimeFormat("en", {
   weekday: "short",
   day: "numeric",
@@ -128,9 +133,11 @@ export function Timeline({
             >
               {Array.from({ length: Math.ceil(minutes / 60) }, (_, h) => {
                 const at = start + h * 60 * minute;
+                const past = ((now - at) / minute) * scale;
+                const covered = date === first && date === today && past > -below && past < above;
                 return (
                   <div key={at} className="cal-hour" style={{ top: h * 60 * scale }}>
-                    {showClock && <span>{cal.time(at)}</span>}
+                    {showClock && <span data-covered={covered}>{clock.hour(at)}</span>}
                   </div>
                 );
               })}
@@ -164,7 +171,7 @@ export function Timeline({
               })}
               {date === today && now >= start && now < end && (
                 <div className="cal-now" style={{ top: ((now - start) / minute) * scale }}>
-                  <span>Now</span>
+                  <span style={{ top: badge(((now - start) / minute) * scale, minutes * scale) }}>Now</span>
                 </div>
               )}
               {lanes(items, start, end, single).map(
@@ -175,13 +182,13 @@ export function Timeline({
                         key={item.id}
                         className="cal-more"
                         data-shifted={shifted}
-                        title={cal.time(item.startsAtMs!)}
+                        title={clock.time(item.startsAtMs!)}
                         style={{ top }}
                         onClick={() => more(date)}
                       >
                         +{hidden}
                         <span className={single && !shifted ? undefined : "sr-only"}> more</span>
-                        {shifted && <span>{cal.time(item.startsAtMs!)}</span>}
+                        {shifted && <span>{clock.time(item.startsAtMs!)}</span>}
                       </Button>
                     ) : null
                   ) : (
