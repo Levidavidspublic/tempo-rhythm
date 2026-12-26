@@ -93,15 +93,16 @@ async function planDay(db: Rpc, u: string, input: Input) {
     find(`${DAY_WORDS} ${weekday}`),
     about.trim() ? find(about) : null,
     ownWords(db, u, guard),
-    db("connect_library", { u, op: "index", a: {} }).catch(() => ({ items: [] })),
+    flowSql(db, "connect_library", u, "index", {}),
   ]);
   const known = [byText, byDay].flatMap((raw) => (raw ? medicineFree(contextWithoutRetired(raw, retired).memories) : [])) as Row[];
+  if (!Array.isArray(index.items)) return fail("unavailable");
   const skills = [];
   for (const skill of fittingSkills(medicineFree(withoutRetired(rows<SkillRow>(index.items), retired.wordings)), about)) {
-    const loaded = await db("connect_library", { u, op: "load", a: { id: skill.id, description: skill.description } }).catch(() => null);
-    const body = loaded?.body;
+    const { body } = await flowSql(db, "connect_library", u, "load", { id: skill.id, description: skill.description });
+    if (typeof body !== "string") return fail("unavailable");
     // A skill that repeats an old fact or names a medicine is held back whole, like a memory.
-    if (typeof body === "string" && medicineFree([body]).length && !tellsRetired(`${skill.name}: ${body}`, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
+    if (medicineFree([body]).length && !tellsRetired(`${skill.name}: ${body}`, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
   }
   const signal = AbortSignal.timeout(PATIENCE_MS);
   const plan = await makePlan(

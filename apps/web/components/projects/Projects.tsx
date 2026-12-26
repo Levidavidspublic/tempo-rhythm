@@ -339,7 +339,7 @@ function OneProject({
           {tasks.map((task) => (
             <div key={task._id}>
               <TaskRow task={task} removable />
-              <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, today: day, cal, open: open(task) })}</small>
+              <small>{dateWords({ compact: "list", doOn: task.doOn, dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, open: open(task) })}</small>
             </div>
           ))}
           <QuickAdd project={project} reload={hold.reload} />
@@ -581,7 +581,7 @@ function Dates({
   const { day, cal, run } = useFlow();
   const rows = tasks
     .filter((task) => task.status !== "cancelled")
-    .map((task) => ({ id: task._id, doOn: task.doOn ?? null, dueAt: task.dueAt ?? null, task }));
+    .map((task) => ({ id: task._id, doOn: task.doOn ?? null, dueAt: task.dueAt ?? null, dueOn: task.dueOn ?? null, task }));
   const groups = weekGroups(rows, day, 1, cal);
   if (!rows.length)
     return (
@@ -604,7 +604,7 @@ function Dates({
             return (
               <div key={id} className="projects-dates">
                 <bdi>{row.task.title}</bdi>
-                <small>{dateWords({ compact: "list", doOn: row.doOn, dueAt: row.dueAt, today: day, cal, open: open(row.task) }) || "No day yet"}</small>
+                <small>{dateWords({ compact: "list", doOn: row.doOn, dueAt: row.dueAt, dueOn: row.dueOn, today: day, cal, open: open(row.task) }) || "No day yet"}</small>
                 <Button
                   onClick={() =>
                     run(async () => {
@@ -619,11 +619,11 @@ function Dates({
                 <DatePicker
                   name={`due-${id}`}
                   label="Must be done by"
-                  value={row.dueAt == null ? "" : cal.date(row.dueAt)}
+                  value={cal.dueDay(row) ?? ""}
                   onValueChange={(due) =>
                     run(async () => {
                       await saveTask(hold.live, id, shownVersion(row.task.updatedAt, hold.versions[id]), {
-                        dueAt: due ? cal.at(due) : null,
+                        ...(due ? cal.onlyDay(due) : { dueAt: null, dueOn: null }),
                       });
                       await hold.reload();
                     })
@@ -633,7 +633,7 @@ function Dates({
                   <Button
                     onClick={() =>
                       run(async () => {
-                        await saveTask(hold.live, id, shownVersion(row.task.updatedAt, hold.versions[id]), { dueAt: null });
+                        await saveTask(hold.live, id, shownVersion(row.task.updatedAt, hold.versions[id]), { dueAt: null, dueOn: null });
                         await hold.reload();
                       })
                     }

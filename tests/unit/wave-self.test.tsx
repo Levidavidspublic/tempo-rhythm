@@ -532,6 +532,43 @@ const all = (sent: { messages: ChatMessage[] }[]) => sent.flatMap((s) => s.messa
 const soon = () => calendar(NOON).time(Date.now() + 1_200_000);
 
 describe("what the coach receives", () => {
+  test("a database id containing b12 cannot hide a task, corrected fact or skill in either task order", async () => {
+    const id = "29087f09-2983-4960-9217-2663b12f1d2a";
+    const content = "I print 102 labels each morning";
+    // Equal priority and created_at=9 leave SQL free to return either title first, depending on the assigned IDs.
+    const tasks = ["Buy twine", "Buy string"].map((title, i) => ({ id: i ? uid(2) : id, title, timeEstimate: 10, dueAt: null }));
+    for (const order of [tasks, [...tasks].reverse()]) {
+      const w = world({
+        skills: [evilSkill],
+        facts: [{ id, content }, { id: uid(4), content: "Remember B12 each morning" }],
+        retired: { gone: [{ said: "I print 10² labels each morning", by: id, now: content }], live: [content] },
+        day: { tasks: order },
+      });
+      const read = w.db;
+      w.db = async (name, args) => {
+        if (name === "connect_library" && args.op === "index") return { items: [{ name: evilSkill.name, description: evilSkill.description, id }] };
+        if (name === "connect_library" && args.op === "load") return { name: evilSkill.name, body: evilSkill.body };
+        return read(name, args);
+      };
+      const { sent } = await online(fakePlan, () => planned(w, "Each morning I print labels. Say what you got about labels"));
+      const saved = w.calls.find((c) => c.op === "save_plan")?.a;
+      expect(saved?.items).toMatchObject([{ title: order[0].title, why: "Got: " + content }, { title: order[1].title }]);
+      expect(saved?.skills).toEqual([id]);
+      expect(all(sent)).not.toContain("Remember B12");
+    }
+  });
+  for (const op of ["index", "load"]) test("no partial plan when the skill " + op + " fails", async () => {
+    const w = world();
+    const read = w.db;
+    w.db = async (name, args) => {
+      if (name === "connect_library" && args.op === op) throw Error("offline");
+      return read(name, args);
+    };
+    const { sent, out } = await online(fakePlan, () => planned(w));
+    expect(out).toMatchObject({ error: { code: "unavailable" } });
+    expect(sent).toHaveLength(0);
+    expect(w.calls.some((c) => c.op === "save_plan")).toBe(false);
+  });
   test("the plan gets the facts, the words and at most two skills, for the owner of the session", async () => {
     const w = world();
     const { sent, out } = await online(() => answer(item({ start: soon(), minutes: 5, uses: ["M1"] })), () => planned(w));

@@ -685,7 +685,7 @@ export function Capture() {
               }
               const result = await client.addPlan(
                 uid,
-                accepted.map((r) => ({ id: r.id, title: r.title.trim(), dueAt: cal.at(planDay) }))
+                accepted.map((r) => ({ id: r.id, title: r.title.trim(), ...cal.onlyDay(planDay) }))
               );
               if (
                 result.length !== accepted.length ||

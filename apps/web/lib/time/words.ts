@@ -28,9 +28,9 @@ export function words(zone: string, now = Date.now(), locale?: string) {
   const when = (ms: number) => day(cal.date(ms)) + " " + time(ms);
   const range = (start: number, end: number) =>
     when(start) + " – " + (cal.date(start) === cal.date(end) ? time(end) : when(end));
-  // Workspace task dates without a time are stored at the local start of day.
-  const due = (ms: number) =>
-    "by " + (ms === cal.startOfDay(cal.date(ms)) ? day(cal.date(ms)) : when(ms));
+  // A stored day has no hour. Without one, the local start of a day is read as only a day.
+  const due = (ms: number, on?: string | null) =>
+    "by " + (on ? day(on) : ms === cal.startOfDay(cal.date(ms)) ? day(cal.date(ms)) : when(ms));
   return { day, time, hour, wall, when, range, due };
 }
 

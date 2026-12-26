@@ -589,7 +589,9 @@ export function createTempoBackend(client: TempoClient) {
     parse(rowMeta, row);
     decode(schema, row);
     // Compare only the supplied fields. Optional omissions have database defaults.
-    if (!Object.entries(fields).every(([name, value]) => same(row[name], value))) fail("conflict");
+    // With a day the database works out due_at itself.
+    const given = Object.entries(fields).filter(([name]) => !(name === "due_at" && fields.due_on != null));
+    if (!given.every(([name, value]) => same(row[name], value))) fail("conflict");
     return key;
   }
   async function save(uid: string, table: Writable, input: unknown, key?: string) {

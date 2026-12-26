@@ -265,7 +265,7 @@ function toItem(raw: Record<string, unknown>, quote: string, text: string, ctx: 
     payload: compact({
       title,
       doOn: day && due && day > due ? due : day,
-      dueAt: due && cal.startOfDay(due),
+      ...(due && cal.onlyDay(due)),
       timeEstimate: wholeMinutes(raw.minutes),
       priority: level(raw.priority),
       energy: level(raw.energy),
@@ -443,7 +443,10 @@ function marksOf(title: string, payload: Record<string, unknown> | undefined, ca
     }
     if (typeof payload.doOn === "string") dates.push(payload.doOn);
     if (typeof payload.startDate === "string") dates.push(payload.startDate);
-    if (typeof payload.dueAt === "number") dates.push(`due:${payload.dueAt}`);
+    // A card of today carries its day. An older row holds only the start of that day.
+    const on = typeof payload.dueOn === "string" ? payload.dueOn : null;
+    if (typeof payload.dueAt === "number")
+      dates.push(`due:${on ?? (payload.dueAt === cal.startOfDay(cal.date(payload.dueAt)) ? cal.date(payload.dueAt) : payload.dueAt)}`);
   }
   return { times: sortedUnique(times), dates: sortedUnique(dates) };
 }
@@ -519,7 +522,7 @@ export function sameCaptureThing(
   return left.join("\0") === right.join("\0");
 }
 
-type OpenTask = { id?: string; title?: string; status?: string; doOn?: string | null; dueAt?: number | null };
+type OpenTask = { id?: string; title?: string; status?: string; doOn?: string | null; dueAt?: number | null; dueOn?: string | null };
 type Already = { id: string; title: string; twice?: boolean };
 const twice = "You wrote this twice. ";
 

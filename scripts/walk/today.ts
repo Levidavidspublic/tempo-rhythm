@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { words } from "../../apps/web/lib/time/words";
 import type { AreaStep } from "../tempo-walk";
 
 // Both cities share the UTC date, with the plan one hour ahead. Keep this
@@ -1545,6 +1546,71 @@ export const steps: AreaStep[] = [
       assert.equal(Number((await read()).due_at), due);
       const [privateDay] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${today}::text)) as day`;
       for (const id of [task.id, accepted.data.savedId]) assert(!JSON.stringify(privateDay.day).includes(id));
+    },
+  },
+  {
+    name: "a task with only a day keeps its day in another time zone",
+    needs: ["restore browser and plan clocks"],
+    async run({ page, flow, rows, user, width, button }) {
+      const [before] = await rows`select time_zone from user_preferences where user_id=${user.id} and deleted_at is null`;
+      const zoned = (zone: string) => rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      const berlin = calendar("Europe/Berlin");
+      const title = "Return the key " + width;
+      const hour = /\d:\d\d/;
+      try {
+        await zoned("Europe/Berlin");
+        const day = shift(berlin.date(), 3);
+        const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+          values(${user.id},${title},'todo','medium',1,1) returning id`;
+        const read = async () => (await rows`select due_on::text as day,due_at from tasks where id=${task.id}`)[0];
+        const row = page.locator('[data-task="' + task.id + '"]');
+        const sheet = page.getByRole("dialog", { name: "Task details" });
+        // The person picks a day in the form.
+        const pick = async () => {
+          await flow("tasks");
+          await row.getByRole("button", { name: title, exact: true }).click();
+          await sheet.locator("input[name=due]").fill(day);
+          await sheet.getByRole("button", { name: "Save", exact: true }).click();
+          await expect(sheet).toHaveCount(0);
+        };
+        await pick();
+        assert.deepEqual({ ...(await read()) }, { day, due_at: String(berlin.at(day)) });
+        for (const zone of ["Asia/Jerusalem", "America/Los_Angeles", "UTC"]) {
+          await zoned(zone);
+          await flow("tasks");
+          await expect(row.locator("small")).toHaveText("by " + words(zone).day(day));
+          await flow("calendar");
+          if (width === 390) await button("Not planned yet").click();
+          const place = page.locator(".cal-task").filter({ hasText: title });
+          await expect(place).toContainText("by " + words(zone).day(day));
+          await expect(place).not.toHaveText(hour);
+        }
+        // Saving something else from here moves nothing.
+        await flow("tasks");
+        await row.getByRole("button", { name: title, exact: true }).click();
+        await sheet.locator("textarea[name=description]").fill("By the door");
+        await sheet.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(sheet).toHaveCount(0);
+        assert.deepEqual({ ...(await read()) }, { day, due_at: String(berlin.at(day)) });
+        // Code that knows only the moment has chosen one, also when it is the same. The day goes, and the hour shows.
+        for (const at of [berlin.at(day), calendar("UTC").at(day, "15:45")]) {
+          await rows`update tasks set due_on=${day} where id=${task.id}`;
+          await rows`update tasks set due_at=${at} where id=${task.id}`;
+          assert.deepEqual({ ...(await read()) }, { day: null, due_at: String(at) });
+          await flow("tasks");
+          await expect(row.locator("small")).toHaveText(hour);
+        }
+        // Due today in Los Angeles is on Today there, without an hour.
+        await zoned("America/Los_Angeles");
+        const today = calendar("America/Los_Angeles").date();
+        await rows`update tasks set due_at=${berlin.at(today)},due_on=${today} where id=${task.id}`;
+        await flow("today");
+        await expect(row.first()).toContainText("by today");
+        await expect(row.first()).not.toHaveText(hour);
+        await rows`update tasks set deleted_at=1 where id=${task.id}`;
+      } finally {
+        await rows`update user_preferences set time_zone=${before.time_zone} where user_id=${user.id}`;
+      }
     },
   },
   {
