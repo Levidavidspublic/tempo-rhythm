@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 17:36 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 18:00 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+18:00 (26 Dec) TRAIN 97 MERGED (wave 04a9eb6), every check true: small-looks, coach-marks, day-end, week-task, rare-steps, view-wait. A task with only a day keeps that day and shows no hour; the first press on a weekly page saves its tasks; source marks leave the sentences.
+  fix/tempo-coach-list 6acd1e2: Astra's third look FAIL 1, only in the pretend model of the tests. PARKED by the rule of three tries; its follow-up fix/tempo-coach-ask 38dc91b (one pattern and its test) has Astra's PASS and runs in train 98. Then the link moves.
+  Train 99 (agents-b-keep, guide-keep) waits behind it; types, lint, scans and the team's 73 tests pass on the joined code.
+  fix/tempo-small-words 3246da3: Astra FAIL 3 (answers saved with the old medicine sentence are not known everywhere; a quoted title in the morning plan); round 3, the last, runs.
 17:36 (26 Dec) fix/tempo-coach-list 6acd1e2: round 3 is built, its checks and the coach walk pass, Astra's last look runs. Train 98 takes it alone, right behind train 97; then the link moves (database copied first) with the list and "bring yourself in".
   Train 96: every test and walk true, one database fixture false (a helper table that only an undo makes was missing in the account-deletion fixture). Fixed at fix/tempo-day-end 27e34c7, Astra PASS. Train 97 with the same six runs since 17:17.
   FOR THE CLOUD LEAD: agents-b-keep ed390ac5 and guide-keep 9c76be44 go in train 99, right behind coach-list. LEAD ERROR: overlooked since 10:08, the look here printed only one READY line. Both read by the lead; joined with the seven other branches they merge clean and their database part passes (84 migrations, undo and again, 41 fixtures). After it: points 2 and 5 of updates-small are free.
