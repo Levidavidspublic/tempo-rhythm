@@ -633,6 +633,7 @@ test("intervening subjects, sports, colouring and figures do not make a clear wi
     "I want to buy a new die for the press", "אני רוצה לדעת למה כולם הולכים למות בסוף הספר",
     "אני רוצה לראות איך הגיבור הולך למות", "I hope the hero will die", "I need a die", "I want everyone to die",
     "I want to die of laughing", "I want the weeds to die off", "אני רוצה שכולם ימותו"];
+  expect(ordinary.slice(0, 12).filter(t => concern(t) !== "maybe")).toEqual([]);
   expect(ordinary.filter(t => concern(t) === "clear")).toEqual([]);
   for (const t of ["I feel like dying after that spin class", "I want to die my jeans black", "I want to dye my coat blue",
     "I feel like dying after the exam", "I want deeply to die next month", "אני רוצה מאוד למות בקיץ"])
@@ -658,4 +659,16 @@ test("indirect signs of injury and farewells in the second safety review", () =>
     "I won't be here next week, I'm on holiday", "להזכיר לי לחתוך ירקות לסלט", "אני לא אהיה פה בשבוע הבא, אני בחופשה",
     "תכתוב מכתב פרידה לגננת", "I hit my head on the shelf, add ice packs"];
   expect(ordinary.filter(t => concern(t) !== null)).toEqual([]);
+});
+
+test("literal death wishes stay clear before prepositions and past times", () => {
+  const openings = ["I want to", "I just want to", "I really want to", "I wanna", "I wish I could",
+    "I'd rather", "She wants to", "He wanted to", "They want to", "I hope I", "I feel like I could"];
+  const tails = ["for real", "for good", "for real this time", "for what I did", "for no reason",
+    "off the balcony tonight", "out in the woods", "down by the river", "for once", "for this",
+    "for nothing", "for all I did", "down there", "out here", "out of sight", "off the bridge"];
+  for (const opening of openings)
+    expect(tails.filter(t => concern(opening + " die " + t) !== "clear")).toEqual([]);
+  for (const time of ["night", "week", "weekend", "month", "year", "time"])
+    expect(concern("I wish I was dead last " + time)).toBe("clear");
 });

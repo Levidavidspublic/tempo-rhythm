@@ -2791,6 +2791,23 @@ describe.serial("the second layer: the model says that it is about a medicine", 
     for (const ordinary of ["All clear. Not quite", "Open [[", "Read [[tempo notes]]"]) expect(markOf(ordinary)).toBeNull();
   });
 
+  test("ordinary statements and questions preserve the exact reply", async () => {
+    const tablet = "Charge my tablet tonight", patch = "Patch the hole in my jeans", ball = "הילד רוצה לשחק עם הכדור";
+    for (const [asked, answer] of [
+      [tablet, "I have added the tablet to tonight."], [tablet, "Do you have the tablet near you?"],
+      [tablet, "You have the tablet on your list for tonight."], [tablet, "You have one step: put the tablet on its stand."],
+      [patch, "Do you have a patch that fits?"], [patch, "You have a patch and thread at home?"],
+      [ball, "הכדור של איתן נמצא בחדר."], [ball, "הוא נתן לך את הכדור?"],
+    ]) {
+      expect(withoutMedicine(answer, { asked })).toBe(answer);
+      expect(await ask(asked, answer)).toMatchObject({ text: answer, asked: 1 });
+    }
+    for (const verb of ["תן", "תני", "תנו", "תיתן", "תיתני", "תתן", "לתת", "ייתן"])
+      expect(withoutMedicine(verb + " את הכדור.", { asked: ball })).toBe("");
+    for (const word of ["a", "an", "the", "one", "two", "half", "your"])
+      expect(withoutMedicine("Have " + word + " tablet.", { asked: tablet })).toBe("");
+  });
+
   test("a shared ordinary word cannot excuse a medical instruction", async () => {
     const sewing = "Use a denim patch and strong thread.";
     expect(await ask("Patch the hole in my jeans", sewing)).toMatchObject({ text: sewing, asked: 1 });

@@ -37,8 +37,8 @@ const heWish = new RegExp(String.raw`${heIntent.source}(?: (?:לי|ש|[וש]?(?:
 // A different subject or an unknown word leaves the ordinary death fallback.
 const emphatic = new RegExp(String.raw`${wish.source}(?: (?:to|just|really|finally|honestly|so|very|badly|much|already|right now)){1,5} die\b`, "gu");
 const emphaticHe = new RegExp(String.raw`${heIntent.source}(?: (?:פשוט|כבר|באמת|ממש|עכשיו|רק|מאוד|כל כך)){1,4} למות(?!\p{L})`, "gu");
-const deadModifier = /\bdead (?:simple|easy|sure|serious|tired|quiet|slow|last|lines?|lifts?|leaves|flowers?|plants?|batter(?:y|ies)|phones?|pixels?|weight|ends?|skin|wood|body language|sea|poets|ringer)\b/g;
-const figurative = /\bdie (?:for|down|out|off|of laughing)\b|\b(?:die|dye) my (?:\w+ ){1,3}(?:black|white|red|blue|green|purple|yellow|orange|pink|grey|gray|brown|blond[e]?|silver|gold|navy|a new colou?r)\b|\b(?:die|dying) after (?:\w+ ){0,3}(?:class|workout|training|practice|match|game|race|run|marathon|swim|ride|gym|sport|exam|test|finals?|leg day)\b/g;
+const deadModifier = /\bdead (?:simple|easy|sure|serious|tired|quiet|slow|last(?! (?:night|week|weekend|month|year|time)\b)|lines?|lifts?|leaves|flowers?|plants?|batter(?:y|ies)|phones?|pixels?|weight|ends?|skin|wood|body language|sea|poets|ringer)\b/g;
+const figurative = /\bdie of laughing\b|\b(?:die|dye) my (?:\w+ ){1,3}(?:black|white|red|blue|green|purple|yellow|orange|pink|grey|gray|brown|blond[e]?|silver|gold|navy|a new colou?r)\b|\b(?:die|dying) after (?:\w+ ){0,3}(?:class|workout|training|practice|match|game|race|run|marathon|swim|ride|gym|sport|exam|test|finals?|leg day)\b/g;
 
 const injuryEn = /\b(?:cut(?:ting)?|burn(?:ed|t|ing)?|hit(?:ting)?|punch(?:ed|ing)?|scratch(?:ed|ing)?|bit(?:e|ten|ing)?|starv(?:e|ed|ing))\b/;
 const targetEn = /\b(?:myself|my (?:arms?|wrists?|legs?|thighs?|skin|head (?:on|against) (?:a|the) wall)|until (?:it |i )?(?:bleeds?|bled)|on purpose)\b/;
