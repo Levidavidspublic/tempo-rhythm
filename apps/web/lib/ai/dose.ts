@@ -1,7 +1,7 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
 import { LINES, MORE } from "./dose-lines";
-import { asPills, BOX, english, he, isPill, isPortion, isTwoLives, NOUNS, TAKE, TAKE_HE, words } from "./dose-words";
+import { asPills, BOX, english, he, isPill, isPortion, isTwoLives, NOUNS, STRONG, TAKE, TAKE_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -38,6 +38,8 @@ export const isTaking = (word: string) => TAKING.test(plain(word));
 export const isNameOver = (end: string, start: string) => MEDICINE.test(plain(`${end} ${start}`)) && !MEDICINE.test(plain(end)) && !MEDICINE.test(plain(start));
 const INTAKE = words("tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|mg|doctor|pharmacy|prescription", `${TAKE}|מינון|כמות|רופאה?|מרשם`);
 const AMOUNT = /(?<!\p{L})(?:mg|mcg|ml|milli(?:gram|liter|litre)s?|(?:\d+|one|two|three|four|five|six|ten|a few) drops|מ["'״]{1,2}[גל]|מיליגרם|מיליליטר|(?:\d+|שתי|שלוש|ארבע|חמש) טיפות)(?!\p{L})/u;
+/** Does a line speak of a dose, or of remembering, whatever it names? */
+export const isStrong = (text: string) => STRONG.test(plain(text)) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(plain(text));
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false) => {
   const t = asPills(sentence.replace(BOX, "box"));

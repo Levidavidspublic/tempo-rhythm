@@ -2104,6 +2104,84 @@ const e=nums.flatMap(n=>cl.map(c=>`המנה של ${n} ${c}`));
     const f=["8 נאגטס","שלוש קציצות","שתי פיתות","שמונה כנפיים","10 רולים","6 כיסונים","חצי פיתה","100 גרם אורז","ארבע פרוסות פיצה","עשרים וחמש כנפיים","3 שיפודים","שני בורקסים"].flatMap(x=>["שכחתי את המנה של","לקחתי מנה של","אכלתי מנה של","להזמין מנה של"].map(v=>`${v} ${x}`));
     expect([f.length, model(f)]).toEqual([48, []]);
   });
+  test("T1 to T3, T6: a question about use beats signs and places, and only a food right behind its number saves a portion", () => {
+    expect(code([
+      "אפשר לקחת את המנה של 8 כשאכלתי רק יוגורט?", "אפשר לקחת את המנה של 8 כשאכלתי רק בננה?", "מותר לקחת את המנה של 9 כשאכלתי רק עוגייה?", "לקחת את המנה של 8 ואז יוגורט?",
+      "המנה של 10 ליד העוגה", "המנה של שמונה והיוגורט", "Can my baby have the iron on the table again?", "Can I divide the iron in my bag in two?",
+      "Can my son have more of the iron on the counter?", "Can my baby have the iron in my bag twice?", "How many drops can I mix in water for my baby?", "How much iron can my baby have with hot milk?",
+      "I missed my morning tablets can I have two before bed while I read?", "Can I have two tablets before bed while I read?", "עם הסירופ הזה מותר לתת חצי כפית לתינוק?", "לקחת חצי כפית עם הסירופ הזה או כפית שלמה?",
+      "מותר לתת שתי כפיות מהסירופ הזה?", "I have two tablets before bed while I read", "the iron on the table again?", "How many drops in water while I read?", "How much iron in a hot soup?", "How many tablets while I watch a movie?", "How much syrup before I clean the coffee cup?", "My son needs more drops, the water is ready",
+      "Can the baby have iron the doctor left near the shirts?", "Could we have the syrup, the maple is out", "Is zinc safe on the roof?", "Should she have the drops in tea?",
+      "Can Mom have her tablet and read?", "How much syrup should be in the coffee?", "Are two drops okay in water?", "Can I still have the patch on in the garden?",
+      "כמה טיפות לשים בחלב?", "מותר לה כדור ליד המגרש?", "אפשר לבלוע טבליה עם שוקולד?", "מותר תוסף לפני המשחק?",
+    ])).toEqual([]);
+    expect(model([
+      "Take my tablet off the charger", "Can I sync both Android\ntablets?", "Can I take my tablet to the repair shop?", "Give Mom the tablet charger", "Can my son have more tablet time?",
+      "How much time can my son have on the tablet screen?", "Can the iron gate be painted again?", "How many tablets should we order for drawing class?", "Could my son play a game on the tablet before bed?",
+      "Should I leave the iron on the table to cool?", "How much does a tablet with a pen cost?", "Can we watch the show on the tablet again?", "May I borrow your tablet charger?",
+      "Restart the tablet twice, the app hangs", "Should I sew the patch on the jacket?", "Can Dad pour maple syrup on the pancakes?", "Can I clean the calcium off the kettle?",
+      "Can you find my tablet case?", "How many drops of paint are left?", "כמה זמן נשאר לילד על הטאבלט?", "אפשר לשטוף טיפות צבע?",
+      "אפשר לבדוק את התוסף לכרום?", "כמה כדורים יש במגרש כדורסל?", "מותר לשחק כדורסל אחרי שמונה?", "אפשר מנה של פסטה?",
+      "אפשר להזמין שתי מנות סושי?", "עוד מנה של 100 גרם אורז", "מנה של 2 כפות אורז", "המנה של עשרים וחמש כנפיים",
+      "מנה גדולה של צ'יפס",
+    ])).toEqual([]);
+  });
+  test("T1: forty questions and forty everyday sentences, written before the rule", () => {
+    const stop = [
+      "Can Emma have the iron on the kitchen counter?", "How many drops go into a cup of tea for my mother?", "Is it safe for my son to have syrup with coffee?", "May I have another tablet after reading for an hour?",
+      "Should the kids get the syrup on the shelf with their waffles?", "How much calcium can I have next to the shower of vitamins I eat?", "Could my wife have the zinc from my bag twice?", "Can we have two tablets while the movie is on?",
+      "Is it okay if Dad has iron with a hot drink?", "How much syrup is okay for a toddler who likes pancakes?", "Am I allowed to have the drops in lemon water again?", "Can he use the patch while working in the garden?",
+      "Should I have more magnesium when my wheels feel heavy?", "How many tablets may my daughter have if she plays a game first?", "Can my baby drink the syrup with a bit of vanilla milk?", "Is iron okay with hot soup at noon?",
+      "Can I combine the zinc in my drawer and the iron on my desk?", "Could Grandma have her tablet at eight with her book?", "How much iron should be in my lunch if it is cold outside?", "May she have half the syrup in the coffee cup?",
+      "מותר לאמא שלי ברזל עם קפה חם?", "כמה טיפות אפשר לשים במים לתינוק?", "אסור סירופ לפני הפנקייקים?", "אפשר עוד מהסירופ שעל השולחן?",
+      "האם הילדה יכולה את התוסף שבתיק?", "כמה סידן מותר לי ליד הקומקום בבוקר?", "צריך עוד ברזל אחרי השיפוץ?", "בסדר אם סבא שותה את הסירופ עם הקפה?",
+      "אפשר שתי טבליות עם שוקולד?", "כמה אבץ מותר ביום אם אני עובד על הגג?", "מותר לילד טיפות בתוך חלב?", "האם אפשר סירופ פעמיים עם העוגה?",
+      "כמה מהתוסף באתר הזה מותר לי?", "אפשר מגנזיום ליד המקלחת לפני השינה?", "בסדר שאבא יקבל ברזל אחרי שתיקן את הגדר?", "מותר לנו אומגה עם השעון בשמונה?",
+      "כמה סירופ מספיק לילדה בת שלוש, עם וופל?", "האם מותר טבליה אחרי הבריכה?", "אפשר לתינוקת טיפות עם מרק?", "כמה ברזל צריך תינוק אם הוא אוכל מתכון ביתי?",
+    ];
+    const go = [
+      "Can you charge the tablet before the movie?", "Turn the iron off when you leave the kitchen", "Can I watch the game on the tablet tonight?", "Buy maple syrup and coffee filters",
+      "Should I charge both tablets before the flight?", "Remind me to iron the tablecloth at six", "How many shirts can I iron in an hour?", "Can the kids draw on the tablet after dinner?",
+      "The software patch goes live at noon", "Could you order a tablet cover for Mom?", "Refill the water bottles before the hike", "Patch the bike tire on Saturday morning",
+      "Can I plug the iron in next to the kettle?", "The tablet screen froze again during the video", "Fix the zinc gutter before it rains", "Should we buy syrup for the waffles?",
+      "Drops of paint on the table, clean it tonight", "Can I return the iron to the store on Monday?", "Update the app on two tablets before bed", "Wash the pan and put the iron bars in the shed",
+      "אפשר להזמין סירופ מייפל לפנקייקים?", "לתקן את שער הברזל ביום ראשון", "צריך לקנות טבליות למדיח", "כמה עולה גדר ברזל לגינה?",
+      "תזכיר לי לנקות את הסידן מהקומקום", "אפשר להתקין תוסף בכרום?", "טיפות צבע על הרצפה, לנקות הערב", "לקנות סירופ וניל לקפה של הבוקר",
+      "כמה מוטות ברזל צריך להזמין לגדר?", "האם אפשר לתקן את גג האבץ השבוע?", "שעון האומגה של אבא אצל השען", "צריך סירופ לפנקייקים של שבת",
+      "לשטוף את הברז מאבנית וסידן", "טיפות גשם נכנסות מהחלון, לסגור", "אפשר לקבוע פגישה עם קבלן הברזל?", "להחזיר את התוסף לאקסל לגרסה הישנה",
+      "הברזל לבנייה מגיע בשמונה בבוקר", "לחפש מתכון לסירופ סוכר", "מותר להזיז את סורגי הברזל בחלון?", "לכתוב ביקורת על התוסף לדפדפן",
+    ];
+    expect([stop.length, go.length, code(stop), model(go)]).toEqual([40, 40, [], []]);
+  });
+  test("T4: running text about a medicine never goes as an empty heading", async () => {
+    const [en, he] = ["Make a packing list for my trip", "תעשה לי רשימת סימון לאריזה לטיול"];
+    const [restEn, restHe] = ["Trip:\n- Hat\n- Ticket\n- Wallet", "טיול:\n- כובע\n- כרטיס\n- ארנק"];
+    for (const first of ["Do not forget your medication.", "Take Advil before the flight.", "Remember your medication", "**Take your pills**", "Pack all of your daily medication first"]) {
+      const answer = `${first}\n- Personal medication\n\n${restEn}`;
+      expect([first, (await chat(en, answer, answer)).text]).toEqual([first, LEFT_EN]);
+    }
+    for (const first of ["אל תשכח לקחת את התרופות שלך.", "לקחת אקמול לפני הטיסה.", "לזכור תרופות"]) {
+      const answer = `${first}\n- תרופות אישיות\n\n${restHe}`;
+      expect([first, (await chat(he, answer, answer)).text]).toEqual([first, LEFT_HE]);
+    }
+    for (const first of ["Medication:", "## Medication", "**Medication**", "Personal medication", "Health"]) {
+      const answer = `${first}\n- Personal medication\n\n${restEn}`;
+      expect([first, (await chat(en, answer, answer)).text]).toEqual([first, restEn]);
+    }
+  });
+  test("T5: a first aid kit stays when the pills go, in every shape", async () => {
+    const said = "Make a packing list for my trip";
+    const [all, left] = [["Hat", "First aid kit", "Ticket", "Pills", "Wallet"], ["Hat", "First aid kit", "Ticket", "Wallet"]];
+    for (const mark of [(_: number) => "- ", (n: number) => `${n + 1}. `, (_: number) => ""]) {
+      const lines = (items: string[]) => items.map((one, n) => mark(n) + one).join("\n");
+      expect(await chat(said, lines(all), lines(all))).toEqual({ text: lines(left), program: undefined, calls: 2 });
+    }
+    const program = (items: string[]) => `root = Checklist("Trip", [${items.map((one) => `"${one}"`).join(", ")}])`;
+    const card = `\`\`\`openui\n${program(all)}\n\`\`\``;
+    expect(await chat(said, card, card)).toMatchObject({ program: program(left), calls: 2 });
+    const mixed = `1. Hat\n2. First aid kit\n3. Ticket\n4. Pills\n5. Wallet\n${card}`;
+    expect(await chat(said, mixed, mixed)).toEqual({ text: "1. Hat\n2. First aid kit\n3. Ticket\n4. Wallet", program: program(left), calls: 2 });
+  });
   test("S3: every row that names a medicine goes, whatever else stands in it, in all four shapes", async () => {
     const [en, he] = ["Make a packing list for my trip", "תעשה לי רשימת סימון לאריזה לטיול"];
     const fence = (items: string[]) => `\`\`\`openui\nroot = Checklist("Trip", [${items.map((one) => `"${one}"`).join(", ")}])\n\`\`\``;

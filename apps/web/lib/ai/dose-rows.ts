@@ -1,11 +1,16 @@
 // A list for a trip often has "personal medication" in it. When a model writes that twice, every such row is taken out.
 import { cardsOf } from "../openui/chat-artifact";
-import { medicineFree, namesMedicine } from "./dose";
+import { isStrong, medicineFree, namesMedicine } from "./dose";
 
 const ROW = /^([ \t]*)(?:(\d{1,3})([.)])|[-*•+–—])[ \t]+|^([ \t]*)\[[ xX]?\][ \t]+/;
 const LEAST = 3;
 const depth = (line: string) => line.search(/\S/);
 
+/** Only a heading can go as an empty one. Any other line is running text, and so is one that tells somebody what to do. */
+const isHeading = (line: string) => {
+  const t = line.trim();
+  return (/:\W*$|^#|^\*\*.*\*\*$/.test(t) || (t.split(/\s+/).length <= 4 && !/[.!?]\W*$/.test(t))) && !isStrong(t);
+};
 /** The lines of a text without its rows about a medicine, or null when too few are left or one is followed by its own prose. */
 function textRows(text: string): string | null {
   const lines = text.split("\n");
@@ -29,7 +34,7 @@ function textRows(text: string): string | null {
   // A heading, also one that is a row, goes when all that stood under it is gone. The last ones first.
   for (let n = lines.length - 1; n >= 0; n--) {
     const line = lines[n];
-    if (gone[n] || !line.trim() || (isRow(line) && !/:\W*$/.test(line))) continue;
+    if (gone[n] || !line.trim() || (isRow(line) && !/:\W*$/.test(line)) || !isHeading(line)) continue;
     const next = lines.findIndex((other, i) => i > n && other.trim());
     if (next < 0 || !gone[next]) continue;
     const left = lines.findIndex((other, i) => i > n && other.trim() && !gone[i]);
