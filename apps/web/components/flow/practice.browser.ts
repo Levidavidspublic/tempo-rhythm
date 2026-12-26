@@ -122,6 +122,7 @@ try {
     await visit("Tasks");
     await expect(page.locator("[data-task]")).toHaveCount(3);
     await visit("Calendar");
+    await button("New").click();
     await button("Add event").click();
     await field("title").fill("Walk");
     await field("endTime").fill("08:00");

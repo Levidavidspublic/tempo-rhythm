@@ -524,9 +524,20 @@ export const steps: AreaStep[] = [
       await flow(screen);
       await page.reload();
       await page.locator(ready).waitFor();
-      const [block] = await rows`select id,starts_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
+      const [block] = await rows`select id,starts_at_ms,ends_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
       const row = page.locator("[data-move-id='" + block.id + "']");
-      await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      if (screen === "calendar") {
+        const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+        const cal = calendar(zone);
+        const start = Number(block.starts_at_ms);
+        await expect(row).toContainText(cal.time(start) + " to " + cal.time(Number(block.ends_at_ms)));
+        const day = new Intl.DateTimeFormat("en-GB", {
+          timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
+        }).format(start);
+        await expect(page.locator(".cal-heading")).toHaveText(day);
+      } else {
+        await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      }
       await row.scrollIntoViewIfNeeded();
       assert(!/\d{4}-\d{2}-\d{2}/.test(await page.locator(".content").innerText()));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
