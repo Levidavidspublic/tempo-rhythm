@@ -338,8 +338,10 @@ export const steps: AreaStep[] = [
       const [sketch] = await rows`update time_blocks b set first_step='Pick up a pencil.'
         from tasks t where b.user_id=${user.id} and b.task_id=t.id and t.user_id=b.user_id
         and t.title=${"Sketch"+width} and b.deleted_at is null returning b.id,b.local_date::text as day`;
+      // In the browser's own zone, as the page asks. In UTC the block can already lie on the next day late in the evening.
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       const [read] = await rows`select flow_today(${user.id},'open_day',
-        jsonb_build_object('date',${sketch.day}::text)) as data`;
+        jsonb_build_object('date',${sketch.day}::text,'browserZone',${zone}::text)) as data`;
       assert.equal(read.data.blocks.find((b: { id: string }) => b.id === sketch.id)?.firstStep, "Pick up a pencil.");
       await feel(page, "Very low");
       await page.locator(".small-steps").waitFor();

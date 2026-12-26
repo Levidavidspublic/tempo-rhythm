@@ -1,6 +1,7 @@
 import { ChevronsUpDown } from "lucide-react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { type CSSProperties, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Button as LinkButton } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { reason } from "@/lib/insforge/flow/contract";
 import { type calendar, minutes } from "@/lib/insforge/flow/dates";
@@ -11,7 +12,7 @@ import { type Part, ruleDay, type RuleItem, type Timed } from "./rule";
 
 type Cal = ReturnType<typeof calendar>;
 type Move = (item: RuleItem, startsAtMs: number) => Promise<unknown>;
-type Told = "moved" | "stale" | "back" | "kept" | null;
+type Told = "moved" | "stale" | "refused" | "back" | "kept" | null;
 
 const MINUTE = 60000;
 const QUARTER = 15 * MINUTE;
@@ -29,11 +30,19 @@ const lasts = (ms: number) => {
   return [h && `${h} ${h === 1 ? "hour" : "hours"}`, m && `${m} min`].filter(Boolean).join(" ");
 };
 
-/** Up to twelve letters a name is always shown whole. A longer one may end earlier. */
+/** Up to twelve letters a name is always shown whole. A longer one may end earlier. No height comes from this. */
 const isLong = (title: string) => Array.from(title.trim()).length > 12;
 /** What a card says about itself besides its time. */
 const stateOf = (item: { status?: RuleItem["status"]; now?: boolean; over?: boolean }) =>
   item.status === "done" ? "Done" : item.status === "skipped" ? "Skipped" : item.now ? "now" : item.over ? "over" : null;
+
+/** The time as a card writes it, and what it says after it. The card and its hidden copy both take it from here. */
+function saysOf(item: RuleItem & { now?: boolean; over?: boolean }, dates: ReturnType<typeof words>, start = item.start) {
+  const range = dates.range(start, start + item.end - item.start);
+  const today = range.startsWith("today ");
+  const source = item.kind === "event" ? "from your calendar" : null;
+  return { today, range: today ? range.slice(6) : range, state: stateOf(item), source };
+}
 
 function useClock() {
   const [now, set] = useState(Date.now);
@@ -65,20 +74,33 @@ const watchPage = (change: () => void) => {
 export const useOneColumn = () =>
   useSyncExternalStore(watchPage, () => (page()?.clientWidth ?? innerWidth) < 940, () => false);
 export const usePhone = under("640px");
+/** Here the time form stands at the bottom of the page, not beside the card. */
+const useNarrow = under("719px");
+
+/**
+ * Something that lies over the visible page, always whole above the bar at the bottom. It is put into the row of the
+ * page itself, so nothing has to be measured. It lets presses through.
+ */
+function Float({ children, top = false, className = "" }: { children: ReactNode; top?: boolean; className?: string }) {
+  const home = page();
+  return home && createPortal(<div className={"rule-float " + className} data-top={top}>{children}</div>, home);
+}
 
 /**
  * Whether a name can be read on a card of half the width: each word whole, and all lines on the card.
  * With `line`: whether it stands whole beside its time on a card of the full width.
  * The numbers are those of .rule-item and .rule-open in today.css.
  */
-function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string) {
+function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string, held: RefObject<boolean>) {
   const [size, set] = useState({
-    room: 0, whole: 0, inner: 0, free: 0, unit: 1, font: "", letter: 16, small: "", smallLine: 20, freeFont: "", freeSmall: "", letters: 0,
+    room: 0, whole: 0, inner: 0, free: 0, unit: 1, font: "", letter: 16, small: "", smallLine: 20, freeFont: "", freeSmall: "", letters: 0, ready: false,
   });
   useLayoutEffect(() => {
     const el = rule.current;
     if (!el) return;
     const measure = () => {
+      // While a card is lifted nothing is measured. When it is let go this runs again.
+      if (held.current) return;
       const all = getComputedStyle(el);
       const words = getComputedStyle(el.querySelector(".rule-open") ?? el);
       const handle = el.querySelector<HTMLElement>(".rule-handle")?.offsetWidth ?? 0;
@@ -103,6 +125,8 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string) 
         freeSmall: font(little, "400"),
         // The same font name can get other letters when its file arrives.
         letters: pen?.measureText("Hamburg 0123").width ?? 0,
+        // There is a card to copy.
+        ready: !!el.querySelector(".rule > .rule-item"),
       };
       set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     };
@@ -149,21 +173,56 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string) 
     }
     return lines;
   };
-  // A time that is as wide as times get, so a card keeps its height while it is dragged.
-  const time = words(cal.timeZone).time(cal.at(day, "12:45"));
-  function needs(item: Timed) {
-    if (!size.font || size.inner <= 0) return;
-    const name = width(item.title.trim(), size.font);
-    const range = `${time} – ${time}`;
-    const beside = size.inner - 8 - width(time, size.small);
-    // Room for the whole time of a lifted card, and for the name. Of a long one the beginning is enough.
-    if (width(range, size.small) <= size.inner && beside >= (isLong(item.title) ? Math.min(name, size.letter * 6) : name)) return;
-    const state = stateOf(item);
-    const text = state ? `${range} · ${state}` : range;
-    const lines = linesOf(item.title, size.font, size.inner);
-    const high = (isLong(item.title) ? Math.min(2, lines) : lines) * size.letter * 1.25 +
-      linesOf(text, size.small, size.inner) * size.smallLine + 16;
-    return high / size.unit;
+  const dates = words(cal.timeZone);
+  // The empty space under the words of a card, 5 pixels in today.css, may be used up. One more is for rounding.
+  const spare = 6;
+  // Measured once for each size of the page and each kind of letters.
+  const cache = useRef(new WeakMap<typeof size, Map<string, { name: number; range: number; high: number }>>());
+  const known = cache.current.get(size) ?? new Map();
+  cache.current.set(size, known);
+  /** A real copy of a card, in the same place, width and letters, with these words. It is gone again before anything is drawn. */
+  function copy(title: string, text: string, how: "stack" | "whole" | "half" = "stack") {
+    const key = [how, title, text].join("\n");
+    const card = known.has(key) ? null : rule.current?.querySelector<HTMLElement>(".rule > .rule-item");
+    if (card) {
+      const twin = card.cloneNode(true) as HTMLElement;
+      const name = twin.querySelector<HTMLElement>("bdi");
+      const small = twin.querySelector<HTMLElement>(".rule-open small");
+      twin.removeAttribute("data-move-id");
+      twin.querySelector(".struck svg")?.remove();
+      Object.assign(twin.dataset, { stack: String(how === "stack"), longName: String(isLong(title)), line: "false", low: "false", lifted: "false", kind: "block", state: "planned" });
+      twin.style.cssText = "top:0;height:auto;visibility:hidden;--lane:0;--lanes:" + (how === "half" ? 2 : 1);
+      if (name && small) {
+        const words = document.createElement("span");
+        words.textContent = text;
+        small.replaceChildren(words);
+        name.textContent = title;
+        card.parentElement?.append(twin);
+        const high = twin.offsetHeight + 1;
+        // The same words in one line.
+        twin.querySelector<HTMLElement>(".rule-open")?.style.setProperty("white-space", "nowrap");
+        const wide = (el: HTMLElement) => el.getBoundingClientRect().width;
+        known.set(key, { name: wide(name), range: wide(words), high });
+        twin.remove();
+      }
+    }
+    return known.get(key);
+  }
+  function needs(item: Timed, height: number) {
+    if (!size.ready || size.inner <= 0) return;
+    const { range, state, source } = saysOf(item, dates);
+    const stacked = copy(item.title, state ? `${range} · ${state}` : range);
+    const time = copy(item.title, range);
+    const one = copy(item.title, state ?? dates.time(item.start));
+    if (!stacked || !time || !one) return;
+    const beside = size.inner - 8 - one.range;
+    // Room for the whole time, and for the name. Of a long one the beginning is enough.
+    if (time.range <= size.inner && beside >= (isLong(item.title) ? Math.min(one.name, size.letter * 6) : one.name)) {
+      // A high card writes everything. It must hold it, else it is written shorter.
+      const all = height < 72 ? undefined : copy(item.title, [range, state, source].filter(Boolean).join(" · "), "whole");
+      if (!all || all.high <= height * size.unit + spare) return;
+    }
+    return stacked.high / size.unit;
   }
   function freeNeeds(ms: number) {
     if (!size.freeFont || size.free <= 0) return;
@@ -171,11 +230,17 @@ function useFits(rule: RefObject<HTMLDivElement | null>, cal: Cal, day: string) 
     if (width("Free", size.freeFont) + 8 + width(text, size.freeSmall) <= size.free) return;
     return ((1 + linesOf(text, size.freeSmall, size.free)) * size.unit * 17 * 1.4 + 14) / size.unit;
   }
-  const fits = (title: string, height: number, line = false) => {
+  const fits = (title: string, height: number, line = false, item?: Timed) => {
     const pen = size.font && (line || size.room >= 60) && document.createElement("canvas").getContext("2d");
     if (!pen) return false;
     pen.font = size.font;
-    if (!line && width(time, size.small) > size.room) return false;
+    if (item) {
+      const { range, state } = saysOf(item, dates);
+      const short = state ?? dates.time(item.start);
+      if (width(short, size.small) > size.room) return false;
+      const real = copy(title, height < 90 ? short : state ? `${range} · ${state}` : range, "half");
+      if (real && real.high > height * size.unit + spare) return false;
+    }
     if (line) return pen.measureText(title.trim()).width <= size.whole;
     const blank = pen.measureText(" ").width;
     let lines = 1;
@@ -215,6 +280,32 @@ function backTo(id: string) {
   watch.observe(fields, { attributeFilter: ["disabled"] });
 }
 
+type Problem = "stale" | "refused";
+/** Why a time was not saved, and the way on. */
+function Refusal({ problem, inForm = false }: { problem: Problem; inForm?: boolean }) {
+  const { reload } = useFlow();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (inForm) box.current?.scrollIntoView({ block: "nearest" });
+  }, [inForm]);
+  return (
+    <div ref={box} role="alert" className="rule-problem">
+      <p className="rule-word">
+        {problem === "stale" ? "The time changed in another tab. Reload to see the new time." : "Not moved. The new time could not be saved."}
+      </p>
+      {problem === "stale" && (inForm ? (
+        // The page is switched off until it is loaded again, and every button of the form with it. A link is not.
+        <LinkButton asChild variant="link" size="touch">
+          <a href={location.pathname} onClick={(e) => {
+            e.preventDefault();
+            reload?.();
+          }}>Reload</a>
+        </LinkButton>
+      ) : <Button onClick={reload}>Reload</Button>)}
+    </div>
+  );
+}
+
 /** A new start, and where its card stands while it is dragged: pixels under the top of its own ruler. */
 type Lift = { start: number; y: number } | undefined;
 
@@ -223,8 +314,8 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
   item: RuleItem;
   cal: Cal;
   move: Move;
-  /** Draws the card at a new time. `held` as long as a hand has it. */
-  lift: (to: Lift, held?: boolean) => void;
+  /** Draws the card at a new time. `hand` as long as one has it, and whether it is at the bottom of the page. */
+  lift: (to: Lift, hand?: "low" | "high") => void;
   report: (what: Told) => void;
   /** While a hand has a card the whole day stands still. */
   holding: (held: boolean) => void;
@@ -242,7 +333,22 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     drag.current.stop();
     holding(false);
   }, [holding]);
-  const [editing, edit] = useState(false);
+  const [editing, setEditing] = useState(false);
+  /** Why the typed time was not saved. The form says it itself, until the next try or until it closes. */
+  const [problem, explain] = useState<Problem | null>(null);
+  const edit = (on: boolean) => {
+    explain(null);
+    setEditing(on);
+  };
+  const narrow = useNarrow();
+  // On a phone the form hangs on the lower edge of the visible page, whatever the card looks like. Else on the handle.
+  const anchor = useRef({
+    getBoundingClientRect() {
+      const paper = page()?.querySelector(".content")?.getBoundingClientRect();
+      if (paper && matchMedia("(max-width: 719px)").matches) return new DOMRect(paper.left, paper.bottom, paper.width, 0);
+      return handle.current?.getBoundingClientRect() ?? new DOMRect();
+    },
+  });
   /** The rulers as they lie on the screen now, each with the time of both ends. */
   function rulers() {
     const all = handle.current?.closest(".rule-parts")?.querySelectorAll<HTMLElement>("[data-rule]") ?? [];
@@ -297,12 +403,22 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     const day = cal.date(item.start);
     return cal.time(start) === time && cal.date(start) === day ? start : cal.at(day, time);
   }
+  const why = (error: unknown): Problem => (reason(error) === "stale" ? "stale" : "refused");
   const send = (start: number) =>
     move(item, start).catch((error) => {
       lift(undefined);
-      report(reason(error) === "stale" ? "stale" : null);
+      report(why(error));
       throw error;
     });
+  async function sendTyped(time: string) {
+    explain(null);
+    try {
+      await move(item, typed(time));
+    } catch (error) {
+      explain(why(error));
+      throw error;
+    }
+  }
   function finish() {
     edit(false);
     report("moved");
@@ -312,7 +428,10 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     const held = drag.current;
     if (!held) return;
     held.shown = outside(held.x, held.y) ? undefined : target(held.y);
-    flushSync(() => lift(held.shown, true));
+    const visible = page()?.getBoundingClientRect();
+    const letters = Number.parseFloat(getComputedStyle(handle.current?.closest(".rule-parts") ?? document.body).fontSize);
+    const low = !!visible && held.y > visible.bottom - 72 - 4 * letters;
+    flushSync(() => lift(held.shown, low ? "low" : "high"));
   }
   function release() {
     if (!drag.current) return;
@@ -333,6 +452,13 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
     const listen = new AbortController();
     const options = { capture: true, signal: listen.signal };
     window.addEventListener("pointerdown", (e) => e.pointerId !== id && cancel(), options);
+    // Escape counts wherever the focus is, and here it means only this.
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    }, options);
     window.addEventListener("blur", (e) => e.target === window && cancel(), options);
     document.addEventListener("visibilitychange", cancel, options);
     // The page can scroll under a hand that stands still, for example by the wheel.
@@ -343,65 +469,65 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
   }
   return (
     <Popover open={editing} onOpenChange={edit}>
-      <PopoverAnchor asChild>
-        <Button
-          ref={handle}
-          aria-label={"Move " + item.title}
-          aria-expanded={editing}
-          className="quiet-button day-handle rule-handle"
-          onPointerDown={(e) => {
-            if (listed || !e.isPrimary || e.button !== 0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            hold(e.pointerId, e.clientX, e.clientY);
-          }}
-          onPointerMove={(e) => {
-            if (drag.current?.id !== e.pointerId) return;
-            drag.current.x = e.clientX;
-            drag.current.y = e.clientY;
-            follow();
-          }}
-          onPointerCancel={cancel}
-          onLostPointerCapture={cancel}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") cancel();
-          }}
-          onPointerUp={(e) => {
-            if (drag.current?.id !== e.pointerId) return;
-            const out = outside(e.clientX, e.clientY);
-            const to = out ? undefined : drag.current.shown;
-            release();
-            if (to) {
-              lift(to);
-              let sent = false;
-              run(() => {
-                sent = true;
-                return send(to.start);
-              }, finish);
-              // Something else is being saved, so this did not go out.
-              if (!sent) {
-                lift(undefined);
-                report("kept");
-              }
-            } else if (out) {
-              lift(undefined);
-              report("back");
-            } else {
-              lift(undefined);
-              report(null);
-              edit(!editing);
-            }
-          }}
-          onClick={(e) => {
-            if (listed || !e.detail) edit(!editing);
-          }}
-        >
-          <ChevronsUpDown size={17} aria-hidden="true" />
-        </Button>
-      </PopoverAnchor>
-      <PopoverContent
-        align="end"
+      <PopoverAnchor virtualRef={anchor} />
+      <Button
+        ref={handle}
         aria-label={"Move " + item.title}
-        // Whole on the visible page: above the handle when there is no room under it, never behind the bar at the bottom.
+        aria-expanded={editing}
+        className="quiet-button day-handle rule-handle"
+        onPointerDown={(e) => {
+          if (listed || !e.isPrimary || e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          hold(e.pointerId, e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => {
+          if (drag.current?.id !== e.pointerId) return;
+          drag.current.x = e.clientX;
+          drag.current.y = e.clientY;
+          follow();
+        }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+        onPointerUp={(e) => {
+          if (drag.current?.id !== e.pointerId) return;
+          const out = outside(e.clientX, e.clientY);
+          const to = out ? undefined : drag.current.shown;
+          release();
+          if (to) {
+            lift(to);
+            let sent = false;
+            run(() => {
+              sent = true;
+              return send(to.start);
+            }, finish);
+            // Something else is being saved, so this did not go out.
+            if (!sent) {
+              lift(undefined);
+              report("kept");
+            }
+          } else if (out) {
+            lift(undefined);
+            report("back");
+          } else {
+            lift(undefined);
+            report(null);
+            edit(!editing);
+          }
+        }}
+        onClick={(e) => {
+          if (listed || !e.detail) edit(!editing);
+        }}
+      >
+        <ChevronsUpDown size={17} aria-hidden="true" />
+      </Button>
+      <PopoverContent
+        className="rule-form"
+        // Beside a card it slides along it and stays whole on the page. Where the page is lower than the form, the form scrolls.
+        side={narrow ? "top" : "left"}
+        align="center"
+        sideOffset={narrow ? 12 : 4}
+        sticky="always"
+        aria-label={"Move " + item.title}
         collisionBoundary={handle.current?.closest(".content")}
         collisionPadding={8}
         // Pressing the handle again closes it by itself.
@@ -413,12 +539,14 @@ function MoveHandle({ item, cal, move, lift, report, holding, listed }: {
           backTo(item.id);
         }}
       >
+        <h3><bdi>{item.title}</bdi></h3>
         <Form
           label="Move time"
           after={finish}
-          submit={async (data) => send(typed(value(data, "start")))}
+          submit={(data) => sendTyped(value(data, "start"))}
         >
           <Field type="time" name="start" required label="New start" defaultValue={cal.time(item.start)} />
+          {problem && <Refusal problem={problem} inForm />}
         </Form>
       </PopoverContent>
     </Popover>
@@ -448,16 +576,13 @@ function Item({ item, cal, open, move, report, holding, line, low, brief, half, 
   const { rows } = useFlow();
   // The place under the pointer holds until the saved times are read again, and not a moment longer.
   // A hand that still has the card also holds it when rows come in from somewhere else.
-  const [lifted, lift] = useState<{ rows: typeof rows; to: Lift; held?: boolean }>({ rows, to: undefined });
-  const to = lifted.held || lifted.rows === rows ? lifted.to : undefined;
+  const [lifted, lift] = useState<{ rows: typeof rows; to: Lift; hand?: "low" | "high" }>({ rows, to: undefined });
+  const to = lifted.hand || lifted.rows === rows ? lifted.to : undefined;
   const dates = words(cal.timeZone);
   const start = to?.start ?? item.start;
-  const range = dates.range(start, start + item.end - item.start);
-  const state = stateOf(item);
-  const source = item.kind === "event" ? "from your calendar" : null;
+  const { today, range, state, source } = saysOf(item, dates, start);
   const seen = brief ? state : [state, source].filter(Boolean).join(" · ");
   const said = [state, source].filter(Boolean).join(" · ") || "Planned";
-  const today = range.startsWith("today ");
   const short = line || half;
   return (
     <div
@@ -479,19 +604,21 @@ function Item({ item, cal, open, move, report, holding, line, low, brief, half, 
           {/* The rule shows the time by its place. A screen reader always gets the whole time. */}
           <span className={short && !to ? "sr-only" : undefined}>
             {today && <span className="sr-only">today </span>}
-            {today ? range.slice(6) : range}
+            {range}
           </span>
           {seen && !short && <span aria-hidden="true"> · {seen}</span>}
           <span className="sr-only"> · {said}</span>
           {short && !to && <span aria-hidden="true">{state ?? dates.time(start)}</span>}
         </small>
       </Button>
+      {/* The same words as on the card, where they can always be read and never under the hand. The card says them to a screen reader. */}
+      {lifted.hand && <Float top={lifted.hand === "low"}><b className="rule-pill" aria-hidden="true">{range}</b></Float>}
       {move && (
         <MoveHandle
           item={item}
           cal={cal}
           move={move}
-          lift={(next, held) => lift({ rows, to: next, held })}
+          lift={(next, hand) => lift({ rows, to: next, hand })}
           report={report}
           holding={holding}
           listed={listed}
@@ -630,19 +757,24 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   const [said, say] = useState<{ what: Told }>({ what: null });
   const told = said.what;
   useEffect(() => {
-    if (!said.what || said.what === "stale") return;
-    const timer = setTimeout(() => say({ what: null }), 8000);
+    if (!said.what) return;
+    const timer = setTimeout(() => {
+      // Its Reload button goes with it. A focus on it goes on to the same button at the top.
+      if (document.activeElement?.closest(".rule-refused")) document.querySelector<HTMLElement>("#flow-error button")?.focus();
+      say({ what: null });
+    }, 8000);
     return () => clearTimeout(timer);
   }, [said]);
   const column = useOneColumn();
   const split = inParts ?? column;
   const places = useRef<HTMLDivElement>(null);
-  const { fits, needs, freeNeeds } = useFits(places, cal, day);
-  // While a card is lifted the day stays as it was drawn: no clock, no new measure, no new row moves anything.
   const held = useRef(false);
+  const { fits, needs, freeNeeds } = useFits(places, cal, day, held);
+  // While a card is lifted the day stays as it was drawn: no clock, no new measure, no new row moves anything.
   const [, redraw] = useState(0);
   const holding = useCallback((on: boolean) => {
     held.current = on;
+    if (on) say((old) => (old.what === "refused" ? { what: null } : old));
     if (!on) redraw((n) => n + 1);
   }, []);
   const drawn = useRef<ReturnType<typeof ruleDay>>(undefined);
@@ -674,8 +806,8 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
   return (
     <div className="rule-day" data-parts={split}>
       {!split && hint}
-      {told === "stale" && failure === "stale" && (
-        <p role="alert">The time changed in another tab. Reload to see the new time.</p>
+      {((told === "stale" && failure === "stale") || told === "refused") && (
+        <Float className="rule-refused"><Refusal key={told} problem={told} /></Float>
       )}
       {!split && before}
       <div className="rule-parts" ref={places}>

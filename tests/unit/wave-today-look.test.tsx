@@ -361,11 +361,11 @@ const fixture = `
       for (const t of only ?? ["Invoice", "Talk", "Plants", "Tape", "Photos"]) await task(t, t === "Invoice" ? { priority: "high", timeEstimate: 20, ...(about && { energy: "low", projectName: "Studio" }) } : {});
       await task("Bank", { dueAt: cal.at("2026-12-24") }); ids.pop();
       if (about) await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "committed", intention: "Finish before lunch", energy: "medium" });
-      const block = async (title, s, m, kind, taskId) => { const id = uuid(), start = at(s); await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
+      const block = async (title, s, m, kind, taskId, days = 0) => { const id = uuid(), start = at(s) + days * 86400000; await c.writeTimeBlock(uid, { action: "create", id, localDate: day, title, startMinute: Number(s.slice(0,2))*60+Number(s.slice(3)), durationMinutes: m, startsAtMs: start, endsAtMs: start+m*60000, kind, ...(taskId && { taskId }) });
         blocks.push({ id, taskId: taskId ?? null, firstStep: taskId ? "Open the old one." : null, status: "planned" }); };
       await block("Invoice", "10:30", 30, "task", ids[0]); await block("Lunch", "12:30", 60, "break"); await block("Early", "07:00", 30, "focus");
       if (late) await block(late, "15:30", 5, "focus");
-      for (const [title, s, m] of more) await block(title, s, m, "focus");
+      for (const [title, s, m, days] of more) await block(title, s, m, "focus", undefined, days);
       await c.create(uid, "calendar_events", { id: uuid(), title: "Call", startsAtMs: at("14:00"), endsAtMs: at("15:00") });
       await c.create(uid, "habits", { id: uuid(), name: "Walk", cadence: "daily" });
       window.state.cards = [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: "There is room.", from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
@@ -444,7 +444,7 @@ type Win = any;
 const seen = browserExpect.configure({ timeout: 15000 });
 async function show(options: Record<string, unknown> = {}, width = 1366, reducedMotion: "reduce" | "no-preference" = "no-preference") {
   const page = await browser.newPage({
-    viewport: { width, height: width <= 390 ? 844 : 768 }, timezoneId: String(options.zone ?? "Asia/Jerusalem"), locale: "en-GB", hasTouch: width <= 390, reducedMotion,
+    viewport: { width, height: Number(options.height ?? (width <= 390 ? 844 : 768)) }, timezoneId: String(options.zone ?? "Asia/Jerusalem"), locale: String(options.locale ?? "en-GB"), hasTouch: width <= 390, reducedMotion,
   });
   page.setDefaultTimeout(15000);
   const errors: string[] = [];
@@ -1458,6 +1458,341 @@ describe("the rule at its edges", () => {
     await idle(page);
     expect(await page.evaluate(() => (window as Win).row("Task"))).toBe("11:30-11:45");
     await close();
+  }, 60000);
+
+  /** The part of the page that can be seen: the paper, down to the dock. On the desktop also the pane of the day. */
+  const seenPage = (page: Page) => page.evaluate(() => {
+    const paper = document.querySelector(".content")!.getBoundingClientRect(), dock = document.querySelector(".dock")!;
+    const bar = dock.checkVisibility() ? dock.getBoundingClientRect().top : innerHeight;
+    const day = innerWidth >= 1280 ? document.querySelector(".today-day")!.getBoundingClientRect() : paper;
+    return { left: Math.max(0, day.left), right: Math.min(innerWidth, day.right), top: paper.top, bottom: Math.min(paper.bottom, bar) };
+  });
+  const within = (box: { x: number; y: number; width: number; height: number }, pane: { left: number; right: number; top: number; bottom: number }) =>
+    box.x >= pane.left && box.x + box.width <= pane.right && box.y >= pane.top && box.y + box.height <= pane.bottom;
+
+  for (const how of ["finger", "mouse"] as const)
+    test(`Escape ends a lift wherever the focus is, by ${how}`, async () => {
+      await Promise.all([[390, 85, 409], [360, 85, 409], [1280, 300, 175]].map(async ([width, y, way]) => {
+        const { page, close } = await show({ twice: true, letters: "own", more: crowd }, width, "reduce");
+        await block(page, "Task").waitFor();
+        await bring(page, "Task", y);
+        const it = await hand(page, "Task", how);
+        await page.waitForTimeout(100);
+        await it.move(it.y + way);
+        await seen(block(page, "Task")).toHaveAttribute("data-lifted", "true");
+        if (how === "mouse") await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+        await page.keyboard.press("Escape");
+        await seen(block(page, "Task")).toHaveAttribute("data-lifted", "false");
+        await page.waitForTimeout(100);
+        await it.drop();
+        await idle(page);
+        await seen(page.locator(".rule-told")).toHaveText("Not moved.");
+        expect([width, await page.evaluate(() => (window as Win).moves)]).toEqual([width, undefined]);
+        expect(await page.evaluate(() => (window as Win).row("Task"))).toBe("11:30-11:45");
+        await seen(page.getByLabel("New start")).toHaveCount(0);
+        await close();
+      }));
+    }, 60000);
+
+  for (const how of ["finger", "mouse"] as const)
+    test(`the time of a lifted card can always be read, wherever the card is, by ${how}`, async () => {
+      await Promise.all(([[390, true], [360, true], [320, true], [390, false], [1280, true], [1280, false]] as const).map(async ([width, twice]) => {
+        const { page, close } = await show({ twice, letters: "own", more: crowd }, width, "reduce");
+        await block(page, "Task").waitFor();
+        const pill = page.locator(".rule-pill");
+        await page.evaluate(() => window.addEventListener("pointermove", (e) => { (window as Win).handAt = e.clientY; }));
+        await seen(pill).toHaveCount(0);
+        const wide = width === 1280;
+        for (const [y, to] of wide ? [[390, 686], [300, 640], [420, 200]] : [[85, 766], [85, 700], [85, 509], [400, 120]]) {
+          await bring(page, "Task", y);
+          await frames(page);
+          const it = await hand(page, "Task", how);
+          const pane = await seenPage(page);
+          // The hand stays on the page, also where large letters make the dock higher.
+          const end = Math.min(to, pane.bottom - 14);
+          await it.move((it.y + end) / 2);
+          await it.move(end);
+          // On a busy machine the last touch comes later. Only then is the card where the hand is.
+          await page.waitForFunction((y) => Math.abs((window as Win).handAt - y) < 1, end);
+          await frames(page);
+          await seen(pill).toHaveCount(1);
+          const where = [how, width, twice, y, to];
+          // Both read in one moment.
+          const [says, told] = await block(page, "Task").evaluate((el) => [/\d+:\d+ – \d+:\d+/.exec(el.textContent!)![0], document.querySelector(".rule-pill")!.textContent!].map((t) => t.replace(" – ", "-")));
+          expect([where, told]).toEqual([where, says]);
+          const box = (await pill.boundingBox())!;
+          expect([where, within(box, pane)]).toEqual([where, true]);
+          expect([where, await cut(page, ".rule-pill")]).toEqual([where, []]);
+          // Not under the hand.
+          expect([where, it.x > box.x - 8 && it.x < box.x + box.width + 8 && end > box.y - 24 && end < box.y + box.height + 24]).toEqual([where, false]);
+          await it.drop();
+          await seen(pill).toHaveCount(0);
+          await idle(page);
+          await page.keyboard.press("Escape");
+          // The page writes 9:15, the row 09:15.
+          expect([where, await page.evaluate(() => (window as Win).row("Task"))]).toEqual([where, says.replace(/\b(?=\d:)/g, "0")]);
+        }
+        await close();
+      }));
+    }, 90000);
+
+  test("the time form is whole on the visible page, however high the card is", async () => {
+    const cases = [
+      [390, 844, true, 180, 211], [360, 844, true, 180, 211], [390, 844, true, 300, 175], [360, 844, true, 300, 175], [390, 844, false, 300, 175],
+      [320, 568, true, 60, 284], [320, 568, false, 60, 284], [320, 400, true, 60, 200], [1280, 768, true, 300, 175], [1280, 768, false, 300, 120], [768, 1024, true, 300, 300],
+    ] as const;
+    await Promise.all(cases.map(async ([width, height, twice, long, y]) => {
+      const name = long === 60 ? "Lunch" : "Study";
+      const { page, button, ready, close } = await show({ twice, height, letters: "own", more: [["Study", "18:00", long], ["Late", "23:30", 15]] }, width, "reduce");
+      await block(page, name).waitFor();
+      await bring(page, name, y);
+      const where = [width, height, twice, long];
+      await button("Move " + name).focus();
+      await page.keyboard.press("Enter");
+      const form = page.getByRole("dialog", { name: "Move " + name });
+      const field = form.getByLabel("New start"), go = form.getByRole("button", { name: "Move time" });
+      await seen(field).toBeFocused();
+      await frames(page);
+      const pane = { ...(await seenPage(page)), left: 0, right: width };
+      const box = (await form.boundingBox())!;
+      expect([where, within(box, pane)]).toEqual([where, true]);
+      if (width < 720) expect([where, pane.bottom - box.y - box.height < 24]).toEqual([where, true]);
+      await seen(form.getByText(name, { exact: true })).toBeVisible();
+      for (const one of [field, go]) {
+        // On a page that is lower than the form it scrolls in itself.
+        await one.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+        expect([where, await one.evaluate((el) => { const b = el.getBoundingClientRect(); return [[0.1, 0.5], [0.5, 0.2], [0.5, 0.8], [0.9, 0.5]].every(([x, y]) => el.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))); })]).toEqual([where, true]);
+      }
+      await page.keyboard.press("Escape");
+      await seen(form).toHaveCount(0);
+      await seen(button("Move " + name)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await field.fill("19:15");
+      await go.click();
+      await ready();
+      await seen(form).toHaveCount(0);
+      expect([where, (await page.evaluate((n) => (window as Win).row(n), name)).slice(0, 5)]).toEqual([where, "19:15"]);
+      expect(new URL(page.url()).pathname).not.toBe("/tasks");
+      await seen(button("Move " + name)).toBeFocused();
+      await close();
+    }));
+  }, 90000);
+
+  for (const letters of [undefined, "monospace", "own"])
+    test(`a card is as high as the real lines of its name and its range, in ${letters ?? "the page's letters"}`, async () => {
+      await Promise.all([320, 360, 390, 1280].flatMap((width) => [true, false].map(async (twice) => {
+        const short = ["Pre-workout", "Ice-skating", "Re-schedule", "Mail/Phone", "Co-op/Bar-B-Q", "פגישה עם נועה", "A B C D E F G"];
+        const long = ["Donaudampfschifffahrt", "Self-assessment/review of the year", "Send Maya the invoice for December"];
+        const all = [...short, ...long].map((title, i) => [title, `${String(15 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`, 15]);
+        const { page, close } = await show({ twice, letters, more: all }, width);
+        await block(page, long[2]).waitFor();
+        const where = [width, twice, letters];
+        for (const title of short.filter((t) => Array.from(t).length <= 12)) expect([where, title, await cut(page, `.rule .rule-item:has(bdi:text-is("${title}")) bdi`)]).toEqual([where, title, []]);
+        expect([where, await cut(page, ".rule .rule-item small")]).toEqual([where, []]);
+        const boxes = await page.locator(".rule :is(.rule-item, .rule-more, .rule-free)").evaluateAll((all) => all.map((el) => ({ what: el.textContent, ...el.getBoundingClientRect().toJSON() })));
+        for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1))
+          expect([where, a.what, b.what, a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1]).toEqual([where, a.what, b.what, true]);
+        await close();
+      })));
+    }, 90000);
+
+  /** Whether a sign or a control is what the person really sees there: nothing lies on it and nothing cuts it. */
+  const painted = (page: Page, selector: string, what: "words" | "control") => page.locator(selector).last().evaluate((el, what) => {
+    const hits = (x: number, y: number) => {
+      const top = document.elementsFromPoint(x, y).find((one) => !one.matches(".tf"));
+      // What lets presses through is not found like this, so its box counts too.
+      const over = [...document.querySelectorAll(".rule-float > *, .tf .saved")].some((one) => { const b = one.getBoundingClientRect(); return !one.contains(el) && !el.contains(one) && x > b.left && x < b.right && y > b.top && y < b.bottom; });
+      return !!top && (el.contains(top) || top.contains(el)) && !over && x > 0 && y > 0 && x < innerWidth && y < innerHeight;
+    };
+    if (what === "control") {
+      const b = el.getBoundingClientRect();
+      return [[b.left + 5, (b.top + b.bottom) / 2], [(b.left + b.right) / 2, (b.top + b.bottom) / 2], [b.right - 5, (b.top + b.bottom) / 2]].every(([x, y]) => hits(x, y));
+    }
+    const words = document.createRange(); words.selectNodeContents(el);
+    const lines = [...words.getClientRects()].filter((b) => b.width > 1);
+    const middle = lines[Math.floor((lines.length - 1) / 2)];
+    return !!middle && hits((middle.left + middle.right) / 2, (middle.top + middle.bottom) / 2);
+  }, what);
+
+  for (const letters of [undefined, "own"]) for (const locale of ["en-GB", "en-US", "he-IL"])
+    test(`a card says its whole time, also over midnight, in ${letters ?? "the page's letters"} and ${locale}`, async () => {
+      await Promise.all([320, 390, 1280].flatMap((width) => [true, false].flatMap((twice) => [false, true].map(async (night) => {
+        const more = night
+          ? [["Night", "23:30", 60, -1], ["Early on", "01:00", 15], ["Late", "23:45", 15]]
+          : [["Wrap-up", "23:45", 15], ["Party", "22:30", 15], ["Over", "23:00", 105], ["Send Maya the invoice for December", "20:00", 60]];
+        const { page, close } = await show({ twice, letters, locale, more, now: night ? "2026-12-27T00:10:00+02:00" : undefined }, width);
+        await block(page, String(more[0][0])).waitFor();
+        const where = [width, twice, night];
+        for (const [title] of more) {
+          const card = `.rule .rule-item:has(bdi:text-is("${title}"))`;
+          if (!(await page.locator(card).count())) continue;
+          await page.locator(card).evaluate((el) => el.scrollIntoView({ block: "center" }));
+          expect([where, title, await cut(page, card + " small")]).toEqual([where, title, []]);
+          // The last digit is inside the card and painted.
+          expect([where, title, await page.locator(card).evaluate((el) => {
+            const walk = document.createTreeWalker(el.querySelector("small")!, NodeFilter.SHOW_TEXT);
+            let last: DOMRect | undefined, sign = "";
+            while (walk.nextNode()) {
+              const text = walk.currentNode as Text;
+              if (text.parentElement!.closest(".sr-only")) continue;
+              for (let i = 0; i < text.length; i++) if (/\d/.test(text.data[i])) { const one = document.createRange(); one.setStart(text, i); one.setEnd(text, i + 1); last = one.getBoundingClientRect(); sign = text.data[i]; }
+            }
+            // What runs now says "now" where there is room for one line.
+            if (!last) return (el as HTMLElement).dataset.line === "true" && (el as HTMLElement).dataset.state === "now" ? true : "no digit";
+            const box = el.getBoundingClientRect(), x = (last.left + last.right) / 2, y = (last.top + last.bottom) / 2;
+            return y < box.bottom - 2 && last.right <= box.right && el.contains(document.elementFromPoint(x, y)) ? true : sign;
+          })]).toEqual([where, title, true]);
+        }
+        const boxes = await page.locator(".rule :is(.rule-item, .rule-more, .rule-free)").evaluateAll((all) => all.map((el) => ({ what: el.textContent, ...el.getBoundingClientRect().toJSON() })));
+        for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1))
+          expect([where, a.what, b.what, a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1]).toEqual([where, a.what, b.what, true]);
+        await close();
+      }))));
+    }, 90000);
+
+  const screens = [[320, 400], [320, 568], [390, 844], [1280, 768]] as const;
+  for (const no of ["refuse", "stale"] as const) {
+    test(`a refused drag is painted above the dock and goes again: ${no}`, async () => {
+      await Promise.all(screens.map(async ([width, height]) => {
+        const { page, close } = await show({ twice: true, letters: "own", height, more: [["Task", "11:30", 15]] }, width, "reduce");
+        const where = [no, width, height];
+        await block(page, "Task").waitFor();
+        await bring(page, "Task", width === 1280 ? 300 : 100);
+        await page.evaluate((no) => { (window as Win).state[no] = "validation"; }, no);
+        const it = await hand(page, "Task", "finger");
+        await it.move(it.y + (width === 1280 ? 170 : 120));
+        await it.drop();
+        const float = page.locator(".rule-refused");
+        await seen(float.getByRole("alert")).toBeVisible();
+        await frames(page);
+        expect([where, await painted(page, ".rule-refused .rule-word", "words")]).toEqual([where, true]);
+        const again = float.getByRole("button", { name: "Reload" });
+        if (no === "stale") {
+          expect([where, await painted(page, ".rule-refused button", "control")]).toEqual([where, true]);
+          // The focus is not lost when the word goes.
+          if (width !== 390) await again.focus();
+        } else await seen(again).toHaveCount(0);
+        const pane = await seenPage(page), box = (await float.locator(".rule-word").boundingBox())!;
+        expect([where, box.y >= pane.top && box.y + box.height <= pane.bottom]).toEqual([where, true]);
+        if (width === 390 && no === "stale") await again.click();
+        else {
+          await page.clock.runFor(8100);
+          await seen(float).toHaveCount(0);
+          const upper = page.locator("#flow-error button");
+          if (no === "stale") await seen(upper).toBeFocused(); else await upper.focus();
+          await frames(page);
+          expect([where, "the upper one", await painted(page, "#flow-error button", "control")]).toEqual([where, "the upper one", true]);
+          await page.evaluate((no) => { (window as Win).state[no] = undefined; }, no);
+          await page.keyboard.press("Enter");
+        }
+        await seen(page.locator("#flow-error")).toHaveCount(0);
+        await block(page, "Task").waitFor();
+        await idle(page);
+        expect(await page.evaluate(() => (window as Win).row("Task"))).toBe("11:30-11:45");
+        await close();
+      }));
+    }, 60000);
+
+    test(`the time form says its own failure in itself: ${no}`, async () => {
+      await Promise.all(screens.map(async ([width, height]) => {
+        const { page, button, close } = await show({ twice: true, letters: "own", height, more: crowd }, width, "reduce");
+        const where = [no, width, height];
+        await block(page, "Task").waitFor();
+        await bring(page, "Task", 100);
+        await page.evaluate((no) => { (window as Win).state[no] = "validation"; }, no);
+        await button("Move Task").focus();
+        await page.keyboard.press("Enter");
+        const form = page.getByRole("dialog", { name: "Move Task" });
+        await form.getByLabel("New start").fill("13:00");
+        await page.keyboard.press("Enter");
+        const word = form.getByRole("alert");
+        await seen(word).toBeVisible();
+        await seen(page.locator(".rule-refused")).toHaveCount(0);
+        await frames(page);
+        expect([where, await painted(page, ".rule-form [role=alert] .rule-word", "words")]).toEqual([where, true]);
+        // It stays, and so do the words in the field.
+        await page.clock.runFor(9000);
+        await seen(word).toBeVisible();
+        await seen(form.getByLabel("New start")).toHaveValue("13:00");
+        await form.getByLabel("New start").evaluate((el) => el.scrollIntoView({ block: "center" }));
+        expect([where, await painted(page, ".rule-form input", "control")]).toEqual([where, true]);
+        expect(await word.evaluate((el) => !!(el.compareDocumentPosition(el.closest("form")!.querySelector("button[type=submit]")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+        if (no === "stale") {
+          const again = word.getByRole("link", { name: "Reload" });
+          await again.scrollIntoViewIfNeeded();
+          expect([where, await painted(page, ".rule-form a", "control")]).toEqual([where, true]);
+          await again.focus();
+          await page.evaluate(() => { (window as Win).state.stale = undefined; });
+          await page.keyboard.press("Enter");
+          await seen(page.locator("#flow-error")).toHaveCount(0);
+          await seen(form).toHaveCount(0);
+        } else {
+          // A new try takes the word away. Closing does too.
+          await page.keyboard.press("Escape");
+          await seen(form).toHaveCount(0);
+          await button("Move Task").press("Enter");
+          await seen(form.getByRole("alert")).toHaveCount(0);
+          await page.evaluate(() => { (window as Win).state.refuse = undefined; });
+          await form.getByLabel("New start").fill("13:00");
+          await form.getByRole("button", { name: "Move time" }).click();
+          await seen(form).toHaveCount(0);
+        }
+        await block(page, "Task").waitFor();
+        await idle(page);
+        expect([where, await page.evaluate(() => (window as Win).row("Task"))]).toEqual([where, no === "stale" ? "11:30-11:45" : "13:00-13:15"]);
+        await close();
+      }));
+    }, 60000);
+  }
+
+  test("every control of Today is reached by the keyboard and seen on a small screen with large letters", async () => {
+    const states = [{}, { mood: 1, message: true }, { empty: true }, { message: true, more: crowd }];
+    const lost: unknown[] = [];
+    await Promise.all(states.flatMap((state) => [400, 568].map(async (height) => {
+      const { page, close } = await show({ ...state, twice: true, height, letters: "own" }, 320, "reduce");
+      await page.locator(".coach-says").waitFor();
+      if ("message" in state) await page.getByText(state.mood ? "The coach left you a message" : "Good morning.").first().waitFor();
+      const all = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".content :is(button, input, a[href])")].filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getAttribute("aria-hidden") !== "true" && !el.matches("[tabindex='-1']")).length);
+      const reached = new Set<number>();
+      for (let i = 0; i < all + 25; i++) {
+        await page.keyboard.press("Tab");
+        const at = await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement;
+          const every = [...document.querySelectorAll<HTMLElement>(".content :is(button, input, a[href])")];
+          if (!el.closest(".content") || el.matches(".content")) return null;
+          const b = el.getBoundingClientRect(), x = (b.left + b.right) / 2;
+          // Of a control that is higher than the page some place is enough.
+          const seenAt = [0.5, 0.25, 0.75].some((part) => { const top = document.elementFromPoint(x, b.top + b.height * part); return !!top && (el.contains(top) || top.contains(el)); });
+          return { n: every.indexOf(el), name: el.getAttribute("aria-label") ?? el.textContent, seen: seenAt, inside: b.left >= -1 && b.right <= innerWidth + 1 };
+        });
+        if (!at) { if (reached.size >= all) break; continue; }
+        reached.add(at.n);
+        if (!at.seen || !at.inside) lost.push([height, JSON.stringify(state).slice(0, 40), at.name, at.seen, at.inside]);
+      }
+      if (reached.size < all) lost.push([height, JSON.stringify(state).slice(0, 40), `reached ${reached.size} of ${all}`]);
+      await close();
+    })));
+    expect(lost).toEqual([]);
+  }, 90000);
+
+  test("a refused move says so above the dock, where the person looks", async () => {
+    await Promise.all(([[390, "refuse"], [360, "stale"], [1280, "refuse"], [1280, "stale"]] as const).map(async ([width, no]) => {
+      const { page, close } = await show({ twice: width < 720, letters: "own", more: crowd }, width, "reduce");
+      await block(page, "Task").waitFor();
+      await bring(page, "Task", width === 1280 ? 300 : 85);
+      await page.evaluate((no) => { (window as Win).state[no] = "validation"; }, no);
+      const it = await hand(page, "Task", "finger");
+      await it.move(it.y + 170);
+      await it.drop();
+      const word = page.getByText(no === "stale" ? "The time changed in another tab. Reload to see the new time." : "Not moved. The new time could not be saved.", { exact: true });
+      await seen(word).toBeVisible();
+      await frames(page);
+      const [box, pane] = [(await word.boundingBox())!, await seenPage(page)];
+      expect([width, no, within(box, pane), pane.bottom - box.y - box.height < 60]).toEqual([width, no, true, true]);
+      expect(await page.evaluate(() => (window as Win).row("Task"))).toBe("11:30-11:45");
+      await close();
+    }));
   }, 60000);
 
   test("the time form opens where it can be reached, also for a card just above the bar", async () => {
