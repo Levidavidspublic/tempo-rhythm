@@ -218,18 +218,19 @@ export function Demo() {
               Changed your mind? Take a yes back within five minutes.
             </li>
           </ul>
+          {/* Off until ComingSoonEffects listens, so an early press is not lost. */}
           <div
             role="tablist"
             aria-label="Product demo"
             style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
           >
-            <Button type="button" role="tab" className="tf-tab" aria-selected="true" data-go="1">
+            <Button disabled type="button" role="tab" className="tf-tab" aria-selected="true" data-go="1">
               1 · Pour it out
             </Button>
-            <Button type="button" role="tab" className="tf-tab" aria-selected="false" data-go="2">
+            <Button disabled type="button" role="tab" className="tf-tab" aria-selected="false" data-go="2">
               2 · Tempo finds the beat
             </Button>
-            <Button type="button" role="tab" className="tf-tab" aria-selected="false" data-go="3">
+            <Button disabled type="button" role="tab" className="tf-tab" aria-selected="false" data-go="3">
               3 · Stay in rhythm
             </Button>
           </div>

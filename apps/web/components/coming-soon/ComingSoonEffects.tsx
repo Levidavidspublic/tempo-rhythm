@@ -72,7 +72,7 @@ export function ComingSoonEffects() {
     }
 
     const panels = root.querySelectorAll<HTMLElement>("[data-step]");
-    const tabs = root.querySelectorAll<HTMLElement>("[data-go]");
+    const tabs = root.querySelectorAll<HTMLButtonElement>("[data-go]");
     /** Shows one demo step and marks its tab as selected. */
     const go = (next: number) => {
       for (const panel of panels) {
@@ -85,6 +85,7 @@ export function ComingSoonEffects() {
     for (const tab of tabs) {
       const onClick = () => go(Number(tab.dataset.go));
       tab.addEventListener("click", onClick);
+      tab.disabled = false;
       cleanups.push(() => tab.removeEventListener("click", onClick));
     }
 
