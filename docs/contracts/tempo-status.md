@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 17:03 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 17:36 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at 25a8d99 since 12:51 (the merged wave, the testers' version; private
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+17:36 (26 Dec) fix/tempo-coach-list 6acd1e2: round 3 is built, its checks and the coach walk pass, Astra's last look runs. Train 98 takes it alone, right behind train 97; then the link moves (database copied first) with the list and "bring yourself in".
+  Train 96: every test and walk true, one database fixture false (a helper table that only an undo makes was missing in the account-deletion fixture). Fixed at fix/tempo-day-end 27e34c7, Astra PASS. Train 97 with the same six runs since 17:17.
+  FOR THE CLOUD LEAD: agents-b-keep ed390ac5 and guide-keep 9c76be44 go in train 99, right behind coach-list. LEAD ERROR: overlooked since 10:08, the look here printed only one READY line. Both read by the lead; joined with the seven other branches they merge clean and their database part passes (84 migrations, undo and again, 41 fixtures). After it: points 2 and 5 of updates-small are free.
+  The guide switches itself on where the link's model runs. The next move of the link is the state before it.
 17:03 (26 Dec) fix/tempo-coach-list bbff4d2: the first five points are gone, Astra's second look FAIL 4 (a title with Hebrew vowel marks slips past the emergency check; one failed read loses a good day; the pretend model needs a question mark; one lost test line). Round 3, the last, runs since 17:02. Then its train, then the link moves with "bring yourself in".
   Train 95 stopped by one unit test that raced with the calendar's redraw; the test waits now (fix/tempo-view-wait 49c942c, Astra PASS). Train 96 runs since 16:50 with six branches, each with a passed look: small-looks, coach-marks, day-end, week-task, rare-steps a545529, view-wait.
   fix/tempo-small-words f62b110: Astra FAIL 2 (part of a personal greeting can stay in the Inbox; two medicine answers still differ); round 2 runs. It meets small-looks in one file and is joined after train 96.
