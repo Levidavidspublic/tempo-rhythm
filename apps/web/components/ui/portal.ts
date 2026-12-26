@@ -9,6 +9,7 @@ export function portalHome(): HTMLElement | undefined {
   if (typeof document === "undefined" || typeof document.querySelector !== "function")
     return undefined;
   return (
+    document.querySelector<HTMLElement>('.tf[data-covered="true"] .side-coach > fieldset') ??
     document.querySelector<HTMLElement>(".tf .content > fieldset") ??
     document.querySelector<HTMLElement>(".tf") ??
     undefined

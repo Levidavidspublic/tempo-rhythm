@@ -6,6 +6,7 @@
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
+import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
 import {
@@ -946,7 +947,8 @@ export function liveAdapters(
   db: Rpc,
   env: Record<string, string | undefined> = process.env
 ) {
-  const chat = liveChat(db, env);
+  const send = liveChat(db, env);
+  const chat: BriefChat = (input) => send({ ...input, messages: withSaveRule(input.messages) });
   return {
     builtin: builtinAdapter({ userId: u, chat, fake: isFakeMode(env), tools: reviewedTools(env) }),
     executor: executorAdapter({ userId: u, db }),

@@ -39,6 +39,7 @@
   font-size: 15px;
 }
 .tf[data-tempo-flow] .coach-head {
+  position: relative;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--tp-line);
 }
@@ -78,7 +79,8 @@
   margin: 0 0 20px;
   font-size: 17px;
 }
-.tf[data-tempo-flow] .coach-space .tp-msg__text {
+.tf[data-tempo-flow] .coach-space .tp-msg__text,
+.tf[data-tempo-flow] .coach-tools .coach-review-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
@@ -112,7 +114,7 @@
 .tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea {
   resize: none;
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   height: 48px;
   max-height: 104px;
   padding: 8px;
@@ -257,5 +259,35 @@
   .tf[data-tempo-flow] .coach-below {
     position: sticky;
     bottom: 8px;
+  }
+}
+
+.tf[data-tempo-flow] .coach-draft-warning {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: 1;
+  padding: 8px;
+  background: var(--tp-input);
+  color: var(--tp-ink);
+  box-shadow: var(--tp-shadow-lift);
+  pointer-events: none;
+}
+
+.tf[data-tempo-flow] .coach-task-review {
+  list-style: decimal;
+  padding-inline-start: 1.75em;
+}
+.tf[data-tempo-flow] .coach-task-review li {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 600px) {
+  .tf[data-tempo-flow] .coach-draft-warning {
+    position: fixed;
+    top: 12px;
+    inset-inline: 12px;
+    margin-inline: auto;
+    max-width: 32rem;
   }
 }

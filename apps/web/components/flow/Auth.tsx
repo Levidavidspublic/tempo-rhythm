@@ -1,10 +1,13 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
+import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { Workspace } from "./App";
+import { AccountDeleted } from "./DeleteAccount";
+import { openDrafts } from "./Pages";
 import { Button, Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
@@ -35,37 +38,129 @@ export function Onboarding() {
 
 type Approved = Extract<Session, { status: "approved" }>;
 
+const signOutChannel = "tempo:flow:sign-out";
+const signOutKey = (id: string) => signOutChannel + ":" + id;
+
+function channel() {
+  try {
+    return new BroadcastChannel(signOutChannel);
+  } catch {
+    return null;
+  }
+}
+
+function announceSignOut(id: string) {
+  // A suspended tab may miss the message. Keep only the account ID and time.
+  try {
+    localStorage.setItem(signOutKey(id), String(Date.now()));
+  } catch {
+    // The channel still works when storage is blocked.
+  }
+  const sender = channel();
+  sender?.postMessage(id);
+  sender?.close();
+}
+
 export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   const [session, setSession] = useState<Approved>();
+  const owner = useRef<string | null>(null);
+  // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
+  const person = useRef<string | null>(null);
+  const [gone, setGone] = useState<string>();
+  useEffect(() => watchGone((id) => id === person.current && setGone(id)), []);
   const retry = () => setLive(browserAdapter(createTempoBackend));
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    if (leaving) return;
+    if (leaving || gone) return;
     let epoch = 0;
+    // A discarded tab can wake with storage but no mounted workspace. Use its
+    // owner only for cleanup, never to authorize access or display the draft.
+    if (!owner.current) {
+      try {
+        const saved = sessionStorage.getItem("tempo:flow:tab:v1");
+        const id = saved && JSON.parse(saved)?.owner;
+        if (typeof id === "string" && id) owner.current = id;
+      } catch {
+        // Storage is optional.
+      }
+    }
+    person.current ??= owner.current;
+    /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
+    async function wasDeleted(token: number) {
+      const id = person.current;
+      if (!id || !(await isGone(id)) || token !== epoch) return false;
+      announceGone(id);
+      return true;
+    }
+    function forgetCoach() {
+      const id = owner.current;
+      if (!id) return;
+      const drafts = openDrafts(id);
+      if (drafts.pages.delete(`tempo:coach:live:${id}`)) drafts.flush();
+      owner.current = null;
+    }
+    function signedOut(id: unknown) {
+      if (!owner.current || id !== owner.current) return;
+      epoch++;
+      forgetCoach();
+      setSession(undefined);
+      setChecking(false);
+      setFailed(true);
+    }
+    function storage(event: StorageEvent) {
+      if (owner.current && event.key === signOutKey(owner.current) && event.newValue)
+        signedOut(owner.current);
+    }
     async function check() {
+      const id = owner.current;
+      if (id) {
+        try {
+          if (localStorage.getItem(signOutKey(id))) signedOut(id);
+        } catch {
+          // A storage failure says nothing about access.
+        }
+      }
       const token = ++epoch;
       setChecking(true);
       setFailed(false);
       try {
         const next = await live.restore();
         if (token !== epoch) return;
-        if (next.status === "approved") setSession(next);
-        else {
+        if (next.status === "approved") {
+          // openDrafts also rejects a different owner on the next mount.
+          owner.current = next.account.user.id;
+          person.current = next.account.user.id;
+          try {
+            localStorage.removeItem(signOutKey(next.account.user.id));
+          } catch {
+            // Access has already been checked independently.
+          }
+          setSession(next);
+          void keepTicket(next.account.user.id);
+        } else {
+          // First the stronger reason: a deleted account loses every word here, a signed-out one only the live draft.
+          if (await wasDeleted(token)) return;
+          if (token !== epoch) return;
+          forgetCoach();
           setSession(undefined);
           location.replace("/sign-in");
         }
       } catch {
-        if (token !== epoch) return;
+        if (token !== epoch || (await wasDeleted(token)) || token !== epoch) return;
+        // A proxy 403 can also mean the upstream check failed. Keep the draft.
         setSession(undefined);
         setFailed(true);
       } finally {
         if (token === epoch) setChecking(false);
       }
     }
+    const messages = channel();
+    if (messages) messages.onmessage = (event) => signedOut(event.data);
+    else window.addEventListener("storage", storage);
     void check();
     const off = live.subscribe(check);
     function foreground() {
@@ -74,21 +169,29 @@ export function LiveFlow({ path }: { path: string }) {
     document.addEventListener("visibilitychange", foreground);
     return () => {
       epoch++;
+      messages?.close();
+      window.removeEventListener("storage", storage);
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [live, leaving]);
+  }, [live, leaving, gone]);
 
   function leave() {
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
+    const id = owner.current;
     void live.signOut().then(
-      () => location.replace("/sign-in"),
+      () => {
+        if (id) announceSignOut(id);
+        location.replace("/sign-in");
+      },
       () => setFailed(true)
     );
   }
 
+  // Before everything else, also when a sign-out came first: that says less than what happened.
+  if (gone) return <AccountDeleted id={gone} />;
   if (failed)
     return (
       <main className="tp-auth">

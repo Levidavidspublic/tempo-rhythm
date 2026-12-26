@@ -213,6 +213,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       expect(await energy.getAttribute("data-value")).toBe("medium");
       for (const [path, action] of [["/calendar", "Add event"], ["/plan", "Schedule block"]]) {
         await open(path);
+        if (path === "/calendar") await button("New").click();
         await button(action).click();
         await field.fill("Collect prints");
         const start = page.locator("[role=dialog] input[type=time]").first();
@@ -231,6 +232,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
           await page.getByLabel("All day").check();
         }
         await open();
+        if (path === "/calendar") await button("New").click();
         await button(action).click();
         expect(await field.inputValue()).toBe("Collect prints");
         if (path === "/plan") {
@@ -249,6 +251,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         await submit.click();
         await page.locator("[role=dialog]").waitFor({ state: "hidden" });
         await open();
+        if (path === "/calendar") await button("New").click();
         await button(action).click();
         expect(await field.inputValue()).toBe("");
         expect(await start.inputValue()).toBe("09:00");
@@ -256,6 +259,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         await start.fill("17:30");
         await field.fill("Discard this");
         await button("Close").click();
+        if (path === "/calendar") await button("New").click();
         await button(action).click();
         await button("Discard draft").click();
         expect(await field.inputValue()).toBe("");
