@@ -1,3 +1,4 @@
+import { routes } from "../../apps/web/components/flow/routes";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { helpPhrases, roomNumbers } from "./help-phrases";
 // The look of Today: the coach's word, three things, one small step and the wooden rule.
@@ -365,6 +366,12 @@ const fixture = `
       await c.update(uid, "tasks", row._id, { doOn });
     };
     window.taskRows = () => c.list(uid, "tasks");
+    if (path.startsWith("/projects/")) {
+      const id = uuid();
+      await c.create(uid, "notes", { id, title: "Kitchen", pageType: "project", body: "" });
+      await task("Choose paint", { projectId: id, projectName: "Kitchen" });
+      path = "/projects/" + id;
+    }
     for (const row of matrix ?? []) await task(row.title, row);
     if (picks) {
       await c.create(uid, "day_plans", { id: uuid(), localDate: day, timezone: zone, status: "draft",
@@ -419,7 +426,11 @@ const fixture = `
         }
         if (b.op === "range") return J({ blocks, events: [] });
         if (refusal && b.op === "proposals.accept") {
-          return J({ proposal: { ...window.state.cards[0], status: "rejected", why: refusal } });
+          const [original] = window.state.cards;
+          // A second idea proves the refreshed list has reached the screen.
+          const next = { ...original, id: "c2", title: "Fresh idea", payload: { ...original.payload, title: "Fresh idea" } };
+          window.state.cards = window.state.omitRefused ? [next] : [original, next];
+          return J({ proposal: { ...original, status: "rejected", why: refusal } });
         }
         if (b.op === "proposals.list") return J({ proposals: window.state.cards });
         if (b.op === "set_mood") { window.state.mood = b.mood; if (window.state.holdAfterMood) window.state.hold = true; return J({}); }
@@ -468,7 +479,7 @@ beforeAll(async () => {
   const from = join(web, "app/globals.css");
   const inline = (file: string): string => read(file).replace(/@import "(.*?)";/g, (_, p) => inline(join(file, "..", p)));
   const made = await load("postcss")([load("@tailwindcss/postcss")({ base: web })]).process(read(from), { from });
-  css = [made.css, read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")), inline(join(flow, "flow.css"))].join("\n");
+  css = [made.css, read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")), inline(join(flow, "flow.css")), inline(join(flow, "areas/projects.css"))].join("\n");
   browser = await launchChrome({
     executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome", Bun.which("chromium") ?? ""].find(existsSync),
     args: ["--no-sandbox"],
@@ -1248,7 +1259,7 @@ test("Daily note uses the person's day across midnight and includes Quick add wi
   }
 }, 60000);
 
-test("Quick add keeps short day words on one phone line and names the full date", async () => {
+test("Quick add keeps short day words below the title at 320 and inline at 390 and names the full date", async () => {
   for (const width of [390, 320]) {
     const { page, close } = await show({}, width);
     const form = page.locator("form.quick-add");
@@ -1261,7 +1272,11 @@ test("Quick add keeps short day words on one phone line and names the full date"
       await seen(trigger).toHaveText(text);
       expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await seen(trigger).toHaveAccessibleName(new RegExp(date + " December 2026"));
-      expect((await form.boundingBox())!.height).toBeLessThanOrEqual(52);
+      if (width === 320) {
+        const title = (await form.locator("input[name=task]").boundingBox())!;
+        expect(title.width).toBeGreaterThanOrEqual((await form.boundingBox())!.width - 1);
+        expect(title.y + title.height).toBeLessThanOrEqual((await trigger.boundingBox())!.y);
+      } else expect((await form.boundingBox())!.height).toBeLessThanOrEqual(52);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
     await close();
@@ -1968,6 +1983,7 @@ describe("the rule at its edges", () => {
       await Promise.all(screens.map(async ([width, height]) => {
         const { page, close } = await show({ twice: true, letters: "own", height, more: [["Task", "11:30", 15]] }, width, "reduce");
         const where = [no, width, height];
+        if (height === 400) expect(await page.locator("html").evaluate(el => getComputedStyle(el).fontSize)).toBe("32px");
         await block(page, "Task").waitFor();
         await bring(page, "Task", width === 1280 ? 300 : 100);
         await page.evaluate((no) => { (window as Win).state[no] = "validation"; }, no);
@@ -1980,6 +1996,8 @@ describe("the rule at its edges", () => {
         expect([where, await painted(page, ".rule-refused .rule-word", "words")]).toEqual([where, true]);
         const again = float.getByRole("button", { name: "Reload" });
         if (no === "stale") {
+          const reload = (await again.boundingBox())!;
+          expect(reload.y + reload.height).toBeLessThanOrEqual((await seenPage(page)).bottom);
           expect([where, await painted(page, ".rule-refused button", "control")]).toEqual([where, true]);
           // The focus is not lost when the word goes.
           if (width !== 390) await again.focus();
@@ -2382,18 +2400,134 @@ test("round three Today leaves room and bus numbers as text", async () => {
 }, 30000);
 
 test("ProposalCard refusal never flashes Saved in the workspace", async () => {
-  const { page, close, ready } = await show({ refusal: LINES.noPlan[0] });
+  await Promise.all([false, true].map(async omit => {
+    const { page, close, ready } = await show({ refusal: LINES.noPlan[0] });
+    try {
+      const card = page.locator('[data-component=ProposalCard][aria-label="Tape"]');
+      await card.waitFor();
+      await page.evaluate(omit => {
+        (window as Win).state.omitRefused = omit;
+        new MutationObserver(() => {
+          if (document.querySelector("output.saved")) document.body.dataset.sawSaved = "yes";
+        }).observe(document.body, { childList: true, subtree: true });
+      }, omit);
+      await card.getByRole("button", { name: "Accept", exact: true }).click();
+      await ready();
+      await seen(page.getByRole("heading", { name: "Fresh idea" })).toBeVisible();
+      const calls = await page.evaluate(() => (window as Win).log);
+      expect(calls.filter((op: string) => op === "today:proposals.accept")).toHaveLength(1);
+      expect(calls.lastIndexOf("today:proposals.list")).toBeGreaterThan(calls.indexOf("today:proposals.accept"));
+      await seen(card.getByText(LINES.noPlan[0], { exact: true })).toBeVisible();
+      await seen(card.locator("output")).toHaveText("Not saved");
+      expect(await page.locator("body").getAttribute("data-saw-saved")).toBeNull();
+    } finally { await close(); }
+  }));
+}, 30000);
+
+for (const [width, twice] of [[320, false], [320, true], [390, false], [390, true]] as const) {
+  for (const dir of ["ltr", "rtl"]) {
+    test(`Tasks keeps each view in the row at ${width} ${twice ? 200 : 100}% ${dir}`, async () => {
+      const { page, close } = await show({ path: "/tasks", letters: "own", twice }, width);
+      const row = page.locator(".segmented");
+      const buttons = row.getByRole("button");
+      const views = [routes.tasks, routes.priority, routes.energy, routes.checklists, routes.projects];
+      async function prepare() {
+        await seen(buttons).toHaveCount(5);
+        if (dir === "rtl") {
+          await row.evaluate((el, names) => {
+            el.closest(".tf")!.setAttribute("dir", "rtl");
+            el.querySelectorAll("button").forEach((button, i) => { button.textContent = names[i]; });
+          }, views.map(r => r.he));
+        }
+      }
+      async function inside(index: number) {
+        await page.waitForFunction(i => {
+          const row = document.querySelector(".segmented")!;
+          const box = row.getBoundingClientRect();
+          const tab = row.querySelectorAll("button")[i].getBoundingClientRect();
+          if (tab.width > box.width) {
+            const start = getComputedStyle(row).direction === "rtl" ? "right" : "left";
+            return Math.abs(tab[start] - box[start]) <= 1;
+          }
+          return tab.left >= box.left - 1 && tab.right <= box.right + 1;
+        }, index, { timeout: 2000 });
+        expect(await page.evaluate(() => [document.documentElement.scrollWidth, scrollX, document.querySelector(".content")!.scrollLeft])).toEqual([width, 0, 0]);
+      }
+      try {
+        await prepare();
+        const boxes = await buttons.evaluateAll(all => all.map(el => el.getBoundingClientRect().toJSON()));
+        expect(boxes.map(b => b.top)).toEqual(boxes.map(() => boxes[0].top));
+        expect(boxes.every(b => b.height >= 44)).toBe(true);
+        expect(boxes[0].left > boxes[4].left).toBe(dir === "rtl");
+        await page.mouse.click(boxes[0].x + boxes[0].width / 2, boxes[0].y + boxes[0].height / 2);
+        await inside(0);
+        for (const [step, i] of [1, 2, 3, 4, 3, 2, 1, 0].entries()) {
+          await page.keyboard.press(step < 4 ? "Tab" : "Shift+Tab");
+          await seen(buttons.nth(i)).toBeFocused();
+          await inside(i);
+        }
+        for (const i of [3, 2, 1, 0]) {
+          await page.evaluate(path => (window as Win).go(path), views[i].path);
+          await seen(buttons.nth(i)).toHaveAttribute("aria-current", "page");
+          await prepare();
+          await inside(i);
+        }
+        // Press the exposed end of an oversized tab, without any test-driven scrolling.
+        await buttons.nth(1).evaluate(el => { el.style.minWidth = "120%"; });
+        const edge = (await row.boundingBox())!;
+        const wide = (await buttons.nth(1).boundingBox())!;
+        expect(wide.width).toBeGreaterThan(edge.width);
+        const x = dir === "rtl" ? wide.x + wide.width - 8 : wide.x + 8;
+        await page.mouse.click(x, wide.y + wide.height / 2);
+        await seen(buttons.nth(1)).toBeFocused();
+        await inside(1);
+      } finally { await close(); }
+    }, 45000);
+  }
+}
+
+test("Tasks gives Quick add a full title row at 320 with tomorrow selected", async () => {
+  const { page, close } = await show({ path: "/tasks", letters: "own" }, 320);
   try {
-    const card = page.locator("[data-component=ProposalCard]");
-    await card.waitFor();
-    await page.evaluate(() => {
-      new MutationObserver(() => {
-        if (document.querySelector("output.saved")) document.body.dataset.sawSaved = "yes";
-      }).observe(document.body, { childList: true, subtree: true });
-    });
-    await card.getByRole("button", { name: "Accept", exact: true }).click();
-    await seen(page.getByText(LINES.noPlan[0], { exact: true })).toBeVisible();
-    await ready();
-    expect(await page.locator("body").getAttribute("data-saw-saved")).toBeNull();
+    const form = page.locator("form.quick-add");
+    const date = form.locator("input[name=do]");
+    await date.fill(shift(day, 1));
+    const title = (await form.locator("input[name=task]").boundingBox())!;
+    expect(title.width).toBeGreaterThanOrEqual((await form.boundingBox())!.width - 1);
+    expect(title.y + title.height).toBeLessThanOrEqual((await date.boundingBox())!.y);
   } finally { await close(); }
 }, 30000);
+
+test("Next small step and board text and controls sit inside the card", async () => {
+  for (const width of [390, 1280]) {
+    const { page, close } = await show({ path: "/projects/kitchen", mock: true }, width);
+    try {
+      const card = page.locator(".projects-card");
+      await card.first().waitFor();
+      await page.getByRole("tab", { name: "Board" }).click();
+      await seen(card).toHaveCount(2);
+      for (const one of await card.all()) {
+        const inset = await one.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          return Math.min(...Array.from(el.querySelectorAll("bdi, button"), child => {
+            const b = child.getBoundingClientRect();
+            return Math.min(b.left - box.left, box.right - b.right, b.top - box.top, box.bottom - b.bottom);
+          }));
+        });
+        expect(inset).toBeGreaterThanOrEqual(16);
+      }
+    } finally { await close(); }
+  }
+}, 45000);
+
+test("the morning card and From the coach preserve titles and unstructured times", async () => {
+  const body = "One thing for today: “Call at 14:30, then write at 15:30” at 07:31. Shall we start there?";
+  const item = { kind: "morning", body, sentAt: Date.parse("2026-12-27T07:31:00+02:00") };
+  const { page, close } = await show({ reach: [item, { ...item, state: "opened" }], locale: "en-US", mood: null }, 390);
+  try {
+    await seen(page.locator(".reach-said")).toHaveText(body);
+    await page.evaluate(() => (window as Win).go("/notifications"));
+    await seen(page.locator(".reach-list .reach-said")).toHaveText(body);
+    await seen(page.locator(".reach-list small")).toContainText("7:31 AM");
+  } finally { await close(); }
+}, 45000);

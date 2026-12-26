@@ -40,8 +40,7 @@ async function day(uid: string, date: string, start: number, end: number): Promi
       .select("id,title,status,updated_at,repeat_cfg_id")
       .eq("user_id", uid)
       .is("deleted_at", null)
-      .gte("due_at", start)
-      .lt("due_at", end)
+      .or(`due_on.eq.${date},and(due_on.is.null,due_at.gte.${start},due_at.lt.${end})`)
       .neq("status", "cancelled")
       .order("due_at")
       .order("id"),
@@ -179,7 +178,8 @@ function OwnerDay({
         title: draft.title,
         status: "todo",
         priority: "medium",
-        due_at: end - 1,
+        due_at: start,
+        due_on: date,
         created_at: now,
         updated_at: now,
       });

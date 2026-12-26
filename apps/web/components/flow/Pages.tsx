@@ -10,7 +10,7 @@ import type { CaptureDraft } from "./Capture";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
-import { fail, type Period, type Row, reason, validId } from "@/lib/insforge/flow/contract";
+import { fail, type Period, type Row, reason, uuid, validId } from "@/lib/insforge/flow/contract";
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { emptyPage, independent, mergeTaskChanges, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
@@ -458,16 +458,20 @@ export function MarkdownEditor({
       </>
     );
   function taskInput(next: string) {
-    if (!note || mock || ![next, saved.body].some(hasInlineTask)) return;
+    if (mock || ![next, saved.body].some(hasInlineTask)) return;
+    if (!note) {
+      if (period !== "weekly" || !date) return;
+      return { date, title, body: next, before: "", ...cal.onlyDay(day) };
+    }
     return {
       noteId: note._id, title, body: next, before: saved.body,
-      dueAt: cal.at(note.pageType === "daily" && note.date ? note.date : day, "12:00"),
+      ...cal.onlyDay(note.pageType === "daily" && note.date ? note.date : day),
     };
   }
   function save(next: string) {
     const input = taskInput(next);
     const oversized = !!input && new TextEncoder().encode(
-      JSON.stringify({ ...input, op: "save_tasks" })
+      JSON.stringify({ ...input, op: note ? "save_tasks" : "create_week" })
     ).length > 512 * 1024;
     warn(oversized);
     if (oversized) return;
@@ -480,9 +484,10 @@ export function MarkdownEditor({
     if (!title.trim() || parseTempoBlocks(next).some(part =>
       part.kind === "broken" && part.errorCode === "duplicate_id"
     )) return fail("validation");
-    if (input) return callFlow("pages", "save_tasks", input);
+    if (note && input) return callFlow("pages", "save_tasks", input);
     if (note) return update("notes", note._id, { body: next, title });
     try {
+      if (input) return await callFlow("pages", "create_week", input);
       return await create("notes", {
         title,
         body: next.trim() ? next : emptyPage(period ?? "plain", date),
@@ -601,8 +606,8 @@ function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
         }}>
           <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
           <bdi>{task.title}</bdi>
-          {task.dueAt != null && cal.date(task.dueAt) !== date && (
-            <small>{dateWords({ dueAt: task.dueAt, today: day, cal, compact: "list" })}</small>
+          {task.dueAt != null && cal.dueDay(task) !== date && (
+            <small>{dateWords({ dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, compact: "list" })}</small>
           )}
         </label>
       ))}
@@ -671,7 +676,7 @@ export function Pages() {
     const note = rows.notes.find((n) => n._id === id);
     return note ? <MarkdownEditor note={note} /> : <Missing back="notes" />;
   }
-  if (screen !== "journal" && screen !== "notes") return <Templates />;
+  if (screen !== "journal" && screen !== "notes") return <Templates key={screen + id} />;
   const journal = screen === "journal";
   const notes = rows.notes
     .filter(
@@ -764,6 +769,9 @@ function Templates() {
   const { screen, rows, id, draft, setDraft, go, day, create, run, mock, cal } = useFlow();
   const [title, name] = useState("");
   const [text, set] = useState("");
+  const [attempt, remember] = useState<{
+    attemptId: string; title: string; body: string; before: string; dueOn: string; dueAt: number;
+  }>();
   const blank = usePlannerText("new-page");
   if (screen === "sketch")
     return (
@@ -822,26 +830,32 @@ function Templates() {
   if (screen === "run") {
     const template = library.find((r) => r._id === id);
     if (!template) return <Missing back="templates" />;
-    const page = templatePageDraft(template, { title, isoDate: day });
+    const page = attempt ?? templatePageDraft(template, { title, isoDate: day });
     return (
       <>
         <Field
           label="Page title"
+          readOnly={!!attempt}
           placeholder={page.title}
           value={title}
           onChange={(e) => name(e.target.value)}
         />
+        {attempt && <output>
+          Retrying uses the original title and date ({attempt.dueOn}). You can edit the page once it opens.
+        </output>}
         <Prose body={page.body} />
         <Button
           className="primary"
           onClick={() =>
             run(async () => {
-              const body = independent(page.body);
-              const id = !mock && hasInlineTask(body)
-                ? (await callFlow<{ noteId: string }>("pages", "from_template", {
-                    title: page.title, body, before: "", dueAt: cal.at(day, "12:00"),
-                  })).noteId
-                : await create("notes", { title: page.title, body, pageType: "plain" });
+              const input = attempt ?? {
+                attemptId: uuid(), title: page.title, body: independent(page.body), before: "", ...cal.onlyDay(day),
+              };
+              remember(input);
+              const id = mock
+                ? await create("notes", { title: input.title, body: input.body, pageType: "plain" })
+                : (await callFlow<{ noteId: string }>("pages", "from_template", input)).noteId;
+              remember(undefined);
               go("page", id);
             })
           }

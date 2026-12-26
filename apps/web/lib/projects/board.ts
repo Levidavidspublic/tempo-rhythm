@@ -42,11 +42,11 @@ export function planPatch(kind: "do" | "due", day: string) {
   return kind === "do" ? { doOn: day } : { dueAt: day };
 }
 
-type Dates = Pick<Task, "doOn" | "dueAt">;
+type Dates = Pick<Task, "doOn" | "dueAt" | "dueOn">;
 
 /** Same precedence as task_day_bucket. Only a deadline today overrides the planned day. */
 export function taskDay(task: Dates, today: string, cal: Cal) {
-  const due = task.dueAt == null ? null : cal.date(task.dueAt);
+  const due = cal.dueDay(task);
   const day = due === today ? due : task.doOn ?? due;
   const bucket = day === today ? "today"
     : !day ? "loose" : day < today ? "left" : "future";
@@ -61,7 +61,7 @@ export function dayLists<T extends Dates>(tasks: T[], day: string, cal: Cal) {
 }
 
 export function leftover(
-  task: { status: string; doOn?: string | null; dueAt?: number | null },
+  task: { status: string } & Dates,
   today: string,
   cal: Cal
 ) {
@@ -72,6 +72,7 @@ export function leftover(
 export function dateWords({
   doOn,
   dueAt,
+  dueOn,
   today,
   cal,
   open: unfinished = true,
@@ -79,19 +80,20 @@ export function dateWords({
 }: {
   doOn?: string | null;
   dueAt?: number | null;
+  dueOn?: string | null;
   today: string;
   cal: Cal;
   open?: boolean;
   compact?: "list" | "today";
 }) {
   if (!doOn && dueAt == null) return "";
-  const left = unfinished && leftover({ status: "todo", doOn, dueAt }, today, cal);
+  const left = unfinished && leftover({ status: "todo", doOn, dueAt, dueOn }, today, cal);
   if (compact) {
     const dates = words(cal.timeZone, cal.startOfDay(today));
     const planned = doOn && !(compact === "today" && doOn === today)
       ? unfinished && doOn < today ? `was planned for ${dates.day(doOn)}` : `for ${dates.day(doOn)}`
       : "";
-    return [planned, left && "left over", dueAt != null && dates.due(dueAt)].filter(Boolean).join(" · ");
+    return [planned, left && "left over", dueAt != null && dates.due(dueAt, dueOn)].filter(Boolean).join(" · ");
   }
   const weekday = (date: string) =>
     new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(new Date(date));
@@ -102,7 +104,7 @@ export function dateWords({
     else said.push(`planned for ${name}`);
   }
   if (dueAt != null) {
-    const on = cal.date(dueAt);
+    const on = dueOn ?? cal.date(dueAt);
     const name = weekday(on);
     if (unfinished && on < today) said.push(`the date was ${name}`);
     else said.push(`must be done by ${name}`);
@@ -112,7 +114,7 @@ export function dateWords({
 }
 
 export function weekGroups(
-  rows: { id: string; doOn: string | null; dueAt: number | null }[],
+  rows: { id: string; doOn: string | null; dueAt: number | null; dueOn?: string | null }[],
   today: string,
   start = 1,
   cal: Cal = calendar("UTC")
