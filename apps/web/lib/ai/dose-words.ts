@@ -54,29 +54,6 @@ export const [UNIT_EN, UNIT_HE] = ["mgs?|mcgs?|ug|(?:milli|micro)[ -]?gram(?:me)
 export const [ML_EN, ML_HE] = ["ml|milli(?:liter|litre)s?", `מ${QUOTE}ל|מיליליטר`];
 /** "20 mg" in all its spellings. It is a name by itself. */
 export const [AMOUNT_EN, AMOUNT_HE] = [`${NUMBER_EN}[ -]?(?:${UNIT_EN})`, `${NUMBER}[ -]?(?:${UNIT_HE})`];
-/** Any number, and how often: "every 8 hours", but not "every 50 dollars". */
-const ANY = `(?:${NUMBER}|${NUMBER_EN})`;
-const OFTEN = `(?:every|each|כל)(?:(?! ${ANY})| ${ANY}(?:(?: ?- ?| to | or )${ANY})? (?:hours?|days?|weeks?|minutes?|nights?|mornings?|שעות|שעה|ימים|דקות|שבועות|לילות))`;
-/** When a dose is taken, without an hour. */
-const USE = [
-  "(?:right )?now|again|more|daily|today|tonight|(?:(?:once|twice|\\w+ times) )?(?:a|per) day|(?:once|twice) daily|(?:in the|this) (?:morning|afternoon|evening)",
-  "at (?:night|noon|midnight|bedtime)|(?:before|after|with) (?:\\w+ )?(?:meals?|food|bed|bedtime|sleep|breakfast|lunch|dinner|supper)",
-  `עכשיו|שוב|היום|הלילה|הבוקר|הערב|(?:פעם |פעמיים |\\p{L}+ פעמים )?ביום|בבוקר|בערב|בלילה|בצהריי?ם|(?:לפני|אחרי|עם|בשעה)(?! ${ANY})`,
-  OFTEN,
-].join("|");
-/** 0 to 24 is an hour only with an end, a mark that parts the sentence, or a time of use right behind it. A price or "20% off" is none. */
-const CLOCK = "(?:[01]?\\d|2[0-4])(?!\\d)(?::[0-5]\\d(?!\\d))?";
-const ONE_HOUR = `(?:(?:${CLOCK}|(?:half past )?(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)|fifteen|twenty)(?: ?(?:[ap]\\.? ?m(?:\\.|(?!\\w))|o'? ?clock))?|(?:(?:אחת|שתי?ים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר)(?: עשרה)?|עשרים)(?: וחצי| ורבע)?)(?![\\p{L}\\d])`;
-const HOUR = `${ONE_HOUR}(?: (?:and (?:at )?|וב?[ -]{0,2})${ONE_HOUR})*(?=[ "')\\]]*(?:$|[.!?,;:]+(?=[ "')\\]]|$))| \\(| - (?!\\d)|,? (?!each(?! \\p{L}))(?:${USE})(?!\\p{L}))`;
-/** All times of use. */
-const WHEN = `${USE}|at ${HOUR}|(?:בשעה|לפני|אחרי|עם|ב)[ -]{0,2}${HOUR}`;
-/** Plain units are a dose only behind a verb of taking, and with the end of the sentence or a time of use right behind them. */
-const TAKES = new RegExp(`(?<!\\p{L})(?:tak(?:e|es|en|ing)|took|swallow\\w*|[ושהבלכמ]{0,3}(?:${SWALLOW}))(?!\\p{L})`, "u");
-const UNITS = new RegExp(`(?<![\\p{L}\\d])ו?(?:${NUMBER}|${NUMBER_EN})[ -]?(?:units?|יחידות)(?!\\p{L})(?:[ "')\\]]*(?:$|[.!?]+(?=[ "')\\]]|$))|,? (?:${WHEN})(?!\\p{L}))`, "u");
-export const takesUnits = (t: string) => {
-  const at = /unit|יחידות/.test(t) ? t.search(TAKES) : -1;
-  return at >= 0 && UNITS.test(t.slice(at));
-};
 
 /** Words of a dose. They beat a sign and a thing. */
 export const STRONG = words(
