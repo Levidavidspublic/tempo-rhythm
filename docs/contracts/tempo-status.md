@@ -59,7 +59,7 @@ FOR THE FIRST TESTERS (Saturday 26 Dec, 15:00 UTC), version on the link: 25a8d99
   - The help panel misses some indirect sentences: 21 of 23 were caught with the real model. "I cut my hair and started cutting again" opens nothing. An answer like "Make sure you have a tablet at eight" can be shown.
   - "Take two units" without milligrams or the name of a medicine is left to the second check alone.
   - In a task breakdown the help text stands as plain text; no panel opens.
-  - Coach answers can show small marks like [S1]; in Hebrew the names of menus with arrows read badly and the boxes of a checklist stand on the wrong side. Being repaired.
+  - Coach answers can show small marks like [S1]; in Hebrew the boxes of a checklist stand on the wrong side. Being repaired.
 12:08 (26 Dec) TEST LINK at 1856b7c since 11:44, database copied first. Walked at 12:02 as a brand-new invented tester: own mailbox link, sign-up, waiting, approval, name, Today, a task that stays after a reload, Calendar, Coach in Hebrew, Delete my account: all of it works but one thing.
   FAULT FOUND: the very first Coach message of a new person failed with "That model is not on your list" when it was sent before the list of models had loaded; the second one was answered. fix/tempo-first-message (Opus) repairs just that; Astra looks at it, then train 86. The link moves once more before 15:00 if it passes; if not, it stands in the list of known faults.
   Real model on 1856b7c: hidden sentences of danger 21 of 23, plain 12 of 12, sad 13 of 14, amounts 7 of 7, shopping 2 of 2, cards 8 of 8. Still wrong: vitamins late in the day (four sentences), "tablet for cramps" missed.
