@@ -207,8 +207,9 @@ function SessionGuide() {
   }
 
   function frame(active: Session | null, confirmed = false) {
-    if (!active?.video || active !== session.current || active.pending || active.queued) return;
+    if (!active?.video || active !== session.current || active.pending) return;
     if (confirmed) confirm();
+    if (active.queued) return;
     const wait = active.next - performance.now();
     if (wait > 0) {
       setMessage("I’ll look again in a moment.");

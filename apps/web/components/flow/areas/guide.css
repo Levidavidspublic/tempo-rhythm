@@ -14,6 +14,10 @@
 .tf[data-tempo-flow] .guide h2 {
   font: 500 clamp(1.35rem, 3vw, 1.8rem) / 1.2 var(--tp-font-serif);
 }
+.tf[data-tempo-flow] .guide-scene :is(h2, strong) {
+  display: block;
+  text-align: start;
+}
 .tf[data-tempo-flow] .guide-scene {
   display: grid;
   grid-template-columns: clamp(6rem, 24vw, 11rem) minmax(0, 1fr);
