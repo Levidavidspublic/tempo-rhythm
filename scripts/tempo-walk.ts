@@ -11,16 +11,19 @@ import { appendFileSync, mkdtempSync, readdirSync, rmSync, mkdirSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
-import { betaScreens, routes, type Screen } from "../apps/web/components/flow/routes";
+import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "habits" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "access" as FlowArea])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
 export type AreaWalk = {
+	/** Independent login for sign-out checks. The caller closes its context. */
+	signedInTab: (existing?: Page) => Promise<Page>;
+	failInsforge: (fault: "insforge" | "account_gate" | null) => void;
 	page: Page;
 	/** 1280 or 390. */
 	width: number;
@@ -444,6 +447,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			});
 		},
 	});
+	let fault: "insforge" | "account_gate" | null = null;
 	const server = serve({
 		hostname: "127.0.0.1",
 		port: ports.insforge,
@@ -459,6 +463,8 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 			};
 			const json = (value: unknown, status = 200) =>
 				Response.json(value, { headers, status });
+			if (fault === "insforge" || (fault === "account_gate" && url.pathname === "/api/database/records/account_gate"))
+				return json({}, 503);
 			if (req.method === "OPTIONS")
 				return new Response(null, { headers, status: 204 });
 			try {
@@ -522,6 +528,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 		},
 	});
 	return {
+		failInsforge(next: typeof fault) { fault = next; },
 		db,
 		inbox,
 		users,
@@ -739,6 +746,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		return row.result.proposals as Proposal[];
 	}
 	const area: AreaWalk = {
+		failInsforge: server.failInsforge,
+		async signedInTab(existing) {
+			const tab = existing ?? await context();
+			await submit(tab, await request(tab, name));
+			await tab.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+			return tab;
+		},
 		page,
 		width,
 		beta,
@@ -918,14 +932,13 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"add note",
 	);
 	async function navigate(key: Screen) {
-		const item = routes[key];
+		const item = { ...routes[key], en: screenName(key) };
 		const nav = page.locator(width === 390 ? ".dock" : ".rail nav");
 		const link = (name: string) => nav.getByRole("button", { name, exact: true });
-		if (await link(item.en).isVisible()) await link(item.en).click();
+		if (key !== "command" && await link(item.en).isVisible()) await link(item.en).click();
 		else {
-			await link(width === 390 ? "More" : routes.command.en).click();
-			if (key !== "command")
-				await page.locator(".palette-list").getByRole("button", { name: item.en, exact: true }).click();
+			await page.locator(width === 390 ? ".topbar" : ".rail nav").getByRole("button", { name: "More", exact: true }).click();
+			await page.locator("[role=dialog] .palette-list").getByRole("button", { name: item.en, exact: true }).click();
 		}
 		await expect(page).toHaveURL(beta + item.path);
 		await page.locator(`.tf[data-screen="${key}"]`).waitFor();
