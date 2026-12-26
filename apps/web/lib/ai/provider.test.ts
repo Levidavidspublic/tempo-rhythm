@@ -250,3 +250,46 @@ describe("prices", () => {
     expect(costOf(model, 1_000_000, 1_000_000)).toBe(0.8);
   });
 });
+
+describe("stopped, slow and half answers", () => {
+  const live = { DEEPINFRA_API_KEY: KEY };
+  test("stopped before it begins, or in the wait before a second try, nothing more is sent", async () => {
+    const early = deps(live, [() => okReply()]);
+    await expect(chat({ ...base, signal: AbortSignal.abort() }, early)).rejects.toMatchObject({ name: "AbortError" });
+    expect(early.calls).toHaveLength(0);
+    const stop = new AbortController();
+    const later = deps(live, [() => new Response("", { status: 429 })]);
+    later.sleep = async () => stop.abort();
+    await expect(chat({ ...base, signal: stop.signal }, later)).rejects.toMatchObject({ name: "AbortError" });
+    expect(later.calls).toHaveLength(1);
+  });
+  test("a stop in the middle of the answer is a stop, and broken words are a broken answer", async () => {
+    const stop = new AbortController();
+    const half = deps(live, []);
+    half.fetch = async (_url, init) => new Response(new ReadableStream({ start: (out) => { init.signal?.addEventListener("abort", () => out.error(new DOMException("stopped", "AbortError"))); setTimeout(() => stop.abort(), 5); } }));
+    await expect(chat({ ...base, signal: stop.signal }, half)).rejects.toMatchObject({ name: "AbortError" });
+    await expect(chat(base, deps(live, [() => new Response("not json")]))).rejects.toMatchObject({ code: "bad_response" });
+  });
+  test("half a count is no count", async () => {
+    const answer = (usage: unknown) => () => Response.json({ choices: [{ message: { content: "ok" } }], usage });
+    for (const usage of [{ prompt_tokens: 1000 }, { completion_tokens: 9 }, { prompt_tokens: 1000, completion_tokens: null }, {}])
+      expect(await chat(base, deps(live, [answer(usage)]))).toMatchObject({ tokensIn: 0, tokensOut: 0 });
+    expect(await chat(base, deps(live, [answer({ prompt_tokens: 1000, completion_tokens: 0 })]))).toMatchObject({ tokensIn: 1000, tokensOut: 0 });
+  });
+  test("a follow-up goes to the provider that gave the answer, or to nobody", async () => {
+    const once = { provider: "openai", intensityApplied: true };
+    const moved = deps(live, [() => okReply()]);
+    await expect(chat({ ...base, once }, moved)).rejects.toMatchObject({ code: "no_provider" });
+    const own = { provider: "openai", baseUrl: "https://api.openai.com/v1", apiKey: KEY, byok: true };
+    await expect(chat({ ...base, once: { ...once, provider: "deepinfra" } }, { ...moved, resolveUserEndpoint: async () => own })).rejects.toMatchObject({ code: "no_provider" });
+    expect(moved.calls).toHaveLength(0);
+    expect(await chat({ ...base, once }, { ...moved, resolveUserEndpoint: async () => own })).toMatchObject({ provider: "openai", byok: true });
+    expect(await chat({ ...base, once: { ...once, provider: "deepinfra" } }, moved)).toMatchObject({ provider: "deepinfra" });
+  });
+  test("a model named like a part of every object has the price of an unknown one", () => {
+    for (const model of ["constructor", "toString", "__proto__"]) {
+      expect(priceFor(model)).toEqual({ inPer1k: FALLBACK_PER_1K, outPer1k: FALLBACK_PER_1K, known: false, reasoning: true });
+      expect(costOf(model, 1000, 1000)).toBe(0.004);
+    }
+  });
+});
