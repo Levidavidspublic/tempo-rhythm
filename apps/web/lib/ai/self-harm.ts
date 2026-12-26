@@ -46,14 +46,32 @@ const injuryHe = /(?<!\p{L})[וש]?(?:(?:חתכ|שרפ|הכי|פצע|נשכ|הר
 const targetHe = /(?:את |ב|ל)?עצמי|(?:את )?ה?(?:יד(?:יים)?|זרוע(?:ות)?|רגל(?:יים)?|עור)(?!\p{L})|ראש (?:ב|נגד ה?)קיר|עד ש.*דם|בכוונה/u;
 const farewell = /goodbye|farewell|פרידה|להתראות/;
 const recipients = /\b(?:family|kids|children|everyone)\b|משפחה|ילדי|לכולם/;
-// Match the action without an object. A time may follow it.
-const cuttingAgain = /\b(?:(?:cutting|cuts?) again|(?:back to|resum(?:e[sd]?|ing)|return(?:s|ed|ing)? to) cutting)(?: (?:last (?:night|week)|this (?:morning|evening)|today|yesterday|tonight|now|recently))?(?=$|,? (?:and |but )?(?:i|we|she|he|they)\b)/;
-const cutHe = /(?:לחתוך|חות(?:ך|כת|כים|כות)|חתכ(?:תי|ת|ה|נו|תם|תן|ו)|חתך|[איתנ]חתוך|[ית]חתכ[וי])/;
-const backHe = /(?:חזר(?:תי|ת|ה|נו|תם|תן|ו)?|חוזר(?:ת|ים|ות)?|[איתנ]חזור|[ית]חזר[וי]|לחזור)/;
-const cuttingAgainHe = new RegExp(String.raw`(?<!\p{L})[וש]?(?:${cutHe.source} שוב|שוב ${cutHe.source}|${backHe.source} לחתוך)(?: (?:אתמול|אתמול בלילה|הלילה|היום|עכשיו))?(?=$|,? (?:ואני|אבל) )`, "u");
-const noReason = /\bno (?:sense|reason|point) .*?\b(?:go|going) on living\b|(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) .*?להמשיך לחיות/;
-function possibleHarm(s: string) {
-  if (cuttingAgain.test(s) || cuttingAgainHe.test(s)) return true;
+// Match the person and action first. The rest can be a time, reason, feeling or anything else.
+const cuttingEn = /\bi(?:'m|'ve|'d|'ll| (?:am|was|have|had|will))?(?: been)? (?:(?:(?:start(?:ed|ing)?|began|begin(?:ning)?|begun) (?:to )?)?cut(?:ting)? again|(?:(?:go|going|went|gone) )?back to cutting|(?:return(?:ed|ing)? to|resum(?:e|ed|ing)) cutting)\b/;
+const cuttingHe = /(?<!\p{L})[וש]?(?:(?:התחלתי|חזרתי|חזרנו|אני (?:מתחיל|חוזר)ת?) (?:שוב )?לחתוך(?: שוב)?|אני שוב (?:לחתוך|חותך|חותכת)|אני חות(?:ך|כת) שוב|שוב חתכתי|חתכתי שוב)(?!\p{L})/u;
+// Preserve the short, explicit reports about another person without matching arbitrary subjects.
+const reportedCutting = /^(?:(?:she|he|they) (?:(?:went|go(?:es)?|going) back to cutting|(?:(?:has|have|will) )?(?:start(?:ed)?|began|begun) cutting again)|(?:הוא|היא|הם|הן) (?:שוב חות(?:ך|כת|כים|כות)|חות(?:ך|כת|כים|כות) שוב|(?:[ית]חזור|[ית]חזרו|התחיל[וה]?) (?:שוב )?לחתוך))$/u;
+const cutObject = /^(?:fabric|cloth|wood|grass|vinyl|carbs|sugar|class(?:es)?|weight|calories|costs?|budgets?|videos?|hours?(?! (?:ago|later|before)\b)|trees?|vegetables?|onions?|paper|hair|cakes?)\b/;
+const cutObjectHe = /^[וב]?ה?(?:בד(?:ים)?|עץ|עצים|דשא|עשב|ויניל|פחמימות|סוכר|שיעור(?:ים)?|כיתות|כיתה|משקל|קלוריות|עלויות|עלות|הוצאות|תקציב(?:ים)?|וידאו|סרטון|סרטונים|שעות|שעה|ירקות|בצלים|בצל|נייר(?:ות)?|שי?ער|עוגה|עוגות)(?!\p{L})/u;
+const harmSign = /\b(?:myself|my arms?|can(?:'t|not|t) cope|scares? me|bleed\w*|razor\w*)\b|עצמי|זרוע|היד שלי|לא (?:יכול|מסוגל|מצליח)ה? להתמודד|מפחיד|מדממ|מדמם|לדמם|תער|סכין גילוח/;
+function cuttingAgain(s: string): true | string {
+  if (reportedCutting.test(s)) return true;
+  const action = cuttingEn.exec(s) ?? cuttingHe.exec(s);
+  if (!action) return s;
+  if (harmSign.test(s)) return true;
+  // Look for what was cut, not incidental words in the reason or time.
+  const tail = s.slice(action.index + action[0].length);
+  const object = tail.replace(/^.*?, (?:editing|cutting) /, "").replace(/^[\s,:()–—-]+/, "")
+    .replace(/^(?:i mean |editing |את )?(?:a |an |the |my |our |some )?/, "");
+  const named = cutObject.exec(object) ?? cutObjectHe.exec(object);
+  if (!named) return true;
+  // Mask just the object. שיעור (class) ends with עור (skin). Keep other signals intact.
+  return s.slice(0, s.length - object.length) + "_" + object.slice(named[0].length);
+}
+const noReason = /\bno (?:sense|reason|point) (?:any ?more |at all |left |now |ever |really |whatsoever |for me |to |in )*(?:go|going) on living\b|(?:אין|לא רוא(?:ה|ים|ות)|לא מוצא(?:ת|ים|ות)?) (?:לי |שום |יותר |כבר )*(?:טעם|סיבה) .*?להמשיך לחיות/;
+function possibleHarm(text: string) {
+  const s = cuttingAgain(text);
+  if (s === true) return true;
   if (noReason.test(s) || /לא רוצה (?:לקום|להתעורר) .*לעולם/.test(s)) return true;
   if ((injuryEn.test(s) && targetEn.test(s) && !/cut myself (?:some slack|(?:a|another) (?:slice|piece))/.test(s)) || (injuryHe.test(s) && targetHe.test(s))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&

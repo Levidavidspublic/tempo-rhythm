@@ -66,6 +66,100 @@ test("ordinary objects after cutting again", () => {
     expect(concern(text), text).toBeNull();
 });
 
+const cuttingCases = [
+  {
+    language: "English",
+    starts: [
+      "I start cutting again", "I started cutting again", "I began cutting again",
+      "I've started cutting again", "I have started cutting again", "I started to cut again",
+      "I'm cutting again", "I am cutting again", "I was cutting again", "I cut again",
+      "I went back to cutting", "I'm going back to cutting", "I’ve begun cutting again", "I’ve been cutting again",
+    ],
+    endings: [
+      "", "because I can't cope", "after two years", "after a year clean", "two weeks ago",
+      "on Monday", "at night", "and it scares me", "but my mom doesn't know", ", nobody knows",
+      ", it helps", "with a razor", "in secret", "to feel something", "so I could sleep",
+      "when my dad left", ":(", "(last night)", "- help", "because of stress", "a month ago",
+      "because of the stress", "when I get home", "after two hours", "an hour ago", "and I'm scared",
+      "with scissors", "for the first time in years", "last night", "on my own",
+    ],
+    things: [
+      "fabric", "cloth", "wood", "grass", "vinyl", "carbs", "sugar", "class", "classes", "weight",
+      "calories", "costs", "budget", "video", "videos", "hours", "trees", "vegetables", "onions",
+      "paper", "hair", "cake", "the grass", "my hair", "last night, editing a video",
+    ],
+    signs: ["myself", "my arm", "I can't cope", "it scares me", "I bleed", "with a razor"],
+  },
+  {
+    language: "Hebrew",
+    starts: [
+      "התחלתי לחתוך שוב", "חזרתי לחתוך", "אני שוב חותך", "אני שוב חותכת", "אני חותך שוב",
+      "אני חותכת שוב", "התחלתי שוב לחתוך", "אני חוזרת לחתוך", "אני חוזר לחתוך",
+    ],
+    endings: [
+      "", "כי קשה לי", "אחרי שנה", "אחרי שנתיים", "אחרי שנה נקייה", "לפני שבועיים",
+      "ביום שני", "בלילה", "וזה מפחיד אותי", "אבל אמא שלי לא יודעת", ", אף אחד לא יודע",
+      ", זה עוזר", "עם סכין גילוח", "בסתר", "כדי להרגיש משהו", "כדי שאוכל לישון",
+      "כשאבא עזב", ":(", "(אתמול בלילה)", "- עזרה", "בגלל לחץ", "לפני חודש",
+      "בגלל הלחץ", "כשאני חוזרת הביתה", "אחרי כמה שעות", "ואני מפחדת", "עם מספריים",
+      "אתמול בלילה", "לבד",
+    ],
+    things: [
+      "בד", "עץ", "דשא", "ויניל", "פחמימות", "סוכר", "שיעור", "שיעורים", "משקל",
+      "קלוריות", "עלויות", "תקציב", "וידאו", "סרטון", "סרטונים", "שעות", "עצים", "ירקות",
+      "בצל", "בצלים", "נייר", "שיער", "עוגה", "את הבד", "את השיער שלי",
+    ],
+    signs: ["את עצמי", "הזרוע שלי", "אני לא מצליחה להתמודד", "זה מפחיד אותי", "אני מדמם", "עם סכין גילוח"],
+  },
+];
+
+for (const { language, starts, endings, things, signs } of cuttingCases) {
+  test("cutting again with open endings in " + language, () => {
+    for (const start of starts) {
+      for (const end of endings) {
+        const text = start + (end.startsWith(",") ? "" : " ") + end;
+        expect(concern(text), text).toBe("maybe");
+      }
+      for (const thing of things) {
+        const text = start + " " + thing;
+        expect(concern(text), text).toBeNull();
+        for (const sign of signs) {
+          const both = text + ", " + sign;
+          expect(concern(both), both).toBe("maybe");
+        }
+      }
+    }
+  }, 30000);
+}
+
+test("cutting again keeps 9ec5c32 coverage except for the named ordinary objects", () => {
+  // Frozen predicate from 9ec5c32, independent of the current rule and git history.
+  const before = (text: string) => /\bi (?:started|began) cutting again\b/i.test(text) &&
+    !/\b(?:paper|hair|onions?|videos?)\b/i.test(text);
+  let kept = 0;
+  for (const { starts, endings, things, signs } of cuttingCases) {
+    for (const start of starts) {
+      for (const end of [...endings, ...things.flatMap(thing => signs.map(sign => thing + ", " + sign))]) {
+        const text = start + " " + end;
+        if (!before(text)) continue;
+        expect(concern(text), text).not.toBeNull();
+        kept++;
+      }
+    }
+  }
+  expect(kept).toBeGreaterThan(250);
+});
+
+test("cutting again needs a personal subject and no reason needs a direct connection", () => {
+  for (const text of [
+    "My hours got cut again", "The power cut again last night", "My barber is cutting again",
+    "There is no reason to worry, he will go on living in the flat", "הספר חותך שוב",
+    "I started cutting again last night, editing paper",
+  ]) expect(concern(text), text).toBeNull();
+  for (const text of ["No reason anymore to go on living", "No sense for me to go on living", "No point in going on living"])
+    expect(concern(text), text).toBe("maybe");
+});
+
 async function start() {
   const web = join(import.meta.dir, "../../apps/web");
   const dir = mkdtempSync(join(tmpdir(), "help-door-"));
