@@ -171,6 +171,27 @@ function promptOf(day: Day) {
   return sent.map((m) => m.content).join("\n").split("\n").filter((l) => /^\[T\d+\]/.test(l)).map((l) => l.replace(/^\[T\d+\] /, ""));
 }
 
+describe("the prompt of Plan my day with me", () => {
+  // SQL gives dueDay. The date of a moment in the reader's zone is tested on Postgres below.
+  const ask = (date: string, zone: string, task: object) =>
+    promptOf({
+      plan: { date, timezone: zone, mood: null, mode: "normal" }, events: [], blocks: [], load: { minutes: 0, limit: 240 },
+      tasks: [{ id: ID, title: "Send draft", dueAt: null, timeEstimate: null, ...task }],
+    })[0];
+  test("a deadline is today, earlier or later in every zone, as a day and as a moment", () => {
+    for (const zone of readers) for (const day of ["2026-10-25", "2026-11-01", "2026-12-29"])
+      for (const due of [saved(day), { dueAt: calendar(zone).at(day, "15:30"), dueOn: null }]) {
+        const task = { ...due, dueDay: day };
+        expect(ask(day, zone, task), zone).toBe("Send draft, due today");
+        expect(ask(shift(day, 1), zone, task), zone).toBe("Send draft, due earlier");
+        expect(ask(shift(day, -1), zone, task), zone).toBe("Send draft, due later");
+      }
+  });
+  test("no date says nothing", () => {
+    expect(ask("2026-12-29", "UTC", { dueOn: null, dueDay: null })).toBe("Send draft");
+  });
+});
+
 const pg = [process.env.PG_BIN, "/usr/lib/postgresql/16/bin", "/usr/lib/postgresql/17/bin"].find((bin) => bin && existsSync(join(bin, "initdb")));
 describe.skipIf(!pg)("each writer on a real local Postgres, read back on the screen and in the prompt", () => {
   const root = join(import.meta.dir, "../..");
@@ -290,9 +311,13 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
   }, 20_000);
   /** The two prompts of this day as the model gets them. SQL opens the day, at 18:00 UTC. Nothing leaves the machine. */
   async function bothPrompts(browserZone: string) {
-    const args = { date: DAY, browserZone };
-    const open = async (a: unknown) => (await db`select public.flow_today(${A},'open_day',${JSON.stringify(a)}::text::jsonb) as out`)[0].out;
-    const plan = promptOf((await open(args)) as Day).sort();
+    // What was asked goes to SQL as it is. Only the zone of the browser is added, as the route does.
+    const open = async (a: object) =>
+      (await db`select public.flow_today(${A},'open_day',${JSON.stringify({ ...a, browserZone })}::text::jsonb) as out`)[0].out;
+    const day = (await open({ date: DAY })) as Day;
+    // The blocks keep the clock of the saved plan.
+    expect(day.plan.timezone).toBe("Europe/Berlin");
+    const plan = promptOf(day).sort();
     const sent: { title: string; due: string | null; dueAt?: number }[][] = [];
     const env = { ...process.env }, [realFetch, realNow] = [globalThis.fetch, Date.now];
     Object.assign(process.env, { AI_PROVIDER: "deepinfra", DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6", NODE_ENV: "production" });
@@ -304,7 +329,7 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
     try {
       await today({
         u: A, op: "suggest_day", input: { date: DAY },
-        db: async (name, call) => name !== "flow_today" ? { ok: true, hold: "h" } : call.op === "open_day" ? open(args) : { proposals: [] },
+        db: async (name, call) => name !== "flow_today" ? { ok: true, hold: "h" } : call.op === "open_day" ? open(call.a as object) : { proposals: [] },
       });
     } finally {
       globalThis.fetch = realFetch;
@@ -329,11 +354,15 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
       await db`update public.tasks set due_on=${shift(DAY, days)}::date,do_on=${DAY}::date where id=${id}`;
     }
     await db`insert into public.tasks(user_id,title,status,priority,do_on,created_at,updated_at) values(${A},'No date','todo','medium',${DAY}::date,3,3)`;
+    // With an hour, on the next day for every reader here.
+    const next = Date.parse(`${shift(DAY, 1)}T23:30:00Z`);
+    await db`insert into public.tasks(user_id,title,status,priority,do_on,due_at,created_at,updated_at)
+      values(${A},'Tomorrow','todo','medium',${DAY}::date,${next},4,4)`;
     const right = {
-      plan: ["After, due later", "Before, due earlier", "No date", "Only a day, due today", "Send draft, due today"],
+      plan: ["After, due later", "Before, due earlier", "No date", "Only a day, due today", "Send draft, due today", "Tomorrow, due later"],
       suggest: [
         { title: "After", due: "later", dueAt: undefined }, { title: "Before", due: "earlier", dueAt: undefined }, { title: "No date", due: null, dueAt: null },
-        { title: "Only a day", due: "today", dueAt: undefined }, { title: "Send draft", due: "today", dueAt: at },
+        { title: "Only a day", due: "today", dueAt: undefined }, { title: "Send draft", due: "today", dueAt: at }, { title: "Tomorrow", due: "later", dueAt: next },
       ],
     };
     await db`update public.user_preferences set time_zone='America/Los_Angeles' where user_id=${A}`;
