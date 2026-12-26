@@ -68,7 +68,8 @@ function fakeDayReply(messages: readonly { role: string; content: string }[]): s
   }
   const names = [...day.matchAll(/^\d+\. (.+?)(?: \((?:started|due)[^()]*\))?$/gm)].map((hit) => hit[1]);
   const all = Number(/^# On Today: (\d+)/m.exec(day)?.[1] ?? 0);
-  const held = Number(/^# Without a name here: (\d+) on Today/m.exec(day)?.[1] ?? 0);
+  // Those without a name here, and those that did not fit.
+  const held = Math.max(0, all - names.length);
   if (!all) return hebrew ? "עוד אין כלום ברשימה." : "Nothing is on your list yet.";
   // A held one, or no names at all: only the number can be told.
   const small = /^# Their small day shows one thing now(?:: (.+)|, .*)$/m.exec(day);
