@@ -81,7 +81,10 @@ describe("the public pages promise only what works", () => {
   test.each(pages)("%s promises Undo for an accepted card only", (page, text) => {
     const said = text.split(/(?<=[.?!])\s|","/).filter((line) => /\bundo|take .{0,12}back/i.test(line));
     if (/^\/(?:about)?$|launch/.test(page)) expect(said.length).toBeGreaterThan(0);
-    for (const line of said) expect(line).toMatch(/accepted card|accept a card/i);
+    for (const line of said) {
+      expect(line).toMatch(/accepted card|accept a card/i);
+      expect(line).not.toMatch(/\btick|\bremove|anything|everything/i);
+    }
   });
 
   test("Find goes to sections, and no page says it finds every screen", () => {
