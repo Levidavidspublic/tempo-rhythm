@@ -1,0 +1,1 @@
+-- The permanent cascades stay until person_gone.sql installs temporary ones.
