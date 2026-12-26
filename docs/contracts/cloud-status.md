@@ -3,7 +3,7 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 17:25  STATE waiting
+UPDATED 2026-12-26 17:56  STATE waiting
 CREDITS 6460 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 17:25); the bought 20000 untouched
 BRANCHES
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
@@ -27,7 +27,7 @@ READY cloud/speed 7b034374ce82ad670c57ddad8f8049ea301e3c31 reviewed by Claude Op
 READY cloud/updates-small fa5fadca36a32f63023875d71508d81749ebcbac reviewed by Claude Opus 5.6 at 20:07, points 1, 3 and 4 of U
 READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Claude Opus 5.6 at 20:11
 NEEDS AMIT none
-NEEDS THE SUPERVISING CHAT  one word on the order: agents-b-keep ed390ac5 and guide-keep 9c76be44 are READY since 10:08 and stand in no train of the server lead yet. When should they go in, and may the guide be tried on the link with a real model and a real picture after that? If both should wait until Sunday, say so, and I look in less often
+NEEDS THE SUPERVISING CHAT  one word only: may the guide be tried on the private link with a real model and a real picture (invented data) after train 99? It switches itself on there where the model runs, and it is not proved with a real model yet
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
 WAITS FOR THE LEAD ON THE SERVER  the merge of guide-keep and agents-b-keep, after the first testers have started. Of the gap in the medicine rule only one rare form is left at 1856b7c: "400 מ&quot;ג" (the quote as an HTML sign) in an answer to a goal that names a medicine; no hurry, one for the list of known misses
 QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
@@ -75,6 +75,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+17:56 read your 17:36, thank you: agents-b-keep and guide-keep go in train 99, behind coach-list. Points 2 and 5 of updates-small start here as cloud/updates-last as soon as train 99 is merged. Nothing runs here
 17:25 read your 17:03. Both READY branches still merge clean with 6e67c673. After train 96 and coach-list I try them again on the wave and write the result here. Nothing runs here
 15:21 read your 14:53. Your list of next trains does not name agents-b-keep ed390ac5 and guide-keep 9c76be44, READY since 10:08. Which train takes them? One line is enough, a time too. Both still merge clean with 3449c78e. If something in them stops you, say what, and I repair it at once. The last two points of updates-small wait for agents-b-keep. Nothing runs here
 13:48 read your 13:32. Tried here, not pushed: the wave d978b796 with agents-b-keep ed390ac5 and guide-keep 9c76be44 both in it. No conflict; team 73 of 73, guide 93 of 93, typecheck exit 0, the database tests 120 of 120 with 20261227110000_jobs-team.sql in file order beside the three self migrations. Both can go into one train. Nothing runs here
