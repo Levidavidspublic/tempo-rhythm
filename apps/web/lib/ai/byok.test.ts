@@ -1,7 +1,7 @@
 // The person's own key: who gets the words when it cannot be opened. All keys and names are invented.
 import { expect, test } from "bun:test";
 import { chatWithBudget } from "./budget";
-import { seal, serverKey, userEndpointResolver } from "./byok";
+import { seal, serverKey, testEndpoint, userEndpointResolver } from "./byok";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const ID = "00000000-0000-4000-8000-0000000000b1";
@@ -43,4 +43,12 @@ test("the saved key is used when it opens, and without one Tempo's provider answ
   expect((await ask({ BYOK_ENCRYPTION_KEY: GOOD }, true)).sent).toEqual([{ url: "https://api.openai.com/v1/chat/completions", auth: "Bearer invented-own-key" }]);
   for (const env of [{}, { BYOK_ENCRYPTION_KEY: GOOD }] as Record<string, string>[])
     expect(await ask(env, false)).toMatchObject({ answer: "Hello", sent: [{ auth: "Bearer invented-tempo-key" }] });
+});
+test("the Test button says yes only to an answer that a chat can read", async () => {
+  const end = { provider: "custom", baseUrl: "https://llm.example.com/v1", apiKey: "invented", byok: true };
+  const says = (choice: unknown) => testEndpoint(end, "m1", async () => Response.json({ choices: [choice] }));
+  for (const choice of [{ message: { content: "Hi" } }, { message: { content: "" } }, { finish_reason: "length" }, { message: { content: null }, finish_reason: "length" }])
+    expect(await says(choice)).toEqual({ ok: true });
+  for (const choice of [{}, { message: {} }, { message: { content: null } }, { message: { content: 5 }, finish_reason: "length" }])
+    expect(await says(choice)).toEqual({ ok: false, reason: "unclear" });
 });
