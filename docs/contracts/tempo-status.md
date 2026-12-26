@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-26 10:09 UTC  WAVE 1-4  STATE building
+UPDATED 2026-12-26 10:37 UTC  WAVE 1-4  STATE building
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -39,6 +39,10 @@ TEST LINK at b999a46 since about 09:45 (the merged wave; private; same address a
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+10:37 (26 Dec) fix/tempo-dose-amount built at 6aa81ff (Opus): "20 milligrams" and every other spelling, English and Hebrew, count like "20 mg"; Astra looks at it now. Still missed: an amount written wholly in words with "hundred".
+  fix/tempo-first-look: second look FAIL 3 at 2a74233 (a false "This morning" after midnight, two checks that had become weaker); round 3, the last, is about to be committed. Train 80 was stopped; its whole walk had one failing step (parts at 390).
+  NEXT: train 81 takes both branches as soon as first-look is committed, with their reviews beside it. If first-look does not pass, the dose fix goes in alone and the testers get the old small faults.
+  "Bring yourself in": the stuck sign-in was not a fault of the app: the walk used one person for more than six sign-in codes in an hour, the limit the app sets on purpose. The walk now starts each sign-in fresh, the limit has its own steps. The dose fix is joined; its checks run, then Astra looks.
 10:09 (26 Dec) Train 79 ("bring yourself in") STOPPED at 10:08, not merged, for two reasons. Astra's look at the join: FAIL 1, "20 milligrams" and its Hebrew spelling without the name of a medicine reach the model ("20 mg" does not). The walk: after a sign-out the next sign-in page does not come (projects and craft, both widths). Both are being repaired by Opus.
   The first of the two is in the merged wave as well, so it has its own small branch fix/tempo-dose-amount and must be in before the first testers.
   fix/tempo-first-look round 2: built at 2a74233, its last walk runs, then Astra's look.
