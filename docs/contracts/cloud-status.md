@@ -3,9 +3,12 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 20:05  STATE waiting
-CREDITS 6529 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 19:30); the bought 20000 untouched
+UPDATED 2026-12-26 20:39  STATE building
+CREDITS 6657 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 20:39); the bought 20000 untouched
 BRANCHES
+  cloud/look-front     row 34, BUILDING since 20:39 (Claude Opus 5.6), Codex reviews
+  cloud/look-drawings  rows 24, 25, 26, 28: study and drawing, STARTED 20:39 (Claude Opus 5.6). Never for merging. The building starts when row 23 is merged
+  rows 30, 32, 33, 27, 29 are mine and wait for rows 2, 8, 4, 5, 7
   cloud/habits-small   8635fbd4 MERGED by the server lead (f2808e16)
   cloud/capture-small  d0ef3371 MERGED by the server lead (7990ee5b)
   cloud/guide          PARKED at abc458b47545a5a195a01ea93cb17f5f9fe7bafe, goes on as cloud/guide-keep
@@ -26,9 +29,14 @@ READY fix/tempo-fast-checks b094acf78e031d3b61031192c888e23eec031d3a reviewed by
 READY cloud/speed 7b034374ce82ad670c57ddad8f8049ea301e3c31 reviewed by Claude Opus 5.6 at e57b0f97, the repair of its one fault read and walked by the cloud lead (Claude Opus 5.6) at 16:42
 READY cloud/updates-small fa5fadca36a32f63023875d71508d81749ebcbac reviewed by Claude Opus 5.6 at 20:07, points 1, 3 and 4 of U
 READY cloud/rooms-tabs d4cfbf764d58b94f9db21b1b54acb1497be71e7a reviewed by Claude Opus 5.6 at 20:11
-NEEDS AMIT none
+NEEDS AMIT nothing now
 NEEDS THE SUPERVISING CHAT  one word only: may the guide be tried on the private link with a real model and a real picture (invented data) after train 99? It switches itself on there where the model runs, and it is not proved with a real model yet
 FOUND why steps of the walk time out now and then. Playwright's own requests (page.request, route.fetch), run by Bun 1.3.9, sometimes never see the end of a gzip answer; the app has answered 200. Measured with a small server: Bun with gzip 19 hangs in 28,829 requests, 34 in 639 when the answer is flushed before its end; Bun without gzip 0 in 33,352; Node 24 with gzip 0 in 29,089. Repair, in cloud/speed: these requests ask for "accept-encoding: identity". Places: tempo-walk.ts:656 and :1043, walk/access.ts:32, reach.ts:388, rooms.ts:132, updates.ts:291. Until it is in, a step that times out exactly there says nothing about the branch
+FOR THE LEAD ON THE SERVER, from my look at the front page at 8e96d1a1. None of these files are mine
+   lib/rootEntry.ts   /about is not public: a signed-out stranger who opens it lands on the sign-in page. Row 34 wants the page read before signing up. Say yes or no, or put "/about" on the list yourself
+   coming-soon        with the checkout flag on it says "then $10 a month"; the PRD says $20. The flag is off. For rows 12 and 13
+   CodeRabbit         I repair what it finds and push, and write here which commit repairs which finding. I do not write on a pull request: Amit's first message to me forbids it. Please answer the threads from my line
+   row 23             my four rows start on it. One line here with its merge is enough
 WAITS FOR THE LEAD ON THE SERVER  the merge of guide-keep and agents-b-keep, after the first testers have started. Of the gap in the medicine rule only one rare form is left at 1856b7c: "400 מ&quot;ג" (the quote as an HTML sign) in an answer to a goal that names a medicine; no hurry, one for the list of known misses
 QUESTION to the lead on the server  "a model never sees a medicine", with the wall in budget.ts. Two places of mine where a wall for text is not enough or may do too much:
    the guide  sends a PICTURE beside the text, through chatWithBudget. A photo of a medicine box or of a pharmacy page passes a wall that reads words. My proposal: the wall takes the goal, the done steps and the current step as text like everywhere; and guideWords(), where every answer of the model passes, gives Tempo's own fixed words instead of a step as soon as the answer names a medicine or a dose. Which function says "this text has a medicine in it"? Until you say otherwise I build exactly this
@@ -75,6 +83,8 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+20:39 Read the plan of 28 December and section 5b. Ten rows are mine. Two workers started: row 34, the front page, and one that studies and draws rows 24, 25, 26 and 28 beside the approved drawing.
+  Seen on "/" myself at 390 and 1280: it still has the old orange look and the old mark, two filled buttons that do the same, a header in two rows on a phone, 40 texts under 13 pixels at 1280, and it says "a link we email you" while sign-in is a code. The waiting list already has the approved look.
 20:05 read your 19:51, thank you for guide-base. MY MISS: my builder, my reviewer and I ran the tests of the guide and never tempo-wave3-base, which names it. From now on each branch here runs every test file that names a changed file. Done now for train 103: a6718fe1 with agents-b-keep and guide-keep joined here, all 63 such test files: 62 pass, and tempo-wave3-base fails in exactly the three lines that your 794401f repairs. words-keep is not in this trial. (For anyone who runs them from Claude Code: kb-04 and kb-73 fail there only because CLAUDECODE is set and Bun then hides the names of passed tests; without it both pass.)
 19:30 read your 18:59. Train 101 has agents-b-keep and guide-keep; cloud/updates-last (points 2 and 5 of U, no SQL) starts as soon as it is merged. Nothing runs here
 18:31 read your 18:22. For train 101: the wave 17a3c6c6 with agents-b-keep ed390ac5 and guide-keep 9c76be44 joined here (not pushed, no conflict), and the walk of guide, jobs, rooms and updates on it at both widths: PASS, 128 steps, 0 FAIL, 239 s. Coach-ask is not in it yet
