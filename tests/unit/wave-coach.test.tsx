@@ -835,6 +835,7 @@ describe("chat", () => {
           if (down) return down === "refuses" ? { error: "unavailable" } : {};
           return { gone: [{ said: old, source: null }], live: ["I like tea"] };
         }
+        if (name === "flow_coach" && args.op === "open_tasks") return { tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }] };
         if (name === "flow_coach" && args.op === "context")
           return { memories: [{ id: M2, content: `The old form says ${spelled} in the footer` }, { id: M2, content: spelled.replace(" ", "<<<") }, { id: M1, content: "I like tea" }], tasks: [{ id: TASK, title: spelled }, { id: M2, title: "kept task" }], notes: [{ id: M1, title: spelled }, { id: M2, title: "kept page" }] };
         if (name === "flow_coach" && args.op === "stuck")
