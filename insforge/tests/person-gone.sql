@@ -200,12 +200,17 @@ begin
       insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
         select id,user_id,current_date,1 from public.tasks where user_id=u limit 1;
     end if;
-    -- insforge/undo/self_1-import.sql sets these tables aside with their rows. A deleted person leaves those too.
-    foreach live in array array['self_imports','self_words','self_items','self_plans']::name[] loop
+    -- A full rollback keeps additional tables. Seed each retained copy in
+    -- parent-first order so it faces the same two-person checks as live data.
+    foreach live in array array['self_imports','self_words','self_items','self_plans',
+        'rooms','room_agents','room_messages','room_rules','room_briefs','room_approvals',
+        'ai_keys','ai_usage','connect_jobs','connect_skills','flow_proposals','today_fresh',
+        'outreach_settings','coach_outreach','push_subscriptions','harness_runs','harness_steps',
+        'habit_entries','page_tasks']::name[] loop
       for aside in select oid::regclass as relation,oid from pg_class where relnamespace='public'::regnamespace and relkind='r'
-          and relname ~ ('^_to_delete_'||live||'_[0-9]+$') loop
+          and relname ~ ('^_to_delete_'||live||'(_[0-9]+)?$') loop
         select string_agg(quote_ident(a.attname),',') into cols from pg_attribute a
-          where a.attrelid=aside.oid and a.attnum>0 and not a.attisdropped
+          where a.attrelid=aside.oid and a.attnum>0 and not a.attisdropped and a.attidentity=''
             and exists(select from pg_attribute b where b.attrelid=format('public.%I',live)::regclass and b.attname=a.attname and not b.attisdropped);
         execute format('insert into %s(%s) select %s from public.%I where user_id=$1',aside.relation,cols,cols,live) using u;
       end loop;
