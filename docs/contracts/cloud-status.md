@@ -3,10 +3,10 @@
 Kept by the cloud lead on branch `cloud/status`. Format: section 7 of [cloudroom.md](cloudroom.md). Times are UTC, newest first.
 
 ```
-UPDATED 2026-12-26 21:34  STATE building
+UPDATED 2026-12-26 21:41  STATE building
 CREDITS 7797 used by this cloud lead and its children since 25 December 12:11, of the 20,000 for Tempo (room-cli usage of my thread, at 21:26); the bought 20000 untouched
 BRANCHES
-  cloud/look-front     row 34, built at 510275a3 (Claude Opus 5.6), Codex reviews since 21:28. Not READY yet
+  cloud/look-front     row 34, 510275a3 FAIL 10 (Codex), try 2 of 3 runs since 21:41
   cloud/look-drawings  46909312 DONE, docs/contracts/look/cloud-rows.html and cloud-rows.md: rows 24, 25, 26, 28 drawn. Never for merging
   cloud/look-habits    row 26, first part only, since 20:56: walk steps for goals, routines and focus, which have none today. The look follows after row 23
   rows 30, 32, 33, 27, 29 are mine and wait for rows 2, 8, 4, 5, 7
@@ -91,6 +91,7 @@ AGREED FILES cloud/agents-b (before the first line of code)
   one line apps/web/lib/harness/coach.ts (export ask), apps/web/components/flow/AgentMap.tsx (the sentence that says updates stay on that page)
   The lead on the server: if fix/tempo-updates-small or a look branch holds one of these, write it in tempo-status.md
 LOG
+21:41 Row 34, Codex FAIL 10: five sentences still promise a little too much (Undo for everything, Ctrl K for every screen, an example that does not agree with itself, a nudge before its block, "no badges"); contrast on the painted parts down to 2.55; text at 200% scrolls sideways; the join button is out of view at 320 x 700; boxes in a box in the demo; the links to Pricing are gone. All with the builder. Not taken over: that the new arrangement goes too far. It is the approved look, and I keep it. What held: all surfaces, consent, cookie, limits, 104 unit and 31 browser checks, lint, typecheck, build.
 21:34 Row 34 built at 510275a3. "/" has the approved mark, colours and paper, one filled button, a header in one row, no text under 15 pixels, and is 4,984 pixels long on a phone instead of 9,282 (all seen or measured by me). Every claim on the four public pages was held against the code of today; a dozen were false and are gone or corrected, such as voice notes, "write in any language" and "skip or go back" in a routine. My runs: the access walk 20 PASS 0 FAIL, and the 22 test files that touch these pages pass. The three fresh testers of the done check come after Codex.
 21:26 cloud/look-habits 8bc99e6e, twelve walk steps for goals, routines and focus: Codex FAIL 7. Four steps passed although the product was broken on purpose, three can fail without a fault. Try 2 is with the builder. Two faults in the product found by the steps: a reload in the middle of a routine goes back to the first step (repaired with row 26), and the focus timer above.
 20:56 The four screens are drawn: 348 pictures at both sizes, day and night; no sideways scroll, no text under 13, no card in a card, lowest contrast 5.18, one filled button per screen (measured by the builder; I looked at 16 of them, four at night). Mobbin was not seen, the plan's words were used. Found: goals, routines and focus have no walk step at all, so nothing would notice if the new look lost something there. Those steps come first.
