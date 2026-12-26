@@ -20,6 +20,11 @@ begin
     else
       mail := lower(btrim(a->>'email'));
     end if;
+    -- An uncommitted signup can be invisible to the address lookup. Never
+    -- let a later statement admit that newly visible account without a lock.
+    if mail is null and op='admit' and u='00000000-0000-0000-0000-000000000000' then
+      return jsonb_build_object('admitted',false);
+    end if;
     perform pg_advisory_xact_lock(hashtextextended('access.email:'||mail,0));
   end if;
   -- End address lock
@@ -28,6 +33,9 @@ $body$||marker);
   if position(marker in base)=0 then raise exception 'missing decision path'; end if;
   execute replace(base,marker,marker||$body$
     -- Begin admin check
+    if mail is null and op <> 'preapprove_email' and a->>'id' is not null then
+      return jsonb_build_object('error','missing');
+    end if;
     -- Never upgrade another admin's gate while holding ours for share.
     if exists (select from public.account_gate t join auth.users x on x.id=t.user_id
       where lower(x.email)=mail and t.role='admin' and t.deleted_at is null) then

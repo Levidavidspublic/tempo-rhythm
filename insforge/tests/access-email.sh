@@ -31,12 +31,19 @@ race() {
   local admit="select flow_access('00000000-0000-0000-0000-000000000000','admit',jsonb_build_object('id','$id'))"
   if [[ $first != signup && $second != signup ]]; then
     sql -c "$signup"
-    decline="select flow_access('$boss','decline',jsonb_build_object('id','$id'))"
+    if [[ ${4:-email} == id ]]; then
+      decline="select flow_access('$boss','decline',jsonb_build_object('id','$id'))"
+    fi
   fi
   coproc holder { sql; }
   local pid=$holder_PID
   echo "set role project_admin; begin; ${!first}; select 'held';" >&"${holder[1]}"
-  while read -rt 10 line <&"${holder[0]}"; do [[ $line == held ]] && break; done
+  local line reply=
+  while read -rt 10 line <&"${holder[0]}"; do
+    [[ $line == held ]] && break
+    reply=$line
+  done
+  if [[ $first == admit ]]; then [[ $reply == '{"admitted": true}' ]]; fi
   [[ $line == held ]]
   sql -c "set statement_timeout='15s'; set role project_admin" -c "${!second}" >"$PGHOST/reply" &
   local waiter=$!
@@ -51,11 +58,15 @@ race() {
   echo 'commit; \q' >&"${holder[1]}"
   wait "$pid"
   wait "$waiter"
+  if [[ $second == admit ]]; then grep -qx '{"admitted": false}' "$PGHOST/reply"; fi
+  [[ $(sql -c "select state from access_emails where email=lower('$address')") == declined ]]
   [[ $(sql -c "$admit" | tail -1) == '{"admitted": false}' ]]
   [[ $(sql -c "select approval_status from account_gate where user_id='$id'") == revoked ]]
-  echo "ok $first then $second"
+  echo "ok $first then $second (${4:-email})"
 }
 race one decline signup
 race two signup decline
 race three decline admit
 race four admit decline
+race five decline admit id
+race six admit decline id
