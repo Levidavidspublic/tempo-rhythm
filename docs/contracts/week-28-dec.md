@@ -66,14 +66,17 @@ The split inside each stage is EXTRAPOLATED. Times are Israel time.
 
 **Measured on 26 December, 19:50 UTC.** The live site runs `f5070d0` from 18 December. The build is 1,427 commits and 664 files ahead of it, with 52 new database steps. CodeRabbit has reviewed none of that. Pull request #2336 says "Review skipped".
 
-One pull request of 664 files will not get a review. For public repositories CodeRabbit reads [100 to 300 files in one review](https://docs.coderabbit.ai/management/plans), and with fewer than 10 stars somebody has to ask for each one. So:
+CodeRabbit runs here on its Advanced plan (it says so on #2338), and [its rules](https://docs.coderabbit.ai/management/plans) are:
+- A pull request with more than 500 files gets no review. So 664 files cannot go in one piece, and not in one release either.
+- One review costs $3 for each 50 files, at most $10. A second look counts again. Whether a public repo is charged at all is UNKNOWN: read it off the first review.
+- EXTRAPOLATED for the road to the live site: seven parts of about 100 files and two releases, each looked at twice, is about $125 at most. For the trains afterwards see below.
 
 ```
 ROUTE live/<n>
 GOAL  the merged build is on tempoflow.dev, and CodeRabbit approved every part
 
 P1 the part comes from one named commit of the wave that passed the whole proof
-P2 at most 90 files, and tests go with the code they test
+P2 at most 100 files, and tests go with the code they test
 P3 the part passes every required check alone
 P4 the screen that people see now does not change until the last part
 
@@ -82,7 +85,8 @@ S2 one pull request into integration for each part, one after the other
 S3 comment "@coderabbitai review" once on each head
 S4 fix what it finds, push, ask once more
 S5 merge when all is green AND CodeRabbit says APPROVED on that exact head
-S6 the release pull request, integration into release, as docs/RELEASE.md says
+S6 a release pull request, integration into release, at most 450 files,
+   as docs/RELEASE.md says. So two releases: first what nobody sees, then the rest
 
 Q1 the difference between integration and the named wave commit is empty
 Q2 every part shows one APPROVED review by coderabbitai on its last head
@@ -96,11 +100,12 @@ R  one false: nothing moves. After the merge: roll back in Hostinger, docs/RELEA
 
 - **Start tonight** with the parts that are merged and that no open branch holds. Do not wait for the polish.
 - **A green CodeRabbit mark is not enough.** It is also green when the review was skipped. Only APPROVED on the last head counts.
-- **From now on every merge train also gets its CodeRabbit review,** on a pull request of that train, at most 90 files. This takes the place of the rule of 15 December that only release pull requests are reviewed (Amit, 26 December: "I also need to see more approvals from Code Rabbit"). Ask by hand. `.coderabbit.yaml` stays as it is.
-- **If CodeRabbit is out of reviews for the hour,** wait and go on with the next part. Its spending limit is Amit's. Write how many reviews were used.
-- **UNKNOWN:** how many files it takes in one review here, and whether it reads a release pull request with everything in it. The first part shows the first. If the second is no, there is one release for each two or three parts, with the switch in the last one.
+- **From now on merged trains also get their CodeRabbit review.** To keep the cost sane, trains are put together: one pull request about every six hours, at most 100 files. This takes the place of the rule of 15 December that only release pull requests are reviewed (Amit, 26 December: "I also need to see more approvals from Code Rabbit"). Ask by hand. `.coderabbit.yaml` stays as it is.
+- **The spending limit in CodeRabbit is Amit's,** and no agent changes it. Write the cost so far in the status. If CodeRabbit stops because of the limit: one line under NEEDS AMIT, and building goes on.
+- Ask for a second look only when the findings are repaired, never after every push.
+- **Do not push to a branch while its review runs.** Tried on #2338: a push in the middle ended the review without a verdict, and the message became "Review skipped". Take the review of the exact head, or ask again.
 - **Push often.** Every finished branch goes to GitHub at once, and `tempo-status.md` gets one line for each approval: part, head, number of findings, time.
-- The yes for going live is the one of 24 December (`tempo-weekend-loop.md`, step G), with all its conditions. **Two steps stay Amit's:** the `release-approved` label and the last merge.
+- The yes for going live is the one of 24 December (`tempo-weekend-loop.md`, step G), with all its conditions. **Two steps stay Amit's, for each release:** the `release-approved` label and the last merge.
 - **Before the first real tester:** question 5 has an answer, and the names of the keys on the live site are checked (SET or UNSET, never a value).
 
 ## 3. The rows
