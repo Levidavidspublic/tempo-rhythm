@@ -499,15 +499,15 @@ describe("money is set aside before a call", () => {
     const bytes = Buffer.byteLength(sent);
     expect(bytes).toBeGreaterThan(4000);
     // $0.002 for a thousand, rounded up.
-    expect(estimate).toBeGreaterThanOrEqual(((bytes + 800) * 0.002) / 1000);
-    expect(estimate).toBeLessThan(((bytes + 800) * 0.002) / 1000 + 0.0002);
+    expect(estimate).toBeGreaterThanOrEqual(((bytes + 1800) * 0.002) / 1000);
+    expect(estimate).toBeLessThan(((bytes + 1800) * 0.002) / 1000 + 0.0002);
   });
 
   test("the day never ends above either limit, whatever the prompt turns out to cost", async () => {
     const long = { ...input, messages: [{ role: "user" as const, content: "x".repeat(2000) }] };
     const most = estimateUsd(long, "unpriced-model");
     // The provider counts a token for every byte, and uses all the room for its answer.
-    const greedy = mock(usage(2100, 800));
+    const greedy = mock(usage(2100, 1800));
     for (const limited of ["site", "account"] as const) {
       for (const [spent, calls] of [[5 - most - 0.0001, 1], [5 - most, 1], [5 - most + 0.0001, 0], [4.996, 0], [4.9974, 0]] as const) {
         greedy.mockClear();

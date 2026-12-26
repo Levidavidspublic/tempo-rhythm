@@ -8,7 +8,13 @@ export const ASK_NEXT = "Say “done” and I’ll give you the next one.";
 export const ASK_NAME = "Then tell me what it is, and I’ll give you the first small step.";
 
 /** The exact output of the `stuck` operation. */
-export type StuckStep = { firstStep: string; minutes: number; askNext: string };
+export type StuckStep = {
+  firstStep: string;
+  minutes: number;
+  askNext: string;
+  /** An answer of Tempo itself about a medicine. It is no step, so it stands alone. */
+  alone?: true;
+};
 /** What someone is stuck on, the steps they have done, and the ones that were still too big. */
 export type StuckState = { text: string; done: string[]; tooBig: string[] };
 export type StuckTask = { title: string; description?: string | null; checklist?: unknown };
@@ -102,6 +108,7 @@ function prompt(task: StuckTask | null, dial: number, { text, done, tooBig }: St
     { role: "system", content: `${PROMPT}\n${dialMessage(dial)}\n[[tool:coach-stuck-${nth}]]` },
     {
       role: "user",
+      ...(text && { own: `They wrote: ${text}` }),
       content: [
         task && `Task: ${task.title}`,
         task?.description && `About it: ${task.description}`,
@@ -133,12 +140,13 @@ export async function stuckStep(
       const answer = await ask(messages);
       const found = parseStep(answer, used);
       if (found) return { firstStep: found.step, minutes: found.minutes, askNext: ASK_NEXT };
-      extra.push(
-        { role: "assistant", content: answer.slice(0, 1000) || "(empty)" },
-        { role: "user", content: "That is too long, not in the words and the order I gave you, already used, or not the JSON I asked for. Give one new, smaller step." }
-      );
+      // What was refused is not sent back: nobody has read it for a medicine.
+      extra.push({ role: "user", content: "Your first answer could not be used. Give one new, smaller step." });
     }
-  } catch {
+  } catch (error) {
+    // The model says that this is about a medicine (MarkError in dose-lines.ts): then there is no step.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "medicine" || code === "help") throw error;
     // Budget, network or no provider: a small step of our own is still a step.
   }
   const safe = SAFE.find((s) => !used.some((u) => same(u, s.step))) ?? SAFE[used.length % SAFE.length];
