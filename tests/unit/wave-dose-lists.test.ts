@@ -614,12 +614,78 @@ ORDINARY.push(...list(`
   תזכיר לי לנקות את המרפסת
 `));
 
+// The sixty messages of the look at acf07d8.
+MEDICINE.push(...list(`
+  remind me to take my allergy pill tonight
+  forgot my ibuprofen this morning, can i take it now?
+  pick up dad's insulin after work
+  put my antibiotics on the calendar for 9
+  when do i take the next paracetamol?
+  add vitamin D to my shopping list
+  took my thyroid meds at 7 today
+  can i take another aspirin before bed?
+  need a refill for my inhaler by friday
+  remind me about the eye drops in an hour
+  how much cough syrup should i give tom?
+  log my iron supplement with breakfast
+  did i already take my blood pressure pill?
+  book a call about changing my metformin dose
+  pack the melatonin for the trip
+  תזכיר לי לקחת אקמול אחרי האוכל
+  שכחתי אנטיביוטיקה בבוקר לקחת עכשיו?
+  לקנות לאמא טיפות עיניים מחר
+  מתי אפשר לקחת עוד נורופן?
+  תרשום שלקחתי ויטמין סי
+  צריך לחדש מרשם לריטלין השבוע
+  תוסיף מגנזיום לרשימה בסופר
+  כמה אדוויל לקחת לכאב ראש?
+  לקחתי את הכדור ללחץ דם בשמונה
+  להביא את המשאף לאימון בערב
+  תזכורת לאינסולין לפני ארוחת ערב
+  פספסתי את הגלולה מה לעשות?
+  תכניס לי ביומן שיחה עם הרופא על הציפרלקס
+  אפשר לקחת שני כדורי דקסמול יחד?
+  לא לשכוח סירופ לשיעול לטיול
+`));
+ORDINARY.push(...list(`
+  order sushi for two at 7
+  did my new shoes ship yet?
+  remind me to take the laundry out
+  add two cans of tomatoes to groceries
+  move football practice to thursday
+  how long was i on my phone yesterday?
+  wash the sheets before mom comes
+  pick up the package at lunch
+  make overnight oats for tomorrow
+  set a timer for 20 minutes of stretching
+  turn off the tv at nine
+  book a tennis court for sunday
+  grab milk and bread on the way home
+  check the tracking number after work
+  clean my laptop screen tonight
+  תזכיר לי להוציא את הכלב בשש
+  להזמין שתי פיצות לילדים
+  מתי מגיע המשלוח מהסופר?
+  תוסיף לי ריצה בשישי בבוקר
+  כמה זמן מסך נשאר לי היום?
+  לקחת את החולצות מהניקוי
+  להשרות שעועית לפני השינה
+  תזיז את האימון למחר בצהריים
+  לבדוק אם החבילה הגיעה לדואר
+  צריך לנקות את המסך של הטלוויזיה
+  לשים כביסה כשאני חוזר
+  תזכורת להביא כדורגל לפארק
+  תוסיף ביצים וקפה לקניות
+  לקבוע שעה בלי טלפון בערב
+  לשטוף את האוטו ביום ראשון
+`));
+
 test("more than 200 ordinary sentences go out letter by letter", () => {
-  expect(new Set(ORDINARY).size).toBe(291);
+  expect(new Set(ORDINARY).size).toBe(321);
   expect(ORDINARY.filter((said) => route(said).ask !== said)).toEqual([]);
   for (const said of ORDINARY) expect(withoutMedicineIn([{ role: "user", content: said }])).toEqual([{ role: "user", content: said }]);
 });
 test("more than 200 sentences with a medicine never go to a model", () => {
-  expect(new Set(MEDICINE).size).toBe(292);
+  expect(new Set(MEDICINE).size).toBe(322);
   expect(MEDICINE.filter((said) => route(said).own === undefined)).toEqual([]);
 });

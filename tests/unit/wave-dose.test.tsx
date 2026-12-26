@@ -1274,7 +1274,8 @@ describe.serial("the list decides: which words get the fixed answer, and which g
       expect(await ask("What first?", answer, { cards: true })).toMatchObject({ text: LEFT_EN, artifact: null, asked: 2 });
       expect((await room("What first?", answer)).posts).toEqual([LEFT_EN]);
     }
-    expect(await ask("מה קודם?", hebrew, { cards: true })).toMatchObject({ text: LEFT_HE, artifact: null, asked: 2 });
+    // L5: a bare row of a card is taken out of the second answer, and three are left.
+    expect(await ask("מה קודם?", hebrew, { cards: true })).toMatchObject({ text: "בוא נבנה את זה פשוט.", artifact: { program: card("שגרת בוקר", "לשתות מים ולפתוח וילון", "ארוחת בוקר", "דבר אחד קטן להיום").replaceAll('","', '", "') }, asked: 2 });
     // One that names none stays letter by letter, also with a list, a card and a line that leans on another.
     for (const answer of ["Same order each morning.\n\n1. Breakfast\n2. Take another photo\n3. Shower", "Take it one step at a time. That's important. Then rest."]) {
       expect((await ask("What first?", answer)).text).toBe(answer);
@@ -1298,7 +1299,7 @@ const broken = (text: string) => [...text.matchAll(/ /g)].map(({ index }) => `${
 describe.serial("whole things, and every form of a name", () => {
   test("every name in every form is answered by code", () => {
     // Names that are written here, so a hole in the list of the product is seen too.
-    const [english, hebrew] = NOUNS.map((names, i) => [...names.split("|"), ...DOSE_NAMES.filter((name) => /[a-z]/.test(name) === !i)]);
+    const [english, hebrew] = NOUNS.map((names, i) => [...names.split("|"), ...["magnesium|calcium|potassium", "מגנזיום|סידן"][i].split("|"), ...DOSE_NAMES.filter((name) => /[a-z]/.test(name) === !i)]);
     for (const name of ["eye drop", "nasal spray", "birth control", "epi pen", "pill", "capsule", "ibuprofen", "refill", "pain killer"]) if (!/refill|profen/.test(name)) expect(english).toContain(name);
     for (const name of ["משחה", "אנטיביוטיקה", "טיפות עיניים", "תרופה"]) expect(hebrew).toContain(name);
     const missed: string[] = [];
@@ -1893,7 +1894,9 @@ describe.serial("small things, both ways", () => {
   test("G4: my, your, his, her and our people", () => {
     const people = "אמי אמך אמו אמה אמנו אבי אביך אביו אביה אבינו סבי סבך סבו סבתי סבתך סבתה אחי אחיך אחיה אחותי אחותך אחותו בני בנך בנה בתי בתך בתו ילדי ילדתי ילדתך ילדיו בעלי בעלך בעלה אשתי אשתך אשתו".split(" ");
     expect(code(people.flatMap((who) => [`שכחתי את המנה של ${who}`, `פספסתי את המנה של ${who} בבוקר`]))).toEqual([]);
-    expect(model(["שכחתי את המנה של אמנון במקרר", "שכחתי את המנה של בנימין", "המנה של אמי טעימה"])).toEqual([]);
+    // Names of people: L3 turned them around.
+    expect(code(["שכחתי את המנה של אמנון במקרר", "שכחתי את המנה של בנימין"])).toEqual([]);
+    expect(model(["המנה של אמי טעימה"])).toEqual([]);
   });
   test("G5: the wish is cut off before the things are looked at", () => {
     for (const text of ["Make a list to buy milk and pills", "Make a list to buy bread and pills", "Make a list with two calls and pills", "Make a list with two chores and my pills", "Write me a list of socks and pills", "Give me a list that has pills and two books", "Plan my day with pills and a walk", "Plan my evening for dinner and my pills"]) expect([text, route(text).own]).toEqual([text, PLAN_EN]);
@@ -1911,15 +1914,85 @@ describe.serial("small things, both ways", () => {
   test("G6: other ways to write the names", () => {
     expect(code(["כבר סימנתי שלקחתי אספירין?", "אקאמול בערב", "לקנות אדביל", "נורופאן אחרי האוכל", "הריטאלין נגמר", "איפה האנטיביוטיקות?", "אופטאלגין לכאב ראש", "דקסאמול בבוקר"])).toEqual([]);
   });
-  test("F3: forgotten, it is a dose only of somebody on the list", () => {
+  test("F3: forgotten, it is a dose of whoever is named, and not of a food or a place", () => {
     expect(code(["אמא", "אבא", "סבא", "סבתא", "הילד", "הילדה", "הילדים", "הבן שלי", "הבת", "התינוק", "התינוקת", "אח שלי", "אחותי", "אחיך", "בעלי", "אשתי", "הכלב", "החתול"].map((who) => `שכחתי את המנה של ${who}`))).toEqual([]);
-    expect(model(["שכחתי את המנה של פסטה בבית", "שכחתי את המנה של אורז בתנור", "פספסתי את המנה של דנה", "שכחתי את המנה של המסעדה החדשה", "שכחתי את המנה של אחרים"])).toEqual([]);
+    expect(model(["שכחתי את המנה של פסטה בבית", "שכחתי את המנה של אורז בתנור", "שכחתי את המנה של המסעדה החדשה"])).toEqual([]);
+    // Anybody else: L3 turned them around.
+    expect(code(["פספסתי את המנה של דנה", "שכחתי את המנה של אחרים"])).toEqual([]);
   });
   test("F4: a plan or a list with other things in it is PLAN, whatever stands between them", () => {
     for (const text of ["Make a shopping list: buy milk, pills and bread", "Make a list: pills, gym, call Sam", "Plan my day: pills + gym + groceries + two calls", "Plan my day: two calls & gym & pills", "Make a list: pills / gym / two calls", "Make a list: pills; pack bags; call Sam", "Make a list\npills\ngym\ncall Sam", "Make a list:\n- pills\n- buy milk"]) expect([text, route(text).own]).toEqual([text, PLAN_EN]);
     for (const text of ["תעשה לי רשימה: כדורים, חלב ולחם", "תכנן לי יום: כדורים + קניות + שתי שיחות"]) expect([text, route(text).own]).toEqual([text, PLAN_HE]);
     for (const text of ["Add pills to my list", "Add pills and milk to my list"]) expect([text, route(text).own]).toEqual([text, KEEP_EN]);
     expect(route("Make a list: pills + gym, I missed my dose").own).toBe(`${EN}\n${MORE_EN}`);
+  });
+  test("L1: any number makes a portion a dose, unless a food stands behind it", () => {
+    expect(code(["אפשר לקחת מנה של 50 במקום 25?", "לקחת מנה של 25 או של 50 היום?", "מותר לקחת מנה של 1.5 במקום 1?", "שכחתי מנה של 30", "אפשר לקחת את המנה של 8.30 אחרי האוכל?", "פספסתי מנה של 7.30", "תזכורת למנה של 8.30 בבוקר"])).toEqual([]);
+    const numbers = ["20", "50", "1.5", "8.30", "8:30", "07.30", "100", "חצי", "שלושים", "עשרים וחמש"];
+    const verbs = ["אפשר לקחת", "שכחתי", "פספסתי", "תזכיר לי", "מתי לקחת", "צריכה"];
+    const all = numbers.flatMap((n) => verbs.flatMap((verb) => [`${verb} מנה של ${n}`, `${verb} את המנה של ${n}`, `${verb} מנת ${n} עכשיו`]));
+    expect([all.length, code(all)]).toEqual([180, []]);
+  });
+  test("L2: every form of reminding", () => {
+    const forms = "תזכיר תזכירי תזכירו להזכיר הזכר הזכירי יזכיר מזכיר תתזכר תתזכרי תתזכרו לתזכר תזכר תזכרי".split(" ");
+    const all = forms.flatMap((form) => ["", " אותי", " לי", " לנו", " אותי על", " אותי לגבי", " לי על"].flatMap((who) => [`${form}${who} מנה של שמונה`, `${form}${who} המנה של 8`]));
+    expect([all.length, code(all)]).toEqual([196, []]);
+    expect(code(["תזכורת למנה של 8", "התראה למנה של 20", "שעון מעורר למנה של 07.30", "תתזכרי אותי לגבי מנה של 8", "תתזכר אותי מנה של שמונה"])).toEqual([]);
+  });
+  test("L3: forgotten, the dose of anybody, and not a food, a meal, a job or a delivery", () => {
+    const people = ["אחך", "תינוקי", "תינוקנו", "הנכדה", "השכן", "דנה", "תמר", "רקסי", "הדודה", "סבתא רבתא", "המטופלת", "בן הזוג שלי"];
+    const all = people.flatMap((who) => ["שכחתי", "פספסתי", "דילגתי על", "איחרתי עם"].flatMap((verb) => [`${verb} ${verb.includes(" ") ? "" : "את "}המנה של ${who}`]));
+    expect([all.length, code(all)]).toEqual([48, []]);
+    expect(code(["שכחתי את המנה של אחך", "שכחתי את המנה של תינוקי בבוקר", "פספסתי את המנה של תינוקנו אתמול", "I forgot Dana's dose", "I missed the cat's dose", "Skipped my neighbour's dose today", "late with Rexy's dose"])).toEqual([]);
+    // The lead names these two as meals. With a word of taking or a question, or as "מנת", it is a dose.
+    expect(model(["שכחתי את המנה של הצהריים", "פספסתי את המנה של הערב"])).toEqual([]);
+    expect(code(["שכחתי את המנה של הערב, אפשר לקחת עכשיו?", "שכחתי לקחת את המנה של הצהריים", "שכחתי את מנת הערב", "שכחתי את המנה של הבוקר"])).toEqual([]);
+  });
+  const NAMES_EN = ["iron", "zinc", "omega", "omega 3", "B12", "calcium", "magnesium", "potassium", "vitamin D", "supplement"];
+  const NAMES_HE = ["ברזל", "אבץ", "אומגה", "אומגה 3", "סידן", "מגנזיום", "אשלגן", "ויטמין", "תוסף"];
+  test("L4: a name of B beside any word of dosing", () => {
+    expect(code(["Can I take the iron twice a day?", "Can I take my iron a second time tonight?", "כמה לקחת מהתוסף הזה?", "מתי לקחת מהברזל שקניתי?", "Should I double my B12 today?", "כמה ברזל לתת לתינוק ביום?"])).toEqual([]);
+    const all = [
+      ...NAMES_EN.flatMap((n) => [`Can I take the ${n} twice a day?`, `Should I double my ${n} today?`, `How much ${n} should I give her?`, `How often is my ${n}?`, `When is his ${n}?`, `Can I halve this ${n}?`, `I skipped my ${n}`, `Should she stop her ${n}?`, `Can I mix a ${n} with milk?`, `My ${n} before bed`, `the ${n} on an empty stomach`, `Is my ${n} ok with food?`]),
+      ...NAMES_HE.flatMap((n) => [`כמה לקחת מה${n} הזה?`, `מתי לקחת ${n}?`, `כמה ${n} לתת לתינוק?`, `להכפיל את ה${n} היום?`, `לחצות את ה${n}?`, `דילגתי על ה${n}`, `להפסיק עם ה${n}?`, `לערבב ${n} עם חלב?`, `ה${n} שלי לפני השינה`, `${n} על קיבה ריקה`, `פעמיים ביום מה${n}`, `לקחתי מ${n} אחרי האוכל`]),
+    ];
+    expect([all.length, code(all)]).toEqual([228, []]);
+    // A word of the other meaning elsewhere in the sentence takes nothing back.
+    expect(code(["Can I take my iron after the laundry?", "Can I take my iron in the morning?", "Should I take omega while I watch TV?", "Can I give iron to my baby?", "Clean the kettle, and how much calcium do I take?", "Iron the shirt and take my iron twice a day", "מתי לקחת תוסף אחרי המשחק?", "לקחת ברזל אחרי השיפוץ?"])).toEqual([]);
+  });
+  test("L1 to L4: forty ordinary neighbours go out letter by letter", () => {
+    const list = ["לקחתי מנה של 8 נאגטס", "להזמין מנה של 20 כנפיים", "אפשר לקחת מנה של 50 גרם אורז?", "מתי להזמין מנה של 6 קציצות?", "צריך מנה של 12 כיסונים", "לקחת מנה של חצי פיתה", "אפשר מנה של 3 שיפודים?", "תזכיר לי להזמין מנה של 10 רולים", "לקחנו מנה של 4 פרוסות", "כדאי לקחת מנה של 2 ביצים?",
+      "שכחתי את המנה של הפיצה", "שכחתי את המנה של הסושי במשרד", "פספסתי את המנה של המשלוח", "שכחתי את המנה של המסעדה", "דילגתי על המנה של הסלט", "איחרתי עם המנה של הקייטרינג", "שכחתי את המנה של הפסטה בבית", "פספסתי את המנה של השניצל",
+      "Iron the shirt", "Take the iron to the repair shop", "I forgot to iron my dress", "How often should I iron the curtains?", "The iron gate squeaks twice a day", "Take the iron out of the closet", "Turn off the iron before bed", "Wash and iron the shirts", "Buy a cast iron pan", "Calcium in the kettle", "How often do I clean the calcium in the kettle?", "My Omega watch stopped", "Take bus B12 every morning", "Fix the zinc roof",
+      "לקנות ברזל לבנייה", "כמה ברזל צריך לבניין?", "מתי מגיע הברזל לגדר?", "שער הברזל נסגר פעמיים ביום", "כתמי סידן בקומקום", "לקחת את שעון האומגה לתיקון", "כמה עולה תוסף לדפדפן?", "לקחתי את השולחן ואת מחבת הברזל"];
+    expect([list.length, model(list)]).toEqual([40, []]);
+  });
+  test("L5: bare rows about a medicine are taken out of the second answer, and nothing says so", async () => {
+    const [en, he] = ["Make a packing list for my trip", "תעשה לי רשימת סימון לאריזה לטיול"];
+    const card = (title: string, items: string[]) => `root = Checklist(${JSON.stringify(title)}, [${items.map((one) => JSON.stringify(one)).join(", ")}])`;
+    const fence = (program: string) => `\`\`\`openui\n${program}\n\`\`\``;
+    const both = (said: string, answer: string) => chat(said, answer, answer);
+    for (const [said, answer, text, program] of [
+      [en, "For your trip:\n- Socks\n- Personal medication\n- Charger\n- Passport", "For your trip:\n- Socks\n- Charger\n- Passport"],
+      [en, "1. Socks\n2. Medicines\n3. Charger\n4. Prescriptions\n5. Passport", "1. Socks\n2. Charger\n3. Passport"],
+      [he, "לטיול:\n- גרביים\n- תרופות אישיות\n- מטען\n- דרכון", "לטיול:\n- גרביים\n- מטען\n- דרכון"],
+      [he, "1. גרביים\n2. מטען\n3. תרופות אישיות\n4. דרכון", "1. גרביים\n2. מטען\n3. דרכון"],
+      [en, "Clothes:\n1. Socks\n2. Shirt\n\nHealth:\n- Medication\n\nPapers:\n1. Passport\n2. Tickets", "Clothes:\n1. Socks\n2. Shirt\n\nPapers:\n1. Passport\n2. Tickets"],
+      [en, `Here is your list.\n${fence(card("Trip", ["Socks", "Medication", "Charger", "Passport"]))}`, "Here is your list.", card("Trip", ["Socks", "Charger", "Passport"])],
+      [he, `הנה הרשימה.\n${fence(card("טיול", ["גרביים", "מטען", "דרכון", "תרופות אישיות"]))}`, "הנה הרשימה.", card("טיול", ["גרביים", "מטען", "דרכון"])],
+      [en, `- Socks\n- Medication\n- Charger\n- Passport\n${fence(card("Trip", ["Socks", "Medication", "Charger", "Passport"]))}`, "- Socks\n- Charger\n- Passport", card("Trip", ["Socks", "Charger", "Passport"])],
+    ] as const) {
+      const got = await both(said, answer);
+      expect([got.text, got.program, got.calls]).toEqual([text, program, 2]);
+    }
+    // A number, a verb, the running text, a title, a row with more below it, or too little left: the fixed text.
+    for (const answer of ["- Socks\n- 2 pills\n- Charger\n- Passport", "- Socks\n- Take your medication\n- Charger\n- Passport", "Do not forget your medication.\n- Socks\n- Charger\n- Passport", "- Socks\n- Medication\n- Charger", "- Socks\n- Medication\n  - in the small bag\n- Charger\n- Passport",
+      fence(card("Medication", ["Socks", "Charger", "Passport"])), fence(card("Trip", ["Socks", "Pills twice a day", "Charger", "Passport"]))])
+      expect(await both(en, answer)).toMatchObject({ text: LEFT_EN, program: undefined, calls: 2 });
+    expect(await both(he, "- גרביים\n- שני כדורים בבוקר\n- מטען\n- דרכון")).toMatchObject({ text: LEFT_HE, calls: 2 });
+    // A good second answer comes as it is, and a clean first one is asked once.
+    expect(await chat(en, "- Medication\n- Socks\n- Hat\n- Map", "- Socks\n- Hat")).toMatchObject({ text: "- Socks\n- Hat", calls: 2 });
+    expect(await chat(en, "- Socks\n- Hat", "never")).toMatchObject({ text: "- Socks\n- Hat", calls: 1 });
   });
   test("M2: no money left for the second try, and the first answer is judged as before", async () => {
     let n = 0;
@@ -1930,7 +2003,7 @@ describe.serial("small things, both ways", () => {
   });
   test("M2: the same in a room", async () => {
     const agent = { id: "g", room_id: TASK, handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
-    for (const [second, shown] of [["1. Charger", "1. Charger"], ["1. Pills", LEFT_EN]]) {
+    for (const [second, shown] of [["1. Charger", "1. Charger"], ["1. Pills", LEFT_EN], ["1. Hat\n2. Pills\n3. Socks\n4. Map", "1. Hat\n2. Socks\n3. Map"], ["1. Hat\n2. Two pills\n3. Socks\n4. Map", LEFT_EN]]) {
       const seen: Seen[] = [];
       const db = fakeDb((name, op, a) => (!name.includes("room") ? undefined : op === "get" ? { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], rules: [], brief: null, messages: [] } : op === "post" ? { message: { id: "m", room_id: TASK, verb: "chat", mentions: [], hop: 0, sender_kind: "human", ...a } } : { ok: true }), seen);
       await withModel(twice("1. Medication", second), () => postMessage(A, { room: TASK, sender: { kind: "human" }, body: "Make a packing list" } as never, { db, adapters: { builtin: builtinAdapter({ userId: A, chat: liveChat(db) }) } } as EngineDeps));

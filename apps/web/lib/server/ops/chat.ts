@@ -32,6 +32,7 @@ import {
 import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { onceMore } from "../../ai/dose-lines";
+import { withoutRows } from "../../ai/dose-rows";
 import { doseTalk, leaveMedicine, medicineFree, namesMedicine, route, sentencesIn, withoutMedicine } from "../../ai/dose";
 import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
 import { personClock, withFreshClock } from "../../ai/now";
@@ -438,7 +439,8 @@ export async function chatOp(
     // The person named no medicine, but the answer did. So the AI gets one more try, in one request.
     if (hasWords(got.came) && !got.safe) {
       const again = await send([onceMore(text)], got.out).catch(() => null);
-      if (again && hasWords(again.came)) got = again;
+      // Bare rows of a list, such as "personal medication", are taken out of the second one.
+      if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
     }
     out = got.out;
     memory = { ...got.read, text: got.safe };

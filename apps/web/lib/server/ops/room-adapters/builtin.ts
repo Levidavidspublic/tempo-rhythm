@@ -6,6 +6,7 @@ import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
 import { medicineFree, withoutMedicine } from "../../../ai/dose";
 import { onceMore } from "../../../ai/dose-lines";
+import { withoutRows } from "../../../ai/dose-rows";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
 import { plainError } from "../../../ai/provider";
@@ -193,10 +194,12 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
         const reply = await ask();
         // Nobody named a medicine, or Tempo had answered by itself. An answer that does gets one more try.
         if (reply.kind !== "final" || reply.call || withoutMedicine(reply.text, { asked: env.text }) || !reply.text.trim()) return reply;
-        return await ask([onceMore(env.text)]).catch((e) => {
+        const again = await ask([onceMore(env.text)]).catch((e) => {
           if (signal.aborted) throw e;
           return reply;
         });
+        const named = again !== reply && again.kind === "final" && !again.call && !withoutMedicine(again.text, { asked: env.text });
+        return named ? { ...again, text: withoutRows(again.text) || again.text } : again;
       } catch (e) {
         if (signal.aborted) throw e;
         if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };

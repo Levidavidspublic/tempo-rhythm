@@ -10,12 +10,12 @@ export const MAX_FALLBACK_CHARS = 2000;
 
 export type ChatArtifact = { kind: "openui"; program: string; fallback: string };
 
-type Card = { start: number; end: number; program: string; whole: boolean };
+export type Card = { start: number; end: number; program: string; whole: boolean };
 /**
  * The cards of an answer, line by line. A fence of three or more ticks or tildes with "openui" opens one, and a line of
  * nothing but the same sign, at least as many, ends it. An opener inside an open card means that the first one had no end.
  */
-function cardsOf(text: string): Card[] {
+export function cardsOf(text: string): Card[] {
   const cards: Card[] = [];
   let open: { card: Card; fence: string } | null = null;
   let at = 0;
