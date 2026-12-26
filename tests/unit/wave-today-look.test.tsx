@@ -344,7 +344,9 @@ const fixture = `
   import { calendar } from "${web}/lib/insforge/flow/dates";
   import { practice } from "${web}/lib/insforge/flow/practice";
   import { Workspace } from "${flow}/App";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, bankDay, picks, zone = "Asia/Jerusalem" }) => {
+  import { memoryStore } from "${web}/lib/projects/store";
+  import { createTempoBackend } from "${web}/../../packages/utils/src/tempo-backend";
+  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -380,6 +382,28 @@ const fixture = `
       await c.create(uid, "habits", { id: uuid(), name: "Walk", cadence: "daily" });
       window.state.cards = [{ id: "c1", kind: "block", title: "Tape", confidence: .75, why: "There is room.", from: { area: "coach", id: "today:" + day }, status: "pending", createdAt: 1, undoUntil: null,
         payload: { title: "Tape", localDate: day, startMinute: 960, durationMinutes: 15, startsAtMs: at("16:00"), endsAtMs: at("16:15") } }];
+    }
+    if (loseTick) {
+      await c.create(uid, "notes", { id: uuid(), title: day, body: "Hello", pageType: "daily", date: day });
+      // As in the live snapshot, only the planning read carries do_on.
+      const bank = (await list(uid, "tasks")).find(t => t.title === "Bank");
+      memoryStore.task(bank._id, { userId: uid, doOn: bankDay });
+      const plain = c.list;
+      c.list = async (o, k) => (await plain(o, k)).map(r => k === "tasks" ? { ...r, doOn: undefined } : r);
+      // Let the real backend attach the private reconciliation id on transport loss.
+      const email = "fixture@example.invalid";
+      const gate = { user_id: uid, email, approval_status: "approved", is_active: true,
+        deleted_at: null, role: "user", user_type: "paid" };
+      const profile = { user_id: uid, name: "Dana", full_name: null, onboarded_at: 1 };
+      const backend = createTempoBackend({
+        auth: { getCurrentUser: async () => ({ data: { user: { id: uid, email, emailVerified: true } }, error: null }) },
+        database: { from: table => ({
+          select: () => ({ eq: async () => ({ data: [table === "account_gate" ? gate : profile], error: null }) }),
+          update: () => { throw new Error("Lost response"); },
+        }) },
+      });
+      const update = c.update;
+      c.update = (...args) => args[1] === "tasks" ? backend.update(...args) : update(...args);
     }
     window.fetch = async (url, init) => {
       const u = String(url), b = JSON.parse(init.body), J = (x) => Response.json(x); log.push(u.split("/").pop() + ":" + b.op);
@@ -1149,6 +1173,29 @@ test("another tab changes the planned day before No date, Tomorrow or Bring to t
       await close();
     }
   }
+}, 60000);
+
+test("Daily note keeps Bank on its planned day after an unconfirmed tick and Reload", async () => {
+  const { page, button, close } = await show({
+    path: "/daily-note", bankDay: day, loseTick: true,
+    matrix: [{ title: "Old reminder", dueAt: cal.at("2026-12-24") }],
+  }, 1280);
+  const bank = page.getByRole("checkbox", { name: /Bank/ });
+  await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-27");
+  await seen(bank).toBeVisible();
+  await button("Coach panel").click();
+  await seen(button("Close coach")).toBeVisible();
+  await bank.click();
+  await seen(page.getByText(/Save unconfirmed/)).toBeVisible();
+  await button("Reload").click();
+  await seen(page.getByText(/Found 1 of 1 records/)).toBeVisible();
+  await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-27");
+  await seen(bank).toBeVisible();
+  for (let i = 0; i < 3; i++) await button("Previous").click();
+  await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-24");
+  await seen(page.getByRole("checkbox", { name: "Old reminder" })).toBeVisible();
+  await seen(bank).toHaveCount(0);
+  await close();
 }, 60000);
 
 test("Daily note follows Tomorrow and Bring to today, leaving the old deadline visible only as words", async () => {
