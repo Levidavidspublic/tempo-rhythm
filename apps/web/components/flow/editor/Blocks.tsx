@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { parseTempoBlocks } from "@tempo/utils";
 import { GripVertical } from "lucide-react";
 import { pageLink } from "@/lib/insforge/flow/markdown";
 import { Area, Button, Select, To, useFlow } from "../ui";
@@ -6,11 +7,15 @@ import type { mountPage } from "./page-editor";
 
 type PageEditor = Awaited<ReturnType<typeof mountPage>>;
 
-export function Blocks({ body, change, tick }: {
+export function Blocks({ body, change, tick, noteId }: {
+  noteId?: string;
   body: string;
   change: (text: string) => void;
   tick?: (id: string) => void;
 }) {
+  const { rows } = useFlow();
+  const notes = useRef(rows.notes);
+  useLayoutEffect(() => { notes.current = rows.notes; }, [rows.notes]);
   const toggle = useRef(tick);
   useLayoutEffect(() => { toggle.current = tick; }, [tick]);
   const root = useRef<HTMLDivElement>(null);
@@ -45,7 +50,8 @@ export function Blocks({ body, change, tick }: {
         if (editor.current) layout(editor.current.handles());
       }, id => toggle.current?.(id), y => {
         setNotice({ top: y - host.getBoundingClientRect().top });
-      });
+      }, id => notes.current.some(note => note._id !== noteId && note.body.includes(id) &&
+        parseTempoBlocks(note.body).some(p => p.kind === "valid" && p.block.id === id)));
       if (!active) return void page.destroy();
       editor.current = page;
       if (initial !== source.current) page.load(source.current, initial);
@@ -59,7 +65,7 @@ export function Blocks({ body, change, tick }: {
       void editor.current?.destroy();
       editor.current = null;
     };
-  }, [change]);
+  }, [change, noteId]);
 
   useLayoutEffect(() => {
     if (source.current === body) return;
@@ -70,9 +76,9 @@ export function Blocks({ body, change, tick }: {
     if (editor.current) layout(editor.current.handles());
   }, [body]);
 
-  function move(from: number, to: number, dropY?: number) {
+  function move(from: number, to: number) {
     if (offsets[to] == null || from === to) return;
-    if (editor.current?.move(from, to, dropY) === false) return;
+    editor.current?.move(from, to);
     announce(`Block moved to position ${to + 1}.`);
     root.current?.parentElement?.querySelector<HTMLButtonElement>(`[data-block="${to}"]`)?.focus();
   }
@@ -109,8 +115,8 @@ export function Blocks({ body, change, tick }: {
               aim(offsets.findLastIndex(offset => offset !== null && offset <= y));
             }}
             onPointerCancel={() => aim(undefined)}
-            onPointerUp={event => {
-              if (target !== undefined) move(index, target, event.clientY);
+            onPointerUp={() => {
+              if (target !== undefined) move(index, target);
               aim(undefined);
             }}
           >

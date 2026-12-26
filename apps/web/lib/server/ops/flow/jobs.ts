@@ -33,7 +33,13 @@ async function advance(db: Rpc, work: Work) {
   } catch (error) {
     // A concurrent stop invalidates this lease, including after a resume.
     if (reason(error) === "stale") return;
-    await flowSql(db, "flow_jobs", owner, "_pause", { id, lease, reason: error instanceof SyntaxError ? "I couldn’t read the draft response." : message });
+    try {
+      await flowSql(db, "flow_jobs", owner, "_pause", { id, lease, reason: error instanceof SyntaxError ? "I couldn’t read the draft response." : message });
+    } catch (lost) {
+      // The run went with its owner's account, or with a reset. There is nothing left to pause.
+      if (reason(lost) === "missing") return;
+      throw lost;
+    }
     throw error;
   }
 }

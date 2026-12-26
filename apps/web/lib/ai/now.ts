@@ -7,9 +7,25 @@ import type { ChatMessage, ProviderDeps } from "./provider";
 type ClockDb = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 const KNOWN =
-  "Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const UNKNOWN = "The person's own zone is not known: ask before you name a clock time.";
 export const CLOCK_PREFIX = "Now for this person:";
+
+export const SAVE_RULE = `Your answer alone saves nothing, adds nothing to a list and sets no reminder or alarm.
+Never say or imply you did it or will do it. Skip “Got it” and offers to set it.
+For reminders or additions, say how to keep a task for today in one line using these exact labels: {way} → Plan tasks → Accept and save.
+For these requests also say: Tempo will not ring at that time. For a sound, set an alarm on your phone yourself.
+A card you give is a suggestion to accept. In a room with an app, you may ask for approval of an app request.
+Then help as usual.`;
+
+/** Only replies to people. Room agents have a persona but no clock. */
+export function withSaveRule(messages: ChatMessage[], label: string | null = null): ChatMessage[] {
+  const clock = messages.findIndex((m) => m.role === "system" && m.content.startsWith(CLOCK_PREFIX));
+  const at = Math.max(0, clock) + 1;
+  const way = label ? `“${label}” under your message` : "Coach → Add → Draft an action";
+  const content = SAVE_RULE.replace("{way}", way);
+  return [...messages.slice(0, at), { role: "system", content }, ...messages.slice(at)];
+}
 
 export type SavedZone = {
   saved?: boolean;

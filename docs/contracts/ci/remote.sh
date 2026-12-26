@@ -5,7 +5,7 @@
 # CI_ON=boat takes the second boat machine instead (ci-remote-boat.sh), when that one is awake.
 set -u; W=/home/user/w; Q=$W/ci-req; mkdir -p $Q; [ "${CI_ON:-}" = boat ] && exec $W/ci-remote-boat.sh "$@"
 SHA=$(git -C $W/hub.git rev-parse "$1^{commit}") || exit 2; BASE=$(git -C $W/hub.git rev-parse "$2^{commit}") || exit 2
-alive() { [ $(( $(date +%s) - $(cat $Q/alive 2>/dev/null || echo 0) )) -lt 180 ]; }
+alive() { local v i; for i in 1 2 3 4 5; do v=$(tr -dc 0-9 < $Q/alive 2>/dev/null); [ -n "$v" ] && break; sleep 1; done; [ $(( $(date +%s) - ${v:-0} )) -lt 180 ]; }   # empty = read while it is being written: look again
 alive || { echo "the rig or the server does not answer"; exit 3; }
 git -C $W/hub.git update-ref refs/ci/$SHA $SHA && git -C $W/hub.git update-ref refs/ci/$BASE $BASE || exit 2
 [ ! -e $W/logs/ci-$SHA ] || mv $W/logs/ci-$SHA $W/logs/ci-$SHA.before-$(date +%s); rm -f $Q/$SHA.answer

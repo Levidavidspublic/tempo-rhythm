@@ -7,6 +7,7 @@ import { type Tables, uuid } from "@/lib/insforge/flow/contract";
 import { calendar } from "@/lib/insforge/flow/dates";
 import { operations } from "@/lib/insforge/flow/operations";
 import { practice } from "@/lib/insforge/flow/practice";
+import { plannedTasks } from "@/lib/projects/store";
 import { Calendar } from "./Calendar";
 import { Explore } from "./Explore";
 import { elapsed, Life } from "./Life";
@@ -139,6 +140,7 @@ for (const lang of ["en", "he"] as const) {
           account,
           rows,
           client,
+          readPlannedTasks: () => plannedTasks(client, uid, true),
           mock: true,
           cal: calendar("Asia/Jerusalem"),
           day: "2026-12-15",
@@ -168,7 +170,10 @@ for (const lang of ["en", "he"] as const) {
         );
         expect(html.length).toBeGreaterThan(10);
         if (screen === "command") expect(html).not.toContain(routes.approvals.en);
-        if (screen === "coach") expect(html).toContain("Live replies");
+        if (screen === "coach") {
+          expect(html).toMatch(/Chat is off in practice\.|Live replies are off/);
+          expect(html).toContain("Draft an action");
+        }
         if (screen === "page") {
           const broken = renderToStaticMarkup(
             <Context.Provider value={view}>

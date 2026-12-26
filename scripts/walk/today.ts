@@ -29,7 +29,8 @@ async function displayedTime(page: Page, ms: number, timeZone?: string) {
 }
 
 const ready = ".tf .content > fieldset[aria-busy=false]";
-async function drag(page: Page, title: string) {
+/** Drags a block down the rule by half an hour, or by `halves` of it. With `out` the hand lets go beside the rule. */
+async function drag(page: Page, title: string, halves = 1, out = false) {
   const handle = page.getByRole("button", { name: "Move " + title, exact: true });
   await page.locator(ready).waitFor();
   await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -37,13 +38,69 @@ async function drag(page: Page, title: string) {
   assert(box);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
+  // Half an hour on the rule, as long as it is drawn here.
+  const half = await handle.evaluate((el) => {
+    const rule = el.closest<HTMLElement>("[data-rule]")!;
+    return (rule.offsetHeight / Number(rule.dataset.long)) * Number(rule.dataset.hour) / 2;
+  });
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y + 48, { steps: 6 });
+  await page.mouse.move(x, y + half * halves, { steps: 6 });
+  if (out) await page.mouse.move(4, y + half * halves, { steps: 6 });
   await page.mouse.up();
 }
 
+/** A finger that takes the handle of a block, goes down the rule, and lets go somewhere else. */
+async function fingerDrag(page: Page, title: string, to: { x?: number; y: number }) {
+  const handle = page.getByRole("button", { name: "Move " + title, exact: true });
+  await page.locator(ready).waitFor();
+  await handle.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const box = await handle.boundingBox();
+  assert(box);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await touch("touchStart", { x, y });
+  await touch("touchMove", { x, y: y + 12 });
+  await touch("touchMove", { x: to.x ?? x, y: to.y });
+  await touch("touchEnd");
+  await cdp.detach();
+}
+
+const feeling = (page: Page) => page.getByRole("button", { name: /^(Feeling .*|How are you feeling\?)$/ });
+/** Opens "How are you feeling?" and presses one of its five words. */
+async function feel(page: Page, word: string) {
+  await feeling(page).click();
+  await page.getByRole("button", { name: word, exact: true }).click();
+}
+/** Only the first small thing is open. The other two are one press away. */
+async function pickAnother(page: Page) {
+  await page.locator(".small-steps").waitFor();
+  const more = page.getByRole("button", { name: "Pick another small thing", exact: true });
+  if (await more.count()) await more.click();
+}
+/** Tasks after the first three. */
+async function showMore(page: Page) {
+  const more = page.getByRole("button", { name: /^\d+ more$/ });
+  if (await more.getAttribute("aria-expanded") === "false") await more.click();
+}
+
 export const steps: AreaStep[] = [
+  {
+    // First: a later step puts its own clock in the page, and that hides what was loaded.
+    name: "how much Today loads",
+    async run({ page, flow, width }) {
+      await flow("today");
+      const size = await page.evaluate(() => {
+        const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+        const sum = (kind: RegExp) => Math.round(files.filter((f) => kind.test(new URL(f.name).pathname)).reduce((n, f) => n + f.encodedBodySize, 0) / 102.4) / 10;
+        return { js: sum(/\.js$/), css: sum(/\.css$/), all: sum(/./) };
+      });
+      assert(size.js > 0 && size.css > 0);
+      console.log(width, "Today loads, KB as sent:", JSON.stringify(size));
+    },
+  },
   {
     name: "three times",
     async run({ rows, user, other, width, page, flow, button, api, propose }) {
@@ -73,6 +130,7 @@ export const steps: AreaStep[] = [
         await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
           values(${user.id},${title + width},'todo','high',${midnight + (i === 4 ? -3 : 0) * 86400000},${i},${i})`;
       }
+      await rows`update tasks set do_on=${shift(date, -3)} where user_id=${user.id} and title=${"Earlier" + width}`;
       const [hidden] =
         await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${other.id},${"Private" + width},${date},540,25,${meeting},${meeting + 1500000},'focus','planned','user',1,1) returning id`;
@@ -280,28 +338,38 @@ export const steps: AreaStep[] = [
       const [sketch] = await rows`update time_blocks b set first_step='Pick up a pencil.'
         from tasks t where b.user_id=${user.id} and b.task_id=t.id and t.user_id=b.user_id
         and t.title=${"Sketch"+width} and b.deleted_at is null returning b.id,b.local_date::text as day`;
+      // In the browser's own zone, as the page asks. In UTC the block can already lie on the next day late in the evening.
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
       const [read] = await rows`select flow_today(${user.id},'open_day',
-        jsonb_build_object('date',${sketch.day}::text)) as data`;
+        jsonb_build_object('date',${sketch.day}::text,'browserZone',${zone}::text)) as data`;
       assert.equal(read.data.blocks.find((b: { id: string }) => b.id === sketch.id)?.firstStep, "Pick up a pencil.");
-      await button("Mood 1").click();
+      await feel(page, "Very low");
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       await page.reload();
       await page.locator(ready).waitFor();
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
-      await expect(page.locator(".small-steps")).toContainText("Sketch" + width + ": Pick up a pencil.");
+      const first = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
+      // The open one shows its step in a card, the others in the same line.
+      await expect(first).toContainText(/(: |One small step: )Pick up a pencil\./);
+      await expect(page.locator(".small-steps li:visible")).toHaveCount(1);
+      await pickAnother(page);
+      await expect(page.locator(".small-steps li:visible")).toHaveCount(3);
       await expect(page.locator(".small-steps")).toContainText("Read" + width + ": two minutes to start");
       await expect(page.getByText("Garden" + width)).toHaveCount(0);
       const [plan] =
         await rows`select mood,mode from day_plans where user_id=${user.id} and mood=1`;
       assert.equal(plan.mode, "small");
-      const checks = page.locator(".small-steps input[type=checkbox]");
+      const checks = page.locator(".small-steps").getByRole("checkbox");
       await expect(checks).toHaveCount(3);
       const sketchCheck = checks.and(page.getByRole("checkbox", { name: "Sketch" + width }));
       await sketchCheck.check();
       await expect(sketchCheck).toBeChecked();
-      await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
+      await expect(button("Feeling very low")).toBeVisible();
+      await feeling(page).click();
+      await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
+      await page.keyboard.press("Escape");
     },
   },
   {
@@ -312,14 +380,21 @@ export const steps: AreaStep[] = [
       const sheet = page.getByRole("dialog", { name: "Task details" });
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
-      await expect(button("Mood 1")).toHaveAttribute("aria-pressed", "true");
+      await expect(button("Feeling very low")).toBeVisible();
+      // After a reload the feeling is still the pressed one, not only the word on the button.
+      await feeling(page).click();
+      await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
+      await expect(button("Good")).toHaveAttribute("aria-pressed", "false");
+      await page.keyboard.press("Escape");
       await page.locator(".small-steps").waitFor();
       await expect(page.locator(".small-steps li")).toHaveCount(3);
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
       const check = line.getByRole("checkbox");
+      await pickAnother(page);
       await expect(check).toBeChecked();
       await page.reload();
       await page.locator(ready).waitFor();
+      await pickAnother(page);
       await expect(check).toBeChecked();
       await expect(line).toContainText("Done for today");
       const [saved] = await rows`select p.local_date::text as day,t.status,t.id
@@ -339,10 +414,12 @@ export const steps: AreaStep[] = [
     async run({ page, width }) {
       const line = page.locator(".small-steps li").filter({ hasText: "Sketch" + width });
       const check = line.getByRole("checkbox");
+      await pickAnother(page);
       await check.uncheck();
       await page.locator(ready).waitFor();
       await page.reload();
       await page.locator(ready).waitFor();
+      await pickAnother(page);
       await expect(check).toBeVisible();
       await expect(check).not.toBeChecked();
       await expect(line).not.toContainText("Done for today");
@@ -352,15 +429,18 @@ export const steps: AreaStep[] = [
     name: "rest and Later",
     needs: ["three small things"],
     async run({ page, button, width, api, other, rows, user }) {
-      await button("Mood 4").click();
+      await feel(page, "Good");
+      await page.locator(".today-three").waitFor();
+      await showMore(page);
       await page
+        .locator("[data-task]")
         .getByText("Garden" + width, { exact: true })
         .first()
         .waitFor();
       const earlier = page.getByText("Earlier" + width, { exact: true });
       await expect(earlier).toHaveCount(1);
       await expect(earlier).toBeHidden();
-      await page.locator(".day-later summary").click();
+      await button("Left over from before").click();
       await expect(earlier).toBeVisible();
       await expect(page.locator(".tf")).not.toContainText(/overdue/i);
       const [plan] =
@@ -383,21 +463,27 @@ export const steps: AreaStep[] = [
           await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier" + width}`
         )[0].due_at;
       const before = await due();
-      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
-        values(${user.id},'Changed','todo','high',${before},1,1) returning id`;
+      const planned = async () => (await rows`select do_on::text as day from tasks where user_id=${user.id} and title=${"Earlier" + width}`)[0].day;
+      const original = await planned();
+      assert(original);
+      const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,do_on,created_at,updated_at)
+        values(${user.id},'Changed','todo','high',${before},${original},1,1) returning id`;
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
-      assert.equal(await due(), null);
+      assert.equal(await planned(), null);
+      assert.equal(await due(), before);
       await rows`update tasks set title='Edited',updated_at=updated_at+1 where id=${changed.id}`;
       await button("Undo start fresh").click();
       await expect(page.getByText("Couldn’t restore 1 task because it changed.")).toBeVisible();
-      const [edited] = await rows`select title,due_at from tasks where id=${changed.id}`;
+      const [edited] = await rows`select title,due_at,do_on from tasks where id=${changed.id}`;
       assert.equal(edited.title, "Edited");
-      assert.equal(edited.due_at, null);
+      assert.equal(edited.do_on, null);
+      assert.equal(edited.due_at, before);
       await page
-        .locator("details")
+        .locator(".day-later")
         .getByText("Earlier" + width, { exact: true })
         .waitFor({ state: "attached" });
+      assert.equal(await planned(), original);
       assert.equal(await due(), before);
     },
   },
@@ -444,9 +530,20 @@ export const steps: AreaStep[] = [
       await flow(screen);
       await page.reload();
       await page.locator(ready).waitFor();
-      const [block] = await rows`select id,starts_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
+      const [block] = await rows`select id,starts_at_ms,ends_at_ms from time_blocks where user_id=${user.id} and title=${"Sketch"+width}`;
       const row = page.locator("[data-move-id='" + block.id + "']");
-      await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      if (screen === "calendar") {
+        const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+        const cal = calendar(zone);
+        const start = Number(block.starts_at_ms);
+        await expect(row).toContainText(cal.time(start) + " to " + cal.time(Number(block.ends_at_ms)));
+        const day = new Intl.DateTimeFormat("en-GB", {
+          timeZone: zone, day: "numeric", month: width === 390 ? "short" : "long",
+        }).format(start);
+        await expect(page.locator(".cal-heading")).toHaveText(day);
+      } else {
+        await expect(row).toContainText("today " + await displayedTime(page, Number(block.starts_at_ms)));
+      }
       await row.scrollIntoViewIfNeeded();
       assert(!/\d{4}-\d{2}-\d{2}/.test(await page.locator(".content").innerText()));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -504,7 +601,7 @@ export const steps: AreaStep[] = [
     needs: ["rest and Later"],
     async run({ page, button, flow }) {
       await flow("today");
-      const id = await page.locator(".hero [data-task]").first().getAttribute("data-task");
+      const id = await page.locator("[data-task]:has(.day-start)").getAttribute("data-task");
       const response = page.waitForResponse(r => r.url().endsWith("/api/flow/coach"));
       await button("I'm stuck").click();
       const result = await response;
@@ -529,7 +626,7 @@ export const steps: AreaStep[] = [
     needs: ["one small start"],
     async run({ page, button }) {
       const label = await page.locator(".day-start bdi").innerText();
-      await button("Start this step").click();
+      await page.locator(".day-start").getByRole("button", { name: "Start", exact: true }).click();
       await button("Pause").waitFor();
       await page.reload();
       await page.locator(ready).waitFor();
@@ -800,9 +897,10 @@ export const steps: AreaStep[] = [
         const revised = "Saved draft " + label;
         await typeTitle(1, revised);
         await page.clock.fastForward(600000);
-        await expect(page.getByRole("button", { name: "Mood 1" })).toBeDisabled();
-        await expect(page.getByRole("button", { name: "Mood 2" })).toBeDisabled();
-        await page.getByRole("button", { name: "Mood 4" }).click();
+        await feeling(page).click();
+        await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "Low", exact: true })).toBeDisabled();
+        await page.getByRole("button", { name: "Good", exact: true }).click();
         await page.locator(ready).waitFor();
         await card(2).getByRole("button", { name: "Reject" }).click();
         await expect(card(2)).toHaveCount(0);
@@ -815,7 +913,9 @@ export const steps: AreaStep[] = [
         await card(1).getByRole("button", { name: "Save and accept" }).click();
         assert.equal((await response).status(), 200);
         await expect(suggest).toBeVisible();
-        await expect(page.getByRole("button", { name: "Mood 1" })).toBeEnabled();
+        await feeling(page).click();
+        await expect(page.getByRole("button", { name: "Very low", exact: true })).toBeEnabled();
+        await page.keyboard.press("Escape");
         await page.reload();
         const [saved] = await rows`select b.id,b.title,b.starts_at_ms from time_blocks b
           join flow_proposals p on p.saved_id=b.id where p.id=${ideas[1].id} and b.user_id=${user.id}`;
@@ -825,6 +925,441 @@ export const steps: AreaStep[] = [
         console.log(width, screen, "draft retained past start, Cancel restored suggestions, save 200");
       }
       await page.clock.setSystemTime(new Date());
+    },
+  },
+  {
+    name: "keyboard move across zones",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const { plan, preference, date, start } = suggestionClocks.get(page)!;
+      assert.notEqual(plan, preference);
+      await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
+      await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      const at = calendar(plan).at(date, start);
+      const title = "Two clocks" + width;
+      const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
+      await flow("today");
+      const person = calendar(preference);
+      const target = at - 15 * 60000;
+      await button("Move " + title).press("Enter");
+      const field = page.getByLabel("New start");
+      // The person reads and types their own clock. The plan keeps its own.
+      await expect(field).toHaveValue(person.time(at));
+      await field.focus();
+      const wanted = person.time(target);
+      const twelve = await page.evaluate(() => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12);
+      const hour = Number(wanted.slice(0, 2));
+      await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : wanted.slice(0, 2))
+        + wanted.slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
+      await expect(field).toHaveValue(wanted);
+      await button("Move time").press("Enter");
+      await page.getByText("Time moved.", { exact: true }).waitFor();
+      for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        await expect(page.locator("[data-move-id='" + made.id + "']")).toContainText("today " + await displayedTime(page, target, preference));
+      }
+      const [saved] = await rows`select starts_at_ms,ends_at_ms,start_minute,local_date::text as day from time_blocks where id=${made.id}`;
+      assert.equal(Number(saved.starts_at_ms), target);
+      assert.equal(Number(saved.ends_at_ms), target + 1500000);
+      assert.equal(saved.start_minute, minutes(start) - 15);
+      assert.equal(saved.day, date);
+      console.log(width, "keyboard", plan, "to", preference, start, wanted);
+      await rows`update time_blocks set deleted_at=1 where id=${made.id}`;
+    },
+  },
+  {
+    name: "small day across zones, and what came in",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, other, rows, flow, button, api, propose }) {
+      // The screen is one hour ahead of the plan, so just after midnight here is yesterday there.
+      const { plan: preference, preference: plan, date } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      const at = calendar(preference).startOfDay(date) + 10 * 60000;
+      assert.equal(calendar(plan).date(at), shift(date, -1));
+      const title = "Night" + width;
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${user.id},${title},'todo','high',1,1) returning id`;
+      const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,task_id,first_step,status,source,created_at,updated_at)
+        values(${user.id},${title},${shift(date, -1)},1390,25,${at},${at + 1500000},'task',${task.id},'Put the lamp on.','planned','user',1,1) returning id`;
+      await rows`update day_plans set timezone=${plan},top_task_ids=array[${task.id}::uuid] where user_id=${user.id} and local_date=${date}`;
+      const day = await api("today", "open_day", { date });
+      assert.equal(day.data.plan.timezone, plan);
+      assert(!JSON.stringify(day.data.blocks).includes(block.id));
+      const [message] = await rows`insert into coach_outreach(user_id,kind,due_at,sent_at,body,state,once_key,created_at,updated_at)
+        values(${user.id},'morning',${Date.now()},${Date.now()},${"A quiet hello " + width},'sent',${"look-" + width},1,1) returning id`;
+      await flow("today");
+      await feel(page, "Low");
+      const small = page.locator(".small-steps");
+      await expect(small.locator("li").first()).toContainText(title);
+      await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
+      await page.locator(ready).waitFor();
+      const bread = "Buy bread " + width;
+      const [idea] = await propose([{ kind: "task", title: bread, payload: { title: bread }, confidence: 1, why: null }], { area: "capture", id: "look" });
+      const accepted = await api("capture", "proposals.accept", { id: idea.id });
+      assert.equal(accepted.status, 200);
+      await page.reload();
+      await expect(small.locator(".day-start")).toContainText("Put the lamp on.");
+      // At some hours fewer tasks are of this day, and it is also folded behind "Pick another small thing".
+      await expect(page.getByText(bread, { exact: true }).filter({ visible: true })).toHaveCount(0);
+      await page.getByRole("button", { name: /more things? (is|are) waiting$/ }).click();
+      await expect(page.locator("[data-task]").getByText(bread, { exact: true })).toBeVisible();
+      await button("The coach left you a message").click();
+      await expect(page.getByText("A quiet hello " + width, { exact: true })).toBeVisible();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await button("Show the full day").click();
+      await expect(page.locator(".today-day")).toBeVisible();
+      await expect(page.locator(".today-three")).toBeVisible();
+      const [kept] = await rows`select mood,mode from day_plans where user_id=${user.id} and local_date=${date}`;
+      assert.deepEqual({ ...kept }, { mood: 2, mode: "small" });
+      const [theirs] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${date}::text)) as day`;
+      assert(!JSON.stringify(theirs.day).includes(title));
+      await feel(page, "Good");
+      await page.locator(ready).waitFor();
+      await rows`update coach_outreach set state='skipped' where id=${message.id}`;
+      await rows`update day_plans set top_task_ids=null where user_id=${user.id} and local_date=${date}`;
+      await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
+      await rows`update tasks set deleted_at=1 where user_id=${user.id} and id in (${task.id},${accepted.data.savedId})`;
+    },
+  },
+  {
+    name: "the rule says what is saved",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const { plan, preference: zone, date, start } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      await rows`update day_plans set timezone=${zone},mood=4,mode='normal' where user_id=${user.id} and local_date=${date}`;
+      // Only this step's own things stand on the rule. The others come back at the end.
+      await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      const at = calendar(plan).at(date, start) - 15 * 60000;
+      const add = async (title: string, from: number, long: number) => {
+        const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+          values(${user.id},${title},${date},${minutes(calendar(zone).time(from))},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
+        return made.id as string;
+      };
+      const lunch = await add("Lunch" + width, at, 35);
+      const trio = await Promise.all(["Meet Ana", "Book train", "Collect bag"].map((title) => add(title + width, at + 90 * 60000, 15)));
+      await flow("today");
+      const row = page.locator("[data-move-id='" + lunch + "']");
+      const saved = async (id: string) => (await rows`select starts_at_ms,ends_at_ms,updated_at from time_blocks where id=${id}`)[0];
+      const honest = async (id: string, wanted: number, long: number) => {
+        const now = await saved(id);
+        assert.equal(Number(now.starts_at_ms), wanted);
+        assert.equal(Number(now.ends_at_ms), wanted + long * 60000);
+        const card = page.locator("[data-move-id='" + id + "']");
+        await expect(card).toContainText("today " + await displayedTime(page, wanted, zone));
+        await expect(card).toHaveAttribute("data-lifted", "false");
+      };
+      const top = () => row.evaluate((el) => (el as HTMLElement).offsetTop);
+      await row.waitFor();
+      const first = await top();
+      const move = async (halves: number) => {
+        const wait = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
+        await drag(page, "Lunch" + width, halves);
+        assert.equal((await wait).status(), 200);
+        await page.locator(ready).waitFor();
+      };
+      await move(1);
+      await honest(lunch, at + 1800000, 35);
+      await move(-1);
+      await honest(lunch, at, 35);
+      assert.equal(await top(), first);
+      // Away by hand and back by the keyboard.
+      await move(1);
+      await button("Move Lunch" + width).press("Enter");
+      const field = page.getByLabel("New start");
+      await field.fill(calendar(zone).time(at));
+      await field.press("Enter");
+      await expect(field).toHaveCount(0);
+      await page.locator(ready).waitFor();
+      await honest(lunch, at, 35);
+      assert.equal(await top(), first);
+      // Letting go beside the rule writes nothing.
+      const before = await saved(lunch);
+      await drag(page, "Lunch" + width, 2, true);
+      await expect(page.getByText("Not moved. You let go outside the day.", { exact: true })).toBeVisible();
+      assert.deepEqual({ ...(await saved(lunch)) }, { ...before });
+      await honest(lunch, at, 35);
+      // The rule goes on behind the bar and below the window. What cannot be seen there moves nothing.
+      const moves: string[] = [];
+      const count = (r: { url(): string; postData(): string | null }) => {
+        if (r.url().endsWith("/api/flow/today") && r.postData()?.includes('"move"')) moves.push(r.url());
+      };
+      page.on("request", count);
+      const view = page.viewportSize()!;
+      const places: { x?: number; y: number }[] = [{ y: view.height + 8 }];
+      if (width === 390) {
+        const bar = await page.getByRole("button", { name: "More", exact: true }).last().boundingBox();
+        assert(bar);
+        places.push({ x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 });
+        // The coach's word is at most two lines, so the day begins on the first screen.
+        const lines = await page.locator(".coach-says p").evaluate((el) => el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight));
+        assert(lines < 2.1, "coach's word has " + lines + " lines");
+      }
+      for (const place of places) {
+        await page.reload();
+        await row.waitFor();
+        await fingerDrag(page, "Lunch" + width, place);
+        await expect(page.getByText("Not moved. You let go outside the day.", { exact: true })).toBeVisible();
+        await page.locator(ready).waitFor();
+        assert.deepEqual({ ...(await saved(lunch)) }, { ...before });
+        await honest(lunch, at, 35);
+      }
+      page.off("request", count);
+      assert.deepEqual(moves, []);
+      // Three things at one moment: two with a name, one behind "+1 more" with the same actions.
+      const more = page.getByRole("button", { name: "+1 more at this time", exact: true });
+      const hidden = (await more.getAttribute("data-more"))!;
+      assert(trio.includes(hidden));
+      for (const id of trio.filter((id) => id !== hidden)) {
+        const name = page.locator("[data-move-id='" + id + "'] bdi");
+        const [box, card] = [await name.boundingBox(), await page.locator("[data-move-id='" + id + "']").boundingBox()];
+        assert(box && card && box.width >= 50 && box.x >= card.x && box.x + box.width <= card.x + card.width && box.y + box.height <= card.y + card.height);
+        await expect(page.locator("[data-move-id='" + id + "']")).toContainText("today " + await displayedTime(page, at + 90 * 60000, zone));
+      }
+      await more.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: `playwright-report/together-${width}.png` });
+      await more.click();
+      const other = page.locator("[data-move-id='" + hidden + "']");
+      await expect(other).toContainText("today " + await displayedTime(page, at + 90 * 60000, zone));
+      await other.getByRole("button", { name: /^Move / }).click();
+      await field.fill(calendar(zone).time(at + 45 * 60000));
+      await field.press("Enter");
+      await expect(more).toHaveCount(0);
+      await page.locator(ready).waitFor();
+      await honest(hidden, at + 45 * 60000, 15);
+      await page.reload();
+      await page.locator(ready).waitFor();
+      await honest(lunch, at, 35);
+      await honest(hidden, at + 45 * 60000, 15);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      for (const id of [lunch, ...trio]) await rows`update time_blocks set deleted_at=1 where id=${id}`;
+      await rows`update time_blocks set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      await rows`update calendar_events set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      console.log(width, "rule and row agree", zone, lunch);
+    },
+  },
+  {
+    name: "the date and the feeling never touch",
+    needs: ["edit title on Plan"],
+    async run({ page, width, flow, rows, user }) {
+      const { preference: zone, date } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      const view = page.viewportSize()!;
+      const [plan] = await rows`select id,mood,mode from day_plans where user_id=${user.id} and local_date=${date} and deleted_at is null`;
+      for (const [mood, mode] of [[null, "normal"], [5, "normal"], [1, "small"]] as const) {
+        await rows`update day_plans set mood=${mood},mode=${mode} where id=${plan.id}`;
+        await flow("today");
+        await expect(feeling(page)).toHaveText(mood === null ? "How are you feeling?" : mood === 5 ? "Feeling very good" : "Feeling very low");
+        // The feeling is there while the day is still read. The coach's word comes with the day.
+        await page.locator(".coach-says").waitFor();
+        for (const wide of width === 390 ? [390, 320, 360, 430] : [1280, 1366]) {
+          await page.setViewportSize({ width: wide, height: view.height });
+          for (const longest of [false, true]) {
+            const found = await page.evaluate((longest) => {
+              const time = document.querySelector(".page-head time")!;
+              const was = time.firstChild!.nodeValue;
+              if (longest) time.firstChild!.nodeValue = "Wednesday 30 September";
+              const words = document.createRange();
+              words.selectNodeContents(time);
+              const button = document.querySelector(".day-feeling")!.getBoundingClientRect();
+              const apart = [...words.getClientRects()].every((r) =>
+                r.right <= button.left || r.bottom <= button.top + 1 || r.top >= button.bottom || r.left >= button.right);
+              const coach = document.querySelector(".coach-says")!.getBoundingClientRect().top;
+              time.firstChild!.nodeValue = was;
+              return { apart, inside: button.right <= innerWidth, above: button.bottom <= coach + 6, sideways: document.documentElement.scrollWidth <= innerWidth };
+            }, longest);
+            assert.deepEqual(found, { apart: true, inside: true, above: true, sideways: true }, `at ${wide}`);
+          }
+        }
+        await page.setViewportSize(view);
+      }
+      await rows`update day_plans set mood=${plan.mood},mode=${plan.mode} where id=${plan.id}`;
+    },
+  },
+  {
+    name: "a broken answer about habits leaves the rest of Today",
+    needs: ["edit title on Plan"],
+    async run({ page, width, flow, rows, user }) {
+      const { date } = suggestionClocks.get(page)!;
+      await rows`update day_plans set mood=4,mode='normal' where user_id=${user.id} and local_date=${date}`;
+      const [habit] = await rows`insert into habits(user_id,name,cadence,created_at,updated_at) values(${user.id},${"Stretch" + width},'daily',1,1) returning id`;
+      // Earlier fixtures were due at midnight in a different zone. They may all be left over here.
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
+        values(${user.id},${"Read a page " + width},'todo','high',${date},1,1) returning id`;
+      await page.route("**/api/flow/habits", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
+      try {
+        await flow("today").catch(() => {});
+        await expect(page.locator(".today-rest").getByRole("alert")).toContainText("Could not load habits.");
+        await expect(page.locator(".today-three li").first()).toBeVisible();
+        await expect(page.locator(`[data-task="${task.id}"]`)).toHaveCount(1);
+        await expect(page.locator(".today-day")).toBeVisible();
+      } finally {
+        await page.unroute("**/api/flow/habits");
+      }
+      await page.locator(".today-rest").getByRole("button", { name: "Reload", exact: true }).click();
+      await expect(page.locator(".today-rest").getByText("Stretch" + width, { exact: true })).toBeVisible();
+      await expect(page.locator(".today-rest").getByRole("alert")).toHaveCount(0);
+      await rows`update habits set deleted_at=1 where id=${habit.id}`;
+    },
+  },
+  {
+    name: "a message line only with a message",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button, api }) {
+      const { preference: zone, date } = suggestionClocks.get(page)!;
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      const open = await rows`select id from coach_outreach where user_id=${user.id} and state='sent'`;
+      await rows`update coach_outreach set state='opened' where user_id=${user.id} and state='sent'`;
+      const now = Date.now();
+      const from = now - 3600000;
+      const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${user.id},${"Letters" + width},${date},0,30,${from},${now - 1800000},'focus','planned','user',1,1) returning id`;
+      const body = "Time to start: Letters" + width;
+      const [message] = await rows`insert into coach_outreach(user_id,kind,due_at,sent_at,body,target_id,state,once_key,created_at,updated_at)
+        values(${user.id},'start',${from},${from},${body},${block.id},'sent',${"start:" + block.id + ":" + from},1,1) returning id`;
+      await flow("today");
+      await feel(page, "Low");
+      await page.locator(".small-steps").waitFor();
+      const inbox = () => page.waitForResponse((r) => r.url().endsWith("/api/flow/reach") && r.request().postDataJSON().op === "inbox");
+      const line = button("The coach left you a message");
+      const reload = async () => {
+        const { data } = await api("reach", "inbox");
+        assert.equal(data.items.find((i: { id: string }) => i.id === message.id)?.state, "sent");
+        // Away first, so the answer that is waited for is the new page's own.
+        await page.goto("about:blank");
+        const answer = inbox();
+        await flow("today");
+        assert.equal((await answer).status(), 200);
+        await page.locator(".small-steps").waitFor();
+        await page.locator(ready).waitFor();
+      };
+      // The time is over: the message is still in the list, and nothing here promises it.
+      await reload();
+      await page.waitForTimeout(500);
+      await expect(line).toHaveCount(0);
+      // The same message while its time runs: one press opens it.
+      await rows`update time_blocks set ends_at_ms=${now + 1800000} where id=${block.id}`;
+      await reload();
+      await line.click();
+      const card = page.locator(".reach-card").getByText(body, { exact: true });
+      await expect(card).toBeVisible();
+      // Answered somewhere else while this page stays open: the line opens the message or is gone, never an empty place.
+      assert.equal((await api("reach", "answer", { id: message.id, action: "skip" })).status, 200);
+      assert.equal((await rows`select state from coach_outreach where id=${message.id}`)[0].state, "skipped");
+      await line.click();
+      await expect(card).toBeHidden();
+      await line.click();
+      await expect(card).toBeVisible();
+      const look = inbox();
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      assert.equal((await look).status(), 200);
+      await expect(line).toHaveCount(0);
+      await expect(page.locator(".today-message")).toBeHidden();
+      await feel(page, "Good");
+      await page.locator(ready).waitFor();
+      await rows`update coach_outreach set state='opened' where id=${message.id}`;
+      for (const { id } of open) await rows`update coach_outreach set state='sent' where id=${id}`;
+      await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
+    },
+  },
+  {
+    name: "a drag across noon saves the tick it lies on",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow }) {
+      // A clock where it is ten in the morning now, so noon is ahead at any hour.
+      const ahead = 10 - new Date().getUTCHours();
+      const offset = ahead < -12 ? ahead + 24 : ahead;
+      const zone = offset ? `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}` : "Etc/GMT";
+      const cal = calendar(zone);
+      const date = cal.date();
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      await rows`update time_blocks set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      await rows`update calendar_events set deleted_at=7 where user_id=${user.id} and deleted_at is null`;
+      const ids: string[] = [];
+      for (const [title, time, long] of [["Morning", "11:15", 15], ["Tea", "11:45", 15], ["Lunch", "12:00", 35], ["Walk", "14:00", 60]] as const) {
+        const from = cal.at(date, time);
+        const [made] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+          values(${user.id},${title + width},${date},${minutes(time)},${long},${from},${from + long * 60000},'focus','planned','user',1,1) returning id`;
+        ids.push(made.id);
+      }
+      await flow("today");
+      if (await page.locator(".today-small").count()) await feel(page, "Good");
+      const card = page.locator("[data-move-id='" + ids[0] + "']");
+      await card.waitFor();
+      await page.locator(ready).waitFor();
+      for (const time of ["13:00", "11:00"]) {
+        const wanted = cal.at(date, time);
+        const place = () => card.evaluate((el, wanted) => {
+          const hour = (r: HTMLElement) => (r.getBoundingClientRect().height / Number(r.dataset.long)) * Number(r.dataset.hour);
+          const ruler = [...document.querySelectorAll<HTMLElement>("[data-rule]")].find((r) => Number(r.dataset.start) <= wanted && wanted < Number(r.dataset.end))!;
+          const handle = el.querySelector(".rule-handle")!.getBoundingClientRect();
+          return {
+            card: el.getBoundingClientRect().top, x: handle.left + handle.width / 2, y: handle.top + 12,
+            tick: ruler.getBoundingClientRect().top + ((wanted - Number(ruler.dataset.start)) / 3600000) * hour(ruler),
+          };
+        }, wanted);
+        await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        const from = await place();
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x, from.y + from.tick - from.card, { steps: 6 });
+        await expect.poll(async () => { const now = await place(); return Math.abs(now.card - now.tick); }).toBeLessThan(3);
+        const answer = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
+        await page.mouse.up();
+        assert.equal((await answer).status(), 200);
+        await page.locator(ready).waitFor();
+        const [saved] = await rows`select starts_at_ms,ends_at_ms from time_blocks where id=${ids[0]}`;
+        assert.equal(Number(saved.starts_at_ms), wanted);
+        assert.equal(Number(saved.ends_at_ms), wanted + 900000);
+        await expect(card).toContainText("today " + await displayedTime(page, wanted, zone));
+      }
+      for (const id of ids) await rows`update time_blocks set deleted_at=1 where id=${id}`;
+      await rows`update time_blocks set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+      await rows`update calendar_events set deleted_at=null where user_id=${user.id} and deleted_at=7`;
+    },
+  },
+  {
+    name: "an unchanged start keeps its instant when the clock changes",
+    needs: ["edit title on Plan"],
+    async run({ page, width, user, rows, flow, button }) {
+      const zone = "America/New_York";
+      await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
+      try {
+        for (const [date, now, first, second] of [
+          // The first 01:45 and the second 01:15. In March 01:45 and 03:15.
+          ["2026-11-01", "2026-11-01T04:45:00Z", "2026-11-01T05:45:00Z", "2026-11-01T06:15:00Z"],
+          ["2026-03-08", "2026-03-08T05:45:00Z", "2026-03-08T06:45:00Z", "2026-03-08T07:15:00Z"],
+        ]) {
+          const title = "Night" + date + width;
+          const [block] = await rows`insert into time_blocks(user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+            values(${user.id},${title},${date},105,15,${Date.parse(first)},${Date.parse(first) + 900000},'focus','planned','user',1,1) returning id`;
+          await page.clock.setSystemTime(new Date(now));
+          await flow("today");
+          const instant = async () => Number((await rows`select starts_at_ms from time_blocks where id=${block.id}`)[0].starts_at_ms);
+          const confirm = async () => {
+            await button("Move " + title).press("Enter");
+            const field = page.getByLabel("New start");
+            const answer = page.waitForResponse((r) => r.url().endsWith("/api/flow/today") && r.request().postDataJSON().op === "move");
+            await field.press("Enter");
+            assert.equal((await answer).status(), 200);
+            await expect(field).toHaveCount(0);
+            await page.locator(ready).waitFor();
+          };
+          await confirm();
+          assert.equal(await instant(), Date.parse(first));
+          await drag(page, title);
+          await page.getByText("Time moved.", { exact: true }).waitFor();
+          await page.locator(ready).waitFor();
+          assert.equal(await instant(), Date.parse(second));
+          await confirm();
+          assert.equal(await instant(), Date.parse(second));
+          await rows`update time_blocks set deleted_at=1 where id=${block.id}`;
+        }
+      } finally {
+        await page.clock.setSystemTime(new Date());
+      }
     },
   },
   {
@@ -880,6 +1415,103 @@ export const steps: AreaStep[] = [
       await rows`update user_preferences set time_zone=${zone} where user_id=${user.id}`;
       await rows`update day_plans set timezone=${zone}
         where user_id=${user.id} and local_date=${calendar(zone).date()} and deleted_at is null`;
+    },
+  },
+  {
+    name: "Quick add tomorrow, a brain dump today and a deadline that stays",
+    async run({ page, flow, rows, user, other, width, button, propose, api }) {
+      await flow("tasks");
+      const title = "Plant beans " + width;
+      const date = page.locator(".quick-add input[name=do]");
+      const today = await date.inputValue();
+      const tomorrow = shift(today, 1);
+      await page.getByLabel("Quick add", { exact: true }).fill(title);
+      await date.fill(tomorrow);
+      await button("Add task").click();
+      await page.locator("[data-task]").getByText(title, { exact: true }).waitFor();
+      const read = async () => (await rows`select id,do_on::text as day,due_at from tasks
+        where user_id=${user.id} and title=${title} and deleted_at is null`)[0];
+      const task = await read();
+      assert.equal(task.day, tomorrow);
+      assert.equal(task.due_at, null);
+      const dump = "Find a pot " + width;
+      const [card] = await propose([{ kind: "task", title: dump, payload: { title: dump, doOn: today },
+        confidence: 1, why: null }], { area: "capture", id: "today-plan" });
+      const accepted = await api("capture", "proposals.accept", { id: card.id });
+      assert.equal(accepted.status, 200);
+      const [saved] = await rows`select do_on::text as day,due_at from tasks where user_id=${user.id} and id=${accepted.data.savedId}`;
+      assert.equal(saved.day, today);
+      assert.equal(saved.due_at, null);
+      await flow("plan");
+      await expect(page.locator("#plan-pick-" + accepted.data.savedId)).toHaveCount(1);
+      await expect(page.locator("#plan-pick-" + task.id)).toHaveCount(0);
+      await flow("today");
+      const line = page.locator('[data-task="' + task.id + '"]');
+      await expect(page.locator('[data-task="' + accepted.data.savedId + '"]')).toBeVisible();
+      await expect(line).toHaveCount(0);
+      await rows`update tasks set do_on=${today} where id=${task.id}`;
+      assert.equal((await read()).day, today);
+      await flow("today");
+      await expect(line).toBeVisible();
+      const due = calendar("UTC").at(shift(today, 3), "15:45");
+      await rows`update tasks set do_on=${shift(today, -1)},due_at=${due} where id=${task.id}`;
+      await flow("today");
+      await button("Left over from before").click();
+      await line.getByRole("button", { name: "Tomorrow", exact: true }).click();
+      await expect(line).toHaveCount(0);
+      assert.equal((await read()).day, tomorrow);
+      assert.equal(Number((await read()).due_at), due);
+      await page.locator("output").getByRole("button", { name: "Bring to today" }).click();
+      await expect(line).toBeVisible();
+      assert.equal((await read()).day, today);
+      assert.equal(Number((await read()).due_at), due);
+      const [privateDay] = await rows`select flow_today(${other.id},'open_day',jsonb_build_object('date',${today}::text)) as day`;
+      for (const id of [task.id, accepted.data.savedId]) assert(!JSON.stringify(privateDay.day).includes(id));
+    },
+  },
+  {
+    name: "two tabs keep the first planning write and reject the stale one",
+    async run({ page, flow, rows, user }) {
+      const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+      const cal = calendar(zone), today = cal.date(), yesterday = shift(today, -1);
+      const due = cal.at(yesterday, "11:15");
+      const [task] = await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+        values(${user.id},'Two tabs','todo','medium',${due},1,1) returning id`;
+      const read = async () => (await rows`select do_on::text as day,due_at,updated_at,status from tasks
+        where user_id=${user.id} and id=${task.id}`)[0];
+      const second = await page.context().newPage();
+      try {
+        for (const action of ["Tomorrow", "Bring to today", "No date", "Let it go"]) {
+          for (const clear of [false, true]) {
+            await rows`update tasks set do_on=${clear ? yesterday : null},updated_at=updated_at+1 where id=${task.id}`;
+            await flow("today");
+            await second.goto(page.url());
+            const control = (tab: Page, name: string) =>
+              tab.locator('[data-task="' + task.id + '"]').getByRole("button", { name, exact: true });
+            for (const tab of [page, second]) {
+              await tab.locator(ready).waitFor();
+              await tab.getByRole("button", { name: "Left over from before", exact: true }).click();
+              await control(tab, action).waitFor();
+            }
+            await control(second, clear ? "No date" : "Tomorrow").click();
+            await second.getByText(clear ? /^Still due / : /^Planned for tomorrow/).waitFor();
+            const saved = await read();
+            assert.equal(saved.day, clear ? null : shift(today, 1));
+            assert.equal(Number(saved.due_at), due);
+            await control(page, action).click();
+            await page.getByText("This record changed or expired. Reload to continue.").waitFor();
+            assert.deepEqual(await read(), saved);
+            await expect(page.locator(".saved")).toHaveCount(0);
+            // Recover from the intentional conflict before using the menu again.
+            await page.locator("#flow-error").getByRole("button", { name: "Reload" }).click();
+            await page.locator(ready).waitFor();
+            await expect(page.locator("#flow-error")).toHaveCount(0);
+            await expect(page.locator('[data-task="' + task.id + '"]')).toHaveCount(clear ? 1 : 0);
+          }
+        }
+      } finally {
+        await second.close();
+      }
     },
   },
 ];

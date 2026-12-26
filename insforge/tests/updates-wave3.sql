@@ -125,6 +125,19 @@ do $$
 declare job uuid; r jsonb; n int;
 begin
   perform pg_temp.ok(pg_temp.p('a', 'map') = '{"agents":[]}' and pg_temp.p('a', 'list') = '{"updates":[]}', 'nothing yet');
+  -- rooms-once.ts also runs this fixture after another account's agents have answered.
+  -- The tick is global. Check their first reports before testing the empty accounts.
+  select count(distinct g.id) into n from public.room_agents g
+    join public.room_messages m on m.user_id=g.user_id and m.room_id=g.room_id
+      and m.sender_kind='agent' and m.sender_handle=g.handle and m.created_at >= g.created_at
+      and (g.deleted_at is null or m.created_at <= g.deleted_at)
+    where g.user_id not in (pg_temp.id('a'), pg_temp.id('b'));
+  if n > 0 then
+    perform pg_temp.ok(pg_temp.tick(-11) = n, 'one first report per answering agent');
+    perform pg_temp.ok((select count(distinct who_key) from public.agent_updates
+      where at=pg_temp.at(-11) and kind='done' and who_kind='room'
+        and user_id not in (pg_temp.id('a'), pg_temp.id('b'))) = n, 'reports belong to the other account');
+  end if;
   perform pg_temp.ok(pg_temp.tick(-10) = 0, 'nothing to say without a job');
   job := pg_temp.job('a', 'Garden  checklist', array['options','order','actions']);
   perform set_config('test.job', job::text, true);
@@ -369,13 +382,17 @@ begin
     home := (pg_temp.room('create', '{"title":"Brief"}') #>> '{room,id}')::uuid;
     perform set_config('test.room', home::text, true);
     perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout', 'kind', 'webhook'));
-    -- Answers from before it was first seen are no news.
+    -- The first tick sees only answers since this agent joined, even for a reused handle.
+    insert into public.room_messages(user_id, room_id, sender_kind, sender_handle, body, created_at)
+      select user_id, room_id, 'agent', handle, 'Earlier reply', created_at - interval '1 microsecond'
+      from public.room_agents where room_id=home and handle='scout';
     perform pg_temp.answers();
-    perform pg_temp.ok(pg_temp.tick(m) = 0 and pg_temp.tick(m+1) = 0, 'before it was first seen');
+    perform pg_temp.ok(pg_temp.tick(m) = 1 and pg_temp.tick(m+1) = 0, 'first answer before first tick, once');
+    perform pg_temp.ok(pg_temp.said(home) = array['done: Scout answered in “Brief”. It is resting now.'], 'only the new answer');
     -- The reviewer's steps: working, one answer, resting, all between two ticks.
     perform pg_temp.set('working'); perform pg_temp.answers(); perform pg_temp.set('idle');
     perform pg_temp.ok(pg_temp.tick(m+2) = 1 and pg_temp.tick(m+3) = 0 and pg_temp.tick(m+60) = 0, 'one answer, one update');
-    perform pg_temp.ok(pg_temp.said(home) = array['done: Scout answered in “Brief”. It is resting now.'], 'short turn: ' || pg_temp.said(home)::text);
+    perform pg_temp.ok(pg_temp.said(home) = array_fill('done: Scout answered in “Brief”. It is resting now.'::text, array[2]), 'short turn: ' || pg_temp.said(home)::text);
     -- Three turns between two ticks: one update that says how many.
     for i in 1..3 loop perform pg_temp.set('working'); perform pg_temp.answers(); perform pg_temp.set('idle'); end loop;
     perform pg_temp.ok(pg_temp.tick(m+61) = 1 and pg_temp.tick(m+62) = 0, 'three answers, one update');
@@ -406,8 +423,10 @@ begin
     -- Another agent with the same handle. Its answers are not those of the first one.
     perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout two', 'kind', 'webhook'));
     perform pg_temp.answers();
-    perform pg_temp.ok(pg_temp.tick(m+73) = 1 and pg_temp.tick(m+74) = 0, 'answered, then removed');
-    perform pg_temp.is('done: Scout answered in “Brief”. It is no longer there.', 'answered, then removed');
+    perform pg_temp.ok(pg_temp.tick(m+73) = 2 and pg_temp.tick(m+74) = 0, 'one answer each, even with the same handle');
+    perform pg_temp.ok((select array_agg(body order by name) from public.agent_updates
+      where who_id=home and at=pg_temp.at(m+73) and kind='done') = array[
+      'Scout answered in “Brief”. It is no longer there.', 'Scout two answered in “Brief”. It is resting now.'], 'both answers');
     perform pg_temp.answers();
     perform pg_temp.ok(pg_temp.tick(m+75) = 1 and pg_temp.tick(m+76) = 0, 'only the new one answered');
     perform pg_temp.is('done: Scout two answered in “Brief”. It is resting now.', 'the new one');
@@ -469,14 +488,19 @@ begin
 
   -- A room agent: its own status, or the card that waits or was answered.
   perform pg_temp.room('add_agent', jsonb_build_object('room', home, 'handle', 'scout', 'display_name', 'Scout', 'kind', 'webhook'));
+  perform pg_temp.ok(pg_temp.tick(m+0.5) = 0, 'answers before this agent joined say nothing');
   update public.room_agents set updated_at = to_timestamp(5) where room_id = home and deleted_at is null;
   perform pg_temp.ok(pg_temp.row(home)->'since' = '5000', 'rests since');
+  perform pg_temp.set('idle');
+  perform pg_temp.ok(pg_temp.row(home)->'since' = '5000', 'another idle status does not restart rest');
   card := (pg_temp.room('approval_add', jsonb_build_object('room', home, 'reason', 'instruct', 'payload', '{"from":"you","to":"scout"}'::jsonb)) #>> '{approval,id}')::uuid;
   update public.room_approvals set created_at = to_timestamp(6) where id = card;
   perform pg_temp.ok(pg_temp.row(home)->>'state' = 'needs_yes' and pg_temp.row(home)->'since' = '6000', 'waits since the card');
   perform pg_temp.room('decide', jsonb_build_object('id', card, 'decision', 'declined'));
   update public.room_approvals set decided_at = to_timestamp(7) where id = card;
   perform pg_temp.ok(pg_temp.row(home)->>'state' = 'resting' and pg_temp.row(home)->'since' = '7000', 'rests since the answer to the card');
+  perform pg_temp.set('idle');
+  perform pg_temp.ok(pg_temp.row(home)->'since' = '7000', 'the decision still marks the start of rest');
   perform pg_temp.set('waiting');
   update public.room_agents set updated_at = to_timestamp(8) where room_id = home and deleted_at is null;
   perform pg_temp.ok(pg_temp.row(home)->'since' = '8000', 'waits since its question');

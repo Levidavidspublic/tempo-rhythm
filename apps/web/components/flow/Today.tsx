@@ -1,12 +1,23 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { coachWord } from "@/components/today/coach-word";
+import { DayRule, useOneColumn, usePhone } from "@/components/today/DayRule";
+import { AboutDay, BesideDate } from "@/components/today/MoodPick";
+import type { RuleItem } from "@/components/today/rule";
+import { Safe } from "@/components/today/Safe";
+import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
+import { threeThings } from "@/components/today/three";
+import { useMessage } from "@/components/today/use-message";
+import { Card } from "@/components/ui/card";
+import { reason, type Row } from "@/lib/insforge/flow/contract";
+import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { reason } from "@/lib/insforge/flow/contract";
+import { dayLists } from "@/lib/projects/board";
+import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
-import { callToday, useDay } from "./Plan";
-import { Agenda } from "./Calendar";
 import { HabitStrip } from "./Life";
+import { BlockEditor, callToday, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
-import { open, ordered, QuickAdd, TaskRow } from "./Tasks";
+import { open, ordered, QuickAdd } from "./Tasks";
 import { Button, Links, levels, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
@@ -19,14 +30,19 @@ export async function askForStep(taskId: string, send = fetch): Promise<Step> {
   return { firstStep, minutes };
 }
 
+/** The one open thing: its small step, Start and "I'm stuck". */
 function FirstStep({ taskId, saved, remember }: {
   taskId: string;
   saved?: string | null;
   remember: (text: string) => void;
 }) {
-  const { focus, setFocus, go, run } = useFlow();
+  const { focus, setFocus, go, run, mock } = useFlow();
   const [step, show] = useState<Step>();
   const [asking, wait] = useState(false);
+  const { firstStep, minutes } = step ?? {
+    firstStep: saved || "Open it and look at it. You can stop after that.",
+    minutes: 2,
+  };
   async function ask() {
     wait(true);
     try {
@@ -45,170 +61,333 @@ function FirstStep({ taskId, saved, remember }: {
     }
   }
   return (
-    <div className="day-start" aria-live="polite">
-      {step ? (
-        <>
-          <p><bdi>{step.firstStep}</bdi> · {step.minutes === 1 ? "1 minute" : "2 minutes"}</p>
-          <div className="line">
-            <Button className="primary" onClick={() => {
-              if (!focus) setFocus({ taskId, label: step.firstStep, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
-              go("tracking");
-            }}>{focus ? "Open current timer" : "Start this step"}</Button>
-            <Button onClick={() => show(undefined)}>Close</Button>
-          </div>
-        </>
-      ) : (
-        <Button disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
-      )}
+    <Card className="day-start gap-3 px-4 py-3.5" aria-live="polite">
+      <div className="grow">
+        <p><b>One small step:</b> <bdi>{firstStep}</bdi></p>
+        <small>{minutes === 1 ? "1 minute" : "2 minutes"}. That’s all for now.</small>
+      </div>
+      <div className="line">
+        <Button className="primary" onClick={() => {
+          if (!focus) setFocus({ taskId, label: firstStep, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
+          go("tracking");
+        }}>{focus ? "Open current timer" : "Start"}</Button>
+        {!mock && (
+          <Button className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function CoachSays({ children, resting }: { children: string; resting: boolean }) {
+  return (
+    <div className="coach-says">
+      <Mascot pose={resting ? "resting" : "steady"} />
+      <p>{children}</p>
     </div>
   );
 }
 
+const added = 10 * 60000;
+// "Show the full day" holds while the app is open. The mood that made the day small is not changed.
+let shownFull = "";
+
 export function Today() {
-  const { rows, day, cal, run, mock, focus } = useFlow();
+  const { rows, day, cal, run, mock, focus, uid, go, client } = useFlow();
   const dates = words(cal.timeZone);
+  const [opened] = useState(Date.now);
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
-  const { mood, proposals, small, undo, state } = useDay(day, hint?.day === day ? hint : undefined);
+  const [block, edit] = useState<Row<"time_blocks"> | null>(null);
+  const [, redraw] = useState(0);
+  const { feeling, proposals, small, undo, state, loading, steps, isSmall, idea } =
+    useDay(day, hint?.day === day ? hint : undefined, block !== null, () => { shownFull = ""; });
   const [skipped, setSkipped] = useState(0);
+  const [struck, strike] = useState<string[]>([]);
+  const [message, showMessage] = useState(false);
+  const [extra, showExtra] = useState(false);
+  const [change, setChange] = useState<{ id: string; day: string; message: string; bring: boolean }>();
+  const [gone, letGo] = useState(false);
+  const column = useOneColumn();
+  const phone = usePhone();
+
   const active = rows.tasks.slice().sort(ordered).filter(open);
-  const current = active.filter((r) => r.dueAt == null || cal.date(r.dueAt) === day);
-  const earlier = active.filter((r) => r.dueAt != null && cal.date(r.dueAt) < day);
+  const { current, earlier } = dayLists(active, day, cal);
+  const moved = change?.day === day && active.find((t) => t._id === change.id);
+  function schedule(task: Task, doOn: string | null) {
+    // Even a matching day needs the version check. Another tab may have moved it.
+    setChange(undefined);
+    run(() => saveTodayTask(client, uid, mock, task, { doOn }), () => {
+      const due = task.dueAt == null ? "" : new Intl.DateTimeFormat("en-GB", {
+        timeZone: cal.timeZone, day: "numeric", month: "long",
+      }).format(task.dueAt);
+      setChange({
+        id: task._id, day, bring: !!doOn && doOn > day,
+        message: !doOn && due ? "Still due " + due : doOn ? "Planned for " + dates.day(doOn) : "No date",
+      });
+    });
+  }
+  const finished = rows.tasks
+    .filter((r) => r.status === "done" && r.completedAt != null && cal.date(r.completedAt) === day)
+    .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
   const plan = rows.day_plans.find((r) => r.localDate === day);
-  const next =
-    current.find(t => t._id === focus?.taskId && !focus.stopped) ??
-    current.find(t => t.status === "in_progress") ??
-    plan?.topTaskIds?.map((key) => current.find((r) => r._id === key)).find(Boolean) ?? current[0];
-  const target = small ? state?.tasks[0]?.id : next?._id;
-  const help = !mock && target && (
-    <FirstStep key={day + target} taskId={target}
-      remember={text => remember({ day, taskId: target, text })}
-      saved={state?.blocks.find(b => b.taskId === target && b.status !== "skipped" && b.firstStep)?.firstStep} />
+  const top = plan?.topTaskIds ?? [];
+  const working =
+    current.find((t) => t._id === focus?.taskId && !focus.stopped) ??
+    current.find((t) => t.status === "in_progress");
+  const kept = useRef<{ day: string; ids: string[] }>({ day, ids: [] });
+  const three = threeThings({
+    open: current, done: finished, top, current: working?._id,
+    kept: kept.current.day === day ? kept.current.ids : [],
+  });
+  const ids = three.map((t) => t._id).join();
+  useEffect(() => {
+    // The first look at the day also waits for the server, so the places are kept from the first full page.
+    kept.current = { day, ids: ids ? ids.split(",") : [] };
+  }, [day, ids]);
+  const next = working ?? three.find(open);
+  const others = current.filter((t) => !three.includes(t));
+  // What was added a moment ago stays in sight, so it is never lost among the rest.
+  const fresh = others.filter((t) => t.createdAt > opened - added);
+  const rest = others.filter((t) => !fresh.includes(t));
+
+  const asked = isSmall && shownFull === uid + day;
+  const full = !isSmall || asked;
+  const from = cal.startOfDay(day);
+  const to = cal.startOfDay(shift(day, 1));
+  const items: RuleItem[] = [
+    ...rows.time_blocks.map((b): RuleItem => ({
+      id: b._id, title: b.title, start: b.startsAtMs, end: b.endsAtMs, kind: "block",
+      status: b.status, rest: b.kind === "break", taskId: b.taskId,
+    })),
+    ...rows.calendar_events.flatMap((e): RuleItem[] =>
+      e.startsAtMs == null ? [] : [{
+        id: e._id, title: e.title, start: e.startsAtMs, end: e.endsAtMs ?? e.startsAtMs + 1800000, kind: "event",
+      }]),
+  ].filter((i) => i.start < to && i.end > from);
+  const allDay = rows.calendar_events.filter((e) => e.startsAtMs == null && cal.intersects(e, day));
+
+  const first = state?.tasks[0];
+  const target = first && rows.tasks.find((t) => t._id === first.id);
+  const step = (task: Pick<Task, "_id" | "checklist">) => (
+    <FirstStep key={day + task._id} taskId={task._id}
+      remember={(text) => remember({ day, taskId: task._id, text })}
+      saved={(hint?.day === day && hint.taskId === task._id && hint.text) || savedStep(state?.blocks, task._id) ||
+        task.checklist?.find((s) => !s.completed)?.text} />
   );
-  if (small)
+  const isNext = full || !small ? next : (target ?? undefined);
+  const timed = focus && !focus.stopped ? rows.tasks.find((t) => t._id === focus.taskId) : undefined;
+  const running = focus && !focus.stopped && (!timed || open(timed)) ? (timed?.title ?? focus.label ?? undefined) : undefined;
+  const word = coachWord({
+    short: phone, running, now: Date.now(), time: dates.time, small: !!small && !full, mood: state?.plan.mood ?? null,
+    done: three.length > 0 && !three.some(open) ? finished.length : 0,
+    next: isNext && {
+      id: isNext._id, title: isNext.title, priority: isNext.priority, status: isNext.status,
+      picked: top.includes(isNext._id), dueAt: isNext.dueAt, minutes: isNext.timeEstimate,
+      timed: isNext.dueAt != null && isNext.dueAt > from && isNext.dueAt < to,
+    },
+    items,
+    ...(idea && { idea: {
+      title: idea.title, taskId: typeof idea.payload.taskId === "string" ? idea.payload.taskId : undefined,
+      start: Number(idea.payload.startsAtMs), why: idea.why,
+    } }),
+  });
+  const known = [
+    plan?.intention && <>Intention: <bdi>{plan.intention}</bdi></>,
+    plan?.energy && `Energy today: ${levels[plan.energy].toLowerCase()}`,
+    isNext && (isNext.energy || isNext.projectName) && (
+      <><bdi>{isNext.title}</bdi>: {[isNext.energy && `energy ${levels[isNext.energy].toLowerCase()}`, isNext.projectName].filter(Boolean).join(", ")}</>
+    ),
+  ].filter(Boolean);
+  const about = known.length > 0 && (
+    <div className="day-about quiet">
+      {known.map((words, i) => <p key={i} dir="auto">{words}</p>)}
+    </div>
+  );
+  const mood = <BesideDate>{mock ? about && <AboutDay>{about}</AboutDay> : feeling(about)}</BesideDate>;
+  const line = (task: Task) => (
+    <TaskLine key={task._id} task={task} draw={struck.includes(task._id)}
+      finished={() => strike((old) => [...old, task._id])}>
+      {task === next && (
+        <>
+          {step(task)}
+          {task.description && <p dir="auto" className="quiet today-facts">{task.description}</p>}
+        </>
+      )}
+    </TaskLine>
+  );
+
+  // On a small day, what came in is said in words. The rest of the day waits behind one press.
+  const quiet = !mock && !!small && !full;
+  const waiting = useMessage();
+  const opens = waiting.coach || waiting.reminder;
+  useEffect(() => {
+    if (!opens) showMessage(false);
+  }, [opens]);
+  const arrived = current.filter((t) => t.createdAt > opened - added && t._id !== first?.id);
+
+  if (loading)
     return (
-      <>
+      <div className="today-main">
         {mood}
-        {help}
-        {small}
-      </>
+        <DayShape />
+      </div>
+    );
+  if (quiet)
+    return (
+      <div className="today-main today-small">
+        {mood}
+        <CoachSays resting={!first}>{word}</CoachSays>
+        {steps(first && step(target ?? { _id: first.id }))}
+        {(opens || arrived.length > 0) && (
+          <div className="line today-waiting">
+            {opens && (
+              <Button className="link" aria-expanded={message} onClick={() => showMessage(!message)}>
+                {waiting.coach ? "The coach left you a message" : "A reminder is waiting"}
+              </Button>
+            )}
+            {arrived.length > 0 && (
+              <Button className="link" aria-expanded={extra} onClick={() => showExtra(!extra)}>
+                {arrived.length === 1 ? "1 more thing is waiting" : `${arrived.length} more things are waiting`}
+              </Button>
+            )}
+          </div>
+        )}
+        <div ref={waiting.ref} className="today-message" hidden={!message || !opens}><Safe what="the messages"><Reminders /></Safe></div>
+        {extra && <ul className="today-list">{arrived.map((t) => <TaskLine key={t._id} task={t} />)}</ul>}
+        <p className="quiet today-whole">
+          Everything else is still here.{" "}
+          <Button className="link" onClick={() => {
+            shownFull = uid + day;
+            redraw((n) => n + 1);
+          }}>Show the full day</Button>
+        </p>
+      </div>
     );
   return (
     <>
-      {mood}
-      <section className="hero">
-        <div className="hero-head">
-          <div className="hero-body">
-            <h2 className="eyebrow">Next up</h2>
-            {next ? <TaskRow task={next} /> : <p className="feature">What’s one small step?</p>}
-            {next?.dueAt != null && <small>{dates.due(next.dueAt)}</small>}
-            {help}
-            {next?.description && (
-              <p dir="auto" className="quiet">
-                {next.description}
-              </p>
-            )}
-            {!next && (
-              <p className="quiet">
-                Add one small thing, or empty your head first and sort it later.
-              </p>
-            )}
-            {next && (
-              <div className="line">
-                {next.timeEstimate != null && (
-                  <span className="chip">
-                    <bdi>{next.timeEstimate}</bdi> min
-                  </span>
-                )}
-                {next.energy && <span className="chip">Energy · {levels[next.energy]}</span>}
-                {next.projectName && (
-                  <span className="chip" dir="auto">
-                    {next.projectName}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="hero-side">
-            <Mascot pose={next ? "steady" : "resting"} />
-            <small>{next ? "Steady" : "Resting"}</small>
-          </div>
-        </div>
-        <Links to={["tracking", "plan", "dump"]} primary={next ? "tracking" : undefined} />
-      </section>
-      {proposals}
-      <section>
-        <h2>Agenda</h2>
-        <Agenda day={day} />
-        <Links to={["calendar", "daily", "weekly"]} />
-      </section>
-      {plan?.intention && (
-        <section>
-          <h2>Intention</h2>
-          <p dir="auto">{plan.intention}</p>
-        </section>
-      )}
-      {plan?.energy && (
-        <section>
-          <h2>Energy</h2>
-          <p>{levels[plan.energy]}</p>
-        </section>
-      )}
-      <section>
-        <h2>Tasks</h2>
-        <QuickAdd primary={!next} />
-        {current
-          .filter((task) => task !== next)
-          .map((task) => (
-            <div key={task._id}>
-              <TaskRow task={task} />
-              {task.dueAt != null && <small>{dates.due(task.dueAt)}</small>}
-            </div>
-          ))}
-      </section>
-      {skipped > 0 && (
-        <output>
-          {skipped === 1
-            ? "Couldn’t restore 1 task because it changed."
-            : `Couldn’t restore ${skipped} tasks because they changed.`}
-        </output>
-      )}
-      {undo && (
-        <Button
-          onClick={() =>
-            run(async () => {
-              const result = await callToday<{ skipped: number }>("start_fresh", { date: day, undo });
-              setSkipped(result.skipped);
-            })
-          }
-        >
-          Undo start fresh
-        </Button>
-      )}
-      {!!earlier.length && (
-        <details className="day-later">
-          <summary>Later</summary>
-          {earlier.map((task) => (
-            <div key={task._id}>
-              <TaskRow task={task} bring />
-              {task.dueAt != null && <small>{dates.due(task.dueAt)}</small>}
-            </div>
-          ))}
-          {!mock && !undo && (
-            <>
-              <p>Start fresh takes the dates off these tasks. You can undo for five minutes.</p>
-              <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
-                Start fresh
-              </Button>
-            </>
+      <div className="today-main">
+        {mood}
+        <CoachSays resting={!next}>{word}</CoachSays>
+        {asked && (
+          <p className="quiet">
+            This is your full day.{" "}
+            <Button className="link" onClick={() => {
+              shownFull = "";
+              redraw((n) => n + 1);
+            }}>Back to the small day</Button>
+          </p>
+        )}
+        <section className="today-three">
+          <h2>Three things today</h2>
+          {three.length > 0 && <ul className="today-list">{three.map(line)}</ul>}
+          {fresh.length > 0 && (
+            <ul className="today-list today-fresh">
+              {fresh.map((t) => <TaskLine key={t._id} task={t} note="just added" />)}
+            </ul>
           )}
-        </details>
-      )}
-      <Reminders />
-      <section>
-        <h2>Habits</h2>
-        <HabitStrip />
-        <To screen="habits" />
+        </section>
+        {(rest.length > 0 || earlier.length > 0) && (
+          <div className="today-folds">
+            {rest.length > 0 && (
+              <Fold label={`${rest.length} more`}>
+                <ul className="today-list">{rest.map((t) => <TaskLine key={t._id} task={t} />)}</ul>
+              </Fold>
+            )}
+            {!!earlier.length && (
+              <Fold label="Left over from before" className="day-later">
+                <ul className="today-list">
+                  {earlier.map((task) => (
+                    <TaskLine key={task._id} task={task}>
+                      <div className="line">
+                        <Button className="link" onClick={() => schedule(task, day)}>Bring to today</Button>
+                        <Button className="link" onClick={() => schedule(task, shift(day, 1))}>Tomorrow</Button>
+                        <Button className="link" onClick={() => schedule(task, null)}>No date</Button>
+                        <Button className="link" onClick={() => run(() => saveTodayTask(client, uid, mock, task, { status: "cancelled" }), () => letGo(true))}>Let it go</Button>
+                      </div>
+                    </TaskLine>
+                  ))}
+                </ul>
+                {!mock && !undo && earlier.some((task) => task.doOn) && (
+                  <>
+                    <p className="quiet">Start fresh clears past planned days. Deadlines stay. You can undo for five minutes.</p>
+                    <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
+                      Start fresh
+                    </Button>
+                  </>
+                )}
+              </Fold>
+            )}
+          </div>
+        )}
+        {change && moved && (
+          <output className="quiet">
+            {change.message}
+            {change.bring && !earlier.includes(moved) && (
+              <Button className="link" onClick={() => schedule(moved, day)}>Bring to today</Button>
+            )}
+          </output>
+        )}
+        {gone && <output className="quiet">Let go. You can find it under Cancelled in Tasks.</output>}
+        {skipped > 0 && (
+          <output>
+            {skipped === 1
+              ? "Couldn’t restore 1 task because it changed."
+              : `Couldn’t restore ${skipped} tasks because they changed.`}
+          </output>
+        )}
+        {undo && (
+          <Button
+            onClick={() =>
+              run(async () => {
+                const result = await callToday<{ skipped: number }>("start_fresh", { date: day, undo });
+                setSkipped(result.skipped);
+              })
+            }
+          >
+            Undo start fresh
+          </Button>
+        )}
+        <QuickAdd primary={!next} />
+        {!column && <Links to={["dump", "tracking"]} />}
+      </div>
+      <section className="today-day" aria-label="Your day">
+        <div className="today-day-head">
+          <h2>Your day</h2>
+          <To screen="plan" className="link" />
+        </div>
+        {allDay.map((e) => (
+          <Button key={e._id} className="text today-allday" onClick={() => go("calendar")}>
+            <small>All day</small> <bdi>{e.title}</bdi>
+          </Button>
+        ))}
+        {!items.length && !allDay.length && <p className="quiet">No plans yet.</p>}
+        <DayRule
+          key={day}
+          day={day}
+          cal={cal}
+          items={items}
+          open={(item) =>
+            item.kind === "event" ? go("calendar") : edit(rows.time_blocks.find((b) => b._id === item.id) ?? null)}
+          move={mock ? undefined : (item, startsAtMs) => {
+            const row = [...rows.time_blocks, ...rows.calendar_events].find((r) => r._id === item.id);
+            return callToday("move", {
+              kind: item.kind, id: item.id, version: row?.updatedAt,
+              startsAtMs, endsAtMs: startsAtMs + item.end - item.start,
+            });
+          }}
+        />
+        <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>
+      <div className="today-rest">
+        <Safe what="the messages"><Reminders /></Safe>
+        {proposals}
+        <section>
+          <h2>Habits</h2>
+          <Safe what="your habits"><HabitStrip /></Safe>
+          <To screen="habits" className="link" />
+        </section>
+      </div>
+      {block && <BlockEditor day={day} block={block} close={() => edit(null)} />}
     </>
   );
 }

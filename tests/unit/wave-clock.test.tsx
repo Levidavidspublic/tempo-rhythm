@@ -1,12 +1,13 @@
 // Proof of the coach clock: the line that is sent to the model, and the start card on Today.
 import { describe, expect, test } from "bun:test";
+import { liveAdapters } from "../../apps/web/lib/server/ops/rooms";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { coach } from "../../apps/web/lib/server/ops/flow/coach";
 import { jobs, jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { reach } from "../../apps/web/lib/server/ops/flow/reach";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
-import { nowLine, pickZone, presentZone, validZone, workClock } from "../../apps/web/lib/ai/now";
+import { SAVE_RULE, nowLine, pickZone, presentZone, validZone, workClock } from "../../apps/web/lib/ai/now";
 import { zoneNote, zonePatch } from "../../apps/web/components/flow/Settings";
 import { reachFocus, startStillOpen } from "../../apps/web/components/flow/Reach";
 import type { ChatMessage, ProviderDeps } from "../../apps/web/lib/ai/provider";
@@ -19,17 +20,17 @@ const NONE = { gone: [], live: [] };
 /** 24 December 2026, 18:25 UTC. */
 const NOW = Date.parse("2026-12-24T18:25:00.000Z");
 const JERUSALEM =
-  "Now for this person: Thursday, 24 December 2026, 20:25 (Asia/Jerusalem, UTC+2). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Thursday, 24 December 2026, 20:25 (Asia/Jerusalem, UTC+2). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const KOLKATA =
-  "Now for this person: Thursday, 24 December 2026, 23:55 (Asia/Kolkata, UTC+5:30). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Thursday, 24 December 2026, 23:55 (Asia/Kolkata, UTC+5:30). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const AUCKLAND =
-  "Now for this person: Friday, 25 December 2026, 07:25 (Pacific/Auckland, UTC+13). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Friday, 25 December 2026, 07:25 (Pacific/Auckland, UTC+13). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const UNKNOWN =
-  "Now for this person: Thursday, 24 December 2026, 18:25 (UTC, UTC+0). The person's own zone is not known: ask before you name a clock time. Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Thursday, 24 December 2026, 18:25 (UTC, UTC+0). The person's own zone is not known: ask before you name a clock time. Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const AFTER_MIDNIGHT =
-  "Now for this person: Friday, 25 December 2026, 00:30 (Asia/Jerusalem, UTC+2). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Friday, 25 December 2026, 00:30 (Asia/Jerusalem, UTC+2). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const SUMMER =
-  "Now for this person: Wednesday, 15 July 2026, 20:25 (Asia/Jerusalem, UTC+3). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Wednesday, 15 July 2026, 20:25 (Asia/Jerusalem, UTC+3). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 
 type ZoneRow = {
   saved?: boolean;
@@ -46,6 +47,22 @@ async function withClock<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
   } finally {
     Date.now = real;
   }
+}
+
+function checkSaveRule(messages: ChatMessage[], label = "") {
+  expect(SAVE_RULE).toContain("Accept and save");
+  expect(SAVE_RULE).toContain("Tempo will not ring at that time. For a sound, set an alarm on your phone yourself.");
+  expect(SAVE_RULE.split("\n").length).toBeLessThanOrEqual(6);
+  const rules = messages.filter(m => m.content.startsWith(SAVE_RULE.split("\n")[0]));
+  expect(rules).toHaveLength(1);
+  expect(rules[0].role).toBe("system");
+  const rule = rules[0].content;
+  expect(rule).toBe(SAVE_RULE.replace("{way}", label ? `“${label}” under your message` : "Coach → Add → Draft an action"));
+  expect(rule.split("\n").length).toBeLessThanOrEqual(6);
+  expect(rule).toContain(label || "Coach → Add → Draft an action");
+  for (const name of ["Keep as a task", "לשמור כמשימה"])
+    if (name !== label) expect(rule).not.toContain(name);
+  expect(rule).toContain("Tempo will not ring at that time. For a sound, set an alarm on your phone yourself.");
 }
 
 function sentOf(messages: ChatMessage[]) {
@@ -387,15 +404,15 @@ describe("the start card", () => {
 
 const PREFIX = "Now for this person:";
 const KATHMANDU_2359 =
-  "Now for this person: Thursday, 24 December 2026, 23:59 (Asia/Kathmandu, UTC+5:45). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Thursday, 24 December 2026, 23:59 (Asia/Kathmandu, UTC+5:45). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const KATHMANDU_0000 =
-  "Now for this person: Friday, 25 December 2026, 00:00 (Asia/Kathmandu, UTC+5:45). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Friday, 25 December 2026, 00:00 (Asia/Kathmandu, UTC+5:45). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const NY_FIRST =
-  "Now for this person: Sunday, 1 November 2026, 01:30 (America/New_York, UTC-4). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Sunday, 1 November 2026, 01:30 (America/New_York, UTC-4). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const NY_SECOND =
-  "Now for this person: Sunday, 1 November 2026, 01:30 (America/New_York, UTC-5). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Sunday, 1 November 2026, 01:30 (America/New_York, UTC-5). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 const CHOSEN_UTC =
-  "Now for this person: Thursday, 24 December 2026, 18:25 (UTC, UTC+0). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. You do not know a shop's or an office's opening hours: say so, and say what is usual if that helps.";
+  "Now for this person: Thursday, 24 December 2026, 18:25 (UTC, UTC+0). Anything earlier today has passed: never propose it for today, offer the next possible moment. You do know the time. Let the day and the hour guide your choice, but name them only when the person asks or the answer needs them. You do not know what is open or closed: never say, guess or hint that a shop, an office or a service is open or shut, now or on any day, and do not warn about it. You do not know sunset either, or when a holiday or Shabbat begins or ends. Only if the person asks about one of these, say that you do not know and that they can check. Never assume that a person keeps a faith, Shabbat or a holiday.";
 
 function clockOf(messages: ChatMessage[]) {
   return messages.filter((m) => m.role === "system" && m.content.startsWith(PREFIX));
@@ -458,6 +475,41 @@ async function withProdEnv<T>(run: () => Promise<T>): Promise<T> {
 }
 
 describe.serial("each attempt sends one fresh clock", () => {
+  test("every chat answer gets the save rule once, with and without cards", async () => {
+    for (const [cards, text, label] of [
+      [false, "Remind me at 8 to water the plants", ""],
+      [true, "Remind me at 8 to water the plants", "Keep as a task"],
+      [true, "תזכירי לי לקנות חלב", "לשמור כמשימה"],
+      [true, "Remind me what we said", ""],
+    ] as const) {
+      const attempts: ChatMessage[][] = [];
+      const provider = captureProvider(attempts, () => ({ content: "Okay." }));
+      await chatOp(A, { op: "ask", text, cards }, {
+        db: zoneDb({}), provider, env: provider.env,
+      });
+      expect(attempts).toHaveLength(1);
+      checkSaveRule(attempts[0], label);
+    }
+  });
+  test("built-in room replies get the same save rule once", async () => {
+    const attempts: ChatMessage[][] = [];
+    await withJobsEnv(async () => {
+      globalThis.fetch = captureProvider(attempts, () => ({ content: "Okay." })).fetch as typeof fetch;
+      const { builtin } = liveAdapters(A, zoneDb({}));
+      await builtin.send({
+        contract: "tempo-room/v1", roomId: B, to: "coach", verb: "chat", hop: 0,
+        from: { kind: "human", handle: "human" }, text: "Add milk", history: [], brief: null,
+      }, {
+        signal: new AbortController().signal,
+        agent: {
+          id: TASK, room_id: B, handle: "coach", display_name: "Coach", kind: "builtin",
+          connection_ref: null, model_label: null, status: "idle", timeout_s: 10,
+        },
+      });
+    });
+    expect(attempts).toHaveLength(1);
+    checkSaveRule(attempts[0]);
+  });
   test("plain chat reads the clock after lookups, as one system message", async () => {
     const attempts: ChatMessage[][] = [];
     let ms = NOW;
@@ -512,6 +564,7 @@ describe.serial("each attempt sends one fresh clock", () => {
       Date.now = real;
     }
     expect(attempts.length).toBeGreaterThanOrEqual(2);
+    attempts.forEach(messages => checkSaveRule(messages));
     expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
   });
@@ -545,6 +598,7 @@ describe.serial("each attempt sends one fresh clock", () => {
       }
     });
     expect(attempts.length).toBeGreaterThanOrEqual(2);
+    attempts.forEach(messages => checkSaveRule(messages));
     expect(clockOf(attempts[0])).toEqual([{ role: "system", content: KATHMANDU_2359 }]);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: KATHMANDU_0000 }]);
   });
@@ -649,6 +703,7 @@ describe.serial("each attempt sends one fresh clock", () => {
       Date.now = real;
     }
     expect(attempts.length).toBeGreaterThanOrEqual(2);
+    attempts.forEach(messages => checkSaveRule(messages));
     expect(clockOf(attempts[0])).toHaveLength(1);
     expect(clockOf(attempts[1])).toEqual([{ role: "system", content: AFTER_MIDNIGHT }]);
   });

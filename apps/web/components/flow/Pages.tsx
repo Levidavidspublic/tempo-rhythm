@@ -1,16 +1,18 @@
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
-import { FileText, LayoutTemplate } from "lucide-react";
+import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
 import { PageCoach } from "./editor/PageCoach";
+import { dateWords, taskDay } from "@/lib/projects/board";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { useEffect, useRef, createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { Timer } from "./Life";
 import type { CaptureDraft } from "./Capture";
 import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
 import { fail, type Period, type Row, reason, validId } from "@/lib/insforge/flow/contract";
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
-import { emptyPage, independent, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
+import { emptyPage, independent, mergeTaskChanges, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
@@ -23,6 +25,7 @@ import {
   Missing,
   Remove,
   Select,
+  Sheet,
   To,
   useFlow,
   value,
@@ -148,6 +151,18 @@ export function usePlannerText(
   defaults: Record<string, string> = {}
 ) {
   const drafts = useContext(Drafts);
+  // Quick add is mounted in both Tasks and Today. Signal a confirmed
+  // refresh to other visible windows without transmitting any row data.
+  const { rows, mock } = useFlow();
+  const previous = useRef(rows.tasks);
+  useEffect(() => {
+    const changed = previous.current !== rows.tasks;
+    previous.current = rows.tasks;
+    if (!changed || mock || scope !== "add:inbox" || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("tempo-page-tasks");
+    channel.postMessage("refresh");
+    channel.close();
+  }, [scope, mock, rows.tasks]);
   const key = "form:" + scope;
   const [edit, set] = useState(() => drafts?.pages.get(key));
   const [restored, show] = useState(Boolean(edit));
@@ -220,14 +235,16 @@ export function Prose({
   change,
   tick,
   blocks,
+  noteId,
 }: {
+  noteId?: string;
   blocks?: boolean;
   body: string;
   change?: (body: string) => void;
   tick?: (id: string) => void;
 }) {
   const { rows } = useFlow();
-  if (blocks && change) return <Blocks body={body} change={change} tick={tick} />;
+  if (blocks && change) return <Blocks noteId={noteId} body={body} change={change} tick={tick} />;
   return (
     <div className="stack">
       {parseTempoBlocks(body).map((s, i) => {
@@ -255,6 +272,7 @@ export function Prose({
           ) : (
             <div key={i} className="prose" dir="auto">
               <Markdown
+                remarkPlugins={[remarkGfm]}
                 skipHtml
                 disallowedElements={["img"]}
                 unwrapDisallowed
@@ -282,7 +300,7 @@ export function Prose({
             </h3>
           );
         return (
-          <label key={b.id} dir="auto">
+          <label key={b.id} dir="auto" data-tempo={JSON.stringify(b)}>
             <input
               type="checkbox"
               checked={b.data.status === "done"}
@@ -296,8 +314,58 @@ export function Prose({
     </div>
   );
 }
+// The shell reloads its rows after writes. On return from another tab read
+// the current note again, bringing the daily task list along with it.
+function usePageSnapshot(note: Note | undefined, daily: boolean) {
+  const { rows, client, uid, mock, readPlannedTasks } = useFlow();
+  const noteId = note?._id;
+  const [snapshot, update] = useState<{
+    base: typeof rows;
+    note?: Note;
+    tasks?: Row<"tasks">[];
+    failed?: boolean;
+  }>();
+  useEffect(() => {
+    let generation = 0;
+    async function read(foreground: boolean) {
+      const current = ++generation;
+      try {
+        const [notes, tasks] = await Promise.all([
+          foreground ? client.list(uid, "notes") : rows.notes,
+          daily ? readPlannedTasks() : undefined,
+        ]);
+        if (generation === current)
+          update({ base: rows, note: notes.find(n => n._id === noteId), tasks });
+      } catch {
+        if (generation === current) update({ base: rows, failed: true });
+      }
+    }
+    function refresh() {
+      if (!mock && !document.hidden) void read(true);
+    }
+    if (daily && !rows.tasks) void read(false);
+    const channel = !mock && typeof BroadcastChannel !== "undefined"
+      ? new BroadcastChannel("tempo-page-tasks") : undefined;
+    if (channel) channel.onmessage = () => { void read(true); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      generation++;
+      channel?.close();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
+  const active = snapshot?.base === rows ? snapshot : undefined;
+  return { note: active?.note ?? note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
+}
+
+function hasInlineTask(body: string) {
+  return parseTempoBlocks(body).some(p => p.kind === "valid" && p.block.type === "task");
+}
+
 export function MarkdownEditor({
-  note,
+  note: loaded,
   period,
   date,
 }: {
@@ -305,8 +373,9 @@ export function MarkdownEditor({
   period?: "daily" | "weekly";
   date?: string;
 }) {
-  const { update, create, run, go, remove, client, uid } = useFlow();
+  const { update, create, run, go, remove, client, uid, mock, day, cal } = useFlow();
   const drafts = useContext(Drafts);
+  const { note, tasks, failed } = usePageSnapshot(loaded, period === "daily");
   const scope = period ? `${period}:${date}` : `page:${note?._id}`;
   const [initial] = useState(() => {
     const draft = drafts?.pages.get(scope);
@@ -318,7 +387,9 @@ export function MarkdownEditor({
     return { base, draft };
   });
   const [title, name] = useState(initial.draft?.title ?? initial.base.title);
-  const [raw, set] = useState(initial.draft?.body ?? initial.base.body);
+  const [raw, set] = useState(() => initial.draft
+    ? mergeTaskChanges(initial.draft.base.body, initial.base.body, initial.draft.body)
+    : initial.base.body);
   // Give the editor and both save paths the same ids, even if the first
   // action on a legacy page is ticking the second copy.
   const body = useMemo(() => uniqueTaskIds(raw), [raw]);
@@ -329,6 +400,23 @@ export function MarkdownEditor({
     const prior = initial.draft?.base;
     return !!prior && (prior.body !== initial.base.body || prior.title !== initial.base.title);
   });
+  // Only react to a new snapshot, never to the old props between saving
+  // locally and the shell completing its follow-up read.
+  const seen = useRef(note);
+  useLayoutEffect(() => {
+    if (!note || seen.current === note) return;
+    seen.current = note;
+    if (note.body === saved.body && note.title === saved.title) return;
+    const clean = body === saved.body && title === saved.title;
+    if (!clean && (note.title !== saved.title ||
+        mergeTaskChanges(saved.body, note.body, saved.body) !== note.body)) {
+      resolveConflict(true);
+    }
+    name(clean ? note.title : title);
+    set(clean ? note.body : mergeTaskChanges(saved.body, note.body, body));
+    markSaved({ title: note.title, body: note.body });
+  }, [note, saved, body, title]);
+  const [tooLong, warn] = useState(false);
   useLayoutEffect(() => {
     if (!drafts || conflict) return;
     if (title !== saved.title || body !== saved.body || inline) {
@@ -340,18 +428,20 @@ export function MarkdownEditor({
   }, [drafts, scope, title, body, inline, saved, conflict]);
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
+  const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
     return (
       <section>
+        {dayTasks}
         <p>This page changed while you were away. Your draft is still here.</p>
-        <h2>{initial.base.title}</h2>
-        <Prose body={initial.base.body} />
+        <h2>{saved.title}</h2>
+        <Prose body={saved.body} />
         <h2>{title}</h2>
         <Prose body={body} />
         <Button onClick={() => resolveConflict(false)}>Continue editing my draft</Button>
         <Button onClick={() => {
-          name(initial.base.title);
-          set(initial.base.body);
+          name(saved.title);
+          set(saved.body);
           resolveConflict(false);
         }}>Use the saved page</Button>
       </section>
@@ -367,10 +457,30 @@ export function MarkdownEditor({
         <Prose body={body} />
       </>
     );
-  async function save(next: string) {
+  function taskInput(next: string) {
+    if (!note || mock || ![next, saved.body].some(hasInlineTask)) return;
+    return {
+      noteId: note._id, title, body: next, before: saved.body,
+      dueAt: cal.at(note.pageType === "daily" && note.date ? note.date : day, "12:00"),
+    };
+  }
+  function save(next: string) {
+    const input = taskInput(next);
+    const oversized = !!input && new TextEncoder().encode(
+      JSON.stringify({ ...input, op: "save_tasks" })
+    ).length > 512 * 1024;
+    warn(oversized);
+    if (oversized) return;
+    run(() => persist(next, input), () => {
+      markSaved({ title, body: next });
+      set(current => current === raw ? next : mergeTaskChanges(body, next, current));
+    });
+  }
+  async function persist(next: string, input: ReturnType<typeof taskInput>) {
     if (!title.trim() || parseTempoBlocks(next).some(part =>
       part.kind === "broken" && part.errorCode === "duplicate_id"
     )) return fail("validation");
+    if (input) return callFlow("pages", "save_tasks", input);
     if (note) return update("notes", note._id, { body: next, title });
     try {
       return await create("notes", {
@@ -392,6 +502,9 @@ export function MarkdownEditor({
   }
   return (
     <>
+      {failed && <p role="alert">Couldn’t refresh this page. Reload to try again.</p>}
+      {dayTasks}
+      {tooLong && <p role="alert">This page is too long to save in one go. Your draft is still here. Copy some text to another page, then try saving again.</p>}
       <div className="editor-head">
         <Field
           label="Title"
@@ -405,29 +518,17 @@ export function MarkdownEditor({
           </Button>
           <Button
             className="primary"
-            onClick={() =>
-              run(
-                () => save(body),
-                () => markSaved({ title, body })
-              )
-            }
+            onClick={() => save(body)}
           >
             Save page
           </Button>
         </div>
       </div>
       {(title !== saved.title || body !== saved.body) && <output>Unsaved changes</output>}
-      <Prose blocks
+      <Prose blocks noteId={note?._id}
         body={body}
         change={preview ? undefined : set}
-        tick={(id) =>
-          run(async () => {
-            const next = toggleBlock(body, id);
-            await save(next);
-            markSaved({ title, body: next });
-            set((current) => (current === raw ? next : current));
-          })
-        }
+        tick={(id) => save(toggleBlock(body, id))}
       />
       {note && <PageLinks id={note._id} body={body} change={preview ? undefined : set} />}
       {note && !plain && (
@@ -486,6 +587,35 @@ export function MarkdownEditor({
     </>
   );
 }
+function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
+  const { cal, day, run, tick } = useFlow();
+  const today = tasks.filter(task => task.status !== "cancelled" && taskDay(task, day, cal).day === date);
+  if (!today.length) return null;
+  return (
+    <section>
+      <h2>Tasks for this day</h2>
+      {today.map(task => (
+        <label key={task._id} className="row" onMouseDown={event => {
+          // Keep the text selection live while a pointer tick is saving.
+          if (document.activeElement?.matches(".milkdown .ProseMirror")) event.preventDefault();
+        }}>
+          <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
+          <bdi>{task.title}</bdi>
+          {task.dueAt != null && cal.date(task.dueAt) !== date && (
+            <small>{dateWords({ dueAt: task.dueAt, today: day, cal, compact: "list" })}</small>
+          )}
+        </label>
+      ))}
+    </section>
+  );
+}
+
+function UnopenedDayTasks({ date }: { date: string }) {
+  const { tasks, failed } = usePageSnapshot(undefined, true);
+  if (failed) return <p role="alert">Couldn’t load tasks for this day.</p>;
+  return tasks ? <DayTasks date={date} tasks={tasks} /> : null;
+}
+
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
   const { id, day, rows, mock, run } = useFlow();
   const [date, set] = useState(period === "weekly" ? (isoMonday(id) ?? week(day)) : day);
@@ -505,6 +635,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
         <bdi>{date}</bdi>
         <Button onClick={() => set(shift(date, diff))}>Next</Button>
       </div>
+      {needsDaily && <UnopenedDayTasks date={date} />}
       {needsDaily ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>
         Open daily page
       </Button> : <MarkdownEditor key={date} note={note} date={date} period={period} />}
@@ -514,6 +645,26 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
 export function Pages() {
   const { screen, rows, id, remove, create, day, go, run, update } = useFlow();
   const [query, set] = useState("");
+  const [peek, preview] = useState<Note>();
+  const closing = useRef(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!peek) opener.current?.focus({ preventScroll: true });
+  }, [peek]);
+  useEffect(() => {
+    if (!peek) return;
+    let timer: number | undefined;
+    const close = () => {
+      // Keep Close above the rows for the second tap of a double click.
+      if (closing.current) timer = window.setTimeout(() => preview(undefined), 300);
+      else preview(undefined);
+    };
+    window.addEventListener("popstate", close);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("popstate", close);
+    };
+  }, [peek]);
   const reflection = usePlannerText("new-reflection");
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
@@ -573,6 +724,14 @@ export function Pages() {
               <small dir="auto">{projectPageText(n.body).searchText.slice(0, 90)}</small>
             </span>
           </To>
+          <Button aria-label={`Preview ${n.title}`} aria-haspopup="dialog" onClick={event => {
+            closing.current = false;
+            opener.current = event.currentTarget;
+            history.pushState({ pagePreview: n._id }, "");
+            preview(n);
+          }}>
+            <Eye size={18} aria-hidden="true" />
+          </Button>
           {journal ? (
             <small>{n.date}</small>
           ) : (
@@ -588,11 +747,21 @@ export function Pages() {
           )}
         </div>
       ))}
+      {peek && (
+        <Sheet label={peek.title} close={() => {
+          if (closing.current) return;
+          closing.current = true;
+          history.back();
+        }}>
+          <div className="page-preview"><Prose body={peek.body} /></div>
+          <To screen="page" id={peek._id}>Open page</To>
+        </Sheet>
+      )}
     </>
   );
 }
 function Templates() {
-  const { screen, rows, id, draft, setDraft, go, day, create, run } = useFlow();
+  const { screen, rows, id, draft, setDraft, go, day, create, run, mock, cal } = useFlow();
   const [title, name] = useState("");
   const [text, set] = useState("");
   const blank = usePlannerText("new-page");
@@ -666,16 +835,15 @@ function Templates() {
         <Button
           className="primary"
           onClick={() =>
-            run(async () =>
-              go(
-                "page",
-                await create("notes", {
-                  title: page.title,
-                  body: independent(page.body),
-                  pageType: "plain",
-                })
-              )
-            )
+            run(async () => {
+              const body = independent(page.body);
+              const id = !mock && hasInlineTask(body)
+                ? (await callFlow<{ noteId: string }>("pages", "from_template", {
+                    title: page.title, body, before: "", dueAt: cal.at(day, "12:00"),
+                  })).noteId
+                : await create("notes", { title: page.title, body, pageType: "plain" });
+              go("page", id);
+            })
           }
         >
           Create page
