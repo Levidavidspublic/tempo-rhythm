@@ -1,9 +1,10 @@
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
-import { ASK_NAME, aboutMinutes, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
+import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
 import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { doseSentence } from "@/lib/ai/dose";
@@ -83,6 +84,7 @@ function Stuck() {
           tooBig: nextTooBig,
         }),
       });
+      if (typeof next.firstStep !== "string" || !next.firstStep.trim()) throw Error("Missing step");
       setDone(nextDone);
       setTooBig(nextTooBig);
       show(next);
@@ -115,6 +117,7 @@ function Stuck() {
   }
   const naming = step?.askNext === ASK_NAME;
   return (
+    <>
     <section className="coach-stuck" aria-busy={busy}>
       {step && (
         <div className="coach-step">
@@ -190,6 +193,8 @@ function Stuck() {
         </div>
       )}
     </section>
+    <HelpDoor failure={!!problem || fallbackStep(step?.firstStep)} />
+    </>
   );
 }
 

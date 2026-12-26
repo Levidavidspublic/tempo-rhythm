@@ -939,6 +939,7 @@ beforeAll(async () => {
     ],
   });
   if (!built.success) throw new AggregateError(built.logs);
+  // Keep the dialog bundle’s event helpers out of window, as in the app.
   captureBundle = await built.outputs[0].text();
   const executablePath = [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync);
   captureBrowser = await launchChrome({ executablePath, args: ["--no-sandbox"] });
@@ -1023,7 +1024,7 @@ async function openCaptureScreen(
     return route.fulfill({ json: { proposals: pending } });
   });
   await page.goto(`${captureOrigin}/`);
-  await page.addScriptTag({ content: captureBundle });
+  await page.addScriptTag({ type: "module", content: captureBundle });
   await page.getByLabel("What’s on your mind?").waitFor();
   return page;
 }
@@ -1287,7 +1288,7 @@ test("a folded edit and the box survive reload, failed load, retry and an answer
     await page.route("**/api/flow/capture", (route) =>
       route.fulfill({ status: 503, json: { error: "unavailable" } }), { times: 1 });
     await page.reload();
-    await page.addScriptTag({ content: captureBundle });
+    await page.addScriptTag({ type: "module", content: captureBundle });
     await page.getByRole("button", { name: "Try again" }).click();
     await see(box).toHaveValue("שכר דירה $ 900");
     await see(summary).toHaveText("From before (2)");
@@ -1315,7 +1316,7 @@ async function revisit(page: Page, busy = false) {
     document.body.append(fieldset);
     fieldset.append(document.querySelector("main")!);
   });
-  await page.addScriptTag({ content: captureBundle });
+  await page.addScriptTag({ type: "module", content: captureBundle });
   await page.getByLabel("What’s on your mind?").waitFor();
 }
 

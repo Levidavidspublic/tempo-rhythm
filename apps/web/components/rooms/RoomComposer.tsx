@@ -2,6 +2,7 @@
 // Room screens (contract P14): the message box. Typing @ opens the list of agents in the room;
 // Up / Down move, Enter or Tab adds `@handle `, Escape closes it. Enter sends, Shift+Enter is a new line.
 // Layout follows the mention references in the universal chat spec; the look is Tempo's own classes.
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -21,6 +22,7 @@ export type RoomComposerViewProps = {
   active: number;
   busy?: boolean;
   error?: string | null;
+  modelFailed?: boolean;
   textareaRef?: Ref<HTMLTextAreaElement>;
   onChange: (value: string, caret: number) => void;
   onCaret: (caret: number) => void;
@@ -135,6 +137,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
           </button>
         </div>
       </div>
+      {(error || props.modelFailed) && <HelpDoor failure reveal />}
       {error ? (
         <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
           {error}
@@ -149,6 +152,7 @@ export type RoomComposerProps = {
   agents: readonly MentionAgent[];
   busy?: boolean;
   error?: string | null;
+  modelFailed?: boolean;
   /** Starting text (tests and drafts). The caret starts at its end. */
   initialValue?: string;
   /** Sends the text. Resolve true to clear the box. */
@@ -160,6 +164,7 @@ export function RoomComposer({
   agents,
   busy,
   error,
+  modelFailed,
   initialValue = "",
   onSend,
 }: RoomComposerProps) {
@@ -216,6 +221,7 @@ export function RoomComposer({
       active={safeActive}
       busy={busy}
       error={error}
+      modelFailed={modelFailed}
       textareaRef={ref}
       onChange={(v, c) => {
         gate.reset();

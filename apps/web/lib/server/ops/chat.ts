@@ -29,7 +29,7 @@ import {
   splitMemory,
   statementOf,
 } from "../../ai/coach-memory";
-import { type StuckTask, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
+import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
 import { conversationDose, conversationRoute, emergencyAnswer } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
@@ -109,6 +109,7 @@ export type ChatReply =
   | {
       text: string;
       meta: AnswerMeta;
+      modelFailed?: true;
       intensityApplied: boolean;
       chatId: string | null;
       saved: boolean;
@@ -366,6 +367,7 @@ export async function chatOp(
   let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
+  let modelFailed = false;
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
@@ -398,6 +400,7 @@ export async function chatOp(
       return out.text;
     })).catch(ofMark);
     if (step === "") out = tempo;
+    else if (step) modelFailed = fallbackStep(step.firstStep);
     memory.text = words.own ?? (step ? stepReply(step) : fallback);
   } else {
     // P09: sources that match the question. A failed search just means no sources.
@@ -470,8 +473,10 @@ export async function chatOp(
     }
     if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];
-    if (got && !hasWords(got.came)) memory = { text: "", items: [], forget: [] };
-    else nothing = leaveMedicine(text);
+    if (got && !hasWords(got.came)) {
+      modelFailed = true;
+      memory = { text: "", items: [], forget: [] };
+    } else nothing = leaveMedicine(text);
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
@@ -534,6 +539,7 @@ export async function chatOp(
   return {
     text: answerText,
     meta: { model, intensity, byok: out.byok },
+    ...(modelFailed && { modelFailed: true as const }),
     intensityApplied: out.intensityApplied,
     chatId,
     saved,
