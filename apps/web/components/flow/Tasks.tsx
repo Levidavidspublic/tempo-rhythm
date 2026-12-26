@@ -2,7 +2,7 @@ import { isPractice } from "@/lib/insforge/flow/practice";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
-import { validDay } from "@/lib/insforge/flow/dates";
+import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { DatePicker } from "@/components/ui/date-picker";
 import { settleQuickAdd, unconfirmedMessage } from "@/lib/projects/send";
@@ -243,7 +243,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
         }} />
       {project || screen === "today" ? (
         <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
-          compact={screen === "today" && planned === day} />
+          compactLabel={screen !== "today" ? undefined : planned === day ? "Today"
+            : planned === shift(day, 1) ? "Tomorrow"
+            : new Date(planned).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} />
       ) : (
         <Field name="do" type="date" label="Day to work on it" value={planned} disabled={locked}
           onChange={(event) => changeDay(event.target.value)} />
