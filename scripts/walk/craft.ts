@@ -269,7 +269,10 @@ export const steps: AreaStep[] = [
               await expect(answer).toHaveCount(1);
               const saved = await rows`select content from messages where role='assistant' and user_id=${user.id}
                 and conversation_id in (select conversation_id from messages where user_id=${user.id} and content=${words})`;
-              expect(saved.map((row: { content: string }) => row.content)).toEqual([await answer.textContent()]);
+              // The whole answer is saved. The screen leaves out its source marks, and nothing else.
+              const seen = await answer.textContent();
+              expect(seen).not.toMatch(/\[S\d/);
+              expect(saved.map((row: { content: string }) => row.content.replace(/ ?\[S\d+\]/g, ""))).toEqual([seen]);
             }
             await expect(tab.getByText(/Waiting for Coach/)).toHaveCount(0);
             await expect(button("Your chats")).toBeEnabled();

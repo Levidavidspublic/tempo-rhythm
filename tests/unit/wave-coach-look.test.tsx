@@ -1,4 +1,5 @@
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { finishAnswer } from "../../apps/web/lib/sources/search";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import { route as medicineRoute } from "../../apps/web/lib/ai/dose";
 import { followUps, helpPhrases, roomNumbers } from "./help-phrases";
@@ -23,6 +24,7 @@ async function launchFixture() {
     import {Context} from "${web}/components/flow/ui";
     import {Coach, Chat} from "${web}/components/flow/Coach";
     import { Drafts, openDrafts } from "${web}/components/flow/Pages";
+    import {ProposalCard} from "${web}/components/flow/ProposalCard";
     import {Capture} from "${web}/components/flow/Capture";
     import {Jobs} from "${web}/components/flow/Jobs";
     import {RoomViewBody} from "${web}/components/rooms/RoomView";
@@ -34,7 +36,7 @@ async function launchFixture() {
     view.cal=calendar("UTC"); view.day=view.cal.date();
     const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={window.historyMessages ?? (window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
       onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
-    const Screen=({"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
+    const Screen=({"/proposal":()=> <ProposalCard area="capture" proposal={window.proposal}/>,"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
     view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
@@ -884,3 +886,97 @@ for (const screen of ["chat", "room"]) {
     } finally { await page.close(); }
   }, 30000);
 }
+
+test("Coach history keeps sources under the answer and lays out mixed Hebrew checklists", async () => {
+  const { browser, bundle, css } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const answer = finishAnswer("Go [S1-S3]. Try [S1; S2] again ([S1]). Yes [ S1 ] [S1 and S2] [S1 ו-S2] [S1, S2]. Press [", {
+    items: ["Guide", "Notes", "Plan"].map((name, i) => ({ ref: "S" + (i + 1), kind: "file", name, id: name, text: name })),
+    failed: [],
+  });
+  const chat = { id: "12345678-0000-4000-8000-000000000001", updatedAt: 1, title: "Menu" };
+  const turns = [
+    { id: "user", role: "user", content: "Keep [S1]", createdAt: 1 },
+    {
+      id: "reply", role: "assistant", createdAt: 2,
+      content: answer.text + " [S7] [S1, S9] [S1x] [S",
+      sources: answer.sources,
+      artifact: { kind: "openui", program: 'root = Checklist("Tempo: רשימה לבוקר [S1]", ["בחרו משימה", "שתו מים", "נוחו", "סיימו"])' },
+    },
+  ];
+  try {
+    await page.route("**/*", route => {
+      if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body:
+        `<style>*{box-sizing:border-box}body,fieldset{min-width:0;margin:0;padding:0}${css}</style><div class="tf" data-tempo-flow><fieldset></fieldset></div>` });
+      const { op, archived } = route.request().postDataJSON();
+      return route.fulfill({ json: op === "open" ? { chat: { turns } } : { chats: archived ? [] : [chat], proposals: [] } });
+    });
+    await page.goto("http://localhost:3321/chat");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await page.getByRole("button", { name: "Your chats" }).click();
+    await page.getByTitle("Menu").click();
+    const card = page.locator('[data-component="ChatChecklist"]');
+    await check(card).toBeVisible();
+    const reply = page.locator('[data-role="assistant"] .tp-msg__text');
+    const label = card.locator("label").first();
+    const box = await label.getByRole("checkbox").boundingBox();
+    const words = await label.locator(":scope > span").boundingBox();
+    const count = await card.getByText("0/4").boundingBox();
+    const title = await card.locator("strong").boundingBox();
+    expect({
+      user: await page.locator('[data-role="user"] .tp-msg__text').innerText(),
+      answer: await reply.innerText(),
+      item: await label.innerText(),
+      boxRight: box!.x >= words!.x + words!.width,
+      countLeft: count!.x + count!.width <= title!.x,
+      title: await card.locator("strong").innerText(),
+      chips: await page.locator('[data-component="SourceChips"] li').evaluateAll(nodes => nodes.map(n => n.getAttribute("data-ref"))),
+    }).toEqual({
+      user: "Keep [S1]", answer: "Go. Try again. Yes. Press [ [S7] [S1, S9] [S1x] [S", item: "בחרו משימה",
+      boxRight: true, countLeft: true, title: "Tempo: רשימה לבוקר [S1]", chips: ["S1", "S2", "S3"],
+    });
+    await check(page.locator('[data-component="SourceChips"]')).toContainText("Guide");
+    await page.evaluate(() => {
+      speechSynthesis.speak = utterance => { document.body.dataset.spoken = utterance.text; };
+    });
+    await page.locator('[data-component="ReadAloudButton"]').click();
+    expect(await page.evaluate(() => document.body.dataset.spoken)).toBe(await reply.innerText());
+    await label.click();
+    await check(card.getByText("1/4")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally { await page.close(); }
+}, 30000);
+
+test("Rooms keep literal brackets in finished replies and human text", async () => {
+  const { browser, bundle } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const replies = ['const items = [\n"a",\n"b"\n];', "press [", "keep [S1", "keep [S1, S", "literal [S1]"];
+  const messages = [
+    { id: "original", sender_kind: "human", body: "Keep [S1]" },
+    ...replies.map((body, i) => ({ id: String(i), sender_kind: "agent", body })),
+  ];
+  try {
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" }));
+    await page.goto("http://localhost:3321/room");
+    await page.addScriptTag({ content: "window.historyMessages=" + JSON.stringify(messages) });
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    await check(page.locator('[data-sender=human] .tp-small')).toHaveText("Keep [S1]");
+    expect(await page.locator('[data-sender=agent] .tp-small').allInnerTexts()).toEqual(replies);
+  } finally { await page.close(); }
+}, 30000);
+
+test("Capture preserves the words quoted in a proposal reason", async () => {
+  const { browser, bundle } = await fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const title = "Read [S1] again";
+  const why = `You wrote: “${title}”`;
+  try {
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" }));
+    await page.goto("http://localhost:3321/proposal");
+    const proposal = { title, why, kind: "task", status: "pending", payload: { title } };
+    await page.addScriptTag({ content: "window.proposal=" + JSON.stringify(proposal) });
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    expect(await page.locator("h3").innerText()).toBe(title);
+    expect(await page.locator("p.quiet").innerText()).toBe(why);
+  } finally { await page.close(); }
+}, 30000);

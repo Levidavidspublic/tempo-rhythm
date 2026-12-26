@@ -65,10 +65,9 @@ export function pickVoice(
   return voices.find((v) => match(v) && v.default) ?? voices.find(match) ?? null;
 }
 
-/** The text to say: no [S1] source tags, no Markdown marks, single spaces. */
+/** The text to say: no Markdown marks, single spaces. */
 export function spokenText(text: string): string {
   return text
-    .replace(/\[S\d+\]/g, "")
     .replace(/[*_`#>|~]/g, "")
     .replace(/\s+/g, " ")
     .trim();
