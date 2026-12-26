@@ -1,7 +1,7 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE } from "./dose-lines";
-import { AMOUNT_EN, AMOUNT_HE, asPills, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -17,8 +17,9 @@ const [TOOK_EN, TOOK_HE] = ["took|taken|had|used|drank|drunk|swallowed|finished|
 const TOOK = words(TOOK_EN, TOOK_HE);
 const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|overslept|slept in|twice|doubled?|(?:hours?|days?) ago|yesterday|mistake|accidentally|too early|mixed up|threw up|catch up|untouched|already (?:past|after|gone|\\d+|eight|nine|ten)|(?:it's|is|now|well|just) (?:past|after)|passed|(?:haven't|hasn't|not) (?:\\w+ )?taken|(?:was|were) (?:supposed|meant) to|should have", "שכחתי|שכחנו|נשכחה?|פספסתי|החמצתי|דילגתי|לדלג|איחרתי|איחור|מאוחר|התאחר\\p{L}*|פעמיים|כפולה?|להכפיל|הכפלתי|אתמול|בטעות|התבלבלתי|הקאתי|היית[יה]? (?:צריכה?|אמורה?)|כבר (?:אחרי|עבר\\p{L}*|\\d+|שמונה|תשע|עשר)|(?:השעה|הזמן) (?:\\p{L}+ ){0,4}(?:עבר|חלפ)\\p{L}*|עברה? ה(?:שעה|זמן)|לפני (?:[\\p{L}\\d]+ )?שע(?:ה|ות|תיים)");
 const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|did(?:n't| not)|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
-/** "Advil200mg" is three words. */
-const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ");
+const DOTTED_IU = new RegExp(`(?<=(?<!\\w)${NUMBER_EN}[ -]?)i ?\\.? ?u(?: ?\\.|(?!\\w))`, "g");
+/** "Advil200mg" is three words, and "I. U." behind a number is one. */
+const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ").replace(DOTTED_IU, "iu");
 const plain = (text: string, mark = " ") => apart(
   /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? text.replace(/\s+/g, " ").trim().toLowerCase() : text
     .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
