@@ -7,7 +7,7 @@
 // P11: an answer may end with one OpenUI block. It leaves the text and is saved, with the chips, on the
 // answer (`chat_extras`, insforge/migrations/20261221070000_tempo-chat-extras.sql); a reopened chat
 // gets both back. Tempo's own guides join the search (lib/knowledge/seed.ts).
-// Coach area: every answer sees what the person asked Tempo to remember. A screen that sends `cards` also gets
+// Coach area: every answer that a model gives sees the person's list and day (lib/ai/coach-day.ts), and what they asked Tempo to remember. A screen that sends `cards` also gets
 // proposals for new facts and questions about facts to forget; nothing is saved here. "I'm stuck" gets one
 // small step (lib/ai/coach-stuck.ts). Both follow the person's accountability dial (lib/ai/coach-dial.ts). A turn that a corrected or
 // forgotten fact came from, or that holds its wording, stays out of the prompt. So does every file, chat, task and
@@ -16,6 +16,7 @@
 import type { NextRequest } from "next/server";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
+import { daySnapshot } from "../../ai/coach-day";
 import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
 import {
   askedToRemember,
@@ -413,7 +414,7 @@ export async function chatOp(
       const hits = await Promise.all((kept(raw.hits) as Hit[]).map((hit) => wholeHit(u, hit, deps)));
       return { ...raw, hits: medicineFree(hits), failed: medicineFree(kept(raw.failed)) };
     };
-    const [sources, { known, dial }] = await Promise.all([
+    const [sources, { known, dial }, day] = await Promise.all([
       searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
         async (raw) => {
@@ -422,6 +423,7 @@ export async function chatOp(
         },
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
+      daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), clockNow.zone, guard),
     ]);
     // Tempo's own guides too: also their text can say the same as a fact that is gone.
     const { wordings } = await guard();
@@ -439,6 +441,7 @@ export async function chatOp(
       ARTIFACT_PROMPT,
       cards ? MEMORY_PROMPT : null,
       memoryMessage(known),
+      day,
       contextMessage(found),
     ].filter((content) => content !== null);
     // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).

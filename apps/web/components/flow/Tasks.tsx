@@ -12,6 +12,7 @@ import { settleQuickAdd, unconfirmedMessage } from "@/lib/projects/send";
 import { addTask, liveStore, readTask } from "@/lib/projects/store";
 import { dateWords } from "@/lib/projects/board";
 import { matches } from "@/lib/projects/match";
+import { open, ordered } from "@/lib/today/order";
 import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
 import { usePlannerText } from "./Pages";
@@ -35,16 +36,7 @@ import {
 
 type Task = Row<"tasks">;
 type Note = Row<"notes">;
-const weight = { high: 0, medium: 1, low: 2 };
-export function ordered(a: Task, b: Task) {
-  return (
-    Number(b.flexibility === "fixed") - Number(a.flexibility === "fixed") ||
-    weight[a.priority] - weight[b.priority] ||
-    a.createdAt - b.createdAt ||
-    a._id.localeCompare(b._id)
-  );
-}
-export const open = (task: Task) => task.status === "todo" || task.status === "in_progress";
+export { open };
 export function Tasks() {
   const { screen, rows, id } = useFlow();
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");

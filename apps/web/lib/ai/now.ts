@@ -228,7 +228,7 @@ function rowOf(out: Record<string, unknown>): SavedZone {
  * The clock of one thing a person started. The browser's zone is saved once, at the first line, so a late retry
  * never writes over what another tab said since. The time is read again for every line.
  */
-export function personClock(db: ClockDb, u: string, browser: unknown): () => Promise<string> {
+export function personClock(db: ClockDb, u: string, browser: unknown): (() => Promise<string>) & { zone: () => Promise<{ zone: string; known: boolean }> } {
   let sent = presentZone(browser);
   let kept: Promise<unknown> | undefined;
   const keep = async () => {
@@ -241,13 +241,18 @@ export function personClock(db: ClockDb, u: string, browser: unknown): () => Pro
       // The zone row is still read below.
     }
   };
-  return async () => {
+  const read = async () => {
     kept ??= keep();
     await kept;
     const row = await db("flow_reach", { u, op: "zone", a: {} }).then(rowOf, () => ({}));
-    const { zone, known } = pickZone(row, sent);
+    return pickZone(row, sent);
+  };
+  const line = async () => {
+    const { zone, known } = await read();
     return nowLine(Date.now(), zone, known);
   };
+  /** The zone of the line, for what else is told about this person's day. */
+  return Object.assign(line, { zone: read });
 }
 
 /** Jobs with no browser. The claim says which zone, and whether it is known. */

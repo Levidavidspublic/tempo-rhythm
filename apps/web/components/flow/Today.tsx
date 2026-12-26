@@ -7,20 +7,19 @@ import { AboutDay, BesideDate } from "@/components/today/MoodPick";
 import type { RuleItem } from "@/components/today/rule";
 import { Safe } from "@/components/today/Safe";
 import { Fold, type Task, TaskLine } from "@/components/today/TaskLine";
-import { threeThings } from "@/components/today/three";
 import { useMessage } from "@/components/today/use-message";
 import { Card } from "@/components/ui/card";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { PlanWithMe } from "@/lib/self/PlanWithMe";
-import { dayLists } from "@/lib/projects/board";
 import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
+import { ADDED, open, todayLists } from "@/lib/today/order";
 import { HabitStrip } from "./Life";
 import { BlockEditor, callToday, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
-import { open, ordered, QuickAdd } from "./Tasks";
+import { QuickAdd } from "./Tasks";
 import { Button, Links, levels, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
@@ -115,7 +114,6 @@ function CoachSays({ children, resting }: { children: string; resting: boolean }
   );
 }
 
-const added = 10 * 60000;
 // "Show the full day" holds while the app is open. The mood that made the day small is not changed.
 let shownFull = "";
 
@@ -137,8 +135,14 @@ export function Today() {
   const column = useOneColumn();
   const phone = usePhone();
 
-  const active = rows.tasks.slice().sort(ordered).filter(open);
-  const { current, earlier } = dayLists(active, day, cal);
+  const plan = rows.day_plans.find((r) => r.localDate === day);
+  const top = plan?.topTaskIds ?? [];
+  const kept = useRef<{ day: string; ids: string[] }>({ day, ids: [] });
+  const { active, current, earlier, finished, working, three, fresh, rest } = todayLists({
+    tasks: rows.tasks, top, day, cal, opened,
+    focus: focus && !focus.stopped ? focus.taskId : null,
+    kept: kept.current.day === day ? kept.current.ids : [],
+  });
   const moved = change?.day === day && active.find((t) => t._id === change.id);
   function schedule(task: Task, doOn: string | null) {
     // Even a matching day needs the version check. Another tab may have moved it.
@@ -153,29 +157,12 @@ export function Today() {
       });
     });
   }
-  const finished = rows.tasks
-    .filter((r) => r.status === "done" && r.completedAt != null && cal.date(r.completedAt) === day)
-    .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
-  const plan = rows.day_plans.find((r) => r.localDate === day);
-  const top = plan?.topTaskIds ?? [];
-  const working =
-    current.find((t) => t._id === focus?.taskId && !focus.stopped) ??
-    current.find((t) => t.status === "in_progress");
-  const kept = useRef<{ day: string; ids: string[] }>({ day, ids: [] });
-  const three = threeThings({
-    open: current, done: finished, top, current: working?._id,
-    kept: kept.current.day === day ? kept.current.ids : [],
-  });
   const ids = three.map((t) => t._id).join();
   useEffect(() => {
     // The first look at the day also waits for the server, so the places are kept from the first full page.
     kept.current = { day, ids: ids ? ids.split(",") : [] };
   }, [day, ids]);
   const next = working ?? three.find(open);
-  const others = current.filter((t) => !three.includes(t));
-  // What was added a moment ago stays in sight, so it is never lost among the rest.
-  const fresh = others.filter((t) => t.createdAt > opened - added);
-  const rest = others.filter((t) => !fresh.includes(t));
 
   const asked = isSmall && shownFull === uid + day;
   const full = !isSmall || asked;
@@ -250,7 +237,7 @@ export function Today() {
   useEffect(() => {
     if (!opens) showMessage(false);
   }, [opens]);
-  const arrived = current.filter((t) => t.createdAt > opened - added && t._id !== first?.id);
+  const arrived = current.filter((t) => t.createdAt > opened - ADDED && t._id !== first?.id);
 
   if (loading)
     return (
