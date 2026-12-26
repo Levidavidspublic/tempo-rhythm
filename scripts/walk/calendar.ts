@@ -62,15 +62,14 @@ async function hold(
 }
 
 async function closeTab(page: Page) {
+	// Capture the caller now. A stack created inside the timer loses the step.
+	const timeout = new Error("Calendar tab close timed out after 15 seconds");
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		await Promise.race([
 			page.close(),
 			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new Error("Calendar tab did not close in 15 seconds")),
-					15000,
-				);
+				timer = setTimeout(() => reject(timeout), 15000);
 			}),
 		]);
 	} finally {
@@ -1014,6 +1013,12 @@ async function noQuestion(page: Page) {
 
 		assert.equal(question, "");
 		assert.deepEqual(remaining, []);
+		// The intercepted 204 leaves the session intact. Closing while the
+		// popup navigates to the signed-in welcome screen can stall Chromium.
+		await Promise.all([
+			probe.waitForURL("**/sign-in"),
+			probe.getByRole("heading", { name: "Welcome back", exact: true }).waitFor(),
+		]);
 	} finally {
 		await closeTab(probe);
 	}
@@ -1148,10 +1153,10 @@ for (const [i, kind] of [
 					await check();
 					assert.deepEqual([time, length], [cal.time(start), "60"]);
 				}
-				if (kind === "length") {
+				if (kind === "length" || kind === "elsewhere") {
 					const [row] =
 						await rows`select duration_minutes from time_blocks where user_id=${user.id} and title=${title}`;
-					assert.equal(row.duration_minutes, 75);
+					assert.equal(row.duration_minutes, kind === "length" ? 75 : 60);
 				}
 				// The backend verifies the account after the HTTP write returns.
 				// Check confirmation in the original tab before copying it for Sign out.
@@ -2375,6 +2380,17 @@ for (const step of steps) {
 		walking = step.name;
 		await closeLeftOpen(w.page);
 		await w.flow("calendar");
-		await run(w);
+		try {
+			await run(w);
+		} catch (error) {
+			// The shared runner omits values. Only show assertion diffs from
+			// this walk's synthetic calendar data, never arbitrary errors.
+			if (
+				error instanceof assert.AssertionError ||
+				(error instanceof Error && "matcherResult" in error)
+			)
+				console.error(walking, error.stack);
+			throw error;
+		}
 	};
 }
