@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/components/providers/ThemeProvider";
+import { HelpLink } from "@/components/help/HelpLink";
+import { GUIDE_FILE, isHelpScreen } from "@/components/help/text";
 import { routes, screenName, type Screen } from "./routes";
 import { Button } from "./ui";
 
@@ -107,6 +109,7 @@ export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
         <span className="tag">Daily</span>
         {/* Today puts the feeling here, so it can never lie on the date. */}
         <div className="day-slot" />
+        {isHelpScreen(screen) && <HelpLink name={GUIDE_FILE[screen]} />}
       </div>
     );
   }
@@ -114,6 +117,7 @@ export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
     <div className="page-head">
       {screen !== "onboarding" && <p className="eyebrow">{crumb}</p>}
       <h1 className="display">{screenName(screen)}</h1>
+      {isHelpScreen(screen) && <HelpLink name={GUIDE_FILE[screen]} />}
     </div>
   );
 }
