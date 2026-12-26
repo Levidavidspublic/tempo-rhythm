@@ -11,7 +11,7 @@ begin
     raise exception 'Reconcile new receipts before restoring habit history';
   end if;
   -- Put the original table (including its identity sequence) back in service.
-  execute format('alter table public.habit_entries rename to %I','_to_delete_empty_entries_'||tag);
+  execute format('alter table public.habit_entries rename to %I','_to_delete_habit_entries_'||tag);
   execute format('alter index public.habit_entries_day rename to %I','_to_delete_empty_day_'||tag);
   alter table public.habit_entries_undo rename to habit_entries;
   alter index public.habit_entries_day_undo rename to habit_entries_day;
