@@ -42,7 +42,9 @@ export function fakePlan(messages: readonly ChatMessage[]): string {
   // A task they call by their own word goes first, with that word in the reason.
   const named = own.filter(({ word }) => said.toLowerCase().includes(word.toLowerCase()));
   const nameOf = (text: string) => named.find(({ meaning }) => about(text, meaning))?.word;
-  const order = [...tasks.filter((t) => nameOf(t.text)), ...tasks.filter((t) => !nameOf(t.text))].slice(0, 3);
+  // Someone new has no task yet. Then the first thing they wrote becomes one card.
+  const wish = /on my mind:\s*([^\n.!?]+)/.exec(said)?.[1].trim().slice(0, 100);
+  const order: { tag: string | null; text: string }[] = !tasks.length ? (wish ? [{ tag: null, text: wish }] : []) : [...tasks.filter((t) => nameOf(t.text)), ...tasks.filter((t) => !nameOf(t.text))].slice(0, 3);
   let next = 0;
   const items = order.flatMap((task) => {
     const rules = later.filter(({ what }) => about(task.text, what));
@@ -53,7 +55,7 @@ export function fakePlan(messages: readonly ChatMessage[]): string {
     next = start + minutes + 5;
     const word = nameOf(task.text);
     return [{
-      task: task.tag, title: null, start: clock(start), minutes,
+      task: task.tag, title: task.tag ? null : task.text, start: clock(start), minutes,
       why: word ? `“${word}” first, one small piece of it.` : rules.length ? "This is the time of day that suits you for it." : "A clear thing to finish today.",
       uses: [...base, ...rules.map((r) => r.tag), ...(skill ? [skill.tag] : [])],
     }];

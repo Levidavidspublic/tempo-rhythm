@@ -183,6 +183,9 @@ async function readDay(date: string, today: string, zone: string) {
   return { day, list };
 }
 const openDays = new Set<{ of: string; take: (next: Awaited<ReturnType<typeof readDay>>) => void }>();
+/** A card the person can say yes to: it waits, it has a real id, and a time. */
+const canAccept = (p: Proposal) => p.status === "pending" && typeof p.id === "string" && p.id.trim() !== "" &&
+  Number(p.payload.endsAtMs) > Number(p.payload.startsAtMs);
 /** Reads today again for whatever screen of it is open by then. Gives the cards that wait there for a yes. */
 export async function refreshDay(uid: string, today: string, zone: string) {
   const key = [uid, today, zone].join();
@@ -190,7 +193,7 @@ export async function refreshDay(uid: string, today: string, zone: string) {
   const before = [...openDays].filter((one) => one.of === key);
   const next = await readDay(today, today, zone);
   for (const one of before) if (openDays.has(one)) one.take(next);
-  return next.list.filter((p) => p.status === "pending" && cardDeadline(p) > Date.now());
+  return next.list.filter((p) => canAccept(p) && cardDeadline(p) > Date.now());
 }
 
 export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
@@ -346,6 +349,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
     );
   return {
     mood: feeling(), feeling, proposals, undo, state, loading, steps, isSmall,
+    /** The cards on the screen now that wait for a yes. */
+    waiting: state ? cards.filter(canAccept) : [],
     /** The first idea that waits for a yes. */
     idea: cards.find((p) => p.status === "pending"),
     // Before the day is known there is only its shape: never the full page for a moment.

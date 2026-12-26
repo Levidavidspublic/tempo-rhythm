@@ -222,6 +222,20 @@ export const steps: AreaStep[] = [
       await expect.poll(async () => [await count(w, "memories"), await count(w, "self_words"), await count(w, "connect_skills")]).toEqual([0, 0, 0]);
       const seconds = (from: number, to: number) => ((to - from) / 1000).toFixed(1);
       console.log(`INFO ${w.width} 200 memories, 36 words and rules, 20 skills: list and save ${seconds(start, saved)} s, undo ${seconds(saved, Date.now())} s`);
+      // Someone new has no task yet: one card, from what they wrote. After the last card nothing says that there is a plan.
+      await w.rows`update tasks set deleted_at = 2 where user_id = ${w.user.id} and deleted_at is null`;
+      await w.flow("today");
+      await w.button("Plan my day with me").click();
+      await w.page.getByLabel("What is on your mind? (optional)").fill("Glaze the saffron bowls for an hour before lunch");
+      await w.button("Make a plan").click();
+      const note = w.page.getByText("Here is a plan for today.");
+      await note.waitFor();
+      await expect(w.page.locator(cards)).toHaveCount(1);
+      assert.equal((await waiting(w))[0].title, "Glaze the saffron bowls for an hour before lunch");
+      await w.page.locator(cards).getByRole("button", { name: "Reject", exact: true }).click();
+      await expect(w.page.locator(cards)).toHaveCount(0);
+      await expect(note).toHaveCount(0);
+      await w.rows`update tasks set deleted_at = null where user_id = ${w.user.id} and deleted_at = 2`;
       assert.equal((await plan(w)).length, 3);
     },
   },

@@ -100,7 +100,7 @@ export function Today() {
   const [hint, remember] = useState<{ day: string; taskId: string; text: string }>();
   const [block, edit] = useState<Row<"time_blocks"> | null>(null);
   const [, redraw] = useState(0);
-  const { feeling, proposals, small, undo, state, loading, steps, isSmall, idea } =
+  const { feeling, proposals, small, undo, state, loading, steps, isSmall, idea, waiting: undecided } =
     useDay(day, hint?.day === day ? hint : undefined, block !== null, () => { shownFull = ""; });
   const [skipped, setSkipped] = useState(0);
   const [struck, strike] = useState<string[]>([]);
@@ -381,7 +381,7 @@ export function Today() {
       </section>
       <div className="today-rest">
         <Safe what="the messages"><Reminders /></Safe>
-        {!mock && <Safe what="planning with you"><PlanWithMe day={day} /></Safe>}
+        {!mock && <Safe what="planning with you"><PlanWithMe day={day} cards={undecided} /></Safe>}
         {proposals}
         <section>
           <h2>Habits</h2>

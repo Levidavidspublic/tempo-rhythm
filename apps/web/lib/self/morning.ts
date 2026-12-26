@@ -7,12 +7,12 @@ import type { SessionDrafts } from "@/components/flow/Pages";
 export type Morning = {
   text: string;
   opened: boolean;
-  /** What the page says under the form. */
-  note: string;
+  /** What the last answer was. The page works out from this, and from the cards it shows, what it says. */
+  answer?: { day: string; is: "plan" | "waiting" | "full" | "empty" | "lost"; ids?: string[]; cut?: boolean };
   /** The words went out, and the answer is not here yet. */
   asking: boolean;
 };
-const START: Morning = { text: "", opened: false, note: "", asking: false };
+const START: Morning = { text: "", opened: false, asking: false };
 let held: { person: string; drafts: SessionDrafts; morning: Morning } | undefined;
 const heard = new Set<() => void>();
 const hear = (tell: () => void) => {

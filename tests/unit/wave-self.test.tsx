@@ -429,6 +429,12 @@ describe("the plan", () => {
     expect(within[0].why).toContain("“the walrus”");
     expect(without.some((i) => i.why?.includes("walrus"))).toBe(false);
   });
+  test("without any task the pretend model makes one card from the words, and none without words", async () => {
+    const plan = (text: string) => makePlan(given({ tasks: [], memories: [], skills: [], words: null, text }), async (messages) => fakePlan(messages));
+    const wish = "Glaze the saffron bowls for an hour before lunch";
+    expect((await plan(`${wish}. Then rest.`))?.items.map((i) => [i.title, i.taskId])).toEqual([[wish, null]]);
+    expect(await plan("")).toBeNull();
+  });
   test("an answer with a thought, a fence or a tag in the reason is still read", () => {
     const read = readPlan(`<think>{"items":[]} hmm</think>Here:\n\`\`\`json\n${answer(item({ why: "Good [M1] now", uses: ["M1", "[K1]", "M99", 3] }))}\n\`\`\``, given());
     expect(read.problems).toEqual([]);
@@ -1020,9 +1026,12 @@ const todayPage = `
         s.lists = (s.lists ?? 0) + 1;
         const day = b.from.id.slice(6), at = cal.at(day, "16:00");
         if (!s.card) return J({ proposals: [] });
-        return J({ proposals: [{ id: "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: "pending", createdAt: 1, undoUntil: null,
+        return J({ proposals: [s.last = { id: s.noId ? undefined : "c-" + day, kind: "block", title: s.card, confidence: .75, why: null, from: b.from, status: s.saved ? "accepted" : "pending", createdAt: 1, undoUntil: s.saved ? Date.now() + 600000 : null,
           payload: { title: s.card, localDate: day, startMinute: 960, durationMinutes: 15, startsAtMs: at, endsAtMs: at + 900000 } }] });
       }
+      // The person decides: a refused card is gone, an accepted one can be undone for a while.
+      if (b.op === "proposals.reject") { s.card = ""; return J({ proposal: { ...s.last, status: "rejected" } }); }
+      if (b.op === "proposals.accept") { s.saved = true; return J({ proposal: { ...s.last, status: "accepted", undoUntil: Date.now() + 600000 } }); }
     }
     if (u.endsWith("/habits")) return J({ day: cal.date(), items: [], removed: [], keep: null, seen: null, mood: null, blocks: [] });
     if (u.endsWith("/reach")) return J(b.op === "inbox" ? { items: [] } : { settings: { timezone: zone, pausedUntil: null }, here: false });
@@ -1035,7 +1044,10 @@ const todayPage = `
     await client.create(uid, "user_preferences", { timeZone: zone, theme: "light" });
     // Practice has one id for everyone. Here each person has their own, in front of the same practice client.
     const own = name === "Dana" ? uid : "00000000-0000-4000-8000-00000000000b";
-    const asOwn = new Proxy(client, { get: (all, key) => typeof all[key] === "function" ? (...given) => key === "list" && s.unread ? Promise.reject(new TypeError("lost")) : all[key](...given.map((one) => (one === own ? uid : one))) : all[key] });
+    const list = client.list;
+    client.list = (...given) => s.unread ? Promise.reject(new TypeError("lost")) : list(...given);
+    // The first person has the practice client itself, so Quick add saves.
+    const asOwn = own === uid ? client : new Proxy(client, { get: (all, key) => typeof all[key] === "function" ? (...given) => all[key](...given.map((one) => (one === own ? uid : one))) : all[key] });
     root ??= createRoot(document.body.appendChild(document.createElement("div")));
     return { signOut, session: { status: "approved", client: asOwn, account: { ...account, user: { ...account.user, id: own } } } };
   };
@@ -1125,6 +1137,20 @@ describe("Plan my day with me keeps the words", () => {
       await reopen(page);
       await screen(field).toHaveValue(said);
     }, { mood: 2 });
+  }, 60_000);
+  test("the next day comes with its own card, and the words stay", async () => {
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      await page.getByLabel("Quick add").fill("Tape");
+      await press(page, "Add task");
+      await screen(page.getByText("Tape", { exact: true }).first()).toBeVisible();
+      await screen(field).toHaveValue(said);
+      await page.evaluate(() => Object.assign((window as Win).s, { card: "Call dentist" }));
+      await page.clock.fastForward(24 * 3_600_000);
+      await screen(page.getByRole("heading", { name: "Call dentist" }).first()).toBeVisible();
+      await screen(field).toHaveValue(said);
+    });
   }, 60_000);
   const stored = (page: Page) => page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
   /** Does the page ask before a reload? */
@@ -1396,6 +1422,94 @@ describe("Plan my day with me keeps the words", () => {
       await page.getByText("Some cards still wait for your yes or no.", { exact: false }).waitFor();
       await screen(field).toHaveValue(said);
     }, { card: "", plan: { proposals: [{ id }, null] } });
+  }, 90_000);
+  test("a card without a real id is no plan: it can't be accepted, and the words stay", async () => {
+    await on(async (page, field) => {
+      await reopen(page);
+      await field.fill(said);
+      await set(page, { card: "Walk at four" });
+      await press(page, "Make a plan");
+      await page.getByText("No plan came back.", { exact: false }).waitFor();
+      await screen(page.getByText("Here is a plan", { exact: false })).toHaveCount(0);
+      await screen(field).toHaveValue(said);
+      expect(await asks(page)).toBe(true);
+    }, { card: "", noId: true, plan: { proposals: [null] } });
+  }, 60_000);
+  test("what is said about cards goes with the last of them", async () => {
+    const done = (page: Page) => page.getByText("Here is a plan for today.", { exact: false });
+    const wait = (page: Page) => page.getByText("Some cards still wait", { exact: false });
+    const made = async (page: Page, field: ReturnType<Page["getByLabel"]>, note = done) => {
+      await reopen(page);
+      await field.fill(said);
+      await set(page, { card: "Walk at four" });
+      await press(page, "Make a plan");
+      await note(page).waitFor();
+      await screen(card(page)).toBeVisible();
+    };
+    const without = async (page: Page, note = done) => {
+      await screen(card(page)).toHaveCount(0);
+      await screen(note(page)).toHaveCount(0);
+      await page.getByRole("button", { name: "Suggest my day" }).waitFor();
+    };
+    const add = async (page: Page) => {
+      await page.getByLabel("Quick add").fill("Tape");
+      await press(page, "Add task");
+    };
+    const cases: [string, object, (page: Page, field: ReturnType<Page["getByLabel"]>) => Promise<void>][] = [
+      ["reject", {}, async (page, field) => {
+        await made(page, field);
+        await press(page, "Reject");
+        await without(page);
+      }],
+      ["accept", {}, async (page, field) => {
+        await made(page, field);
+        await press(page, "Accept");
+        await page.getByText("Saved", { exact: false }).first().waitFor();
+        await screen(done(page)).toHaveCount(0);
+      }],
+      ["the hour passes", {}, async (page, field) => {
+        await made(page, field);
+        await page.clock.fastForward(6 * 3_600_000);
+        await without(page);
+      }],
+      ["small and full, and the hour passes", { mood: 2 }, async (page, field) => {
+        await press(page, "Show the full day");
+        await made(page, field);
+        await press(page, "Back to the small day");
+        await page.clock.fastForward(6 * 3_600_000);
+        await press(page, "Show the full day");
+        await without(page);
+      }],
+      ["another tab", {}, async (page, field) => {
+        await made(page, field);
+        await set(page, { card: "" });
+        await add(page);
+        await without(page);
+      }],
+      ["waiting, then reject", { plan: { waiting: true } }, async (page, field) => {
+        await made(page, field, wait);
+        await press(page, "Reject");
+        await without(page, wait);
+        await screen(field).toHaveValue(said);
+      }],
+      ["back from Tasks", { holdPlan: true }, async (page, field) => {
+        await reopen(page);
+        await field.fill(said);
+        await press(page, "Make a plan");
+        await asked(page);
+        await at(page, "/tasks");
+        await page.getByRole("heading", { name: "Tasks", exact: true }).first().waitFor();
+        const read = await page.evaluate(() => (window as Win).s.lists);
+        await answer(page, { card: "Walk at four" });
+        await page.waitForFunction((n) => (window as Win).s.lists > n, read);
+        await screen.poll(() => asks(page)).toBe(false);
+        await set(page, { card: "" });
+        await at(page, "/today");
+        await without(page);
+      }],
+    ];
+    const wrong = (await Promise.all(cases.map(([name, start, run]) => on(run, { card: "", ...start }).then(() => "", (e) => `${name}: ${String(e).slice(0, 200)}`)))).filter(Boolean);
+    expect(wrong).toEqual([]);
   }, 90_000);
   test("a plan from elsewhere, and one whose answer got lost, is shown and can be decided on", async () => {
     for (const how of [{ plan: { waiting: true } }, { lost: true }])
