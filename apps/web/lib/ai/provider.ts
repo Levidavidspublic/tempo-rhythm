@@ -19,6 +19,8 @@ export type ChatInput = {
   intensity: Intensity;
   messages: ChatMessage[];
   json?: boolean;
+  /** One request and no second try, to the provider that gave this answer, and as it took it. */
+  once?: Pick<ChatOutput, "provider" | "intensityApplied">;
   maxTokens?: number;
   signal?: AbortSignal;
 };
@@ -249,10 +251,10 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
 async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
   const price = priceFor(model);
   const timeoutMs = INTENSITY_SETTINGS[input.intensity].timeoutMs;
-  let withReasoning = price.reasoning;
-  let sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, withReasoning), timeoutMs, input.signal);
+  let withReasoning = price.reasoning && input.once?.intensityApplied !== false;
+  let sent = await (input.once ? postOnce : postWithRetry)(deps, ep, "/chat/completions", buildChatBody(input, model, withReasoning), timeoutMs, input.signal);
   // The endpoint refused the intensity field: drop it once and say so on the answer.
-  if (!sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
+  if (!input.once && !sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
     withReasoning = false;
     sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, false), timeoutMs, input.signal);
   }
@@ -277,8 +279,9 @@ export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Pro
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   // BYOK: the user's own key only, never a silent switch to Amit's keys.
   if (own) return chatOn(deps, own, input, model);
-  const endpoints = builtinEndpoints(deps.env);
-  if (endpoints.length === 0) throw new ProviderError("no_provider");
+  const all = builtinEndpoints(deps.env);
+  if (all.length === 0) throw new ProviderError("no_provider");
+  const endpoints = input.once ? [all.find((ep) => ep.provider === input.once?.provider) ?? all[0]] : all;
   let last: unknown = null;
   for (const ep of endpoints) {
     try {

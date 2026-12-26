@@ -104,11 +104,19 @@ export const askedToForget = (text: string) => /^\s*(?:please\s+)?forget\s+(\S[\
 export type MemoryAnswer = { text: string; items: ProposalItem[]; forget: Fact[] };
 
 const ASKS = /\?[?!]*["”'’)]*$/;
+/** The fact behind "remember that" up to its first closing question. That part says whether it is about a dose. */
+export function statementOf(said: string): string {
+  const fact = askedToRemember(said) ?? said;
+  const all = sentencesIn(fact);
+  let end = all.length;
+  while (end > 1 && ASKS.test(all[end - 1].text)) end--;
+  return end < all.length ? fact.slice(0, all[end].start) : fact;
+}
 /**
  * The fact behind "remember that" when it names a medicine: all of it, as one. Only questions behind it that name none are
  * left out, such as "OK?". No fact when the request itself is a question.
  */
-export function ownMedicine(said: string): string {
+function ownMedicine(said: string): string {
   let fact = askedToRemember(said) ?? said;
   if (!namesMedicine(fact)) return "";
   const [first, ...rest] = sentencesIn(fact);

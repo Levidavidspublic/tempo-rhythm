@@ -1,6 +1,7 @@
 import { chatWithBudget, rpcLedger } from "../ai/budget";
 import { userEndpointResolver } from "../ai/byok";
 import { wholeSentences } from "../ai/cut";
+import { MarkError } from "../ai/dose-lines";
 import { doseSentence, doseTalk, leaveMedicine, saysMedicine, withoutMedicine } from "../ai/dose";
 import { personClock, withFreshClock, workClock } from "../ai/now";
 import { fail } from "../insforge/flow/contract";
@@ -85,6 +86,13 @@ async function ask(
   return parsed as Input;
 }
 
+/** `own` instead, when the model says that the work is about a medicine. A plan has no such words, so there it is a failed answer. */
+const askOr = (own: Input, ...args: Parameters<typeof ask>) =>
+  ask(...args).catch((error) => {
+    if (error instanceof MarkError) return own;
+    throw error;
+  });
+
 export async function planJob(db: Rpc, owner: string, input: Input) {
   const { goal, doneWhen } = input;
   if (
@@ -114,7 +122,8 @@ export async function planJob(db: Rpc, owner: string, input: Input) {
 export async function workStep(db: Rpc, work: Work) {
   const { owner, goal, doneWhen, plan, results } = work;
   const context = await db("source_context", { u: owner, q: goal, a: { n: 4 } });
-  const step = await ask(
+  const step = await askOr(
+    { result: leaveMedicine(saidOf(work)) },
     db,
     owner,
     "step",
@@ -127,7 +136,8 @@ export async function workStep(db: Rpc, work: Work) {
 
 export async function mergeJob(db: Rpc, work: Work) {
   const { owner, goal, doneWhen, plan, results } = work;
-  const review = await ask(
+  const review = await askOr(
+    { complete: true, body: leaveMedicine(saidOf(work)) },
     db,
     owner,
     "merge",

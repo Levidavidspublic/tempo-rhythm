@@ -8,7 +8,8 @@ import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
 import { conversationDose, conversationRoute } from "../../ai/crisis";
-import { leaveMedicine, saysMedicine, withoutMedicine } from "../../ai/dose";
+import { leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
+import { holdsMark } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
@@ -406,7 +407,9 @@ function safeReply(reply: Reply, talks: string[][]): Reply {
   const talk = talks.at(-1) ?? [];
   const [last, all] = [talk.at(-1) ?? "", talk.join("\n")];
   const { call, approval } = reply;
-  const safe = (text: string) => (text.trim() ? withoutMedicine(text) || leaveMedicine(last) : "");
+  // An answer with the mark goes whole, with what it asks for.
+  if ([reply.text, call?.value ?? "", approval?.message ?? ""].some(holdsMark)) return { kind: reply.kind === "progress" ? "progress" : "final", text: leaveMedicine(last) };
+  const safe = (text: string) => (text.trim() ? withoutMedicine(text, { asked: last }) || leaveMedicine(last) : "");
   return {
     ...reply,
     text: safe(reply.text) || (reply.kind === "final" ? didNotCome(last) : ""),
@@ -419,7 +422,7 @@ function talkUpTo(messages: readonly RoomMessage[], message: RoomMessage): strin
   const at = messages.findIndex((m) => m.id === message.id);
   // After a yes the message has the same id and other words. Then both count.
   const before = messages.slice(0, at < 0 ? undefined : at + (messages[at].body === message.body ? 0 : 1));
-  return [...before, message].filter((m) => m.sender_kind === "human").map((m) => m.body);
+  return talkOf([...before, message], (m) => m.body, (m) => m.sender_kind === "human").words;
 }
 
 /**

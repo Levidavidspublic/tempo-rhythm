@@ -6,6 +6,7 @@ import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { userEndpointResolver } from "../../../ai/byok";
 import { doseSentence, doseTalk, leaveMedicine, medicineFree, namesMedicine } from "../../../ai/dose";
+import { MarkError } from "../../../ai/dose-lines";
 import { medicineSentences } from "../../../ai/dose-sentences";
 import { ProviderError } from "../../../ai/provider";
 import { sentencesOf } from "../../../ai/sentences";
@@ -327,10 +328,13 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   }
   // A title is short. The other words of the quote stand in the description, unless the AI was unsure of some of them.
   for (const { item, at } of placed) {
-    if (holds(item.title, text.slice(at.start, at.end).replace(LEAD, ""))) keep(at);
+    // Small words are a lead-in only with another word behind them in the quote.
+    const quote = text.slice(at.start, at.end);
+    const core = quote.replace(LEAD, "");
+    if (holds(item.title, hasWord(core) ? core : quote)) keep(at);
     if (item.kind !== "task" || !unsaved(text, at, saved, loose).length) continue;
     if (whole(text, loose).some((s) => s.start < at.end && s.end > at.start && unsaved(text, { start: Math.max(s.start, at.start), end: Math.min(s.end, at.end) }, saved, loose).length)) continue;
-    item.payload.description ??= text.slice(at.start, at.end);
+    item.payload.description ??= quote;
     keep(at);
   }
   if (!about) {
@@ -395,6 +399,8 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
     );
     return text;
   } catch (error) {
+    // The model says that this is about a medicine. That is no answer that can be read.
+    if (error instanceof MarkError) return "";
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
   }
@@ -606,6 +612,7 @@ async function breakDown(db: Rpc, u: string, input: Input) {
     JSON.stringify({ title, description: words(task.description, 4000), steps: has }),
     3000
   );
+  if (!answer) return { firstStep: leaveMedicine(title), steps: [] };
   const out = safeSteps(readSteps(answer)) ?? fail("unavailable");
   // One waiting card per task: a new answer takes the place of the one before it.
   const from: ProposalSource = { area: "capture", id: input.taskId };
