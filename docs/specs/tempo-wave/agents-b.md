@@ -78,6 +78,8 @@ Tested on the code of `0a953404` first, in the same file. Try 2 changed b, c and
 
 **One note too many is harmless.** "What is missing in the kitchen" is an honest heading of a draft and gets the note too. The note is true of every line of a draft, so links and pictures are not read any more. Without a note stay: a title after other words or after a picture, a title whose link address makes the line longer than 80 letters, and the text of an HTML picture. The line "Tempo wrote everything above this line. The draft below, with its headings, is the agents’ own words, not checked by Tempo." stands above all of them.
 
+A press in the moment the page was drawn could lose the focus after Yes or Stop. It was there before the safety rules, about once in 14 to 24 tries on a busy machine. The focus is now set while the page is drawn: "a press in the moment the page is drawn keeps the focus too".
+
 The model has its own limit for each answer (`provider.ts`, 180 seconds). So the start that plans can take longer than the one that waits for it, which then hears "Please wait".
 
 All words of a model in a team pass one function: `said` in `apps/web/lib/harness/team.ts`. The rules below stand right behind it, at each of the four places.

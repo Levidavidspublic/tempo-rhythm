@@ -1839,6 +1839,27 @@ describe("in a browser", () => {
       await page.close();
     }, 30_000);
 
+    test(`a press in the moment the page is drawn keeps the focus too, at ${width}`, async () => {
+      const page = await open(width, uuid(1));
+      const team = page.getByRole("region", { name: goals[1] });
+      // Yes is saved and drawn. Stop is pressed before anything that React does later for that drawing.
+      await team.evaluate((el) => {
+        const fields = el.closest("fieldset")!;
+        new MutationObserver((_, watch) => {
+          const stop = [...el.querySelectorAll("button")].find((x) => x.textContent === "Stop Coach" && !x.closest("li")!.textContent!.includes("Yes, do"));
+          if (fields.disabled || !stop) return;
+          watch.disconnect();
+          stop.focus();
+          stop.click();
+        }).observe(fields, { attributes: true, childList: true, subtree: true });
+      });
+      await team.getByRole("button", { name: "Yes, do this step" }).focus();
+      await page.keyboard.press("Enter");
+      await eventually(team.locator(".job-state")).toHaveText("Conductor: working · Coach: stopped");
+      await eventually(team.getByRole("button", { name: "Resume Coach" })).toBeFocused();
+      await page.close();
+    }, 30_000);
+
     test(`after Yes and after Stop the focus stays in the team, at ${width}`, async () => {
       const page = await open(width, uuid(1));
       const team = page.getByRole("region", { name: goals[1] });

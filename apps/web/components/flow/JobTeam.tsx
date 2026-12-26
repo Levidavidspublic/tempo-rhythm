@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Help, ReplyHelp, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import type { Proposal } from "@/lib/insforge/flow/contract";
@@ -178,7 +178,8 @@ export function JobTeam({
   };
   // The pressed button is off while it saves, and then often gone. So the focus goes to the next button beside it,
   // or else to the goal. Who went somewhere else in the meantime stays there.
-  useEffect(() => {
+  // In the layout phase: a later effect of the drawing before a press would run after it and take the press for done.
+  useLayoutEffect(() => {
     const place = pressed.current;
     if (!place || place.closest("fieldset:disabled")) return;
     pressed.current = null;
