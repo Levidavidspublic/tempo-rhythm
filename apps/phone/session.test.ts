@@ -52,3 +52,42 @@ test("only visible tasks can change, one save at a time, then read the result", 
   await session.request("lake@example.test");
   expect(session.state().tasks).toEqual([]);
 });
+
+test("an uncertain save clears stale rows and reload never repeats the write", async () => {
+  let writes = 0;
+  const session = createSession({
+    async request() {},
+    async verify() { return true; },
+    async today() { return [{ id: "one", title: "Read a page", done: writes === 1 }]; },
+    async tick() { writes++; throw Error(); },
+    async signOut() {},
+  });
+  await session.request("river@example.test");
+  await session.verify("test");
+  await session.tick("one");
+  expect(session.state().tasks).toEqual([]);
+  expect(session.state().error).toContain("Reload");
+  await session.refresh();
+  expect(writes).toBe(1);
+  expect(session.state().tasks[0]?.done).toBe(true);
+});
+
+test("lost approval replaces existing rows with waiting", async () => {
+  let approved = true;
+  const session = createSession({
+    async request() {},
+    async verify() { return true; },
+    async today() {
+      if (!approved) throw { code: "approval" };
+      return [{ id: "one", title: "Read a page", done: false }];
+    },
+    async tick() {},
+    async signOut() {},
+  });
+  await session.request("river@example.test");
+  await session.verify("test");
+  approved = false;
+  await session.refresh();
+  expect(session.state().screen).toBe("waiting");
+  expect(session.state().tasks).toEqual([]);
+});

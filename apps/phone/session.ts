@@ -18,13 +18,19 @@ export function createSession(phone: Phone) {
     state = { ...state, ...patch };
     listeners.forEach((notify) => notify());
   }
+  function handleFailure(error: unknown, message: string) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : null;
+    if (code === "approval") update({ screen: "waiting", tasks: [], error: "" });
+    else if (code === "session" || code === "expired") update({ ...initial, error: "Please sign in again." });
+    else update({ error: message });
+  }
   async function run(action: () => Promise<void>, message: string) {
     if (state.busy) return;
     update({ busy: true, error: "" });
     try {
       await action();
-    } catch {
-      update({ error: message });
+    } catch (error) {
+      handleFailure(error, message);
     } finally {
       update({ busy: false });
     }
@@ -32,8 +38,9 @@ export function createSession(phone: Phone) {
   async function load() {
     try {
       update({ screen: "today", tasks: await phone.today() });
-    } catch {
-      update({ screen: "retry", tasks: [], error: "We couldn’t open Today. Try again." });
+    } catch (error) {
+      update({ screen: "retry", tasks: [] });
+      handleFailure(error, "We couldn’t open Today. Try again.");
     }
   }
   return {
@@ -69,9 +76,9 @@ export function createSession(phone: Phone) {
       return run(async () => {
         try {
           await phone.tick(id, !row.done);
-        } catch {
+        } catch (error) {
           update({ screen: "retry", tasks: [] });
-          throw Error();
+          throw error;
         }
         await load();
       }, "We couldn’t confirm the change. Reload to check.");
@@ -85,5 +92,3 @@ export function createSession(phone: Phone) {
     },
   };
 }
-
-export type Session = ReturnType<typeof createSession>;

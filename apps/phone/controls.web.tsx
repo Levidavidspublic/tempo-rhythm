@@ -24,6 +24,6 @@ export function Field({ label, code, value, change, disabled, submit, error }: F
 export function Row({ task, press, disabled }: RowProps) {
   return <label className="flex min-h-16 items-center gap-4 py-3">
     <Checkbox aria-label={task.title} checked={task.done} disabled={disabled} onCheckedChange={press} />
-    <span dir="auto" className={task.done ? "line-through" : undefined}>{task.title}</span>
+    <span dir="auto" className={task.done ? "wrap-anywhere line-through" : "wrap-anywhere"}>{task.title}</span>
   </label>;
 }
