@@ -81,6 +81,13 @@ test("touch and keyboard moves, reload and account changes", async () => {
         };
         await page.getByText("River draft", { exact: true }).first().waitFor();
         await shot("before");
+        const layoutWidth = (await picker.boundingBox())?.width;
+        await page.evaluate('window.show("River","approved",true)');
+        await page.getByText("Started", { exact: true }).waitFor();
+        expect(await page.locator("li").allTextContents()).toEqual(["Started", "Plan", "Read"]);
+        await page.getByText("1 more task", { exact: true }).waitFor();
+        await page.evaluate('window.show("River")');
+        await page.getByText("River draft", { exact: true }).waitFor();
         for (const label of ["Many projects", "Habits and energy", "Directing agents", "Student"]) {
           if (touch) await picker.tap();
           else await picker.press("Enter");
@@ -93,6 +100,7 @@ test("touch and keyboard moves, reload and account changes", async () => {
           await page.getByRole("option").first().waitFor({ state: "hidden" });
           await page.getByText("Saved to your account.", { exact: true }).waitFor();
           expect(await picker.textContent()).toContain(label);
+          expect((await picker.boundingBox())?.width).toBe(layoutWidth);
           if (label === "Directing agents") await page.getByText("Plan a trip").waitFor();
         }
         await page.getByText("River question").waitFor();
@@ -127,13 +135,25 @@ test("touch and keyboard moves, reload and account changes", async () => {
         rejectWrite = true;
         await up.click();
         await page.getByText("Check the saved layout before trying again.").waitFor();
+        expect(await headings.first().textContent()).toBe(second);
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(
+          "Reload layout"
+        );
         rejectWrite = false;
         await page.getByRole("button", { name: "Reload layout" }).click();
         await page.getByText("River question").waitFor();
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("role") === "combobox"
+        );
         await page.route("**/api/flow/jobs", (route) => route.fulfill({ status: 503, json: {} }));
         await picker.click();
         await page.getByRole("option", { name: "Directing agents" }).click();
         await page.getByText("Open Jobs to try again.").first().waitFor();
+        await page.route("**/api/flow/dash", (route) =>
+          route.fulfill({ status: 403, json: { error: "approval" } })
+        );
+        await up.click();
+        await page.getByText("Sign in again").waitFor();
         expect(errors).toEqual([]);
         await page.close();
       }
