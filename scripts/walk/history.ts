@@ -4,9 +4,10 @@ import type { AreaStep } from "../tempo-walk";
 export const historySteps: AreaStep[] = [
   {
     name: "Coach history and Activity open their destinations",
-    async run({ page, width, flow }) {
+    async run({ page, width, flow, navigate }) {
       const content = page.locator(".content > fieldset");
-      await flow("history");
+      await flow("today");
+      await navigate("history");
       const coach = content.getByRole("button", { name: "Coach", exact: true });
       await coach.focus();
       await page.keyboard.press("Enter");
@@ -19,7 +20,7 @@ export const historySteps: AreaStep[] = [
       await page.getByRole("button", { name: "Start blank", exact: true }).click();
       await page.getByRole("button", { name: "Save page", exact: true }).click();
       await expect(content).toHaveAttribute("aria-busy", "false");
-      await flow("activity");
+      await navigate("activity");
       const entry = content.getByRole("button", { name: new RegExp(title) }).first();
       await expect(entry.locator("time")).toHaveText(/^\d\d:\d\d$/);
       await entry.focus();
