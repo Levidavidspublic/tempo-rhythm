@@ -16,7 +16,7 @@ export function createPool(executable: string, args: string[]) {
     if (child.exitCode === null && !child.killed) child.kill();
   }
   function launch() {
-    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "ignore"], env: { PATH: process.env.PATH } });
+    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "ignore"], env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV } });
     workers.add(child);
     child.once("close", () => discard(child));
     child.on("error", () => discard(child));
