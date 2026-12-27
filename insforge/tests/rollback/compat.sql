@@ -90,3 +90,22 @@ begin
   end loop;
 end $$;
 rollback;
+
+-- A shifted task follows its fence. A missing fence stays detached.
+begin;
+set local role project_admin;
+\ir ../../undo/pages_tasks.sql
+\ir ../../migrations/20261226120000_pages-tasks.sql
+savepoint before_move;
+update public.notes set body=E'Intro\n'||body where title='Reading';
+\ir ../../migrations/20261228130300_restore-pages.sql
+do $$ begin
+  assert exists(select from public.page_tasks where start_pos=7), 'lost shifted fence';
+end $$;
+rollback to before_move;
+update public.notes set body='Other text' where title='Reading';
+\ir ../../migrations/20261228130300_restore-pages.sql
+do $$ begin
+  assert exists(select from public.page_tasks where start_pos=0), 'missing fence still active';
+end $$;
+rollback;
