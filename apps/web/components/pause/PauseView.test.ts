@@ -187,7 +187,7 @@ for (const mode of ["fill", "spoken", "typed", "clear", "before dismissal"]) {
       await box().fill("");
       await button("Talk").click();
       await page.evaluate(text => Reflect.get(window, "receive")(text), another);
-      await box().evaluate(el => el.focus());
+      await page.locator("output").waitFor();
     } else if (mode === "typed") {
       await box().selectText();
       await box().pressSequentially(another);
