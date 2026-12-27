@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
-import { week } from "../../apps/web/lib/server/ops/flow/week";
+import { today } from "../../apps/web/lib/server/ops/flow/today";
 import { preview, type Draft, type Source } from "../../apps/web/lib/week/plan";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 
@@ -24,7 +24,7 @@ async function request(user: string, body: Record<string, unknown>) {
   return flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
     method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
     body: JSON.stringify({ ...body, browserZone: "UTC", u: a }),
-  }), week, async (name, args) => {
+  }), today, async (name, args) => {
     assert.equal(name, "flow_week");
     const [row] = await db`select public.flow_week(${args.u}::uuid,${args.op},${JSON.stringify(args.a)}::text::jsonb) result`;
     return row.result;
@@ -52,7 +52,7 @@ try {
   assert.equal(source.tasks.length, 12);
   assert.equal(source.busy.length, 4);
   const draft: Draft = { pace: "normal", keep: source.tasks.map(t => t.id), drop: [], moves: {}, extra: [] };
-  const shown = preview(source, draft);
+  const shown = preview(source, draft, Date.now());
   assert.equal(shown.blocks.length, 12);
   const accept = { op: "week.accept", draft, shown };
   assert.equal((await request(b, accept)).status, 409);
@@ -63,6 +63,9 @@ try {
   assert.equal(saved.busy.length, 16);
   assert.deepEqual(saved.saved?.plan, shown);
   assert.equal((await request(a, accept)).status, 409);
+  await db`update week_acceptances set first_day=first_day-7 where user_id=${a}`;
+  assert.equal((await open()).saved, null);
+  await db`update week_acceptances set first_day=first_day+7 where user_id=${a}`;
   const undo = { op: "week.undo", id: saved.saved?.id };
   assert.equal((await request(b, undo)).status, 409);
   assert.equal((await open(b)).busy.length, 0);
@@ -70,6 +73,37 @@ try {
   assert.equal((await request(a, undo)).status, 200);
   assert.deepEqual(await open(), source);
   console.log("12 tasks, four events, stale preview, reload, second account and undo verified");
+  const edited = {
+    ...draft, keep: draft.keep.slice(2), drop: [draft.keep[0]],
+    extra: [{ title: "Lunch outside", start: cal.at(first, "13:00"), end: cal.at(first, "14:00") }],
+  };
+  const change = { op: "week.accept", draft: edited, shown: preview(source, edited) };
+  assert.equal((await request(a, change)).status, 200);
+  const updated = await open();
+  assert.equal(updated.tasks.length, 1);
+  assert.equal(updated.tasks[0].id, draft.keep[1]);
+  assert.equal(updated.busy.length, 15);
+  assert.equal((await request(a, { op: "week.undo", id: updated.saved?.id })).status, 200);
+  assert.deepEqual(await open(), source);
+  const pinned = shift(first, -1);
+  const resumed = await (await request(a, { op: "week.open", first: pinned })).json() as Source;
+  assert.equal(resumed.first, pinned);
+  const resumedPlan = preview(resumed, draft, Date.now());
+  assert.equal((await request(a, { op: "week.accept", first: pinned, draft, shown: resumedPlan })).status, 200);
+  const nextDay = await open();
+  assert.deepEqual(nextDay.saved?.plan, resumedPlan);
+  assert.equal((await request(a, { op: "week.undo", id: nextDay.saved?.id })).status, 200);
+  assert.deepEqual(await open(), source);
+  const [rights] = await db`select has_function_privilege('authenticated','public.flow_week(uuid,text,jsonb)','execute') permitted,
+    has_table_privilege('authenticated','public.week_acceptances','select') visible`;
+  assert.equal(rights.permitted, false);
+  assert.equal(rights.visible, false);
+  console.log("Later, let go, added event, undo and restricted access verified");
+  if (process.env.WEEK_PHOTOS) {
+    const { walkWeek } = await import("./week-browser");
+    await walkWeek(body => request(a, body), process.env.WEEK_PHOTOS);
+    assert.deepEqual(await open(), source);
+  }
   await db.unsafe(await Bun.file("insforge/undo/20261230110000_week.sql").text()).simple();
   assert.equal((await db`select to_regprocedure('public.flow_week(uuid,text,jsonb)') gone`)[0].gone, null);
   console.log("Migration undo verified");
