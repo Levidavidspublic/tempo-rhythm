@@ -1,6 +1,6 @@
 import { build } from "bun";
 import { expect, test } from "bun:test";
-import { chromium } from "@playwright/test";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
 
 test("renders 25 minutes of each noise and coordinates overlapping speech holds", async () => {
   const bundle = await build({
@@ -8,7 +8,7 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
     target: "browser",
   });
   if (!bundle.success) throw new Error(bundle.logs.join("\n"));
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage();
     const results = await page.evaluate(

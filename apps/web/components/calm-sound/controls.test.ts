@@ -1,6 +1,6 @@
 import { build } from "bun";
 import { expect, test } from "bun:test";
-import { chromium } from "@playwright/test";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
 
 test("shared controls work by keyboard with reduced motion and a fresh owner", async () => {
   const bundle = await build({
@@ -9,7 +9,7 @@ test("shared controls work by keyboard with reduced motion and a fresh owner", a
     define: { "process.env.NODE_ENV": '"production"' },
   });
   if (!bundle.success) throw new Error(bundle.logs.join("\n"));
-  const browser = await chromium.launch();
+  const browser = await launchChrome({});
   try {
     for (const width of [390, 1280]) {
       const page = await browser.newPage({
