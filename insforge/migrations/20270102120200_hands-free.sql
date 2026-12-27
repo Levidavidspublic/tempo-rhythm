@@ -34,7 +34,7 @@ begin
       return closed;
     end if;
   elsif op in ('available','start') then
-    if current_call.id is not null or lease is not null then return closed; end if;
+    if lease is not null then return closed; end if;
   else return closed;
   end if;
 
@@ -42,6 +42,11 @@ begin
       and approval_status='approved' and is_active is not false and deleted_at is null)
     or not exists(select from public.conversations where user_id=u and id=thread
       and archived_at is null and deleted_at is null) then return closed; end if;
+
+  if op in ('available','start') and current_call.id is not null then
+    if op='available' then return '{"status":"busy"}'; end if;
+    return closed;
+  end if;
 
   if op <> 'check' then
     local_day := (to_timestamp(stamp/1000) at time zone zone)::date;
@@ -73,7 +78,8 @@ begin
         where id=lease and user_id=u returning * into current_call;
     end if;
   end if;
-  return jsonb_build_object('status','active','id',current_call.id,'ttlMs',current_call.expires_at-stamp);
+  return jsonb_build_object('status','active','id',current_call.id,'ttlMs',current_call.expires_at-stamp,
+    'limitReachedAtExpiry',current_call.expires_at=current_call.started_at+900000);
 end $$;
 revoke all on function public.hands_free(uuid,text,uuid,uuid,text) from public, anon, authenticated;
 grant execute on function public.hands_free(uuid,text,uuid,uuid,text) to project_admin;
