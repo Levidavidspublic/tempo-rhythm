@@ -7,12 +7,32 @@ import { Context, type View } from "../../apps/web/components/flow/ui";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 
 const root = createRoot(document.querySelector("fieldset")!);
-function show(uid: string, status = "approved") {
-  const cal = calendar("UTC"),
+function show(uid: string, status = "approved", busyDay = false) {
+  const cal = calendar("Pacific/Kiritimati"),
     day = cal.date();
   const account = { user: { id: uid }, access: { status } };
   const rows = {
-    tasks: [{ title: uid + " draft", doOn: day, status: "todo", energy: "low", priority: "high" }],
+    day_plans: [],
+    tasks: busyDay
+      ? ["Plan", "Read", "Write", "Started"].map((title, i) => ({
+          _id: String(i),
+          title,
+          createdAt: i,
+          doOn: day,
+          status: i === 3 ? "in_progress" : "todo",
+          priority: "medium",
+        }))
+      : [
+          {
+            _id: "a",
+            createdAt: 1,
+            title: uid + " draft",
+            dueAt: cal.at(day, "01:00"),
+            status: "todo",
+            energy: "low",
+            priority: "high",
+          },
+        ],
     flow_items: [{ kind: "card", title: uid + " question" }],
     habits: [{ name: "Walk" }],
     habit_check_ins: [],
@@ -26,6 +46,13 @@ function show(uid: string, status = "approved") {
     day,
     rows,
     go: () => {},
+    run: async (write: () => Promise<unknown>) => {
+      try {
+        await write();
+      } catch {
+        root.render(<p>Sign in again</p>);
+      }
+    },
     client: { account: async () => account },
   };
   root.render(

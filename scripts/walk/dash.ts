@@ -56,6 +56,18 @@ export const steps: AreaStep[] = [
         await second.context().close();
       }
       const result = await api("dash", "read", { expected: user.id });
+      expect(result.data.version).toBeGreaterThan(1);
+      expect(
+        (
+          await api("dash", "save", {
+            expected: user.id,
+            version: result.data.version - 1,
+            preset: "agents",
+            orders: {},
+          })
+        ).status
+      ).toBe(409);
+      expect((await api("dash", "read", { expected: user.id })).data).toEqual(result.data);
       expect(result.data.orders.student).toEqual(["today", "study", "time"]);
       expect(
         (await api("dash", "save", { expected: user.id, version: 0, preset: "agents", orders: {} }))
