@@ -6,6 +6,18 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Form, Select, To } from "./ui";
 
+function Finished({ steps }: { steps: PlanStep[] }) {
+  const [shown, show] = useState(false);
+  return (
+    <>
+      <Button className="link" aria-expanded={shown} onClick={() => show(!shown)}>
+        Finished · {steps.length}
+      </Button>
+      {shown && <ol>{steps.map((step, i) => <li key={i}><bdi>{words(step)}</bdi></li>)}</ol>}
+    </>
+  );
+}
+
 /** What a team adds to a job. The team's own job has `team`, an agent's job has the rest. */
 export type TeamJob = {
   team?: boolean;
@@ -188,7 +200,7 @@ export function JobTeam({
   });
   const here = !!chosen && [job, ...parts].some(({ id }) => id === chosen);
   return (
-    <section className="job" aria-label={job.goal} ref={here ? target : undefined} tabIndex={here ? -1 : undefined}>
+    <section className="job" id={`plan-${job.id}`} aria-label={job.goal} ref={here ? target : undefined} tabIndex={here ? -1 : undefined}>
       <div>
         <output className="job-state">
           {each
@@ -214,7 +226,7 @@ export function JobTeam({
       </div>
       {status === "waiting" && <p>{capabilities}</p>}
       <ul className="team">
-        {parts.map((part) => {
+        {[...parts].sort((a, b) => Number(!!b.asking) - Number(!!a.asking)).map((part) => {
           const { agent, plan, completed, asks, asking } = part;
           const name = agent?.name ?? "Agent";
           const detail = part.limitation?.replace(capabilities, "").trim();
@@ -231,14 +243,15 @@ export function JobTeam({
               </p>
               <p dir="auto">{part.goal}</p>
               {detail && <p className="quiet">{detail}</p>}
-              <ol>
-                {plan.map((step, i) => (
-                  <li key={i}>
-                    <bdi>{words(step)}</bdi>
-                    {i < completed && <strong> · Finished</strong>}
-                  </li>
-                ))}
-              </ol>
+              {completed < plan.length && !asking && (
+                <ol start={completed + 1}>
+                  {plan.slice(completed).map((step, i) => (
+                    <li key={i} aria-current={i === 0 && part.status === "running" ? "step" : undefined}>
+                      <bdi>{words(step)}</bdi>
+                    </li>
+                  ))}
+                </ol>
+              )}
               {!over && asks && completed < asks && (
                 <p className="team-asks">
                   {`${said ? "You said yes to" : `${name} ${asking ? "needs your yes for" : "waits for your yes before"}`} step ${asks}: ${words(plan[asks - 1])}`}
@@ -260,17 +273,23 @@ export function JobTeam({
               {open && ["running", "paused"].includes(part.status) && (
                 <Button onClick={(e) => press(e, "stop", part)}>{`Stop ${name}`}</Button>
               )}
+              {asking && completed + 1 < plan.length && (
+                <ol start={completed + 2}>
+                  {plan.slice(completed + 1).map((step, i) => <li key={i}><bdi>{words(step)}</bdi></li>)}
+                </ol>
+              )}
+              {completed > 0 && <Finished steps={plan.slice(0, completed)} />}
             </li>
           );
         })}
       </ul>
       {status === "waiting" && (
-        <>
+        <div className="line">
           <Button className="primary" onClick={(e) => press(e, "approve", job)}>
             Approve plan
           </Button>
           <Button onClick={(e) => press(e, "stop", job)}>Not now</Button>
-        </>
+        </div>
       )}
       {(status === "paused" || (status === "stopped" && job.deferred)) && (
         <Button onClick={(e) => press(e, "resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>
