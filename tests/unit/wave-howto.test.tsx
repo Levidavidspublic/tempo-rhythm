@@ -8,7 +8,7 @@ import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvid
 import { Explore } from "../../apps/web/components/flow/Explore";
 import { PageTitle } from "../../apps/web/components/flow/Zen";
 import { Context, type View } from "../../apps/web/components/flow/ui";
-import { guideText, HELP_SCREENS, parseGuide } from "../../apps/web/components/help/text";
+import { guideText, HELP_SCREENS, parseGuide, spokenGuide } from "../../apps/web/components/help/text";
 import { GuideBody } from "../../apps/web/components/help/GuideBody";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -124,6 +124,23 @@ describe("guide pages", () => {
     expect(guideText("start-here")).toBe(read("docs/guide/start-here.md"));
   });
 
+  test("every guide passes all its words to Read aloud, in order", () => {
+    for (const id of [...SCREENS.map(screen => screen.id), "start-here"] as const) {
+      const expected = read("docs/guide/" + id + ".md").split("\n")
+        .filter(Boolean)
+        .map(line => line.replace(/^(?:#+|-|\d+\.) /, ""));
+      const spoken = spokenGuide(id);
+      expect(spoken).not.toContain("..");
+      let offset = 0;
+      for (const line of expected) {
+        const pos = spoken.indexOf(line, offset);
+        expect(pos, line).toBeGreaterThanOrEqual(offset);
+        offset = pos + line.length;
+      }
+    }
+    expect(read("apps/web/components/help/StartHere.tsx")).toContain('spokenGuide("start-here")');
+  });
+
   test("each named button stands on its screen", () => {
     for (const screen of SCREENS) {
       const parsed = parseGuide(read("docs/guide/" + screen.file));
@@ -177,12 +194,15 @@ describe("how this works on the screen", () => {
   });
 
   test("the guide body renders the five parts and the same words", () => {
-    const html = renderToStaticMarkup(createElement(GuideBody, { name: "today" }));
-    const shown = html.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-    const parsed = parseGuide(guideText("today"));
-    for (const part of parsed.parts) {
-      expect(shown).toContain(part.heading);
-      expect(shown).toContain(part.body.replace(/\n/g, " ").slice(0, 24));
+    for (const name of [...SCREENS.map(screen => screen.id), "start-here"] as const) {
+      const html = renderToStaticMarkup(createElement(GuideBody, { name }));
+      const shown = html.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+      const parsed = parseGuide(guideText(name));
+      for (const part of parsed.parts) {
+        expect(shown).toContain(part.heading);
+        for (const line of [...part.steps, ...part.items]) expect(shown).toContain(line);
+        if (!part.steps.length && !part.items.length) expect(shown).toContain(part.body);
+      }
     }
   });
 });

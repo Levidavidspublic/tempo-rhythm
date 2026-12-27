@@ -1,23 +1,22 @@
 # Getting started
 
 ## What this is for
-This is the first day, in order, one screen at a time.
+Try one small thing on each screen on your first day.
 
 ## Do this first
-1. Open Today. Press "How this works" if you want the short page.
-2. Open Brain dump. Empty your head, then keep only what you want.
-3. Open Coach. Send one short message.
-4. Open Pages. Make one page and save it.
-5. Open Calendar, then Habits.
+1. Press "Today" to learn how to add a task.
+2. Press "Brain dump" to see how to sort two thoughts.
+3. Press "Coach" to try a question.
+4. Press "Pages" to learn how to start a note.
+5. Press "Calendar" to find time, then "Habits" to mark something done.
 
 ## You should now see
-You have used the six main screens, and you can come back to any of them.
+Each button opens a short guide for that screen.
 
 ## If it looks different
-- Each screen has its own "How this works" page.
-- Close that page and you are back where you were.
+- Close the guide to return to this list.
+- Already on a screen? Press How this works there.
 
 ## Good to know
-- The coach can suggest things on these screens.
-- It never saves a suggestion without your yes.
-- Open one screen at a time. There is no rush.
+- The coach can suggest a plan.
+- It never adds that plan without your yes.
