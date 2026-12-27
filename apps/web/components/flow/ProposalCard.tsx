@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { AnswerText } from "@/components/coach-crisis/Help";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Item } from "@/components/ui/item";
 import type { FlowArea, Proposal } from "@/lib/insforge/flow/contract";
-import { clock, minutes, shift, type calendar } from "@/lib/insforge/flow/dates";
+import { clock, minutes, shift, validDay, type calendar } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { words } from "@/lib/time/words";
 import { Area, Button, Field, Form, useFlow } from "./ui";
@@ -162,31 +163,36 @@ function eventRange(start: number, end: number | null, cal: Cal) {
   return `${from} – ${moment(end, cal, show ? ` ${last}` : "")}`;
 }
 
+const longDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+const inWords = (date: string) => validDay(date) ? longDate.format(new Date(date)) : date;
+
 /** One line with the rest of what Accept saves: when, how long, and the small fields. */
-function details({ kind, payload: p }: Proposal, cal: Cal) {
+function details({ kind, payload: p }: Proposal, cal: Cal, day = (date: string) => date) {
+  // Format only dates supplied by the calendar. A project name may itself contain a date.
+  const dated = (range: string) => range.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day);
   if (kind === "event") {
     if (typeof p.startsAtMs !== "number") {
       // The stored end day is the first day after the event.
       const first = text(p.startDate);
       const last = shift(text(p.endDate), -1);
-      return `${first === last ? first : `${first} – ${last}`}, all day`;
+      return `${first === last ? day(first) : `${day(first)} – ${day(last)}`}, all day`;
     }
-    return eventRange(p.startsAtMs, typeof p.endsAtMs === "number" ? p.endsAtMs : null, cal);
+    return dated(eventRange(p.startsAtMs, typeof p.endsAtMs === "number" ? p.endsAtMs : null, cal));
   }
   const facts =
     kind === "block"
       ? [
-          `${text(p.localDate)} ${words(cal.timeZone).wall(clock(Number(p.startMinute)))}`,
+          `${day(text(p.localDate))} ${words(cal.timeZone).wall(clock(Number(p.startMinute)))}`,
           `${text(p.durationMinutes)} min`,
           text(p.kind),
           p.taskId && "linked to a task",
         ]
       : kind === "page"
-        ? [text(p.pageType) && `${text(p.pageType)} page`, text(p.date)]
+        ? [text(p.pageType) && `${text(p.pageType)} page`, day(text(p.date))]
         : kind === "memory"
           ? [text(p.sector)]
           : [
-              typeof p.dueAt === "number" && `due ${text(p.dueOn) || moment(p.dueAt, cal)}`,
+              typeof p.dueAt === "number" && `due ${dated(text(p.dueOn) || moment(p.dueAt, cal))}`,
               typeof p.timeEstimate === "number" && `${p.timeEstimate} min`,
               p.priority && `${text(p.priority)} priority`,
               p.energy && `${text(p.energy)} energy`,
@@ -249,13 +255,15 @@ export function ProposalCard({
     return out;
   }
   const line = details(proposal, cal);
+  const display = details(proposal, cal, inWords);
+  const Surface = editing && status === "pending" ? Card : Item;
   const title = heading(proposal);
   const steps = Array.isArray(payload.checklist) ? payload.checklist : [];
   const changed = proposal.kind === "page" && !!payload.noteId;
   return (
-    <Card
+    <Surface
       asChild
-      className="proposal-card gap-3 px-5"
+      className={Surface === Card ? "proposal-card gap-3 px-5" : "proposal-card gap-3 px-0 text-base"}
       aria-label={title}
       data-component="ProposalCard"
       data-kind={proposal.kind}
@@ -265,7 +273,16 @@ export function ProposalCard({
       <div className="grid justify-items-start gap-1">
         <Badge variant="secondary">{changed ? "Change to a page" : kinds[proposal.kind]}</Badge>
         <h3 dir="auto">{title}</h3>
-        {line && <p>{line}</p>}
+        {line && (
+          <p>
+            {display === line ? line : (
+              <>
+                <span aria-hidden="true">{display}</span>
+                <span className="sr-only">{line}</span>
+              </>
+            )}
+          </p>
+        )}
         {proposal.why && (
           <p className="quiet" dir="auto">
             <AnswerText text={proposal.why} />
@@ -316,7 +333,7 @@ export function ProposalCard({
       <output>{states[status]}</output>
       {status === "pending" && !editing && (
         <div className="line">
-          <Button className="primary" onClick={() => run(() => decide("accept"))}>
+          <Button onClick={() => run(() => decide("accept"))}>
             Accept
           </Button>
           <Button onClick={() => edit(true)}>Edit</Button>
@@ -329,6 +346,6 @@ export function ProposalCard({
         </div>
       )}
       </section>
-    </Card>
+    </Surface>
   );
 }
