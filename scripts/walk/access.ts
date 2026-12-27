@@ -1,3 +1,4 @@
+import { firstUse } from "./first-words";
 // Browser walk of the access area: open sign-up, the waiting list, and the agent test account.
 //
 //   PG_BIN=/usr/lib/postgresql/16/bin TEMPO_WALK_WEB_PORT=3170 TEMPO_WALK_PG_PORT=55570 \
@@ -306,6 +307,7 @@ async function main() {
 			await page.waitForURL((url) => url.pathname !== "/sign-in/verify");
 		}
 		async function named(page: Page, name: string) {
+			await firstUse(page);
 			await page.locator(".tf input[name=name]").waitFor();
 			await types(page, page.locator(".tf input[name=name]"), name);
 			await button(page, "Start my day").click();
@@ -361,6 +363,7 @@ async function main() {
 			await stranger.goto(beta + "/sign-in");
 			await stranger.getByRole("link", { name: "Create one" }).click();
 			await stranger.getByRole("heading", { name: "Create your account" }).waitFor();
+			await expect(stranger.getByText("Tempo is open only to invited testers in Israel.")).toBeVisible();
 			await code(stranger, mail("stranger"));
 			await waiting(stranger).waitFor();
 			assert.equal(await gate(mail("stranger")), "pending");
@@ -383,6 +386,7 @@ async function main() {
 			const order = (await admin.locator(".access-list li").allTextContents()).map((text) => [mail("listed"), mail("stranger")].findIndex((one) => text.includes(one)));
 			assert.deepEqual(order.filter((n) => n >= 0), [0, 1]);
 			await expect(line(mail("stranger"))).toContainText("Waiting");
+			await expect(line(mail("stranger"))).toContainText("Only people you invited, in Israel.");
 			await button(admin, `Approve ${mail("stranger")}`).click();
 			await expect(line(mail("stranger"))).toContainText("Approved");
 			assert.equal(await gate(mail("stranger")), "approved");
@@ -433,6 +437,7 @@ async function main() {
 			await named(early, "Early");
 			const listed = await person();
 			await code(listed, mail("listed"));
+			await firstUse(listed);
 			await listed.locator(".tf input[name=name]").waitFor();
 		});
 		await step("only unsaved work beside a Coach draft prompts on exit", early, async () => {
