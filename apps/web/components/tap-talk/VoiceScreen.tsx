@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { Button, Field } from "../flow/ui";
+import { type ComponentType, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { Field } from "../flow/ui";
 import { sentencesOf } from "../../lib/ai/sentences";
 import type { Talk, VoiceState } from "./talk";
 import "./voice.css";
@@ -76,14 +76,19 @@ function Reply({ text }: { text: string }) {
   return <>{text.slice(0, last.start)}<br/>{text.slice(last.start, split)}<span>{text.slice(split)}</span></>;
 }
 
-function Preference({ talk }: { talk: Talk }) {
+export interface VoiceSlots {
+  FocusView: ComponentType<{ children: ReactNode; onClose(): void }>;
+  Action: ComponentType<{ label: string; onClick(): void; disabled?: boolean }>;
+}
+
+function Preference({ talk, Action }: { talk: Talk; Action: VoiceSlots["Action"] }) {
   const [words, setWords] = useState("");
   return <section className="voice-question">
     <h2>Start with voice next time?</h2>
     {["Voice", "Typing", "Skip"].map(option =>
-      <Button key={option} onClick={() => talk.choose(option)}>{option}</Button>)}
+      <Action key={option} label={option} onClick={() => talk.choose(option)} />)}
     <Field label="Your own words" value={words} maxLength={120} onChange={e => setWords(e.target.value)} />
-    <Button disabled={!words.trim()} onClick={() => talk.choose(words)}>Accept</Button>
+    <Action label="Accept" disabled={!words.trim()} onClick={() => talk.choose(words)} />
   </section>;
 }
 
@@ -92,27 +97,14 @@ const labels = {
   thinking: "One moment…", listening: "I’m listening. Just start talking.", reply: "Your answer is here.",
 };
 
-export function VoiceScreen({ talk, onType }: { talk: Talk; onType(): void }) {
+export function VoiceScreen({ talk, onType, slots: { FocusView, Action } }: { talk: Talk; onType(): void; slots: VoiceSlots }) {
   const state = useSyncExternalStore(talk.subscribe, talk.getSnapshot, talk.getSnapshot);
   const { phase, transcript, reply, question } = state;
   const idle = phase === "idle" || phase === "type";
   useEffect(() => () => talk.stop(), [talk]);
   function leave() { talk.stop(); onType(); }
-  return <section className="voice-view" aria-label="Voice coach">
+  return <FocusView onClose={leave}>
     <Sea/>
-    <header>
-      <Button aria-label="Close" onClick={leave}>
-        <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 6L18 18M6 18L18 6" stroke="currentColor" strokeLinecap="round" strokeWidth="1.75"/>
-        </svg>
-      </Button>
-      <strong>Coach</strong>
-      <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32">
-        <rect width="32" height="32" rx="8" fill="white"/>
-        <path fill="var(--blue)" d="M6 27Q5 25 7 25L12 6.5H20L25 25Q27 25 26 27Z"/>
-        <path className="voice-t" d="M11 9.5H21V13H17.6V22A1.7 1.7 0 1 1 14.4 22V13H11Z" fill="white"/>
-      </svg>
-    </header>
     <section className="voice-words" aria-label="Conversation">
       {transcript && <p>{transcript}</p>}
       <h1 aria-live="polite"><Reply text={reply || "What’s on your mind?"}/></h1>
@@ -120,10 +112,10 @@ export function VoiceScreen({ talk, onType }: { talk: Talk; onType(): void }) {
     <Metronome mood={state.mood}/>
     <div className="voice-actions">
       <output>{labels[phase]}</output>
-      <Button className="primary" aria-label={idle ? "Talk" : "Stop"}
-        onClick={() => idle ? void talk.tap() : talk.stop()}>{idle ? "Talk" : <span/>}</Button>
-      <Button onClick={leave}>Type instead</Button>
+      <Action label={idle ? "Talk" : "Stop"}
+        onClick={() => idle ? void talk.tap() : talk.stop()} />
+      <Action label="Type instead" onClick={leave} />
     </div>
-    {question && <Preference talk={talk}/>}
-  </section>;
+    {question && <Preference talk={talk} Action={Action}/>}
+  </FocusView>;
 }

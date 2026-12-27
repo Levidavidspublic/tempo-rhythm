@@ -10,7 +10,8 @@ test("listening, keyboard stop and return to typing", async () => {
   const browser = await chromium.launch();
   try {
     const paper = readFileSync(`${import.meta.dir}/../flow/art/paper.svg`).toString("base64");
-    const css = readFileSync(`${import.meta.dir}/voice.css`, "utf8")
+    const css = readFileSync(`${import.meta.dir}/voice.css`, "utf8") +
+      readFileSync(`${import.meta.dir}/voice.fixture.css`, "utf8")
       .replace("../flow/art/paper.svg", `data:image/svg+xml;base64,${paper}`);
     const font = (name: string, file: string) => {
       const data = readFileSync(import.meta.dir + "/../../fonts/" + file).toString("base64");
