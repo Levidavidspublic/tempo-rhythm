@@ -31,9 +31,9 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
     await page.goto(beta + path);
     await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
   };
-  await link("Continue without AI").waitFor();
+  await button("Continue without AI").waitFor();
   await page.evaluate(() => history.replaceState(history.state, "", "#manual"));
-  await link("Continue without AI").click();
+  await button("Continue without AI").click();
   await page.locator(".tf input[name=name]").fill("Garden");
   await button("Start my day").click();
   await page.locator("[data-screen=today] fieldset").waitFor();
@@ -61,7 +61,7 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   await expect(button("Try again")).toHaveCount(0);
   await expect(draft).toHaveValue("Plan my garden");
   await link("Review how AI works").click();
-  await link("Continue without AI").click();
+  await button("Continue without AI").click();
   await expect(draft).toHaveValue("Plan my garden");
   expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(0);
 
