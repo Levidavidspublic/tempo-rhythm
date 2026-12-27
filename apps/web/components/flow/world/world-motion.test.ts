@@ -1,3 +1,4 @@
+import * as Bun from "bun";
 import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
 
@@ -55,7 +56,7 @@ test("one entrance and one ring per completion, including preference changes", a
       })).toEqual(["none", "0", "none", 0]);
       await page.getByText("Render").click();
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      await page.evaluate(() => document.body.dataset.still = "false");
+      await page.evaluate(() => { document.body.dataset.still = "false"; });
       expect(await settle()).toBe(once);
       await tick.tap();
       await tick.tap();
