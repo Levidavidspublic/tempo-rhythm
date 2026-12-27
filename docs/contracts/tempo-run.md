@@ -98,6 +98,8 @@ If time is short on the first night, a branch that passes is merged without wait
 
 ## 5. Limits (these never move)
 
+> **Changed by Amit, 27 December, 11:37, for the build lead only:** merging into `integration` and `release`, database steps on the preview and live databases, and the live site are allowed under the six conditions of [crews-27-dec.md](./crews-27-dec.md), section 5. The model answers may go to $20 a day when they are needed. For every builder, reviewer and tester the limits below stay as they are.
+
 - Draft pull requests only. Never merge into `integration`, `release` or `master`. Never deploy, never change tempoflow.dev or its settings.
 - Never run anything against a hosted database. Local throwaway Postgres only.
 - At most $5 a day on model answers. No top-ups, plan changes or new accounts.

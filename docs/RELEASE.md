@@ -16,7 +16,9 @@ ticket PRs ──► integration ──► release PR ──► preview + CodeRa
    Nobody (agent or script) asks it to review any other PR.
    **Changed by Amit, 26 December, 22:14:** CodeRabbit reviews twice. First every branch, before it counts for the preview, and
    the parts that bring the December build into `integration`. Then the release PR. Amit still adds `release-approved` on the
-   exact head. After that the lead may do the merge of step 4. See `docs/contracts/week-28-dec.md`, section 2b. Automatic re-review is off, so after every push to a PR
+   exact head. After that the lead may do the merge of step 4. See `docs/contracts/week-28-dec.md`, section 2b.
+   **Changed by Amit, 27 December, 11:37:** the build lead may add `release-approved` itself and release, every five hours at most,
+   only when all six conditions in `docs/contracts/crews-27-dec.md`, section 5, are true. The comment says that the lead added it. Automatic re-review is off, so after every push to a PR
    into `release`, comment `@coderabbitai review` on it once to get a review of the new head commit.
 2. **Release PR.** When a batch is ready, Amit opens one PR from `integration` into `release`.
 3. **Preview + CodeRabbit.** Hostinger builds a preview of the release PR. `release-pr-label.yml`
