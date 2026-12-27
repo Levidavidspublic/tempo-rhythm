@@ -16,7 +16,7 @@ const view = {
   client: { list: async () => [] },
 } as unknown as View;
 const root = createRoot(document.getElementById("app")!);
-const drafts = openDrafts(null);
+const drafts = openDrafts(view.uid);
 const nav = { screen: "calendar" as const, go: () => { location.hash = "away"; } };
 function navigate() {
   root.render(location.hash === "#away" ? <h1>Tasks</h1> : (
