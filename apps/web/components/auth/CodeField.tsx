@@ -11,11 +11,13 @@ export function CodeField({
   setCode,
   busy,
   error,
+  onIncomplete,
 }: {
   code: string;
   setCode: (code: string) => void;
   busy: boolean;
   error: boolean;
+  onIncomplete: () => void;
 }) {
   return (
     <div className="grid gap-2">
@@ -31,6 +33,11 @@ export function CodeField({
         disabled={busy}
         aria-describedby={error ? "otp-error" : undefined}
         value={code}
+        onInvalid={(event) => {
+          event.preventDefault();
+          onIncomplete();
+          event.currentTarget.focus();
+        }}
         onPaste={(event) => {
           const pasted = codeDigits(event.clipboardData.getData("text"));
           if (pasted.length !== 6) return;

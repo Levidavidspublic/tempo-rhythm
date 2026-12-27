@@ -16,7 +16,9 @@ test("typing and deleting keep a partial code and leading zeros", () => {
 });
 
 test("one labelled field receives the entire paste before the digit limit", () => {
-  const html = renderToStaticMarkup(<CodeField code="" setCode={() => {}} busy={false} error />);
+  const html = renderToStaticMarkup(
+    <CodeField code="" setCode={() => {}} busy={false} error onIncomplete={() => {}} />
+  );
   expect(html.match(/<input /g)).toHaveLength(1);
   expect(html).toContain('for="otp-code"');
   expect(html).toContain('id="otp-code"');
