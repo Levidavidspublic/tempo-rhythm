@@ -18,7 +18,9 @@ export function onTextLimit<T, F>(read: () => T, fallback: F): T | F {
 }
 
 // Include the halfwidth voiced signs that become marks during composition.
-const longRun = /[\p{M}\uff9e\uff9f]{31}/u;
+// Start the count only at a run's first code point. A shorter run is
+// examined once, and the 31st sign ends the check immediately.
+const longRun = /(?<![\p{M}\uff9e\uff9f])[\p{M}\uff9e\uff9f]{31}/u;
 export function normalizeText(text: string, limit = MAX_TEXT): string {
   checkSize(text, limit);
   if (!/[\u0080-\u05cf\u05eb-\uffff]/.test(text)) return text;
@@ -38,7 +40,10 @@ export function normalizeText(text: string, limit = MAX_TEXT): string {
     start = end;
   }
   const combined = parts.join("");
-  if (combined === text && parts.length === 1) return text;
-  if (longRun.test(combined)) throw new TextLimit();
-  return parts.length === 1 ? combined : combined.normalize("NFKC");
+  if (combined !== text && longRun.test(combined)) throw new TextLimit();
+  if (parts.length === 1) return combined;
+  const result = combined.normalize("NFKC");
+  checkSize(result, limit);
+  if (result !== combined && longRun.test(result)) throw new TextLimit();
+  return result;
 }
