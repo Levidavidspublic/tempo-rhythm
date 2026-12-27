@@ -65,9 +65,17 @@ export const steps: AreaStep[] = [
       const { page, navigate, button, rows, user } = walk;
       const before = await counts(walk);
       await navigate("dump");
-      await type(page, page.getByLabel("What’s on your mind?"), messyText);
+      const box = page.getByLabel("What’s on your mind?");
+      await expect(box).toBeInViewport({ ratio: 1 });
+      await expect(button("Sort it for me")).toBeInViewport({ ratio: 1 });
+      await type(page, box, messyText);
       await button("Sort it for me").click();
       await page.getByText("Waiting for your yes: 7.").waitFor();
+      const writing = await box.boundingBox();
+      const results = await page.locator(".capture-cards").boundingBox();
+      assert(writing && results);
+      if (walk.width === 390) assert(results.y >= writing.y + writing.height);
+      else assert(results.x >= writing.x + writing.width);
       for (const project of ["kitchen repaint", "Pottery class website", "garden"])
         await page.locator('[data-kind="task"]').getByText(project).first().waitFor();
       await expect(page.locator('[data-kind="event"]')).toHaveCount(1);
@@ -958,6 +966,24 @@ steps.push({
     await act(page, "Call Dana", "Save and accept");
     await expect(list.locator("h3")).toHaveText(["Call Dana tomorrow", ...titles.slice(1)]);
     await pending(walk, earlier);
+    await fits(page);
+  },
+});
+
+steps.push({
+  name: "clearing the finished draft leaves unanswered cards in place",
+  needs: ["a reused card follows sort order through Edit, Cancel and Save"],
+  async run(walk) {
+    const { page, button } = walk;
+    const box = page.getByLabel("What’s on your mind?");
+    const waiting = result(page).filter({ has: page.locator('[data-status="pending"]') });
+    const ids = await waiting.evaluateAll((items) => items.map((item) => item.dataset.id));
+    assert(ids.length > 0);
+    // Finish this draft before the next area signs out in the same browser.
+    await button("Clear the box").click();
+    await expect(box).toHaveValue("");
+    await expect(button("Sort it for me")).toBeDisabled();
+    assert.deepEqual(await waiting.evaluateAll((items) => items.map((item) => item.dataset.id)), ids);
     await fits(page);
   },
 });
