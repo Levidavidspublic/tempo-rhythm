@@ -2,12 +2,12 @@
 
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
-## FOR AMIT · 27 December, 15:30
+## FOR AMIT · 27 December, 16:10
 
-- **Done:** train 107 is in the work branch (guide, "Plan my day" base, agents side by side). Seven screens in the new style, the first phone app and the web app's package updates have passed their second look. All six areas of the security look are read.
-- **Being done:** train 113 runs on the desktop with 22 finished branches: seven screens in the new style, the first phone app, one sign-in that lasts a week, and the door for running Tempo on your own server. The white and indigo colours are approved and go in next.
-- **Next:** part 1 for the live site: CodeRabbit's fourth read closed the last open point and found one new one (leftover connections must be cleaned up by a clock, not by a visitor). It is being repaired. When it approves: merge into preview. Parts 2 and 3 follow. Running Tempo on your own server passed its second look and comes with train 114.
-- **Late:** train 112 failed after 40 minutes on one test, not on the app: an earlier test left an open draft in the same tab. Repaired, everything goes on as train 113.
+- **Done:** your new features are in the plan (features-27-dec.md), checked against the code. Every serious finding of the first security look now has a repair that passed a second reader.
+- **Being done:** security first. Six new reviewers now try to get around those repairs, one for each area. No new feature row starts before they are through. Train 113 runs again on the desktop with 24 finished branches.
+- **Next:** part 1 for the live site has its last repair on GitHub; CodeRabbit reads it for the fifth time when the checks are green. Train 114 follows: the last security repairs, the colours, the Mac, Windows and Linux apps, and Tempo on your own server.
+- **Late:** train 113 was started again, because two tests (not the app) had to be repaired.
 - **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
 - **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
 
@@ -27,6 +27,7 @@ The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 UPDATED 2026-12-27 13:30 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 COLOURS 13:35: approved. White and indigo, day and night, with exact values, and a rule to look less like a web page: look-27-dec.md. Crew B puts the exact values on crew-b/colours and goes in front. Then Today, Coach and the front page are DRAWN first, as pictures, now and new side by side. The app's layout changes only after Amit's yes to them.
+GATE S 14:05: features-27-dec.md, section 1. Security look 1 done at d34969ba: 10 serious findings, 10 repaired and read by a second reviewer, 0 of 10 through the new test yet. Security look 2 runs at 00ad583e and 0b512e93, six areas, areas done: 0. New feature rows started: 0.
 FIRST WORDS 12:35: the Europe rule is closed for the beta (testers in Israel only). Crew C builds the page before the first use, and the server keeps every word from the model until the person has said yes. Needed before the first tester.
 PART 1 13:30: d9e7aceb is on GitHub. On the desktop: 5,721 tests, 94 database steps, 63 undone and applied again, 45 checks between two accounts, build and scans pass; NOT RUN: the long browser walk (its script comes with parts 2 and 3). CodeRabbit's fourth read closed the open thread and opened one: the clean-up of ended Executor connections needs a caller without a person. Crew C repairs it with the five small summary points (row cr4-executor). Next question about 14:15.
 SHELLS 13:30: self-host-entry (TEMPO_SURFACE=self-host, the InsForge door only) is in train 113. headless f1f17fab passed its second look (a real run in Docker, backup and restore, an owner by address); it carries the five shells, so it goes on train 114 together with crew-c/desktop, which is being read. No shell is in the wave yet.
