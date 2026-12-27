@@ -31,3 +31,23 @@ test("measures sentence and acoustic delays separately from scheduling",async()=
  });
  expect(()=>turnSummary([{end:10,sentence:1,spoken:100}])).toThrow();
 });
+
+test("Stop reaches the private producer before it produces another frame",async()=>{
+ const path=join(mkdtempSync(join(tmpdir(),"listen-")),"tts.sock");
+ let stopped=false;
+ const server=await listenPrivate(path,async function*(_,signal){
+   signal.addEventListener("abort",()=>{stopped=true});
+   yield new Uint8Array(1920);
+   if(!signal.aborted) await new Promise<void>(resolve=>signal.addEventListener("abort",()=>resolve()));
+ });
+ try {
+   const run=new AbortController();
+   const stream=await connectPrivate(path)({voice:"one",text:"A step."},run.signal);
+   const reader=stream!.getReader();
+   expect((await reader.read()).value?.length).toBe(1920);
+   run.abort();
+   await reader.cancel().catch(()=>{});
+   await new Promise(resolve=>setTimeout(resolve,100));
+   expect(stopped).toBe(true);
+ }finally{server.closeAllConnections();server.close()}
+});
