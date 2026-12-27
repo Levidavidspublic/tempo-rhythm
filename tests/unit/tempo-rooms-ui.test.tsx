@@ -198,6 +198,30 @@ describe("P14 room view", () => {
     expect(count(out, 'data-action="stop"')).toBe(1);
   });
 
+  test("only system decisions unpack the app input, including a late receipt", () => {
+    const body = 'Approved · @coach · paper append\n{"line":"Two  rows"}';
+    const out = html(createElement(RoomViewBody, {
+      room: { id: ROOM, title: "Garden", purpose: null },
+      agents: AGENTS,
+      messages: [
+        msg({ sender_kind: "agent", sender_handle: "coach", body: "Dear {name}" }),
+        msg({ sender_kind: "agent", sender_handle: "coach", body: 'From paper, as it came.\nPaper received {"query":"peas"}' }),
+        msg({ sender_kind: "system", artifact: { changeId: "a" }, body: body + "\nNo confirmation yet." }),
+        msg({ sender_kind: "system", artifact: { changeId: "b" }, body: body.replace("Approved", "Declined") }),
+      ],
+      onStop: () => undefined,
+      onSend: () => true,
+    }));
+    expect(out).toContain("Dear {name}");
+    expect(out).toContain("@coach · agent");
+    expect(out).toContain("No confirmation yet.");
+    expect(count(out, "Two  rows")).toBe(2);
+    expect(out).toContain("peas");
+    expect(out).not.toContain("{&quot;");
+    expect(out).not.toContain("<code");
+    expect(out).toContain('data-slot="button"');
+  });
+
   test("an archived room has no message box", () => {
     const out = html(
       createElement(RoomViewBody, {
