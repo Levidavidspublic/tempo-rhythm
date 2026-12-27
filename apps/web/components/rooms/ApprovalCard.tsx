@@ -3,6 +3,8 @@
 // Needs-you list. Approve runs the waiting call once; Decline records it and tells the agent.
 // While a card's own request runs, both buttons wait (disabled), so a double tap sends nothing twice.
 import { Button } from "@/components/flow/ui";
+import { Button as ButtonPart } from "@/components/ui/button";
+import { ChevronRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { changeFields, changeWords } from "./change-words";
 import Link from "next/link";
@@ -75,6 +77,21 @@ export function isSettled(outcome?: CardOutcome | null) {
   return outcome === "approved" || outcome === "declined" || outcome === "already";
 }
 
+// Keep the native summary as the only target for click, Enter and Space.
+export function RoomSummary({ children }: { children: string }) {
+  return (
+    <ButtonPart asChild variant="ghost" size="touch">
+      <summary className="list-none [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="group-open/fold:rotate-90 motion-reduce:transition-none"
+        />
+        {children}
+      </summary>
+    </ButtonPart>
+  );
+}
+
 export function ChangePreview({ change }: { change: Change }) {
   const fields = changeFields(change.after);
   return (
@@ -99,8 +116,8 @@ export function ChangePreview({ change }: { change: Change }) {
               : change.after}
         </dd>
       </dl>
-      <details>
-        <summary>Show exact input</summary>
+      <details className="group/fold">
+        <RoomSummary>Show exact input</RoomSummary>
         <code dir="ltr" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           {change.after}
         </code>
@@ -164,8 +181,8 @@ export function ApprovalCard({
             {preview}
           </p>
           {preview !== item.text && (
-            <details>
-              <summary>Show exact input</summary>
+            <details className="group/fold">
+              <RoomSummary>Show exact input</RoomSummary>
               <code className="whitespace-pre-wrap">{item.text}</code>
             </details>
           )}

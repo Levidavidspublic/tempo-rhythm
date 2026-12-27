@@ -17,6 +17,7 @@ import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
 import { AgentStrip } from "./AgentStrip";
 import {
   ApprovalCard,
+  RoomSummary,
   isSettled,
   type CardOutcome,
   type Decision,
@@ -134,8 +135,8 @@ export function RoomViewBody(props: RoomViewBodyProps) {
       </header>
       <aside className="room-about">
         {props.onSaveBrief ? (
-          <details open className="room-brief">
-            <summary>Shared brief</summary>
+          <details open className="room-brief group/fold">
+            <RoomSummary>Shared brief</RoomSummary>
             <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
           </details>
         ) : null}

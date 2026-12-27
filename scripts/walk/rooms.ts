@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const title = (width: number) => `Seed library ${width}`;
@@ -31,6 +31,13 @@ async function pictures(page: Page, name: string) {
       else el.setAttribute("data-zen-theme", value);
     }, previous);
   }
+}
+
+async function checkFold(summary: Locator, open: boolean) {
+  await expect(summary).toHaveCSS("list-style-type", "none");
+  await expect(summary.locator("svg")).toBeVisible();
+  await expect(summary.locator("svg")).toHaveCSS("rotate", open ? "90deg" : "none");
+  expect(await summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open)).toBe(open);
 }
 
 async function fits({ page }: AreaWalk) {
@@ -73,9 +80,13 @@ export const steps: AreaStep[] = [
       await expect(page).toHaveURL(new RegExp("/rooms/" + rooms[0].id + "$"));
       const agents = await rows`select apps from room_agents where room_id=${rooms[0].id}`;
       expect(agents.map((a) => a.apps)).toEqual([[], []]);
+      const fold = page.locator("summary").filter({ hasText: "Shared brief" });
+      await checkFold(fold, true);
+      await fold.scrollIntoViewIfNeeded();
       await pictures(page, "brief");
       await page.locator("summary").filter({ hasText: "Shared brief" }).click();
       await expect(page.getByText(brief, { exact: true })).toBeHidden();
+      await checkFold(fold, false);
       await fits(walk);
     },
   },
@@ -156,6 +167,8 @@ export const steps: AreaStep[] = [
         "line Plant two rows of peas.",
       ]);
       await expect(preview.locator("dd").last().locator("strong")).toHaveText("line");
+      const fold = preview.locator("summary");
+      await checkFold(fold, false);
       await pictures(page, "proposal");
       if (process.env.TEMPO_WALK_PICTURES) {
         const queue = await page.context().newPage();
@@ -168,6 +181,11 @@ export const steps: AreaStep[] = [
         }
       }
       await preview.getByText("Show exact input").click();
+      await checkFold(fold, true);
+      await fold.press("Space");
+      await expect(preview.locator("code")).toBeHidden();
+      await fold.press("Enter");
+      await expect(fold).toBeFocused();
       await expect(preview.locator("code")).toHaveText(after);
       await expect(preview.locator("code")).toBeVisible();
       expect(await preview.locator("code").textContent()).toBe(after);
