@@ -294,7 +294,7 @@ function Tracking() {
   };
   return (
     <div className="habit-layout focus-layout">
-      <div className="stack">
+      <div className="hero stack">
         {timer ? (
           <>
             <h2 dir="auto">{timer.label ?? "Focus"}</h2>
