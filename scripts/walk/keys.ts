@@ -1,3 +1,4 @@
+import { firstUse } from "./first-words";
 // Browser steps of the keys area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 //   TEMPO_WALK_AREAS=keys bun scripts/tempo-walk.ts
 //
@@ -1384,6 +1385,7 @@ require("node:module").syncBuiltinESMExports();`,
 					await page.locator("#otp-code").waitFor();
 					await page.locator("#otp-code").fill(inbox.get(user.email)!);
 					await button("Verify code").click();
+					await firstUse(page);
 					await page.locator(".tf input[name=name]").fill("Walk");
 					await button("Start my day").click();
 					await page.locator("[data-screen=today] fieldset[aria-busy=false]").waitFor();
