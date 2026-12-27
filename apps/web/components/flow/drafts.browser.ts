@@ -37,7 +37,7 @@ test("returning to capture or a note preserves edits until a confirmed save", as
       await open("/command", "command");
       await open("/brain-dump", "dump");
       expect(await text.inputValue()).toBe("One thought");
-      await page.getByText("Review tasks").click();
+      await page.getByRole("button", { name: "Review tasks", exact: true }).click();
       const proposal = page.locator(".proposal input").first();
       await proposal.fill("Edit after review");
       await open("/command", "command");
