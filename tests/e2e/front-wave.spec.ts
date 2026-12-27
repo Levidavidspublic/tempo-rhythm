@@ -16,10 +16,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(join).toBeInViewport({ ratio: 1 });
       expect((await join.boundingBox())?.height).toBeGreaterThanOrEqual(60);
       const small = await page.locator("a:visible, button:visible").evaluateAll((controls) =>
-        controls.filter((el) => {
+        controls.flatMap((el) => {
+          // Playwright also sees the development toolbar inside Next's own shadow root.
+          const root = el.getRootNode();
+          if (root instanceof ShadowRoot && root.host.localName === "nextjs-portal") return [];
           const box = el.getBoundingClientRect();
-          return box.height < 48 || box.width < 48;
-        }).map((el) => el.outerHTML.slice(0, 80))
+          return box.height < 48 || box.width < 48 ? [el.outerHTML.slice(0, 80)] : [];
+        })
       );
       expect(small).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
