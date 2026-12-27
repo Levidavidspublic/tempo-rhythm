@@ -15,7 +15,7 @@ import {
 	type WebContents,
 } from "electron";
 import electronUpdater from "electron-updater";
-import { capturePage, firstStartPage, offlinePage, updatePage } from "./pages";
+import { capturePage, firstStartPage, offlinePage, shortcutPage, updatePage } from "./pages";
 import { readStore, writeStore } from "./store";
 import type { ShellActions, ShellPlatform } from "./types";
 import {
@@ -60,8 +60,10 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 	let captureWindow: BrowserWindow | null = null;
 	let tray: Tray | null = null;
 	let lastGoodUrl: string | null = null;
+	let typedDraft: Record<string, string> = {};
 	let pendingPath: string | null = pathFromArgv(process.argv);
 	let updateAsked = false;
+	let askedForUpdate = false;
 	let quitting = false;
 
 	const save = () => writeStore(userData, store);
@@ -154,15 +156,18 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 		win.webContents.on("did-fail-load", (_event, code, _desc, url, isMain) => {
 			if (!isMain || code === -3) return;
 			if (url.startsWith(`${LOCAL_SCHEME}:`)) return;
-			showOffline(win);
+			void showOffline(win);
 		});
 		win.webContents.on("did-finish-load", () => {
 			const current = win.webContents.getURL();
-			if (!current.startsWith(`${LOCAL_SCHEME}:`)) lastGoodUrl = current;
+			if (!current.startsWith(`${LOCAL_SCHEME}:`)) {
+				lastGoodUrl = current;
+				void restoreDraft(win);
+			}
 		});
 		win.on("close", (event) => {
 			persistWindow();
-			if (!quitting && process.platform !== "linux") {
+			if (!quitting) {
 				event.preventDefault();
 				win.hide();
 			}
@@ -174,11 +179,13 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 	}
 
 	function openWindow() {
-		if (!mainWindow || mainWindow.isDestroyed()) mainWindow = makeWindow();
+		const fresh = !mainWindow || mainWindow.isDestroyed();
+		if (fresh) mainWindow = makeWindow();
+		if (!mainWindow) return;
 		if (mainWindow.isMinimized()) mainWindow.restore();
 		mainWindow.show();
 		mainWindow.focus();
-		loadHome(mainWindow);
+		if (fresh || pendingPath) loadHome(mainWindow);
 	}
 
 	function loadHome(win: BrowserWindow) {
@@ -245,8 +252,54 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 		app.quit();
 	}
 
-	function showOffline(win: BrowserWindow) {
+	async function showOffline(win: BrowserWindow) {
+		typedDraft = await readDraft(win);
 		void win.loadURL(`${LOCAL_SCHEME}://offline`);
+	}
+
+	async function readDraft(win: BrowserWindow): Promise<Record<string, string>> {
+		try {
+			const draft = (await win.webContents.executeJavaScript(
+				`(() => {
+					const out = {};
+					for (const el of document.querySelectorAll("input, textarea")) {
+						const key = el.id || el.name;
+						if (key && "value" in el) out[key] = String(el.value ?? "");
+					}
+					return out;
+				})()`,
+				true,
+			)) as Record<string, string>;
+			return draft && typeof draft === "object" ? draft : {};
+		} catch {
+			return {};
+		}
+	}
+
+	async function restoreDraft(win: BrowserWindow) {
+		const keys = Object.keys(typedDraft);
+		if (keys.length === 0) return;
+		const payload = JSON.stringify(typedDraft);
+		typedDraft = {};
+		try {
+			await win.webContents.executeJavaScript(
+				`(() => {
+					const draft = ${payload};
+					for (const [key, value] of Object.entries(draft)) {
+						const el = document.getElementById(key) || document.querySelector('[name="' + key.replaceAll('"', "") + '"]');
+						if (el && "value" in el) el.value = value;
+					}
+				})()`,
+				true,
+			);
+		} catch {
+			// The page may not have those fields. The next visit starts clean.
+		}
+	}
+
+	function showShortcut() {
+		openWindow();
+		if (mainWindow) void mainWindow.loadURL(`${LOCAL_SCHEME}://shortcut`);
 	}
 
 	function handleLocalNavigation(url: string): boolean {
@@ -262,7 +315,14 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 			return true;
 		}
 		if (parsed.hostname === "retry") {
-			if (mainWindow) loadHome(mainWindow);
+			if (mainWindow) {
+				if (lastGoodUrl) void mainWindow.loadURL(lastGoodUrl);
+				else loadHome(mainWindow);
+			}
+			return true;
+		}
+		if (parsed.hostname === "shortcut") {
+			applyShortcut(parsed.searchParams.get("keys"));
 			return true;
 		}
 		if (parsed.hostname === "capture") {
@@ -316,6 +376,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 			Menu.buildFromTemplate([
 				{ label: "Open", click: () => openWindow() },
 				{ label: "Quick capture", click: () => quickCapture() },
+				{ label: "Quick capture shortcut", click: () => showShortcut() },
 				{ label: "Quit", click: () => quit() },
 			]),
 		);
@@ -346,7 +407,12 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 	function registerLocalPages() {
 		protocol.handle(LOCAL_SCHEME, (request) => {
 			const url = new URL(request.url);
-			if (url.hostname === "choose" || url.hostname === "retry" || (url.hostname === "capture" && url.searchParams.has("text"))) {
+			if (
+				url.hostname === "choose" ||
+				url.hostname === "retry" ||
+				(url.hostname === "shortcut" && url.searchParams.has("keys")) ||
+				(url.hostname === "capture" && url.searchParams.has("text"))
+			) {
 				handleLocalNavigation(url.toString());
 				return new Response(firstStartPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
 			}
@@ -359,6 +425,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 				html = updatePage(url.searchParams.get("href") || RELEASES);
 			} else if (url.hostname === "capture") {
 				html = capturePage();
+			} else if (url.hostname === "shortcut") {
+				html = shortcutPage(store.shortcut);
 			}
 			return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
 		});
@@ -450,16 +518,18 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 
 	function scheduleUpdateCheck() {
 		const now = Date.now();
-		if (now - store.lastUpdateCheck >= DAY_MS) void checkForUpdate();
+		if (now - store.lastUpdateCheck >= DAY_MS) void checkForUpdate(false);
 		setInterval(() => {
-			void checkForUpdate();
+			void checkForUpdate(false);
 		}, DAY_MS).unref();
 	}
 
-	async function checkForUpdate() {
+	async function checkForUpdate(asked = true) {
+		askedForUpdate = asked;
 		store.lastUpdateCheck = Date.now();
 		save();
 		if (!platform.canAutoUpdate()) {
+			if (asked && app.isPackaged) await tellNewVersion();
 			return;
 		}
 		try {
@@ -470,6 +540,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 			if (feed) {
 				autoUpdater.setFeedURL({ provider: "generic", url: feed });
 			}
+			autoUpdater.removeAllListeners("update-downloaded");
 			autoUpdater.once("update-downloaded", () => {
 				if (updateAsked) return;
 				updateAsked = true;
@@ -489,10 +560,19 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 						}
 					});
 			});
-			await autoUpdater.checkForUpdates();
+			const result = await autoUpdater.checkForUpdates();
+			if (asked && !result) await tellNewVersion();
 		} catch {
-			await tellNewVersion();
+			if (askedForUpdate) await tellNewVersion();
 		}
+	}
+
+	function applyShortcut(raw: string | null) {
+		const next = raw?.trim() ? raw.trim() : null;
+		store.shortcut = next;
+		save();
+		registerShortcut();
+		if (mainWindow) loadHome(mainWindow);
 	}
 
 	async function tellNewVersion() {
@@ -501,7 +581,6 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 	}
 
 	void tray;
-	void lastGoodUrl;
 }
 
 function pathFromArgv(argv: string[]): string | null {

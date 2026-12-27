@@ -68,6 +68,23 @@ export function updatePage(href: string): string {
 	);
 }
 
+export function shortcutPage(current: string | null): string {
+	const value = current ?? "";
+	return page(
+		"Quick capture shortcut",
+		`<h1>Quick capture shortcut</h1>
+    <p>This key combination works from any program. Leave it empty to turn it off.</p>
+    <form action="${LOCAL_SCHEME}://shortcut" method="get">
+      <label for="keys">Shortcut</label>
+      <input id="keys" name="keys" value="${escapeHtml(value)}" placeholder="CommandOrControl+Shift+Space" autocomplete="off">
+      <div class="row">
+        <button type="submit">Save</button>
+        <button class="secondary" type="submit" name="keys" value="">Turn off</button>
+      </div>
+    </form>`,
+	);
+}
+
 export function capturePage(): string {
 	return page(
 		"Quick capture",
