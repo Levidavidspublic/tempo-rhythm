@@ -37,7 +37,7 @@
     "@tempo/utils": "workspace:*",
     "ai": "5.0.82",
     "convex": "1.52.0",
-    "convex-helpers": "0.1.104",
+    "convex-helpers": "0.1.132",
     "zod": "4.6.6"
   },
   "overrides": {
