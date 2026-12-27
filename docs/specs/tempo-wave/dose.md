@@ -45,6 +45,8 @@ In "I'm stuck" the chosen task and the words are read together (`stuckRoute`). A
 
 **C. What a model writes.** It never saw a medicine, so an answer that names one goes whole, card included, and any comes. An answer that names none stays letter by letter (`withoutMedicine`, `saysMedicine`). In a job about one "take it" and "400 mg" count too. When it names one by itself, the model is asked once more in Chat, Coach and a room (`onceMore`), in one request without a second try inside it; only then its bare rows are taken out, or ANY comes. A card without an end or a cut answer is no reason to ask again. A ball in the person's message makes a bare כדור in the answer a ball.
 
+**The guide.** The goal uses the same help panel and `conversationRoute`. The wall checks the goal and prior steps and keeps the picture on the user message. Either mark or a medicine in either reply line replaces the whole answer with Tempo’s words, with no step or second call.
+
 **Pages.** When the page, its title or the request names a medicine there is no draft: no call and no proposal, only a card of code that says why. The request stays in its field, and no "Saved" is shown. A draft in which the model names one all the same, an empty one and a cut one are failed answers.
 
 `DOSE_RULE` still goes into every call through `chatWithBudget`, once, and into its price.
