@@ -139,3 +139,77 @@ test("the return choice closes immediately and restores opener focus", async () 
   expect(await page.locator("main").textContent()).toBe("");
   expect(await button("Open").evaluate(el => el === document.activeElement)).toBe(true);
 });
+
+for (const words of [
+  "I tried to meditate but that was hard",
+  "I should do the ironing and I hate it",
+  "I need a new pillow because it hurts",
+  "I took on too much and I can't think",
+  "I took everything to the car",
+  "I need a meditation timer",
+  "The pillow is too soft",
+]) {
+  test(`typing and filling agree without carrying prefixes: ${words}`, async () => {
+    await box().fill(words);
+    expect(await button("Next").count()).toBe(1);
+    await box().fill("");
+    await box().pressSequentially(words);
+    expect(await alert().count()).toBe(0);
+    expect(await page.locator("output").count()).toBe(0);
+    expect(await button("Next").count()).toBe(1);
+    expect(await button("Skip").count()).toBe(1);
+    await button("Next").click();
+    await box().pressSequentially("I can't focus");
+    expect(await alert().count()).toBe(0);
+    expect(await button("Next").count()).toBe(1);
+  });
+}
+
+const mixed = "I can't go on with this essay. Should I take more ibuprofen?";
+const another = "can I take another one?";
+
+for (const mode of ["fill", "spoken", "typed", "clear", "before dismissal"]) {
+  test(`medicine alongside ambiguous words survives replacement: ${mode}`, async () => {
+    if (mode === "spoken") {
+      await button("Talk").click();
+      await page.evaluate(text => Reflect.get(window, "receive")(text), mixed);
+    } else if (mode === "typed") {
+      await box().pressSequentially(mixed);
+    } else {
+      await box().fill(mixed);
+    }
+    await alert().waitFor();
+    if (mode !== "before dismissal") {
+      await button("Close").click();
+      expect(await page.locator("output").textContent()).toBe(conversationRoute(mixed, []).own!);
+    }
+    if (mode === "spoken") {
+      await box().fill("");
+      await button("Talk").click();
+      await page.evaluate(text => Reflect.get(window, "receive")(text), another);
+      await box().evaluate(el => el.focus());
+    } else if (mode === "typed") {
+      await box().selectText();
+      await box().pressSequentially(another);
+    } else if (mode === "clear") {
+      await box().fill("");
+      await box().pressSequentially(another);
+    } else {
+      await box().fill(another);
+    }
+    expect(await box().inputValue()).toBe(another);
+    expect(await button("Next").count()).toBe(0);
+    expect(await page.locator("output").textContent()).toBe(conversationRoute(another, [mixed]).own!);
+  });
+}
+
+test("a typed emergency still takes priority after a medicine replacement", async () => {
+  await box().pressSequentially("I took 20 ibuprofen");
+  expect(await alert().count()).toBe(1);
+  await box().fill("Should I take more ibuprofen?");
+  await box().selectText();
+  await box().pressSequentially("what now?");
+  expect(await alert().count()).toBe(1);
+  expect(await button("Close").count()).toBe(0);
+  expect(await button("Next").count()).toBe(0);
+});
