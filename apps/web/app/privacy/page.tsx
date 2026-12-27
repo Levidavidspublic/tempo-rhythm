@@ -1,3 +1,4 @@
+import { TERMS } from "@/lib/first-words";
 import type { Metadata } from "next";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { type LegalDoc, LegalDraft } from "./LegalDraft";
@@ -86,6 +87,7 @@ const en: LegalDoc = {
           "Vercel hosts the website. Like any web host, it receives your requests, including your IP address.",
           "Resend sends the sign-in email. It receives your email address and the sign-in link.",
           "DeepInfra runs the AI model. For a coach reply it receives your message, the recent messages in that chat, today's open tasks and the page you have open beside the coach. It also receives a brain dump's text when you sort one, and a reminder's words when you ask for suggestions.",
+          TERMS,
           "Voice, only when it is switched on: your microphone audio goes straight from your browser to Deepgram, which turns it into text, and DeepInfra reads the coach's replies aloud.",
           "An app you connect yourself: if you give a personal key (Settings → Integrations) to another AI app, that app can read and change your tasks, pages and calendar in Tempo. You can revoke the key at any time.",
         ],
