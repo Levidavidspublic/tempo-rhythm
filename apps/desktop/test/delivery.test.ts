@@ -1,0 +1,165 @@
+import { expect, mock, test } from "bun:test";
+import { mkdtempSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { EventEmitter } from "node:events";
+const root = join(import.meta.dir, "../.local-tests");
+mkdirSync(root, { recursive: true });
+const dir = mkdtempSync(join(root, "delivery-"));
+const server = "http://127.0.0.1:3171";
+let who = "one",
+  online = true,
+  confirm = false;
+const saved = new Map<string, string>();
+const requests: string[] = [];
+const ses = {
+  cookies: new EventEmitter(),
+  clearStorageData: async () => {},
+  clearCache: async () => {},
+  async fetch(url: string, init: RequestInit) {
+    requests.push(url);
+    if (!online) throw new Error();
+    if (url.endsWith("/refresh")) return Response.json({ user: { id: who } });
+    if (url !== `${server}/api/flow/pages`) throw new Error();
+    const input = JSON.parse(String(init.body));
+    if (input.op !== "from_template") throw new Error();
+    saved.set(input.attemptId, input.body);
+    if (!confirm) throw new Error();
+    return Response.json({ saved: true, noteId: input.attemptId });
+  },
+};
+mock.module("electron", () => ({
+  session: { defaultSession: ses },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    encryptString: (s: string) => Buffer.from(s),
+    decryptString: (b: Buffer) => b.toString(),
+  },
+}));
+test("offline send, restart, account change, lost acknowledgement and confirmed retry", async () => {
+  const { captureService } = await import("../core/capture");
+  const restart = () =>
+    captureService(
+      dir,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const first = restart();
+  await first.sync();
+  online = false;
+  expect(first.edit("local words")).toBe(true);
+  expect(first.submit("local words").locked).toBe(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = restart();
+  expect(second.state().text).toBeUndefined();
+  online = true;
+  who = "two";
+  await second.sync();
+  expect(second.state().text).toBe("");
+  expect(saved.size).toBe(0);
+  who = "one";
+  await second.sync();
+  expect(second.state().text).toBe("local words");
+  expect(saved.size).toBe(1);
+  const third = restart();
+  confirm = true;
+  await third.sync();
+  expect([...saved.values()]).toEqual(["local words"]);
+  expect(third.state().text).toBe("");
+  expect(
+    requests.every(
+      (url) => url === `${server}/api/auth/insforge/refresh` || url === `${server}/api/flow/pages`
+    )
+  ).toBe(true);
+});
+
+test("cold offline, permanent refusal and confirmed recovery have distinct states", async () => {
+  const { captureService } = await import("../core/capture");
+  const service = captureService(
+    mkdtempSync(join(root, "retry-")),
+    () => server,
+    () => {},
+    () => {}
+  );
+  online = false;
+  await service.sync();
+  expect(service.state().message).toMatch(/connect|offline/i);
+  online = true;
+  await service.sync();
+  const send = ses.fetch;
+  try {
+    for (const code of [400, 404, 413]) {
+      ses.fetch = async (url, init) =>
+        url.endsWith("/pages")
+          ? Response.json({ error: "validation" }, { status: code })
+          : send(url, init);
+      service.submit("keep this");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(service.state()).toMatchObject({ text: "keep this", locked: false });
+      expect(service.state().message).toMatch(/edit/i);
+    }
+  } finally {
+    ses.fetch = send;
+  }
+  confirm = true;
+  service.submit("revised");
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(service.state().message).toMatch(/saved to pages/i);
+});
+
+test("a second offline note and an unfinished edit survive earlier receipts", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "batch-"));
+  const start = () =>
+    captureService(
+      profile,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const service = start();
+  online = true;
+  await service.sync();
+  online = false;
+  for (const note of ["first", "second"]) {
+    service.submit(note);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(service.another().text).toBe("");
+  }
+  service.edit("unfinished");
+  const restarted = start();
+  online = confirm = true;
+  await restarted.sync();
+  await restarted.sync();
+  expect(restarted.state().text).toBe("unfinished");
+  expect([...saved.values()].slice(-2)).toEqual(["first", "second"]);
+});
+
+test("revalidation holds delivery and retires the editor for a different account", async () => {
+  const { captureService } = await import("../core/capture");
+  let closed = 0;
+  online = true;
+  who = "previous";
+  const service = captureService(
+    mkdtempSync(join(root, "renewal-")),
+    () => server,
+    () => {
+      closed++;
+    },
+    () => {}
+  );
+  await service.sync();
+  expect(service.edit("unfinished words")).toBe(true);
+  service.pause();
+  expect(service.state().text).toBeUndefined();
+  expect(service.submit("unfinished words").locked).toBe(true);
+  expect(closed).toBe(0);
+  who = "different";
+  await service.sync();
+  expect(closed).toBe(1);
+  expect(service.state().text).toBe("");
+  who = "previous";
+  await service.sync();
+  expect(service.state().text).toBe("unfinished words");
+});

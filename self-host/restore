@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# One command. Restores the newest dump, or the file named as the first argument.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENV_FILE="$HERE/.env"
+[ -f "$ENV_FILE" ] || { echo "Run self-host/start first."; exit 1; }
+set -a
+. "$ENV_FILE"
+set +a
+file=${1:-}
+if [ -z "$file" ]; then
+  file=$(ls -1t "$HERE"/backups/tempo-*.sql 2>/dev/null | head -n 1 || true)
+fi
+[ -n "$file" ] && [ -f "$file" ] || { echo "No backup file."; exit 1; }
+# The InsForge Postgres image ships pg_dump 18, and the server is 15.
+# Drop dump lines that Postgres 15 rejects.
+dump=$(mktemp)
+trap 'rm -f "$dump"' EXIT
+sed -e '/^SET transaction_timeout /d' -e '/^\\restrict /d' -e '/^\\unrestrict /d' "$file" > "$dump"
+if docker info >/dev/null 2>&1; then
+  docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < "$dump" >/dev/null
+else
+  sudo docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < "$dump" >/dev/null
+fi
+echo "restored"

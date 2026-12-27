@@ -1,0 +1,29 @@
+{
+  "name": "tempo-desktop",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Tempo Flow desktop shell",
+  "author": "Tempo Flow",
+  "homepage": "https://github.com/Levidavidspublic/tempo-rhythm",
+  "desktopName": "tempo-flow.desktop",
+  "main": "dist/core/boot.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "bun run build && electron .",
+    "test": "bun test test",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome lint .",
+    "dist:win": "bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never",
+    "dist:mac": "bun run build && electron-builder --mac --config mac/electron-builder.yml --publish never",
+    "dist:linux": "bun run build && electron-builder --linux AppImage deb --x64 --config linux/electron-builder.yml --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.27",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3"
+  }
+}
