@@ -1,152 +1,188 @@
-type Output = {play(data:Uint8Array):Promise<void>; stop():void};
+type Output = { play(data: Uint8Array): Promise<void>; stop(): void };
 export type PlayerOptions = {
-  request(sentence:string,signal:AbortSignal):Promise<Response>;
-  textOnly?:boolean;
-  output?:()=>Output;
-  fallback?:(sentence:string,signal:AbortSignal)=>Promise<void>;
-  onState?:(state:"playing"|"idle"|"unavailable")=>void;
-  onTiming?:(event:"sentence"|"firstByte"|"scheduled",now:number)=>void;
+  request(sentence: string, signal: AbortSignal): Promise<Response>;
+  textOnly?: boolean;
+  output?: () => Output;
+  fallback?: (sentence: string, signal: AbortSignal) => Promise<void>;
+  onState?: (state: "playing" | "idle" | "unavailable") => void;
+  onTiming?: (event: "sentence" | "firstByte" | "scheduled", now: number) => void;
 };
 
-function audioOutput():Output {
-  const context=new AudioContext();
-  void context.resume().catch(()=>{});
-  let end=0;
-  const nodes=new Set<AudioBufferSourceNode>();
+function audioOutput(): Output {
+  const context = new AudioContext();
+  void context.resume().catch(() => {});
+  let end = 0;
+  const nodes = new Set<AudioBufferSourceNode>();
   return {
-    play(data){
-      const samples=new DataView(data.buffer,data.byteOffset,data.length);
-      const buffer=context.createBuffer(1,data.length/2,24000);
-      const channel=buffer.getChannelData(0);
-      for(let i=0;i<channel.length;i++) channel[i]=samples.getInt16(i*2,true)/32768;
-      const node=context.createBufferSource();
-      node.buffer=buffer;
+    play(data) {
+      const samples = new DataView(data.buffer, data.byteOffset, data.length);
+      const buffer = context.createBuffer(1, data.length / 2, 24000);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < channel.length; i++) channel[i] = samples.getInt16(i * 2, true) / 32768;
+      const node = context.createBufferSource();
+      node.buffer = buffer;
       node.connect(context.destination);
       nodes.add(node);
-      end=Math.max(context.currentTime,end);
+      end = Math.max(context.currentTime, end);
       node.start(end);
-      end+=buffer.duration;
-      return new Promise<void>(resolve=>{
-        node.onended=()=>{nodes.delete(node);node.disconnect();resolve()};
+      end += buffer.duration;
+      return new Promise<void>((resolve) => {
+        node.onended = () => {
+          nodes.delete(node);
+          node.disconnect();
+          resolve();
+        };
       });
     },
-    stop(){
-      for(const node of nodes) node.stop();
+    stop() {
+      for (const node of nodes) node.stop();
       nodes.clear();
-      void context.close().catch(()=>{});
+      void context.close().catch(() => {});
     },
   };
 }
 
-function localSpeech(text:string,signal:AbortSignal) {
-  return new Promise<void>((resolve,reject)=>{
-    const synth=window.speechSynthesis;
-    const voice=synth.getVoices().find(v=>v.localService && /^en(-|$)/i.test(v.lang));
-    if(!voice) return reject(new Error("No local voice"));
-    const words=new SpeechSynthesisUtterance(text);
-    words.voice=voice;
-    words.lang=voice.lang;
-    const cancel=()=>{synth.cancel();reject(new Error("Stopped"))};
-    signal.addEventListener("abort",cancel,{once:true});
-    words.onend=()=>{signal.removeEventListener("abort",cancel);resolve()};
-    words.onerror=()=>{signal.removeEventListener("abort",cancel);reject(new Error("Speech unavailable"))};
+function localSpeech(text: string, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const synth = window.speechSynthesis;
+    const voice = synth.getVoices().find((v) => v.localService && /^en(-|$)/i.test(v.lang));
+    if (!voice) return reject(new Error("No local voice"));
+    const words = new SpeechSynthesisUtterance(text);
+    words.voice = voice;
+    words.lang = voice.lang;
+    const cancel = () => {
+      synth.cancel();
+      reject(new Error("Stopped"));
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    words.onend = () => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    };
+    words.onerror = () => {
+      signal.removeEventListener("abort", cancel);
+      reject(new Error("Speech unavailable"));
+    };
     synth.speak(words);
   });
 }
 
-async function playStream(body:ReadableStream<Uint8Array>,output:Output,signal:AbortSignal,options:PlayerOptions) {
-  const reader=body.getReader();
-  const cancel=()=>{void reader.cancel().catch(()=>{})};
-  signal.addEventListener("abort",cancel,{once:true});
-  const pending:Promise<void>[]=[];
-  let carry:number|undefined;
-  let received=0, scheduled=false;
+async function playStream(
+  body: ReadableStream<Uint8Array>,
+  output: Output,
+  signal: AbortSignal,
+  options: PlayerOptions
+) {
+  const reader = body.getReader();
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  const pending: Promise<void>[] = [];
+  let carry: number | undefined;
+  let received = 0,
+    scheduled = false;
   try {
-    while(!signal.aborted) {
-      const {done,value}=await reader.read();
-      if(done) break;
-      if(!value.length) continue;
-      if(!received) options.onTiming?.("firstByte",performance.now());
-      received+=value.length;
-      if(received>1440000) throw new Error("Too long");
-      let data=value;
-      if(carry!==undefined) {
-        data=new Uint8Array(value.length+1);
-        data[0]=carry;
-        data.set(value,1);
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.length) continue;
+      if (!received) options.onTiming?.("firstByte", performance.now());
+      received += value.length;
+      if (received > 1440000) throw new Error("Too long");
+      let data = value;
+      if (carry !== undefined) {
+        data = new Uint8Array(value.length + 1);
+        data[0] = carry;
+        data.set(value, 1);
       }
-      carry=data.length%2 ? data[data.length-1] : undefined;
-      const length=data.length-data.length%2;
-      for(let i=0;i<length;i+=1920) {
-        if(pending.length===2) await pending.shift();
+      carry = data.length % 2 ? data[data.length - 1] : undefined;
+      const length = data.length - (data.length % 2);
+      for (let i = 0; i < length; i += 1920) {
+        if (pending.length === 2) await pending.shift();
         signal.throwIfAborted();
-        pending.push(output.play(data.subarray(i,Math.min(length,i+1920))));
-        if(!scheduled) options.onTiming?.("scheduled",performance.now());
-        scheduled=true;
+        pending.push(output.play(data.subarray(i, Math.min(length, i + 1920))));
+        if (!scheduled) options.onTiming?.("scheduled", performance.now());
+        scheduled = true;
       }
     }
-    if(!scheduled || carry!==undefined) throw new Error("Incomplete audio");
+    if (!scheduled || carry !== undefined) throw new Error("Incomplete audio");
     await Promise.all(pending);
   } finally {
-    signal.removeEventListener("abort",cancel);
+    signal.removeEventListener("abort", cancel);
     cancel();
   }
 }
 
-export function createSpeechPlayer(options:PlayerOptions) {
-  const queue:string[]=[];
-  let current:AbortController|undefined;
-  let output:Output|undefined;
-  function stop(){
-    queue.length=0;
-    const previous=current;
-    current=undefined;
+export function createSpeechPlayer(options: PlayerOptions) {
+  const queue: string[] = [];
+  let current: AbortController | undefined;
+  let output: Output | undefined;
+  function stop() {
+    queue.length = 0;
+    const previous = current;
+    current = undefined;
     previous?.abort();
     output?.stop();
-    output=undefined;
+    output = undefined;
     options.onState?.("idle");
   }
-  async function pump(run:AbortController) {
-    const {signal}=run;
-    let timer:ReturnType<typeof setTimeout>|undefined;
-    function fail(){
-      if(current!==run) return;
+  async function pump(run: AbortController) {
+    const { signal } = run;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function fail() {
+      if (current !== run) return;
       stop();
       options.onState?.("unavailable");
     }
     try {
-      while(queue.length && !signal.aborted) {
-        const sentence=queue.shift()!;
-        timer=setTimeout(fail,30000);
-        const response=await options.request(sentence,signal);
-        if(signal.aborted) {await response.body?.cancel();return}
-        if(response.status===204) await (options.fallback??localSpeech)(sentence,signal);
-        else if(response.status===200 && response.headers.get("content-type")==="audio/pcm" && response.body && output)
-          await playStream(response.body,output,signal,options);
+      while (queue.length && !signal.aborted) {
+        const sentence = queue.shift()!;
+        timer = setTimeout(fail, 30000);
+        const response = await options.request(sentence, signal);
+        if (signal.aborted) {
+          await response.body?.cancel();
+          return;
+        }
+        if (response.status === 204) await (options.fallback ?? localSpeech)(sentence, signal);
+        else if (
+          response.status === 200 &&
+          response.headers.get("content-type") === "audio/pcm" &&
+          response.body &&
+          output
+        )
+          await playStream(response.body, output, signal, options);
         else {
           await response.body?.cancel();
           throw new Error("Unavailable");
         }
         clearTimeout(timer);
       }
-      if(current===run) stop();
-    } catch { fail(); }
-    finally {clearTimeout(timer)}
+      if (current === run) stop();
+    } catch {
+      fail();
+    } finally {
+      clearTimeout(timer);
+    }
   }
   return {
-    speak(sentence:string):void {
-      if(options.textOnly || !sentence.trim()) return;
-      if(sentence.length>480 || queue.length>=30) {
+    speak(sentence: string): void {
+      if (options.textOnly || !sentence.trim()) return;
+      if (sentence.length > 480 || queue.length >= 30) {
         stop();
         options.onState?.("unavailable");
         return;
       }
-      options.onTiming?.("sentence",performance.now());
+      options.onTiming?.("sentence", performance.now());
       queue.push(sentence);
-      if(current) return;
-      current=new AbortController();
+      if (current) return;
+      current = new AbortController();
       // Unlock during the user gesture. Browser-only speech can still work without Web Audio.
-      try {output=(options.output??audioOutput)()} catch {output=undefined}
+      try {
+        output = (options.output ?? audioOutput)();
+      } catch {
+        output = undefined;
+      }
       options.onState?.("playing");
       void pump(current);
     },
