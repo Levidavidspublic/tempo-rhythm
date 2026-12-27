@@ -12,14 +12,14 @@ export const firstWordsStore = {
 };
 
 // A fresh database read per model request, including workers with no browser session.
-export async function allowed(u: string, accept = false) {
+export async function allowed(u: string, read = firstWordsStore.read) {
   if (!u) return false;
-  const row = await (accept ? firstWordsStore.write(u) : firstWordsStore.read(u));
+  const row = await read(u);
   return row.owner === u && row.version === VERSION && Number.isSafeInteger(row.accepted) && Number(row.accepted) > 0;
 }
 
 export async function firstWords(u: string, input: Input, accept: boolean) {
   // The client values only detect stale tabs. Never use them to choose the account or version.
   if (input.owner !== u || input.version !== VERSION) return { allowed: false, stale: true };
-  return { allowed: await allowed(u, accept), owner: u, version: VERSION };
+  return { allowed: await allowed(u, accept ? firstWordsStore.write : firstWordsStore.read), owner: u, version: VERSION };
 }
