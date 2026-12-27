@@ -58,3 +58,12 @@ test("the adapter receives only mapped non-cloning presets", async () => {
     await new Response(service.open(call(slot), new AbortController().signal)).arrayBuffer();
   expect(names).toEqual(["caro_davy", "peter_yearsley"]);
 });
+
+test("long checked sources form bounded groups without dropping words",async()=>{
+ const {speechGroups}=await import("./groups");
+ const input=["Take a breath. ".repeat(120),...Array(35).fill("Walk.")];
+ const groups=speechGroups(input);
+ expect(groups.length).toBeGreaterThan(1);
+ expect(groups.every(g=>g.length<=30&&g.every(s=>s.length<=200))).toBe(true);
+ expect(groups.flat().join(" ")).toEqual(input.join(" ").replace(/ +/g," "));
+});
