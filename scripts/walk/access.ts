@@ -818,6 +818,7 @@ async function main() {
 			await leaver.keyboard.press("Enter");
 			await expect(kept).toBeFocused();
 			await expect(question).toContainText("It can’t be brought back");
+			await expect(question).toContainText("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
 			assert.equal(await question.locator("input,textarea,select").count(), 0);
 			assert.equal(await question.getByRole("button").count(), 2);
 			await shot(leaver, "question-light");

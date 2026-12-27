@@ -510,7 +510,6 @@ describe("a second try after a lost reply", () => {
     expect(shown.filter(Boolean)).toHaveLength(4);
     for (const text of shown.filter(Boolean)) expect(text).toEndWith("This request was not sent.");
     const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
-    expect(file).toContain("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
     expect(file.match(/Nothing was deleted(?! by this)/g)).toBeNull();
     expect(file).toContain("We can no longer check from here. If you sign in and your things are still there, so is the account.");
     expect(file).toContain("We can no longer check from here. Reload the list of people. The same address can also be a new account, if the person signed up again.");
@@ -663,6 +662,8 @@ test("the button is where the privacy page says it is, and practice has none", (
     renderToStaticMarkup(createElement(Context.Provider, { value: { mock, uid: id } as View }, createElement(dialog.DeleteAccount)));
   expect(draw(true)).toBe("");
   expect(draw(false)).toMatch(/<button[^>]*>Delete my account<\/button>/);
+  const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
+  expect(file).toContain("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
   expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);
 });
