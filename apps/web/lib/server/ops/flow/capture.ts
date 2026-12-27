@@ -99,19 +99,53 @@ export function readDay(v: unknown, today: string): string | null {
 type Span = { start: number; end: number };
 const inWord = (text: string, at: number) => /^[\p{L}\p{N}]{2}$/u.test(text.slice(at - 1, at + 1));
 
-/** Where the quoted words are in the text, in any capitals. Spaces and the kind of quote mark do not matter. */
-function anywhere(text: string, quote: unknown, flags = "gi"): Span[] {
-  const parts = typeof quote === "string" ? quote.trim().split(/\s+/).filter(Boolean) : [];
-  if (!parts.length) return [];
-  const pattern = parts
-    .map((part) =>
-      part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/['’‘]/g, "['’‘]").replace(/["“”]/g, '["“”]')
-    )
-    .join("\\s+");
-  return [...text.matchAll(new RegExp(pattern, flags))].map((hit) => ({
-    start: hit.index,
-    end: hit.index + hit[0].length,
-  }));
+// Match one UTF-16 unit at a time, as with a non-Unicode /i pattern.
+// Case folding cannot expand one unit or turn a non-ASCII unit into ASCII.
+function quoteUnit(c: string, exact: boolean): string {
+  if (c === "‘" || c === "’") return "'";
+  if (c === "“" || c === "”") return '"';
+  if (exact) return c;
+  const upper = c.toUpperCase();
+  if (upper.length !== 1 || (c.charCodeAt(0) >= 128 && upper.charCodeAt(0) < 128)) return c;
+  return upper;
+}
+
+/** Find non-overlapping quotes, with any run of whitespace between words. */
+function anywhere(text: string, quote: unknown, exact = false): Span[] {
+  if (typeof quote !== "string") return [];
+  const needle = quote.trim().replace(/\s+/g, " ");
+  if (!needle || needle.length > text.length) return [];
+
+  // KMP prefix lengths let a partial match resume without reading back.
+  const units = needle.split("").map(c => quoteUnit(c, exact));
+  const prefix = new Uint32Array(units.length);
+  for (let i = 1, n = 0; i < units.length; i++) {
+    while (n && units[i] !== units[n]) n = prefix[n - 1];
+    if (units[i] === units[n]) n++;
+    prefix[i] = n;
+  }
+
+  // Keep the original offset for each of the last needle.length units.
+  const starts = new Uint32Array(units.length);
+  const hits: Span[] = [];
+  let next = 0;
+  let matched = 0;
+  for (let i = 0; i < text.length; i++) {
+    starts[next] = i;
+    next = (next + 1) % units.length;
+    let c = text[i];
+    if (/\s/.test(c)) {
+      while (i + 1 < text.length && /\s/.test(text[i + 1])) i++;
+      c = " ";
+    } else c = quoteUnit(c, exact);
+    while (matched && c !== units[matched]) matched = prefix[matched - 1];
+    if (c === units[matched]) matched++;
+    if (matched === units.length) {
+      hits.push({ start: starts[next], end: i + 1 });
+      matched = 0;
+    }
+  }
+  return hits;
 }
 
 /** Never a part of a word: the rest of it would stand alone. */
@@ -134,9 +168,12 @@ function titleIn(quote: string, title: string): Span | undefined {
  * and whole words win over a part of a longer word.
  */
 function locate(text: string, quote: unknown): Span[] {
-  const same = anywhere(text, quote, "g");
+  const same = anywhere(text, quote, true);
+  const complete = whole(text, same);
+  if (complete.length) return complete;
   const any = anywhere(text, quote);
-  return [whole(text, same), whole(text, any), same].find((spans) => spans.length) ?? any;
+  const folded = whole(text, any);
+  return folded.length ? folded : same.length ? same : any;
 }
 
 const LEAD = /^(?:[^\p{L}\p{N}]*(?:i|need|to|and|then|also|please|אני|צריכה?|ו?גם|ו?אז|בבקשה)(?![\p{L}\p{N}]))+[^\p{L}\p{N}]*/iu;
