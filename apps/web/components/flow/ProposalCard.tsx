@@ -333,7 +333,7 @@ export function ProposalCard({
       <output>{states[status]}</output>
       {status === "pending" && !editing && (
         <div className="line">
-          <Button onClick={() => run(() => decide("accept"))}>
+          <Button data-proposal-accept onClick={() => run(() => decide("accept"))}>
             Accept
           </Button>
           <Button onClick={() => edit(true)}>Edit</Button>
