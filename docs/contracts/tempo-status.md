@@ -11,7 +11,7 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 - **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
 - **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
 
-**Between today's version and the first testers:** parts 1, 2 and 3 on the live site; the repair so a person stays signed in; the open security repairs (number in the LOG); the walk of a brand-new person on the preview; your answer on the Europe rule before their real words go to the AI model. My estimate: not today on the live site, tomorrow at the earliest.
+**Between today's version and the first testers:** parts 1, 2 and 3 on the live site; the repair so a person stays signed in; the open security repairs (number in the LOG); the walk of a brand-new person on the preview; the page before the first use, which says where the words go (crew C, new). The Europe rule is closed for the beta. My estimate: not today on the live site, tomorrow at the earliest.
 
 **Packages:** the web app's updates are done and passed their second look. They are not on the live site yet. The rest sits in the old phone app (apps/mobile), which is closed to us.
 
@@ -24,8 +24,10 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 12:25 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 12:35 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
+COLOURS 12:35: decided by Amit, 14:32: white and indigo blue, day and night, no cream and no orange. The exact values come from the planning chat. Told to all crews. Crew B prepares one branch with values only (crew-b/colours) with a provisional set and pictures; it goes on no train before the exact values are in.
+FIRST WORDS 12:35: the Europe rule is closed for the beta (testers in Israel only). Crew C builds the page before the first use, and the server keeps every word from the model until the person has said yes. Needed before the first tester.
 PART 1 12:25: CodeRabbit's third read of a5e04664 asks for changes: one open repair and four points in its summary, all about ending or renewing an Executor connection, plus one question (answered). Crew C repairs them in one piece (fix/cr3-executor), in front of its other rows. A fourth read is needed after that.
 SHELLS 12:24: the five shell branches join without a conflict (shell-join 36e6b27e). Handed out: crew A row self-host-entry IN FRONT (new value TEMPO_SURFACE=self-host, the InsForge door only); crew B row headless (review, repairs, a real run in Docker); crew C row desktop (review, repairs, a lost typed note first). None of them is in the wave yet.
 TRAIN 112 12:24: every line true so far (5,925 tests, 96 steps, 47 fixtures, build), the walk runs.
@@ -65,7 +67,6 @@ NEEDS AMIT Boat hours: under 24 hours left, they end about Monday 28 Dec, 14:00 
 NEEDS AMIT yes or no: may the list "Old Convex and Vercel things" above go (points 1 to 4)? They are in .github and in the GitHub settings, which are closed to us
 NEEDS AMIT #2339 needs the `config` label; part 3 will need it too
 NEEDS AMIT small: a Hebrew speaker should read the Hebrew medicine sentences once
-NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.md, section 10)
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
