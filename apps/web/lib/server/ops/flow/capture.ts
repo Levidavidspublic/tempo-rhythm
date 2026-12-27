@@ -193,16 +193,31 @@ const titled = (v: unknown) => {
 function medicineCards(text: string) {
   const [items, later]: [ProposalItem[], string[]] = [[], []];
   let [rest, from] = ["", 0];
+  let line: { start: number; end: number; kind?: ReturnType<typeof doseTalk> } | undefined;
   for (const { text: sentence, start, end, kind: own } of medicineSentences(text)) {
     const quote = sentence.replace(/\s+/g, " ");
-    // "My pill was at 8. I forgot." says it in its next sentence.
-    const line = text.slice(text.lastIndexOf("\n", start) + 1, end) + (/^[^\r\n]*/.exec(text.slice(end))?.[0] ?? "");
-    const kind = own !== "task" ? own : line.length > quote.length + 6 ? doseTalk(line) : null;
     rest += `${text.slice(from, start)} `;
     from = end;
+    if (items.length === MAX_CARDS) {
+      later.push(quote);
+      continue;
+    }
+
+    // "My pill was at 8. I forgot." says it in its next sentence.
+    // Reuse the reading (including null) until the line or a wrapped span changes.
+    let kind = own === "task" ? null : own;
+    if (own === "task") {
+      const first = text.lastIndexOf("\n", start) + 1;
+      if (!line || line.start !== first || end > line.end) {
+        line = { start: first, end: end + (/^[^\r\n]*/.exec(text.slice(end))?.[0].length ?? 0) };
+      }
+      if (line.end - first > quote.length + 6) {
+        if (line.kind === undefined) line.kind = doseTalk(text.slice(first, line.end));
+        kind = line.kind;
+      }
+    }
     const title = clean(quote.slice(0, fits(quote))).trim();
-    if (items.length === MAX_CARDS) later.push(quote);
-    else if (kind) items.push({ kind: "page", title: titled(quote), payload: { title: titled(quote), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
+    if (kind) items.push({ kind: "page", title: titled(quote), payload: { title: titled(quote), body: text.slice(start, end), pageType: "plain" }, confidence: 0.7, why: `${said(quote)} ${doseSentence(kind, quote)}` });
     else {
       items.push({ kind: "task", title, payload: { title }, confidence: 0.7, why: said(quote) });
       if (quote.length > fits(quote)) later.push(quote.slice(fits(quote)));

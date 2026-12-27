@@ -216,9 +216,16 @@ export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage
     return [{ ...message, content: own ? content.split(own).map(wall).join(own) : wall(content) }];
   });
 
-const EVERY = /\bevery .*\bhours?\b|(?<!\p{L})כל .*שע(?:ה|ות|תיים)/u;
+// Each reading is one sentence with normalized spaces. The first occurrence
+// leaves all later hour expressions in reach.
+function everyHours(t: string) {
+  const en = /\bevery /.exec(t);
+  if (en && /\bhours?\b/.test(t.slice(en.index + en[0].length))) return true;
+  const he = /(?<!\p{L})כל /u.exec(t);
+  return !!he && /שע(?:ה|ות|תיים)/.test(t.slice(he.index + he[0].length));
+}
 const FIGURE = /\b(?:take|have|use) (?:\w+ ){0,2}?\d+(?!\d| ?(?:min|sec|hour|breath|step|thing|task|:))|(?:קחי?|קחו|לקחת) (?:\p{L}+[ -])?\d+(?!\d| ?(?:דק|שני|שעו|צעד|נשימ|:))/u;
-const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (EVERY.test(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
+const orders = (t: string) => DO_IT.test(t) || FIGURE.test(t) || AMOUNT.test(t) || (everyHours(t) && /\b(?:take|have|use|enough|repeat)|לקחת|קחי?|מספיק/.test(t));
 /**
  * What people wrote, for `route`. Tempo's own text behind a message says that it was about a medicine, also when only the
  * model saw that. `byTempo` has those messages, so no model gets them again.
