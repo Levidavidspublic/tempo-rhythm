@@ -1,7 +1,8 @@
 "use client";
 
 import { type ComponentType, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { AnswerText, Help } from "../coach-crisis/Help";
+import { conversationRoute, concern } from "../../lib/ai/crisis";
+import { AnswerText, Help, useHelpGate } from "../coach-crisis/Help";
 import { Area, Button } from "../flow/ui";
 import { listen, type PauseTalk } from "./listen";
 import { frame, type Minutes, question, turn } from "./pause";
@@ -104,7 +105,26 @@ function Mind({ talk, earlier, close }: MindProps) {
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
   const cancel = useRef<() => void>(() => {});
-  const result = turn(draft, history);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const gate = useHelpGate();
+  const warning = gate.read(draft, history);
+  const fixed = warning ? undefined : conversationRoute(draft, history).own;
+
+  function edit(value: string) {
+    // A blocked draft has no Next button. Preserve its source on replacement,
+    // without letting partial edits or dependent follow-ups crowd it out.
+    if (warning || fixed) {
+      const source = turn(draft, []);
+      if (source.kind === "help" && concern(draft) === "clear") {
+        rememberTurn([...history.slice(-2), draft]);
+      } else if (source.kind === "fixed") {
+        const urgent = history.find(line => concern(line) === "clear");
+        rememberTurn(urgent ? [urgent, draft] : [...history.slice(-2), draft]);
+      }
+    }
+    gate.reset();
+    write(value);
+  }
   const prompt = question[index];
   useLayoutEffect(() => {
     if (!talk) return;
@@ -138,6 +158,7 @@ function Mind({ talk, earlier, close }: MindProps) {
   }
   function next(answer?: string) {
     stop();
+    gate.reset();
     if (answer) rememberTurn([...history.slice(-2), answer]);
     write("");
     setNotice("");
@@ -148,15 +169,18 @@ function Mind({ talk, earlier, close }: MindProps) {
       <h1 key={index} ref={focusHeading} tabIndex={-1}>{prompt?.title ?? "Take your time."}</h1>
       {prompt && (
         <>
-          <Area label="Your words" rows={2} maxLength={8000} value={draft} onChange={event => {
+          <Area ref={field} label="Your words" rows={2} maxLength={8000} value={draft} onChange={event => {
             stop();
             setNotice("");
-            write(event.target.value);
+            edit(event.target.value);
           }} />
-          {result.kind === "help" ? (
-            <Help typing />
-          ) : result.kind === "fixed" ? (
-            <output><AnswerText text={result.text} /></output>
+          {warning ? (
+            <Help typing hint={warning.hint} close={warning.hint ? () => {
+              gate.close(warning);
+              field.current?.focus();
+            } : undefined} />
+          ) : fixed ? (
+            <output><AnswerText text={fixed} /></output>
           ) : (
             <>
               {talk && <Button onClick={listening ? stop : start}>{listening ? "Stop" : "Talk"}</Button>}
