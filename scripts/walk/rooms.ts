@@ -1,4 +1,5 @@
-import { expect } from "@playwright/test";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const title = (width: number) => `Seed library ${width}`;
@@ -9,6 +10,28 @@ const members = [
   ["conductor", "Editor", "Suggest a line for the plan."],
   ["coach", "Reader", "Find notes about peas."],
 ] as const;
+
+// Optional local pictures, as in the shared parts walk. Never change saved preferences.
+async function pictures(page: Page, name: string) {
+  const folder = process.env.TEMPO_WALK_PICTURES;
+  if (!folder) return;
+  const root = page.locator(".tf").first();
+  const previous = await root.getAttribute("data-zen-theme");
+  try {
+    for (const theme of ["light", "dark"]) {
+      await root.evaluate((el, value) => el.setAttribute("data-zen-theme", value), theme);
+      await page.evaluate(() => document.fonts.ready);
+      const width = page.viewportSize()?.width;
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: join(folder, `rooms-${name}-${width}-${theme}.png`) });
+    }
+  } finally {
+    await root.evaluate((el, value) => {
+      if (value === null) el.removeAttribute("data-zen-theme");
+      else el.setAttribute("data-zen-theme", value);
+    }, previous);
+  }
+}
 
 async function fits({ page }: AreaWalk) {
   expect(
@@ -50,6 +73,7 @@ export const steps: AreaStep[] = [
       await expect(page).toHaveURL(new RegExp("/rooms/" + rooms[0].id + "$"));
       const agents = await rows`select apps from room_agents where room_id=${rooms[0].id}`;
       expect(agents.map((a) => a.apps)).toEqual([[], []]);
+      await pictures(page, "brief");
       await page.locator("summary").filter({ hasText: "Shared brief" }).click();
       await expect(page.getByText(brief, { exact: true })).toBeHidden();
       await fits(walk);
@@ -102,6 +126,14 @@ export const steps: AreaStep[] = [
       await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
       await button("Send").click();
       await expect(page.locator('[data-sender="agent"]')).toHaveCount(2);
+      if (walk.width === 390) {
+        const send = page.locator('[data-component="RoomComposer"] button[type="submit"]');
+        await expect(send).toBeInViewport({ ratio: 0.95 });
+        await expect.poll(() => send.evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2));
+        })).toBe(true);
+      }
       const messages =
         await rows`select sender_kind,sender_handle,body from room_messages where room_id=${roomId} and user_id=${user.id} order by created_at`;
       expect(messages).toHaveLength(3);
@@ -123,6 +155,18 @@ export const steps: AreaStep[] = [
         "The current value is unknown.",
         "line Plant two rows of peas.",
       ]);
+      await expect(preview.locator("dd").last().locator("strong")).toHaveText("line");
+      await pictures(page, "proposal");
+      if (process.env.TEMPO_WALK_PICTURES) {
+        const queue = await page.context().newPage();
+        try {
+          await queue.goto(beta + "/needs-you");
+          await queue.locator(".room-change").waitFor();
+          await pictures(queue, "yes");
+        } finally {
+          await queue.close();
+        }
+      }
       await preview.getByText("Show exact input").click();
       await expect(preview.locator("code")).toHaveText(after);
       await expect(preview.locator("code")).toBeVisible();
@@ -150,6 +194,7 @@ export const steps: AreaStep[] = [
       const roomId = new URL(page.url()).pathname.split("/").at(-1)!;
       await button("Decline").click();
       await page.getByText(/Declined · @conductor/).waitFor();
+      await pictures(page, "receipt");
       await page
         .getByRole("textbox", { name: "Message", exact: true })
         .fill("@conductor propose that line again.");

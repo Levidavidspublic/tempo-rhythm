@@ -88,15 +88,26 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const id = useId();
   const { room, agents, messages } = props;
   const first = props.approvals?.find((item) => !isSettled(props.outcomeOf?.(item)));
-  const end = useRef<HTMLDivElement>(null);
-  // Open at the writing end once. Polling must never pull someone away from Stop.
+  const thread = useRef<HTMLDivElement>(null);
+  const last = messages.at(-1);
+  // Follow new replies on a phone until the reader scrolls up to the brief or Stop.
+  const following = useRef(true);
   useEffect(() => {
-    if (window.matchMedia?.("(max-width: 760px)").matches) {
-      end.current?.scrollIntoView?.({ block: "end", behavior: "instant" });
-    }
+    const sheet = thread.current?.closest(".content");
+    if (!sheet) return;
+    const track = () => {
+      following.current = sheet.scrollHeight - sheet.scrollTop - sheet.clientHeight < 48;
+    };
+    sheet.addEventListener("scroll", track);
+    return () => sheet.removeEventListener("scroll", track);
+  }, []);
+  // The anchor remounts on a new turn, not on each status poll.
+  const followEnd = useCallback((anchor: HTMLDivElement | null) => {
+    if (!anchor || !following.current || !window.matchMedia?.("(max-width: 760px)").matches) return;
+    const sheet = anchor.closest(".content");
+    if (sheet) sheet.scrollTop = sheet.scrollHeight;
   }, []);
   // The post can succeed even when a room agent times out or returns no words.
-  const last = messages.at(-1);
   const modelFailed =
     agents.some((a) => a.status === "failed" || a.status === "offline") ||
     (last?.sender_kind === "agent" && last.body === didNotCome(last.body));
@@ -136,7 +147,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
           onStop={props.onStop}
         />
       </aside>
-      <div className="room-thread">
+      <div ref={thread} className="room-thread">
         <section aria-labelledby={`${id}-msgs`} style={{ display: "grid", gap: 8, minWidth: 0 }}>
           <h2 id={`${id}-msgs`} className="sr-only">
             {t("rooms.messages")}
@@ -161,7 +172,11 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                         {m.sender_handle ? ` · @${m.sender_handle} · agent` : " · agent"}
                       </span>
                     )}
-                    <p className="tp-small text-base" dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    <p
+                      className="tp-small text-base"
+                      dir="auto"
+                      style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                    >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
                     {m.sender_kind !== "human" && <ReplyHelp text={m.body} />}
@@ -209,10 +224,13 @@ export function RoomViewBody(props: RoomViewBodyProps) {
             error={props.error}
             modelFailed={modelFailed}
             initialValue={props.initialDraft}
-            onSend={props.onSend}
+            onSend={(text) => {
+              following.current = true;
+              return props.onSend(text);
+            }}
           />
         )}
-        <div ref={end} />
+        <div key={`${last?.id}-${first?.id}-${props.busy}`} ref={followEnd} />
       </div>
     </div>
   );

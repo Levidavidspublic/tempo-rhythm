@@ -8,18 +8,30 @@ function fields(value: unknown, depth = 0): string {
   const list = Array.isArray(value);
   return (
     Object.entries(value)
-      .map(([key, child]) => `${list ? "•" : key} ${fields(child, depth + 1)}`)
+      .map(([key, child]) => `${list ? "•" : `${key}:`} ${fields(child, depth + 1)}`)
       .join("\n") || (list ? "Empty list" : "No fields")
   );
 }
 
-export function changeWords(input: string, fallback = input) {
-  if (!/^\s*(?:\[|\{)/.test(input)) return input;
+export function changeFields(input: string): [string, string][] | null {
+  if (!/^\s*(?:\[|\{)/.test(input)) return null;
   try {
-    return fields(JSON.parse(input));
+    const value = JSON.parse(input);
+    const list = Array.isArray(value);
+    const entries = Object.entries(value);
+    if (!entries.length) return [["", fields(value)]];
+    return entries.map(([key, child]) => [list ? "•" : key, fields(child)]);
   } catch {
-    return fallback;
+    return null;
   }
+}
+
+export function changeWords(input: string) {
+  return (
+    changeFields(input)
+      ?.map(([name, value]) => (name ? `${name}: ${value}` : value))
+      .join("\n") ?? input
+  );
 }
 
 export function messageWords(message: RoomMessage) {

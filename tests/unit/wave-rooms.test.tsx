@@ -560,6 +560,8 @@ test("multi-field requests read as fields and keep the original input behind the
   const html = renderToStaticMarkup(createElement(ChangePreview, { change: { ...change, after } }));
   const [preview, exact] = html.split("<details");
   expect(preview).not.toContain("{");
+  expect(preview).toContain("<strong>line</strong>");
+  expect(preview).toContain("<strong>count</strong>");
   for (const word of ["line", "A  B", "count", "2", "spring", "peas"]) expect(preview).toContain(word);
   expect(exact).toContain(after.replaceAll('"', "&quot;"));
 });

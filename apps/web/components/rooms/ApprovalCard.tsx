@@ -4,7 +4,7 @@
 // While a card's own request runs, both buttons wait (disabled), so a double tap sends nothing twice.
 import { Button } from "@/components/flow/ui";
 import { Card } from "@/components/ui/card";
-import { changeWords } from "./change-words";
+import { changeFields, changeWords } from "./change-words";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -76,6 +76,7 @@ export function isSettled(outcome?: CardOutcome | null) {
 }
 
 export function ChangePreview({ change }: { change: Change }) {
+  const fields = changeFields(change.after);
   return (
     <div className="room-change">
       <dl>
@@ -87,7 +88,15 @@ export function ChangePreview({ change }: { change: Change }) {
         <dd>{change.before ?? "The current value is unknown."}</dd>
         <dt>After</dt>
         <dd>
-          <bdi>{changeWords(change.after, "Check the exact input for details.")}</bdi>
+          {fields
+            ? fields.map(([name, value], index) => (
+                <div key={`${index}-${name}`}>
+                  {name && <strong>{name}</strong>} <bdi>{value}</bdi>
+                </div>
+              ))
+            : /^\s*(?:\[|\{)/.test(change.after)
+              ? "Check the exact input for details."
+              : change.after}
         </dd>
       </dl>
       <details>
