@@ -1,0 +1,84 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { launchChrome } from "./launch-chrome";
+
+const web = join(import.meta.dir, "../../apps/web");
+const read = (file: string) => readFileSync(join(web, file), "utf8");
+
+test("touch and keyboard moves, reload and account changes", async () => {
+  const built = Bun.spawnSync([process.execPath, "build", join(import.meta.dir,"dash-fixture.tsx"),
+    "--target", "browser", "--minify", "--define", 'process.env={"NODE_ENV":"production"}']);
+  if (!built.success) throw Error(built.stderr.toString());
+  const load = createRequire(join(web, "package.json"));
+  const from = join(web, "app/globals.css");
+  const styles = await load("postcss")([load("@tailwindcss/postcss")({ base: web })])
+    .process(read("app/globals.css"), { from });
+  const css = [styles.css, read("../../packages/ui/src/theme/tempo-flow-tokens.css"),
+    read("components/flow/flow.css").replaceAll(/@import .*;/g, "")].join("\n");
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
+      const touch = width === 390;
+      const page = await browser.newPage({ viewport: {width, height: 900}, hasTouch: touch });
+      page.setDefaultTimeout(5000);
+      const errors: string[] = [];
+      page.on("pageerror", e => errors.push(e.message));
+      await page.route("**/*", route => route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta name="viewport" content="width=device-width"><style>${css}</style>
+          <main class="tf" data-tempo-flow data-screen="dashboard" data-zen-theme="${theme}" style="display:block">
+          <div class="content"><h1>Dashboard</h1><fieldset></fieldset></div></main>`,
+      }));
+      await page.route("**/api/flow/jobs", route => route.fulfill({ json:{ runs:[{status:"waiting", goal:"Plan a trip"}] }}));
+      await page.goto("http://dashboard.test/");
+      const mount = () => page.addScriptTag({ type:"module", content:built.stdout.toString() });
+      await mount();
+      const picker = page.getByRole("combobox");
+      const headings = page.getByRole("heading", {level:2});
+      const shot = async (stage:string) => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        if (process.env.DASH_PICTURES) await page.screenshot({
+          fullPage:true,path:join(process.env.DASH_PICTURES, `${stage}-${width}-${theme}.png`)
+        });
+      };
+      await page.getByText("River draft", {exact:true}).first().waitFor();
+      await shot("before");
+      for (const label of ["Many projects", "Habits and energy", "Directing agents", "Student"]) {
+        if (touch) await picker.tap();
+        else await picker.press("Enter");
+        const option = page.getByRole("option", {name:label, exact:true});
+        if (touch) await option.tap();
+        else { await option.focus(); await page.keyboard.press("Enter"); }
+        await page.getByRole("option").first().waitFor({state:"hidden"});
+        expect(await picker.textContent()).toContain(label);
+        if (label === "Directing agents") await page.getByText("Plan a trip").waitFor();
+      }
+      await page.getByText("River question").waitFor();
+      const second = await headings.nth(1).textContent();
+      const up = page.getByRole("button",{name:/^Move .* up$/}).first();
+      if (touch) await up.tap();
+      else await up.press("Enter");
+      expect(await headings.first().textContent()).toBe(second);
+      if (!touch) expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
+      await page.reload();
+      await mount();
+      await page.getByText("River question").waitFor();
+      expect(await headings.first().textContent()).toBe(second);
+      await shot("after");
+      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("River question");
+      await page.evaluate('window.show("Brook")');
+      await page.getByText("Brook draft", {exact:true}).first().waitFor();
+      expect(await picker.textContent()).toContain("A calm day");
+      expect(await page.locator("body").innerText()).not.toContain("River");
+      await page.evaluate('window.show("River","revoked")');
+      await picker.waitFor({state:"hidden"});
+      await page.evaluate('window.show("River")');
+      await page.getByText("River question").waitFor();
+      expect(await headings.first().textContent()).toBe(second);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+}, 90000);
