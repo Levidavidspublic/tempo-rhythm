@@ -50,9 +50,9 @@
 }
 
 .tf-launch #top .tf-beta:disabled {
-  color: var(--tp-ink);
+  color: var(--tf-tester-ink, var(--tp-ink));
   @variant night {
-    color: var(--tp-accent);
+    --tf-tester-ink: var(--tp-accent);
   }
 }
 
