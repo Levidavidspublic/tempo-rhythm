@@ -1481,6 +1481,8 @@ test("review 4: a remote answer clears the last draft only after both reads succ
     await revisit(page);
     const retry = page.getByRole("button", { name: "Try again" });
     await retry.waitFor();
+    await see(page.getByRole("status").filter({ hasText: "Couldn’t load the cards" })).toBeVisible();
+    await see(page.getByLabel("What’s on your mind?")).toBeEditable();
     expect(await draftKept(page)).toBe(true);
     fail = false;
     await retry.click();

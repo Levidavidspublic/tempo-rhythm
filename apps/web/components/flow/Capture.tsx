@@ -1,13 +1,14 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
-import { Area, Button, Field, Loading, Problem, To, useFlow } from "./ui";
+import { Area, Button, Field, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 
 export type CaptureDraft = {
@@ -613,9 +614,14 @@ export function Capture() {
         </output>
         <div className="capture-results stack">
           {failed && (
-            <Problem action={{ label: "Try again", onClick: () => load() }}>
-              Couldn’t load the cards that wait for you. They are safe.
-            </Problem>
+            <Empty data-state="error">
+              <EmptyHeader role="status">
+                <EmptyDescription>Couldn’t load the cards that wait for you. They are safe.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button onClick={() => load()}>Try again</Button>
+              </EmptyContent>
+            </Empty>
           )}
           {!!fresh.length && (
             <Cards
