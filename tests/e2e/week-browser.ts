@@ -2,7 +2,7 @@ import { assertSurface, assertTodayTap } from "../../scripts/walk/surface";
 import { chromium, expect } from "@playwright/test";
 import { readdirSync } from "node:fs";
 
-export async function walkWeek(send: (body: Record<string, unknown>) => Promise<Response>, photos: string, competing: (action: "accept" | "undo" | "busy" | "free") => Promise<void>) {
+export async function walkWeek(send: (body: Record<string, unknown>) => Promise<Response>, photos: string | undefined, competing: (action: "accept" | "undo" | "busy" | "free") => Promise<void>) {
   const bundle = await Bun.build({
     entrypoints: ["tests/e2e/week-render.tsx"], target: "browser", format: "esm",
     define: { global: "globalThis", "process.env.NODE_ENV": JSON.stringify("production") },
@@ -54,7 +54,7 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         const photo = async (label: string) => {
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
             [...document.querySelectorAll('[role="dialog"]')].every(e => e.scrollWidth <= e.clientWidth))).toBe(true);
-          await page.screenshot({ path: photos + "/" + label + "-" + width + "-" + theme + ".png", animations: "disabled" });
+          if (photos) await page.screenshot({ path: photos + "/" + label + "-" + width + "-" + theme + ".png", animations: "disabled" });
         };
         await page.goto(url + "&before");
         await heading("Calendar");

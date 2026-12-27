@@ -122,7 +122,7 @@ try {
   assert.equal(rights.permitted, false);
   assert.equal(rights.visible, false);
   console.log("Later, let go, added event, undo and restricted access verified");
-  if (process.env.WEEK_PHOTOS) {
+  if (process.env.WEEK_PHOTOS || process.env.WEEK_FUNCTIONAL === "1") {
     const { walkWeek } = await import("./week-browser");
     await walkWeek(body => request(a, body), process.env.WEEK_PHOTOS, async action => {
       if (action === "accept") assert.equal((await request(a, accept)).status, 200);
