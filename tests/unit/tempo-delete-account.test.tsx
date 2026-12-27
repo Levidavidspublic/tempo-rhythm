@@ -91,10 +91,19 @@ describe("a person deletes their own account", () => {
     const seen = site();
     expect(await ask({ op: "delete_me", ticket: mine() })).toEqual([200, { state: "deleted" }]);
     const work = seen.filter(({ road }) => road.includes("/rpc/") || road.startsWith("DELETE"));
-    expect(work.map(({ road, body }) => body.op ?? road)).toEqual(["delete_me", DELETE, "person_here"]);
+    expect(work.map(({ road, body }) => body.op ?? road)).toEqual(["delete_me", "disconnect", DELETE, "person_here"]);
     expect(work[0].body).toEqual({ u: id, op: "delete_me", a: {} });
-    expect(work[1]).toEqual({ road: DELETE, body: { userIds: [id] }, key: `Bearer ${settings.INSFORGE_API_KEY}` });
-    expect(work[2].body.a).toEqual({ id });
+    expect(work[1].body).toEqual({ u: id, op: "disconnect", a: {} });
+    expect(work[2]).toEqual({ road: DELETE, body: { userIds: [id] }, key: `Bearer ${settings.INSFORGE_API_KEY}` });
+    expect(work[3].body.a).toEqual({ id });
+  });
+
+  test("the account selected for removal ends its own connection first", async () => {
+    const seen = site({ sql: { delete_person: () => ({ id: other, gone: false }) } });
+    expect(await ask({ op: "delete_person", id: other, ticket: goneTicket(other, "other") }))
+      .toEqual([200, { state: "deleted" }]);
+    const work = seen.filter(({ road }) => road.includes("/rpc/connect_executor") || road === DELETE);
+    expect(work.map(({ body }) => body)).toEqual([{ u: other, op: "disconnect", a: {} }, { userIds: [other] }]);
   });
 
   test("a body that names anyone is refused whole", async () => {
@@ -206,7 +215,8 @@ describe("the answer is what was read back", () => {
   };
   const db = (...looks: (boolean | Error)[]) => {
     const asked: unknown[] = [];
-    const rpc: Rpc = async (_, { a }) => {
+    const rpc: Rpc = async (name, { a }) => {
+      if (name === "connect_executor") throw Error("offline");
       asked.push(a);
       const here = looks.length > 1 ? looks.shift() : looks[0];
       if (here instanceof Error) throw here;
