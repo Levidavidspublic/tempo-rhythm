@@ -6,7 +6,7 @@ const refuse = (error: FailureCode) => ({ ok: false, json: async () => ({ error 
 
 export function phoneFlow(current: () => Session, authorization: () => string | undefined,
   native: boolean, web: string, renew?: () => Promise<boolean>) {
-  const transport: Send = async (path, init) => {
+  const guarded = (stillCurrent?: () => boolean): Send => async (path, init) => {
     const original = current();
     const owner = original.status === "approved" ? original.account.user.id : undefined;
     async function send(retry: boolean): ReturnType<Send> {
@@ -14,6 +14,7 @@ export function phoneFlow(current: () => Session, authorization: () => string | 
       if (session.status !== "approved" || !session.account.profile?.onboardedAt)
         return refuse("approval");
       if (owner !== session.account.user.id) return refuse("session");
+      if (stillCurrent && !stillCurrent()) return refuse("conflict");
       const bearer = authorization();
       if (!bearer?.startsWith("Bearer ")) return refuse("session");
       const headers = new Headers(init.headers);
@@ -38,8 +39,12 @@ export function phoneFlow(current: () => Session, authorization: () => string | 
     }
     return send(true);
   };
+  const transport = guarded();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return {
-    ...createFlow(transport, Intl.DateTimeFormat().resolvedOptions().timeZone),
+    ...createFlow(transport, zone),
+    // Check this decision again after renewal, without sharing state across requests.
+    whileCurrent: (check: () => boolean) => createFlow(guarded(check), zone),
     async coachWaiting(): Promise<Waiting> {
       // Core waiting() lists Capture only. Coach uses the shared proposals operation.
       const response = await transport("/api/flow/coach", {

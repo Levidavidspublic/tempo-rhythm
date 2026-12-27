@@ -78,7 +78,9 @@ export type Phone = {
   owner?(): string | undefined;
   waiting?(): Promise<Waiting>;
   coachWaiting?(): Promise<Waiting>;
-  flow?: ReturnType<typeof createFlow>;
+  flow?: ReturnType<typeof createFlow> & {
+    whileCurrent?(check: () => boolean): ReturnType<typeof createFlow>;
+  };
   resume?(): Promise<boolean | { name: string } | null>;
   request(email: string): Promise<void>;
   verify(email: string, code: string): Promise<boolean | { name: string }>;
@@ -115,6 +117,9 @@ export function createSession(phone: Phone) {
     }
     else if (code === "invalid-code") update({ error: "That code didn’t work. Try again or ask for another." });
     else update({ error: message });
+  }
+  function timePassed() {
+    update({cards:state.cards.filter(item => !expired(item)), error:"That time has passed. Choose another time."});
   }
   async function run(action: () => Promise<void>, message: string) {
     if (state.busy) return;
@@ -236,16 +241,19 @@ export function createSession(phone: Phone) {
         card.status !== (action === "undo" ? "accepted" : "pending")) return;
       const area = card.from.area;
       if (area !== "capture" && area !== "coach") return;
-      if (action === "accept" && expired(card)) {
-        update({cards:state.cards.filter(item => !expired(item)), error:"That time has passed. Choose another time."});
-        return;
-      }
+      if (action === "accept" && expired(card)) return timePassed();
       const title = card.edit?.trim();
       if (action === "accept" && ((title !== undefined && !title) || duplicate(card,state.cards))) return;
       return run(async () => {
-        const { proposal } = action === "accept"
-          ? await flow.accept(area, id, title ? { ...card.payload, title } : undefined)
+        const guarded = action === "accept" ? flow.whileCurrent?.(() => !expired(card)) : undefined;
+        const decision = action === "accept"
+          ? await (guarded ?? flow).accept(area, id, title ? { ...card.payload, title } : undefined).catch(error => {
+              if (error?.code === "conflict" && expired(card)) return null;
+              throw error;
+            })
           : await flow[action](area, id);
+        if (!decision) return timePassed();
+        const { proposal } = decision;
         if (proposal.id !== id) throw Error();
         const changed = afterDecision(state.cards,card,proposal);
         const recheck = phone.waiting && state.cards.some((item,index) =>
