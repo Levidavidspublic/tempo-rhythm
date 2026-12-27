@@ -1,13 +1,17 @@
+import { Button as DayButton } from "@/components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
+import { Item, ItemGroup } from "@/components/ui/item";
+import { ChevronRight } from "lucide-react";
+import { DayRing, dayWords } from "./DayRing";
 import { request } from "@/lib/habits/client";
 import { recall, type Tap, tap, touch as remember } from "@/lib/habits/recent";
 import { action, needsCheck, countLabel, goal, isSmall, opensAgain, type Habit, type Journal, parts, visible } from "@/lib/habits/model";
 import { reason, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { tabSessionStore } from "@/lib/task-draft-session";
-import { Button, Empty, Field, Missing, Sheet, To, useFlow } from "../flow/ui";
+import { Button, Empty, Field, Loading, Missing, Sheet, To, useFlow } from "../flow/ui";
 import { HabitAction, type RecordAction } from "./HabitAction";
 import { HabitForm } from "./HabitForm";
 import { Progress, Week } from "./History";
@@ -22,20 +26,15 @@ function HabitRow({ habit, day, record, select, selected }: {
   const entry = habit.history[day];
   const fraction = Math.min(1, (entry?.count ?? 0) / (habit.amount ?? 1));
   return (
-    <div className="habit-row" data-selected={selected}>
-      <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
-        <circle cx="21" cy="21" r="17" fill="none" stroke="var(--tp-line)" strokeWidth="4" />
-        <circle cx="21" cy="21" r="17" fill="none" stroke={entry?.done ? "var(--tp-done)" : "var(--tp-accent)"}
-          strokeWidth="4" pathLength="1" strokeDasharray={`${entry?.done ? 1 : fraction} 1`} transform="rotate(-90 21 21)" />
-        {entry?.done && <path d="M12 21 Q15 23 19 29 L30 13" fill="none" stroke="var(--tp-done)" strokeWidth="3" />}
-      </svg>
+    <Item role="listitem" className="habit-row" data-selected={selected} aria-current={selected}>
+      <DayRing fraction={fraction} done={!!entry?.done} />
       <div className="habit-name">
         {select ? <Button className="text" aria-pressed={selected} onClick={select}><bdi>{habit.name}</bdi></Button>
           : <To className="text" screen="habit" id={habit.id}><bdi>{habit.name}</bdi></To>}
         <small aria-live="polite">{countLabel(habit, day)}{habit.after && <> · After <bdi>{habit.after}</bdi></>}</small>
       </div>
       <HabitAction habit={habit} day={day} record={record} />
-    </div>
+    </Item>
   );
 }
 
@@ -73,46 +72,54 @@ function Detail({ habit, data, record, simple, touch, choose }: {
   const { id } = habit;
   useEffect(() => choose(id), [choose, id]);
   return (
-    <>
-      <HabitForm habit={habit} blocks={data.blocks} simple={simple} touch={touch} close={() => go("habits")} />
-      <h2>Last six weeks</h2>
-      <div className="grid7">
-        {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
-          const entry = habit.history[date];
-          const past = date !== data.day;
-          const confirm = needsCheck(habit, date);
-          const op = past ? "history" : entry?.count && !confirm ? "undo" : "add";
-          return <Button key={date} aria-label={habit.name + " " + date} title={date}
-            aria-pressed={!!entry?.done} onClick={() => {
-              if (op === "history" && !simple && action(habit) !== "Did it") {
-                setEdit({date, amount:String(entry?.count ?? 0), seen:entry?.seen});
-              } else if (past && entry?.done) {
-                record("undo",habit,{date,past:true});
-              } else record(op, habit, confirm ? {date,confirm} : {date, minutes:1});
-            }}>
-            {entry?.done && "✓ "}{date.slice(8)}
-          </Button>;
-        })}
-      </div>
-      {edit && <Sheet label={habit.name + " · " + edit.date} close={close}>
-        {changed && <p role="alert">This day changed in another tab. The latest amount is shown.</p>}
-        <Field type="number" label={"Amount in " + habit.unit} min={0} max={9999}
-          value={edit.amount} onChange={e => setEdit({...edit, amount:e.target.value})} />
-        {edit.amount && opensAgain(habit, edit.date, amount) &&
-          <output>That is under the goal of {habit.amount ?? 1}. Once saved, this day opens again. Undo then gives its tick back.</output>}
-        <Button className="primary" disabled={!edit.amount || !Number.isInteger(amount) || amount<0 || amount>9999}
-          onClick={() => record("history",habit,{date:edit.date, seen:edit.seen, count:amount},close)}>
-          Save amount
+    <div className="habit-layout">
+      <div>
+        <HabitForm habit={habit} blocks={data.blocks} simple={simple} touch={touch} close={() => go("habits")} />
+        <Button className="remove" onClick={() => simple
+          ? run(() => remove("habits",habit.id), () => go("habits"))
+          : run(() => request("remove", {id:habit.id,version:habit.version}))}>
+          Remove
         </Button>
-        {edit.seen && <Button aria-label={habit.name + " Undo " + edit.date}
-          onClick={() => record("undo",habit,{date:edit.date, seen:edit.seen, past:true},close)}>Undo</Button>}
-      </Sheet>}
-      <Button className="remove" onClick={() => simple
-        ? run(() => remove("habits",habit.id), () => go("habits"))
-        : run(() => request("remove", {id:habit.id,version:habit.version}))}>
-        Remove
-      </Button>
-    </>
+      </div>
+      <aside>
+        <h2>Last six weeks</h2>
+        <p className="quiet">Press a day to change it.</p>
+        <div className="habit-calendar">
+          {Array.from({ length: 7 }, (_, i) => shift(data.day, i - 41)).map(date =>
+            <span className="habit-day" key={date}>{new Date(date).toLocaleDateString("en-GB", { weekday:"short", timeZone:"UTC" })}</span>)}
+
+          {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
+            const entry = habit.history[date];
+            const past = date !== data.day;
+            const confirm = needsCheck(habit, date);
+            const op = past ? "history" : entry?.count && !confirm ? "undo" : "add";
+            return <DayButton type="button" variant="ghost" size="icon" className="w-full" key={date} aria-label={habit.name + " " + date} title={dayWords(date)}
+              aria-pressed={!!entry?.done} onClick={() => {
+                if (op === "history" && !simple && action(habit) !== "Did it") {
+                  setEdit({date, amount:String(entry?.count ?? 0), seen:entry?.seen});
+                } else if (past && entry?.done) {
+                  record("undo",habit,{date,past:true});
+                } else record(op, habit, confirm ? {date,confirm} : {date, minutes:1});
+              }}>
+              <span className="habit-dot" data-state={entry?.done ? "done" : "open"} aria-current={past ? undefined : "date"}>{Number(date.slice(8))}</span>
+            </DayButton>;
+          })}
+        </div>
+        {edit && <Sheet label={habit.name + " · " + dayWords(edit.date)} close={close}>
+          {changed && <p role="alert">This day changed in another tab. The latest amount is shown.</p>}
+          <Field type="number" label={"Amount in " + habit.unit} min={0} max={9999}
+            value={edit.amount} onChange={e => setEdit({...edit, amount:e.target.value})} />
+          {edit.amount && opensAgain(habit, edit.date, amount) &&
+            <output>That is under the goal of {habit.amount ?? 1}. Once saved, this day opens again. Undo then gives its tick back.</output>}
+          <Button className="primary" disabled={!edit.amount || !Number.isInteger(amount) || amount<0 || amount>9999}
+            onClick={() => record("history",habit,{date:edit.date, seen:edit.seen, count:amount},close)}>
+            Save amount
+          </Button>
+          {edit.seen && <Button aria-label={habit.name + " Undo " + edit.date}
+            onClick={() => record("undo",habit,{date:edit.date, seen:edit.seen, past:true},close)}>Undo</Button>}
+        </Sheet>}
+      </aside>
+    </div>
   );
 }
 
@@ -133,8 +140,8 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
   const removed = data.removed.find(item => item.id === id);
   if (id && !strip && removed) return <Removed item={removed} detail touch={touch} />;
   if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} touch={touch} choose={choose} /> : <Missing back="habits" />;
-  if (strip) return current ? <>{list.map(h =>
-    <HabitRow key={h.id} habit={h} day={day} record={record} />)}</> : <p>Add a habit to see it here.</p>;
+  if (strip) return current ? <ItemGroup>{list.map(h =>
+    <HabitRow key={h.id} habit={h} day={day} record={record} />)}</ItemGroup> : <p>Add a habit to see it here.</p>;
   const form = <HabitForm simple={simple} blocks={data.blocks} touch={touch} close={() => add(false)} />;
   if (!current && simple) return form;
   return (
@@ -154,24 +161,27 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
                 const group = list.filter(h => (h.part ?? "any") === key);
                 return group.length > 0 && <div key={key} className="habit-group">
                   <h2>{title}</h2>
-                  {group.map(h => <HabitRow key={h.id} habit={h} day={day} record={record}
-                    selected={current.id === h.id} select={simple ? undefined : () => { select(h.id); choose(h.id); }} />)}
+                  <ItemGroup>{group.map(h => <HabitRow key={h.id} habit={h} day={day} record={record}
+                    selected={current.id === h.id} select={simple ? undefined : () => { select(h.id); choose(h.id); }} />)}</ItemGroup>
                 </div>;
               })}
               {!simple && items.length > 1 && <div className="line">
+                {!keep && !small && <span className="quiet">Too much today?</span>}
                 {keep && list.length === 1 && <small>The others rest until tomorrow.</small>}
                 {keep && !small && list.length === 1
                   ? <Button className="link" onClick={() => record("show",current,{seen:data.seen})}>Show all</Button>
                   : <Button className="link" onClick={() => pick(true)}>{small ? "Choose one" : "Keep only one"}</Button>}
               </div>}
             </div>
-            <aside className="habit-peek">
-              <h2><bdi>{current.name}</bdi></h2>
+            <aside><Card className="habit-peek">
+              <div className="line">
+                <h2 className="grow"><bdi>{current.name}</bdi></h2>
+                <To className="link" screen="habit" id={current.id}>Edit habit</To>
+              </div>
               <small>{goal(current)} {goal(current)===1?"day":"days"} a week · {parts[current.part ?? "any"]}</small>
               <Progress habit={current} day={day} />
               <p>Nothing starts again from zero.</p>
-              <To screen="habit" id={current.id}>Edit habit</To>
-            </aside>
+            </Card></aside>
           </TabsContent>
           {["Week","Progress"].map(view => <TabsContent value={view} key={view}>
             <div className="habit-facts">
@@ -188,9 +198,9 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
       {adding && <Sheet label="New habit" close={() => add(false)}>{form}</Sheet>}
       {picking && <Sheet label="Keep only one" close={() => pick(false)}>
         <p>The others will rest until tomorrow.</p>
-        {items.map(h => <Button key={h.id} onClick={() => record("keep",h,{seen:data.seen},()=>pick(false))}>
-          <bdi>{h.name}</bdi>
-        </Button>)}
+        <ItemGroup>{items.map(h => <Item role="listitem" key={h.id}><Button className="text grow" onClick={() => record("keep",h,{seen:data.seen},()=>pick(false))}>
+          <bdi className="grow">{h.name}</bdi><ChevronRight aria-hidden="true" />
+        </Button></Item>)}</ItemGroup>
       </Sheet>}
     </div>
   );
@@ -332,11 +342,11 @@ function JournalScreen() {
   };
   if (screen === "today" && !rows.habits.length) return <p>Add a habit to see it here.</p>;
   return <>
-    {error && <div role="alert">{error} <Button onClick={() => { report(""); void refresh(); }}>Reload</Button></div>}
+    {error && <div role="alert" data-slot="habit-error"><Empty action={{label:"Reload", onClick:() => { report(""); void refresh(); }}}>{error}</Empty></div>}
     {data ? <Overview data={data} record={record} simple={false} touch={touch} choose={choose}
       recent={recall(tabSessionStore(), uid, data)} /> :
       error ? !rows.habits.length && screen==="habits" && <Practice /> :
-        <Skeleton className="h-16" aria-label="Loading habits" />}
+        <Loading retry={() => void refresh()}>Loading habits…</Loading>}
   </>;
 }
 

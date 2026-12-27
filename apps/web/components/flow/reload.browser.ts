@@ -363,6 +363,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await open();
       discard = true;
       await button("Discard").click();
+      await button("Discard session").click();
       discard = false;
       await open();
       expect(await button("Start focus").count()).toBe(1);
