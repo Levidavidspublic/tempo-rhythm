@@ -1,6 +1,7 @@
 // A connection whose key is refused has to say so, else the person sees "connected" and nothing works. All values are invented.
 import { expect, test } from "bun:test";
 import { encryptSecret, loadConnectionsKey, secretAad } from "@/convex/lib/connections/crypto";
+import { connect, owner } from "./connect";
 import { agents } from "./agents";
 import { executor } from "./executor";
 
@@ -25,6 +26,7 @@ async function setup(expired: boolean, answer: (url: string) => Response | Promi
   const sealed = await encryptSecret(key, JSON.stringify(grant), secretAad("u", "grant"));
   const ops: string[] = [];
   const db = async (name: string, { op, a }: Record<string, unknown>) => {
+    if (name === "executor_cleanup") return {};
     ops.push(name === "connect_job" ? `job ${op} ${(a as { state?: string }).state ?? ""}`.trim() : String(op));
     if (op === "read") return { id: "connection", sealed };
     if (op === "claim") return { version: 2, path: "tools.demo.run", input: { text: "x" } };
@@ -61,13 +63,19 @@ test("disconnect also ends a renewal that finishes later", async () => {
   const finish = Promise.withResolvers<void>();
   let connected = true;
   let worked = false;
+  let finished = false;
   const events: string[] = [];
-  const client = executor("u", async (_, { op, a }) => {
+  const client = executor("u", async (name, { op, a }) => {
+    if (name === "executor_cleanup") {
+      if (op === "finish") finished = true;
+      return { rows: !connected && !finished ? [{ id: "one", user: "u", sealed }] : [] };
+    }
     events.push(String(op));
     if (op === "read" && connected) return { id: "connection", sealed };
+    if (op === "read" && (a as { confirm?: boolean }).confirm) return { sealed: null };
     if (op === "disconnect") {
       connected = false;
-      return { sealed };
+      return { retired: "one" };
     }
     if (op === "refresh" && connected && (a as { before: unknown }).before === sealed) return {};
     throw Error("Ended");
@@ -95,7 +103,7 @@ test("disconnect also ends a renewal that finishes later", async () => {
   expect(worked).toBe(false);
   expect(events).toEqual([
     "read", "disconnect", "first refresh_token", "first access_token",
-    "refresh", "new refresh_token", "new access_token", "read",
+    "refresh", "read", "new refresh_token", "new access_token", "read",
   ]);
 });
 
@@ -148,20 +156,32 @@ test("two renewals keep the first saved connection when the other finishes later
 });
 
 test("a callback returns unused grants promptly and leaves the saved connection alone", async () => {
-  for (const outcome of ["listing failed", "disconnected", "saved"]) {
-    const { pending } = await setup(false, () => { throw Error("local only"); });
+  for (const outcome of ["listing failed", "disconnected", "saved", "lost", "unknown", "replace"]) {
+    const { pending, sealed } = await setup(false, () => { throw Error("local only"); });
     const operations: string[] = [], ended: string[] = [];
-    const client = executor("u", async (_, { op, a }) => {
+    let written: unknown;
+    const returned: string[] = [];
+    const client = executor("u", async (name, { op, a }) => {
+      if (name === "executor_cleanup") return { rows: op === "claim" && outcome === "replace"
+        ? [{ id: "old", user: "u", sealed, current: written }] : [] };
+      if (op === "commit") written = (a as { sealed: string }).sealed;
       operations.push(String(op));
       if (op === "consume") return { pending: await pending((a as { hash: string }).hash) };
-      if (op === "commit" && outcome === "disconnected") throw Error("Disconnected");
+      if (op === "commit" && outcome === "replace") return { retired: "old" };
+      if (op === "commit" && ["disconnected","lost","unknown"].includes(outcome)) throw Error("Disconnected");
+      if (op === "read") {
+        if (outcome === "unknown") throw Error("Offline");
+        return { sealed: outcome === "lost" ? written : null };
+      }
       return {};
     }, {
       env,
       async send(url, init) {
         if (url.endsWith("/token")) return Response.json({ access_token: "new", refresh_token: "next", token_type: "Bearer" });
         if (url.endsWith("/end")) {
-          ended.push(new URLSearchParams(String(init?.body)).get("token_type_hint") ?? "");
+          const form = new URLSearchParams(String(init?.body));
+          returned.push(form.get("token") ?? "");
+          ended.push(form.get("token_type_hint") ?? "");
           if (outcome === "listing failed")
             return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(Error("Stopped"))));
           throw Error("Offline");
@@ -175,10 +195,74 @@ test("a callback returns unused grants promptly and leaves the saved connection 
     });
     const start = performance.now();
     const result = client.callback(new URLSearchParams({ state: "local", code: "demo" }));
-    if (outcome === "saved") await result;
+    if (["saved","lost","replace"].includes(outcome)) await result;
     else await expect(result).rejects.toThrow(outcome === "listing failed" ? "No Executor catalog" : "Disconnected");
     expect(performance.now() - start).toBeLessThan(2500);
-    expect(operations).toEqual(outcome === "listing failed" ? ["consume"] : ["consume", "commit"]);
-    expect(ended).toEqual(outcome === "saved" ? [] : ["refresh_token", "access_token"]);
+    expect(operations).toEqual(outcome === "listing failed" ? ["consume"] :
+      ["lost","unknown","disconnected"].includes(outcome) ? ["consume","commit","read"] : ["consume", "commit"]);
+    if (outcome === "replace") expect(returned).toEqual(["again", "old"]);
+    expect(ended).toEqual(["saved","lost","unknown"].includes(outcome) ? [] : ["refresh_token", "access_token"]);
+  }
+});
+
+test("only a verified owner may disconnect after approval changes", async () => {
+  for (const status of ["pending", "revoked", "deleted", "signed-out", "unverified", "agent"]) {
+    for (const [action, op] of [["executor","disconnect"],["executor","start"],["executor","read"],["executor","commit"],["executor","refresh"],
+      ["executor","consume"],["executor","reauth"],["executor","client"],["tokens","list"],["agents","run"],["memory","disconnect"],["skills","list"]]) {
+      const request = new Request("https://tempo.example.com", {
+        method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
+        body: JSON.stringify({ op, u: "other" }),
+      }) as Parameters<typeof connect>[0];
+      const calls: unknown[] = [];
+      const response = await connect(request, action, async (name, args) => {
+        if (name === "connect_executor") calls.push([args.u, args.op]);
+        return {};
+      }, (req, disconnect) => owner(req, disconnect, async () => status === "signed-out" ? null : ({
+        user: { id: "u", email: "u@example.com", emailVerified: status !== "unverified" },
+        gate: { user_id: "u", legacy_convex_id: status === "agent" ? "agent:u" : null, is_active: true, deleted_at: status === "deleted" ? 1 : null,
+          approval_status: status === "pending" ? status : "revoked" },
+      })), { env: {}, send: async () => { throw Error("local"); } });
+      const allowed = ["pending","revoked"].includes(status) && action === "executor" && op === "disconnect";
+      expect(response.status).toBe(allowed ? 200 : 403);
+      expect(calls).toEqual(allowed ? [["u", "disconnect"]] : []);
+    }
+  }
+});
+
+test("retirement waits for a key and retries offline work with the switch off", async () => {
+  const { sealed } = await setup(false, () => new Response(null));
+  const finished: unknown[] = [];
+  let calls = 0;
+  for (const mode of ["missing","offline","ready"]) {
+    const client = executor("u", async (name, { op, a }) => {
+      if (name === "connect_executor") return { retired: "one" };
+      if (op === "finish") finished.push(a);
+      return { rows: [{ id: "one", user: "u", sealed }] };
+    }, { env: mode === "missing" ? {} : { ...env, TEMPO_EXECUTOR_ENABLED: "false" },
+      async send() { calls++; return new Response(null, { status: mode === "offline" ? 503 : 200 }); } });
+    expect(await client.disconnect()).toEqual({ revoked: mode === "ready" });
+  }
+  expect(calls).toBe(4);
+  expect(finished).toEqual([{ ids: ["one"] }]);
+});
+
+test("a lost refresh response checks the saved grant before returning unused tokens", async () => {
+  const { sealed } = await setup(true, () => new Response(null));
+  for (const result of ["stored", "different", "unknown"]) {
+    let written: unknown;
+    let ended = 0;
+    const client = executor("u", async (name, { op, a }) => {
+      if (name === "executor_cleanup") return {};
+      if (op === "refresh") { written = (a as { sealed: string }).sealed; throw Error("lost"); }
+      if (written && result === "unknown") throw Error("offline");
+      return { id: "connection", sealed: written && result === "stored" ? written : sealed };
+    }, { env, async send(url) {
+      if (url.endsWith("/end")) { ended++; return new Response(null); }
+      return Response.json({ access_token: "unused", token_type: "Bearer" });
+    } });
+    const run = client.use(async () => "ok");
+    if (result === "stored") expect(await run).toBe("ok");
+    else await expect(run).rejects.toThrow();
+    expect(ended).toBe(result === "different" ? 1 : 0);
   }
 });

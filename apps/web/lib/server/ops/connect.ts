@@ -37,9 +37,14 @@ export function reply(data: unknown, status = 200, headers: Record<string, strin
     headers: { "cache-control": "private, no-store", ...headers },
   });
 }
-export async function owner(request: NextRequest) {
-  const identity = await readInsforgeEntryIdentity(request);
-  return identity && betaAccess(identity) === "approved" ? identity.user.id : null;
+export async function owner(request: NextRequest, disconnect = false,
+  read: (request: NextRequest) => Promise<Parameters<typeof betaAccess>[0]> = readInsforgeEntryIdentity) {
+  const identity = await read(request);
+  const access = betaAccess(identity);
+  if (!identity) return null;
+  if (access === "approved") return identity.user.id;
+  return disconnect && (access === "pending" || access === "revoked") &&
+    !String(identity.gate?.legacy_convex_id).startsWith("agent:") ? identity.user.id : null;
 }
 
 export async function connect(
@@ -56,12 +61,12 @@ export async function connect(
   )
     return reply({}, 403);
   try {
-    const u = await identity(request);
-    if (!u) return reply({}, 403);
     const raw = await readBodyLimited(request, action === "skills" ? 6000000 : 256 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
+    const u = await identity(request, action === "executor" && a.op === "disconnect");
+    if (!u) return reply({}, 403);
     if (action === "agents") return reply(await agents(u, a, db, provider));
     if (action === "skills") return reply(await skills(u, a, db));
     if (action === "memory") return reply(await executor(u, db, provider).use((s) => memory(s, a)));
