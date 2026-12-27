@@ -2,6 +2,7 @@ import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server
 import { betaRoute } from "./components/flow/routes";
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
+import { GONE_HEADER } from "./lib/access/client";
 import { sessionForRequest } from "./lib/access/renew";
 import { isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
@@ -183,7 +184,9 @@ export async function betaProxy(
   if (pathname === "/sw.js" && method === "GET") return NextResponse.next();
 
   const launch = decideLaunchRequest(pathname, method, false);
-  if (launch.action !== "not-found") return publicSurfaceResponse(request, launch);
+  // The launch allowlist selects the exact connector paths. Their handlers own admission.
+  const connector = launch.action === "next" && pathname.startsWith("/api/connect/");
+  if (!connector && launch.action !== "not-found") return publicSurfaceResponse(request, launch);
   if (pathname.startsWith("/_next")) {
     return reading && isBetaStaticAsset(pathname) ? NextResponse.next() : closed();
   }
@@ -202,6 +205,12 @@ export async function betaProxy(
     apply?.(response);
     return response;
   };
+  if (connector) {
+    // The deletion check must still reach its handler when the session is gone.
+    if (pathname === "/api/connect/tokens" && headers.has(GONE_HEADER)) return NextResponse.next();
+    await session();
+    return finish(NextResponse.next(forward()));
+  }
   if (signIn || pathname === "/privacy" || pathname === "/terms") {
     if (!reading) return closed();
     if (pathname !== "/sign-in") return NextResponse.next();
@@ -246,7 +255,7 @@ export async function betaProxy(
   if (access !== "approved") {
     // Someone who is signed in but not approved is not told that these screens exist.
     if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
-      return closed();
+      return finish(closed());
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(
@@ -258,8 +267,8 @@ export async function betaProxy(
   }
 
   // The same 404 as the admin's screen below gives it, for every method.
-  if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return closed();
-  if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return closed();
+  if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
+  if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return finish(closed());
 
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
@@ -271,7 +280,7 @@ export async function betaProxy(
     response.headers.set("cache-control", "private, no-store");
     return finish(response);
   }
-  return closed();
+  return finish(closed());
 }
 
 function withPreviewSignInHint(response: Response, cookies: string[]): Response {

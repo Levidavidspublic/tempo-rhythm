@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { NextRequest, NextResponse } from "next/server";
 import { betaProxy } from "../../proxy";
 import { owner, connect } from "../server/ops/connect";
+import { GONE_HEADER } from "./client";
 import { allowed, limits } from "./attempts";
 import { startSession } from "./renew";
 
@@ -54,16 +55,40 @@ test("pair, address and hourly email counters have independent limits", async ()
   }
 });
 
-test("return, save, sleep and retry share a fixed week", async () => {
-  const names = ["NEXT_PUBLIC_INSFORGE_URL", "NEXT_PUBLIC_INSFORGE_ANON_KEY", "INSFORGE_API_KEY"];
+const day = 86400000;
+type Visit = (
+  path: string,
+  method?: string,
+  extra?: Record<string, string>
+) => Promise<NextResponse>;
+async function afterAccessExpires(
+  check: (browser: {
+    visit: Visit;
+    jar: NextResponse["cookies"];
+    advance: (ms: number) => void;
+    rotations: () => number;
+    setAccount: (state: Record<string, unknown> | null) => void;
+  }) => Promise<void>
+) {
+  const names = [
+    "TEMPO_SURFACE",
+    "NEXT_PUBLIC_DATA_BACKEND",
+    "BETA_ALLOWLIST_EMAILS",
+    "NEXT_PUBLIC_INSFORGE_URL",
+    "NEXT_PUBLIC_INSFORGE_ANON_KEY",
+    "INSFORGE_API_KEY",
+  ];
   const prior = names.map((name) => [name, process.env[name]] as const);
   const realFetch = globalThis.fetch;
   const realNow = Date.now;
-  const day = 86400000;
+
   let now = realNow();
   let refreshed = 0;
   let account: Record<string, unknown> | null = gate;
   try {
+    process.env.TEMPO_SURFACE = "invite-beta";
+    process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+    process.env.BETA_ALLOWLIST_EMAILS = user.email;
     process.env.NEXT_PUBLIC_INSFORGE_URL = origin;
     process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY = crypto.randomUUID();
     process.env.INSFORGE_API_KEY = crypto.randomUUID();
@@ -88,17 +113,43 @@ test("return, save, sleep and retry share a fixed week", async () => {
     jar.set("insforge_refresh_token", crypto.randomUUID());
     startSession(jar);
     const visit = (path: string, method = "GET", extra = {}) => {
-      const r = new NextRequest(origin + path, { method, headers: { ...headers, ...extra } });
+      const r = new NextRequest(origin + path, {
+        method,
+        headers: { ...(method === "POST" ? headers : {}), ...extra },
+      });
       for (const c of jar.getAll()) r.cookies.set(c.name, c.value);
       return betaProxy(r);
     };
     now += 16 * 60000;
+    await check({
+      visit,
+      jar,
+      advance: (ms) => {
+        now += ms;
+      },
+      rotations: () => refreshed,
+      setAccount: (state) => {
+        account = state;
+      },
+    });
+  } finally {
+    Date.now = realNow;
+    globalThis.fetch = realFetch;
+    for (const [name, value] of prior) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+test("return, save, sleep and retry share a fixed week", () =>
+  afterAccessExpires(async ({ visit, jar, advance, rotations, setAccount }) => {
     const save = () => visit("/api/flow/access", "POST");
     expect((await visit("/api/flow/access", "POST", { "x-tempo-session": "0" })).status).toBe(403);
     expect(
       (await visit("/api/flow/access", "POST", { "sec-fetch-site": "cross-site" })).status
     ).toBe(403);
-    expect(refreshed).toBe(0);
+    expect(rotations()).toBe(0);
     const tabs = await Promise.all([visit("/today"), save()]);
     expect(tabs[0].headers.get("x-middleware-next")).toBe("1");
     expect(tabs[1].headers.has("x-middleware-rewrite")).toBe(true);
@@ -108,36 +159,97 @@ test("return, save, sleep and retry share a fixed week", async () => {
     expect(retry.cookies.get("insforge_access_token")?.secure).toBe(true);
     expect(retry.headers.has("x-middleware-request-cookie")).toBe(true);
     expect(retry.headers.has("x-middleware-request-x-tempo-session")).toBe(true);
-    expect(refreshed).toBe(1);
+    expect(rotations()).toBe(1);
     for (const c of retry.cookies.getAll()) jar.set(c);
     expect((await visit("/api/flow/today", "POST")).headers.get("x-middleware-next")).toBe("1");
     jar.delete("insforge_access_token");
-    now += 6 * day;
+    advance(6 * day);
     for (const state of [
       null,
       { ...gate, approval_status: "revoked" },
-      { ...gate, deleted_at: now },
+      { ...gate, deleted_at: Date.now() },
     ]) {
-      account = state;
+      setAccount(state);
       const response = await visit("/today");
       expect(response.headers.has("x-middleware-next")).toBe(false);
       expect(response.cookies.getAll().length).toBe(0);
     }
-    account = gate;
+    setAccount(gate);
     const resume = await visit("/today");
     expect(resume.headers.get("x-middleware-next")).toBe("1");
-    expect(refreshed).toBe(2);
+    expect(rotations()).toBe(2);
     for (const c of resume.cookies.getAll()) jar.set(c);
-    now += 2 * day;
+    advance(2 * day);
     expect((await visit("/today")).status).toBe(307);
     expect((await save()).status).toBe(403);
-    expect(refreshed).toBe(2);
-  } finally {
-    Date.now = realNow;
-    globalThis.fetch = realFetch;
-    for (const [name, value] of prior) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
+    expect(rotations()).toBe(2);
+  }));
+
+const navigation = {
+  "sec-fetch-mode": "navigate",
+  "sec-fetch-dest": "document",
+  "sec-fetch-site": "cross-site",
+};
+
+test("an open tab can still use integrations and return from a provider", () =>
+  afterAccessExpires(async ({ visit, rotations }) => {
+    const path = "/api/connect/tokens";
+    const gone = await visit(path, "POST", { [GONE_HEADER]: "1" });
+    expect(gone.headers.get("x-middleware-next")).toBe("1");
+    expect(gone.cookies.getAll().length).toBe(0);
+    const invalid: Record<string, string>[] = [
+      { "x-tempo-session": "0" },
+      { "sec-fetch-site": "cross-site" },
+    ];
+    for (const extra of invalid) {
+      const denied = await visit(path, "POST", extra);
+      expect(denied.cookies.getAll().length).toBe(0);
     }
-  }
-});
+    expect(rotations()).toBe(0);
+    for (const action of ["tokens", "executor", "memory", "skills", "agents", "callback"]) {
+      const endpoint = "/api/connect/" + action;
+      const response =
+        action === "callback"
+          ? await visit(endpoint, "GET", navigation)
+          : await visit(endpoint, "POST");
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      const cookie = response.headers.get("x-middleware-request-cookie");
+      expect(Boolean(cookie)).toBe(true);
+      const forwarded = new NextRequest(origin + endpoint, {
+        method: action === "callback" ? "GET" : "POST",
+        headers: { ...headers, cookie: cookie ?? "" },
+        body: action === "callback" ? undefined : JSON.stringify({ op: "list" }),
+      });
+      expect(await owner(forwarded)).toBe(user.id);
+      if (action === "tokens") {
+        expect((await connect(forwarded, action, async () => ({}))).status).toBe(200);
+      }
+    }
+    expect(rotations()).toBe(1);
+  }));
+
+test.each(["same-site", "cross-site"])("a %s link opens Today after sleep", (site) =>
+  afterAccessExpires(async ({ visit, rotations }) => {
+    const link = { ...navigation, "sec-fetch-site": site };
+    expect((await visit("/today", "GET", { ...link, "sec-fetch-dest": "iframe" })).status).toBe(
+      307
+    );
+    expect((await visit("/today", "GET", { ...link, "sec-fetch-mode": "cors" })).status).toBe(307);
+    expect((await visit("/today", "HEAD", link)).status).toBe(307);
+    expect(rotations()).toBe(0);
+    const open = await visit("/today", "GET", link);
+    expect(open.headers.get("x-middleware-next")).toBe("1");
+    expect(open.cookies.has("insforge_access_token")).toBe(true);
+  }));
+
+test("a missing page keeps the renewed session for the next visit", () =>
+  afterAccessExpires(async ({ visit, jar, advance, rotations }) => {
+    const missing = await visit("/missing");
+    expect(missing.status).toBe(404);
+    expect(missing.cookies.has("insforge_access_token")).toBe(true);
+    expect(missing.cookies.has("insforge_refresh_token")).toBe(true);
+    for (const c of missing.cookies.getAll()) jar.set(c);
+    advance(31000);
+    expect((await visit("/today")).headers.get("x-middleware-next")).toBe("1");
+    expect(rotations()).toBe(1);
+  }));

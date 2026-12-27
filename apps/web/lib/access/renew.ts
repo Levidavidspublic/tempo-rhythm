@@ -97,8 +97,19 @@ export async function sessionForRequest(
     const reading = request.method === "GET" || request.method === "HEAD";
     const site = request.headers.get("sec-fetch-site");
     const origin = request.headers.get("origin");
-    if (site && site !== "same-origin" && site !== "none") return null;
-    if (origin && new URL(origin).host !== (request.headers.get("host") ?? request.nextUrl.host))
+    // A link may arrive from another site. Only a top-level document navigation qualifies.
+    const { pathname } = request.nextUrl;
+    const navigation =
+      request.method === "GET" &&
+      request.headers.get("sec-fetch-mode") === "navigate" &&
+      request.headers.get("sec-fetch-dest") === "document" &&
+      (pathname === "/api/connect/callback" || !/^\/(?:api|trpc)(?:\/|$)/.test(pathname));
+    if (site && site !== "same-origin" && site !== "none" && !navigation) return null;
+    if (
+      !navigation &&
+      origin &&
+      new URL(origin).host !== (request.headers.get("host") ?? request.nextUrl.host)
+    )
       return null;
     if (!reading && !sameOriginSignOut(request)) return null;
     const result = await rotate(token, marker);
