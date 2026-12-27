@@ -412,6 +412,7 @@ describe("the guide in a browser", () => {
         });
         if (width === 390) {
           await button(p, "Push to talk").click();
+          await p.getByText("Listening", { exact: true }).waitFor();
           await p.evaluate((text) => {
             const mic = (window as any).mic;
             mic.onresult({ results: [[{ transcript: text }]] });
@@ -512,6 +513,7 @@ describe("the guide in a browser", () => {
         }
         await p.getByLabel("What do you want to do?").fill(ask);
         await button(p, "Push to talk").click();
+        await p.getByText("Listening", { exact: true }).waitFor();
         for (const control of targets)
           expect(
             await control.evaluate(
