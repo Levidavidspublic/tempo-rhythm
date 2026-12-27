@@ -1,5 +1,28 @@
 # Craft base
 
+## For the screen builders
+
+Arrange parts. Never style a control. See them all with `parts.fixture.tsx`, drawn by `tests/unit/wave-parts.test.tsx`.
+
+| You need | Use |
+|---|---|
+| The one thing to press | `<Button className="primary">`, one on a sheet. The next ones turn quiet by themselves |
+| Another button | `Button`. `link` for words in a line, `quiet-button` for an icon, `remove` for Remove |
+| What cannot be taken back | `AlertDialog`, with `variant="destructive"` on its action |
+| To write or choose | `Field`, `Area`, `Select`, `Checkbox`, `Switch`. For a day `DatePicker`: `Field type="date"` still opens the browser's own calendar |
+| Views of one thing | `Tabs`, or `<Links segmented>` between screens |
+| A list | `ItemGroup` with `Item role="listitem"`: `ItemMedia` (checkbox), `ItemContent` (`ItemTitle`, `ItemDescription`), `ItemActions`. The lines and the ink stroke come with it |
+| A group to pick from | The same, with `aria-current="true"` on the chosen row |
+| A part of a page | A `section` with an `h2`. No box |
+| One thing that stands out | `Card`. Never a card in a card |
+| How far | `Progress` with `value` and `max`, and the same in words. `Badge` for one word |
+| Nothing yet | `<Empty action={{ label, onClick }}>One useful sentence.</Empty>` |
+| It is on its way | `<Loading retry={reload}>Loading your pages…</Loading>` |
+| It went wrong | `<Problem action={{ label: "Try again", onClick }}>Your pages did not load.</Problem>` |
+| Something above the page | `DropdownMenu` (an icon on each row), `Popover`, `Sheet` of `ui.tsx`, `Tooltip`, `toast` with one `Toaster` |
+
+Do not style yourself: colours, borders, shadows, corners, fonts, focus, hover, movement. Remove such rules from your area css when you use the part. Yours are place, order, width and space. Show dates in words.
+
 ## Stage 1: the parts
 
 Every control that `components/flow/ui.tsx` and `ProposalCard.tsx` draw is a shadcn/ui part from `components/ui`, on Radix, in Tempo's own tokens. No screen file changed. Awaiting independent review.
@@ -207,3 +230,42 @@ The lead requested only lint, typecheck, scans, notices and shell unit tests loc
 ```
 
 whole test and walk: checking machine, asked at 05:50 UTC
+
+## Stage 3 · One style everywhere · 26 December
+
+Branch `wave5/tempo-style`, from `7bae554`. No screen file and no area css changed. Awaiting independent review.
+
+### What fell short, seen on the page with every part, and what was done
+
+| It was | Now |
+|---|---|
+| Quiet buttons were bare blue words, or stretched over the whole page | The drawing's small raised piece of card, as wide as its words |
+| A card had no upper edge by day. A field had the same hard outline all round | A thin line, light along the top and darker along the foot. A field has a darker line to write on |
+| Shadows of the parts came from the older app: grey, and wrong when the Workspace alone was dark | Warm two-part shadows on `.tf`, light from above left |
+| By night the lines were brown on blue, and a card was hardly lighter than the sheet | The drawing's values. Each layer is lighter than the one below |
+| "Save" in a dialog lost its fill when the page had a filled button | One filled button on the sheet, one in the dialog |
+| List rows had no lines. Done was a blue box | Thin lines, a box drawn by hand, a green tick, one ink stroke as long as the words |
+| Tabs looked different in two places. Badges were filled pills | One look for both. Badges are quiet words with small corners |
+| Progress was a green bar | The wooden bar with the weight on it |
+| Errors were grey boxes, also under a field. Loading was a bare word | One form for empty, loading and error. An error under a field is a line of words |
+| The proposal card had no card | A card. Its quoted text has a line beside it, not a box |
+| Menu, alert, tooltip, sheet and toast each had their own edge, corner and size | One floating layer, serif titles, rows 44 high. On a phone the toast stands above the bar |
+| Waiting parts pulsed and spun | They come up once and stand still |
+
+### Measured by `tests/unit/wave-parts.test.tsx`
+
+- Lightness (L*, 0 to 100). Day: desk 89.3, sheet 96.8, card 99.3, floating 99.6. By day card and floating are nearly white both, so the foot and shadow tell them apart: 79 at the foot of a card, 66 at the foot of what floats. Night: 6.6, 12.6, 17.8, 24.2.
+- Words on the paper as drawn, on the page and on eight open layers: lowest 5.30 by day and 5.11 by night at 1280, 5.63 and 5.11 at 390.
+- The marks of "still looks like HTML" that can be counted: 0. "Half the screen is empty" is for a person to judge.
+
+### What each screen still needs from its builder
+
+- Tasks and Projects: rows as `Item`. The checkboxes are native, drawn to match. The day field is the browser's own.
+- Plan, Brain dump, Calendar, Explore, Memory, Pages, Reach, Settings: `Checkbox` or `Switch`, and `DatePicker` for a day.
+- Today: its own box, stroke and wooden ruler can go where the part now has the same. Habits "Add a habit" can be an `Empty`.
+- Coach: the text box still has an outline inside the message box. `scripts/walk/craft.ts` checks that edge, so change both together. Coach and Chat still use the older shell's parts.
+- Calendar: its view switch keeps its own tone and square corners. Use `Tabs`.
+- Projects: `projects-wood` draws its own weight. `Progress` has one now.
+- Habits: `habit-peek` is a box of its own. Use `Card`.
+- Every screen: replace `<output>Loading…</output>` with `Loading`, and a bare `role="alert"` with `Problem`.
+- `ProposalCard.tsx` says days as `2026-12-28`. That is one of the marks. It was outside this branch.

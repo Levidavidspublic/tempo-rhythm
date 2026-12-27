@@ -472,17 +472,23 @@
   --text-xl: calc(22px * var(--tf-scale));
   --text-2xl: calc(var(--tp-text-xl) * var(--tf-scale));
 
+  /* Corners by size: small on rows, medium on cards, large on sheets. */
+  --radius-sm: 7px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+
   --color-background: var(--tp-ground);
   --color-foreground: var(--tp-ink);
-  --color-card: var(--tp-input);
+  --color-card: var(--tp-card);
   --color-card-foreground: var(--tp-ink);
-  --color-popover: var(--tp-input);
+  --color-popover: var(--tp-floating);
   --color-popover-foreground: var(--tp-ink);
   --color-primary: var(--tp-accent);
   --color-primary-foreground: var(--tp-on-accent);
-  --color-secondary: var(--tp-sunken);
+  --color-secondary: var(--tp-soft);
   --color-secondary-foreground: var(--tp-ink);
-  --color-muted: var(--tp-sunken);
+  --color-muted: var(--tp-well);
   --color-muted-foreground: var(--tp-ink-muted);
   --color-accent: var(--tp-hover);
   --color-accent-foreground: var(--tp-ink);
