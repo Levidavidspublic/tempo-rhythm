@@ -1327,6 +1327,12 @@ export const steps: AreaStep[] = [
       const card = page.locator("[data-move-id='" + ids[0] + "']");
       await card.waitFor();
       await page.locator(ready).waitFor();
+      if (width === 390) {
+        const start = await displayedTime(page, cal.at(date, "15:00"), zone);
+        const end = await displayedTime(page, cal.at(date, "18:00"), zone);
+        const afternoon = page.locator(".rule-part").filter({ hasText: "Afternoon" });
+        await expect(afternoon.locator(".rule-empty").last()).toHaveText(`Free from ${start.replace(/ PM$/i, "")} to ${end}`);
+      }
       for (const time of ["13:00", "11:00"]) {
         const wanted = cal.at(date, time);
         const place = () => card.evaluate((el, wanted) => {
