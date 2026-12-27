@@ -14,7 +14,7 @@ const env = {
 };
 const user = { id: "local", email: "reader@example.test", emailVerified: true };
 
-function route(path: string, init?: RequestInit, host = local) {
+function route(path: string, init?: { method?: string; headers?: Record<string, string> }, host = local) {
   return proxy(new NextRequest(`https://${host}${path}`, init), {} as NextFetchEvent);
 }
 
@@ -42,8 +42,8 @@ describe.serial("self-host entry", () => {
 
   test("a missing or different backend stays launch-only even with a list", () => {
     for (const NEXT_PUBLIC_DATA_BACKEND of [undefined, "", "convex", "firebase"]) {
-      expect(getSurface({ ...env, NEXT_PUBLIC_DATA_BACKEND, BETA_ALLOWLIST_EMAILS: user.email }, local))
-        .toBe("launch-only");
+      const settings = { ...env, NEXT_PUBLIC_DATA_BACKEND, BETA_ALLOWLIST_EMAILS: user.email };
+      expect(getSurface(settings, local)).toBe("launch-only");
     }
   });
 
@@ -58,6 +58,7 @@ describe.serial("self-host entry", () => {
         const headers = { host, "x-forwarded-host": forwarded };
         expect(requestSurface(new Headers(headers), url)).toBe("launch-only");
         expect((await route("/sign-in", { headers }, url)).status).toBe(404);
+        expect((await route("/today", { headers }, url)).status).toBe(404);
         expect((await route("/api/connect/callback", { headers }, url)).status).toBe(404);
       }
     });
