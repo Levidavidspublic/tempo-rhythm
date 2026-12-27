@@ -49,7 +49,8 @@ export function phoneFlow(current: () => Session, authorization: () => string | 
       const data = await response.json() as (Waiting & {error?:unknown}) | null;
       if (!response.ok) return fail(failureCodes.find(code => data?.error === code) ?? "unavailable");
       if (!Array.isArray(data?.proposals)) return fail("unavailable");
-      return {proposals:data.proposals.filter(card => card.status === "pending" && card.from?.area === "coach")};
+      return {proposals:data.proposals.filter(card => card.status === "pending" &&
+        card.from?.area === "coach" && !card.from.id?.startsWith("today:"))};
     },
   };
 }
