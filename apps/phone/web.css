@@ -1,0 +1,4 @@
+@import "../web/app/globals.css";
+@source "../web/components/ui/button.tsx";
+@source "../web/components/ui/input.tsx";
+@source "../web/components/ui/checkbox.tsx";

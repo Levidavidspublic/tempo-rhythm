@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Tempo",
+    "slug": "tempo-phone",
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "android": { "package": "dev.tempoflow.phone", "edgeToEdgeEnabled": true },
+    "web": { "bundler": "metro" }
+  }
+}
