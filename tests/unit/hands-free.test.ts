@@ -165,3 +165,108 @@ test("a failed transcription or oversized buffer ends capture and discards sampl
     expect(h.events).toContain("end call");
   }
 });
+
+function clock() {
+  let time = 0;
+  const jobs = new Map<() => void, number>();
+  return {
+    now: () => time,
+    after(ms: number, fn: () => void) {
+      jobs.set(fn, time + ms);
+      return () => { jobs.delete(fn); };
+    },
+    async advance(ms: number) {
+      const end = time + ms;
+      while (jobs.size) {
+        const [fn, at] = [...jobs].sort((a,b) => a[1] - b[1])[0];
+        if (at > end) break;
+        time = at;
+        jobs.delete(fn);
+        await fn();
+      }
+      time = end;
+    },
+  };
+}
+
+test("a full call ends on the SQL final grant with the minutes message", async () => {
+  const c = clock();
+  const h = setup({ ...c, renew: async () => {
+    const left = 900000 - c.now();
+    return { ...active, ttlMs: Math.min(left, 45000), limitReachedAtExpiry: left <= 45000 };
+  } });
+  await h.call.start();
+  for (let n = 0; n < 15; n++) {
+    await h.begin()(new Int16Array([1]));
+    h.state()("idle");
+    await c.advance(n === 14 ? 59999 : 60000);
+  }
+  expect(h.events).not.toContain("off");
+  await c.advance(1);
+  expect(h.events.slice(-3)).toEqual(["off", "end call", "That’s all the voice time for today. You can keep typing."]);
+});
+
+test("each stage carries typed exhaustion, a restart explains the wait without recording", async () => {
+  const busy = setup({ available: async () => ({ status: "busy" }) });
+  await busy.call.start();
+  expect(busy.events).toHaveLength(1);
+  expect(busy.events[0]).toContain("45 seconds");
+  for (const stage of ["audio", "model", "playback"]) {
+    const h = setup({
+      transcribe: async () => stage === "audio" ? { status: "exhausted" } : "hello",
+      typed: async (_, __, emit) => {
+        if (stage === "model") return "exhausted";
+        emit("Hi.");
+        return "ok";
+      },
+    });
+    await h.call.start();
+    await h.begin()(new Int16Array([1]));
+    if (stage === "playback") h.state()("exhausted");
+    expect(h.events.slice(-3)).toEqual(["off", "end call", "That’s all the voice time for today. You can keep typing."]);
+  }
+});
+
+test("only silence consumes idle time, including after a long reply and playback", async () => {
+  const c = clock();
+  const h = setup({ ...c, typed: async (_, __, emit) => {
+    emit("First");
+    h.state()("idle");
+    await c.advance(95000);
+    emit("Second");
+    return "ok";
+  } });
+  await h.call.start();
+  await h.begin()(new Int16Array([1]));
+  expect(h.events).toContain("Second");
+  expect(h.call.getSnapshot()).toBe("thinking");
+  h.state()("playing");
+  await c.advance(110000);
+  expect(h.call.getSnapshot()).toBe("talking");
+  h.state()("idle");
+  await c.advance(89999);
+  expect(h.call.getSnapshot()).toBe("listening");
+  await c.advance(1);
+  expect(h.events.slice(-2)).toEqual(["off", "end call"]);
+});
+
+test("hung capture, transcription, answer and playback have separate bounds", async () => {
+  for (const stage of ["capture", "audio", "reply", "player"]) {
+    const c = clock();
+    const h = setup({ ...c,
+      transcribe: async () => stage === "audio" ? new Promise<string>(() => {}) : "hello",
+      typed: async (_, __, emit) => {
+        if (stage === "reply") return new Promise<"ok">(() => {});
+        emit("Hi.");
+        return "ok";
+      },
+    });
+    await h.call.start();
+    const finish = h.begin();
+    if (stage !== "capture") void finish(new Int16Array([1]));
+    await c.advance(stage === "capture" ? 30000 : stage === "audio" ? 60000 : 620000);
+    expect(h.events).toContain("off");
+    expect(h.events).toContain("end call");
+    expect(h.events.at(-1)).toContain("keep typing");
+  }
+});
