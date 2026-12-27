@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Tests of the coach area: one small step when someone is stuck, and a memory they can correct and forget.
 // The SQL runs for real in scripts/walk/coach.ts, on a throwaway Postgres.
 import { describe, expect, test } from "bun:test";

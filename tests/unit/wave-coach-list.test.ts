@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // The Coach knows the person's list: what goes to the model about today, and what never does.
 // The SQL is tested in insforge/tests/coach-open-tasks.sql, and the whole way in scripts/walk/coach.ts.
 import { describe, expect, test } from "bun:test";

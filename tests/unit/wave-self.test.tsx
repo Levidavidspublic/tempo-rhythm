@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Tests of the self area (goal 16, half A): bring yourself in, my words, and "Plan my day with me".
 // The SQL runs for real in scripts/walk/self.ts, on a throwaway Postgres. The person here is invented.
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
