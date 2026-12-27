@@ -16,11 +16,10 @@ win:
   executableName: tempo-flow
   requestedExecutionLevel: asInvoker
   signExecutable: false
-  verifyUpdateCodeSignature: false
+  verifyUpdateCodeSignature: true
 nsis:
-  oneClick: false
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Tempo Flow

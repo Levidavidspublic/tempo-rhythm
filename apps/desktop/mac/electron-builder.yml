@@ -28,7 +28,6 @@ mac:
         - x64
   extendInfo:
     NSMicrophoneUsageDescription: Tempo asks for the microphone only when a page needs it.
-    NSCameraUsageDescription: Tempo asks for the camera only when a page needs it.
 protocols:
   - name: Tempo
     schemes:
