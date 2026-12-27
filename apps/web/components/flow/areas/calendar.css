@@ -574,7 +574,7 @@
 @media (max-width: 760px) {
   .tf .cal .cal-tools {
     grid-template-columns: minmax(0, 1fr) 48px 48px auto auto;
-    gap: 2px 0;
+    gap: 2px;
   }
   .tf .cal .cal-tools h2 {
     font-size: 1.5rem;
@@ -618,30 +618,68 @@
 @media (min-width: 390px) and (max-width: 760px) {
   /* The guide and unplanned actions share the second row with the four phone views. */
   .tf .cal .cal-tools:has(.help-link) {
-    grid-template-columns: minmax(0, 1fr) 48px 48px 98px 78px;
+    grid-template-columns: minmax(0, 1fr) 48px 48px 94px 70px;
+    column-gap: 4px;
   }
   .tf .cal .cal-tools:has(.help-link) .cal-views {
     display: grid;
-    grid-template-columns: 1fr 1fr minmax(58px, 1fr) 1fr;
+    grid-template-columns: 1fr 1fr minmax(50px, 1fr) 1fr;
   }
   .tf .cal .cal-tools:has(.help-link) .cal-views button {
-    min-width: 44px;
+    min-width: 48px;
     padding: 0;
     white-space: normal;
     line-height: 22px;
   }
+  .tf .cal .cal-tools:has(.help-link) .cal-views button:nth-child(2) {
+    padding-inline: 4px;
+  }
   .tf .cal .cal-tools:has(.help-link) :is(.cal-unplanned, .help-link) {
-    font-size: 17px;
     padding: 0;
     line-height: 22px;
   }
+  .tf .cal .cal-tools:not(:has(.help-link)) {
+    column-gap: 4px;
+  }
   .tf .cal .cal-tools:not(:has(.help-link)) .cal-views {
     grid-column: 1 / -1;
-    width: calc(100% - 122px);
+    width: calc(100% - 124px);
   }
   .tf .cal .cal-tools:not(:has(.help-link)) .cal-unplanned {
     grid-area: 2 / 1 / 3 / -1;
     width: 120px;
     justify-self: end;
+  }
+
+  /* Large labels need both rows. Keep the date and the two-line action together. */
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) {
+    grid-template-columns: minmax(0, 1fr) 48px 48px 62px 118px;
+    gap: 1px 2px;
+  }
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) .cal-heading {
+    line-height: 23px;
+  }
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) > button {
+    padding-inline: 0;
+  }
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) .cal-unplanned {
+    grid-area: 1 / 5;
+    line-height: 21px;
+    padding-block-end: 4px;
+  }
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) .cal-views {
+    grid-area: 2 / 1 / 3 / -1;
+    width: calc(100% - 170px);
+  }
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) > button.primary {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: end;
+    width: 80px;
+    margin-inline-end: 87px;
+  }
+  .tf[data-large="true"] .cal .cal-tools:has(.help-link) .help-link {
+    justify-self: end;
+    width: 84px;
+    padding-block-end: 2px;
   }
 }
