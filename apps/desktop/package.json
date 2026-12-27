@@ -4,6 +4,8 @@
   "private": true,
   "description": "Tempo Flow desktop shell",
   "author": "Tempo Flow",
+  "homepage": "https://github.com/Levidavidspublic/tempo-rhythm",
+  "desktopName": "tempo-flow.desktop",
   "main": "dist/core/boot.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
