@@ -186,6 +186,24 @@ const titled = (v: unknown) => {
   const line = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
   return clean(line.slice(0, fits(line, 200))).trim();
 };
+// With no line breaks or inline bullets, the joined and original sentences
+// coincide. Read each distinct sentence once, keeping every occurrence's span.
+function medicineSpans(text: string) {
+  if (/[\r\n]| - /.test(text)) return medicineSentences(text);
+  type Span = ReturnType<typeof medicineSentences>[number];
+  const kinds = new Map<string, Span["kind"] | null>();
+  const spans: Span[] = [];
+  for (const sentence of sentencesOf(text)) {
+    let kind = kinds.get(sentence.text);
+    if (kind === undefined) {
+      kind = doseTalk(sentence.text) ?? (namesMedicine(sentence.text) ? "task" : null);
+      kinds.set(sentence.text, kind);
+    }
+    if (kind) spans.push({ ...sentence, kind });
+  }
+  return spans;
+}
+
 /**
  * No model gets these sentences. Each is a card of its own, made here, whole and as typed: a note when the dose is not as
  * planned, else a task. `rest` is the text without them, `later` what has no room.
@@ -194,7 +212,7 @@ function medicineCards(text: string) {
   const [items, later]: [ProposalItem[], string[]] = [[], []];
   let [rest, from] = ["", 0];
   let line: { start: number; end: number; kind?: ReturnType<typeof doseTalk> } | undefined;
-  for (const { text: sentence, start, end, kind: own } of medicineSentences(text)) {
+  for (const { text: sentence, start, end, kind: own } of medicineSpans(text)) {
     const quote = sentence.replace(/\s+/g, " ");
     rest += `${text.slice(from, start)} `;
     from = end;
