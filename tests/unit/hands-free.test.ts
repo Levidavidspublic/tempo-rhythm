@@ -1,0 +1,127 @@
+import { expect, test } from "bun:test";
+import { createHandsFree, type HandsFreePorts } from "../../apps/web/components/hands-free";
+import { conversationRoute } from "../../apps/web/lib/ai/crisis";
+
+const active = { status: "active", id: "call", ttlMs: 45000 } as const;
+function setup(overrides: Partial<HandsFreePorts> = {}) {
+  const events: string[] = [];
+  const timers = new Map<number, () => void>();
+  let speech!: Parameters<HandsFreePorts["openMic"]>[1];
+  let lost!: () => void;
+  let playback!: Parameters<HandsFreePorts["player"]>[0];
+  const call = createHandsFree({
+    available: async () => ({ status: "available" }),
+    openMic: async (_, begin, onLost) => {
+      events.push("permission");
+      speech = begin;
+      lost = onLost;
+      return { listen: () => events.push("mic"), stop: () => events.push("off") };
+    },
+    start: async () => active,
+    renew: async () => active,
+    end: async id => { events.push("end " + id); },
+    transcribe: async pcm => String(pcm[0]),
+    player: onState => {
+      playback = onState;
+      return { stop: () => events.push("silent"), speak: s => events.push(s) };
+    },
+    earlier: () => [],
+    help: text => events.push("help " + text),
+    typed: async (text, _, sentence) => { events.push(text); sentence("Answer."); return "ok"; },
+    notice: text => events.push(text),
+    after: (ms, fn) => { timers.set(ms, fn); return () => { timers.delete(ms); }; },
+    ...overrides,
+  });
+  return { call, events, timers, begin: () => speech(), revoke: () => lost(), state: () => playback };
+}
+
+test("actual playback drives talking, speech stops it now and discards late callbacks and audio", async () => {
+  const replies: ((s: string) => void)[] = [];
+  const signals: AbortSignal[] = [];
+  const h = setup({ typed: async (text, signal, sentence) => {
+    signals.push(signal);
+    replies.push(sentence);
+    sentence(text + ".");
+    return "ok";
+  } });
+  expect(h.call.getSnapshot()).toBe("idle");
+  await h.call.start();
+  expect(h.call.getSnapshot()).toBe("listening");
+  const old = h.begin();
+  const pcm = new Int16Array([1]);
+  await old(pcm);
+  expect(pcm[0]).toBe(0);
+  expect(h.events.at(-1)).toBe("1.");
+  expect(h.call.getSnapshot()).toBe("thinking");
+  const stale = h.state();
+  stale("playing");
+  expect(h.call.getSnapshot()).toBe("talking");
+  const next = h.begin();
+  expect(h.events.at(-1)).toBe("silent");
+  expect(signals[0].aborted).toBe(true);
+  stale("playing");
+  expect(h.call.getSnapshot()).toBe("listening");
+  replies[0]("Old.");
+  await old(new Int16Array([3]));
+  await next(new Int16Array([2]));
+  expect(h.events).toEqual(["permission", "mic", "1.", "silent", "2."]);
+  h.call.stop();
+  h.call.stop();
+  expect(h.events.slice(-3)).toEqual(["silent", "off", "end call"]);
+  expect(h.timers.size).toBe(0);
+});
+
+test("help stops recording and medicine stays on the typed fixed path", async () => {
+  for (const text of ["I want to kill myself", "Should I take more Ritalin?"]) {
+    const h = setup({ transcribe: async () => text, typed: async (words, _, sentence) => {
+      const answer = conversationRoute(words, []).own;
+      if (!answer) throw Error();
+      sentence(answer);
+      return "ok";
+    } });
+    await h.call.start();
+    await h.begin()(new Int16Array([2]));
+    if (text.startsWith("I")) {
+      expect(h.events).toContain("off");
+      expect(h.events).toContain("help " + text);
+    } else {
+      expect(h.events).toContain(conversationRoute(text, []).own!);
+    }
+    h.call.stop();
+  }
+});
+
+test("no recording without availability and permission, stop on permission loss or expiry", async () => {
+  const denied = setup({ available: async () => ({ status: "closed" }) });
+  await denied.call.start();
+  expect(denied.events).not.toContain("permission");
+  const refused = setup({ openMic: async () => { throw Error(); } });
+  await refused.call.start();
+  expect(refused.events).not.toContain("mic");
+  for (const reason of ["permission", "expiry", "minutes"]) {
+    const h = setup({ renew: async () => ({ status: "exhausted" }) });
+    await h.call.start();
+    if (reason === "permission") h.revoke();
+    else if (reason === "expiry") h.timers.get(45000)!();
+    else {
+      await h.timers.get(15000)!();
+      expect(h.events.at(-1)).toContain("keep typing");
+    }
+    expect(h.call.getSnapshot()).toBe("resting");
+    expect(h.events).toContain("off");
+    expect(h.events).toContain("end call");
+    expect(h.timers.size).toBe(0);
+  }
+});
+
+test("a late start after sign-out is released without opening capture", async () => {
+  const grant = Promise.withResolvers<typeof active>();
+  const ready = Promise.withResolvers<void>();
+  const h = setup({ start: () => { ready.resolve(); return grant.promise; } });
+  const pending = h.call.start();
+  await ready.promise;
+  h.call.stop();
+  grant.resolve(active);
+  await pending;
+  expect(h.events).toEqual(["permission", "off", "end call"]);
+});
