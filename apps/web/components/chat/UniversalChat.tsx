@@ -6,7 +6,10 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+import { talkOf } from "@/lib/ai/dose";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type AnswerMeta,
@@ -18,6 +21,7 @@ import {
   type LabelWords,
   type ModelOption,
 } from "@/lib/ai/models";
+import type { Fact } from "@/lib/ai/coach-memory";
 import { SEARCH_DEBOUNCE_MS } from "@/lib/coach-threads";
 import {
   type ChatThreadSummary,
@@ -25,10 +29,12 @@ import {
   parseThreadSummaries,
   splitArchived,
 } from "@/lib/conversationHistory";
+import type { Proposal } from "@/lib/insforge/flow/contract";
 import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
-import { parseChips, type SourceChip } from "@/lib/sources/search";
-import { ChatArtifactView } from "./ChatArtifact";
+import { answerWords, parseChips, type SourceChip } from "@/lib/sources/search";
+import { LazyArtifact } from "./LazyArtifact";
+import { CoachThread, type CoachTools } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
   maybeAutoRead,
@@ -58,6 +64,7 @@ export type Turn = {
   role: "user" | "assistant";
   content: string;
   meta?: AnswerMeta;
+  modelFailed?: boolean;
   /** P09: the sources this answer cites. */
   sources?: SourceChip[];
   /** P11: the answer's OpenUI card. */
@@ -188,15 +195,30 @@ export type UniversalChatViewProps = {
   input: string;
   busy: boolean;
   error: string | null;
+  answerFailed?: boolean;
   notice?: string | null;
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
-  onInput: (text: string) => void;
+  onInput: (text: string, fromMessage?: boolean) => void;
   onSend: () => void;
   /** P07: files added to this chat. */
   uploads?: readonly UploadChip[];
   uploading?: boolean;
   onUpload?: (file: File) => void;
+  /** The page around it already has the title. */
+  embedded?: boolean;
+  /** Shown between the messages and the composer. */
+  cards?: ReactNode;
+  /** Shown instead of the composer's Send, for a message that must not go to an AI. */
+  help?: ReactNode;
+};
+
+/** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
+export type MadeCards = { id: string; proposals: Proposal[] | null; forget: Fact[] };
+export type ChatCards = {
+  /** The saved chat the person opened, or null for a new one. */
+  opened: string | null;
+  made: readonly MadeCards[];
 };
 
 export type UploadChip = { id: string; name: string; status: SourceStatus; chunks: number };
@@ -242,6 +264,11 @@ export function UploadChips({ uploads }: { uploads: readonly UploadChip[] }) {
 export function UniversalChatView(props: UniversalChatViewProps) {
   const { t } = useLocale();
   const inputId = useId();
+  const wasHelping = useRef(false);
+  useEffect(() => {
+    if (wasHelping.current && !props.help) document.getElementById(inputId)?.focus();
+    wasHelping.current = !!props.help;
+  }, [inputId, props.help]);
   const { turns, busy, error, notice, input } = props;
   const fileRef = useRef<HTMLInputElement>(null);
   return (
@@ -250,7 +277,13 @@ export function UniversalChatView(props: UniversalChatViewProps) {
       data-component="UniversalChat"
       aria-labelledby={`${inputId}-title`}
     >
-      <h1 id={`${inputId}-title`}>{t("uc.title")}</h1>
+      {props.embedded ? (
+        <h2 id={`${inputId}-title`} className="tp-sr-only">
+          {t("uc.title")}
+        </h2>
+      ) : (
+        <h1 id={`${inputId}-title`}>{t("uc.title")}</h1>
+      )}
       <p className="tp-muted tp-small">{t("uc.sub")}</p>
       {notice ? <p className="tp-small tp-muted">{notice}</p> : null}
       <div className="tp-coach-thread" data-component="UniversalThread" aria-live="polite">
@@ -259,10 +292,12 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           <div key={turn.id} className="tp-msg" data-role={turn.role}>
             <p className="tp-xs tp-muted">{turn.role === "user" ? t("uc.you") : t("uc.tempo")}</p>
             <p className="tp-msg__text" dir="auto" style={{ whiteSpace: "pre-wrap" }}>
-              {turn.content}
+              {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
             </p>
+            {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
+            {turn.modelFailed && <HelpDoor failure />}
             {turn.role === "assistant" && turn.artifact ? (
-              <ChatArtifactView artifact={turn.artifact} />
+              <LazyArtifact artifact={turn.artifact} />
             ) : null}
             {turn.role === "assistant" && turn.sources?.length ? (
               <SourceChips sources={turn.sources} />
@@ -273,7 +308,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                 data-component="AnswerActions"
                 style={{ display: "flex", flexWrap: "wrap", gap: "var(--tp-space-2, 8px)" }}
               >
-                <ReadAloudButton id={turn.id} text={turn.content} />
+                <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
               </div>
             ) : null}
           </div>
@@ -284,6 +319,8 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           </output>
         ) : null}
       </div>
+      {props.cards}
+      {props.help}
       <form
         className="tp-composer"
         data-component="Composer"
@@ -352,12 +389,13 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
               style={{ marginInlineStart: "auto" }}
-              disabled={busy || !input.trim()}
+              disabled={busy || !input.trim() || !!props.help}
             >
               {t("uc.send")}
             </button>
           </div>
         </div>
+        {error && props.answerFailed && <HelpDoor failure />}
         {error ? (
           <p role="alert" className="tp-small" style={{ color: "var(--tp-danger)" }}>
             {error}
@@ -368,12 +406,18 @@ export function UniversalChatView(props: UniversalChatViewProps) {
   );
 }
 
-async function call(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function call(
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+  answering?: () => void
+): Promise<Record<string, unknown>> {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1" },
     body: JSON.stringify(input),
+    signal,
   });
+  if (res.ok) answering?.();
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok && typeof data.error !== "string") throw new Error(String(res.status));
   return data;
@@ -410,15 +454,52 @@ export function toTurns(raw: unknown): Turn[] {
   });
 }
 
-export function UniversalChat() {
+// The workspace outlives Activity's effect cleanup when the panel is hidden.
+export const CoachSession = createContext<{
+  pending: (stop: (() => void) | null) => void;
+  completed: (success: boolean) => boolean;
+} | null>(null);
+
+export type UniversalChatProps = {
+  coach?: CoachTools;
+  embedded?: boolean;
+  /** Draws the cards. Without it the server makes none, because nobody could answer them. */
+  cards?: (state: ChatCards) => ReactNode;
+  /** Help to show for this text. While there is any, the text is not sent. */
+  help?: (text: string, clear: () => void) => ReactNode;
+};
+
+export function UniversalChat({ embedded, cards, help, coach }: UniversalChatProps = {}) {
   const { t } = useLocale();
+  const [opened, setOpened] = useState<string | null>(null);
+  const [made, setMade] = useState<MadeCards[]>([]);
+  const wantsCards = !!cards;
   const [models, setModels] = useState<ModelOption[]>([
     { id: DEFAULT_MODEL_ID, label: "", byok: false },
   ]);
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [intensity, setIntensity] = useState<Intensity>("fast");
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [input, setInput] = useState("");
+  const [local, setLocal] = useState("");
+  const input = coach?.text ?? local;
+  const setInput = coach?.write ?? setLocal;
+  const practice = !!coach?.mock;
+  const [announcement, announce] = useState("");
+  const [failureCode, setFailureCode] = useState("");
+  const [limited, setLimited] = useState(false);
+  const [phase, setPhase] = useState("");
+  const session = useContext(CoachSession);
+  const managed = !!session;
+  const request = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      if (!managed) {
+        request.current?.abort();
+        request.current = null;
+      }
+    },
+    [managed]
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -479,6 +560,7 @@ export function UniversalChat() {
   );
 
   useEffect(() => {
+    if (practice) return;
     let live = true;
     call({ op: "models" })
       .then((out) => {
@@ -490,25 +572,32 @@ export function UniversalChat() {
         }
       })
       .catch(() => {
-        if (live) setNotice(t("uc.loadError"));
+        if (live) setNotice("Model choices didn’t load. The default is selected.");
       });
     return () => {
       live = false;
     };
-  }, [t]);
+  }, [practice]);
 
   const loadChats = useCallback(
     async (q: string) => {
       const run = ++listRun.current;
       setListLoading(true);
+      // A search that failed shows no chats: the ones on the screen are not its results.
+      const failed = () => {
+        setListError(t("uc.historyError"));
+        if (!q.trim()) return;
+        setChats([]);
+        setArchived([]);
+      };
       try {
         const [main, old] = await Promise.all([
           call({ op: "threads", q }),
           call({ op: "threads", q, archived: true }),
         ]);
         if (run !== listRun.current) return;
-        if (!Array.isArray(main.chats) || !Array.isArray(old.chats)) {
-          setListError(t("uc.historyError"));
+        if (main.error || old.error || !Array.isArray(main.chats) || !Array.isArray(old.chats)) {
+          failed();
           return;
         }
         const all = splitArchived([
@@ -520,7 +609,7 @@ export function UniversalChat() {
         setListError(null);
         setNow(Date.now());
       } catch {
-        if (run === listRun.current) setListError(t("uc.historyError"));
+        if (run === listRun.current) failed();
       } finally {
         if (run === listRun.current) setListLoading(false);
       }
@@ -529,10 +618,19 @@ export function UniversalChat() {
   );
 
   useEffect(() => {
+    if (practice) return;
     const timer = setTimeout(() => void loadChats(query), query ? SEARCH_DEBOUNCE_MS : 0);
     return () => clearTimeout(timer);
-  }, [loadChats, query]);
+  }, [loadChats, query, practice]);
 
+  const show = coach?.show;
+  const reset = useCallback(() => {
+    setPhase("");
+    announce("");
+    setLimited(false);
+    show?.("");
+    setQuery("");
+  }, [show]);
   const openChat = useCallback(
     async (id: string) => {
       if (busy) return;
@@ -543,8 +641,13 @@ export function UniversalChat() {
         const chat = out.chat as Record<string, unknown> | null | undefined;
         if (chat && typeof chat === "object") {
           stopSpeaking();
+          reset();
           setChatId(id);
-          setTurns(toTurns(chat.turns));
+          const saved = toTurns(chat.turns);
+          setLimited(saved.length === 200);
+          setTurns(saved);
+          setOpened(id);
+          setMade([]);
           setUploads([]);
           setNotice(null);
         } else {
@@ -557,7 +660,7 @@ export function UniversalChat() {
         setBusy(false);
       }
     },
-    [busy, loadChats, query, t]
+    [busy, loadChats, query, t, reset]
   );
 
   const setArchivedState = useCallback(
@@ -576,24 +679,75 @@ export function UniversalChat() {
   const newChat = useCallback(() => {
     if (busy) return;
     stopSpeaking();
+    reset();
     setChatId(null);
     setTurns([]);
+    setOpened(null);
+    setMade([]);
     setUploads([]);
     setError(null);
     setNotice(null);
-  }, [busy]);
+  }, [busy, reset]);
 
-  const send = useCallback(async () => {
+  // A phrase can end differently ("I took the whole box to the car"). Keep the
+  // caret in the composer during typing, then focus the phone on Send.
+  const [typing, setTyping] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
+  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
+  const gate = useHelpGate();
+  const worried = gate.read(input, earlier);
+  const helping = worried && dismissed !== input
+    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
+    : help?.(input, () => setInput(""));
+  function stopForHelp() {
+    if (!worried) return false;
+    setTyping(false);
+    gate.reset(); dismiss(undefined);
+    return true;
+  }
+  const send = async () => {
     const text = input.trim();
-    if (!text || busy) return;
-    const history = turns.slice(-20).map(({ role, content }) => ({ role, content }));
-    setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
-    setInput("");
+    if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    session?.pending(stop);
+    show?.("");
+    announce("");
+    setFailureCode("");
+    setPhase("Waiting for Coach…");
+    const previous = turns.at(-1);
+    const retry = previous?.role === "user" && previous.content === text;
+    const history = (retry ? turns.slice(0, -1) : turns)
+      .slice(-20)
+      .map(({ role, content }) => ({ role, content }));
+    if (!retry) setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
     setError(null);
     setBusy(true);
     try {
-      const out = await call({ op: "ask", text, model, intensity, history, chatId });
-      if (typeof out.text === "string" && out.meta) {
+      const out = await call(
+        {
+          op: "ask",
+          text,
+          model,
+          intensity,
+          history,
+          chatId,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(wantsCards ? { cards: true } : {}),
+        },
+        controller.signal,
+        () => {
+          if (request.current === controller) setPhase("Answering…");
+        }
+      );
+      if (request.current !== controller) return;
+      if (typeof out.text === "string" && out.text.trim() && out.meta) {
+        setPhase("");
+        gate.reset();
+        setInput("");
+        const sources = parseChips(out.sources);
+        const words = answerWords(out.text, sources);
+        announce(words);
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [
@@ -602,24 +756,116 @@ export function UniversalChat() {
             id: answerId,
             role: "assistant",
             content: String(out.text),
+            modelFailed: out.modelFailed === true,
             meta,
-            sources: parseChips(out.sources),
+            sources,
             artifact: parseArtifact(out.artifact) ?? undefined,
           },
         ]);
-        maybeAutoRead(readAloud, answerId, String(out.text), speechLang);
+        if (wantsCards)
+          setMade((all) => [
+            ...all,
+            {
+              id: answerId,
+              proposals: Array.isArray(out.proposals) ? (out.proposals as Proposal[]) : null,
+              forget: Array.isArray(out.forget) ? (out.forget as Fact[]) : [],
+            },
+          ]);
+        if (!session || session.completed(true))
+          maybeAutoRead(readAloud, answerId, words, speechLang);
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);
       } else {
-        setError(typeof out.error === "string" ? out.error : t("uc.sendError"));
+        session?.completed(false);
+        setPhase("Answer failed.");
+        const reason = typeof out.error === "string" ? out.error : "";
+        setFailureCode(typeof out.code === "string" ? out.code : "");
+        // The server uses the same provider code for missing setup and temporary failures.
+        const guidance = out.code === "provider" && reason === "No AI model is set up yet."
+          ? "Live replies are off, but you can still draft an action from Add."
+          : "";
+        setError(
+          coach
+            ? [reason, guidance, "Your message is still here."].filter(Boolean).join(" ")
+            : reason || t("uc.sendError")
+        );
       }
     } catch {
-      setError(t("uc.sendError"));
+      if (request.current !== controller) return;
+      session?.completed(false);
+      setPhase("Answer failed.");
+      setError("Your message is still here.");
     } finally {
-      setBusy(false);
+      if (request.current === controller) {
+        request.current = null;
+        session?.pending(null);
+        setBusy(false);
+      }
     }
-  }, [busy, chatId, input, intensity, loadChats, model, query, readAloud, speechLang, t, turns]);
+  };
+  const stop = () => {
+    request.current?.abort();
+    request.current = null;
+    session?.pending(null);
+    setBusy(false);
+    setPhase("Answer stopped.");
+    setError("Your message is still here.");
+  };
+  if (coach)
+    return (
+      <CoachThread
+        coach={coach}
+        stopForHelp={stopForHelp}
+        phase={phase}
+        announcement={announcement}
+        limited={limited}
+        failureCode={failureCode}
+        stop={stop}
+        onNew={newChat}
+        history={
+          <ChatHistory
+            chats={chats}
+            archived={archived}
+            query={query}
+            activeId={chatId}
+            now={now}
+            loading={listLoading}
+            error={listError}
+            onQuery={setQuery}
+            onOpen={(id) => void openChat(id)}
+            onArchive={(id) => void setArchivedState(id, "archive")}
+            onUnarchive={(id) => void setArchivedState(id, "unarchive")}
+            onNew={newChat}
+            storageKey={coach.storageKey}
+          />
+        }
+        models={models}
+        model={model}
+        intensity={intensity}
+        turns={turns}
+        input={busy && phase ? "" : input}
+        busy={busy}
+        error={error}
+        notice={notice}
+        onModel={setModel}
+        onIntensity={setIntensity}
+        onInput={(value, fromMessage) => {
+          setTyping(Math.abs(value.length - input.length) === 1);
+          gate.reset(); dismiss(undefined);
+          coach.write(value, fromMessage);
+          setError(null);
+          if (!busy) setPhase("");
+        }}
+        onSend={() => void send()}
+        uploads={uploads}
+        uploading={uploading}
+        onUpload={(file) => void upload(file)}
+        cards={!practice && cards?.({ opened, made })}
+        inlineHelp={typing ? helping : null}
+        help={typing ? null : helping}
+      />
+    );
 
   return (
     <div
@@ -657,10 +903,12 @@ export function UniversalChat() {
           input={input}
           busy={busy}
           error={error}
+          answerFailed={phase === "Answer failed."}
           notice={notice}
           onModel={setModel}
           onIntensity={setIntensity}
           onInput={(text) => {
+            gate.reset(); dismiss(undefined);
             setInput(text);
             if (error) setError(null);
           }}
@@ -668,6 +916,9 @@ export function UniversalChat() {
           uploads={uploads}
           uploading={uploading}
           onUpload={(file) => void upload(file)}
+          embedded={embedded}
+          cards={cards?.({ opened, made })}
+          help={helping}
         />
       </div>
     </div>

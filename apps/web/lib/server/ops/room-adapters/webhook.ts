@@ -3,6 +3,7 @@
 // response or later at POST /api/rooms/agent-reply, must carry the same header. A bad signature is refused.
 // Shape borrowed from Amit's own Agent Messenger contract v0.1 (idea only, no code copied).
 
+import { markOf } from "../../../ai/dose-lines";
 import type { Reply, RoomAdapter } from "../rooms";
 import type { RoomAgent } from "../rooms-db";
 
@@ -53,7 +54,10 @@ export function parseReply(raw: string): Reply | null {
   const r = v as Record<string, unknown>;
   if (!(REPLY_KINDS as readonly unknown[]).includes(r.kind) || typeof r.text !== "string")
     return null;
+  const mark = markOf(raw);
+  if (mark) return { kind: r.kind === "progress" ? "progress" : "final", text: mark };
   const out: Reply = { kind: r.kind as Reply["kind"], text: r.text.slice(0, 20000) };
+  if (typeof r.messageId === "string") out.messageId = r.messageId;
   if (r.approval && typeof r.approval === "object") {
     const a = r.approval as Record<string, unknown>;
     if (typeof a.reason === "string" && typeof a.message === "string")

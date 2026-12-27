@@ -277,7 +277,7 @@ const en: LandingCopy = {
     privacy: "Privacy",
     terms: "Terms",
     contact: "Contact",
-    license: "© 2026 Tempo Flow · BUSL-1.1",
+    license: "© 2026 Tempo Flow · MIT",
     status: "Beta",
   },
 };

@@ -28,7 +28,35 @@ declare
     'flow_approvals()',
     $q$flow_decide_approval(current_setting('test.other')::uuid,'revoked')$q$,
     $q$flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Denied',0,5,0,300000,'task')$q$,
-    'flow_stamp()'
+    'flow_stamp()',
+    -- Wave base: server-only functions. No signed-in or anonymous caller may run them.
+    $q$flow_today(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_capture(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_pages(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_pages(gen_random_uuid(),'save_tasks','{}','')$q$,
+    $q$flow_pages(gen_random_uuid(),'create_week','{}','','2026-12-28'::date)$q$,
+    $q$flow_pages(gen_random_uuid(),'from_template','{}','',gen_random_uuid())$q$,
+    $q$flow_coach(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_reach(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_jobs(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_rooms(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_updates(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_keys(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_guide(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_habits(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_self(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_proposal(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_access(gen_random_uuid(),'admin_list','{}')$q$,
+    $q$flow_proposal_kind('task',gen_random_uuid(),'save',gen_random_uuid(),'{"title":"Denied"}')$q$,
+    $q$flow_proposal_task(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_event(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_block(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_page(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_memory(gen_random_uuid(),'save',gen_random_uuid(),'{}')$q$,
+    $q$flow_proposal_text('{}','title',1)$q$,
+    $q$flow_proposal_int('{}','dueAt')$q$,
+    $q$flow_proposal_day('{}','date')$q$,
+    'flow_proposal_json(null)'
   ];
 begin
   -- Require a denial case for every new overload, including trigger helpers.
@@ -57,6 +85,11 @@ begin
         or exists(select from public.flow_items) then raise exception '%: exposed Flow data',scenario; end if;
       update public.flow_items set enabled=false;
       if found then raise exception '%: updated Flow data',scenario; end if;
+    end if;
+    if has_any_column_privilege('public.page_tasks','SELECT,INSERT,UPDATE,REFERENCES')
+       or has_table_privilege('public.page_tasks','DELETE,TRUNCATE,TRIGGER')
+       or has_function_privilege('public.pages_task_changed()','EXECUTE') then
+      raise exception '%: page task grants',scenario;
     end if;
     foreach call_sql in array calls loop
       begin

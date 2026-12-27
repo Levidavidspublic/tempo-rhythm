@@ -194,16 +194,59 @@ export function contextMessage(ctx: SourceContext): string | null {
 
 const CITE = /\[S(\d{1,2})\]/g;
 
+/** A bracket is a citation only when every entry belongs to this answer. */
+function* citations(text: string, known: Set<string>) {
+  if (!known.size) return;
+  for (const match of text.matchAll(/\[([^\[\]\r\n]+)\]/g)) {
+    const refs: string[] = [];
+    for (const entry of match[1].split(/[,;]|\band\b|ו[-־]?/)) {
+      const range = /^S([1-9]\d?)(?:[ \t]*[-–][ \t]*S([1-9]\d?))?$/.exec(entry.trim());
+      if (!range || Number(range[1]) > Number(range[2] ?? range[1])) {
+        refs.length = 0;
+        break;
+      }
+      const last = Number(range[2] ?? range[1]);
+      for (let i = Number(range[1]); i <= last; i++) refs.push(`S${i}`);
+    }
+    if (refs.length && refs.every(ref => known.has(ref))) {
+      yield { refs, start: match.index, end: match.index + match[0].length };
+    }
+  }
+}
+
+/** Presentation only. Preserve the raw answer for safety, storage and later prompts. */
+export function answerWords(text: string, sources: readonly Pick<SourceChip, "ref">[] = []) {
+  if (!sources.length || !text.includes("[")) return text;
+  let words = "";
+  let cursor = 0;
+  for (let { start, end } of citations(text, new Set(sources.map(source => source.ref)))) {
+    if (text[start - 1] === "(" && text[end] === ")") {
+      start--;
+      end++;
+    }
+    words += text.slice(cursor, start);
+    if (!words || words.endsWith("\n")) {
+      if (text[end] === " ") end++;
+    } else if (words.endsWith(" ") && (end === text.length || /[\s.,!?;:)]/.test(text[end]))) {
+      words = words.slice(0, -1);
+    }
+    cursor = end;
+  }
+  return words + text.slice(cursor);
+}
+
 /** Chips for the tags the answer cites, in order, once each. Unknown tags are dropped. */
 export function citedSources(answer: string, ctx: SourceContext): SourceChip[] {
   const byRef = new Map(ctx.items.map((i) => [i.ref, i]));
   const out: SourceChip[] = [];
   const seen = new Set<string>();
-  for (const match of answer.matchAll(CITE)) {
-    const item = byRef.get(`S${Number(match[1])}`);
-    if (!item || seen.has(item.ref)) continue;
-    seen.add(item.ref);
-    out.push({ ref: item.ref, kind: item.kind, id: item.id, name: item.name });
+  for (const { refs } of citations(answer, new Set(byRef.keys()))) {
+    for (const ref of refs) {
+      const item = byRef.get(ref);
+      if (!item || seen.has(ref)) continue;
+      seen.add(ref);
+      out.push({ ref, kind: item.kind, id: item.id, name: item.name });
+    }
   }
   return out;
 }

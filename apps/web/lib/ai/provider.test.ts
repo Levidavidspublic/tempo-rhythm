@@ -93,7 +93,7 @@ describe("fake provider", () => {
 describe("intensity", () => {
   test("fast / think / super set the documented request fields", () => {
     const expected = {
-      fast: { reasoning_effort: "low", max_tokens: 800 },
+      fast: { reasoning_effort: "low", max_tokens: 1800 },
       think: { reasoning_effort: "medium", max_tokens: 2000 },
       super: { reasoning_effort: "high", max_tokens: 8000 },
     } as const;
@@ -187,6 +187,54 @@ describe("retry and errors", () => {
   });
 });
 
+describe("an endpoint with its own sender", () => {
+  const own = { provider: "custom", baseUrl: "https://llm.example.com/v1", apiKey: "user-key" };
+
+  test("answers through it, with the same request, and never through the normal one", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => okReply("normal")]);
+    const sent: { url: string; init: RequestInit }[] = [];
+    const send = async (url: string, init: RequestInit) => {
+      sent.push({ url, init });
+      return sent.length === 1 ? new Response("busy", { status: 503 }) : okReply("own");
+    };
+    d.resolveUserEndpoint = async () => ({ ...own, byok: true, send });
+    const out = await chat(base, d);
+    expect(out).toMatchObject({ text: "own", byok: true, costUsd: 0 });
+    expect(d.calls).toHaveLength(0);
+    // Tried again once, through the same sender.
+    expect(sent.map((s) => s.url)).toEqual(Array(2).fill("https://llm.example.com/v1/chat/completions"));
+    expect(sent[0]?.init).toMatchObject({ method: "POST", redirect: "error", headers: { authorization: "Bearer user-key" } });
+    expect(sent[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test("when it fails, the answer fails and nothing goes out another way", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => okReply("normal")]);
+    d.resolveUserEndpoint = async () => ({ ...own, byok: true, send: () => Promise.reject(new TypeError("no")) });
+    expect(((await chat(base, d).catch((e: unknown) => e)) as ProviderError).code).toBe("unavailable");
+    expect(d.calls).toHaveLength(0);
+  });
+
+  test("a stop reaches it", async () => {
+    const d = deps({}, []);
+    const stop = new AbortController();
+    const send = (_: string, init: RequestInit) =>
+      new Promise<Response>((_ok, no) => {
+        init.signal?.addEventListener("abort", () => no(init.signal?.reason));
+        stop.abort();
+      });
+    d.resolveUserEndpoint = async () => ({ ...own, byok: true, send });
+    expect(((await chat({ ...base, signal: stop.signal }, d).catch((e: unknown) => e)) as Error).name).toBe("AbortError");
+  });
+
+  test("a key of Tempo's own never uses it, so the budget guard sees every send", async () => {
+    const d = deps({}, [() => okReply("normal")]);
+    const send = mock(async () => okReply("own"));
+    d.resolveUserEndpoint = async () => ({ ...own, byok: false, send });
+    expect((await chat(base, d)).text).toBe("normal");
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe("prices", () => {
   test("an unknown model uses the fallback price and is flagged", () => {
     const p = priceFor("no-such-model");
@@ -194,5 +242,11 @@ describe("prices", () => {
     expect(p.inPer1k).toBe(FALLBACK_PER_1K);
     expect(costOf("no-such-model", 1000, 1000)).toBe(0.004);
     expect(priceFor("fake").known).toBe(true);
+  });
+
+  test("DeepSeek V4.1 Flash is booked at its checked price", () => {
+    const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+    expect(priceFor(model)).toEqual({ inPer1k: 0.0002, outPer1k: 0.0006, known: true, reasoning: true });
+    expect(costOf(model, 1_000_000, 1_000_000)).toBe(0.8);
   });
 });

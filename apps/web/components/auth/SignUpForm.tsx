@@ -7,6 +7,7 @@ import { SignInForm } from "./SignInForm";
 export type SignUpFormProps = {
   variant?: "page" | "modal";
   nextPath?: string;
+  disabled?: boolean;
   onSuccess?: () => void;
   onSwitchToSignIn?: () => void;
 };
@@ -18,6 +19,7 @@ export type SignUpFormProps = {
 export function SignUpForm({
   variant = "modal",
   nextPath,
+  disabled,
   onSuccess,
   onSwitchToSignIn,
 }: SignUpFormProps) {
@@ -27,6 +29,7 @@ export function SignUpForm({
       <SignInForm
         variant={variant}
         nextPath={nextPath}
+        disabled={disabled}
         flow="sign-up"
         onSuccess={onSuccess}
         onSwitch={onSwitchToSignIn}

@@ -18,6 +18,7 @@ const serviceFunctions = new Set([
 	"source_store",
 	"source_context",
 	"source_vector_search",
+	"flow_access",
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
 const functions = new Set([

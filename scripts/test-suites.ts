@@ -10,8 +10,13 @@
 //   browser  one suite at a time, each in its own bun process, --max-concurrency=1
 //   unit     everything else, in one `bun test` with the same targets as before
 //   all      browser, then unit (`bun run test`; unit runs last because it is the cheap group)
+//   list     runs nothing and names what "all" runs, for a machine that runs the groups beside each
+//            other (docs/contracts/ci/run.sh): B a browser suite, D a target of the unit run,
+//            F a test file under such a target, U a file of tests/unit
 //
 // No test is skipped or moved: every file bun discovers under tests/unit still runs exactly once.
+
+import { existsSync } from "node:fs";
 
 const root = `${import.meta.dir}/..`;
 // Every suffix and extension bun test discovers: .test/.spec/_test/_spec with js/jsx/ts/tsx/mjs/cjs/mts/cts.
@@ -20,12 +25,30 @@ const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
 const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
 const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
 
+// Browser suites that live beside their component. Bun does not discover the .browser.ts name, so list them.
+const COMPONENT_BROWSER_SUITES = [
+  "./apps/web/components/flow/ProposalCard.browser.ts",
+  "./apps/web/components/flow/drafts.browser.ts",
+  "./apps/web/components/flow/planner-forms.browser.ts",
+  "./apps/web/components/flow/reload.browser.ts",
+];
+// Browser files that no command runs, each with its reason. A new one that is neither registered above
+// nor named here stops the run, so that it cannot be forgotten.
+const NOT_RUN_BROWSER_FILES: Record<string, string> = {
+  "apps/web/components/flow/phone.browser.ts": "to be repaired: cannot load the css imports",
+  "apps/web/components/flow/practice.browser.ts": "a script for a running dev server, no test file",
+  "apps/web/components/flow/review.browser.ts": "run by apps/web/components/flow/Flow.test.tsx",
+  "apps/web/english.browser.ts": "a script for a running dev server, no test file",
+};
+// What the unit run gets beside the files of tests/unit.
+const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages"];
+
 const mode = process.argv[2] ?? "all";
 // Optional: name browser suites to run (debugging one suite serially).
 const only = process.argv.slice(3).map((path) => path.replaceAll("\\", "/"));
-if (!["all", "unit", "browser"].includes(mode)) {
+if (!["all", "unit", "browser", "list"].includes(mode)) {
   console.error(
-    `usage: bun scripts/test-suites.ts [all|unit|browser] [browser suite paths...] (got "${mode}")`
+    `usage: bun scripts/test-suites.ts [all|unit|browser|list] [browser suite paths...] (got "${mode}")`
   );
   process.exit(2);
 }
@@ -41,12 +64,37 @@ if (missed.length > 0) {
   console.error(`test-like files TEST_FILE does not match, so they would not run:\n${missed.join("\n")}`);
   process.exit(2);
 }
-const browserSuites = unitTestFiles.filter((path) => BROWSER_SUITE.test(path));
+const browserSuites = [
+  ...unitTestFiles.filter((path) => BROWSER_SUITE.test(path)),
+  ...COMPONENT_BROWSER_SUITES,
+];
 const unitFiles = unitTestFiles.filter((path) => !BROWSER_SUITE.test(path));
+
+const listed = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.browser.*"], { cwd: root });
+if (!listed.success) {
+  console.error("git cannot name the browser files of this repo");
+  process.exit(2);
+}
+const forgotten = [...new Set(listed.stdout.toString().split("\0"))]
+  .filter((path) => /\.browser\.[mc]?[jt]sx?$/.test(path) && existsSync(`${root}/${path}`))
+  .filter((path) => !COMPONENT_BROWSER_SUITES.includes(`./${path}`) && !(path in NOT_RUN_BROWSER_FILES));
+if (forgotten.length > 0) {
+  console.error(`browser files that no command runs:\n${forgotten.join("\n")}`);
+  process.exit(2);
+}
 
 if (browserSuites.length === 0) {
   console.error("no registered browser suite found in tests/unit");
   process.exit(2);
+}
+
+if (mode === "list") {
+  const under = UNIT_TARGETS.flatMap((dir) => [...new Bun.Glob(`${dir}/**/*`).scanSync({ cwd: root, onlyFiles: true })])
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter((path) => TEST_FILE.test(path) && !path.includes("node_modules/"));
+  for (const [kind, paths] of Object.entries({ B: browserSuites, D: UNIT_TARGETS, F: [...new Set(under)].sort(), U: unitFiles }))
+    for (const path of paths) console.log(`${kind} ${path}`);
+  process.exit(0);
 }
 
 async function run(args: string[], label: string): Promise<void> {
@@ -80,7 +128,7 @@ if (mode === "all" || mode === "browser") {
 
 if (mode === "all" || mode === "unit") {
   await run(
-    ["test", "convex", "apps/web/lib", "apps/web/components", "packages", ...unitFiles],
+    ["test", ...UNIT_TARGETS, ...unitFiles],
     `unit tests (${unitFiles.length} files in tests/unit, browser suites excluded)`
   );
 }

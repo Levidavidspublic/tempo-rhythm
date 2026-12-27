@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ChatArtifactView } from "../../apps/web/components/chat/ChatArtifact";
+import { LazyArtifact } from "../../apps/web/components/chat/LazyArtifact";
 import { artifactDrawable } from "../../apps/web/components/chat/openui/ChatOpenUiLibrary";
 import { SourceChips } from "../../apps/web/components/chat/SourceChips";
 import { toTurns, UniversalChatView } from "../../apps/web/components/chat/UniversalChat";
@@ -79,6 +80,8 @@ function memoryDb(contextHits: Record<string, unknown>[] = []) {
     const u = String(args.u);
     const a = (args.a ?? {}) as Record<string, unknown>;
     if (name === "ai_key") return { keys: [] };
+    // The lookup for corrected and forgotten facts. Without an answer a search shows nothing.
+    if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };
     if (name === "source_context") return { hits: contextHits, failed: [] };
     if (name === "chat_thread" && args.op === "save") {
       const id = (a.id as string | null) ?? CHAT;
@@ -209,9 +212,19 @@ describe("drawing", () => {
     );
     expect(out).toContain('data-renderer="openui"');
     expect(out).toContain('data-component="ChatChecklist"');
-    expect(out.match(/type="checkbox"/g)?.length).toBe(3);
+    expect(out.match(/role="checkbox"/g)?.length).toBe(3);
     expect(out).toContain("Open the calendar");
     expect(out).toContain('aria-label="Card in this answer"');
+  });
+
+  test("until the drawing part is there the saved words stand in its place, and the chat does not bring it along", () => {
+    const out = html(createElement(LazyArtifact, { artifact: { kind: "openui", program: CHECKLIST, fallback: "Open the calendar\nDrink water" } }));
+    expect(out).toContain("Open the calendar\nDrink water");
+    expect(out).not.toContain('role="checkbox"');
+    for (const file of ["UniversalChat", "CoachThread", "LazyArtifact"]) {
+      const code = readFileSync(join(import.meta.dir, `../../apps/web/components/chat/${file}.tsx`), "utf8");
+      expect(code).not.toMatch(/from "(\.\/ChatArtifact|\.\/openui\/[^"]*|@openuidev\/[^"]*)"/);
+    }
   });
 
   test("an invalid spec shows its fallback text instead", () => {
@@ -223,9 +236,15 @@ describe("drawing", () => {
     expect(out).toContain('data-renderer="fallback"');
     expect(out).toContain("This card could not be shown. Here is its text.");
     expect(out).toContain("Morning start\nDrink water");
-    expect(out).not.toContain("type=\"checkbox\"");
+    expect(out).not.toContain("role=\"checkbox\"");
   });
 });
+
+/** The chat once its card is there: the drawing part comes a moment after the words. */
+async function drawn(turns: Parameters<typeof viewWith>[0]) {
+  for (let i = 0; i < 200 && viewWith(turns).includes('data-renderer="text"'); i++) await Bun.sleep(20);
+  return viewWith(turns);
+}
 
 describe("saved with the chat", () => {
   test("asking for a checklist answers with an artifact and saves it on that answer", async () => {
@@ -250,7 +269,7 @@ describe("saved with the chat", () => {
     const turns = toTurns(JSON.parse(JSON.stringify(opened.chat.turns)));
     expect(turns.map((t) => t.role)).toEqual(["user", "assistant"]);
     expect(turns[1]?.artifact?.program).toContain("Checklist(");
-    const page = viewWith(turns);
+    const page = await drawn(turns);
     expect(page).toContain('data-component="ChatArtifact"');
     expect(page).toContain('data-renderer="openui"');
     expect(page).toContain("Set a 10-minute timer");
@@ -264,7 +283,7 @@ describe("saved with the chat", () => {
     last.artifact = { kind: "openui", program: BROKEN, fallback: "Morning start\nDrink water" };
     const opened = await chatOp(U, { op: "open", id: CHAT }, deps(m.db));
     if (!("chat" in opened) || !opened.chat) throw new Error("not opened");
-    const page = viewWith(toTurns(opened.chat.turns));
+    const page = await drawn(toTurns(opened.chat.turns));
     expect(page).toContain('data-renderer="fallback"');
     expect(page).toContain("Drink water");
   });

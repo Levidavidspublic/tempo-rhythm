@@ -242,6 +242,29 @@ describe("chat op", () => {
     expect(rows.length).toBe(1);
   });
 
+  test("ask: the name from before the list came is Tempo's own model; an unknown name is still refused", async () => {
+    const { l, rows } = ledger();
+    const env = { DEEPINFRA_API_KEY: "not-a-key", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };
+    const sent: string[] = [];
+    const provider: ProviderDeps = {
+      ...spyProvider(env).deps,
+      fetch: async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)).model);
+        return Response.json({ choices: [{ message: { content: "Start small." } }], usage: {} });
+      },
+    };
+    const db = keysDb([{ label: "Mine", models: ["Qwen/Qwen3-32B"] }]);
+    const ask = (model: string) =>
+      chatOp(U, { op: "ask", text: "Hi", model }, { db, env, ledger: l, provider });
+    expect(await ask(DEFAULT_MODEL_ID)).toMatchObject({
+      text: "Start small.",
+      meta: { model: "zai-org/GLM-4.6" },
+    });
+    expect(await ask("someone/else")).toMatchObject({ code: "bad_model" });
+    expect(sent).toEqual(["zai-org/GLM-4.6"]);
+    expect(rows.length).toBe(1);
+  });
+
   test("ask over the budget: plain message, no fetch", async () => {
     const { l } = ledger(999);
     const env = { DEEPINFRA_API_KEY: "x", TEMPO_DEFAULT_MODEL: "zai-org/GLM-4.6" };

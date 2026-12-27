@@ -61,6 +61,17 @@
   --color-input: var(--tp-line-control);
   --color-ring: var(--tp-accent);
 
+  /* shadcn's sidebar names, and the shade behind a dialog. */
+  --color-sidebar: var(--tp-ground);
+  --color-sidebar-foreground: var(--tp-ink-muted);
+  --color-sidebar-primary: var(--tp-accent);
+  --color-sidebar-primary-foreground: var(--tp-on-accent);
+  --color-sidebar-accent: var(--tp-hover);
+  --color-sidebar-accent-foreground: var(--tp-ink);
+  --color-sidebar-border: var(--tp-line);
+  --color-sidebar-ring: var(--tp-accent);
+  --color-scrim: var(--tp-scrim);
+
   /* ---- Tempo v3 tokens, one to one (DESIGN.md §9) ------------ */
   --color-ground: var(--tp-ground);
   --color-paper: var(--tp-paper);
@@ -124,6 +135,9 @@
   --shadow-lift:
     0 6px 16px -8px rgba(19, 19, 18, 0.1),
     0 0 0 1px rgba(19, 19, 18, 0.04);
+  /* The parts in components/ui: resting on the paper, and floating above it. */
+  --shadow-raise: var(--tp-shadow-raise);
+  --shadow-float: var(--tp-shadow-lift);
   --shadow-modal: 0 30px 60px -30px rgba(19, 19, 18, 0.35);
 
   /* ---- Motion ---------------------------------------------- */
@@ -131,6 +145,14 @@
   --duration-snap: 120ms;
   --duration-default: 220ms;
   --duration-hero: 420ms;
+  /* What floats comes up once, gently. Reduced motion turns it off (below, and data-still). */
+  --animate-float: tp-float 160ms var(--tp-ease-out);
+  @keyframes tp-float {
+    from {
+      opacity: 0;
+      scale: 0.985;
+    }
+  }
 
   /* ---- Layout ---------------------------------------------- */
   --container-tempo: 1200px;
@@ -435,6 +457,74 @@
     0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
+/* ---- The Workspace: shadcn's names on its own tokens --------
+   Tailwind works the names in @theme out on :root. The Workspace has its own --tp-* values, theme
+   and text size on .tf, so the names that components/ui uses are worked out again there. */
+.tf {
+  --font-sans: var(--tp-font-sans);
+  --font-serif: var(--tp-font-serif);
+  --font-mono: var(--tp-font-mono);
+  --tf-scale: 1;
+  --text-xs: calc(var(--tp-text-xs) * var(--tf-scale));
+  --text-sm: calc(var(--tp-text-sm) * var(--tf-scale));
+  --text-base: calc(var(--tp-text-md) * var(--tf-scale));
+  --text-lg: calc(var(--tp-text-lg) * var(--tf-scale));
+  --text-xl: calc(22px * var(--tf-scale));
+  --text-2xl: calc(var(--tp-text-xl) * var(--tf-scale));
+
+  --color-background: var(--tp-ground);
+  --color-foreground: var(--tp-ink);
+  --color-card: var(--tp-input);
+  --color-card-foreground: var(--tp-ink);
+  --color-popover: var(--tp-input);
+  --color-popover-foreground: var(--tp-ink);
+  --color-primary: var(--tp-accent);
+  --color-primary-foreground: var(--tp-on-accent);
+  --color-secondary: var(--tp-sunken);
+  --color-secondary-foreground: var(--tp-ink);
+  --color-muted: var(--tp-sunken);
+  --color-muted-foreground: var(--tp-ink-muted);
+  --color-accent: var(--tp-hover);
+  --color-accent-foreground: var(--tp-ink);
+  --color-accent-wash: var(--tp-accent-wash);
+  /* The seal red, only for what cannot be taken back. */
+  --color-destructive: var(--tp-seal);
+  --color-destructive-foreground: var(--tp-on-seal);
+  --color-border: var(--tp-line);
+  --color-input: var(--tp-line-control);
+  --color-ring: var(--tp-accent);
+  --color-line-strong: var(--tp-line-strong);
+  --color-done: var(--tp-done);
+  --color-done-wash: var(--tp-done-wash);
+  --color-scrim: var(--tp-scrim);
+  --color-sidebar: var(--tp-ground);
+  --color-sidebar-foreground: var(--tp-ink-muted);
+  --color-sidebar-primary: var(--tp-accent);
+  --color-sidebar-primary-foreground: var(--tp-on-accent);
+  --color-sidebar-accent: var(--tp-hover);
+  --color-sidebar-accent-foreground: var(--tp-ink);
+  --color-sidebar-border: var(--tp-line);
+  --color-sidebar-ring: var(--tp-accent);
+}
+.tf[data-large="true"] {
+  --tf-scale: 1.22;
+}
+@media (max-width: 640px) {
+  .tf {
+    --text-sm: calc(16px * var(--tf-scale));
+  }
+}
+/* The page-wide focus rule below also changes the corners. A part keeps its own. */
+.tf [data-slot]:focus-visible {
+  border-radius: revert-layer;
+}
+
+/* A date or time field holds its own small button. The ring stays on the field while that has the focus. */
+.tf [data-slot="input"]:is([type="date"], [type="time"]):focus-within {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
+
 /* ---- Base reset + body ----------------------------------- */
 /* In the base layer, like preflight: element rules never beat a utility. */
 @layer base {
@@ -442,6 +532,10 @@
   *::before,
   *::after {
     box-sizing: border-box;
+  }
+  /* shadcn's parts name a border's width only, and expect the theme's line colour. */
+  [data-slot] {
+    border-color: var(--color-border);
   }
   html,
   body {

@@ -1,19 +1,27 @@
+import { Sidebar, SidebarProvider } from "@/components/ui/sidebar";
 import {
   BookOpen,
   CalendarDays,
   CheckSquare,
-  LayoutGrid,
+  Ellipsis,
+  House,
+  Inbox,
+  CircleAlert,
+  MessageSquare,
+  PanelLeft,
+  Plus,
+  SlidersHorizontal,
   LogOut,
   Search,
   Sun,
   UserRound,
 } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/components/providers/ThemeProvider";
-import { routes, type Screen } from "./routes";
+import { routes, screenName, type Screen } from "./routes";
 import { Button } from "./ui";
 
-// The mark and poses are the original, static SVGs from the Zen brand kit.
+// The seal and metronome are static, hand-drawn SVGs in art.
 export function Brand() {
   return (
     <span className="brand" dir="ltr">
@@ -44,7 +52,7 @@ const groups = {
   ],
   calendar: ["plan", "calendar", "tracking", "movement", "breathwork"],
   notes: ["notes", "page", "newPage", "study"],
-  coach: ["coach", "history"],
+  coach: ["coach", "chat", "jobs", "rooms", "agentMap", "guide", "history"],
   templates: [
     "templates",
     "sketch",
@@ -64,6 +72,7 @@ const groups = {
     "founder",
     "memory",
     "importMemory",
+    "aiKeys",
     "integrations",
     "privacy",
     "approvals",
@@ -73,21 +82,15 @@ const groups = {
   command: ["search", "command", "empty"],
 } satisfies Partial<Record<Screen, Screen[]>>;
 
-function parent(screen: Screen) {
+export function parent(screen: Screen) {
   return (Object.keys(groups) as (keyof typeof groups)[]).find((k) =>
     (groups[k] as Screen[]).includes(screen)
   );
 }
 
-export function PageTitle({
-  screen,
-  day,
-}: {
-  screen: Screen;
-  day: string;
-}) {
+export function PageTitle({ screen, day }: { screen: Screen; day: string }) {
   const area = parent(screen);
-  const crumb = area && area !== screen ? routes[area].en : "Pages";
+  const crumb = area && area !== screen ? screenName(area) : "Pages";
   if (screen === "today") {
     const date = new Intl.DateTimeFormat("en-GB", {
       timeZone: "UTC",
@@ -102,70 +105,153 @@ export function PageTitle({
           {date}
         </time>
         <span className="tag">Daily</span>
+        {/* Today puts the feeling here, so it can never lie on the date. */}
+        <div className="day-slot" />
       </div>
     );
   }
   return (
     <div className="page-head">
       {screen !== "onboarding" && <p className="eyebrow">{crumb}</p>}
-      <h1 className="display">{routes[screen].en}</h1>
+      <h1 className="display">{screenName(screen)}</h1>
     </div>
   );
 }
 
-type NavProps = { screen: Screen; go: (key: Screen) => void };
-const tabs = {
+type NavProps = {
+  screen: Screen;
+  go: (key: Screen) => void;
+  coach?: () => void;
+  panel?: boolean;
+  coachNotice?: string;
+  find?: () => void;
+  more?: () => void;
+};
+const icons = {
   today: Sun,
+  notifications: Inbox,
+  calendar: CalendarDays,
   tasks: CheckSquare,
   notes: BookOpen,
-  calendar: CalendarDays,
-  command: LayoutGrid,
+  coach: MessageSquare,
+  rooms: House,
+  needsYou: CircleAlert,
+  command: Ellipsis,
+  settings: SlidersHorizontal,
 };
-
-export function Rail({ screen, go }: NavProps) {
-  const link = (key: Screen) => (
-    <Button key={key} aria-current={key === screen ? "page" : undefined} onClick={() => go(key)}>
-      {routes[key].en}
-    </Button>
-  );
-  return (
-    <aside className="rail">
-      <span className="brand">Tempo Flow</span>
-      <Button className="jump" onClick={() => go("command")}>
-        <Search size={17} />
-        Search or jump to
-        <kbd dir="ltr">⌘ K</kbd>
+const foldKey = "tempo.menu.folded";
+export function Rail({
+  screen,
+  go,
+  coach,
+  panel,
+  coachNotice,
+  find,
+  more,
+  counts,
+}: NavProps & { counts?: Partial<Record<Screen, number>> }) {
+  const [folded, fold] = useState(() => {
+    try {
+      return localStorage.getItem(foldKey) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const change = (open: boolean) => {
+    fold(!open);
+    try {
+      localStorage.setItem(foldKey, String(!open));
+    } catch {
+      /* Session only. */
+    }
+  };
+  const link = (key: keyof typeof icons) => {
+    const Icon = icons[key];
+    const name = screenName(key);
+    const count = counts?.[key];
+    return (
+      <Button
+        key={key}
+        aria-current={key === screen ? "page" : undefined}
+        aria-label={key === "coach" ? "Coach panel" : name}
+        aria-expanded={key === "coach" ? panel : undefined}
+        aria-description={key === "coach" && coachNotice ? coachNotice : count ? `${count} waiting` : undefined}
+        title={folded ? name : undefined}
+        onClick={
+          key === "coach" && coach ? coach : key === "command" && more ? more : () => go(key)
+        }
+      >
+        <Icon aria-hidden="true" size={17} />
+        {key === "coach" && coachNotice && <span className="waiting-dot" aria-hidden="true" />}
+        <span>{name}</span>
+        {!!count && <span className="menu-count">{count}</span>}
       </Button>
-      <nav aria-label="Main">
-        {(["today", "plan", "tasks", "coach", "dump"] as const).map(link)}
-      </nav>
-      <nav aria-label="Pages">
-        <p className="eyebrow">Pages</p>
-        {(["notes", "calendar", "projects", "habits", "tracking", "search"] as const).map(link)}
-      </nav>
-      <nav aria-label="More">
-        {link("command")}
-        {link("settings")}
-      </nav>
+    );
+  };
+  return (
+    <aside className="rail" data-folded={folded}>
+      <SidebarProvider open={!folded} onOpenChange={change}>
+        <Sidebar collapsible="none">
+          <div className="line">
+            <Brand />
+            <Button
+              className="quiet-button fold"
+              aria-label={folded ? "Expand menu" : "Fold menu"}
+              aria-expanded={!folded}
+              onClick={() => change(folded)}
+            >
+              <PanelLeft size={17} />
+            </Button>
+          </div>
+          <Button
+            className="jump quiet-button"
+            aria-label="Find"
+            onClick={find ?? (() => go("command"))}
+          >
+            <Search size={17} />
+            <span>Find</span>
+            <kbd>⌘ K</kbd>
+          </Button>
+          <nav aria-label="Main">
+            {link("today")}
+            {link("notifications")}
+            {link("calendar")}
+            {link("tasks")}
+            {link("notes")}
+            {link("coach")}
+          </nav>
+          <nav aria-label="Agents and more">
+            {link("rooms")}
+            {link("needsYou")}
+            {link("command")}
+          </nav>
+          <nav aria-label="Settings">{link("settings")}</nav>
+        </Sidebar>
+      </SidebarProvider>
     </aside>
   );
 }
 
-export function Dock({ screen, go }: NavProps) {
-  const active = parent(screen);
+export function Dock({ screen, go, coach, panel, coachNotice }: NavProps) {
   return (
     <nav className="dock" aria-label="Main">
-      {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => {
-        const Icon = tabs[k];
+      {(["today", "tasks", "dump", "notes", "coach"] as const).map((key) => {
+        const Icon = key === "dump" ? Plus : icons[key];
         return (
           <Button
-            key={k}
-            aria-current={k === screen ? "page" : undefined}
-            data-selected={k === active}
-            onClick={() => go(k)}
+            key={key}
+            aria-current={key === screen ? "page" : undefined}
+            aria-label={
+              key === "coach" ? "Coach panel" : key === "dump" ? "Empty your head" : undefined
+            }
+            aria-expanded={key === "coach" ? panel : undefined}
+            aria-description={key === "coach" ? coachNotice : undefined}
+            data-selected={key === parent(screen)}
+            onClick={key === "coach" && coach ? coach : () => go(key)}
           >
             <Icon size={20} aria-hidden="true" />
-            {k === "command" ? "More" : routes[k].en}
+            {key === "dump" ? null : key === "notes" ? "Pages" : routes[key].en}
+            {key === "coach" && coachNotice && <span className="waiting-dot" aria-hidden="true" />}
           </Button>
         );
       })}
@@ -174,12 +260,18 @@ export function Dock({ screen, go }: NavProps) {
 }
 
 export function TopBar({
+  waiting,
+  find,
+  more,
   intro,
   name,
   mock,
   go,
   exit,
 }: {
+  find?: () => void;
+  more?: () => void;
+  waiting: boolean;
   intro: boolean;
   name: string;
   mock: boolean;
@@ -202,12 +294,23 @@ export function TopBar({
         <span>{mock ? "Practice" : "Steady"}</span>
       </div>
 
-      {!intro && (
+      {more && (
         <Button
-          className="quiet-button avatar"
-          aria-label="Profile"
-          onClick={() => go("profile")}
+          className="quiet-button phone-find"
+          onClick={more}
+          aria-description={waiting ? "Items waiting in Inbox or Needs your yes" : undefined}
         >
+          More
+          {waiting && <span className="waiting-dot" aria-hidden="true" />}
+        </Button>
+      )}
+      {find && (
+        <Button className="quiet-button phone-find" aria-label="Find" onClick={find}>
+          <Search size={19} />
+        </Button>
+      )}
+      {!intro && (
+        <Button className="quiet-button avatar" aria-label="Profile" onClick={() => go("profile")}>
           <span>{initials || <UserRound size={18} />}</span>
         </Button>
       )}

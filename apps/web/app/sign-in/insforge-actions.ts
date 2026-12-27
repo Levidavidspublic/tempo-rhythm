@@ -3,8 +3,13 @@
 import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
+import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
+import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
+import { accessRpc, serverWork } from "../../lib/access/db";
+import { AGENT_COOKIE, deviceName, sessionHash } from "../../lib/access/session";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
-import { approveBetaTester } from "../../lib/insforge/beta-admission";
+import { normalizeSignInEmail } from "../../lib/email-link-sign-in";
+import { admitPreapproved, approveBetaTester } from "../../lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "../../lib/insforge/server-session";
 import { getSurface } from "../../lib/surface";
 import { makeInsforgeOtpActions } from "../../lib/insforge/otp";
@@ -26,11 +31,48 @@ const otpActions = makeInsforgeOtpActions(
   cookies
 );
 
+const visitorHeaders = async () => (await import("next/headers")).headers();
+
+/** Null when the email is not one, so the usual check can say so. */
+async function counted(attempt: Attempt, rawEmail: unknown): Promise<boolean | null> {
+  const email = typeof rawEmail === "string" ? normalizeSignInEmail(rawEmail) : null;
+  return email ? allowed(attempt, email, visitorAddress(await visitorHeaders())) : null;
+}
+
+/** The answer never says whether the email is known. */
 export async function requestInsforgeOtp(email: unknown) {
+  if (getSurface() === "invite-beta") {
+    try {
+      if ((await counted("code", email)) === false) return { status: "limited" } as const;
+    } catch {
+      // Uncounted, it could be asked without end. So no code is sent.
+      return { status: "unavailable" } as const;
+    }
+  }
   return otpActions.requestCode(email);
 }
 
+/** For the agent account only. Everyone else keeps the emailed code. */
+export async function signInAgent(email: unknown, password: unknown): Promise<AgentSignIn> {
+  if (getSurface() !== "invite-beta" || DATA_BACKEND !== "insforge") return { status: "unavailable" };
+  const visitor = await visitorHeaders();
+  return signInAgentAccount(email, password, {
+    address: visitorAddress(visitor),
+    device: deviceName(visitor.get("user-agent")),
+    cookies: await cookies(),
+  });
+}
+
 export async function verifyInsforgeOtp(email: unknown, code: unknown) {
+  // A code that has the wrong shape is refused without asking anyone, so only real tries are counted.
+  if (getSurface() === "invite-beta" && typeof code === "string" && /^\d{6}$/.test(code.trim())) {
+    try {
+      if ((await counted("check", email)) === false) return { status: "limited" } as const;
+    } catch {
+      // Not counted means not checked. Without this, a broken counter would allow guesses without end.
+      return { status: "unavailable" } as const;
+    }
+  }
   const result = await otpActions.verifyCode(email, code);
   if (result.status === "verified" && getSurface() === "invite-beta") {
     // Read back the session issued by the SDK. Never approve based on the submitted email.
@@ -38,7 +80,9 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
     if (token) {
       const session = new NextRequest(process.env.NEXT_PUBLIC_INSFORGE_URL!);
       session.cookies.set(token);
-      await approveBetaTester(await readInsforgeEntryIdentity(session));
+      const identity = await readInsforgeEntryIdentity(session);
+      await approveBetaTester(identity);
+      await admitPreapproved(identity);
     }
   }
   return result;
@@ -46,10 +90,18 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
 
 /**
  * Clears the InsForge session cookies and returns nothing.
- * The SDK logout is best-effort: a provider error still clears the local cookies.
+ * The SDK logout is best-effort: a provider error still clears the local cookies. For the agent account it throws when
+ * the database cannot end the session.
  */
 export async function signOutInsforge(): Promise<void> {
   const store = await cookies();
+  const agent = store.get(AGENT_COOKIE)?.value;
+  if (agent) {
+    // The agent account's session ends in the database first, whatever InsForge says after. If that cannot be done, this
+    // throws and leaves the cookies, so nobody is told that they are out while the session still counts.
+    const leave = () => serverWork(accessRpc, "agent_leave", { session: sessionHash(agent) });
+    await leave().catch(leave);
+  }
   const baseUrl = process.env.NEXT_PUBLIC_INSFORGE_URL?.trim();
   const anonKey = process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY?.trim();
   if (parseDataBackend(process.env.NEXT_PUBLIC_DATA_BACKEND) === "insforge" && baseUrl && anonKey) {
@@ -79,4 +131,6 @@ export async function signOutInsforge(): Promise<void> {
     }
   }
   clearAuthCookies(store, { options: sessionCookieOptions });
+  if (agent)
+    store.set(AGENT_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
 }

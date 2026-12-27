@@ -193,7 +193,7 @@ describe("ai keys op", () => {
     const seen: { url: string; body: Record<string, unknown>; auth: string }[] = [];
     const ok = mock(async (url: string, init: RequestInit) => {
       seen.push({ url, body: JSON.parse(String(init.body)), auth: String((init.headers as Record<string, string>).authorization) });
-      return new Response("{}", { status: 200 });
+      return Response.json({ choices: [{ message: { content: "" } }] });
     });
     expect(await aiKeys(A, { op: "test", id: added.id }, { db, env: ENV, fetch: ok })).toEqual({ ok: true });
     expect(seen).toHaveLength(1);

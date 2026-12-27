@@ -4,12 +4,16 @@
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
+import { conversationDose } from "../../ai/crisis";
+import { medicineFree, saysMedicine, talkOf } from "../../ai/dose";
+import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
   applyAutoPatch,
   applyUserEdit,
   type Brief,
   type BriefEdit,
+  type BriefPatch,
   briefFields,
   normalizeBrief,
   parseBriefPatch,
@@ -49,19 +53,32 @@ async function writeWith(
   return null;
 }
 
-/** The person's edit. It always wins, so a clash with an auto patch is retried on the newest brief. */
+/** A versioned edit must still be looking at the same brief. */
 export async function saveUserBrief(
   u: string,
   room: string,
   edit: BriefEdit,
-  db: Rpc
+  db: Rpc,
+  version?: number
 ): Promise<{ ok: true; brief: Brief } | { ok: false; error: string }> {
+  if (version !== undefined) {
+    const current = await getBrief(u, room, db);
+    if (!current || current.version !== version) return { ok: false, error: "stale" };
+    const saved = await putBrief(u, room, version, briefFields(applyUserEdit(current, edit)), db);
+    const brief = normalizeBrief(saved.brief);
+    return saved.ok && brief ? { ok: true, brief } : { ok: false, error: "stale" };
+  }
+  // Existing clients without a version retain the original retry behavior.
   const brief = await writeWith(u, room, db, (b) => applyUserEdit(b, edit));
   return brief ? { ok: true, brief } : { ok: false, error: "not_saved" };
 }
 
 /** The model messages for one patch. The fake provider answers the `[[tool:room-brief]]` tag. */
-export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): ChatMessage[] {
+export function briefPrompt(
+  brief: Brief,
+  messages: readonly RoundMessage[],
+  fake = isFakeMode(process.env)
+): ChatMessage[] {
   const shown = {
     purpose: brief.purpose,
     roles: Object.fromEntries(brief.roles.map((r) => [r.handle, r.duty])),
@@ -76,7 +93,8 @@ export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): Ch
     {
       role: "system",
       content:
-        "[[tool:room-brief]] You keep the brief of a Tempo room up to date. " +
+        (fake ? "[[tool:room-brief]] " : "") +
+        "You keep the brief of a Tempo room up to date. " +
         "Read the brief and the new messages. Return one JSON object and nothing else, with only these keys: " +
         '{"purpose"?: string, "roles"?: {"handle": "duty"}, "decisions_add"?: string[], ' +
         '"questions_add"?: string[], "questions_done"?: string[]}. ' +
@@ -90,6 +108,20 @@ export function briefPrompt(brief: Brief, messages: readonly RoundMessage[]): Ch
   ];
 }
 
+/** No line that the model adds to a brief speaks of a medicine (lib/ai/dose.ts). */
+function withoutDose(patch: BriefPatch | null): BriefPatch | null {
+  if (!patch) return null;
+  const { purpose, roles, decisions_add, questions_add, ...rest } = patch;
+  const may = (text: string) => !saysMedicine(text);
+  return {
+    ...rest,
+    ...(purpose && may(purpose) && { purpose }),
+    ...(roles && { roles: Object.fromEntries(Object.entries(roles).filter(([who, duty]) => may(`${who.replaceAll("-", " ")} ${duty}`))) }),
+    ...(decisions_add && { decisions_add: decisions_add.filter(may) }),
+    ...(questions_add && { questions_add: questions_add.filter(may) }),
+  };
+}
+
 /** After a round: ask the model for a patch and apply it. Never throws; on any problem the brief stays. */
 export async function autoPatchBrief(
   u: string,
@@ -99,16 +131,22 @@ export async function autoPatchBrief(
 ): Promise<{ changed: boolean; brief: Brief | null }> {
   let before: Brief | null = null;
   try {
-    before = await getBrief(u, room, deps.db);
-    if (!before || !deps.chat || messages.length === 0) return { changed: false, brief: before };
+    const { brief: row } = await roomCall(u, "brief_get", { room }, deps.db);
+    before = normalizeBrief(row);
+    // Each text of the brief is read as it was saved, before its lines are joined.
+    const told = normalizeBrief(Object.fromEntries(Object.entries(row ?? {}).map(([key, v]) => [key, Array.isArray(v) ? medicineFree(v) : (medicineFree([v])[0] ?? null)])));
+    // When Tempo itself answered the person there is nothing left to note, so no call.
+    const { byTempo } = talkOf(messages, (m) => m.text, (m) => m.from === "human");
+    const others = medicineFree(messages).filter((m) => !conversationDose(m.text) && !byTempo.has(m));
+    if (!before || !told || !deps.chat || !others.some((m) => m.from === "human")) return { changed: false, brief: before };
     const out = await deps.chat({
       userId: u,
       intensity: "fast",
       json: true,
       maxTokens: 400,
-      messages: briefPrompt(before, messages),
+      messages: briefPrompt(told, others),
     });
-    const patch = parseBriefPatch(out.text);
+    const patch = withoutDose(parseBriefPatch(out.text));
     if (!patch) return { changed: false, brief: before };
     if (!applyAutoPatch(before, patch).changed) return { changed: false, brief: before };
     const saved = await writeWith(u, room, deps.db, (b) => {

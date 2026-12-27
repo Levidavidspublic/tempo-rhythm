@@ -33,3 +33,27 @@
   --tp-scrim: rgba(28, 27, 25, 0.28);
   --tp-wave-light: #9CB8D6;      /* decoration only; used by the coming-soon art, not in the export's token file */
 }
+
+/* Workspace surfaces, lit from the upper left. */
+.tf[data-tempo-flow] {
+  --tp-ground: #eee6d6;
+  --tp-card: #fffdf8;
+  --tp-floating: #fffefa;
+  --tp-edge-light: #fffef9;
+  --tp-edge-dark: #d5c9b6;
+  --tp-ink-subtle: #5d554c;
+  --tp-shadow-desk: inset 1px 2px 3px #442a1005, inset 3px 8px 48px #442a1008;
+  --tp-shadow-sheet: 1px 2px 3px #442a1017, 5px 16px 36px -12px #442a1038;
+  --tp-shadow-card: 1px 2px 2px #442a1012, 3px 7px 14px -5px #442a1026;
+  --tp-shadow-lift: 1px 3px 6px #442a1024, 6px 21px 48px -12px #442a1045;
+}
+.tf[data-tempo-flow][data-zen-theme="dark"] {
+  --tp-card: #222b38;
+  --tp-floating: #2a3443;
+  --tp-edge-light: #434a53;
+  --tp-edge-dark: #101318;
+  --tp-shadow-desk: inset 1px 2px 3px #100a0644, inset 3px 8px 48px #100a0630;
+  --tp-shadow-sheet: 1px 2px 3px #100a0655, 5px 16px 36px -12px #100a0677;
+  --tp-shadow-card: 1px 2px 2px #100a0655, 3px 7px 14px -5px #100a0677;
+  --tp-shadow-lift: 1px 3px 6px #100a0677, 6px 21px 48px -12px #100a0699;
+}

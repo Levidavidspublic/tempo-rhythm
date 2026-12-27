@@ -70,7 +70,7 @@ export async function browserProof(
     const click = (name: string) => page.getByRole("button", { name, exact: true }).first().click();
     const capture = async (label: string, focus?: string) => {
       const fits = await page.evaluate(() => {
-        const dialog = document.querySelector("dialog[open]");
+        const dialog = document.querySelector("[role=dialog]");
         return document.documentElement.scrollWidth <= window.innerWidth &&
           (!dialog || dialog.scrollWidth <= dialog.clientWidth);
       });

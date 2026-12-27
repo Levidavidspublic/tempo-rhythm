@@ -149,7 +149,7 @@ test.describe("preview smoke", () => {
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
-  test("sign-up shows the configured passwordless flow (404 on launch-only, sign-in on invite-beta)", async ({
+  test("sign-up shows the configured passwordless flow (404 on launch-only, open sign-up on invite-beta)", async ({
     page,
   }) => {
     if (servedContract() === "launch-only") {
@@ -157,12 +157,16 @@ test.describe("preview smoke", () => {
       return;
     }
     if (servedContract() === "invite-beta") {
-      // The beta has no separate sign-up page: anyone signs in with an email code and an unapproved
-      // account waits for approval. The proxy sends a signed-out /sign-up to the email-code form.
+      // Anyone can sign up on the beta with an email code. A new account waits for approval, so the page
+      // shows its form and nothing of the app.
       await openPreviewPage(page, url("/sign-up"));
-      await expect(page).toHaveURL(/\/sign-in\?next=%2Fsign-up$/);
-      await expect(page.locator("#sign-in-email")).toBeVisible();
-      await expect(page.locator("#sign-up-email")).toHaveCount(0);
+      await expect(page).toHaveURL(/\/sign-up$/);
+      await expect(page.locator("#sign-up-email")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: signInSubmitName(servedContract()), exact: true })
+      ).toBeVisible();
+      await expect(page.locator("#sign-in-email")).toHaveCount(0);
+      await expect(page.locator(".tf")).toHaveCount(0);
       await expect(page.locator('input[type="password"]')).toHaveCount(0);
       return;
     }

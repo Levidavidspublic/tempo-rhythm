@@ -1,6 +1,8 @@
 // Bring your own AI key (TRD §4.3). Server only: never import this from a client component.
 // The key is sealed with AES-256-GCM under BYOK_ENCRYPTION_KEY (32 bytes, base64).
 // Only the last 4 characters ever leave the server. No gateways (OpenRouter is not offered).
+import { request } from "node:https";
+import { isBlockedAddress, type Resolver, resolveHost } from "../sources/fetch-link";
 import type { Endpoint } from "./provider";
 
 export type Preset = { id: string; name: string; baseUrl: string };
@@ -15,19 +17,30 @@ export const PRESETS: readonly Preset[] = [
   { id: "google", name: "Google", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" },
   { id: "mistral", name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1" },
+  // Each address below was read in the provider's own documents on 24 December 2026
+  // (docs/specs/tempo-wave/keys.md has the pages).
+  { id: "xai", name: "xAI", baseUrl: "https://api.grok.com/v1" },
+  { id: "kimi", name: "Kimi", baseUrl: "https://api.moonshot.ai/v1" },
+  { id: "minimax", name: "MiniMax", baseUrl: "https://api.minimax.io/v1" },
+  { id: "zai", name: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4" },
+  { id: "meta", name: "Meta", baseUrl: "https://api.meta.ai/v1" },
+  { id: "ollama", name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" },
   { id: "custom", name: "Custom (OpenAI-compatible)", baseUrl: "" },
 ];
 
 /** Hosts that are gateways or resellers. TRD 5 Oct bans them. */
 const BANNED_HOSTS = /(^|\.)openrouter\.ai$/i;
 
-export type ByokErrorCode = "no_server_key" | "bad_url" | "bad_input" | "sealed_broken";
+export type ByokErrorCode = "no_server_key" | "bad_url" | "bad_input" | "sealed_broken" | "missing" | "stale" | "changed";
 
 const PLAIN: Readonly<Record<ByokErrorCode, string>> = {
   no_server_key: "Your own keys can't be saved yet. The server key is not set up.",
   bad_url: "That address can't be used. Use a public address that starts with https://.",
   bad_input: "Something in the form is missing or too long.",
   sealed_broken: "This saved key can't be opened. Remove it and add it again.",
+  missing: "That key is no longer here.",
+  stale: "This key changed since you opened it. Look at it again, then try once more.",
+  changed: "What this form saved before was changed since. Nothing was saved now.",
 };
 
 export class ByokError extends Error {
@@ -46,13 +59,32 @@ function toBase64(bytes: ArrayBuffer | Uint8Array): string {
   return Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64");
 }
 
-/** The server key. Fails closed: no key, or not 32 bytes, means nothing is sealed or opened. */
-export async function serverKey(env: Record<string, string | undefined>): Promise<CryptoKey> {
+function serverBytes(env: Record<string, string | undefined>): Uint8Array<ArrayBuffer> {
   const raw = env.BYOK_ENCRYPTION_KEY?.trim();
   if (!raw) throw new ByokError("no_server_key");
   const bytes = fromBase64(raw);
   if (bytes.length !== 32) throw new ByokError("no_server_key");
-  return crypto.subtle.importKey("raw", bytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  return bytes;
+}
+
+/** The server key. Fails closed: no key, or not 32 bytes, means nothing is sealed or opened. */
+export async function serverKey(env: Record<string, string | undefined>): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", serverBytes(env), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+/**
+ * The mark of what one form held, so the database can tell the same form sent twice from a changed one. The sealed
+ * key can't: it is different each time. Made with the server key, so the mark alone tells nobody anything.
+ */
+export async function markOf(
+  env: Record<string, string | undefined>,
+  userId: string,
+  keyId: string,
+  content: unknown[],
+): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", serverBytes(env), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const words = new TextEncoder().encode(JSON.stringify(["tempo-ai-key-mark:v1", userId, keyId, ...content]));
+  return Buffer.from(await crypto.subtle.sign("HMAC", key, words)).toString("hex");
 }
 
 /** Binds a sealed secret to its owner and row, so a copied ciphertext opens nowhere else. */
@@ -94,7 +126,7 @@ const PRIVATE_V4 = /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01
 
 /**
  * A base URL the server may call: https, no credentials, no IP literal, no local or internal name,
- * no gateway. DNS checks after resolution come with link fetching (P08); UNKNOWN until then.
+ * no gateway. `checkAddress` also looks the name up, just before each use.
  */
 export function checkBaseUrl(input: string): string {
   let url: URL;
@@ -103,7 +135,8 @@ export function checkBaseUrl(input: string): string {
   } catch {
     throw new ByokError("bad_url");
   }
-  const host = url.hostname.toLowerCase();
+  // A dot at the end is the same host: "localhost." and "openrouter.ai." too.
+  const host = url.hostname.toLowerCase().replace(/\.+$/, "");
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
     throw new ByokError("bad_url");
   }
@@ -112,6 +145,8 @@ export function checkBaseUrl(input: string): string {
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
+    host.endsWith(".home.arpa") ||
+    host.endsWith(".lan") ||
     !host.includes(".") ||
     host.startsWith("[") ||
     /^\d+(\.\d+){3}$/.test(host) ||
@@ -120,8 +155,102 @@ export function checkBaseUrl(input: string): string {
   ) {
     throw new ByokError("bad_url");
   }
-  return url.toString().replace(/\/+$/, "");
+  const address = url.toString().replace(/\/+$/, "");
+  // The table takes 300 characters.
+  if (address.length > 300) throw new ByokError("bad_url");
+  return address;
 }
+
+/**
+ * The person's own address, looked up just before each use: a public name can point at a private address, or
+ * start to do so later. Refuses when any of its addresses is not public. False when the name has no address now.
+ * Otherwise the one address to connect to, with `sendTo`: the name is not looked up a second time.
+ */
+export async function checkAddress(baseUrl: string, resolve: Resolver = resolveHost): Promise<string | false> {
+  const host = new URL(checkBaseUrl(baseUrl)).hostname;
+  let addresses: string[];
+  try {
+    addresses = await resolve(host);
+  } catch {
+    return false;
+  }
+  if (addresses.some(isBlockedAddress)) throw new ByokError("bad_url");
+  // The older kind first: not every server has a way out for the newer one.
+  return addresses.find((a) => !a.includes(":")) ?? addresses[0] ?? false;
+}
+
+export type Send = NonNullable<Endpoint["send"]>;
+
+/**
+ * A sender that connects to this one address and to nothing else. The name in the link stays for the certificate and
+ * the Host header. It never looks a name up and never follows a redirect. Otherwise it answers as fetch does: the
+ * body comes in as it is sent, and `signal` stops it at any moment.
+ */
+export function sendTo(address: string): Send {
+  return (link, init) =>
+    new Promise((resolve, reject) => {
+      const url = new URL(link);
+      const signal = init.signal;
+      if (signal?.aborted) return reject(signal.reason);
+      const headers = Object.fromEntries(new Headers(init.headers));
+      const body = Buffer.from(String(init.body ?? ""));
+      let fail: (error: unknown) => void = reject;
+      const req = request({
+        host: address,
+        port: url.port || 443,
+        servername: url.hostname.replace(/\.+$/, ""),
+        path: url.pathname + url.search,
+        method: init.method,
+        headers: { ...headers, host: url.host, "accept-encoding": "identity", "content-length": body.length },
+        // Its own connection, never one that was opened for another name.
+        agent: false,
+      });
+      const stop = () => end(signal?.reason);
+      const over = () => signal?.removeEventListener("abort", stop);
+      function end(error: unknown) {
+        over();
+        fail(error);
+        req.destroy();
+      }
+      signal?.addEventListener("abort", stop, { once: true });
+      req.on("error", end);
+      req.on("response", (res) => {
+        const status = res.statusCode ?? 0;
+        if (status < 200 || status > 599 || (status >= 300 && status < 400)) return end(new TypeError("redirect"));
+        let open = true;
+        const stream = new ReadableStream<Uint8Array>({
+          start(out) {
+            const once = (last: () => void) => {
+              if (open) last();
+              open = false;
+              // Not before: a stop has to work until the last word is in.
+              over();
+            };
+            fail = (error) => once(() => out.error(error));
+            res.on("data", (part: Uint8Array) => open && out.enqueue(new Uint8Array(part)));
+            res.on("end", () => (res.complete ? once(() => out.close()) : fail(new TypeError("cut off"))));
+            res.on("error", end);
+            res.on("close", () => fail(new TypeError("cut off")));
+          },
+          cancel() {
+            open = false;
+            over();
+            req.destroy();
+          },
+        });
+        const empty = status === 204 || status === 205;
+        if (empty) {
+          over();
+          res.resume();
+        }
+        resolve(new Response(empty ? null : stream, { status, headers: { "content-type": res.headers["content-type"] ?? "" } }));
+      });
+      req.end(body);
+    });
+}
+
+/** Nothing to connect to: the name has no address now. */
+const nowhere: Send = () => Promise.reject(new TypeError("no address"));
 
 /** The base URL for a preset, or the checked custom URL. */
 export function baseUrlFor(provider: string, customUrl?: string): string {
@@ -155,7 +284,12 @@ type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<strin
  * Returns null when there is none, or when the server key is missing (then built-in is used,
  * and the budget guard applies as usual).
  */
-export function userEndpointResolver(db: Rpc, env: Record<string, string | undefined>) {
+export function userEndpointResolver(
+  db: Rpc,
+  env: Record<string, string | undefined>,
+  resolve: Resolver = resolveHost,
+  connect: (address: string) => Send = sendTo,
+) {
   return async (userId: string, model: string): Promise<Endpoint | null> => {
     if (!userId) return null;
     const out = await db("ai_key", { u: userId, op: "resolve", a: { model } });
@@ -168,22 +302,85 @@ export function userEndpointResolver(db: Rpc, env: Record<string, string | undef
       return null;
     }
     const apiKey = await open(key, userId, k.id, k.sealed);
-    return { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
+    const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
+    if (k.provider !== "custom") return endpoint;
+    // Refused: the answer fails. It never moves to Tempo's own key without a word.
+    const address = await checkAddress(k.base_url, resolve);
+    return { ...endpoint, send: address ? connect(address) : nowhere };
   };
 }
 
-export type TestResult = { ok: true } | { ok: false; reason: "auth" | "model" | "unreachable" };
+/** Why a test failed. The screen has its own words for each; the provider's text never leaves this file. */
+export type TestReason = "auth" | "model" | "limit" | "address" | "unclear" | "unreachable";
+export type TestResult = { ok: true } | { ok: false; reason: TestReason };
+
+const MOST = 64_000;
+/** The whole answer, or null when it is longer than a one-word answer can be. */
+async function whole(res: Response): Promise<string | null> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+    if (text.length > MOST) break;
+  }
+  await reader.cancel().catch(() => {});
+  return null;
+}
+
+function reasonFor(status: number, text: string): TestReason {
+  if (status === 401) return "auth";
+  // xAI and Google answer 400 to a wrong key.
+  if (status === 400 && /api[ _-]?key|credential|unauthenticated/i.test(text)) return "auth";
+  if (status === 402 || status === 429) return "limit";
+  if ([400, 403, 404, 422].includes(status)) return "model";
+  return "unreachable";
+}
+
+/** An error inside an answer that says 200: by its number when it has one, else by its words. */
+function reasonIn(error: unknown): TestReason {
+  const text = JSON.stringify(error);
+  const { code, status } = (typeof error === "object" && error ? error : {}) as { code?: unknown; status?: unknown };
+  const number = [code, status].map(Number).find((n) => n >= 400 && n < 600);
+  if (number) return reasonFor(number, text);
+  if (/quota|rate.?limit|too many|billing|balance|credits?\b/i.test(text)) return "limit";
+  if (/model/i.test(text) && /access|exist|not.?found|permission|support/i.test(text)) return "model";
+  if (/api[ _-]?key|credential|unauthenticated|unauthori[sz]ed|authentication/i.test(text)) return "auth";
+  return /model|permission/i.test(text) ? "model" : "unclear";
+}
+
+/** Yes only for a real answer: whole, readable, with a choice in it and no error. An empty text is a real answer. */
+function read(text: string | null): TestResult {
+  const no = (reason: TestReason): TestResult => ({ ok: false, reason });
+  if (text === null) return no("unclear");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // A web page that says 200 is not an AI provider. An answer that was cut is not a yes.
+    return no(/^\s*[{[]/.test(text) ? "unclear" : "address");
+  }
+  // Google puts its errors in a list.
+  const { error, choices } = ((Array.isArray(json) ? json[0] : json) ?? {}) as { error?: unknown; choices?: unknown };
+  const first = Array.isArray(choices) ? choices[0] : null;
+  const wrong = error ?? first?.error;
+  if (wrong !== undefined && wrong !== null) return no(reasonIn(wrong));
+  return !Array.isArray(json) && first && typeof first === "object" ? { ok: true } : no("unclear");
+}
 
 /** The Test button: one 1-token request. Never returns the key or the provider's reply text. */
 export async function testEndpoint(
   ep: Endpoint,
   model: string,
-  doFetch: (url: string, init: RequestInit) => Promise<Response> = (u, i) => fetch(u, i),
+  send: Send = ep.send ?? ((u, i) => fetch(u, i)),
 ): Promise<TestResult> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15_000);
   try {
-    const res = await doFetch(`${ep.baseUrl}/chat/completions`, {
+    const res = await send(`${ep.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
       body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], max_tokens: 1 }),
@@ -191,10 +388,8 @@ export async function testEndpoint(
       redirect: "error",
       cache: "no-store",
     });
-    if (res.ok) return { ok: true };
-    if (res.status === 401 || res.status === 403) return { ok: false, reason: "auth" };
-    if (res.status === 400 || res.status === 404 || res.status === 422) return { ok: false, reason: "model" };
-    return { ok: false, reason: "unreachable" };
+    const text = await whole(res);
+    return res.ok ? read(text) : { ok: false, reason: reasonFor(res.status, text ?? "") };
   } catch {
     return { ok: false, reason: "unreachable" };
   } finally {

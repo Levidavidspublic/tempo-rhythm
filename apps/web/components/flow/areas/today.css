@@ -1,0 +1,964 @@
+/* Styles of the today area only. flow.css loads after this file, so start each selector with
+   .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
+
+/* How are you feeling? One small button, and five words. Plan shows it too. */
+.tf[data-tempo-flow] .day-mood {
+  align-self: flex-end;
+  align-items: flex-end;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .day-feeling {
+  font-weight: 400;
+  color: var(--tp-ink-muted);
+  gap: 6px;
+  padding-inline: 10px;
+}
+.tf[data-tempo-flow] .day-scale {
+  display: grid;
+  gap: 2px;
+  width: 19rem;
+}
+.tf[data-tempo-flow] .day-scale h2 {
+  font-size: 1.2em;
+  margin-block-end: var(--tp-space-1);
+}
+.tf[data-tempo-flow] .day-scale button {
+  justify-content: flex-start;
+}
+.tf[data-tempo-flow] .day-scale [aria-pressed="true"] {
+  background: var(--tp-accent-wash);
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .day-scale [aria-pressed="true"]::after {
+  /* Seen, not said: "pressed" already says it. */
+  content: "today" / "";
+  margin-inline-start: auto;
+  font-weight: 400;
+}
+.tf[data-tempo-flow] .day-about {
+  display: grid;
+  gap: 2px;
+  font-size: 0.9em;
+}
+.tf[data-tempo-flow] .day-about:not(:first-child) {
+  margin-block-start: var(--tp-space-2);
+  padding-block-start: var(--tp-space-3);
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .plan-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-height: 44px;
+  font-weight: 400;
+  font-size: 1em;
+  cursor: pointer;
+}
+
+.tf[data-tempo-flow] .day-item {
+  border-block-start: 1px solid var(--tp-line);
+  padding-block: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .day-handle {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.tf[data-tempo-flow] .day-handle:active {
+  cursor: grabbing;
+  background: var(--tp-sakura-wash);
+}
+
+/* Keep the time together above the title in a narrow agenda or split plan. */
+.tf[data-tempo-flow] .day-item {
+  container-type: inline-size;
+}
+@container (max-width: 28rem) {
+  .tf[data-tempo-flow] .day-item button.text {
+    display: block;
+  }
+  .tf[data-tempo-flow] .day-item button.text small {
+    display: block;
+    margin-block-end: var(--tp-space-1);
+  }
+}
+
+/* The shared card's default block line is an ISO wall time. DayCard includes
+   the local range and all the same details in the visible explanation. */
+.tf[data-tempo-flow] .day-ideas .proposal-card[data-kind="block"] h3 + p:not(.quiet),
+.tf[data-tempo-flow] .day-repair .proposal-card > .line > button.primary,
+.tf[data-tempo-flow] .day-repair:has(form) > button,
+.tf[data-tempo-flow] .day-repair:has([data-status]:not([data-status="pending"])) > button {
+  display: none;
+}
+
+/* Keep the zone inside the shared Start label, before its full-width input. */
+.tf[data-tempo-flow] .day-ideas .proposal-card label:has(> input[name="time"]) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.tf[data-tempo-flow] .day-ideas .proposal-card label:has(> input[name="time"])::after {
+  content: var(--tp-start-zone, none);
+}
+.tf[data-tempo-flow] .day-ideas .proposal-card input[name="time"] {
+  order: 1;
+}
+
+/* Put the day explanation between Title and Start in the shared column form. */
+.tf[data-tempo-flow] .day-ideas label:has(> input[name="day"][type="hidden"]) {
+  display: none;
+}
+.tf[data-tempo-flow] .day-ideas form:has(.day-note) label:has(> input[name="title"]) {
+  order: -2;
+}
+.tf[data-tempo-flow] .day-ideas .day-note {
+  order: -1;
+}
+
+/* ---- Today: two sheets on the desk ------------------------------------------------------- */
+.tf[data-tempo-flow][data-screen="today"] {
+  --sheet:
+    inset 0 1px 0 color-mix(in srgb, var(--tp-input) 90%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--tp-line-strong) 40%, transparent), var(--tp-shadow-lift);
+}
+.tf[data-tempo-flow][data-screen="today"] .content {
+  position: relative;
+}
+.tf[data-tempo-flow][data-screen="today"] .content section:not([data-slot], .reach-card) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow][data-screen="today"] .content small {
+  font: 400 0.9em / 1.4 var(--tp-font-sans);
+}
+/* The date, and the feeling beside it. Where they do not fit on one line the feeling goes under the date. */
+.tf[data-tempo-flow][data-screen="today"] .page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  margin: 0;
+  /* No smallest height of its own: with one, the page could squeeze two lines into it. */
+  flex: none;
+}
+.tf[data-tempo-flow][data-screen="today"] .page-head .display {
+  min-width: 0;
+  margin-inline-end: auto;
+  font-size: 2.24em;
+}
+/* What stands above or under something else is as high as its letters really are, in any font.
+   With a fixed line height the letters of a fallback font stick out of their line. */
+.tf[data-tempo-flow][data-screen="today"] :is(.page-head .display, .today-day h2, .rule-part h3, .rule-say > *) {
+  line-height: normal;
+}
+/* In our own Newsreader this is the height of 1.15 that a heading has everywhere else. */
+.tf[data-tempo-flow][data-screen="today"] :is(.page-head .display, .today-day h2, .rule-part h3) {
+  padding-block: 0.075em;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-slot:empty {
+  display: none;
+}
+.tf[data-tempo-flow][data-screen="today"] .page-head .tag {
+  padding: 0;
+  min-height: 0;
+  background: none;
+  color: var(--tp-ink-muted);
+  font-weight: 400;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-mood {
+  align-items: flex-start;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-feeling {
+  padding-inline: 2px;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-mood > small {
+  max-width: 17rem;
+}
+.tf[data-tempo-flow] :is(.today-main, .today-rest, .day-shape, .today-day) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tp-space-4);
+  min-width: 0;
+}
+.tf[data-tempo-flow] .today-main > *,
+.tf[data-tempo-flow] .today-rest > * {
+  min-width: 0;
+}
+.tf[data-tempo-flow] .today-rest {
+  gap: var(--tp-space-6);
+  padding-block-start: var(--tp-space-6);
+}
+.tf[data-tempo-flow] :is(.today-main, .today-rest, .today-day) > .line {
+  gap: 2px 14px;
+}
+.tf[data-tempo-flow] :is(.today-main, .today-day) > div.line > button {
+  color: var(--tp-accent);
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  padding-inline: 4px;
+}
+/* One filled button on the page: Start. What the coach and the ideas ask stays quieter. */
+.tf[data-tempo-flow][data-screen="today"] :is(.reach-card, .day-ideas) button.primary {
+  background: var(--tp-input);
+  color: var(--tp-ink);
+  border-color: var(--tp-line-control);
+}
+
+.tf[data-tempo-flow] .coach-says {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-block: 4px 2px;
+}
+.tf[data-tempo-flow] .coach-says .mascot {
+  width: 48px;
+}
+.tf[data-tempo-flow] .coach-says p {
+  max-width: 36em;
+  font: 400 1.24em / 1.36 var(--tp-font-serif);
+  text-wrap: pretty;
+}
+
+.tf[data-tempo-flow] .today-three {
+  gap: 10px;
+}
+.tf[data-tempo-flow] .today-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-end: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .today-list + .today-list {
+  margin-block-start: -10px;
+}
+.tf[data-tempo-flow] .today-task {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 15px;
+  padding-block: 5px;
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .today-list + .today-list .today-task:first-child {
+  border-block-start: 0;
+}
+.tf[data-tempo-flow] .today-check {
+  display: grid;
+  place-items: center;
+  height: 44px;
+}
+/* The box looks drawn by hand. The part itself has room around it to press. */
+.tf[data-tempo-flow] :is(.today-check, .small-step, .plan-choice) [data-slot="checkbox"] {
+  position: relative;
+  width: 21px;
+  height: 21px;
+  border: 1.7px solid var(--tp-ink-muted);
+  border-radius: 4px 6px 4px 7px / 6px 4px 7px 4px;
+  background: transparent;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] :is(.today-check, .small-step, .plan-choice) [data-slot="checkbox"][data-state="checked"] {
+  color: var(--tp-done);
+}
+.tf[data-tempo-flow] .today-check [data-slot="checkbox"] svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 3;
+}
+.tf[data-tempo-flow] .today-name {
+  display: block;
+  padding-block: 9px;
+  font: 400 1.12em / 1.36 var(--tp-font-sans);
+  cursor: pointer;
+}
+.tf[data-tempo-flow] .today-when {
+  padding-block: 11px;
+  text-align: end;
+}
+.tf[data-tempo-flow] .today-inside {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: 8px;
+  padding-block: 2px 9px;
+}
+.tf[data-tempo-flow] .today-facts {
+  font-size: 0.9em;
+}
+/* The shell gives a card a light upper edge. On this paper it would look open, so all four sides are one line. */
+.tf[data-tempo-flow] .day-start.day-start {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  border-color: var(--tp-line);
+  background: var(--tp-input);
+}
+.tf[data-tempo-flow] .day-start .grow {
+  flex: 1 1 15rem;
+}
+.tf[data-tempo-flow] .day-start p {
+  line-height: 1.4;
+}
+/* What is folded away is named on one row. What is open has the whole width. */
+.tf[data-tempo-flow] .today-folds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.tf[data-tempo-flow] .today-folds > [data-state="open"] {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.tf[data-tempo-flow] .today-message:not([hidden]) {
+  display: grid;
+  gap: var(--tp-space-4);
+}
+/* Quick add is one line to write on. Its label is above the edge of the line: heard, not seen. */
+.tf[data-tempo-flow] .today-main > form.line {
+  align-items: center;
+  gap: 0 8px;
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid var(--tp-line-control);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .today-main > form.line::before {
+  content: "+" / "";
+  width: 21px;
+  margin-inline-end: 7px;
+  text-align: center;
+  font: 400 1.4em / 1 var(--tp-font-sans);
+  color: var(--tp-ink-muted);
+}
+@media (max-width: 430px) {
+  .tf[data-tempo-flow] .today-main > form.line::before {
+    display: none;
+  }
+}
+.tf[data-tempo-flow] .today-main > form.line > label {
+  display: flex;
+  flex: 1 1 0;
+  height: 44px;
+  min-width: 0;
+  justify-content: flex-end;
+  overflow: clip;
+}
+@media (max-width: 370px) {
+  .tf[data-tempo-flow] .today-main > form.line > label {
+    flex-basis: 100%;
+  }
+}
+.tf[data-tempo-flow] .today-main > form.line input {
+  flex: none;
+  height: 44px;
+  min-height: 0;
+  padding-inline: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .today-main > form.line input:focus-visible {
+  outline-offset: -2px;
+}
+.tf[data-tempo-flow] .today-main > form.line > button:not(.primary) {
+  color: var(--tp-accent);
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+/* The filled button of an empty day stands above the line, not on it. */
+.tf[data-tempo-flow] .today-main > form.line > button.primary {
+  align-self: center;
+  margin-block-end: 6px;
+}
+.tf[data-tempo-flow] .today-main > form.line > div.line {
+  order: 3;
+  flex-basis: 100%;
+}
+.tf[data-tempo-flow] .today-rest form.line {
+  padding: 8px 8px 12px 14px;
+  border: 1px solid var(--tp-line);
+  border-radius: 12px;
+  background: var(--tp-input);
+  box-shadow: var(--tp-shadow-card);
+}
+.tf[data-tempo-flow] :is(.today-main, .today-rest) :is(.link, .today-more) {
+  padding-inline: 4px;
+}
+.tf[data-tempo-flow] .today-more {
+  gap: 6px;
+  font-weight: 400;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .today-more svg {
+  transition: rotate 160ms var(--ease);
+}
+.tf[data-tempo-flow] .today-more[data-state="open"] svg {
+  rotate: 180deg;
+}
+.tf[data-tempo-flow] .day-later [data-state="open"] > p {
+  margin-block: 12px 8px;
+}
+.tf[data-tempo-flow] .day-ideas {
+  align-items: flex-start;
+  gap: 10px;
+}
+.tf[data-tempo-flow][data-screen="today"] .day-ideas > button {
+  padding-inline: 4px;
+}
+.tf[data-tempo-flow] .day-ideas > div {
+  width: 100%;
+}
+
+/* A small day: one thing and its step. */
+.tf[data-tempo-flow] .small-day {
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .small-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-end: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .small-steps li {
+  padding-block: 10px;
+  border-block-start: 1px solid var(--tp-line);
+}
+.tf[data-tempo-flow] .small-steps li .day-start {
+  margin-block: 4px 6px;
+}
+.tf[data-tempo-flow] .small-step {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.tf[data-tempo-flow] .small-step label {
+  flex: 1 1 14rem;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-height: 44px;
+  font: 400 1.12em / 1.36 var(--tp-font-sans);
+  cursor: pointer;
+}
+
+/* One stroke of ink over what is finished. It is drawn once, when it is ticked. */
+.tf[data-tempo-flow] .struck {
+  position: relative;
+  display: inline-block;
+}
+.tf[data-tempo-flow] .struck[data-done="true"] > span {
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .struck > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--tp-ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.tf[data-tempo-flow] .struck > .ink-drawn path {
+  stroke-dasharray: 1;
+  animation: today-ink 240ms var(--ease) backwards;
+}
+/* flow.css turns movement off with fewer words in its selector, so say it here too. */
+.tf[data-tempo-flow][data-still="true"] :is(.struck > .ink-drawn path, .today-more svg) {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf[data-tempo-flow] :is(.struck > .ink-drawn path, .today-more svg) {
+    animation: none;
+    transition: none;
+  }
+}
+@keyframes today-ink {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+/* ---- The wooden rule --------------------------------------------------------------------- */
+.tf[data-tempo-flow] .rule-day {
+  --rule-unit: calc(1em / 17);
+  display: grid;
+  gap: 8px;
+}
+.tf[data-tempo-flow] .rule-day :is(.rule-hint svg) {
+  display: inline;
+  vertical-align: -2px;
+}
+/* What happened to a drag stands where the hint was. */
+.tf[data-tempo-flow] .rule-say {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf[data-tempo-flow] .rule-say > * {
+  grid-area: 1 / 1;
+}
+.tf[data-tempo-flow] .rule-say[data-told="true"] > .rule-hint {
+  visibility: hidden;
+}
+/* Over the visible page, in its own row between the header and the dock. So it is always whole and never behind a bar. */
+.tf[data-tempo-flow] .rule-float {
+  position: absolute;
+  z-index: 6;
+  grid-row: 2;
+  grid-column: 1;
+  inset: auto 18px 6px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.tf[data-tempo-flow] .rule-float[data-top="true"] {
+  inset-block: 12px auto;
+}
+.tf[data-tempo-flow] :is(.rule-pill, .rule-refused > .rule-problem) {
+  max-width: 100%;
+  padding: 6px 16px;
+  border: 1px solid var(--tp-line-strong);
+  border-radius: 18px;
+  background: var(--tp-floating);
+  color: var(--tp-ink);
+  box-shadow: var(--tp-shadow-lift);
+  font: 600 1em / 1.4 var(--tp-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* A refusal: its words can scroll on a low page, its button is always there. */
+.tf[data-tempo-flow] .rule-refused {
+  max-height: calc(100% - 24px);
+}
+.tf[data-tempo-flow] .rule-refused > .rule-problem {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 1px 8px;
+  min-height: 0;
+  padding-block-end: 4px;
+  font-size: 0.85em;
+  pointer-events: auto;
+}
+.tf[data-tempo-flow] .rule-refused .rule-word {
+  min-height: 0;
+  overflow-y: auto;
+}
+.tf[data-tempo-flow] .rule-form .rule-problem {
+  display: grid;
+  justify-items: start;
+  padding: 6px 10px 2px;
+  font-size: 0.85em;
+  line-height: 1.3;
+}
+/* The day has its own pane here, 372 pixels wide and 18 from the edge. */
+@container today-page (min-width: 940px) {
+  .tf[data-tempo-flow] .rule-float {
+    inset: auto 26px 26px auto;
+    width: 356px;
+  }
+  .tf[data-tempo-flow] .rule-refused > .rule-problem:has(button) {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+.tf[data-tempo-flow] .rule-form {
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 36px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tf[data-tempo-flow] .rule-form h3 {
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .rule-told {
+  font-size: 0.9em;
+}
+.tf[data-tempo-flow] .rule-parts {
+  container: rule-width / inline-size;
+  /* The browser must not hold on to a card while it is dragged: it would scroll the whole page with it. */
+  overflow-anchor: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-block: 10px;
+}
+.tf[data-tempo-flow] .rule-part {
+  position: relative;
+  display: grid;
+  gap: 14px;
+}
+.tf[data-tempo-flow] .rule-part h3 {
+  font-size: 1.1em;
+}
+.tf[data-tempo-flow] .rule {
+  position: relative;
+  /* Room for "10:00" in any font: 43 pixels at the usual size of 17, and 7 up to the wood. DayRule.tsx reads it from the wood. */
+  --gutter: calc(43em / 17 + 7px);
+}
+/* Large letters on a narrow rule: "10" instead of "10:00", so the cards keep their room. */
+@container rule-width (max-width: 12em) {
+  .tf[data-tempo-flow] .rule {
+    --gutter: calc(1.2em + 7px);
+  }
+  .tf[data-tempo-flow] .rule-mark b > span {
+    display: none;
+  }
+}
+.tf[data-tempo-flow] .rule-wood {
+  position: absolute;
+  inset: -8px auto -8px var(--gutter);
+  width: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--tp-wood-dark), var(--tp-wood) 45%, var(--tp-wood-dark));
+  box-shadow:
+    inset 0 1px 1px color-mix(in srgb, var(--tp-input) 50%, transparent), var(--tp-shadow-card);
+}
+.tf[data-tempo-flow] .rule-mark {
+  position: absolute;
+  inset-inline-start: calc(var(--gutter) + 1px);
+  width: 10px;
+}
+.tf[data-tempo-flow] .rule-mark::before {
+  content: "";
+  position: absolute;
+  inset-inline: 2px;
+  height: 1px;
+  background: color-mix(in srgb, var(--tp-wood-dark) 45%, var(--tp-ink));
+}
+.tf[data-tempo-flow][data-zen-theme="dark"] .rule-mark::before {
+  background: var(--tp-ground);
+}
+.tf[data-tempo-flow] .rule-mark[data-hour="true"]::before {
+  inset-inline: 0;
+}
+.tf[data-tempo-flow] .rule-mark b {
+  position: absolute;
+  inset-inline-end: 18px;
+  translate: 0 -50%;
+  font: 400 0.84em / 1 var(--tp-font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--tp-ink-muted);
+}
+/* The real time of a block, let into the wood. */
+.tf[data-tempo-flow] .rule-inlay {
+  position: absolute;
+  inset-inline-start: calc(var(--gutter) + 13px);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tp-accent);
+}
+/* Things at the same time have their lengths beside each other. */
+.tf[data-tempo-flow] .rule-inlay[data-strip="1"] {
+  inset-inline-start: calc(var(--gutter) + 17px);
+}
+.tf[data-tempo-flow] .rule-inlay[data-strip="2"] {
+  inset-inline-start: calc(var(--gutter) + 21px);
+  width: 2px;
+}
+.tf[data-tempo-flow] .rule-item {
+  display: flex;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--tp-line);
+  background: var(--tp-input);
+  box-shadow: var(--tp-shadow-card);
+}
+.tf[data-tempo-flow] .rule :is(.rule-item, .rule-more) {
+  --free: calc(100% - var(--gutter) - 24px);
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: calc(var(--gutter) + 24px + var(--free) * var(--lane) / var(--lanes));
+  width: calc(var(--free) / var(--lanes) - 4px);
+}
+.tf[data-tempo-flow] .rule-more {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0 12px;
+  /* The rule's own size: its place on the rule is counted in it. */
+  font: 600 1em / 1.25 var(--tp-font-sans);
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .rule-list {
+  display: grid;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+}
+.tf[data-tempo-flow] .rule-list .rule-item {
+  min-height: 52px;
+}
+/* In a list the handle is only pressed, so a finger on it still scrolls the page. */
+.tf[data-tempo-flow] :is(.rule-list, .rule-earlier) .rule-handle {
+  touch-action: auto;
+  cursor: pointer;
+}
+.tf[data-tempo-flow] .rule-earlier {
+  margin-block-start: 6px;
+}
+.tf[data-tempo-flow] .rule-item[data-kind="block"] {
+  background: var(--tp-accent-wash);
+  border-color: transparent;
+}
+.tf[data-tempo-flow] .rule-item[data-kind="rest"],
+.tf[data-tempo-flow] .rule-item[data-state="Skipped"] {
+  background: none;
+  border: 1.5px dashed var(--tp-line-strong);
+  box-shadow: none;
+}
+.tf[data-tempo-flow] .rule-item[data-cut="true"] {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.tf[data-tempo-flow] .rule-item[data-state="now"] {
+  box-shadow: inset 3px 0 0 var(--tp-seal), var(--tp-shadow-card);
+}
+.tf[data-tempo-flow] .rule-item[data-lifted="true"] {
+  z-index: 4;
+  box-shadow: var(--tp-shadow-lift);
+}
+.tf[data-tempo-flow] .rule-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: block;
+  padding: 7px 4px 5px 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  text-align: start;
+  font: 600 0.94em / 1.25 var(--tp-font-sans);
+}
+.tf[data-tempo-flow] .rule-open small {
+  display: block;
+  margin-block-start: 1px;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] [data-line="true"] .rule-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 0;
+}
+.tf[data-tempo-flow] [data-low="true"] .rule-open > .struck {
+  display: block;
+}
+.tf[data-tempo-flow] :is([data-line="true"], [data-low="true"]) .rule-open > .struck {
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf[data-tempo-flow] [data-line="true"] .rule-open > small {
+  flex: none;
+  margin: 0 0 0 auto;
+  white-space: nowrap;
+}
+/* No room beside each other: the time under the name, and the card as high as both. DayRule.tsx counts the lines. */
+.tf[data-tempo-flow] [data-stack="true"] .rule-open > .struck {
+  display: block;
+}
+.tf[data-tempo-flow] [data-stack="true"][data-long-name="true"] .rule-open > .struck {
+  max-height: 2.5em;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.tf[data-tempo-flow] :is([data-stack="true"], [data-lifted="true"]) .rule-open {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* A lifted card says its whole time. It may grow under the hand, its top stays on the tick. */
+.tf[data-tempo-flow] [data-lifted="true"][data-line="true"] .rule-open {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 8px;
+}
+.tf[data-tempo-flow] .rule-handle {
+  flex: none;
+  min-width: 34px;
+  min-height: 0;
+  padding: 0;
+  color: var(--tp-ink-muted);
+  border: 0;
+  border-radius: inherit;
+}
+.tf[data-tempo-flow] .rule-free {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 5px 12px;
+  border: 1.5px dashed var(--tp-line-strong);
+  border-radius: 10px;
+  color: var(--tp-ink-muted);
+  line-height: 1.3;
+  overflow: hidden;
+}
+.tf[data-tempo-flow] .rule .rule-free {
+  position: absolute;
+  inset-inline: calc(var(--gutter) + 24px) 4px;
+}
+.tf[data-tempo-flow] .rule-empty {
+  padding-block: 10px;
+}
+/* Now: the red weight. It stands on the wood and never on words. */
+.tf[data-tempo-flow] .rule-now {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: calc(var(--gutter) - 5px);
+  width: 29px;
+  border-block-start: 2px solid var(--tp-seal);
+  pointer-events: none;
+}
+.tf[data-tempo-flow] .rule-now i {
+  position: absolute;
+  inset: -11px auto auto 0;
+  width: 22px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--tp-seal);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tp-input) 45%, transparent), var(--tp-shadow-lift);
+}
+
+.tf[data-tempo-flow] .today-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tf[data-tempo-flow] .today-allday {
+  align-self: flex-start;
+}
+
+/* Two sheets beside each other, as in the drawing. The left one is the paper of the menu itself, made less wide:
+   it lies still, and the page scrolls on it. The day is the other sheet. A small day has the whole paper. */
+@container today-page (min-width: 940px) {
+  .tf[data-tempo-flow][data-screen="today"]:not(.auth, [data-plain="true"], :has(.today-small)) main::before {
+    inset-inline-end: 410px;
+    box-shadow: var(--sheet);
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(.auth, :has(.today-small)) .content {
+    --inner: clamp(20px, 3vw, 42px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+    grid-template-rows: repeat(8, auto) 1fr;
+    gap: 0 20px;
+    margin-inline-end: 0;
+    padding: 0 18px 0 0;
+    border: 0;
+    border-radius: 18px 0 0 18px;
+    box-shadow: none;
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .content > fieldset {
+    display: contents;
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) :is(.content > :not(fieldset, .saved), .today-main, .today-rest) {
+    grid-column: 1;
+    margin-inline: var(--inner);
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .page-head {
+    grid-row: 1;
+    padding-block-start: var(--inner);
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .today-main {
+    padding-block: 10px 20px;
+  }
+  .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .today-rest {
+    padding-block-end: 32px;
+  }
+  .tf[data-tempo-flow][data-screen="today"] :is(.page-head, .today-main, .today-rest) {
+    max-width: 860px;
+  }
+  .tf[data-tempo-flow][data-screen="today"] .content section.today-day {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: start;
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - 74px);
+    padding: 16px 8px 8px 20px;
+    border-radius: 18px;
+    background: var(--tp-paper);
+    box-shadow: var(--sheet);
+    gap: 6px;
+  }
+  .tf[data-tempo-flow] .today-day .rule-day {
+    min-height: 0;
+    overflow-y: auto;
+    padding-inline-end: 10px;
+  }
+}
+@container today-page (width < 940px) {
+  .tf[data-tempo-flow][data-screen="today"] .page-head {
+    margin-block-end: -10px;
+  }
+  .tf[data-tempo-flow] .today-day {
+    padding-block-start: 0;
+  }
+  /* The day comes soon after the three things. How to move something is said under it. */
+  .tf[data-tempo-flow] .today-main {
+    gap: 8px;
+  }
+  .tf[data-tempo-flow] :is(.today-day, .rule-part) {
+    gap: 8px;
+  }
+}
+@media (max-width: 640px) {
+  /* The three rows say it by themselves here, as in the drawing. A screen reader still hears it. */
+  .tf[data-tempo-flow] .today-three > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tf[data-tempo-flow][data-screen="today"] .page-head .display {
+    font-size: 1.82em;
+  }
+  .tf[data-tempo-flow] .coach-says {
+    gap: 12px;
+  }
+  .tf[data-tempo-flow] .coach-says .mascot {
+    width: 38px;
+  }
+  .tf[data-tempo-flow] .coach-says p {
+    font-size: 1.12em;
+  }
+  .tf[data-tempo-flow] .today-task {
+    column-gap: 12px;
+  }
+  .tf[data-tempo-flow] .today-inside {
+    grid-column: 1 / -1;
+  }
+  .tf[data-tempo-flow] .rule-open {
+    font-size: 1rem;
+  }
+  .tf[data-tempo-flow] .rule-handle {
+    min-width: 44px;
+  }
+}

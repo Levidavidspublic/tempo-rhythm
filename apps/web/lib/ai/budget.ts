@@ -2,13 +2,18 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
-import { costOf, priceFor } from "./prices";
+import { agentSession } from "../access/visit";
+import { withoutMedicineIn } from "./dose";
+import { HELP_MARK, markOf, MarkError, stampDose } from "./dose-lines";
+import { priceFor } from "./prices";
 import {
+  buildChatBody,
   type ChatInput,
   type ChatOutput,
   chat,
   INTENSITY_SETTINGS,
   isFakeMode,
+  ProviderError,
   type ProviderDeps,
 } from "./provider";
 
@@ -35,23 +40,42 @@ export type UsageRow = {
   priceKnown: boolean;
 };
 
+/** `ok: false` means there is no room left today, on the site or for an agent account. `hold` is the money set aside. */
+export type Room = { ok: boolean; hold: string | null };
 export type Ledger = {
   spentToday(app: string): Promise<number>;
-  record(row: UsageRow): Promise<void>;
+  /** `estimate` is for the fake model: check the agent account's own limit and record, in one step. */
+  record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
+  /** Checks the site's limit (`cap`) and an agent account's own, and sets the money aside, in one step for both. */
+  reserve?(userId: string, usd: number, site: { app: string; cap: number }): Promise<Room>;
+  release?(hold: string): Promise<void>;
 };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 /** The ledger backed by the `ai_budget` database function (service role only). */
-export function rpcLedger(db: Rpc): Ledger {
+export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agentSession): Ledger {
+  // The visit of an agent account that asks. It pays, also when another device is busy at the same moment.
+  const visit = async () => {
+    const hash = await session();
+    return hash ? { session: hash } : {};
+  };
   return {
     async spentToday(app) {
       const out = await db("ai_budget", { op: "spent_today", a: { app } });
       const usd = Number(out.usd);
       return Number.isFinite(usd) ? usd : 0;
     },
-    async record(row) {
-      await db("ai_budget", {
+    async reserve(userId, usd, { app, cap }) {
+      const out = await db("ai_budget", { op: "reserve", a: { user_id: userId, usd, app, cap, ...(await visit()) } });
+      const hold = typeof out.hold === "string" ? out.hold : null;
+      return { ok: out.ok === true && hold !== null, hold };
+    },
+    async release(hold) {
+      await db("ai_budget", { op: "release", a: { hold } });
+    },
+    async record(row, extra = {}) {
+      const out = await db("ai_budget", {
         op: "record",
         a: {
           user_id: row.userId ?? "",
@@ -63,8 +87,11 @@ export function rpcLedger(db: Rpc): Ledger {
           cost_usd: row.costUsd,
           byok: row.byok,
           price_known: row.priceKnown,
+          ...(extra.hold && { hold: extra.hold }),
+          ...(extra.estimate !== undefined && { estimate: extra.estimate, ...(await visit()) }),
         },
       });
+      return { ok: out.ok !== false };
     },
   };
 }
@@ -76,17 +103,27 @@ export function dailyCapUsd(env: Record<string, string | undefined>): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_BUDGET_USD;
 }
 
-/** A safe upper estimate: the whole prompt in, the intensity's max tokens out. */
+/** What is really sent. Every call to a model goes through chatWithBudget, so every one has the medicine rule (dose.ts). */
+const withRule = (input: ChatInput): ChatInput => ({ ...input, messages: stampDose(input.messages) });
+/** The prompt in tokens, at most: one for each byte of everything that is sent. A token is never less than a byte. */
+const promptTokens = (input: ChatInput, model: string) =>
+  Buffer.byteLength(JSON.stringify(buildChatBody(withRule(input), model, true)));
+
+/** The most one call can cost: that prompt in, and all the tokens the answer may use. Rounded up, never down. */
 export function estimateUsd(input: ChatInput, model: string): number {
-  const promptTokens = Math.ceil(input.messages.reduce((n, m) => n + m.content.length, 0) / 4);
+  const price = priceFor(model);
   const outTokens = input.maxTokens ?? INTENSITY_SETTINGS[input.intensity].maxTokens;
-  return costOf(model, promptTokens, outTokens);
+  const usd = (promptTokens(input, model) * price.inPer1k + outTokens * price.outPer1k) / 1000;
+  // The small step back keeps 40.000000001 from becoming 41.
+  return Math.ceil(usd * 10_000 - 1e-6) / 10_000;
 }
 
 export type BudgetOptions = {
   ledger: Ledger;
   deps?: ProviderDeps;
   app?: string;
+  /** Only for a job. */
+  keepsMedicine?: true;
 };
 
 const liveEnvDeps = (): ProviderDeps => ({
@@ -95,31 +132,109 @@ const liveEnvDeps = (): ProviderDeps => ({
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });
 
-export async function chatWithBudget(input: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+/** The connection was never made, so nobody can have answered. After any other failure someone may have. */
+const NEVER_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ConnectionRefused"]);
+function neverSent(error: unknown): boolean {
+  const { code, cause } = (error ?? {}) as { code?: unknown; cause?: { code?: unknown } };
+  return NEVER_SENT.has(String(code)) || NEVER_SENT.has(String(cause?.code));
+}
+
+/**
+ * One question can be sent more than once: again after a timeout, or to the next provider. So the money is set aside
+ * here, for each time, just before it goes out. A refused one is never sent.
+ */
+function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number) {
+  const cap = dailyCapUsd(deps.env);
+  const state: { refused: unknown; hold: string | null } = { refused: null, hold: null };
+  async function free() {
+    // If this fails, the money stays set aside until the day ends.
+    if (state.hold) await ledger.release?.(state.hold).catch(() => {});
+    state.hold = null;
+  }
+  const send: ProviderDeps["fetch"] = async (url, init) => {
+    // The provider code takes any error for a server that is down, and tries the next one.
+    if (state.refused) throw state.refused;
+    // An earlier send that may have been answered keeps its money.
+    state.hold = null;
+    try {
+      if (ledger.reserve) {
+        const room = await ledger.reserve(userId, usd, { app, cap });
+        if (!room.ok) throw new BudgetError();
+        state.hold = room.hold;
+      } else if ((await ledger.spentToday(app)) + usd > cap) throw new BudgetError();
+    } catch (error) {
+      // No room, or a ledger that did not answer.
+      state.refused = error;
+      throw error;
+    }
+    let response: Response;
+    try {
+      response = await deps.fetch(url, init);
+    } catch (error) {
+      if (neverSent(error)) await free();
+      throw error;
+    }
+    // The provider said no. That costs nothing.
+    if (!response.ok) await free();
+    return response;
+  };
+  return { state, send };
+}
+
+/** The second layer: the model says that this is about a medicine. It was paid for, and nobody gets the answer. */
+function unmarked(out: ChatOutput): ChatOutput {
+  const mark = markOf(out.text);
+  if (mark) throw new MarkError(mark === HELP_MARK ? "help" : "medicine");
+  return out;
+}
+
+/** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
+export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+  const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
-  let routed = deps;
-  if (!isFakeMode(deps.env)) {
-    const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
-    // Resolve once, so the guard and the call agree on BYOK.
-    routed = { ...deps, resolveUserEndpoint: async () => own };
-    if (!own) {
-      const spent = await options.ledger.spentToday(app);
-      if (spent + estimateUsd(input, model) > dailyCapUsd(deps.env)) throw new BudgetError();
-    }
+  if (isFakeMode(deps.env)) {
+    // Nothing is spent, so the check and the row are one step, before the answer is made. The tokens are the estimate's,
+    // and an agent account is charged the price of an unknown model, so its limit can be tried.
+    const row = { userId: input.userId || null, app, provider: "fake", model: input.model ?? "fake" };
+    const recorded = await options.ledger.record(
+      { ...row, tokensIn: promptTokens(input, model), tokensOut: 0, costUsd: 0, byok: false, priceKnown: true },
+      { estimate: estimateUsd(input, "practice") }
+    );
+    if (recorded && !recorded.ok) throw new BudgetError();
+    return unmarked(await chat(withRule(input), deps));
   }
-  const out = await chat(input, routed);
-  await options.ledger.record({
-    userId: input.userId || null,
-    app,
-    provider: out.provider,
-    model: out.model,
-    tokensIn: out.tokensIn,
-    tokensOut: out.tokensOut,
-    costUsd: out.byok ? 0 : out.costUsd,
-    byok: out.byok,
-    priceKnown: out.provider === "fake" ? true : priceFor(out.model).known,
-  });
+  const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
+  const most = estimateUsd(input, model);
+  const paid = own ? null : payFirst(deps, options.ledger, input.userId, app, most);
+  let out: ChatOutput;
+  try {
+    // The own key is resolved once, so the guard and the call agree on it.
+    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
+  } catch (error) {
+    if (paid?.state.refused) throw paid.state.refused;
+    throw error;
+  }
+  // An answer always has a cost. When the provider does not count it, all that was set aside is charged.
+  const uncounted = out.tokensIn + out.tokensOut === 0;
+  const hold = paid?.state.hold;
+  await options.ledger.record(
+    {
+      userId: input.userId || null,
+      app,
+      provider: out.provider,
+      model: out.model,
+      tokensIn: out.tokensIn,
+      tokensOut: out.tokensOut,
+      costUsd: out.byok ? 0 : uncounted ? most : out.costUsd,
+      byok: out.byok,
+      priceKnown: priceFor(out.model).known,
+    },
+    hold ? { hold } : undefined
+  );
+  unmarked(out);
+  // Half a JSON is no answer, also when it can be read. It was paid for all the same.
+  if (out.cut && input.json) throw new ProviderError("bad_response");
   return out;
 }

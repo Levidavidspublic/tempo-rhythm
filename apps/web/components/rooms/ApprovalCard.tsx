@@ -7,11 +7,14 @@ import { useCallback, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n";
 import { type NeedsYouItem, toolWords } from "@/lib/rooms/needs-you";
+import type { Change } from "@/lib/rooms/apps";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { reason } from "@/lib/insforge/flow/contract";
 import { roomsApi } from "./api";
 
 export type Decision = "approved" | "declined";
 /** What a card shows after its request: done (approved / declined), already decided, or an error. */
-export type CardOutcome = Decision | "already" | "error";
+export type CardOutcome = Decision | "already" | "error" | "stale";
 
 type T = (key: MessageKey) => string;
 
@@ -51,6 +54,7 @@ const OUTCOME_WORD: Record<CardOutcome, MessageKey> = {
   declined: "needs.declined",
   already: "needs.already",
   error: "needs.error",
+  stale: "needs.stale",
 };
 
 export type ApprovalCardProps = {
@@ -62,6 +66,50 @@ export type ApprovalCardProps = {
   showWhere?: boolean;
   onDecide: (item: NeedsYouItem, decision: Decision) => void;
 };
+
+function ChangeFields({ input }: { input: string }) {
+  try {
+    const entries = Object.entries(JSON.parse(input));
+    if (entries.length === 1 && typeof entries[0][1] === "string") {
+      const [name] = entries[0];
+      return (
+        <>
+          <strong>{name}</strong>
+          {"\n"}
+          <bdi>{entries[0][1]}</bdi>
+        </>
+      );
+    }
+  } catch {
+    // Older cards may have plain text.
+  }
+  return <>{input}</>;
+}
+
+export function ChangePreview({ change }: { change: Change }) {
+  return (
+    <div className="room-change">
+      <dl>
+        <dt>App</dt>
+        <dd>{change.app}</dd>
+        <dt>Action</dt>
+        <dd>{change.action}</dd>
+        <dt>Before</dt>
+        <dd>{change.before ?? "The current value is unknown."}</dd>
+        <dt>After</dt>
+        <dd>
+          <ChangeFields input={change.after} />
+        </dd>
+      </dl>
+      <details>
+        <summary>Show exact input</summary>
+        <code dir="ltr" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {change.after}
+        </code>
+      </details>
+    </div>
+  );
+}
 
 export function ApprovalCard({
   item,
@@ -105,7 +153,9 @@ export function ApprovalCard({
           )}
         </p>
       ) : null}
-      {item.text ? (
+      {item.change ? (
+        <ChangePreview change={item.change} />
+      ) : item.text ? (
         <p
           className="tp-small"
           dir="auto"
@@ -163,6 +213,18 @@ export function useDecisions(onSettled: () => void) {
       inFlight.current.add(key);
       setBusy((b) => ({ ...b, [key]: decision }));
       try {
+        if (item.change) {
+          const { change } = await callFlow<{ change: Change }>("rooms", "answer_change", {
+            id: item.id,
+            digest: item.change.digest,
+            yes: decision === "approved",
+          });
+          setOutcome((o) => ({
+            ...o,
+            [key]: change.status === "waiting" ? "error" : change.status,
+          }));
+          return;
+        }
         const out = await roomsApi({
           op: item.kind === "job" ? "decide_job" : "decide",
           id: item.id,
@@ -172,8 +234,8 @@ export function useDecisions(onSettled: () => void) {
           ...o,
           [key]: out.ok === true ? decision : out.error === "already_decided" ? "already" : "error",
         }));
-      } catch {
-        setOutcome((o) => ({ ...o, [key]: "error" }));
+      } catch (e) {
+        setOutcome((o) => ({ ...o, [key]: reason(e) === "stale" ? "stale" : "error" }));
       } finally {
         inFlight.current.delete(key);
         setBusy(({ [key]: _done, ...rest }) => rest);
