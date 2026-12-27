@@ -491,8 +491,8 @@ Source: `docs/contracts/tempo-status.md`, 26 December, 18:59 UTC. The goals were
 | The Coach knows the task list | On the link since 18:54 UTC. Every answer in the try had the right tasks. Three of 14 began with another task than number 1 of Today, and said why |
 | 3 The coach speaks first | Built. Nobody has seen a message arrive yet |
 | 11 Your own AI key | A false key is refused with a clear sentence. A true key was never tried |
-| 12 The guide that sees your shared screen | Built and reviewed. In the merge check. Never tried with a real model |
-| Two agents on one job | Built and reviewed. In the same merge check |
+| 12 The guide that sees your shared screen | Its base is in the work branch since 27 December, 10:09 UTC. Never tried with a real model, and not on the test link yet |
+| Two agents on one job | In the work branch since 27 December, 10:09 UTC. Not on the test link yet |
 | "Good morning" in the evening, and medicine answers to harmless sentences | Being repaired |
 | Missing | "Plan my week", the phone app, self-hosting, prices and payment, a user guide |
 

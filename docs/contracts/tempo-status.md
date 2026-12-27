@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-27 09:49 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 10:13 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,11 @@ NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.m
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+10:13 (27 Dec) TRAIN 107 PASS (10:09): agents-b-keep, guide-base, elsewhere and coach-other-day are in the wave, merge e91660d, wave at dcd84d64. 8,253 tests and 1,172 walk steps passed on the first run, 84 database steps applied, 41 checks between two accounts passed.
+  All three crews are building. A security look by reviewers who did not write the code is ordered for all three crews; it comes before the first release. Only its date, commit and number will stand here.
+  Rows 27 and 33 are free for crew B.
+  The branches of crews B and C are pushed from the server: their machines may only read GitHub.
+  The Mac shell has its first commits (shell/core, shell/mac). They are taken in when they are done.
 09:49 (27 Dec) THREE CREWS HAVE THEIR FIRST ORDERS (sent 09:48). A: part 1's repairs, "Plan my day with me", the shared style (23), first five minutes (6); then packages, 35, 36, 3, 8, 2. B: 24, 25, 26, 28, 34. C: 37, 14, 9, 39, and the drawn characters of 38. Each head writes its state in ~/w/crew.md on its machine.
   Machines B and C are ready: Bun 1.3.9, dependencies, Chromium, PostgreSQL 16, the helper scripts. No key was copied. Reviewers there are Opus.
   TRAIN 107 runs on the desktop since 09:47: agents-b-keep, guide-base, elsewhere, coach-other-day.
