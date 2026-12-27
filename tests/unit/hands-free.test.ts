@@ -269,7 +269,11 @@ test("hung capture, transcription, answer and playback have separate bounds", as
     if (stage === "player") await finish(new Int16Array([1]));
     else if (stage !== "capture") void finish(new Int16Array([1]));
     if (stage === "reply") await answered.promise;
-    await c.advance(stage === "capture" ? 30000 : stage === "audio" ? 60000 : 600000);
+    if (stage === "capture") {
+      await c.advance(34999);
+      expect(h.events).not.toContain("off");
+      await c.advance(1);
+    } else await c.advance(stage === "audio" ? 60000 : 600000);
     expect(h.events).toContain("off");
     expect(h.events).toContain("end call");
     expect(h.events.at(-1)).toContain("keep typing");
@@ -292,4 +296,62 @@ test("oversized unsegmented speech stays text-only and queueing never signals ta
   h.state()("playing");
   expect(h.call.getSnapshot()).toBe("talking");
   h.call.stop();
+});
+
+test("30 seconds plus frame delivery transcribes once, clears PCM and keeps listening", async () => {
+  const c = clock();
+  let requests = 0;
+  let renewals = 0;
+  const h = setup({ ...c,
+    renew: async () => { renewals++; return active; },
+    transcribe: async (pcm, lease, signal) => {
+      requests++;
+      expect(lease).toBe("call");
+      expect(signal.aborted).toBe(false);
+      expect(pcm.length).toBe(480000);
+      expect(pcm.at(-1)).toBe(9);
+      return "complete words";
+    },
+  });
+  await h.call.start();
+  const finish = h.begin();
+  const pcm = new Int16Array(480000).fill(9);
+  await c.advance(30000);
+  expect(h.events).toEqual(["permission", "mic"]);
+  await c.advance(128);
+  await finish(pcm);
+  await finish(new Int16Array([5]));
+  expect(renewals).toBe(2);
+  expect(requests).toBe(1);
+  expect(pcm.every(sample => sample === 0)).toBe(true);
+  expect(h.events).toEqual(["permission", "mic", "complete words", "Answer."]);
+  h.state()("playing");
+  await c.advance(5000);
+  expect(h.call.getSnapshot()).toBe("talking");
+  h.state()("idle");
+  expect(h.call.getSnapshot()).toBe("listening");
+  h.call.stop();
+  expect(h.events.slice(-3)).toEqual(["silent", "off", "end call"]);
+});
+
+test("stop, revocation and expiry during frame delivery discard late samples exactly once", async () => {
+  for (const reason of ["stop", "permission", "expiry", "hung"]) {
+    const c = clock();
+    const h = setup({ ...c, renew: async () => reason === "expiry"
+      ? { ...active, ttlMs: 15050, limitReachedAtExpiry: true } : active });
+    await h.call.start();
+    const finish = h.begin();
+    await c.advance(30001);
+    expect(h.events).not.toContain("off");
+    if (reason === "stop") h.call.stop();
+    else if (reason === "permission") h.revoke();
+    else await c.advance(reason === "expiry" ? 49 : 4999);
+    const pcm = new Int16Array(480000).fill(8);
+    await finish(pcm);
+    await c.advance(90000);
+    expect(pcm.every(sample => sample === 0)).toBe(true);
+    expect(h.events.filter(e => e === "off" || e === "end call")).toEqual(["off", "end call"]);
+    expect(h.events).not.toContain("Answer.");
+    expect(h.call.getSnapshot()).toBe("resting");
+  }
 });
