@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { Session } from "../../packages/core";
 import { phoneFlow } from "./flow";
+import { createSession } from "./session";
 
 test("the transport blocks pending accounts and discards late answers after identity or token changes", async () => {
   let calls = 0;
@@ -74,4 +75,33 @@ test("Coach waiting leaves web day plans to Today, even with a mismatched future
     const flow = phoneFlow(() => session, () => bearer, true, server.url.origin);
     expect((await flow.coachWaiting()).proposals.map(c => c.id)).toEqual(["chat"]);
   } finally {server.stop(true);}
+});
+
+test("a time that passes during sign-in renewal cannot be accepted on replay", async () => {
+  const account = {status:"approved",account:{user:{id:"first"},profile:{onboardedAt:1}}} as Session;
+  const bearer = "Bearer " + crypto.randomUUID();
+  const startsAtMs = Date.now()+60000;
+  const card = {id:"slot",kind:"block",title:"Bind book",from:{area:"coach",id:"thread"},
+    status:"pending",payload:{startsAtMs}};
+  let attempts = 0;
+  const server = Bun.serve({hostname:"127.0.0.1",port:0,async fetch(req) {
+    const {op} = await req.json();
+    if (op === "proposals.list") return Response.json({proposals:[card]});
+    attempts++;
+    if (attempts === 1) return Response.json({error:"session"},{status:401});
+    return Response.json({proposal:{...card,status:"accepted"}});
+  }});
+  try {
+    const flow = phoneFlow(() => account, () => bearer, true, server.url.origin, async () => {
+      setSystemTime(startsAtMs+1);
+      return true;
+    });
+    const s = createSession({flow,coachWaiting:flow.coachWaiting,async resume(){return true;},
+      async request(){},async verify(){return true;},async start(){},async today(){return [];},
+      async tick(){},async signOut(){}});
+    await s.resume();
+    await s.decide("slot","accept");
+    expect(attempts).toBe(1);
+    expect(s.state().cards).toEqual([]);
+  } finally {setSystemTime();server.stop(true);}
 });
