@@ -6,14 +6,14 @@ Keep facts the coach can use in chat and correct them when things change.
 ## Do this first
 1. Open **More** and choose **Memory**.
 2. Type a fact in **New memory** and press **Remember**.
-3. To fix it, edit the saved text below **Search** and press **Save correction**.
+3. If you see **Edit** beside the fact, press it. Change the text and press **Save correction**.
 
 ## You should now see
 The corrected fact stays in the list even after you reload.
 
 ## If it looks different
-- Seeing **0 memories**? Add your first fact with **Remember**.
-- Seeing only some facts? Check what you typed in **Search**.
+- Already see a text box? Edit it directly.
+- Missing a fact? Check what you typed in **Search**.
 
 ## Good to know
 The coach can use saved facts in chat.

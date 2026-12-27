@@ -12,7 +12,7 @@ Check the steps the coach can follow for a task.
 The full instructions appear below the short description.
 
 ## If it looks different
-- No skills yet? In **Memory**, choose **Bring in memories, words and skills** to add one.
+- Have a skill in a file? Press **Import skills** to choose it.
 - See **Off**? Press **Off** to turn the skill back on.
 
 ## Good to know
