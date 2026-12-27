@@ -29,6 +29,7 @@
   --tp-ground: var(--tp-night-ground);
   --tp-paper: var(--tp-night-paper);
   --tp-sunken: var(--tp-night-sunken);
+  --tp-sheet-foot: var(--tp-sheet-foot-dark);
   --tp-hover: var(--tp-night-hover);
   --tp-ink: var(--tp-night-ink);
   --tp-ink-muted: var(--tp-night-ink-muted);
@@ -466,8 +467,7 @@
   display: inline-block;
   width: 30px;
   height: 30px;
-  background: var(--tp-seal);
-  mask: url("./art/tempo-seal.svg") center / contain no-repeat;
+  background: url("./art/tempo-seal.svg") center / contain no-repeat;
 }
 .tf.gateway .tp-auth-card__title::before,
 .tf .mascot {
@@ -1572,7 +1572,7 @@
   padding: clamp(20px, 3vw, 42px);
   border-radius: 18px;
   border: 1px solid var(--tp-line);
-  border-block-color: var(--tp-edge-light) var(--tp-edge-dark);
+  border-block-color: var(--tp-edge-light) var(--tp-sheet-foot, var(--tp-edge-dark));
   background: var(--tp-ground);
   box-shadow: var(--tp-shadow-sheet);
 }

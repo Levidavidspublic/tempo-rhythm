@@ -1290,7 +1290,9 @@ for (const theme of ["light", "dark"] as const)
       expect(tones.card - tones.sheet).toBeGreaterThan(0.8);
       expect(tones.floating).toBeGreaterThanOrEqual(tones.card - 0.1);
     }
-    // The sheet's own foot is 17.3 L* below its surface by day and 3.2 at night.
+    // The foot must stand out against the darker surface too (13.6 L* below the day desk, 2.63 below the night desk).
+    expect(Math.min(sheet.inside, tones.desk) - sheet.foot).toBeGreaterThan(theme === "dark" ? 2 : 6);
+    // Keep the drop from the sheet itself as a separate check.
     expect(tones.sheet - sheet.foot).toBeGreaterThan(theme === "dark" ? 3 : 17);
     // Approved card and floating feet measure 19.9 and 33.4 L* by day, both 3.6 at night.
     for (const [name, layer] of [["card", card], ["floating", menu]] as const) {

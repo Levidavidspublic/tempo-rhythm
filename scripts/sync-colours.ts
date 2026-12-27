@@ -101,6 +101,7 @@ export function syncColours(write = false) {
     "mascot-leaning",
     "mascot-resting",
     "tempo-wood",
+    "tempo-seal",
     "mountains",
   ]) {
     update(art + file + ".svg", paint);
