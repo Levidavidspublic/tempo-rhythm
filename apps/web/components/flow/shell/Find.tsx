@@ -129,9 +129,9 @@ function Finder({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [query, search] = useState("");
-  const [attempt, retry] = useState(0);
   const [items, setItems] = useState<ReturnType<typeof searchItems> | "failed">();
   useEffect(() => {
+    if (items !== undefined) return;
     let active = true;
     Promise.all([client.list(uid, "tasks"), client.list(uid, "notes")])
       .then(([tasks, notes]) => {
@@ -141,7 +141,7 @@ function Finder({
         if (active) setItems("failed");
       });
     return () => { active = false; };
-  }, [client, uid, attempt]);
+  }, [client, uid, items]);
 
   const term = query.trim();
   const screens = matchingPlaces(list, term);
@@ -185,7 +185,6 @@ function Finder({
       ) : items === "failed" ? (
         <Problem action={{ label: "Try again", onClick: () => {
           setItems(undefined);
-          retry(attempt + 1);
           input.current?.focus();
         } }}>Tasks and pages could not load.</Problem>
       ) : !screens.length && !matches.length ? (
