@@ -53,19 +53,25 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
       await pause[1];
       const readyAt = await quiet;
       await second.ready;
+      first.state("playing");
+      first.complete();
+      first.state("idle");
       first.finish();
-      first.finish();
+      second.state("playing");
+      second.state("idle"); // Producer still open between sentences.
+      second.state("playing"); // Device fallback for the final sentence.
+      second.complete();
       sound.choose("rain");
       sound.setVolume(70);
       await ctx.resume();
       await pause[2];
-      second.finish();
+      second.state("idle");
       await ctx.resume();
       await pause[3];
       const cancelled = sound.beforeSpeech();
       await ctx.resume();
       await pause[4];
-      cancelled.finish();
+      cancelled.state("unavailable");
       await ctx.resume();
       await pause[5];
       sound.setVolume(35);
@@ -78,7 +84,20 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
       await ctx.resume();
       const pcm = (await rendered).getChannelData(0);
       sound.dispose();
-      return { runs, readyAt, before: rms(pcm, 0.6), fading: rms(pcm, 1.04, 0.02),
+      const stopped = new OfflineAudioContext(1, rate * 3, rate);
+      const old = createCalmSound(() => stopped);
+      old.play();
+      const cut = stopped.suspend(1);
+      const ending = stopped.startRendering();
+      await cut;
+      const interrupted = old.beforeSpeech();
+      old.stop();
+      await interrupted.ready;
+      interrupted.finish();
+      await stopped.resume();
+      const afterStop = rms((await ending).getChannelData(0), 1.1, 1.9);
+      old.dispose();
+      return { runs, afterStop, readyAt, before: rms(pcm, 0.6), fading: rms(pcm, 1.04, 0.02),
         muted: rms(pcm, 1.15, 0.84), resumed: rms(pcm, 2.4, 0.5),
         cancelled: rms(pcm, 3.2, 0.7), restored: rms(pcm, 4.4, 0.5),
         half: rms(pcm, 5.4, 0.5), expired: rms(pcm, 59.2, 2.8) };
@@ -100,6 +119,7 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
     expect(results.resumed).toBeGreaterThan(0);
     expect(results.restored / results.resumed).toBeCloseTo(1, 0);
     expect(results.half / results.restored).toBeCloseTo(0.5, 1);
+    expect(results.afterStop).toBe(0);
     expect(results.expired).toBe(0);
   } finally {
     await browser.close();
