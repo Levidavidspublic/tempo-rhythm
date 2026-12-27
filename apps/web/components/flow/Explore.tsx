@@ -383,21 +383,32 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
     );
   for (const r of rows.goals) add(r, r.title, "goal");
   for (const r of rows.focus_blocks) add(r, r.label ?? "Focus", "tracking");
-  if (screen === "activity")
-    return activity.length ? (
-      activity
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .map((r, i) => (
+  if (screen === "activity") {
+    if (!activity.length) return <Empty>Add a task in Tasks to see your latest changes here.</Empty>;
+    const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+    const days = new Map<string, typeof activity>();
+    for (const item of activity.sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const key = cal.date(item.updatedAt);
+      const group = days.get(key) ?? [];
+      group.push(item);
+      days.set(key, group);
+    }
+    return Array.from(days, ([key, items]) => (
+      <div key={key} className="grid">
+        <h2>
+          <time dateTime={key}>{key === day ? "Today" : date.format(new Date(key))}</time>
+        </h2>
+        {items.map((r, i) => (
           <To className="result" key={i} screen={r.screen} id={r.id}>
-            <bdi>{r.title}</bdi>
+            <bdi>{r.title || routes[r.screen].en}</bdi>
             <small dir="ltr">
-              {cal.date(r.updatedAt)} · {cal.time(r.updatedAt)}
+              <time dateTime={new Date(r.updatedAt).toISOString()}>{cal.time(r.updatedAt)}</time>
             </small>
           </To>
-        ))
-    ) : (
-      <Empty />
-    );
+        ))}
+      </div>
+    ));
+  }
   const goals = rows.goals.filter((g) => during(g.updatedAt));
   const stats = [
     [
