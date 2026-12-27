@@ -21,6 +21,13 @@ export async function serveStudy(port = 0) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ink on paper</title><style>${css}</style><body><div id="root"></div>
 <script src="/study.js"></script></body></html>`;
+  const assets = new Set([
+    "/components/flow/art/fibre.svg",
+    "/components/flow/art/paper.svg",
+    "/components/flow/art/mountains.svg",
+    "/fonts/source-sans-3/SourceSans3-latin.woff2",
+    "/fonts/frank-ruhl-libre/FrankRuhlLibre-latin.woff2",
+  ]);
   return Bun.serve({
     hostname: "127.0.0.1",
     port,
@@ -29,7 +36,7 @@ export async function serveStudy(port = 0) {
       if (path === "/") return new Response(html, { headers: { "Content-Type": "text/html" } });
       if (path === "/study.js")
         return new Response(script, { headers: { "Content-Type": "text/javascript" } });
-      if (path === "/components/flow/art/fibre.svg") return new Response(Bun.file(web + path));
+      if (assets.has(path)) return new Response(Bun.file(web + path));
       return new Response(null, { status: 404 });
     },
   });
