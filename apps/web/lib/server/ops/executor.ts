@@ -127,22 +127,19 @@ export function executor(u: string, db: Rpc, provider = live) {
     }
     await store("commit", { hash, id: crypto.randomUUID(), sealed: await encode(grant, tokens) });
   }
+  async function endGrant({ meta, client }: Grant, tokens: oauth.TokenSet) {
+    const { revocationEndpoint } = meta;
+    if (!revocationEndpoint) return { revoked: false };
+    const revoke = (token: string, tokenTypeHint: "refresh_token" | "access_token") =>
+      oauth.revokeToken(send, { token, tokenTypeHint, client, revocationEndpoint });
+    const refresh = !tokens.refreshToken || (await revoke(tokens.refreshToken, "refresh_token"));
+    return { revoked: (await revoke(tokens.accessToken, "access_token")) && refresh };
+  }
   async function disconnect() {
     const { sealed } = await store("disconnect");
     try {
-      const { meta, client, tokens } = await open<Stored>(sealed, "grant");
-      if (meta.revocationEndpoint) {
-        const revoke = (token: string, tokenTypeHint: "refresh_token" | "access_token") =>
-          oauth.revokeToken(send, {
-            token,
-            tokenTypeHint,
-            client,
-            revocationEndpoint: String(meta.revocationEndpoint),
-          });
-        const refresh =
-          !tokens.refreshToken || (await revoke(tokens.refreshToken, "refresh_token"));
-        return { revoked: (await revoke(tokens.accessToken, "access_token")) && refresh };
-      }
+      const grant = await open<Stored>(sealed, "grant");
+      return await endGrant(grant, grant.tokens);
     } catch {
       /* Local wipe has committed even if the provider is offline. */
     }
@@ -171,8 +168,17 @@ export function executor(u: string, db: Rpc, provider = live) {
           await store("reauth", { id });
         throw error;
       });
-      tokens.refreshToken ??= refreshToken;
-      await store("refresh", { id, before: sealed, sealed: await encode(grant, tokens) });
+      // Only a renewal saved against the same connection can start a session.
+      // End newly issued access if disconnect or another renewal finished first.
+      const issued = tokens;
+      tokens = { ...issued, refreshToken: issued.refreshToken ?? refreshToken };
+      try {
+        const saved = await store("refresh", { id, before: sealed, sealed: await encode(grant, tokens) });
+        if (saved.error || saved.ok === false) throw Error("Reconnect");
+      } catch (error) {
+        await endGrant(grant, issued).catch(() => undefined);
+        throw error;
+      }
     }
     const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
