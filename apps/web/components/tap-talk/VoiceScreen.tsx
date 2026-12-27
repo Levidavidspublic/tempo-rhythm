@@ -30,8 +30,8 @@ function Sea() {
   </svg>;
 }
 
-function Metronome({ phase }: Pick<VoiceState, "phase">) {
-  return <svg className="voice-meter" data-phase={phase} viewBox="0 0 156 184" aria-hidden="true"
+export function Metronome({ mood }: Pick<VoiceState, "mood">) {
+  return <svg className="voice-meter" data-mood={mood} viewBox="0 0 156 184" aria-hidden="true"
     fill="none" stroke="var(--sea)" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">
     <path strokeWidth="8" d="M40 121Q28 128 21 142M125 127Q141 118 143 122M57 162v8M99 162v8"/>
     <path fill="var(--sky)" d="M59 29C64 12 92 12 97 29L128 147Q131 165 114 165H42Q25 165 28 147Z"/>
@@ -43,13 +43,18 @@ function Metronome({ phase }: Pick<VoiceState, "phase">) {
       <path fill="var(--surf)" d="M78 24Q52 58 78 61Q104 58 78 24Z"/>
       <path stroke="white" strokeWidth="2" d="M70 48q1 7 6 8"/>
     </g>
+    {mood === "thinking" && <path d="M119 34h1m11-6h1m11 6h1" strokeWidth="7"/>}
     <g fill="var(--sea)">
-      <ellipse cx="60" cy="129" rx="4" ry="5"/><ellipse cx="96" cy="129" rx="4" ry="5"/>
-      <path d="M74 139q4 5 8 0"/>
+      {mood === "resting" ? <path d="M55 129q5 5 10 0M91 129q5 5 10 0"/> :
+      mood === "happy" ? <path d="M55 129q5-7 10 0M91 129q5-7 10 0"/> :
+      <><ellipse cx="60" cy="129" rx="4" ry="5"/><ellipse cx="96" cy="129" rx="4" ry="5"/></>}
+      {mood === "talking" ? <ellipse cx="78" cy="142" rx="6" ry="5"/> :
+        mood === "happy" ? <path d="M68 137h20q-10 15-20 0"/> :
+        mood === "thinking" ? <path d="M73 140h10"/> : <path d="M74 139q4 5 8 0"/>}
     </g>
     <path stroke="white" strokeWidth="3" d="M61 127h1m35 0h1"/>
     <path stroke="white" opacity=".8" strokeWidth="9" d="M44 140h4m60 0h4"/>
-    {phase === "listening" && <path stroke="var(--surf)" strokeWidth="3" d="M145 83q7 8 0 16m6-22q10 13 0 27"/>}
+    {mood === "listening" && <path stroke="var(--surf)" strokeWidth="3" d="M145 83q7 8 0 16m6-22q10 13 0 27"/>}
   </svg>;
 }
 
@@ -92,13 +97,13 @@ export function VoiceScreen({ talk, onType }: { talk: Talk; onType(): void }) {
         <path fill="var(--blue)" d="M6 27L12 6H20L26 27H17L16 10L15 27Z"/>
       </svg>
     </header>
-    <div className="voice-words" tabIndex={0} aria-label="Conversation">
+    <section className="voice-words" aria-label="Conversation">
       {transcript && <p>{transcript}</p>}
       <h1 aria-live="polite"><Reply text={reply || "What’s on your mind?"}/></h1>
-    </div>
-    <Metronome phase={phase}/>
+    </section>
+    <Metronome mood={state.mood}/>
     <div className="voice-actions">
-      <p role="status">{labels[phase]}</p>
+      <output>{labels[phase]}</output>
       <Button className="primary" aria-label={idle ? "Talk" : "Stop"}
         onClick={() => idle ? void talk.tap() : talk.stop()}>{idle ? "Talk" : <span/>}</Button>
       <Button onClick={leave}>Type instead</Button>

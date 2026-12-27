@@ -1,9 +1,10 @@
+import { spawnSync } from "bun";
 import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 test("listening, keyboard stop and return to typing", async () => {
-  const bundle = Bun.spawnSync([process.execPath, "build", import.meta.dir + "/voice.fixture.tsx",
+  const bundle = spawnSync([process.execPath, "build", import.meta.dir + "/voice.fixture.tsx",
     "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
   if (!bundle.success) throw Error(bundle.stderr.toString());
   const browser = await chromium.launch();

@@ -14,6 +14,7 @@ export interface Ports {
 }
 
 export interface VoiceState {
+  mood: "idle" | "listening" | "thinking" | "talking" | "happy" | "resting";
   phase: "idle" | "permission" | "listening" | "thinking" | "reply" | "type";
   transcript: string;
   reply: string;
@@ -21,7 +22,7 @@ export interface VoiceState {
   preference?: string;
 }
 
-const initial: VoiceState = { phase: "idle", transcript: "", reply: "", question: false };
+const initial: VoiceState = { mood: "idle", phase: "idle", transcript: "", reply: "", question: false };
 export type Talk = ReturnType<typeof createTalk>;
 
 /** One instance shared by both modes for this owner only. No persistent drafts. */
@@ -33,13 +34,13 @@ export function createTalk(ports: Ports) {
   const listeners = new Set<() => void>();
   function update(patch: Partial<VoiceState>) {
     state = { ...state, ...patch };
-    listeners.forEach(fn => fn());
+    for (const fn of listeners) fn();
   }
   function stop() {
     active?.abort();
     active = undefined;
     ports.player.stop();
-    update({ phase: "idle" });
+    update({ phase: "idle", mood: "resting" });
   }
   function firstUse() {
     if (disposed || asked) return;
@@ -59,16 +60,16 @@ export function createTalk(ports: Ports) {
     }
     try {
       if (!current()) return;
-      update({ phase: "permission" });
+      update({ phase: "permission", mood: "idle" });
       const pcm = await ports.capture(signal, () => {
-        if (!signal.aborted) update({ phase: "listening" });
+        if (!signal.aborted) update({ phase: "listening", mood: "listening" });
       });
       const clear = () => pcm.fill(0);
       let text: string | undefined;
       try {
         if (!current()) return;
         signal.addEventListener("abort", clear, { once: true });
-        update({ phase: "thinking" });
+        update({ phase: "thinking", mood: "thinking" });
         text = (await ports.transcribe(pcm, signal))?.trim();
       } finally {
         clear();
@@ -87,7 +88,7 @@ export function createTalk(ports: Ports) {
       let accepting = true;
       function emit(sentence: string) {
         if (!accepting || !current() || !sentence.trim()) return;
-        update({ phase: "reply", reply: [state.reply, sentence].filter(Boolean).join(" ") });
+        update({ phase: "reply", mood: state.mood === "thinking" ? "idle" : state.mood, reply: [state.reply, sentence].filter(Boolean).join(" ") });
         if (current()) ports.player.speak(sentence);
       }
       if (own) {
@@ -109,6 +110,15 @@ export function createTalk(ports: Ports) {
   }
   return {
     tap, stop, firstUse,
+    /** Bind only the active turn's player. Scheduling audio is not playback. */
+    playback(event: "playing" | "idle" | "unavailable") {
+      if (!active || active.signal.aborted || state.phase !== "reply") return;
+      update({ mood: event === "playing" ? "talking" : event === "idle" ? "idle" : "resting" });
+    },
+    /** Host calls this only after a confirmed write succeeds. */
+    confirmedDone() {
+      if (!disposed && state.mood === "idle" && state.phase === "reply") update({ mood: "happy" });
+    },
     getSnapshot: () => state,
     subscribe(fn: () => void) {
       listeners.add(fn);

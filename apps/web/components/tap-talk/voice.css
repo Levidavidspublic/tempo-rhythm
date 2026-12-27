@@ -83,7 +83,7 @@
 }
 .voice-view h1 {
   font: normal 475 40px/1.1 var(--font-newsreader, "Newsreader"), Georgia, serif;
-  letter-spacing: -.035em;
+  letter-spacing: -.041em;
   margin: 0;
   color: var(--ink);
 }
@@ -91,12 +91,14 @@
 .voice-meter { width: 156px; height: 184px; overflow: visible; filter: drop-shadow(0 0 5px rgb(255 255 255 / 80%)) }
 .voice-arm { transform-origin: 78px 112px; transform: rotate(-12deg) }
 @media (prefers-reduced-motion: no-preference) {
-  .voice-meter[data-phase="listening"] .voice-arm { animation: voice-tick 2.6s ease-in-out infinite alternate }
-  .voice-meter[data-phase="thinking"] .voice-arm { animation: voice-tick 1.1s ease-in-out infinite alternate }
+  .voice-meter[data-mood="listening"] .voice-arm { animation: voice-tick 2.6s ease-in-out infinite alternate }
+  .voice-meter[data-mood="talking"] .voice-arm { animation: voice-tick .8s ease-in-out infinite alternate }
+  .voice-meter[data-mood="happy"] .voice-arm { animation: voice-tick .5s ease-in-out 2 alternate }
+  .voice-meter[data-mood="thinking"] .voice-arm { animation: voice-tick 1.1s ease-in-out infinite alternate }
 }
 @keyframes voice-tick { from { transform: rotate(-19deg) } to { transform: rotate(19deg) } }
 .voice-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: auto }
-.voice-actions p {
+.voice-actions output {
   margin: 0;
   padding: 8px 20px;
   border-radius: 32px;
