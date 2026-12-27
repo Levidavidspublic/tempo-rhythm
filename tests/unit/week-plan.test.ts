@@ -1,0 +1,64 @@
+import { expect, test } from "bun:test";
+import { NextRequest } from "../../apps/web/node_modules/next/server";
+import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
+import { preview, type Source, type Draft } from "../../apps/web/lib/week/plan";
+import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
+import { week } from "../../apps/web/lib/server/ops/flow/week";
+
+const first = "2027-03-13";
+const zone = "America/New_York";
+const cal = calendar(zone);
+const tasks = Array.from({ length: 12 }, (_, i) => ({
+  id: crypto.randomUUID(), title: "Sketch " + i, minutes: 30, reason: "You chose this task.",
+}));
+const busy = tasks.slice(0, 4).map(({ title }, i) => ({
+  title, start: cal.at(shift(first, i), "09:00"), end: cal.at(shift(first, i), "11:00"),
+}));
+const source: Source = { first, zone, tasks, busy, lightFrom: null, help: [], saved: null };
+const draft: Draft = { pace: "normal", keep: tasks.map(t => t.id), drop: [], moves: {}, extra: [] };
+
+test("a week spanning a clock change leaves room around four events and honors edits", () => {
+  const { blocks, priorities } = preview(source, draft);
+  expect(priorities).toHaveLength(3);
+  expect(blocks).toHaveLength(12);
+  for (const b of blocks) {
+    expect(blocks.filter(x => x.day === b.day).length).toBeLessThanOrEqual(3);
+    expect([...busy, ...blocks].some(x => x !== b && x.start < b.end && x.end > b.start)).toBe(false);
+  }
+  const moves = { [tasks[0].id]: shift(first, 6) };
+  expect(preview(source, { ...draft, moves }).blocks.find(b => b.id === tasks[0].id)?.day).toBe(moves[tasks[0].id]);
+  const small = preview({ ...source, lightFrom: first }, draft);
+  expect(small.blocks.length).toBe(7);
+  expect(small.later.length).toBe(5);
+});
+
+test("a full day, an existing task and a missing appointment all take space", () => {
+  const fixed = [
+    { title: "Away", start: cal.at(first), end: cal.at(shift(first, 1)) },
+    { ...busy[1], task: true },
+  ];
+  const extra = [{ title: "Workshop", start: cal.at(shift(first, 2)), end: cal.at(shift(first, 3)) }];
+  const { blocks } = preview({ ...source, busy: fixed }, { ...draft, extra });
+  expect(blocks.filter(b => b.day === shift(first, 1)).length).toBeLessThanOrEqual(1);
+  expect(blocks.every(b => b.day !== first && b.day !== shift(first, 2))).toBe(true);
+});
+
+test("approved session owns the read, unsafe tasks get fixed help and invalid writes stop", async () => {
+  const owner = crypto.randomUUID();
+  const calls: unknown[] = [];
+  const send = (op: string, user: string | null) => flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
+    method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    body: JSON.stringify({ op, u: "someone else", browserZone: zone }),
+  }), week, async (_, { u, op }) => {
+    calls.push([u, op]);
+    return { ...source, tasks: [...tasks, { title: "How much ibuprofen should I take?" }, { title: "I want to kill myself" }] };
+  }, async () => user);
+  expect((await send("week.open", null)).status).toBe(403);
+  const data = await (await send("week.open", owner)).json();
+  expect(data.tasks).toHaveLength(12);
+  expect(data.help.length).toBe(2);
+  expect(calls).toEqual([[owner, "open"]]);
+  expect((await send("week.accept", owner)).status).toBe(400);
+  expect((await send("week.save", owner)).status).toBe(400);
+  expect(calls.every(([, op]) => op === "open")).toBe(true);
+});
