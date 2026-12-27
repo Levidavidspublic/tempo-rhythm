@@ -543,16 +543,16 @@ export function BringIn() {
               </section>
             ))}
           </div>
+          <Select
+            label="Where are the memories from?"
+            name="source"
+            value={source}
+            disabled={busy}
+            onChange={(e) => !asking.current && write({ source: e.target.value as Source }, "source")}
+            items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
+          />
           <div className="line">
-            <Select
-              label="Where are the memories from?"
-              name="source"
-              value={source}
-              disabled={busy}
-              onChange={(e) => !asking.current && write({ source: e.target.value as Source }, "source")}
-              items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
-            />
-            <Button ref={submit} className={done || unknown.length ? undefined : "primary self-end"} type="submit" disabled={busy || saving || reading > 0}>
+            <Button ref={submit} className={done || unknown.length ? undefined : "primary"} type="submit" disabled={busy || saving || reading > 0}>
               {busy ? "Making the list…" : reading ? "Reading your files…" : "Show me the list"}
             </Button>
             {busy && <Button onClick={cancel}>Cancel</Button>}
