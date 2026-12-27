@@ -56,7 +56,7 @@ export function Compose({ session }: { session: Session }) {
           <Words label="Card title" value={card.edit} change={words => session.edit(card.id, words)} />}
         {!!description && <Text style={hint}>{description}</Text>}
         {pending && !!repeat && <Text style={body}>
-          {card.twice ? "You wrote this twice." : "You already have this."} {repeat}. Edit the title or reject this card.
+          {card.twice ? "You wrote this twice." : "You already have this."} {repeat.replace(/[.]+$/,"")}. Edit the title or reject this card.
         </Text>}
         {!!card.why && pending && <Text style={hint}>{card.why}</Text>}
         {pending ? <View style={actions}>

@@ -31,6 +31,26 @@ function mergeCards(cards: Draft[], incoming: Waiting) {
   return [...all.values()];
 }
 
+// The server names the earlier title, not its ID. Release only the first
+// matching repeat when its last earlier source disappears. Keep unrelated
+// warnings and any later copies blocked until their own turn.
+function afterDecision(cards: Draft[], original: Draft, proposal: Proposal) {
+  const title = normalized(original.title);
+  const updated: Draft[] = cards.map(item => item.id === original.id ? proposal : item);
+  if (proposal.status === "accepted" && normalized(proposal.title) === title) return updated;
+  let present = updated.some(item => item.status === "accepted" &&
+    item.kind === original.kind && normalized(item.title) === title);
+  return updated.map(item => {
+    if (item.kind !== original.kind || item.status !== "pending") return item;
+    if (!present && item.duplicate && normalized(item.duplicate) === title) {
+      present = true;
+      return {...item,duplicate:undefined,twice:undefined};
+    }
+    if (normalized(item.title) === title) present = true;
+    return item;
+  });
+}
+
 type Workspace = {
   capture: string; coach: string; answer: string; cards: Draft[]; later: string[];
   warning?: Mode; allowed?: Mode;
@@ -215,8 +235,15 @@ export function createSession(phone: Phone) {
           ? await flow.accept(area, id, title ? { ...card.payload, title } : undefined)
           : await flow[action](area, id);
         if (proposal.id !== id) throw Error();
-        update({ cards: state.cards.map(item => item.id === id ? proposal : item) });
+        const changed = afterDecision(state.cards,card,proposal);
+        const recheck = phone.waiting && state.cards.some((item,index) =>
+          item.duplicate && item.id !== id && !changed[index].duplicate);
+        update({cards:recheck ? state.cards.map(item => item.id === id ? proposal : item) : changed});
         if (action !== "reject" && card.kind === "task") await load();
+        if (state.screen === "today" && recheck && phone.waiting) {
+          const waiting = await phone.waiting();
+          update({cards:mergeCards(state.cards,waiting)});
+        }
       }, "We couldn’t confirm that change. Reload Today to check.");
     },
     resume() {
