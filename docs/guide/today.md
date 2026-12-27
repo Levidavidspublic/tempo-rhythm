@@ -1,23 +1,20 @@
 # Today
 
 ## What this is for
-Today shows a small day you can actually do.
+Today helps you pick one small thing to do.
 
 ## Do this first
-1. Press "How are you feeling?" and pick one word.
-2. Press "Plan my day with me".
-3. Press "Make a plan".
-4. Press "Accept" if a card asks for your yes.
-5. Type a small task and press "Add task".
+1. Press "How are you feeling?" and choose the word that fits.
+2. Type one small task in the quick add box and press "Add task".
 
 ## You should now see
-Your feeling and your day sit on this one screen.
+Your task appears on Today.
 
 ## If it looks different
-- Practice shows "About today" in place of "How are you feeling?".
-- If no card appears, press "Suggest my day".
+- Already picked a feeling? Press that word to change it.
+- On a phone, scroll down to find the task box.
 
 ## Good to know
-- The coach can suggest a plan for today.
-- Nothing from that plan is saved until you press "Accept".
-- The coach never adds a task without your yes.
+- The coach can suggest a plan for your day.
+- It waits for your yes before adding those plans.
+- When you add a task yourself, it goes straight onto your list.
