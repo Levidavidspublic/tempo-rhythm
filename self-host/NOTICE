@@ -1,0 +1,6 @@
+InsForge init SQL and Deno function host files in this folder come from
+https://github.com/InsForge/InsForge (Apache License 2.0).
+Copyright 2025 Insforge Inc.
+
+They are copied so a person's own server can run the same InsForge
+database steps as the live product. See LICENSE in that repository.

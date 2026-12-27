@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# One command. Writes a dump under self-host/backups. Never prints a secret.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENV_FILE="$HERE/.env"
+[ -f "$ENV_FILE" ] || { echo "Run self-host/start first."; exit 1; }
+set -a
+. "$ENV_FILE"
+set +a
+mkdir -p "$HERE/backups"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out="$HERE/backups/tempo-${stamp}.sql"
+if docker info >/dev/null 2>&1; then
+  docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
+    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists > "$out"
+else
+  sudo docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
+    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists > "$out"
+fi
+echo "$out"
