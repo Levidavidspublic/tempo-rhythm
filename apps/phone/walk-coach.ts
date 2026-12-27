@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { expect as check, type Page } from "@playwright/test";
 import type { SQL } from "bun";
+import { messyText } from "../web/lib/ai/fakes/capture";
 import { LINES } from "../web/lib/ai/dose-lines";
 import { preview } from "./preview";
 
@@ -24,6 +25,7 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
   const resume = Promise.withResolvers<void>();
   let drop = false;
   let calls = 0;
+  let expire = false;
   await phone.route("**/*", async route => {
     const req = route.request();
     const {origin, pathname} = new URL(req.url());
@@ -31,6 +33,10 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
     if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/database/")) return route.continue();
     if (pathname.startsWith("/api/")) {
       calls++;
+      if (expire) {
+        expire = false;
+        return route.fulfill({status:401,json:{error:"session"}});
+      }
       if (drop) {
         waiting.resolve();
         await resume.promise;
@@ -63,6 +69,7 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
       await button("Start my day").click();
     }
     await today.waitFor();
+    await expect(button("Sign out")).toBeEnabled();
   }
   async function pictures(step:string) {
     for (const colorScheme of ["light","dark"] as const) {
@@ -124,13 +131,19 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
     await ask.fill("What is on my list?");
     await button("Send").click();
     await phone.getByText(/^On your list for today:.*Buy paper tape/).waitFor();
+    await expect(ask).toHaveValue("");
+    await expect(button("What’s on my list?")).toBeEnabled();
     await pictures("coach");
     console.log("Coach named the edited task");
     const count = calls;
     for (const [text, line] of [["I missed my pill", LINES.dose[0]], ["I want to kill myself", LINES.emergency[0]]] as const) {
       await ask.fill(text);
       await button("Send").click();
-      await phone.getByText(line,{exact:false}).waitFor();
+      // Each number is now a child link. Match the entire original fixed line across those elements.
+      await expect(phone.locator("body")).toContainText(line);
+      await expect(phone.getByRole("link",{name:"101"})).toHaveAttribute("href","tel:101");
+      if (line === LINES.emergency[0])
+        await expect(phone.getByRole("link",{name:"1201"})).toHaveAttribute("href","tel:1201");
     }
     assert.equal(calls,count);
     await button("Undo").click();
@@ -144,6 +157,31 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
     await button("Review").click();
     await button("Accept").click();
     await phone.getByRole("checkbox",{name:"Buy masking tape"}).waitFor();
+    await expect(button("Review")).toBeDisabled();
+    const accepted = await tasks(user);
+    await words.fill("ok so need to buy masking tape today");
+    await button("Review").click();
+    await phone.getByText(/You already have this/).waitFor();
+    await expect(button("Accept")).toBeDisabled();
+    await button("Reject").click();
+    await expect(button("Accept")).toHaveCount(0);
+    assert.deepEqual(await tasks(user),accepted);
+    console.log("Repeat Review blocked, duplicate from server disabled and rejected");
+    await words.fill("  a long thought that must stay  ");
+    expire = true;
+    await button("Review").click();
+    await login(user.email);
+    await expect(words).toHaveValue("  a long thought that must stay  ");
+    await words.fill("pick up my prescription today");
+    await button("Review").click();
+    await expect(button("Accept")).toHaveCount(1);
+    await button("Sign out").click();
+    await login(user.email);
+    await expect(words).toHaveValue("");
+    await expect(button("Accept")).toHaveCount(1);
+    await button("Reject").click();
+    await expect(button("Accept")).toHaveCount(0);
+    console.log("Same-account reauthentication restored words, logout cleared drafts, pending card restored");
     await button("Sign out").click();
     await login(other.email);
     await expect(words).toHaveValue("");
@@ -161,5 +199,28 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
     assert(!(await tasks(other)).includes("Buy masking tape"));
     assert((await tasks(user)).includes("Buy masking tape"));
     console.log("Second account has its own tasks, answer and drafts");
+    await button("Capture").click();
+    const personal = await tasks(other);
+    await words.fill("need to buy masking tape today and measure the wall. order more insulin");
+    await button("Review").click();
+    await expect(button("Accept")).toHaveCount(3);
+    await expect(phone.locator("body")).not.toContainText("Quick add");
+    await button("Coach").click();
+    await button("What’s on my list?").click();
+    await button("Send").click();
+    await expect(button("Sign out")).toBeEnabled();
+    await expect(ask).toHaveValue("");
+    await phone.getByText(/^On your list for today:.*Measure the wall/).waitFor();
+    await button("Capture").click();
+    await words.fill(messyText);
+    await button("Review").click();
+    await phone.getByText("Dentist",{exact:true}).waitFor();
+    await expect(phone.locator('[data-variant="default"]')).toHaveCount(1);
+    await expect(phone.locator("body")).not.toContainText(/starts at ms|due at ·|due on ·|page type ·|body ·|do on ·/i);
+    await phone.getByText("Dentist",{exact:true}).scrollIntoViewIfNeeded();
+    await pictures("dates");
+    assert.deepEqual(await tasks(other),personal);
+    console.log("Mixed errands, independent Coach history, one primary action and readable dates");
+
   } finally { resume.resolve(); await phone.close(); }
 }
