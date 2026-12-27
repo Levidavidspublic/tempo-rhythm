@@ -21,7 +21,7 @@ export function Compose({ session }: { session: Session }) {
   useEffect(() => {
     if (!Number.isFinite(next)) return;
     const timer = setTimeout(() => refreshClock(tick => tick + 1),
-      Math.min(2147483647, Math.max(0, next - Date.now())));
+      Math.min(2147483647, next - now));
     return () => clearTimeout(timer);
   }, [next, now]);
   const first = cards.find(card => card.status === "pending" && now < expiresAt(card) && !duplicate(card,cards));
