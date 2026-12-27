@@ -82,3 +82,25 @@
   outline: 2px solid var(--tp-accent);
   outline-offset: 2px;
 }
+
+.tf[data-tempo-flow] .updates-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.tf[data-tempo-flow] .updates-layout .updates-now {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+@media (min-width: 64rem) {
+  .tf[data-tempo-flow] .updates-layout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: calc(2 * var(--gap));
+  }
+  .tf[data-tempo-flow] .updates-layout .updates-every {
+    margin-block-start: 0;
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+}

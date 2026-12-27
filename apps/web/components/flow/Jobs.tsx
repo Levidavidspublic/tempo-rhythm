@@ -5,7 +5,7 @@ import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { HelpFirst, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { ProposalCard } from "./ProposalCard";
-import { Area, Button, Empty, Field, Form, useFlow } from "./ui";
+import { Area, Button, Empty, Field, Form, Loading, Problem, useFlow } from "./ui";
 
 const labels = {
   waiting: "Waiting for your yes",
@@ -26,6 +26,64 @@ type Job = TeamJob & {
   pauseReason?: string;
   deferred?: boolean;
 };
+
+type Row = Pick<Job, "id" | "status" | "parent" | "asking">;
+
+export function orderedJobs<T extends Row>(jobs: T[], pending: ReadonlySet<string | null>) {
+  const asks = new Set(jobs.filter((job) => job.asking).map((job) => job.parent));
+  const rank = ({ id, status }: Row) => {
+    if (asks.has(id) || status === "waiting" || pending.has(id)) return 0;
+    return status === "running" || status === "paused" ? 1 : 2;
+  };
+  return jobs.filter((job) => !job.parent).sort((a, b) => rank(a) - rank(b));
+}
+
+export function JobSteps({ plan, status, completed }: Pick<Job, "plan" | "status" | "completed">) {
+  const [open, setOpen] = useState(false);
+  const words = (step: PlanStep) => (typeof step === "string" ? step : step.text);
+  const running = status === "running";
+  const next = completed + Number(running);
+  const count = `${completed} of ${plan.length} ${plan.length === 1 ? "step" : "steps"} finished`;
+  const list = (start: number, end: number) => (
+    <ol start={start + 1}>
+      {plan.slice(start, end).map((step, index) => (
+        <li key={index}>
+          <bdi>{words(step)}</bdi>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <>
+      {running && (
+        <p>
+          {plan[completed] ? (
+            <>
+              <strong>
+                Step {next} of {plan.length}
+              </strong>{" "}
+              · <bdi>{words(plan[completed])}</bdi>
+            </>
+          ) : (
+            "Checking the draft"
+          )}
+        </p>
+      )}
+      {next < plan.length && list(next, plan.length)}
+      {status !== "waiting" &&
+        (completed ? (
+          <>
+            <Button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? "Hide" : "Show"} · {count}
+            </Button>
+            {open && list(0, completed)}
+          </>
+        ) : (
+          <p className="quiet">{count}</p>
+        ))}
+    </>
+  );
+}
 
 /** The jobs, with the one that another screen chose. It can be older than the list, or gone. */
 export async function withChosen<T extends { id: string }>(
@@ -55,6 +113,8 @@ function JobList() {
   const [gone, setGone] = useState(false);
   const [offline, setOffline] = useState(false);
   const target = useRef<HTMLElement>(null);
+  const forms = useRef<HTMLDivElement>(null);
+  const created = useRef("");
   const shown = useRef("");
   const generation = useRef(0);
   const refresh = useCallback(async () => {
@@ -98,6 +158,15 @@ function JobList() {
     target.current.scrollIntoView({ block: "start" });
   }, [jobs, chosen]);
 
+  useEffect(() => {
+    if (!created.current || !jobs?.some(({ id }) => id === created.current)) return;
+    const job = document.getElementById(`plan-${created.current}`);
+    if (!job) return;
+    created.current = "";
+    (job.querySelector<HTMLElement>("h2[tabindex]") ?? job).focus({ preventScroll: true });
+    job.scrollIntoView({ block: "start" });
+  }, [jobs]);
+
   const working = jobs?.some((item) => item.status === "running");
   useEffect(() => {
     if (!working) return;
@@ -116,12 +185,14 @@ function JobList() {
         return send({ id: input.id, version: fresh.run.version });
       });
       generation.current++;
+      if (op === "start") created.current = updated.id;
       setJobs((items) => [updated, ...(items ?? []).filter((j) => j.id !== updated.id)]);
     } finally {
       await refresh();
     }
   }
 
+  const pending = new Set(cards.filter((card) => card.status === "pending").map((card) => card.from.id));
   return (
     <>
       {gone && (
@@ -129,125 +200,127 @@ function JobList() {
           <p>This job no longer exists..</p>
         </section>
       )}
-      <HelpFirst>
-        <Form
-          clear
-          label="Plan this job"
-          submit={(data) =>
-            change("start", {
-              goal: data.get("goal"),
-              doneWhen: data.get("doneWhen") || undefined,
-              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            })
-          }
-        >
-          <Area
-            label="What can I work on?"
-            rows={2}
-            name="goal"
-            required
-            maxLength={500}
-            placeholder="Draft a checklist for the garden"
-          />
-          <Field label="What would feel complete? (optional)" name="doneWhen" maxLength={1000} />
-          <p className="quiet">
-            Check the plan first. Once you approve, I can use your chats and sources to draft a
-            page, even with this tab closed.
-          </p>
-        </Form>
-      </HelpFirst>
       {offline && (
-        <section>
-          <p role="alert">I couldn’t refresh your jobs.</p>
-          <Button onClick={refresh}>Try again</Button>
-        </section>
+        <Problem action={{ label: "Try again", onClick: refresh }}>
+          I couldn’t refresh your jobs.
+        </Problem>
       )}
-      {!offline && !jobs && <Empty>Looking for your jobs…</Empty>}
-      {jobs?.length === 0 && <Empty>Your plans will appear here.</Empty>}
-      <TeamForm start={(input) => change("start", input)} />
-      {jobs?.map((job) => {
-        // An agent's job stands inside its team.
-        if (job.parent) return null;
-        if (job.team)
-          return (
-            <JobTeam
-              key={job.id}
-              job={job}
-              jobs={jobs}
-              cards={cards}
-              chosen={chosen}
-              target={target}
-              refresh={() => void refresh()}
-              act={(op, { id, version, status }, more) =>
-                run(() => change(op, { id, version, ...more }, status))
-              }
-            />
-          );
-        const { id, version, status, plan, completed } = job;
-        // Older plans only saved the specific warning.
-        const detail = job.limitation?.startsWith(capabilities)
-          ? job.limitation.slice(capabilities.length).trim()
-          : job.limitation;
-        const act = (op: string) => run(() => change(op, { id, version }, status));
-        return (
-          <section
-            className="job"
-            key={id}
-            aria-label={job.goal}
-            ref={id === chosen ? target : undefined}
-            tabIndex={id === chosen ? -1 : undefined}
-          >
-            <div>
-              <output className="job-state">{labels[status]}</output>
-              {status === "paused" && (
-                <output>
-                  <bdi>{job.pauseReason || "I couldn’t finish this job."}</bdi>{" "}
-                  {completed === plan.length && "Resume to check the saved answers again."}
-                </output>
-              )}
-              <h2 dir="auto">{job.goal}</h2>
-              {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
-            </div>
-            <p>{capabilities}</p>
-            {detail && <p>{detail}</p>}
-            <ol>
-              {plan.map((step, i) => (
-                <li key={i}>
-                  <bdi>{typeof step === "string" ? step : step.text}</bdi>
-                  {i < completed && <strong> · Finished</strong>}
-                </li>
-              ))}
-            </ol>
-            {status !== "waiting" && (
-              <p className="quiet">
-                {completed} of {plan.length} {plan.length === 1 ? "step" : "steps"} finished
-              </p>
-            )}
-            {status === "waiting" && (
-              <>
-                <Button className="primary" onClick={() => act("approve")}>
-                  Approve plan
-                </Button>
-                <Button onClick={() => act("stop")}>Not now</Button>
-              </>
-            )}
-            {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
-            {(status === "stopped" || status === "paused") && (
-              <Button onClick={() => act("resume")}>
-                {job.deferred ? "Review plan" : "Resume"}
+      {!offline && !jobs && <Loading retry={refresh}>Looking for your jobs…</Loading>}
+      <div className="jobs-layout">
+        <div className="stack">
+          {jobs?.length === 0 && <Empty>Describe a job to see a plan before any work starts.</Empty>}
+          {!!jobs?.length && (
+            <div className="jobs-jump">
+              <Button className="link" onClick={() => forms.current?.querySelector("textarea")?.focus()}>
+                Plan a new job
               </Button>
-            )}
-            {cards
-              .filter((card) => card.from.id === id)
-              .map((card) => (
-                <div key={card.id}>
-                  <ProposalCard proposal={card} area="jobs" onChange={() => void refresh()} />
-                  <ReplyHelp text={String(card.payload.body ?? "")} />
-                </div>
-              ))}
-          </section>
-        );
-      })}
+            </div>
+          )}
+          {jobs &&
+            orderedJobs(jobs, pending).map((job) => {
+              if (job.team)
+                return (
+                  <JobTeam
+                    key={job.id}
+                    job={job}
+                    jobs={jobs}
+                    cards={cards}
+                    chosen={chosen}
+                    target={target}
+                    refresh={() => void refresh()}
+                    act={(op, { id, version, status }, more) =>
+                      run(() => change(op, { id, version, ...more }, status))
+                    }
+                  />
+                );
+              const { id, version, status, plan, completed } = job;
+              // Older plans only saved the specific warning.
+              const detail = job.limitation?.startsWith(capabilities)
+                ? job.limitation.slice(capabilities.length).trim()
+                : job.limitation;
+              const act = (op: string) => run(() => change(op, { id, version }, status));
+              return (
+                <section
+                  className="job"
+                  key={id}
+                  id={`plan-${id}`}
+                  aria-label={job.goal}
+                  data-chosen={id === chosen || undefined}
+                  ref={id === chosen ? target : undefined}
+                  tabIndex={-1}
+                >
+                  <div>
+                    <output className="job-state">{labels[status]}</output>
+                    {status === "paused" && (
+                      <output>
+                        <bdi>{job.pauseReason || "I couldn’t finish this job."}</bdi>{" "}
+                        {completed === plan.length && "Resume to check the saved answers again."}
+                      </output>
+                    )}
+                    <h2 dir="auto">{job.goal}</h2>
+                    {job.doneWhen && <p dir="auto">{job.doneWhen}</p>}
+                  </div>
+                  {status === "waiting" && <p className="quiet">{capabilities}</p>}
+                  {detail && <p>{detail}</p>}
+                  {status !== "done" && <JobSteps plan={plan} completed={completed} status={status} />}
+                  {status === "waiting" && (
+                    <div className="line">
+                      <Button className="primary" onClick={() => act("approve")}>
+                        Approve plan
+                      </Button>
+                      <Button onClick={() => act("stop")}>Not now</Button>
+                    </div>
+                  )}
+                  {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
+                  {(status === "stopped" || status === "paused") && (
+                    <Button onClick={() => act("resume")}>
+                      {job.deferred ? "Review plan" : "Resume"}
+                    </Button>
+                  )}
+                  {cards
+                    .filter((card) => card.from.id === id)
+                    .map((card) => (
+                      <div key={card.id}>
+                        <ProposalCard proposal={card} area="jobs" onChange={() => void refresh()} />
+                        <ReplyHelp text={String(card.payload.body ?? "")} />
+                      </div>
+                    ))}
+                  {status === "done" && <JobSteps plan={plan} completed={completed} status={status} />}
+                </section>
+              );
+            })}
+        </div>
+        <div ref={forms} className="stack">
+          <HelpFirst>
+            <Form
+              clear
+              label="Plan this job"
+              submit={(data) =>
+                change("start", {
+                  goal: data.get("goal"),
+                  doneWhen: data.get("doneWhen") || undefined,
+                  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                })
+              }
+            >
+              <Area
+                label="What can I work on?"
+                rows={2}
+                name="goal"
+                required
+                maxLength={500}
+                placeholder="Draft a checklist for the garden"
+              />
+              <Field label="What would feel complete? (optional)" name="doneWhen" maxLength={1000} />
+              <p className="quiet">
+                After you approve, I can draft a page from your chats and sources, even with this tab
+                closed.
+              </p>
+            </Form>
+          </HelpFirst>
+          <TeamForm start={(input) => change("start", input)} />
+        </div>
+      </div>
     </>
   );
 }
