@@ -21,7 +21,7 @@ import {
   type NeedsYouJob,
 } from "../../rooms/needs-you";
 import { readBodyLimited } from "../read-body";
-import { agents as agentsOp, tools as agentTools } from "./agents";
+import { agents as agentsOp } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
 import { appCall, type AppRequest, type Reviewed, reviewedTools } from "./room-apps";
 import { builtinAdapter } from "./room-adapters/builtin";
@@ -33,7 +33,7 @@ import {
   verifySignature,
   webhookAdapter,
 } from "./room-adapters/webhook";
-import { autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
+import { acceptBrief, autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
 import {
   type AgentKind,
   APPROVAL_REASONS,
@@ -756,6 +756,10 @@ export async function decideApproval(
   const ap = out.approval as RoomApproval | null;
   if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
+  if (ap.reason === "plan" && p.briefSuggestion) {
+    if (input.decision === "approved") await acceptBrief(u, ap.room_id, p.briefSuggestion, deps.db);
+    return { ok: true, decision: input.decision, results: [], followUps: [] };
+  }
   const to = typeof p.to === "string" ? p.to : null;
   const from = typeof p.from === "string" ? p.from : null;
   // The agent the card is about: the one that would act, else the agent that asked.
@@ -993,12 +997,7 @@ export const e2eAgents = (env: Record<string, string | undefined> = process.env)
 
 /** What the "New room" form can offer: the reviewed Executor tools, and the test agent in e2e mode. */
 export function roomOptions(env: Record<string, string | undefined> = process.env): Input {
-  let tools: { path: string; read: boolean }[] = [];
-  try {
-    tools = agentTools(env.TEMPO_AGENT_TOOLS).map((t) => ({ path: t.path, read: t.read }));
-  } catch {
-    tools = [];
-  }
+  const tools = reviewedTools(env).map(({ path, read }) => ({ path, read }));
   return { tools, fake: e2eAgents(env) };
 }
 

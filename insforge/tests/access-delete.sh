@@ -6,11 +6,23 @@ export LC_ALL=C
 unset PGHOSTADDR PGSERVICE
 export PATH="${PG_BIN:-/usr/lib/postgresql/16/bin}:$PATH"
 export PGPORT="${TEMPO_WALK_PG_PORT:-55578}" PGUSER=postgres PGDATABASE=postgres
-PGHOST=$(mktemp -d)
+tmp_root=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
+readonly tmp_root
+cleanup() {
+  local status=$?
+  if [[ -n ${PGHOST:-} && $PGHOST == "$tmp_root"/tempo.?????????? && ${PGHOST%/*} == "$tmp_root" ]]; then
+    if [[ ! -f $PGHOST/data/postmaster.pid ]] || pg_ctl -D "$PGHOST/data" -m fast -w stop >/dev/null; then
+      rm -rf -- "$PGHOST" || :
+    fi
+  fi
+  exit "$status"
+}
+PGHOST=$(mktemp -d "$tmp_root/tempo.XXXXXXXXXX")
+trap cleanup EXIT
+readonly PGHOST
 export PGHOST
 initdb -U postgres -A trust -E UTF8 -D "$PGHOST/data" >/dev/null
 pg_ctl -D "$PGHOST/data" -o "-h '' -k $PGHOST -p $PGPORT" -l "$PGHOST/server.log" -w start >/dev/null
-trap 'pg_ctl -D "$PGHOST/data" -m fast stop >/dev/null' EXIT
 
 sql() { psql -X -qAt -v ON_ERROR_STOP=1 "$@"; }
 migrate() { sql -1 -c 'set role project_admin' -f "$1" >/dev/null 2>"$PGHOST/out" || { cat "$PGHOST/out"; exit 1; }; }
@@ -62,7 +74,7 @@ echo "ok two admins at one moment: one stays"
 # While a deletion holds the row, the server's look does not wait for it. It says that the row is there, and no more.
 sql -c "insert into auth.users(email,email_verified) values('looked@example.invalid',true)"
 id=$(sql -c "select id from auth.users where email='looked@example.invalid'")
-look() { sql -c "set role project_admin" -c "select r::text from flow_access('00000000-0000-0000-0000-000000000000','person_here','{\"id\":\"$id\"}') r"; }
+look() { sql -c "set statement_timeout='5s'; set role project_admin" -c "select r::text from flow_access('00000000-0000-0000-0000-000000000000','person_here','{\"id\":\"$id\"}') r"; }
 [ "$(look)" = '{"here": true}' ]
 mkfifo "$PGHOST/hold"
 sql <"$PGHOST/hold" >"$PGHOST/first" 2>&1 & first=$!

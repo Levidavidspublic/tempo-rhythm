@@ -35,7 +35,7 @@ const nextConfig: NextConfig = {
   env: { TEMPO_BUILD_REVISION: buildRevision() },
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
-  transpilePackages: ["@tempo/ui", "@tempo/mock-data", "@tempo/types", "@tempo/utils"],
+  transpilePackages: ["@tempo/ui", "@tempo/types", "@tempo/utils"],
   async redirects() {
     return [
       { source: "/page1", destination: "/dashboard", permanent: false },

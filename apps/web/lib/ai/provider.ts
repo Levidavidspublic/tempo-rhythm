@@ -2,6 +2,7 @@
 // Native fetch to OpenAI-compatible endpoints. No vendor SDK (HARD_RULES §2).
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
+import { pictureModels } from "../guide/models";
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
 import { markOf } from "./dose-lines";
 import { wholeSentences } from "./cut";
@@ -10,8 +11,14 @@ import { costOf, priceFor } from "./prices";
 export type Intensity = "fast" | "think" | "super";
 export const INTENSITIES: readonly Intensity[] = ["fast", "think", "super"];
 
+export type Picture = { type: "image/png" | "image/jpeg" | "image/webp"; data: string };
 /** `own`: the person's words in `content` that route() let through (dose.ts). They go out as typed, and `own` itself is never sent. */
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string; own?: string };
+export type ChatMessage =
+  | { role: "system" | "user" | "assistant"; content: string; own?: string; picture?: never }
+  | { role: "user"; content: string; own?: string; picture: Picture };
+
+const hasPicture = (input: ChatInput) => input.messages.some((m) => m.picture !== undefined);
+
 
 export type ChatInput = {
   userId: string;
@@ -145,7 +152,15 @@ export function buildChatBody(
   const s = INTENSITY_SETTINGS[input.intensity];
   const body: Record<string, unknown> = {
     model,
-    messages: input.messages,
+    messages: input.messages.map(({ role, content, picture }) => {
+      if (!picture) return { role, content };
+      if (role !== "user" || !["image/jpeg", "image/png", "image/webp"].includes(picture.type) ||
+          !picture.data || /[^A-Za-z0-9+/=]/.test(picture.data)) throw new ProviderError("bad_request");
+      return { role, content: [
+        { type: "text", text: content },
+        { type: "image_url", image_url: { url: `data:${picture.type};base64,${picture.data}` } },
+      ] };
+    }),
     max_tokens: input.maxTokens ?? s.maxTokens,
   };
   if (withReasoning) body.reasoning_effort = s.reasoningEffort;
@@ -166,6 +181,31 @@ function retryable(e: ProviderError): boolean {
 
 type Sent = { ok: true; json: unknown } | { ok: false; error: ProviderError; detail: string };
 
+// Count bytes as they arrive, including for responses without a length header.
+const MAX_REPLY_BYTES = 5 * 1024 * 1024;
+async function readReply(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let left = response.ok ? MAX_REPLY_BYTES : 2048;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      if (value.byteLength > left || (!response.ok && value.byteLength === left)) {
+        void reader.cancel().catch(() => {});
+        if (response.ok) throw new ProviderError("bad_response");
+        return text + decoder.decode(value.subarray(0, left));
+      }
+      left -= value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function postOnce(
   deps: ProviderDeps,
   ep: Endpoint,
@@ -173,7 +213,10 @@ async function postOnce(
   body: unknown,
   timeoutMs: number,
   signal?: AbortSignal,
+  picture = false,
 ): Promise<Sent> {
+  // Stopped before it went out, or in the wait before a second try.
+  signal?.throwIfAborted();
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -194,16 +237,22 @@ async function postOnce(
       cache: "no-store",
     });
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
+      if (picture) {
+        void res.body?.cancel().catch(() => {});
+        return { ok: false, error: errorFor(res.status), detail: "" };
+      }
+      const detail = await readReply(res).catch(() => "");
       return { ok: false, error: errorFor(res.status), detail: detail.slice(0, 500) };
     }
     try {
-      return { ok: true, json: await res.json() };
-    } catch {
+      return { ok: true, json: JSON.parse(await readReply(res)) };
+    } catch (e) {
+      // Stopped, or too slow, in the middle of the answer.
+      if (ctrl.signal.aborted) throw e;
       return { ok: false, error: new ProviderError("bad_response", res.status), detail: "" };
     }
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (signal?.aborted && !picture) throw e;
     if (timedOut) return { ok: false, error: new ProviderError("timeout"), detail: "" };
     return { ok: false, error: new ProviderError("unavailable"), detail: "" };
   } finally {
@@ -239,12 +288,13 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
   const cut = choice?.finish_reason === "length";
   const content = choice?.message?.content ?? (cut ? "" : undefined);
   if (typeof content !== "string") throw new ProviderError("bad_response");
-  const tin = Number(c.usage?.prompt_tokens);
-  const tout = Number(c.usage?.completion_tokens);
+  const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
+  // Half a count is no count: the budget then charges all that was set aside.
+  const counted = Number.isFinite(tin) && Number.isFinite(tout);
   return {
     text: content,
-    tokensIn: Number.isFinite(tin) ? tin : 0,
-    tokensOut: Number.isFinite(tout) ? tout : 0,
+    tokensIn: counted ? tin : 0,
+    tokensOut: counted ? tout : 0,
     ...(cut && { cut }),
   };
 }
@@ -253,7 +303,13 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   const price = priceFor(model);
   const timeoutMs = INTENSITY_SETTINGS[input.intensity].timeoutMs;
   let withReasoning = price.reasoning && input.once?.intensityApplied !== false;
-  let sent = await (input.once ? postOnce : postWithRetry)(deps, ep, "/chat/completions", buildChatBody(input, model, withReasoning), timeoutMs, input.signal);
+  const picture = hasPicture(input);
+  const body = buildChatBody(input, model, withReasoning);
+  let sent = picture || input.once
+    ? await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal, picture)
+    : await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
+  if (picture && (!sent.ok || input.signal?.aborted))
+    throw sent.ok ? new ProviderError("unavailable") : sent.error;
   // The endpoint refused the intensity field: drop it once and say so on the answer.
   if (!input.once && !sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
     withReasoning = false;
@@ -278,11 +334,19 @@ export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Pro
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL;
   if (!model) throw new ProviderError("no_provider");
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
+  // Pictures never enter the retry, fallback or custom-endpoint paths.
+  if (hasPicture(input)) {
+    const endpoint = builtinEndpoints(deps.env).find((ep) => ep.provider === "deepinfra");
+    if (own || !endpoint || !pictureModels.includes(model)) throw new ProviderError("no_provider");
+    if (input.signal?.aborted) throw new ProviderError("unavailable");
+    return chatOn(deps, endpoint, input, model);
+  }
+  const wrongPlace = (ep: Endpoint) => input.once !== undefined && ep.provider !== input.once.provider;
+  if (own && wrongPlace(own)) throw new ProviderError("no_provider");
   // BYOK: the user's own key only, never a silent switch to Amit's keys.
   if (own) return chatOn(deps, own, input, model);
-  const all = builtinEndpoints(deps.env);
-  if (all.length === 0) throw new ProviderError("no_provider");
-  const endpoints = input.once ? [all.find((ep) => ep.provider === input.once?.provider) ?? all[0]] : all;
+  const endpoints = builtinEndpoints(deps.env).filter((ep) => !wrongPlace(ep));
+  if (endpoints.length === 0) throw new ProviderError("no_provider");
   let last: unknown = null;
   for (const ep of endpoints) {
     try {

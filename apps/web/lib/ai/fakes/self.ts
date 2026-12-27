@@ -86,7 +86,7 @@ export function fakeStep(messages: readonly ChatMessage[]): string | null {
 
 let count = 0;
 /** The fake provider picks its text by a tag in the prompt. An answer that depends on the prompt gets a tag of its own. */
-async function withReply(reply: string, messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>): Promise<string> {
+async function withReply<T>(reply: string, messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<T>): Promise<T> {
   const tag = `tool:self-${++count}`;
   const replies = FAKE_REPLIES as Record<string, string>;
   replies[tag] = reply;
@@ -96,7 +96,7 @@ async function withReply(reply: string, messages: ChatMessage[], ask: (messages:
     delete replies[tag];
   }
 }
-export const withFakePlan = (messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>) => withReply(fakePlan(messages), messages, ask);
+export const withFakePlan = <T>(messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<T>) => withReply(fakePlan(messages), messages, ask);
 export function withFakeStep(messages: ChatMessage[], ask: (messages: ChatMessage[]) => Promise<string>) {
   const reply = fakeStep(messages);
   return reply ? withReply(reply, messages, ask) : ask(messages);

@@ -1,6 +1,8 @@
 "use client";
 // Room screens (contract P14): the agents in a room. Each shows a dot and a word for its status
 // (the word carries the meaning; the dot is extra). Stop shows only while that agent works.
+import { ItemGroup, Item } from "@/components/ui/item";
+import { RoomFace } from "./RoomFace";
 import { useId, useState } from "react";
 import { Button } from "@/components/flow/ui";
 import { AddAgent, AgentEditor } from "./AgentSetup";
@@ -13,7 +15,7 @@ export function AgentStatusBadge({ status }: { status: RoomAgent["status"] }) {
   const s = statusOf(status);
   return (
     <span
-      className="tp-xs"
+      className="quiet text-sm"
       data-component="AgentStatus"
       data-status={s}
       style={{ display: "inline-flex", alignItems: "center", gap: "var(--tp-space-1, 4px)" }}
@@ -47,55 +49,34 @@ export function AgentStrip({ roomId, agents, stopping = [], onStop, onSaved }: A
           {t("rooms.noAgents")}
         </p>
       ) : (
-        <ul
-          style={{
-            listStyle: "none",
-            margin: 0,
-            padding: 0,
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "var(--tp-space-2, 8px)",
-          }}
-        >
+        <ItemGroup>
           {agents.map((a) => (
-            <li
-              key={a.handle}
-              data-handle={a.handle}
-              className="room-member"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "var(--tp-space-2, 8px)",
-                padding: "var(--tp-space-2, 8px) var(--tp-space-3, 12px)",
-                minWidth: 0,
-                maxWidth: "100%",
-              }}
-            >
-              <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
+            <Item role="listitem" key={a.handle} data-handle={a.handle} className="room-member">
+              <RoomFace handle={a.handle} />
+              <span className="room-identity">
                 <span className="tp-small" style={{ fontWeight: 600, overflowWrap: "anywhere" }}>
                   {a.display_name}
                 </span>
-                <span className="tp-xs tp-muted" dir="ltr" style={{ overflowWrap: "anywhere" }}>
+                <span className="quiet text-sm" dir="ltr" style={{ overflowWrap: "anywhere" }}>
                   @{a.handle}
                 </span>
+                <span className="quiet text-sm">{a.role || "No role yet"}</span>
               </span>
-              <span>{a.role || "No role yet"}</span>
               <AgentStatusBadge status={a.status} />
               {statusOf(a.status) === "working" ? (
-                <button
+                <Button
                   type="button"
-                  className="tp-btn tp-btn--sm"
                   data-action="stop"
                   aria-label={t("rooms.stopAgent").replace("{handle}", a.handle)}
                   disabled={stopping.includes(a.handle)}
                   onClick={() => onStop(a.handle)}
                 >
                   {t("rooms.stop")}
-                </button>
+                </Button>
               ) : null}
               {onSaved && (
                 <Button
+                  className="text"
                   aria-expanded={editing === a.handle}
                   aria-label={`Set up @${a.handle}`}
                   onClick={() => setEditing(editing === a.handle ? "" : a.handle)}
@@ -113,9 +94,9 @@ export function AgentStrip({ roomId, agents, stopping = [], onStop, onSaved }: A
                   }}
                 />
               )}
-            </li>
+            </Item>
           ))}
-        </ul>
+        </ItemGroup>
       )}
       {roomId && onSaved && (
         <AddAgent

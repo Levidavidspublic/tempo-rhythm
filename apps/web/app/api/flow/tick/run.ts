@@ -1,5 +1,7 @@
+import { rpc, type Rpc } from "@/lib/server/ops/connect";
+import { executor } from "@/lib/server/ops/executor";
 import { jobsTick } from "@/lib/server/ops/flow/jobs";
-import { reachTick } from "@/lib/server/ops/flow/reach";
+import { reachTick, SERVER } from "@/lib/server/ops/flow/reach";
 import { updatesTick } from "@/lib/server/ops/flow/updates";
 
 type Work = (now: number) => Promise<unknown>;
@@ -9,8 +11,11 @@ type Areas = { reach: Work; jobs: Work; updates: Work };
 /** Wakes the three areas with the same moment. One that fails does not stop the others. */
 export async function runTick(
   now: number,
-  work: Areas = { reach: reachTick, jobs: jobsTick, updates: updatesTick }
+  work: Areas = { reach: reachTick, jobs: jobsTick, updates: updatesTick },
+  db: Rpc = rpc
 ) {
+  // Retire connections even when nobody uses Executor. Keep the public tick reply unchanged.
+  const cleanup = executor(SERVER, db).cleanup();
   const [reach, jobs, updates] = await Promise.all(
     [work.reach, work.jobs, work.updates].map((step) =>
       step(now).then(
@@ -19,6 +24,7 @@ export async function runTick(
       )
     )
   );
+  await cleanup;
   return { ok: [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
 }
 

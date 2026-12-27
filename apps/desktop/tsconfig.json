@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
     "outDir": "dist",
     "rootDir": ".",
     "strict": true,
@@ -13,6 +13,6 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["core/**/*.ts", "linux/**/*.ts", "win/**/*.ts"],
+  "include": ["core/**/*.ts", "linux/**/*.ts", "mac/**/*.ts", "win/**/*.ts"],
   "exclude": ["dist", "test", "node_modules"]
 }

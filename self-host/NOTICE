@@ -3,4 +3,9 @@ https://github.com/InsForge/InsForge (Apache License 2.0).
 Copyright 2025 Insforge Inc.
 
 They are copied so a person's own server can run the same InsForge
-database steps as the live product. See LICENSE in that repository.
+database steps as the live product. See LICENSE-InsForge in this folder.
+
+The bundled files are functions/server.ts, functions/worker-template.js
+and insforge-init/. Tempo supplies local Compose settings and startup
+scripts separately. The database settings in jwt.sql target the database
+selected at initialization.

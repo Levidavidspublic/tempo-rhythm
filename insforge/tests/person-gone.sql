@@ -16,6 +16,8 @@ select c.oid::regclass,a.attname,'c',1
 from pg_class c join pg_attribute a on a.attrelid=c.oid
 where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
   and a.attname='user_id' and not a.attisdropped
+  -- The retirement queue survives deletion. Check both owners separately below.
+  and c.relname not in ('executor_retired','executor_retired_undo')
   and not exists (select from person_links l where l.relation=c.oid and l.col=a.attname);
 
 -- These server-only revokes must survive even a successful cascade.
@@ -62,6 +64,8 @@ declare
   cols text;
   n_gone int;
   n_kept int;
+  retired record;
+  queued jsonb;
 begin
   insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,
     authorization_endpoint,token_endpoint,code_challenge_s256,created_at,updated_at)
@@ -131,7 +135,8 @@ begin
       values(u,'Fixture',repeat(md5(u::text),2),'tmcp_abc',1,1);
     insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
       values(u,'executor','connected','https://app.invalid/mcp','https://app.invalid',client,1,1,1) returning id into conn;
-    insert into public.connection_secrets(user_id,connection_id,key_version,created_at,updated_at) values(u,conn,1,1,1);
+    insert into public.connection_secrets(user_id,connection_id,access_token_cipher,key_version,created_at,updated_at)
+      values(u,conn,'fixture-'||u,1,1,1);
     insert into public.connection_limits(user_id,created_at,updated_at) values(u,1,1);
     insert into public.connection_calls(user_id,connection_id,kind,outcome,created_at,updated_at)
       values(u,conn,'tool_call','ok',1,1);
@@ -176,6 +181,7 @@ begin
       values(u,'scrypt$1$1$1$fixture$fixture',1,1);
     insert into public.ai_holds(user_id,app,day,usd,created_at) values(u,'tempo',current_date,0,1);
     insert into public.update_settings(user_id,created_at,updated_at) values(u,1,1);
+    insert into public.jobs_team_plans(user_id,key) values(u,gen_random_uuid());
     insert into public.agent_updates(user_id,who_kind,who_id,who_key,name,kind,run,body,at,once_key,created_at,updated_at)
       values(u,'job',job,'job','Job','start','run','Hi',1,'once',1,1);
     insert into public.connect_jobs(user_id,task_id,connection_id,path,input,state)
@@ -200,12 +206,17 @@ begin
       insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
         select id,user_id,current_date,1 from public.tasks where user_id=u limit 1;
     end if;
-    -- insforge/undo/self_1-import.sql sets these tables aside with their rows. A deleted person leaves those too.
-    foreach live in array array['self_imports','self_words','self_items','self_plans']::name[] loop
+    -- A full rollback keeps additional tables. Seed each retained copy in
+    -- parent-first order so it faces the same two-person checks as live data.
+    foreach live in array array['self_imports','self_words','self_items','self_plans',
+        'rooms','room_agents','room_messages','room_rules','room_briefs','room_approvals',
+        'ai_keys','ai_usage','connect_jobs','connect_skills','flow_proposals','today_fresh',
+        'outreach_settings','coach_outreach','push_subscriptions','harness_runs','harness_steps',
+        'habit_entries','page_tasks']::name[] loop
       for aside in select oid::regclass as relation,oid from pg_class where relnamespace='public'::regnamespace and relkind='r'
-          and relname ~ ('^_to_delete_'||live||'_[0-9]+$') loop
+          and relname ~ ('^_to_delete_'||live||'(_[0-9]+)?$') loop
         select string_agg(quote_ident(a.attname),',') into cols from pg_attribute a
-          where a.attrelid=aside.oid and a.attnum>0 and not a.attisdropped
+          where a.attrelid=aside.oid and a.attnum>0 and not a.attisdropped and a.attidentity=''
             and exists(select from pg_attribute b where b.attrelid=format('public.%I',live)::regclass and b.attname=a.attname and not b.attisdropped);
         execute format('insert into %s(%s) select %s from public.%I where user_id=$1',aside.relation,cols,cols,live) using u;
       end loop;
@@ -229,6 +240,14 @@ begin
   end loop;
   raise notice 'Seeded both people across % account links', (select count(*) from person_links);
 
+  assert (to_regclass('public.executor_retired') is null) <> (to_regclass('public.executor_retired_undo') is null);
+  if to_regclass('public.executor_retired_undo') is not null then
+    -- While undone, there is no producer. Existing work must stay unchanged.
+    insert into public.executor_retired_undo(user_id,sealed) values(gone,'old-a'),(kept,'old-b');
+    select jsonb_agg(to_jsonb(r) order by id) into queued from public.executor_retired_undo r;
+  else
+    assert not exists(select from public.executor_retired where user_id in (gone,kept));
+  end if;
   perform pg_temp.check_direct_deletes(kept);
   delete from auth.users where id=gone;
   perform pg_temp.check_direct_deletes(kept);
@@ -241,5 +260,28 @@ begin
       raise exception 'Unexpected rows after delete in %.%',link.relation,link.col;
     end if;
   end loop;
+  if queued is not null then
+    assert (select jsonb_agg(to_jsonb(r) order by id) from public.executor_retired_undo r)=queued;
+  else
+    -- Exactly one new row, with only the original seal, owner and queue bookkeeping.
+    select * into strict retired from public.executor_retired where user_id=gone;
+    assert retired.sealed='fixture-'||gone and retired.tries=0 and retired.created_at>=now()
+      and retired.next_try>=retired.created_at;
+    assert to_jsonb(retired)-array['id','user_id','sealed','created_at','next_try','tries']='{}'::jsonb;
+    assert not exists(select from public.executor_retired where user_id=kept);
+    assert (select access_token_cipher='fixture-'||kept from public.connection_secrets where user_id=kept);
+
+    perform public.executor_cleanup('finish',jsonb_build_object('ids',jsonb_build_array(retired.id)));
+    assert not exists(select from public.executor_retired where user_id=gone);
+
+    -- Replay the same row with a retry scheduled beyond the retention limit.
+    insert into public.executor_retired(user_id,sealed,created_at,next_try)
+      values(gone,retired.sealed,clock_timestamp()-interval '23 hours',clock_timestamp()+interval '2 hours');
+    perform public.executor_cleanup('claim','{}');
+    assert exists(select from public.executor_retired where user_id=gone);
+    update public.executor_retired set created_at=clock_timestamp()-interval '24 hours' where user_id=gone;
+    perform public.executor_cleanup('claim','{}');
+    assert not exists(select from public.executor_retired where user_id in (gone,kept)), 'retirement expired';
+  end if;
 end $$;
 rollback;

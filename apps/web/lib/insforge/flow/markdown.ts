@@ -7,9 +7,9 @@ import { fail, ulid } from "./contract";
 export function uniqueTaskIds(body: string) {
   const segments = parseTempoBlocks(body);
   const taken = new Set(segments.flatMap(part => part.kind === "valid" ? [part.block.id] : []));
-  let header: string | undefined;
+  const meta = segments.find(part => part.kind === "valid" && part.block.type === "page-meta");
+  let header = meta?.kind === "valid" ? JSON.stringify(meta.block) : undefined;
   for (const part of segments) {
-    if (part.kind === "valid" && part.block.type === "page-meta") header = JSON.stringify(part.block);
     if (part.kind !== "broken" || (part.errorCode !== "duplicate_id" && part.errorCode !== "duplicate_page_meta")) continue;
     const [copy] = parseTempoBlocks(part.source);
     if (copy?.kind !== "valid") continue;
@@ -24,7 +24,9 @@ export function uniqueTaskIds(body: string) {
     while (taken.has(id)) id = newBlockId();
     taken.add(id);
     const ending = part.source.match(/(\r\n?|\n)$/)?.[0] ?? "";
-    part.source = tempoFence({ ...copy.block, id }).trimEnd() + ending;
+    const repaired = { ...copy.block, id };
+    if (repaired.type === "page-meta") header = JSON.stringify(repaired);
+    part.source = tempoFence(repaired).trimEnd() + ending;
   }
   return serializeTempoBlocks(segments);
 }
@@ -70,7 +72,7 @@ function opening(line: string) {
 }
 
 function closes(line: string, marker: string) {
-  const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+  const end = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1];
   return !!end && end.startsWith(marker);
 }
 
@@ -94,9 +96,9 @@ export function markdownBlocks(body: string) {
         // Blank lines and list markers are literal inside a fence.
       }
       blocks.push(lines.slice(start, i + 1).join("\n"));
-      if (lines[i + 1] === "" && i + 2 < lines.length) i++;
+      if (/^\r?$/.test(lines[i + 1]) && i + 2 < lines.length) i++;
       start = i + 1;
-    } else if (i > start && lines[i] === "" && i + 1 < lines.length) {
+    } else if (i > start && /^\r?$/.test(lines[i]) && i + 1 < lines.length) {
       blocks.push(lines.slice(start, i).join("\n"));
       start = i + 1;
     } else if (i > start && /^[-*] \[[ xX]\] /.test(lines[i])) {

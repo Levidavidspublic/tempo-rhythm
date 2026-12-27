@@ -1,6 +1,6 @@
 import { selfHarm } from "./self-harm";
 import { doseReply, doseTalk, type DoseTalk, ILL, namesMedicine, route, type Route } from "./dose";
-import { TAKE_HE } from "./dose-words";
+import { readingDigits, TAKE_HE } from "./dose-words";
 import { LINES } from "./dose-lines";
 
 export { selfHarm };
@@ -32,7 +32,7 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   const result = doseTalk(input, recent);
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
   if (!recent.length || !recent.some(urgent)) return result;
-  const text = normalized(input).replace(/[.!?…]+$/, "");
+  const text = readingDigits(normalized(input)).replace(/[.!?…]+$/, "");
   if (ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
       takingEn.test(text) || takingHe.test(text)) return "emergency";
   if (result !== "emergency" || namesMedicine(input)) return result;

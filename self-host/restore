@@ -1,27 +1,18 @@
 #!/usr/bin/env bash
-# One command. Restores the newest dump, or the file named as the first argument.
-set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
-ENV_FILE="$HERE/.env"
-[ -f "$ENV_FILE" ] || { echo "Run self-host/start first."; exit 1; }
-set -a
-. "$ENV_FILE"
-set +a
-file=${1:-}
-if [ -z "$file" ]; then
-  file=$(ls -1t "$HERE"/backups/tempo-*.sql 2>/dev/null | head -n 1 || true)
+set -eu
+source_dir=$(realpath "${1:?Give the backup folder and a new project name.}")
+project=${2:?Give a new project name.}
+[[ $project =~ ^[a-z][a-z0-9-]+$ ]] || { echo "Use lowercase letters, digits and hyphens."; exit 1; }
+. "$(dirname "$0")/data.sh"
+export COMPOSE_PROJECT_NAME=$project
+(cd "$source_dir" && sha256sum -c SHA256SUMS >/dev/null) || { echo "Check the backup folder. Nothing restored."; exit 1; }
+volumes=$(docker volume ls -q)
+containers=$(compose ps -aq)
+if [[ -n $containers ]] || grep -Fxq -e "${project}_postgres-data" -e "${project}_storage-data" <<< "$volumes"; then
+  echo "This project is in use. Choose a new name."
+  exit 1
 fi
-[ -n "$file" ] && [ -f "$file" ] || { echo "No backup file."; exit 1; }
-# The InsForge Postgres image ships pg_dump 18, and the server is 15.
-# Drop dump lines that Postgres 15 rejects.
-dump=$(mktemp)
-trap 'rm -f "$dump"' EXIT
-sed -e '/^SET transaction_timeout /d' -e '/^\\restrict /d' -e '/^\\unrestrict /d' "$file" > "$dump"
-if docker info >/dev/null 2>&1; then
-  docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
-    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < "$dump" >/dev/null
-else
-  sudo docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
-    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < "$dump" >/dev/null
-fi
-echo "restored"
+trap 'echo "Restore incomplete. Check disk space and retry with a new project name." >&2' ERR
+compose up -d --wait postgres
+load_data /uploads "$source_dir" 2>/dev/null || false
+echo "Restored. Use export COMPOSE_PROJECT_NAME=$project before running ./self-host/start and future commands."

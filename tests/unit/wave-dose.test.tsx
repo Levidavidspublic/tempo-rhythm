@@ -390,11 +390,56 @@ describe.serial("the other places", () => {
         puts.push(a);
         return { ok: true, brief: { ...brief, version: 2 } };
       }
+      if (op === "approvals") return { approvals: pending };
+      if (op === "approval_add") {
+        const approval = { id: CHAT, room_id: a.room, reason: a.reason, payload: a.payload };
+        pending.push(approval);
+        return { approval };
+      }
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+        return { ok: true, approval: pending.shift() };
     });
+    const pending: Input[] = [];
     await withModel(JSON.stringify({ decisions_add: ["Take the missed dose now", "Ship on Friday"] }), () =>
       autoPatchBrief(A, TASK, [{ from: "human", text: "we ship on Friday" }], { db, chat: liveChat(db) }));
+    expect(puts).toHaveLength(0);
+    expect(pending).toHaveLength(1);
+    expect(await roomsOp(A, { op: "decide", id: pending[0].id, decision: "approved" }, { db, adapters: {} })).toMatchObject({ ok: true });
     expect(JSON.stringify(puts)).not.toContain("missed dose now");
     expect(JSON.stringify(puts)).toContain("Ship on Friday");
+  });
+
+  test("a pending brief stays local while the room gives the medicine answer", async () => {
+    const seen: Seen[] = [];
+    const brief = { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
+    const agent = { id: "g", handle: "helper", display_name: "Helper", kind: "builtin", status: "idle", apps: [], timeout_s: 30 };
+    const pending: Input[] = [];
+    const db = fakeDb((name, op, a) => {
+      if (name !== "room") return;
+      if (op === "brief_get") return { brief };
+      if (op === "approvals") return { approvals: pending };
+      if (op === "approval_add") {
+        const approval = { id: CHAT, room_id: a.room, reason: a.reason, payload: a.payload };
+        pending.push(approval);
+        return { approval };
+      }
+      if (op === "get") return { room: { id: TASK, answer_rule: "all", max_hops: 3 }, agents: [agent], brief, messages: [] };
+      if (op === "post") return { message: { id: crypto.randomUUID(), room_id: TASK, mentions: [], hop: 0, ...a } };
+      return { ok: true };
+    }, seen);
+    const chat = liveChat(db);
+    await withModel(JSON.stringify({ decisions_add: ["Bring tea"], roles: { helper: "Set tables" } }), () =>
+      autoPatchBrief(A, TASK, [{ from: "human", text: "Plan the meeting" }], { db, chat }));
+    expect(pending).toHaveLength(1);
+    expect(pending[0].payload).toMatchObject({ text: expect.stringContaining("Bring tea") });
+    const body = "I forgot my pill";
+    await withModel("Hello.", () => roomsOp(A, { op: "post", room: TASK, body }, {
+      db, briefChat: chat, adapters: { builtin: builtinAdapter({ userId: A, chat }) },
+    }));
+    expect(requests).toHaveLength(0);
+    expect(seen.filter((s) => s.op === "post").map((s) => s.a.body)).toEqual([body, `${EN}\n${MORE_EN}`]);
+    expect(seen.filter((s) => ["decide", "brief_put", "_request"].includes(String(s.op)))).toEqual([]);
+    expect(pending).toHaveLength(1);
   });
 
   type Item = { id: string; title: string };
@@ -519,10 +564,29 @@ describe.serial("the other places", () => {
     const brief = { room_id: unlucky, version: 1, purpose: "Sort tiles", roles: [], decisions: [], open_questions: [] };
     const db = fakeDb((_name, op, a) => {
       if (op === "brief_get") return { brief };
-      if (op === "brief_put") return { ok: true, brief: { ...brief, decisions: a.decisions, version: 2 } };
+      if (op === "brief_put") {
+        Object.assign(brief, { decisions: a.decisions, version: brief.version + 1 });
+        return { ok: true, brief };
+      }
+      if (op === "approvals") return { approvals: pending };
+      if (op === "approval_add") {
+        const approval = { id: CHAT, room_id: a.room, reason: a.reason, payload: a.payload };
+        pending.push(approval);
+        return { approval };
+      }
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+        return { ok: true, approval: pending.shift() };
     });
-    const result = await withModel(JSON.stringify({ decisions_add: ["Blue first"] }), () =>
+    const pending: Input[] = [];
+    const proposed = await withModel(JSON.stringify({ decisions_add: ["Blue first"] }), () =>
       autoPatchBrief(A, unlucky, [{ from: "human", text: "Blue first" }], { db, chat: liveChat(db) }));
+    const versionBeforeApproval = brief.version;
+    expect(proposed.changed).toBe(false);
+    expect(brief.decisions).toEqual([]);
+    expect(pending).toHaveLength(1);
+    expect(await roomsOp(A, { op: "decide", id: pending[0].id, decision: "approved" }, { db, adapters: {} })).toMatchObject({ ok: true });
+    const result = { changed: brief.version > versionBeforeApproval };
+    expect(brief.decisions).toEqual([{ text: "Blue first", by: "auto" }]);
     expect(requests.join("\n")).toContain("Sort tiles");
     expect(result.changed).toBe(true);
   });
@@ -864,9 +928,24 @@ describe.serial("what the review of round 2 found", () => {
   test("a role in a brief is read with its name", async () => {
     const puts: unknown[] = [];
     const brief = { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
-    const db = fakeDb((_name, op, a) => (op === "brief_get" ? { brief } : op === "brief_put" ? (puts.push(a), { ok: true, brief }) : undefined));
+    const pending: Input[] = [];
+    const db = fakeDb((_name, op, a) => {
+      if (op === "brief_get") return { brief };
+      if (op === "brief_put") return puts.push(a), { ok: true, brief };
+      if (op === "approvals") return { approvals: pending };
+      if (op === "approval_add") {
+        const approval = { id: CHAT, room_id: a.room, reason: a.reason, payload: a.payload };
+        pending.push(approval);
+        return { approval };
+      }
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+        return { ok: true, approval: pending.shift() };
+    });
     const patch = { roles: { "take-pill": "After lunch.", planner: "Keeps the list." }, decisions_add: ["Increase your prescription medication tonight."] };
     await withModel(JSON.stringify(patch), () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) }));
+    expect(puts).toHaveLength(0);
+    expect(pending).toHaveLength(1);
+    expect(await roomsOp(A, { op: "decide", id: pending[0].id, decision: "approved" }, { db, adapters: {} })).toMatchObject({ ok: true });
     expect(JSON.stringify(puts)).toContain("planner");
     expect(JSON.stringify(puts)).not.toMatch(/take-pill|Increase/);
   });
@@ -939,8 +1018,23 @@ describe.serial("what the third look found", () => {
     expect(picks).toEqual([[{ id: "a", minutes: 25, why: "There is room here, with a little time to pause." }]]);
     const puts: unknown[] = [];
     const brief = { room_id: TASK, version: 1, purpose: "Plan", roles: [], decisions: [], open_questions: [] };
-    const db = fakeDb((_n, op, a) => (op === "brief_get" ? { brief } : op === "brief_put" ? (puts.push(a), { ok: true, brief }) : undefined));
+    const pending: Input[] = [];
+    const db = fakeDb((_name, op, a) => {
+      if (op === "brief_get") return { brief };
+      if (op === "brief_put") return puts.push(a), { ok: true, brief };
+      if (op === "approvals") return { approvals: pending };
+      if (op === "approval_add") {
+        const approval = { id: CHAT, room_id: a.room, reason: a.reason, payload: a.payload };
+        pending.push(approval);
+        return { approval };
+      }
+      if (op === "decide" && a.id === pending[0]?.id && a.decision === "approved")
+        return { ok: true, approval: pending.shift() };
+    });
     await withModel(JSON.stringify({ decisions_add: [ORDER, "Ship"] }), () => autoPatchBrief(A, TASK, [{ from: "human", text: "hi" }], { db, chat: liveChat(db) }));
+    expect(puts).toHaveLength(0);
+    expect(pending).toHaveLength(1);
+    expect(await roomsOp(A, { op: "decide", id: pending[0].id, decision: "approved" }, { db, adapters: {} })).toMatchObject({ ok: true });
     expect(JSON.stringify(puts)).toContain("Ship");
     expect(JSON.stringify(puts)).not.toContain("Zorphenidate");
   });

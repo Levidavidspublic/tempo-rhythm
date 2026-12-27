@@ -1,645 +1,515 @@
 import { join } from "node:path";
 import {
-	app,
-	BrowserWindow,
-	dialog,
-	globalShortcut,
-	ipcMain,
-	Menu,
-	Notification,
-	protocol,
-	session,
-	shell,
-	Tray,
-	type IpcMainInvokeEvent,
-	type WebContents,
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  Notification,
+  protocol,
+  session,
+  shell,
+  Tray,
+  type IpcMainInvokeEvent,
 } from "electron";
 import { autoUpdater } from "electron-updater";
-import { capturePage, firstStartPage, offlinePage, shortcutPage, updatePage } from "./pages";
+import { captureService } from "./capture";
+import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
+import { permissions } from "./permissions";
 import { readStore, writeStore } from "./store";
 import type { ShellActions, ShellPlatform } from "./types";
+import { updates } from "./updates";
 import {
-	HOSTED_SERVER,
-	isAllowedInShell,
-	isSafeExternal,
-	joinServerPath,
-	LOCAL_SCHEME,
-	parseServerAddress,
-	pathFromTempoLink,
+  HOSTED_SERVER,
+  isSafeExternal,
+  joinServerPath,
+  LOCAL_SCHEME,
+  parseServerAddress,
+  pathFromTempoLink,
 } from "./urls";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const RELEASES = "https://github.com/Levidavidspublic/tempo-rhythm/releases";
-
 let started = false;
-
+let tray: Tray;
+const local = (page: string) => `${LOCAL_SCHEME}://${page}/`;
 export async function startShell(platform: ShellPlatform): Promise<void> {
-	if (started) return;
-	started = true;
-
-	protocol.registerSchemesAsPrivileged([
-		{
-			scheme: LOCAL_SCHEME,
-			privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
-		},
-	]);
-
-	const locked = app.requestSingleInstanceLock();
-	if (!locked) {
-		app.quit();
-		return;
-	}
-
-	await app.whenReady();
-
-	const userData = app.getPath("userData");
-	const store = readStore(userData);
-	let mainWindow: BrowserWindow | null = null;
-	let captureWindow: BrowserWindow | null = null;
-	let tray: Tray | null = null;
-	let lastGoodUrl: string | null = null;
-	let typedDraft: Record<string, string> = {};
-	let pendingCapture: string | null = null;
-	let pendingPath: string | null = pathFromArgv(process.argv);
-	let updateAsked = false;
-	let askedForUpdate = false;
-	let quitting = false;
-
-	const save = () => writeStore(userData, store);
-
-	const serverUrl = (): URL | null => (store.serverUrl ? parseServerAddress(store.serverUrl) : null);
-
-	const actions: ShellActions = {
-		openWindow,
-		quickCapture,
-		changeServer,
-		checkForUpdate,
-		quit,
-	};
-
-	registerLocalPages();
-	hardenSession(platform);
-	bindIpc();
-	bindProtocolClient();
-
-	app.on("second-instance", (_event, argv) => {
-		const path = pathFromArgv(argv);
-		if (path) openPath(path);
-		else openWindow();
-	});
-
-	app.on("open-url", (event, url) => {
-		event.preventDefault();
-		const path = pathFromTempoLink(url);
-		if (path) openPath(path);
-	});
-
-	app.on("before-quit", () => {
-		quitting = true;
-	});
-
-	app.on("window-all-closed", () => {
-		if (process.platform !== "darwin") app.quit();
-	});
-
-	platform.buildMenu(actions);
-	tray = makeTray(platform);
-	registerShortcut();
-	openWindow();
-	if (pendingPath) openPath(pendingPath);
-	scheduleUpdateCheck();
-
-	function persistWindow() {
-		if (!mainWindow || mainWindow.isDestroyed()) return;
-		const bounds = mainWindow.getBounds();
-		store.window = { width: bounds.width, height: bounds.height, x: bounds.x, y: bounds.y };
-		save();
-	}
-
-	function makeWindow(): BrowserWindow {
-		const place = store.window;
-		const win = new BrowserWindow({
-			width: place.width,
-			height: place.height,
-			x: place.x,
-			y: place.y,
-			show: false,
-			webPreferences: {
-				preload: join(__dirname, "preload.js"),
-				contextIsolation: true,
-				sandbox: true,
-				nodeIntegration: false,
-				webSecurity: true,
-				allowRunningInsecureContent: false,
-				additionalArguments: [
-					`--tempo-version=${app.getVersion()}`,
-					`--tempo-platform=${platform.id}`,
-				],
-			},
-		});
-		win.webContents.setWindowOpenHandler(({ url }) => {
-			openOutside(url);
-			return { action: "deny" };
-		});
-		win.webContents.on("will-navigate", (event, url) => {
-			if (handleLocalNavigation(url)) {
-				event.preventDefault();
-				return;
-			}
-			const origin = serverUrl()?.origin ?? null;
-			if (!isAllowedInShell(url, origin)) {
-				event.preventDefault();
-				openOutside(url);
-			}
-		});
-		win.webContents.on("did-fail-load", (_event, code, _desc, url, isMain) => {
-			if (!isMain || code === -3) return;
-			if (url.startsWith(`${LOCAL_SCHEME}:`)) return;
-			void showOffline(win);
-		});
-		win.webContents.on("did-finish-load", () => {
-			const current = win.webContents.getURL();
-			if (!current.startsWith(`${LOCAL_SCHEME}:`)) {
-				lastGoodUrl = current;
-				void restoreDraft(win);
-				void fillCapture(win);
-			}
-		});
-		win.on("close", (event) => {
-			persistWindow();
-			if (!quitting) {
-				event.preventDefault();
-				win.hide();
-			}
-		});
-		win.on("resize", persistWindow);
-		win.on("move", persistWindow);
-		win.once("ready-to-show", () => win.show());
-		return win;
-	}
-
-	function openWindow() {
-		const fresh = !mainWindow || mainWindow.isDestroyed();
-		if (fresh) mainWindow = makeWindow();
-		if (!mainWindow) return;
-		if (mainWindow.isMinimized()) mainWindow.restore();
-		mainWindow.show();
-		mainWindow.focus();
-		if (fresh || pendingPath) loadHome(mainWindow);
-	}
-
-	function loadHome(win: BrowserWindow) {
-		const server = serverUrl();
-		if (!server) {
-			void win.loadURL(`${LOCAL_SCHEME}://start`);
-			return;
-		}
-		const path = pendingPath ?? "/";
-		pendingPath = null;
-		void win.loadURL(joinServerPath(server, path));
-	}
-
-	function openPath(path: string) {
-		pendingPath = path;
-		openWindow();
-	}
-
-	function quickCapture() {
-		const server = serverUrl();
-		if (!server) {
-			openWindow();
-			return;
-		}
-		if (!captureWindow || captureWindow.isDestroyed()) {
-			captureWindow = new BrowserWindow({
-				width: 520,
-				height: 440,
-				minWidth: 480,
-				minHeight: 400,
-				alwaysOnTop: true,
-				webPreferences: {
-					preload: join(__dirname, "preload.js"),
-					contextIsolation: true,
-					sandbox: true,
-					nodeIntegration: false,
-					webSecurity: true,
-					additionalArguments: [
-						`--tempo-version=${app.getVersion()}`,
-						`--tempo-platform=${platform.id}`,
-					],
-				},
-			});
-			captureWindow.webContents.setWindowOpenHandler(({ url }) => {
-				openOutside(url);
-				return { action: "deny" };
-			});
-			captureWindow.on("closed", () => {
-				captureWindow = null;
-			});
-		}
-		void captureWindow.loadURL(`${LOCAL_SCHEME}://capture`);
-		captureWindow.show();
-		captureWindow.focus();
-	}
-
-	function changeServer() {
-		store.serverUrl = null;
-		save();
-		openWindow();
-		if (mainWindow) void mainWindow.loadURL(`${LOCAL_SCHEME}://start`);
-	}
-
-	function quit() {
-		quitting = true;
-		app.quit();
-	}
-
-	async function showOffline(win: BrowserWindow) {
-		typedDraft = await readDraft(win);
-		void win.loadURL(`${LOCAL_SCHEME}://offline`);
-	}
-
-	async function readDraft(win: BrowserWindow): Promise<Record<string, string>> {
-		try {
-			const draft = (await win.webContents.executeJavaScript(
-				`(() => {
-					const out = {};
-					for (const el of document.querySelectorAll("input, textarea")) {
-						const key = el.id || el.name;
-						if (key && "value" in el) out[key] = String(el.value ?? "");
-					}
-					return out;
-				})()`,
-				true,
-			)) as Record<string, string>;
-			return draft && typeof draft === "object" ? draft : {};
-		} catch {
-			return {};
-		}
-	}
-
-	async function restoreDraft(win: BrowserWindow) {
-		const keys = Object.keys(typedDraft);
-		if (keys.length === 0) return;
-		const payload = JSON.stringify(typedDraft);
-		typedDraft = {};
-		try {
-			await win.webContents.executeJavaScript(
-				`(() => {
-					const draft = ${payload};
-					for (const [key, value] of Object.entries(draft)) {
-						const el = document.getElementById(key) || document.querySelector('[name="' + key.replaceAll('"', "") + '"]');
-						if (el && "value" in el) el.value = value;
-					}
-				})()`,
-				true,
-			);
-		} catch {
-			// The page may not have those fields. The next visit starts clean.
-		}
-	}
-
-	function showShortcut() {
-		openWindow();
-		if (mainWindow) void mainWindow.loadURL(`${LOCAL_SCHEME}://shortcut`);
-	}
-
-	function handleLocalNavigation(url: string): boolean {
-		let parsed: URL;
-		try {
-			parsed = new URL(url);
-		} catch {
-			return false;
-		}
-		if (parsed.protocol !== `${LOCAL_SCHEME}:`) return false;
-		if (parsed.hostname === "choose") {
-			applyChoice(parsed);
-			return true;
-		}
-		if (parsed.hostname === "retry") {
-			if (mainWindow) {
-				if (lastGoodUrl) void mainWindow.loadURL(lastGoodUrl);
-				else loadHome(mainWindow);
-			}
-			return true;
-		}
-		if (parsed.hostname === "shortcut") {
-			applyShortcut(parsed.searchParams.get("keys"));
-			return true;
-		}
-		if (parsed.hostname === "capture") {
-			const text = parsed.searchParams.get("text") ?? "";
-			sendCapture(text);
-			return true;
-		}
-		return false;
-	}
-
-	function applyChoice(parsed: URL) {
-		const mode = parsed.searchParams.get("mode");
-		if (mode === "hosted") {
-			store.serverUrl = HOSTED_SERVER;
-			save();
-			if (mainWindow) loadHome(mainWindow);
-			return;
-		}
-		const address = parsed.searchParams.get("address") ?? "";
-		const server = parseServerAddress(address);
-		if (!server) {
-			if (mainWindow) {
-				void mainWindow.loadURL(
-					`${LOCAL_SCHEME}://start?error=${encodeURIComponent("Use https, or an address on this same computer.")}`,
-				);
-			}
-			return;
-		}
-		store.serverUrl = server.origin;
-		save();
-		if (mainWindow) loadHome(mainWindow);
-	}
-
-	function sendCapture(text: string) {
-		const server = serverUrl();
-		if (!server) return;
-		const trimmed = text.trim();
-		pendingCapture = trimmed || null;
-		const path = trimmed ? `/brain-dump?note=${encodeURIComponent(trimmed)}` : "/brain-dump";
-		openPath(path);
-		captureWindow?.close();
-	}
-
-	async function fillCapture(win: BrowserWindow) {
-		const text = pendingCapture;
-		if (!text) return;
-		const current = win.webContents.getURL();
-		if (!current.includes("/brain-dump")) return;
-		pendingCapture = null;
-		const payload = JSON.stringify(text);
-		try {
-			await win.webContents.executeJavaScript(
-				`(() => {
-					const text = ${payload};
-					const find = () => {
-						const label = [...document.querySelectorAll("label")].find((el) => /on your mind/i.test(el.textContent || ""));
-						return (label && label.htmlFor && document.getElementById(label.htmlFor)) || document.querySelector("textarea");
-					};
-					const put = (el) => {
-						const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-						if (setter) setter.call(el, text);
-						else el.value = text;
-						el.dispatchEvent(new Event("input", { bubbles: true }));
-						el.dispatchEvent(new Event("change", { bubbles: true }));
-					};
-					const ready = find();
-					if (ready) {
-						put(ready);
-						return true;
-					}
-					return new Promise((resolve) => {
-						const start = Date.now();
-						const timer = setInterval(() => {
-							const el = find();
-							if (el) {
-								clearInterval(timer);
-								put(el);
-								resolve(true);
-							} else if (Date.now() - start > 3000) {
-								clearInterval(timer);
-								resolve(false);
-							}
-						}, 100);
-					});
-				})()`,
-				true,
-			);
-		} catch {
-			// The brain dump page may not be ready. The person can still type there.
-		}
-	}
-
-	function openOutside(url: string) {
-		if (!isSafeExternal(url)) return;
-		void shell.openExternal(url);
-	}
-
-	function makeTray(plat: ShellPlatform): Tray {
-		const next = new Tray(plat.trayIcon);
-		next.setToolTip("Tempo Flow");
-		next.setContextMenu(
-			Menu.buildFromTemplate([
-				{ label: "Open", click: () => openWindow() },
-				{ label: "Quick capture", click: () => quickCapture() },
-				{ label: "Quick capture shortcut", click: () => showShortcut() },
-				{ label: "Quit", click: () => quit() },
-			]),
-		);
-		next.on("click", () => openWindow());
-		return next;
-	}
-
-	function registerShortcut() {
-		globalShortcut.unregisterAll();
-		if (!store.shortcut) return;
-		try {
-			globalShortcut.register(store.shortcut, () => quickCapture());
-		} catch {
-			// A shortcut the system refuses stays off.
-		}
-	}
-
-	function bindProtocolClient() {
-		if (process.defaultApp) {
-			if (process.argv.length >= 2) {
-				app.setAsDefaultProtocolClient("tempo", process.execPath, [join(process.argv[1] ?? "")]);
-			}
-		} else {
-			app.setAsDefaultProtocolClient("tempo");
-		}
-	}
-
-	function registerLocalPages() {
-		protocol.handle(LOCAL_SCHEME, (request) => {
-			const url = new URL(request.url);
-			if (
-				url.hostname === "choose" ||
-				url.hostname === "retry" ||
-				(url.hostname === "shortcut" && url.searchParams.has("keys")) ||
-				(url.hostname === "capture" && url.searchParams.has("text"))
-			) {
-				handleLocalNavigation(url.toString());
-				return new Response(firstStartPage(), { headers: { "content-type": "text/html; charset=utf-8" } });
-			}
-			let html = firstStartPage();
-			if (url.hostname === "start") {
-				html = firstStartPage(url.searchParams.get("error") ?? "");
-			} else if (url.hostname === "offline") {
-				html = offlinePage();
-			} else if (url.hostname === "update") {
-				html = updatePage(url.searchParams.get("href") || RELEASES);
-			} else if (url.hostname === "capture") {
-				html = capturePage();
-			} else if (url.hostname === "shortcut") {
-				html = shortcutPage(store.shortcut);
-			}
-			return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
-		});
-	}
-
-	function hardenSession(plat: ShellPlatform) {
-		session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => {
-			if (!senderAllowed(contents)) {
-				callback(false);
-				return;
-			}
-			if (permission === "notifications") {
-				callback(true);
-				return;
-			}
-			if (permission === "media") {
-				void askOnce("media").then(callback);
-				return;
-			}
-			if (permission === "display-capture") {
-				void askOnce("screen").then(callback);
-				return;
-			}
-			callback(false);
-		});
-		session.defaultSession.setPermissionCheckHandler((contents, permission) => {
-			if (!contents || !senderAllowed(contents)) return false;
-			if (permission === "notifications") return true;
-			if (permission === "media") return store.allowMedia;
-			if (permission === "display-capture") return store.allowScreen;
-			return false;
-		});
-		void plat;
-	}
-
-	async function askOnce(kind: "media" | "screen"): Promise<boolean> {
-		if (kind === "media" && store.askedMedia) return store.allowMedia;
-		if (kind === "screen" && store.askedScreen) return store.allowScreen;
-		const result = await dialog.showMessageBox({
-			type: "question",
-			buttons: ["Not now", "Allow"],
-			defaultId: 0,
-			cancelId: 0,
-			message: kind === "media" ? "Allow the microphone?" : "Allow screen sharing?",
-			detail: "Tempo asks only when a page needs it.",
-		});
-		const allowed = result.response === 1;
-		if (kind === "media") {
-			store.askedMedia = true;
-			store.allowMedia = allowed;
-		} else {
-			store.askedScreen = true;
-			store.allowScreen = allowed;
-		}
-		save();
-		return allowed;
-	}
-
-	function senderAllowed(contents: WebContents | null): boolean {
-		if (!contents) return false;
-		if (mainWindow && contents.id === mainWindow.webContents.id) return true;
-		if (captureWindow && contents.id === captureWindow.webContents.id) return true;
-		return false;
-	}
-
-	function ipcAllowed(event: IpcMainInvokeEvent): boolean {
-		const frame = event.senderFrame;
-		if (!frame) return false;
-		if (!senderAllowed(event.sender)) return false;
-		const origin = serverUrl()?.origin ?? null;
-		return isAllowedInShell(frame.url, origin);
-	}
-
-	function bindIpc() {
-		ipcMain.handle("tempo:notify", (event, title: unknown, body: unknown) => {
-			if (!ipcAllowed(event)) return false;
-			if (typeof title !== "string" || typeof body !== "string") return false;
-			if (!Notification.isSupported()) return false;
-			new Notification({ title: title.slice(0, 120), body: body.slice(0, 500) }).show();
-			return true;
-		});
-		ipcMain.handle("tempo:setBadge", (event, count: unknown) => {
-			if (!ipcAllowed(event)) return false;
-			if (typeof count !== "number" || !Number.isFinite(count)) return false;
-			app.setBadgeCount(Math.max(0, Math.floor(count)));
-			return true;
-		});
-	}
-
-	function scheduleUpdateCheck() {
-		const now = Date.now();
-		if (now - store.lastUpdateCheck >= DAY_MS) void checkForUpdate(false);
-		setInterval(() => {
-			void checkForUpdate(false);
-		}, DAY_MS).unref();
-	}
-
-	async function checkForUpdate(asked = true) {
-		askedForUpdate = asked;
-		store.lastUpdateCheck = Date.now();
-		save();
-		if (!platform.canAutoUpdate()) {
-			if (asked && app.isPackaged) await tellNewVersion();
-			return;
-		}
-		try {
-			autoUpdater.autoDownload = true;
-			autoUpdater.autoInstallOnAppQuit = false;
-			autoUpdater.allowPrerelease = false;
-			const feed = process.env.TEMPO_UPDATE_FEED;
-			if (feed) {
-				autoUpdater.setFeedURL({ provider: "generic", url: feed });
-			}
-			autoUpdater.removeAllListeners("update-downloaded");
-			autoUpdater.once("update-downloaded", () => {
-				if (updateAsked) return;
-				updateAsked = true;
-				void dialog
-					.showMessageBox({
-						type: "info",
-						buttons: ["Later", "Install at next start"],
-						defaultId: 1,
-						message: "A new version is ready",
-						detail: "It will install the next time Tempo starts. Your work stays as it is.",
-					})
-					.then((choice) => {
-						if (choice.response === 1) {
-							app.once("will-quit", () => {
-								autoUpdater.quitAndInstall(platform.id === "win", true);
-							});
-						}
-					});
-			});
-			const result = await autoUpdater.checkForUpdates();
-			if (asked && !result) await tellNewVersion();
-		} catch {
-			if (askedForUpdate) await tellNewVersion();
-		}
-	}
-
-	function applyShortcut(raw: string | null) {
-		const next = raw?.trim() ? raw.trim() : null;
-		store.shortcut = next;
-		save();
-		registerShortcut();
-		if (mainWindow) loadHome(mainWindow);
-	}
-
-	async function tellNewVersion() {
-		if (!mainWindow) return;
-		void mainWindow.loadURL(`${LOCAL_SCHEME}://update?href=${encodeURIComponent(RELEASES)}`);
-	}
-
-	void tray;
+  if (started) return;
+  started = true;
+  protocol.registerSchemesAsPrivileged([
+    { scheme: LOCAL_SCHEME, privileges: { standard: true, secure: true } },
+  ]);
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  let path = pathFromArgv(process.argv);
+  let ready = false;
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    const link = pathFromTempoLink(url);
+    if (link) {
+      path = link;
+      if (ready) openWindow();
+    }
+  });
+  app.on("second-instance", (_, argv) => {
+    path = pathFromArgv(argv) ?? path;
+    if (ready) openWindow();
+  });
+  if (platform.id === "win") app.setAppUserModelId("dev.tempoflow.desktop");
+  await app.whenReady();
+  const dir = app.getPath("userData"),
+    store = readStore(dir);
+  let previousServer: string | null = null;
+  const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
+  save();
+  const origin = () =>
+    store.serverUrl ? (parseServerAddress(store.serverUrl)?.origin ?? null) : null;
+  const allowed = (url: string) =>
+    typeof url === "string" && !!origin() && parseServerAddress(url)?.origin === origin();
+  const update = updates(autoUpdater, platform, store, save);
+  if (store.installVersion && (await update.check(false, true))) return;
+  let win: BrowserWindow;
+  let capture: BrowserWindow | undefined;
+  let quitting = false;
+  let target = "";
+  let loading: NodeJS.Timeout | undefined;
+  let down = false;
+  let dirty = false;
+  let probing = false;
+  let generation = 0;
+  const ses = session.defaultSession;
+  const notes = captureService(
+    dir,
+    origin,
+    () => {
+      capture?.destroy();
+      capture = undefined;
+    },
+    () => {
+      capture?.webContents.send("tempo:state", notes.state());
+    }
+  );
+  const prefs = {
+    preload: join(__dirname, "preload.js"),
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    additionalArguments: [`--tempo-version=${app.getVersion()}`, `--tempo-platform=${platform.id}`],
+  };
+  function outside(url: string) {
+    if (isSafeExternal(url) && !new URL(url).username && !new URL(url).password)
+      void shell.openExternal(url).catch(() => {});
+  }
+  function guard(window: BrowserWindow, remote: boolean) {
+    const contents = window.webContents;
+    contents.setWindowOpenHandler(({ url }) => {
+      if (remote && allowed(contents.getURL())) outside(url);
+      return { action: "deny" };
+    });
+    function navigate(event: Electron.Event, url: string) {
+      if (remote && allowed(url)) return;
+      event.preventDefault();
+      if (remote && allowed(contents.getURL())) outside(url);
+    }
+    contents.on("will-navigate", navigate);
+    contents.on("will-redirect", (event, url) => {
+      if (remote && allowed(url)) return;
+      event.preventDefault();
+      if (remote && event.isMainFrame && allowed(target)) outside(url);
+    });
+    contents.on("will-frame-navigate", (event) => {
+      if (!event.isMainFrame && (!remote || !allowed(event.url))) event.preventDefault();
+    });
+  }
+  function load(url: string) {
+    clearTimeout(loading);
+    dirty = false;
+    down = false;
+    if (allowed(url)) {
+      target = url;
+      timeout();
+    }
+    void win.loadURL(url).catch(() => {
+      if (target === url && allowed(url)) offline();
+    });
+  }
+  function timeout() {
+    clearTimeout(loading);
+    loading = setTimeout(() => {
+      loading = undefined;
+      void probe();
+    }, 15000);
+  }
+  function offline() {
+    clearTimeout(loading);
+    loading = undefined;
+    if (!allowed(target) || down) return;
+    down = true;
+    notes.offline();
+    if (dirty) {
+      win.webContents.send("tempo:connection", true);
+      return;
+    }
+    void win.loadURL(local("offline")).catch(() => {});
+  }
+  async function probe() {
+    const server = origin();
+    if (!server || probing || (loading && win.webContents.isLoadingMainFrame())) return;
+    const current = generation;
+    probing = true;
+    try {
+      const response = await ses.fetch(`${server}/api/health`, {
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok || !((await response.json()) as { ok?: boolean }).ok) throw new Error();
+      if (current !== generation) return;
+      if (down) {
+        down = false;
+        if (dirty) win.webContents.send("tempo:connection", false);
+        else if (allowed(target)) load(target);
+      }
+      void notes.sync(true);
+    } catch {
+      if (current === generation) offline();
+    } finally {
+      probing = false;
+    }
+  }
+  function home() {
+    const server = origin();
+    if (!server) {
+      load(local("start"));
+      return;
+    }
+    const url = joinServerPath(new URL(server), path ?? "/");
+    path = null;
+    load(url);
+  }
+  function canLeave() {
+    if (!dirty) return true;
+    return (
+      dialog.showMessageBoxSync(win, {
+        message: "Leave this page? Unsaved edits may be lost.",
+        buttons: ["Stay", "Leave"],
+        cancelId: 0,
+        defaultId: 0,
+      }) === 1
+    );
+  }
+  function openWindow() {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (path && origin()) {
+      if (canLeave()) home();
+      else path = null;
+    }
+  }
+  function quickCapture() {
+    if (!origin()) {
+      openWindow();
+      return;
+    }
+    if (!capture || capture.isDestroyed()) {
+      const window = new BrowserWindow({
+        width: 500,
+        height: 420,
+        useContentSize: true,
+        minWidth: 460,
+        minHeight: 400,
+        alwaysOnTop: true,
+        autoHideMenuBar: true,
+        webPreferences: prefs,
+      });
+      capture = window;
+      guard(window, false);
+      window.on("closed", () => {
+        if (capture === window) capture = undefined;
+      });
+      void window.loadURL(local("capture")).catch(() => {});
+      void notes.sync();
+    }
+    capture.show();
+    capture.focus();
+  }
+  const notifications = new Set<Notification>();
+  function clearNotifications() {
+    for (const notification of notifications) notification.close();
+    notifications.clear();
+    app.setBadgeCount(0);
+  }
+  function changeServer() {
+    if (!canLeave()) return;
+    generation++;
+    clearNotifications();
+    notes.reset();
+    path = null;
+    target = "";
+    previousServer = origin() ?? previousServer;
+    store.serverUrl = null;
+    home();
+    openWindow();
+  }
+  function shortcut() {
+    globalShortcut.unregisterAll();
+    if (!store.shortcut) return;
+    try {
+      if (globalShortcut.register(store.shortcut, quickCapture)) return;
+    } catch {}
+    void dialog.showMessageBox({
+      message: "Quick capture shortcut unavailable. Choose another in the tray menu.",
+    });
+  }
+  function from(event: IpcMainInvokeEvent, window: BrowserWindow | undefined, page?: string) {
+    if (
+      !window ||
+      window.isDestroyed() ||
+      event.sender !== window.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      return false;
+    const url = event.senderFrame.url;
+    return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
+  }
+  ipcMain.handle("tempo:notify", (event, title, body) => {
+    if (
+      !from(event, win) ||
+      typeof title !== "string" ||
+      typeof body !== "string" ||
+      !Notification.isSupported()
+    )
+      return false;
+    const notification = new Notification({ title: title.slice(0, 120), body: body.slice(0, 500) });
+    notifications.add(notification);
+    notification.once("close", () => notifications.delete(notification));
+    notification.show();
+    return true;
+  });
+  ipcMain.handle("tempo:setBadge", (event, count) => {
+    if (!from(event, win) || typeof count !== "number" || !Number.isFinite(count)) return false;
+    app.setBadgeCount(Math.max(0, Math.floor(count)));
+    return true;
+  });
+  ipcMain.handle("tempo:dirty", (event) => {
+    if (from(event, win)) dirty = true;
+  });
+  ipcMain.handle("tempo:edit", (event, text) => {
+    if (!from(event, capture, "capture") || typeof text !== "string") return false;
+    return notes.edit(text)
+      ? "Draft saved on this device."
+      : "Could not save. Keep this window open.";
+  });
+  let error = "";
+  ipcMain.handle("tempo:local", (event, action, value) => {
+    if (typeof value !== "string") return false;
+    if (from(event, capture, "capture")) {
+      if (action === "read") return notes.state();
+      if (action === "send") return notes.submit(value);
+      if (action === "another") return notes.another();
+    }
+    if (action === "shortcut" && from(event, win, "shortcut")) {
+      store.shortcut = value.trim() || null;
+      save();
+      shortcut();
+      home();
+      return true;
+    }
+    if (action === "cancel" && previousServer && from(event, win, "start") && !origin()) {
+      store.serverUrl = previousServer;
+      previousServer = null;
+      error = "";
+      save();
+      home();
+      void notes.sync();
+      return true;
+    }
+    if ((action === "choose" || action === "hosted") && from(event, win, "start") && !origin()) {
+      const server = parseServerAddress(action === "hosted" ? HOSTED_SERVER : value);
+      error = server ? "" : "Use https, or an address on this same computer.";
+      store.serverUrl = server?.origin ?? null;
+      if (server) {
+        previousServer = null;
+        save();
+      }
+      home();
+      void notes.sync();
+      return true;
+    }
+    return false;
+  });
+  protocol.handle(LOCAL_SCHEME, (request) => {
+    const url = request.url;
+    const html =
+      url === local("start")
+        ? firstStartPage(error, !!previousServer)
+        : url === local("capture")
+          ? capturePage()
+          : url === local("offline")
+            ? offlinePage()
+            : url === local("shortcut")
+              ? shortcutPage(store.shortcut)
+              : null;
+    return new Response(html, {
+      status: html ? 200 : 404,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "frame-ancestors 'none'",
+      },
+    });
+  });
+  const { width, height, x, y } = store.window;
+  win = new BrowserWindow({ width, height, x, y, show: false, webPreferences: prefs });
+  guard(win, true);
+  permissions(() => win.webContents, allowed);
+  const web = win.webContents;
+  ses.webRequest.onErrorOccurred((details) => {
+    if (
+      details.webContentsId === web.id &&
+      details.resourceType === "xhr" &&
+      details.error !== "net::ERR_ABORTED" &&
+      allowed(details.url)
+    )
+      void probe();
+  });
+  web.on("render-process-gone", () => {
+    dirty = false;
+    offline();
+  });
+  web.on("did-start-navigation", (_event, url, inPlace, main) => {
+    if (main && allowed(url)) {
+      target = url;
+      if (!inPlace) {
+        down = false;
+        timeout();
+      }
+    }
+  });
+  web.on("did-navigate-in-page", (_, url, main) => {
+    if (main && allowed(url)) target = url;
+  });
+  web.on("did-navigate", (_, url, status) => {
+    if (!allowed(url)) return;
+    if (status >= 400) {
+      offline();
+      return;
+    }
+    target = url;
+    dirty = false;
+  });
+  web.on("did-finish-load", () => {
+    clearTimeout(loading);
+    loading = undefined;
+    if (allowed(web.getURL()) && !down) void notes.sync();
+  });
+  web.on("did-fail-load", (_, code, _desc, url, main) => {
+    if (main && code !== -3 && allowed(url) && url === target) offline();
+  });
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    if (
+      allowed(details.url) &&
+      details.method === "POST" &&
+      new URL(details.url).pathname === "/api/auth/insforge/sign-out"
+    )
+      notes.pause();
+    callback({});
+  });
+  ses.webRequest.onCompleted((details) => {
+    const server = origin();
+    if (!server || !allowed(details.url)) return;
+    const route = new URL(details.url).pathname;
+    if (
+      route === "/api/auth/insforge/sign-out" &&
+      details.method === "POST" &&
+      details.statusCode === 204
+    ) {
+      generation++;
+      notes.signOut(server);
+      clearNotifications();
+      dirty = false;
+      web.send("tempo:signed-out");
+    } else if (route === "/api/auth/insforge/refresh" && details.statusCode === 401)
+      notes.signedOut();
+    else if (
+      details.webContentsId === web.id &&
+      details.statusCode >= 500 &&
+      route.startsWith("/api/")
+    )
+      void probe();
+  });
+  let movement: NodeJS.Timeout | undefined;
+  function persist() {
+    clearTimeout(movement);
+    store.window = win.getBounds();
+    save();
+  }
+  function moved() {
+    clearTimeout(movement);
+    movement = setTimeout(persist, 300);
+  }
+  win.on("move", moved);
+  win.on("resize", moved);
+  win.on("close", (event) => {
+    persist();
+    if (!quitting) {
+      event.preventDefault();
+      win.hide();
+    }
+  });
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  app.on("window-all-closed", () => {
+    if (platform.id !== "mac") app.quit();
+  });
+  const actions: ShellActions = {
+    openWindow,
+    quickCapture,
+    changeServer,
+    checkForUpdate: () => void update.check(),
+    quit: () => app.quit(),
+  };
+  platform.buildMenu(actions);
+  tray = new Tray(platform.trayIcon);
+  tray.setToolTip("Tempo Flow");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Open", click: openWindow },
+      { label: "Quick capture", click: quickCapture },
+      {
+        label: "Quick capture shortcut",
+        click: () => {
+          if (canLeave()) {
+            target = "";
+            load(local("shortcut"));
+            openWindow();
+          }
+        },
+      },
+      { label: "Quit", click: actions.quit },
+    ])
+  );
+  tray.on("click", openWindow);
+  if (app.isPackaged) app.setAsDefaultProtocolClient("tempo");
+  shortcut();
+  ready = true;
+  home();
+  openWindow();
+  void notes.sync();
+  setInterval(() => void probe(), 4000).unref();
+  update.schedule();
 }
-
-function pathFromArgv(argv: string[]): string | null {
-	for (const item of argv) {
-		const path = pathFromTempoLink(item);
-		if (path) return path;
-	}
-	return null;
+function pathFromArgv(argv: string[]) {
+  for (const item of argv) {
+    const path = pathFromTempoLink(item);
+    if (path) return path;
+  }
+  return null;
 }

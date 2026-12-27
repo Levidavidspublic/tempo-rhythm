@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+docker compose --env-file .env -f compose.yml exec mail python /mail.py read

@@ -34,24 +34,37 @@
   --tp-wave-light: #9CB8D6;      /* decoration only; used by the coming-soon art, not in the export's token file */
 }
 
-/* Workspace surfaces, lit from the upper left. */
+/* Workspace surfaces, lit from the upper left. Four layers and no more: desk (ground), sheet (paper),
+   card, floating. The values are those of docs/contracts/look/tempo.html. By night higher is lighter. */
 .tf[data-tempo-flow] {
-  --tp-ground: #eee6d6;
+  --tp-ground: #e9e1d1;
   --tp-card: #fffdf8;
   --tp-floating: #fffefa;
   --tp-edge-light: #fffef9;
   --tp-edge-dark: #d5c9b6;
   --tp-ink-subtle: #5d554c;
+  --tp-line: #ddd5c6;
+  --tp-well: #ece5d9;            /* pressed into the paper: tabs, a bar, a switch that is off */
+  --tp-soft: #f0eadf;            /* a quiet fill on the paper: a badge, a soft button */
+  --tp-shadow-well: inset 0 1px 2px #49341830;
+  --tp-shadow-raise: inset 0 1px 0 #ffffffe6, 1px 1px 2px #49341824;
+  --tp-shadow-fill: inset 0 1px 0 #ffffff38, 1px 1px 2px #49341859, 2px 8px 14px -9px #49341899;
   --tp-shadow-desk: inset 1px 2px 3px #442a1005, inset 3px 8px 48px #442a1008;
   --tp-shadow-sheet: 1px 2px 3px #442a1017, 5px 16px 36px -12px #442a1038;
-  --tp-shadow-card: 1px 2px 2px #442a1012, 3px 7px 14px -5px #442a1026;
-  --tp-shadow-lift: 1px 3px 6px #442a1024, 6px 21px 48px -12px #442a1045;
+  --tp-shadow-card: 1px 1px 2px #4934182e, 3px 9px 18px -12px #4934186b;
+  --tp-shadow-lift: 1px 3px 6px #4934182e, 6px 21px 48px -12px #49341866;
 }
 .tf[data-tempo-flow][data-zen-theme="dark"] {
-  --tp-card: #222b38;
-  --tp-floating: #2a3443;
-  --tp-edge-light: #434a53;
-  --tp-edge-dark: #101318;
+  --tp-card: #242c39;
+  --tp-floating: #303a4a;
+  --tp-edge-light: #465061;
+  --tp-edge-dark: #0d1117;
+  --tp-line: #3b4351;
+  --tp-well: #11151c;
+  --tp-soft: #2a3341;
+  --tp-shadow-well: inset 0 1px 2px #00000080;
+  --tp-shadow-raise: inset 0 1px 0 #ffffff17, 1px 1px 2px #00000066;
+  --tp-shadow-fill: inset 0 1px 0 #ffffff38, 1px 1px 2px #00000080, 2px 8px 14px -9px #000000;
   --tp-shadow-desk: inset 1px 2px 3px #100a0644, inset 3px 8px 48px #100a0630;
   --tp-shadow-sheet: 1px 2px 3px #100a0655, 5px 16px 36px -12px #100a0677;
   --tp-shadow-card: 1px 2px 2px #100a0655, 3px 7px 14px -5px #100a0677;

@@ -2,3 +2,5 @@ node_modules/
 dist/
 linux/dist/
 win/dist/
+mac/dist/
+.local-tests/
