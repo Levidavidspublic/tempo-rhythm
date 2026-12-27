@@ -1,0 +1,34 @@
+import {connectPrivate} from "../../apps/web/lib/server/ops/read-aloud/connect";
+
+export function summary(ms:number[]) {
+  if(!ms.length || ms.some(t=>!Number.isFinite(t)||t<0)) throw new Error("Missing measurements");
+  const sorted=[...ms].sort((a,b)=>a-b);
+  const percentile=(p:number)=>sorted[Math.ceil(p*sorted.length)-1];
+  return {p50:percentile(.5),p90:percentile(.9)};
+}
+
+export function measure(open:ReturnType<typeof connectPrivate>,count:1|2|3) {
+  return Promise.all(Array.from({length:count},async(_,i)=>{
+    const start=performance.now();
+    const stream=await open({voice:i%2?"two":"one",text:"Take a moment to choose the next step."},AbortSignal.timeout(35000));
+    if(!stream) throw new Error("Engine unavailable");
+    const reader=stream.getReader();
+    let firstByteMs=-1,bytes=0;
+    for(;;) {
+      const next=await reader.read();
+      if(next.done) break;
+      if(!bytes) firstByteMs=performance.now()-start;
+      bytes+=next.value.length;
+    }
+    if(!bytes) throw new Error("No sound");
+    return {firstByteMs,totalMs:performance.now()-start,audioMs:bytes/48};
+  }));
+}
+
+if(import.meta.main) {
+  const open=connectPrivate(process.argv[2]);
+  for(const n of [1,2,3] as const) {
+    try {console.log(n,await measure(open,n))}
+    catch {console.log(n,"Unavailable or capacity exceeded");process.exitCode=1}
+  }
+}
