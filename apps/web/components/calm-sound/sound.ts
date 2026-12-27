@@ -76,13 +76,21 @@ function playback(ctx: AudioContext | OfflineAudioContext, muted: boolean, expir
       const latency = "baseLatency" in ctx ? ctx.baseLatency : 0;
       const output = "outputLatency" in ctx ? ctx.outputLatency : 0;
       const until = ctx.currentTime + 0.08 + latency + output;
+      const limit = performance.now() + 350;
       return new Promise<void>((resolve) => {
         release = resolve;
         function check() {
-          if (ctx.currentTime >= until) silence();
-          else if (ctx.state === "closed" || (ctx.state === "suspended" && "close" in ctx))
-            expire();
-          else poll = setTimeout(check, 10);
+          if (ctx.currentTime >= until) return silence();
+          if (ctx.state === "closed") return expire();
+          // Offline rendering pauses deliberately to schedule events. Live clocks
+          // can stop even while reporting running. Latch silence before release
+          // so a returning device cannot play the unfinished fade over speech.
+          if (("close" in ctx && ctx.state !== "running") || performance.now() >= limit) {
+            speech.gain.cancelScheduledValues(0);
+            speech.gain.setValueAtTime(0, ctx.currentTime);
+            return silence();
+          }
+          poll = setTimeout(check, 10);
         }
         check();
       });
