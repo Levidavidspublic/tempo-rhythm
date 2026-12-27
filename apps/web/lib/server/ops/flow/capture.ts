@@ -129,8 +129,12 @@ function quoteIndex(text: string) {
 
   function find(needle: string, exact: boolean): Span[] {
     if (!needle || needle.length > length) return [];
-    const haystack = exact ? source : (folded ??= fold(source));
-    if (!exact) needle = fold(needle);
+    let haystack = source;
+    if (!exact) {
+      folded ??= fold(source);
+      haystack = folded;
+      needle = fold(needle);
+    }
     const hits: Span[] = [];
     const hit = (at: number) => hits.push({ start: starts[at], end: starts[at + needle.length] });
     if (needle.length <= 256) {

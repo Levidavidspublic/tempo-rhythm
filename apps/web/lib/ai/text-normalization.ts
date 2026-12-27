@@ -21,7 +21,7 @@ export function onTextLimit<T, F>(read: () => T, fallback: F): T | F {
 const longRun = /[\p{M}\uff9e\uff9f]{31}/u;
 export function normalizeText(text: string, limit = MAX_TEXT): string {
   checkSize(text, limit);
-  if (!/[^\x00-\x7fא-ת]/.test(text)) return text;
+  if (!/[\u0080-\u05cf\u05eb-\uffff]/.test(text)) return text;
   if (longRun.test(text)) throw new TextLimit();
 
   // Bound expansion before joining sections. Never split a surrogate pair.

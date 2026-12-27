@@ -211,7 +211,10 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   const quiet = emergencyOnly && !variants.some(v => emergencyWord.test(v));
   if (quiet && !said.includes("\\")) return null;
   let sentences: string[] | undefined;
-  const partsOfText = () => sentences ??= distinctParts(said);
+  function partsOfText() {
+    sentences ??= distinctParts(said);
+    return sentences;
+  }
   // Escapes can decode differently beside a sentence or line boundary.
   if (quiet && !partsOfText().some(s => loud(s).some(v => emergencyWord.test(v)))) {
     return said.includes("\n") && tookTooMuch(said, []) ? "emergency" : null;
