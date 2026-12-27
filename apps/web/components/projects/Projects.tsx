@@ -107,7 +107,7 @@ function ProjectList({
     <>
       {projects.length > 0 && (
         <div className="line">
-          <Button className="primary" onClick={openNew}>
+          <Button className={adding ? undefined : "primary"} onClick={openNew}>
             + New
           </Button>
         </div>
@@ -116,7 +116,7 @@ function ProjectList({
       {!projects.length && (
         <>
           <Empty>A project holds the next small step. Add one when you are ready.</Empty>
-          <Button className="primary" onClick={openNew}>
+          <Button className={adding ? undefined : "primary"} onClick={openNew}>
             + New
           </Button>
         </>
@@ -658,7 +658,7 @@ function NewProject() {
       after={draft.clear}
       className="line"
       clear
-      primary={false}
+      primary
       label="Create project"
       submit={async (data) =>
         go(
