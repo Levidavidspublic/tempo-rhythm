@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import type { AreaStep } from "../tempo-walk";
 import { expect, type Page } from "@playwright/test";
 import { TERMS, VERSION } from "../../apps/web/lib/first-words";
 
@@ -23,7 +24,7 @@ export async function firstUse(page: Page) {
 
 export const manualAccounts = ["manual1280", "manual390"];
 
-export async function manualDay(page: Page, beta: string, db: SQL, id: string) {
+async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
   const link = (name: string) => page.getByRole("link", { name, exact: true });
   const ready = async (path: string) => {
@@ -68,3 +69,20 @@ export async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   await ready("/tasks");
   await button("Plant basil").waitFor();
 }
+
+// The previous area may have left any screen open. Use the same tab and a fresh account.
+export const steps: AreaStep[] = [{
+  name: "without AI, a saved task and day, then a choice in Privacy",
+  async run({ page, flow, beta, rows, signInManual, signBackIn }) {
+    const leave = async () => {
+      await page.locator("header .exit").click();
+      await page.waitForURL(/\/sign-in/);
+    };
+    await flow("settings");
+    await leave();
+    const id = await signInManual();
+    await manualDay(page, beta, rows, id);
+    await leave();
+    await signBackIn();
+  },
+}];
