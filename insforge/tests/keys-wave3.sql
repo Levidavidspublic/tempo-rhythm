@@ -321,7 +321,7 @@ begin
     raise exception 'disconnected refresh';
   exception when no_data_found then null; end;
   assert public.connect_executor(a,'read','{"confirm":true}')->>'sealed' is null;
-  update public.executor_retired set created_at=now()-interval '8 days' where id=retired;
+  update public.executor_retired set created_at=clock_timestamp()-interval '24 hours' where id=retired;
   insert into public.executor_retired(user_id,sealed) select a,'demo' from generate_series(1,5);
   assert jsonb_array_length(public.executor_cleanup('claim','{}')->'rows')=3;
   assert not exists(select from public.executor_retired where id=retired);

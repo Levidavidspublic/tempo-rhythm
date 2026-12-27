@@ -36,7 +36,7 @@ begin
     return '{}';
   end if;
   if op is distinct from 'claim' then raise invalid_parameter_value; end if;
-  delete from public.executor_retired where created_at <= stamp-interval '7 days';
+  delete from public.executor_retired where created_at <= stamp-interval '24 hours';
   with due as (
     select id from public.executor_retired where next_try<=stamp
     order by (id=(a->>'first')::uuid) desc,next_try,id limit 3 for update skip locked
