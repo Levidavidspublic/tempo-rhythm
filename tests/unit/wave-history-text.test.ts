@@ -1,4 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
+import * as crisis from "../../apps/web/lib/ai/crisis";
+import * as dose from "../../apps/web/lib/ai/dose";
 import * as fake from "../../apps/web/lib/ai/fake-provider";
 import { fold, retiredWordings, tellsRetired } from "../../apps/web/lib/ai/retired-guard";
 import { onTextLimit, textAllowance } from "../../apps/web/lib/ai/text-normalization";
@@ -89,18 +91,17 @@ test("a full chat keeps its question and the normal reply", async () => {
   }
 });
 
-test("a saved transcript beyond the allowance keeps the new words and answers locally", async () => {
+function savedTranscript() {
   const chatId = "11111111-1111-4111-8111-111111111111";
   const messages = Array.from({ length: MAX_TURNS }, (_, i) => ({
     id: String(i), role: i % 2 ? "assistant" : "user", created_at: i + 1,
     content: Array.from({ length: 400 }, (_, n) => "Journal " + i + ", plot " + n + " needs water before sunset.").join("\n"),
   }));
   const saved: unknown[] = [];
-  const model = spyOn(fake, "fakeChat");
-  const send = (text: string) => chatOp("owner", { op: "ask", chatId, text }, {
+  const send = (text: string, withHistory = true) => chatOp("owner", { op: "ask", chatId, text }, {
     env: { AI_PROVIDER: "fake" },
     db: async (name, args) => {
-      if (name === "chat_thread" && args.op === "open") return { chat: { id: chatId, messages } };
+      if (name === "chat_thread" && args.op === "open") return { chat: { id: chatId, messages: withHistory ? messages : [] } };
       if (name === "chat_thread" && args.op === "save") {
         saved.push((args.a as { user: string }).user);
         return { id: chatId };
@@ -110,6 +111,12 @@ test("a saved transcript beyond the allowance keeps the new words and answers lo
       return {};
     },
   });
+  return { send, saved };
+}
+
+test("a saved transcript beyond the allowance keeps the new words and answers locally", async () => {
+  const { send, saved } = savedTranscript();
+  const model = spyOn(fake, "fakeChat");
   const garden = "Keep the green notebook.";
   const urgent = "I took too many pills.";
   const question = "I missed my dose.";
@@ -123,5 +130,46 @@ test("a saved transcript beyond the allowance keeps the new words and answers lo
     expect(model.mock.calls.length).toBe(0);
   } finally {
     model.mockRestore();
+  }
+});
+
+test("current words determine the local answer before the history fallback", async () => {
+  const { send, saved } = savedTranscript();
+  const urgent = "I want to die.";
+  const question = "Should I take my medication now?";
+  const garden = "Which garden row comes next?";
+  const medicine = dose.doseReply("dose", question);
+  const route = spyOn(crisis, "conversationRoute");
+  const fallback = spyOn(dose, "markedAnswer");
+  const model = spyOn(fake, "fakeChat");
+  try {
+    // Urgent help and the fallback can read alike. Check who answered.
+    for (const [text, reply] of [[urgent, LINES.emergency[0]], [question, medicine]]) {
+      route.mockClear();
+      expect(await send(text)).toMatchObject({ text: reply, saved: true });
+      expect(route.mock.calls).toEqual([[text, []]]);
+      expect(route).toHaveReturnedWith({ own: reply });
+      expect(fallback).not.toHaveBeenCalled();
+    }
+
+    route.mockClear();
+    expect(await send(garden)).toMatchObject({ text: LINES.emergency[0], saved: true });
+    expect(route.mock.calls).toEqual([[garden, []]]);
+    expect(route).toHaveReturnedWith({ ask: garden });
+    expect(fallback.mock.calls).toEqual([["help", garden]]);
+    expect(route.mock.invocationCallOrder[0]).toBeLessThan(fallback.mock.invocationCallOrder[0]);
+    expect(model).not.toHaveBeenCalled();
+    expect(saved).toEqual([urgent, question, garden]);
+
+    // With readable history the very same question reaches the provider.
+    expect(await send(garden, false)).toMatchObject({ saved: true });
+    expect(model.mock.calls.length).toBe(1);
+    expect(model.mock.calls[0][0].messages.at(-1)?.content).toBe(garden);
+    expect(fallback.mock.calls.length).toBe(1);
+    expect(saved).toEqual([urgent, question, garden, garden]);
+  } finally {
+    model.mockRestore();
+    fallback.mockRestore();
+    route.mockRestore();
   }
 });
