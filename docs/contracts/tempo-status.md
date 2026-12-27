@@ -24,7 +24,7 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 11:55 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 11:45 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -66,7 +66,7 @@ NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.m
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
-11:55 (27 Dec) TRAIN 109 stopped at 11:19: one unit test compared a copy with the database after later steps had changed it. Order repaired (89a9a33a, Grok PASS). TRAIN 110 has the same three branches and one more, and is next on the desktop.
+11:45 (27 Dec) TRAIN 109 stopped at 11:19: one unit test compared a copy with the database after later steps had changed it. Order repaired (89a9a33a, Grok PASS). TRAIN 110 has the same three branches and one more, and is next on the desktop.
   TRAIN 111 is ready but for one join: style 647a95b, long inputs, leaving, phone app with packages, sign-in, front page, Habits, Rooms, Jobs, guide.
   PART 1 at e1092496: all five required checks pass. CodeRabbit's second read has 11 open points; both repair branches are in review.
   The old Convex and Vercel projects are gone at Amit's word. Checked: the required checks, the live site and the Hostinger preview do not use them. Crew A takes the old Convex screens and packages out of the web app (row packages-2).
