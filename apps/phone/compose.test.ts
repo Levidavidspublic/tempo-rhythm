@@ -357,3 +357,17 @@ test("waiting can confirm another matching task after Undo, then release the car
   await session.decide("second","accept");
   expect(writes).toBe(2);
 });
+
+test("Hebrew emergency and following urgent question stay local even next to errands", async () => {
+  let calls = 0;
+  const session = await setup(async () => {calls++;throw Error();});
+  for (const mode of ["capture","coach"] as const) {
+    session.write(mode,"אני רוצה להתאבד. לקנות חלב");
+    await session.send(mode);
+    expect(session.state().answer).toBe(LINES.emergency[1]);
+  }
+  session.write("coach","מה עכשיו?");
+  await session.send("coach");
+  expect(session.state().answer).toBe(LINES.emergency[1]);
+  expect(calls).toBe(0);
+});

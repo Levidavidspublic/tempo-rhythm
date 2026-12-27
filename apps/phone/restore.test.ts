@@ -43,6 +43,12 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
         access = crypto.randomUUID();
         return Response.json({user, accessToken:access, refreshToken:refresh});
       }
+      if (pathname === "/api/flow/coach") {
+        const {op,status,from} = await req.json();
+        if (op !== "proposals.list" || status !== "pending" || from?.area !== "coach" ||
+          req.headers.get("cookie") !== "insforge_access_token=" + access) return new Response(null,{status:403});
+        return Response.json({proposals:rotations >= 3 ? [{...proposal,id:"coach",from:{area:"coach",id:null}}] : []});
+      }
       if (pathname === "/api/flow/capture") {
         const {op} = await req.json();
         if (op === "split") reviews++;
@@ -116,6 +122,7 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
     await session.refresh();
     expect(session.state().screen).toBe("today");
     expect(rotations).toBe(3);
+    expect(session.state().cards.map(item => item.id)).toEqual(["coach"]);
     expect(session.state().capture).toBe("buy tape");
     access = crypto.randomUUID();
     await Promise.all([session.tick(task.id),session.tick(task.id)]);
