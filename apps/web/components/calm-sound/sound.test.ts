@@ -35,6 +35,20 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
             clearTimeout(timer);
           }
         }
+        // The watchdog must leave room for audio buffered by the output device.
+        const buffered = new OfflineAudioContext(1, rate, rate);
+        Object.defineProperty(buffered, "outputLatency", { value: 0.4 });
+        const delayed = createCalmSound(() => buffered);
+        delayed.play();
+        const waiting = delayed.beforeSpeech();
+        let drained = false;
+        waiting.ready.then(() => { drained = true; });
+        await new Promise((resolve) => setTimeout(resolve, 390));
+        const early = drained;
+        await buffered.startRendering();
+        await waiting.ready;
+        delayed.dispose();
+
         const clocks = [];
         for (const state of ["interrupted", "running", "suspended"]) {
           const live = new AudioContext();
@@ -200,6 +214,7 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
           released,
           restartMuted: rms(next, 0, 1),
           restartReturned: rms(next, 1.4),
+          early,
           clocks,
           boundedStall,
           thawed: rms(recovered, 1.014, 0.96),
@@ -222,6 +237,7 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
       `data:text/javascript;base64,${Buffer.from(await bundle.outputs[0].text()).toString("base64")}`
     );
     process.stdout.write(`${JSON.stringify(results)}\n`);
+    expect(results.early).toBe(false);
     expect(results.released).toBe(true);
     expect(results.restartMuted).toBe(0);
     expect(results.restartReturned).toBeGreaterThan(0);
