@@ -1,7 +1,7 @@
 -- Undo for 20261228100000_tasks-due-day.sql. The two can follow each other any number of times.
 -- due_at was always written too, so every task keeps its moment. It can show an hour again, as before.
--- Only the current rollback is eligible for recovery. Keep older snapshots
--- for inspection, never for inferring a day from an ordinary timestamp.
+-- An interrupted reapply can leave due_on empty until restore-days runs.
+-- Keep unconsumed snapshots unless this undo saves a replacement.
 lock table public.flow_proposals, public.tasks in access exclusive mode;
 create table if not exists public.tasks_due_day_undone (
   task_id uuid not null,
@@ -15,7 +15,8 @@ create table if not exists public.tasks_due_day_undone (
 alter table public.tasks_due_day_undone enable row level security;
 revoke all on public.tasks_due_day_undone from public, anon, authenticated;
 alter table public.tasks_due_day_undone add column if not exists restore boolean not null default true;
-update public.tasks_due_day_undone set restore=false where restore;
+update public.tasks_due_day_undone s set restore=false
+  from public.tasks t where s.restore and s.task_id=t.id and s.user_id=t.user_id and t.due_on is not null;
 insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
   select id,user_id,due_on,due_at from public.tasks where due_on is not null;
 
@@ -25,6 +26,19 @@ insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
 alter table public.flow_proposals add column if not exists due_payload_undo jsonb;
 update public.flow_proposals set due_payload_undo=payload,payload=payload-'dueOn'
   where kind='task' and status='pending' and payload ? 'dueOn';
+-- A partial reapply can recreate flow_proposals while the view still
+-- follows the renamed table. Carry missing decisions before rebinding it.
+do $$
+begin
+  if to_regclass('public.named_day_decisions') is null then return; end if;
+  insert into public.flow_proposals(id,user_id,kind,title,payload,confidence,why,from_area,from_id,
+    status,saved_id,undo_until,created_at,updated_at,due_payload_undo)
+    select id,user_id,kind,title,payload,confidence,why,from_area,from_id,
+      status,saved_id,undo_until,created_at,updated_at,due_payload_undo
+    from public.named_day_decisions
+    where status in ('pending','accepted') and payload=due_payload_undo-'dueOn'
+    on conflict(id) do nothing;
+end $$;
 create or replace view public.named_day_decisions as
   select id,user_id,kind,title,payload,confidence,why,from_area,from_id,status,saved_id,
     undo_until,created_at,updated_at,due_payload_undo

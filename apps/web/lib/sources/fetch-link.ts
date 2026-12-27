@@ -395,58 +395,52 @@ const VOID_TAGS = new Set(["embed"]);
 /** `<svg/>` is closed by itself in every page, `<script/>` only in XHTML. */
 const SELF_CLOSING = new Set(["svg", "math"]);
 const BLOCK_TAGS =
-  /<\/?(?:p|div|section|article|main|header|footer|nav|aside|h[1-6]|ul|ol|table|tr|blockquote|pre|figure|figcaption|dl|dt|dd|hr|address|details|summary)\b[^>]*>/gi;
+  /^<\/?(?:p|div|section|article|main|header|footer|nav|aside|h[1-6]|ul|ol|table|tr|blockquote|pre|figure|figcaption|dl|dt|dd|hr|address|details|summary)\b/i;
 
-/** The first element of this name from `at` on. `inner` is null when it is never closed. */
-function elementAt(s: string, tag: string, at: number, xhtml: boolean) {
-  const open = new RegExp(`<${tag}\\b`, "gi");
-  open.lastIndex = at;
-  const start = open.exec(s)?.index;
-  if (start === undefined) return null;
-  const from = s.indexOf(">", start) + 1;
-  if (!from) return { start, end: s.length, inner: null };
-  if (VOID_TAGS.has(tag) || (s[from - 2] === "/" && (xhtml || SELF_CLOSING.has(tag)))) return { start, end: from, inner: "" };
-  const close = new RegExp(`</${tag}\\s*>`, "gi");
-  close.lastIndex = from;
-  const last = close.exec(s);
-  return last ? { start, end: close.lastIndex, inner: s.slice(from, last.index) } : { start, end: s.length, inner: null };
+function separator(tag: string) {
+  if (/^<br\s*\/?>$/i.test(tag)) return "\n";
+  if (/^<li\b/i.test(tag)) return "\n\n- ";
+  return BLOCK_TAGS.test(tag) ? "\n\n" : " ";
 }
 
-/** Takes these elements out. One that is never closed goes to the end, so the search for a closing tag fails once at most. */
-function withoutElements(s: string, tag: string, xhtml: boolean): string {
-  let [out, at] = ["", 0];
-  for (let el = elementAt(s, tag, at, xhtml); el; el = elementAt(s, tag, at, xhtml)) {
-    out += `${s.slice(at, el.start)} `;
-    at = el.end;
-  }
-  return out + s.slice(at);
-}
-
-/** For rules that end in ">". Behind the last one there is nothing to find, and looking there takes the square of the time. */
-function inTags(s: string, change: (tags: string) => string): string {
-  const end = s.lastIndexOf(">") + 1;
-  return change(s.slice(0, end)) + s.slice(end);
-}
-
-/** Small HTML-to-text: title plus readable text, one blank line between blocks. Work in proportion to the size. */
+/** Read each tag once. An unfinished tag stops at the next "<" and stays visible. */
 export function htmlToText(html: string, xhtml = false): { title: string; text: string } {
-  let s = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
-  const inner = elementAt(s, "title", 0, xhtml)?.inner;
-  const title = inner
-    ? decodeEntities(inTags(inner, (t) => t.replace(/<[^>]*>/g, " ")))
-        .replace(/\s+/g, " ")
-        .trim()
-    : "";
-  for (const tag of DROP_TAGS) s = withoutElements(s, tag, xhtml);
-  s = inTags(s, (t) =>
-    t
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<li\b[^>]*>/gi, "\n\n- ")
-      .replace(BLOCK_TAGS, "\n\n")
-      .replace(/<\/?(?:td|th)\b[^>]*>/gi, " ")
-      .replace(/<\/?[a-z!?][^>]*>/gi, " ")
-  );
-  s = decodeEntities(s)
+  const page = html.replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
+  const tags = new RegExp(`<(${DROP_TAGS.join("|")})\\b|</?[a-z!?][^<>]*>`, "gi");
+  let title: string | undefined;
+  let visible = "";
+  let at = 0;
+  for (let match = tags.exec(page); match; match = tags.exec(page)) {
+    visible += page.slice(at, match.index);
+    const hidden = match[1]?.toLowerCase();
+    if (!hidden) {
+      visible += separator(match[0]);
+      at = tags.lastIndex;
+      continue;
+    }
+
+    // Skip the entire element. If it has no end, the rest belongs to it.
+    visible += " ";
+    const from = page.indexOf(">", tags.lastIndex) + 1;
+    if (!from) {
+      at = page.length;
+      break;
+    }
+    const empty = VOID_TAGS.has(hidden) || (page[from - 2] === "/" && (xhtml || SELF_CLOSING.has(hidden)));
+    at = from;
+    if (!empty) {
+      const close = new RegExp(`</${hidden}\\s*>`, "gi");
+      close.lastIndex = from;
+      const end = close.exec(page);
+      at = end ? close.lastIndex : page.length;
+      if (hidden === "title" && title === undefined && end) {
+        const inner = page.slice(from, end.index).replace(/<[^<>]*>/g, " ");
+        title = decodeEntities(inner).replace(/\s+/g, " ").trim();
+      }
+    }
+    tags.lastIndex = at;
+  }
+  const s = decodeEntities(visible + page.slice(at))
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters on purpose
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\r\n?/g, "\n");
@@ -456,7 +450,7 @@ export function htmlToText(html: string, xhtml = false): { title: string; text: 
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return { title, text };
+  return { title: title ?? "", text };
 }
 
 // ---------- Fetch ----------

@@ -1,3 +1,4 @@
+-- Keep the app and scheduler stopped from undo through reapply so no writes intervene.
 -- Restore project state saved by projects_hold.sql. Keep newer choices.
 do $$
 declare tag text := to_char(clock_timestamp(),'YYYYMMDDHH24MISSUS');

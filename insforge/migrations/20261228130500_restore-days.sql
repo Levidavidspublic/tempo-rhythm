@@ -1,3 +1,4 @@
+-- Keep the app and scheduler stopped from undo through reapply so no writes intervene.
 -- Undo: restore_days.sql. Recover only the last snapshot and only if
 -- nobody replaced or cleared the deadline while older code was running.
 do $$

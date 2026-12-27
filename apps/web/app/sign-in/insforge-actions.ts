@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
 import { accessRpc, serverWork } from "../../lib/access/db";
+import { startSession, deadlineCookie } from "../../lib/access/renew";
 import { AGENT_COOKIE, deviceName, sessionHash } from "../../lib/access/session";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
 import { normalizeSignInEmail } from "../../lib/email-link-sign-in";
@@ -56,11 +57,13 @@ export async function requestInsforgeOtp(email: unknown) {
 export async function signInAgent(email: unknown, password: unknown): Promise<AgentSignIn> {
   if (getSurface() !== "invite-beta" || DATA_BACKEND !== "insforge") return { status: "unavailable" };
   const visitor = await visitorHeaders();
-  return signInAgentAccount(email, password, {
+  const result = await signInAgentAccount(email, password, {
     address: visitorAddress(visitor),
     device: deviceName(visitor.get("user-agent")),
     cookies: await cookies(),
   });
+  if (result.status === "signed-in") startSession(await cookies());
+  return result;
 }
 
 export async function verifyInsforgeOtp(email: unknown, code: unknown) {
@@ -75,6 +78,7 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
   }
   const result = await otpActions.verifyCode(email, code);
   if (result.status === "verified" && getSurface() === "invite-beta") {
+    startSession(await cookies());
     // Read back the session issued by the SDK. Never approve based on the submitted email.
     const token = (await cookies()).get(getAccessTokenCookieName());
     if (token) {
@@ -131,6 +135,7 @@ export async function signOutInsforge(): Promise<void> {
     }
   }
   clearAuthCookies(store, { options: sessionCookieOptions });
+  if (store.get(deadlineCookie)) store.set(deadlineCookie, "", { secure: true, httpOnly: true, path: "/", maxAge: 0 });
   if (agent)
     store.set(AGENT_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
 }
