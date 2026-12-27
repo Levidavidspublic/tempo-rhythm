@@ -7,6 +7,8 @@ declare
   tb uuid;
   la uuid;
   lb uuid;
+  -- Synthetic usage positioned inside the UTC day even during its first minute.
+  base bigint := extract(epoch from date_trunc('day',now(),'UTC'))*1000;
 begin
   select user_id into strict a from public.account_gate order by user_id limit 1;
   select user_id into strict b from public.account_gate where user_id<>a limit 1;
@@ -30,6 +32,18 @@ begin
   update public.voice_leases set started_at=0,last_renewal_at=0 where id=lb;
   assert public.hands_free(b,'renew',tb,lb,'UTC') = '{"status":"closed"}';
   assert (select duration_ms=45000 from public.voice_leases where id=lb);
+  assert public.hands_free(a,'available',ta,null,'UTC')->>'status'='available';
+  insert into public.voice_leases(user_id,conversation_id,client_key,language,started_at,
+    last_renewal_at,date_key,utc_date_key,created_at,updated_at,status,ended_at,duration_ms,end_reason)
+  select a,ta,'fixture_'||n,'en',base,base+855000,current_date,current_date,base,base+900000,
+    'ended',base+900000,900000,'exhausted' from generate_series(1,1) n;
+  assert public.hands_free(a,'start',ta,null,'UTC')->>'status'='exhausted';
+  assert public.hands_free(b,'available',tb,null,'UTC')->>'status'='available';
+  insert into public.voice_leases(user_id,conversation_id,client_key,language,started_at,
+    last_renewal_at,date_key,utc_date_key,created_at,updated_at,status,ended_at,duration_ms,end_reason)
+  select a,ta,'fixture_'||n,'en',base,base+855000,current_date,current_date,base,base+900000,
+    'ended',base+900000,900000,'exhausted' from generate_series(2,8) n;
+  assert public.hands_free(b,'start',tb,null,'UTC')->>'status'='exhausted';
   reset role;
   update public.account_gate set approval_status='revoked' where user_id=a;
   assert public.hands_free(a,'start',ta,null,'UTC') = '{"status":"closed"}';
