@@ -23,13 +23,13 @@ export default function App() {
   const label = enteringCode ? "Six-digit code" : "Email address";
   const title = signingIn ? enteringCode ? "Check your email" : "Sign in"
     : firstTime ? "Welcome" : waiting ? "Waiting for approval" : "Today";
-  const submit = () => {
+  const submit = async () => {
     if (enteringCode) {
-      void session.verify(code);
-      setCode("");
+      await session.verify(code);
+      if (session.state().screen !== "code") setCode("");
     } else void session.request(address);
   };
-  const body = { fontFamily: Platform.OS === "web" ? "Source Sans 3, sans-serif" : undefined, fontSize: 17, lineHeight: 25, color: c.ink };
+  const body = { fontFamily: Platform.OS === "web" ? '"Source Sans 3", sans-serif' : undefined, fontSize: 17, lineHeight: 25, color: c.ink };
   const hint = { ...body, color: c.inkMuted };
   const done = tasks.filter((task) => task.done).length;
   return <SafeAreaProvider>
@@ -52,7 +52,7 @@ export default function App() {
               <Action primary label={enteringCode ? "Sign in" : "Send code"} press={submit}
                 disabled={busy || !(enteringCode ? code : address).trim()} />
               {enteringCode && <>
-                <Action label="Send another code" disabled={busy} press={() => { setCode(""); void session.request(email); }} />
+                <Action label="Send another code" disabled={busy} press={async () => { await session.request(email); if (!session.state().error) setCode(""); }} />
                 <Action label="Change email" disabled={busy} press={() => { setCode(""); session.back(); }} />
               </>}
             </> : firstTime ? <>

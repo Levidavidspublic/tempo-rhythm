@@ -23,8 +23,9 @@ export function Field({ label, name, code, value, change, disabled, submit, erro
     onKeyDown={(event) => { if (event.key === "Enter") submit(); }} />;
 }
 export function Row({ task, press, disabled }: RowProps) {
-  return <label className="flex min-h-16 items-center gap-4 py-3">
-    <Checkbox aria-label={task.title} checked={task.done} disabled={disabled} onCheckedChange={press} />
+  return <label htmlFor={task.id} className="flex min-h-16 items-center gap-4 py-3">
+    <Checkbox id={task.id} aria-label={task.title} checked={task.done} aria-disabled={disabled}
+      onCheckedChange={() => { if (!disabled) press(); }} />
     <span dir="auto" className={task.done ? "wrap-anywhere line-through" : "wrap-anywhere"}>{task.title}</span>
   </label>;
 }

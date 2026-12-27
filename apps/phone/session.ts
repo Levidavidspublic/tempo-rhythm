@@ -23,6 +23,7 @@ export function createSession(phone: Phone) {
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
     if (code === "approval") update({ ...initial, screen: "waiting" });
     else if (code === "session" || code === "expired") update({ ...initial, error: "Please sign in again." });
+    else if (code === "invalid-code") update({ error: "That code didn’t work. Try again or ask for another." });
     else update({ error: message });
   }
   async function run(action: () => Promise<void>, message: string) {
