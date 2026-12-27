@@ -8,114 +8,294 @@
 .tf[data-tempo-flow]:is([data-screen="project"], [data-screen="board"]) .content {
   max-width: 1200px;
 }
-.tf[data-tempo-flow] .projects-head {
-  align-items: center;
-  gap: var(--tp-space-4, 1.25rem);
-  justify-content: space-between;
-}
-.tf[data-tempo-flow] .projects-head h1 {
-  flex: 1;
-  min-width: 0;
-}
-.tf[data-tempo-flow] .projects-wood {
-  display: flex;
-  align-items: center;
-  gap: var(--tp-space-3, 0.75rem);
-  position: relative;
-}
-.tf[data-tempo-flow] .projects-wood-bar {
-  position: relative;
-  flex: 1;
-  min-width: 6rem;
-}
-.tf[data-tempo-flow] .projects-wood [data-slot="progress"] {
-  height: 0.7rem;
-  overflow: visible;
-  background: linear-gradient(var(--tp-wood), var(--tp-wood-dark));
-  box-shadow: inset 0 0 0 1px var(--tp-line);
-}
-.tf[data-tempo-flow] .projects-wood [data-slot="progress-indicator"] {
-  background: transparent;
-}
-.tf[data-tempo-flow] .projects-wood-mark {
-  position: absolute;
-  top: -0.35rem;
-  width: 1.15rem;
-  height: 1.3rem;
-  margin-left: -0.55rem;
-  border-radius: 0.25rem;
-  background: var(--tp-accent);
-  pointer-events: none;
-}
-.tf[data-tempo-flow] .projects-wood p,
-.tf[data-tempo-flow] .projects-wood small {
-  margin: 0;
-  white-space: nowrap;
-}
-.tf[data-tempo-flow] .projects-board {
-  display: grid;
-  gap: var(--tp-space-3);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-@media (min-width: 900px) {
-  .tf[data-tempo-flow] .projects-board {
-    grid-template-columns: repeat(4, minmax(200px, 1fr));
+
+/* Quick add and task rows also appear on Today. Only lay out the task views here. */
+.tf[data-tempo-flow]:is([data-screen="tasks"], [data-screen="priority"], [data-screen="energy"],
+  [data-screen="checklists"], [data-screen="projects"], [data-screen="project"], [data-screen="board"]) {
+  --task-label: max(17px, 1.0625rem * var(--tf-scale, 1));
+  --task-reading: max(19px, 1.1875rem * var(--tf-scale, 1));
+
+  & .content > fieldset :is(.segmented button, [data-slot="tabs-trigger"], [data-slot="field-label"],
+    .row small, .row button.remove, .projects-wood small, .projects-dates small, .projects-card small) {
+    font-size: var(--task-label);
   }
-}
-@media (max-width: 899px) {
-  .tf[data-tempo-flow] .projects-board {
-    grid-template-columns: minmax(0, 1fr);
+
+  & .segmented, & [data-slot="tabs-list"] {
+    max-inline-size: 100%;
+    height: auto;
+    border-radius: 28px;
   }
-}
-.tf[data-tempo-flow] .projects-card {
-  display: grid;
-  gap: var(--tp-space-2);
-  padding: 1.25rem;
-}
-.tf[data-tempo-flow] .projects-card-actions {
-  display: flex;
-  gap: var(--tp-space-2);
-  justify-content: flex-start;
-}
-.tf[data-tempo-flow] .projects-move,
-.tf[data-tempo-flow] .projects-drag {
-  width: auto;
-}
-.tf[data-tempo-flow] .projects-drag {
-  touch-action: none;
-}
-.tf[data-tempo-flow] .projects-card[data-dragging="true"] {
-  touch-action: none;
-}
-.tf[data-tempo-flow] .projects-board h2 {
-  font-size: 1.05rem;
-  line-height: 1.3;
-}
-.tf[data-tempo-flow] .projects-dates {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--tp-space-2);
-  margin-block: var(--tp-space-3);
-}
-@media (min-width: 900px) {
-  .tf[data-tempo-flow] .projects-dates {
+
+  & .segmented button, & [data-slot="tabs-trigger"] {
+    min-height: 48px;
+    min-width: 48px;
+    border-radius: 24px;
+  }
+
+  & .segmented button:focus-visible, & [data-slot="tabs-trigger"]:focus-visible {
+    outline-offset: -4px;
+  }
+
+  & .quick-add {
+    align-items: end;
+    gap: var(--tp-space-3);
+  }
+
+  & .quick-add > label:first-child {
+    flex: 3 1 16rem;
+  }
+
+  & .quick-add > button {
+    align-self: end;
+  }
+
+  & .row[data-task] {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.2fr) auto auto 15rem 7rem;
-    align-items: center;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 0 var(--tp-space-2);
+    align-items: start;
+  }
+
+  & .row[data-task] > .check {
+    width: 48px;
+    height: 48px;
+    justify-items: center;
+  }
+
+  & .row[data-task] > button.text {
+    max-inline-size: min(100%, 60ch);
+    min-height: 48px;
+    min-width: min(48px, 100%);
+    font-size: var(--task-reading);
+    line-height: 1.58;
+    white-space: normal;
+    text-align: start;
+  }
+
+  & .row[data-task] > .remove {
+    grid-area: 1 / 3;
+  }
+
+  & .row[data-task] > small {
+    grid-column: 2 / -1;
+    color: var(--tp-ink-muted);
   }
 }
-.tf[data-tempo-flow] .projects-dates small,
-.tf[data-tempo-flow] .projects-card small,
-.tf[data-tempo-flow] .projects-dates {
-  font-family: var(--tp-font-sans);
+
+.tf[data-tempo-flow][data-screen="tasks"] .quick-add + section {
+  border-top: 0;
+  gap: var(--tp-space-2);
 }
-.tf[data-tempo-flow][data-still] .projects-card {
-  transition: none;
+
+.tf[data-tempo-flow]:is([data-screen="priority"], [data-screen="energy"]) .segmented ~ .row {
+  align-items: baseline;
+  & > .grow {
+    flex: 3 1 10rem;
+    font-size: var(--task-reading);
+    line-height: 1.58;
+    max-inline-size: 60ch;
+  }
 }
-@media (prefers-reduced-motion: reduce) {
-  .tf[data-tempo-flow] .projects-card {
+
+.tf[data-tempo-flow][data-screen="checklists"] .segmented ~ section {
+  gap: var(--tp-space-2);
+  & .row > label {
+    min-height: 48px;
+    align-items: center;
+    font-size: var(--task-reading);
+    line-height: 1.58;
+  }
+  & form.line {
+    align-items: end;
+  }
+}
+
+.tf[data-tempo-flow][data-screen="projects"] .collection {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+
+  & .tile:has(.projects-wood) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    padding: clamp(20px, 3vw, 32px);
+    border: 0;
+    border-radius: 32px;
+    white-space: normal;
+  }
+
+  & .tile-title {
+    font-size: max(1.75rem, 1.65em);
+    letter-spacing: -0.03em;
+  }
+
+  & .tile > small {
+    font-size: var(--task-reading);
+    line-height: 1.58;
+    max-inline-size: 60ch;
+  }
+}
+
+.tf[data-tempo-flow]:is([data-screen="project"], [data-screen="board"]) {
+  & .projects-head {
+    align-items: center;
+    gap: var(--tp-space-3);
+    justify-content: space-between;
+  }
+
+  & .projects-head h1 {
+    flex: 1 1 12rem;
+    min-width: 0;
+    text-wrap: balance;
+  }
+
+  & .projects-wood + .projects-card {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--tp-space-3);
+    padding: clamp(20px, 2.5vw, 32px);
+  }
+
+  & .projects-card > p {
+    flex: 1 1 18rem;
+    max-inline-size: 60ch;
+    font-size: var(--task-reading);
+    line-height: 1.58;
+  }
+
+  & .projects-card > p > b {
+    display: block;
+    font-size: var(--task-label);
+    color: var(--tp-accent);
+  }
+
+  & [data-slot="tabs-list"] {
+    flex-wrap: wrap;
+  }
+
+  & [data-slot="tabs-trigger"] {
+    flex: 1 0 auto;
+    padding-inline: var(--tp-space-2);
+  }
+
+  & .projects-board {
+    display: grid;
+    gap: var(--tp-space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  }
+
+  & .projects-board > section {
+    border-top: 0;
+    padding-top: var(--tp-space-2);
+    gap: var(--tp-space-3);
+  }
+
+  & .projects-board h2 {
+    font-size: 1.4em;
+    line-height: 1.3;
+  }
+
+  & .projects-board .projects-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tp-space-2);
+    padding: 1.25rem;
+  }
+
+  & .projects-card > bdi, & .projects-dates > bdi {
+    font-size: var(--task-reading);
+    line-height: 1.58;
+  }
+
+  & .projects-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tp-space-2);
+  }
+
+  & .projects-move, & .projects-drag {
+    width: auto;
+  }
+
+  & .projects-card[data-dragging="true"], & .projects-drag {
+    touch-action: none;
+  }
+
+  & .projects-dates {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tp-space-2);
+    margin-block: var(--tp-space-3);
+    font-family: var(--tp-font-sans);
+  }
+
+  & .projects-dates > :is(bdi, small) {
+    flex-basis: 100%;
+  }
+
+  & .projects-dates small, & .projects-card small {
+    font-family: var(--tp-font-sans);
+  }
+
+  @media (min-width: 900px) {
+    & .projects-dates {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    }
+  }
+
+  &[data-still] .projects-card {
     transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & .projects-card {
+      transition: none;
+    }
+  }
+}
+
+.tf[data-tempo-flow]:is([data-screen="projects"], [data-screen="project"], [data-screen="board"]) {
+  & .projects-wood {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tp-space-3, 0.75rem);
+    position: relative;
+  }
+  & .projects-wood-bar {
+    position: relative;
+    flex: 1 1 6rem;
+    min-width: min(6rem, 100%);
+  }
+  & .projects-wood [data-slot="progress"] {
+    height: 0.7rem;
+    overflow: visible;
+    background: linear-gradient(var(--tp-sunken), var(--tp-line));
+    box-shadow: inset 0 0 0 1px var(--tp-line);
+  }
+  & .projects-wood [data-slot="progress-indicator"] {
+    background: transparent;
+  }
+  /* The positioned mark below already indicates progress. */
+  & .projects-wood [data-slot="progress-indicator"]::after {
+    content: none;
+  }
+  & .projects-wood-mark {
+    position: absolute;
+    top: -0.35rem;
+    width: 1.15rem;
+    height: 1.3rem;
+    margin-left: -0.55rem;
+    border-radius: 0.25rem;
+    background: var(--tp-accent);
+    pointer-events: none;
+  }
+  & .projects-wood p,
+  & .projects-wood small {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
   }
 }
 
