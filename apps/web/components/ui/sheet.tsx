@@ -51,18 +51,18 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-popover text-popover-foreground shadow-float transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
-          side === "right" && "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
-          side === "left" && "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm",
-          side === "top" && "inset-x-0 top-0 h-auto border-b",
-          side === "bottom" && "inset-x-0 bottom-0 h-auto border-t",
+          "fixed z-50 flex flex-col gap-4 bg-popover text-popover-foreground shadow-float data-[state=open]:animate-float",
+          side === "right" && "inset-y-0 right-0 h-full w-3/4 rounded-l-xl border-l sm:max-w-sm",
+          side === "left" && "inset-y-0 left-0 h-full w-3/4 rounded-r-xl border-r sm:max-w-sm",
+          side === "top" && "inset-x-0 top-0 h-auto rounded-b-xl border-b",
+          side === "bottom" && "inset-x-0 bottom-0 h-auto rounded-t-xl border-t",
           className
         )}
         {...props}
       >
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close className="absolute top-3 right-3 grid size-11 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none ">
+          <SheetPrimitive.Close data-slot="sheet-close" className="absolute top-3 right-3 grid size-11 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none ">
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>

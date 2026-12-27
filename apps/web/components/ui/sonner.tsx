@@ -14,6 +14,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       className="toaster group"
+      // Above the bar at the foot of a phone.
+      mobileOffset={{ bottom: 84 }}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
@@ -26,7 +28,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-bg": "var(--color-popover)",
           "--normal-text": "var(--color-popover-foreground)",
           "--normal-border": "var(--color-border)",
-          "--border-radius": "var(--radius-md)",
+          "--border-radius": "var(--radius-lg)",
         } as React.CSSProperties
       }
       {...props}
