@@ -150,7 +150,7 @@ test("touch and keyboard moves, reload and account changes", async () => {
         await page.getByRole("option", { name: "Directing agents" }).click();
         await page.getByText("Open Jobs to try again.").first().waitFor();
         await page.route("**/api/flow/dash", (route) =>
-          route.fulfill({ status: 403, json: { error: "approval" } })
+          route.fulfill({ status: 403, body: "Forbidden" })
         );
         await up.click();
         await page.getByText("Sign in again").waitFor();
