@@ -241,6 +241,8 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
     expect(results.readyAt).toBeGreaterThanOrEqual(1.08);
     expect(results.before).toBeGreaterThan(0);
     expect(results.fading).toBeGreaterThan(0);
+    expect(results.fading).toBeGreaterThan(results.before * 0.1);
+    expect(results.fading).toBeLessThan(results.before * 0.9);
     expect(results.muted).toBe(0);
     expect(results.cancelled).toBe(0);
     expect(results.resumed).toBeGreaterThan(0);
