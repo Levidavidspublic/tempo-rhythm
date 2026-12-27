@@ -1,16 +1,18 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Command,
   CommandInput,
   CommandItem,
   CommandList,
-  CommandEmpty,
+  CommandGroup,
 } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Button, Field } from "../ui";
-import { type Counts, DestinationList, type Entry, label } from "./Directory";
+import { Button, Empty, Field, Loading, Problem, type View } from "../ui";
+import { type Counts, DestinationList, type Entry, label, PlaceIcon, matchingPlaces } from "./Directory";
 
-import { routes, type Screen } from "../routes";
+import { CheckSquare, FileText } from "lucide-react";
+import { searchItems } from "./search";
+import type { Screen } from "../routes";
 import { parent } from "../Zen";
 
 function Mailbox({ email }: { email: string }) {
@@ -64,7 +66,9 @@ export default function Find({
   counts,
   email,
   current,
+  workspace,
 }: {
+  workspace: Workspace;
   list: Entry[];
   choose: (key: Entry) => void;
   close: () => void;
@@ -107,24 +111,87 @@ export default function Find({
           <DestinationList list={destinations} choose={choose} counts={counts}
             current={list.includes(current) ? current : parent(current)} />
         ) : (
-          <Command label="Find a screen">
-            <CommandInput placeholder="Find a screen…" />
-            <CommandList>
-              <CommandEmpty>Try a different name.</CommandEmpty>
-              {list.map((key) => (
-                <CommandItem
-                  key={key}
-                  value={label(key)}
-                  keywords={key === "mailbox" || key === "updates" ? [] : [routes[key].en]}
-                  onSelect={() => choose(key)}
-                >
-                  {label(key)}
-                </CommandItem>
-              ))}
-            </CommandList>
-          </Command>
+          <Finder list={list} choose={choose} workspace={workspace} />
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+type Workspace = Pick<View, "client" | "uid" | "go">;
+
+function Finder({
+  list, choose, workspace: { client, uid, go },
+}: {
+  list: Entry[];
+  choose: (key: Entry) => void;
+  workspace: Workspace;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [query, search] = useState("");
+  const [items, setItems] = useState<ReturnType<typeof searchItems> | "failed">();
+  useEffect(() => {
+    if (items !== undefined) return;
+    let active = true;
+    Promise.all([client.list(uid, "tasks"), client.list(uid, "notes")])
+      .then(([tasks, notes]) => {
+        if (active) setItems(searchItems({ tasks, notes }));
+      })
+      .catch(() => {
+        if (active) setItems("failed");
+      });
+    return () => { active = false; };
+  }, [client, uid, items]);
+
+  const term = query.trim();
+  const screens = matchingPlaces(list, term);
+  const content = Array.isArray(items) ? items : [];
+  const matches = term ? content.filter((item) => item.matches(term)) : content.slice(0, 3);
+  const results = matches.length > 0 && (
+    <CommandGroup heading={term ? "Tasks and pages" : "Recent"}>
+      {matches.map(({ screen, id, title }) => {
+        const Icon = screen === "tasks" ? CheckSquare : FileText;
+        return (
+          <CommandItem key={screen + id} value={screen + id} onSelect={() => go(screen, id)}>
+            <Icon aria-hidden="true" />
+            <bdi>{title}</bdi>
+            <small className="ms-auto">{screen === "tasks" ? "Task" : "Page"}</small>
+          </CommandItem>
+        );
+      })}
+    </CommandGroup>
+  );
+  return (
+    <>
+      <Command label="Find a screen, task or page" shouldFilter={false}>
+        <CommandInput autoComplete="off" ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={search} />
+        <CommandList>
+          {screens.length > 0 && (
+            <CommandGroup heading="Screens">
+              {screens.map((key) => (
+                <CommandItem key={key} value={key} onSelect={() => choose(key)}>
+                  <PlaceIcon entry={key} />
+                  {label(key)}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {results}
+        </CommandList>
+      </Command>
+      {!items ? (
+        <Loading rows={1}>Finding tasks and pages…</Loading>
+      ) : items === "failed" ? (
+        <Problem action={{ label: "Try again", onClick: () => {
+          setItems(undefined);
+          input.current?.focus();
+        } }}>Tasks and pages could not load.</Problem>
+      ) : !screens.length && !matches.length ? (
+        <Empty action={{ label: "Clear search", onClick: () => {
+          search("");
+          input.current?.focus();
+        } }}>Try another name or a word from a page.</Empty>
+      ) : null}
+    </>
   );
 }

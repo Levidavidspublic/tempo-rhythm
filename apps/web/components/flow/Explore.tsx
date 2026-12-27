@@ -1,7 +1,11 @@
-import { projectPageText } from "@tempo/utils";
+import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { searchItems } from "./shell/search";
 import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
+import { StartHere } from "@/components/help/StartHere";
 import { Prose } from "./Pages";
 import { isAuth, routes, type Screen, screens } from "./routes";
 import {
@@ -20,28 +24,31 @@ import {
 } from "./ui";
 
 export function Explore() {
-  const { screen, id, rows, account } = useFlow();
+  const { screen, id, account } = useFlow();
   const [query, set] = useState("");
   const [period, choose] = useState("week");
+  if (screen === "search") return <Search />;
   if (screen === "study") return <Study />;
   if (screen === "modules" || screen === "preview") return <Modules />;
   if (screen === "empty")
     return (
       <>
-        <section>
-          <p>
-            No tasks yet? Capture one line and choose what to keep.
-          </p>
-          <To className="primary" screen="dump" />
-        </section>
-        <section>
-          <p>Start a blank page or use a template.</p>
-          <To screen="newPage" />
-        </section>
-        <section>
-          <p>Add a habit to check off today.</p>
-          <To screen="habits" />
-        </section>
+        <StartHere />
+        <h2>Try one thing</h2>
+        <div className="tiles">
+          <div className="stack">
+            <p>Capture a thought and choose what to keep.</p>
+            <To className="primary" screen="dump" />
+          </div>
+          <div className="stack">
+            <p>Start a blank page or use a template.</p>
+            <To screen="newPage" />
+          </div>
+          <div className="stack">
+            <p>Add a habit to check off today.</p>
+            <To screen="habits" />
+          </div>
+        </div>
       </>
     );
   if (screen === "insights" || screen === "activity")
@@ -76,45 +83,7 @@ export function Explore() {
             </To>
           ))}
         </div>
-        {!list.length && <Empty />}
-      </>
-    );
-  }
-  if (screen === "search") {
-    const results = [
-      ...rows.tasks.map((task) => ({
-        screen: "tasks" as const,
-        id: task._id,
-        title: task.title,
-        text: task.description ?? "",
-      })),
-      ...rows.notes.map((n) => ({
-        screen: "page" as const,
-        id: n._id,
-        title: n.title,
-        text: projectPageText(n.body).searchText,
-      })),
-    ].filter((r) => match(r.title) || match(r.text));
-    return (
-      <>
-        {search}
-        {results.length ? (
-          results.map((r) => (
-            <To className="result" key={r.id} screen={r.screen} id={r.id}>
-              {r.screen === "tasks" ? (
-                <CheckSquare size={19} aria-hidden="true" />
-              ) : (
-                <FileText size={19} aria-hidden="true" />
-              )}
-              <span>
-                <bdi>{r.title}</bdi>
-                <small dir="auto">{r.text.slice(0, 100)}</small>
-              </span>
-            </To>
-          ))
-        ) : (
-          <Empty />
-        )}
+        {!list.length && <Empty action={{ label: "Clear search", onClick: () => set("") }}>Try another screen name.</Empty>}
       </>
     );
   }
@@ -169,6 +138,54 @@ export function Explore() {
     </>
   );
 }
+function Search() {
+  const { rows, go } = useFlow();
+  const input = useRef<HTMLInputElement>(null);
+  const [query, set] = useState("");
+  const items = useMemo(() => searchItems(rows), [rows]);
+  const results = items.filter((item) => item.matches(query));
+  return (
+    <>
+      <Field
+        ref={input}
+        label="Search"
+        type="search"
+        placeholder="Find a task or page"
+        value={query}
+        onChange={(event) => set(event.target.value)}
+      />
+      {!items.length ? (
+        <Empty action={{ label: "New page", onClick: () => go("newPage") }}>
+          Write a page to find it here later.
+        </Empty>
+      ) : !results.length ? (
+        <Empty action={{ label: "Clear search", onClick: () => {
+          set("");
+          input.current?.focus();
+        } }}>Try a different word from a task or page.</Empty>
+      ) : (
+        <>
+          <h2>{query.trim() ? "Matches" : "Recent"}</h2>
+          {results.map((r) => (
+            <To className="result" key={r.screen + r.id} screen={r.screen} id={r.id}>
+              {r.screen === "tasks" ? (
+                <CheckSquare size={19} aria-hidden="true" />
+              ) : (
+                <FileText size={19} aria-hidden="true" />
+              )}
+              <span>
+                <bdi>{r.title}</bdi>
+                {r.text && <small dir="auto">{r.text.slice(0, 100)}</small>}
+              </span>
+              <small className="ms-auto">{r.screen === "tasks" ? "Task" : "Page"}</small>
+            </To>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
 function Modules() {
   const { rows, id, device, toggle, create, update, remove, run, go } = useFlow();
   const item = rows.flow_items.find((r) => r._id === id);
@@ -176,12 +193,14 @@ function Modules() {
   if (id && !item) return <Missing back="modules" />;
   return (
     <>
-      <label>
-        <input type="checkbox" checked={device.plainMode} onChange={() => toggle("plainMode")} />
+      <Label>
+        <Checkbox checked={device.plainMode} onCheckedChange={() => toggle("plainMode")} />
         Plain mode
-      </label>
+      </Label>
+      {!item && !rows.flow_items.length && (
+        <p>Give your outline a name and preview it before turning it on.</p>
+      )}
       <Form
-        className="paper"
         label={item ? "Approve outline" : "Preview draft"}
         submit={async (d) => {
           const title = value(d, "title");
@@ -202,14 +221,23 @@ function Modules() {
           defaultValue={item?.title}
           maxLength={200}
         />
-        <Area
-          label="Markdown outline"
-          required
-          value={body}
-          onChange={(e) => set(e.target.value)}
-          maxLength={20000}
-        />
-        {item && <Prose body={body} />}
+        <div className={item ? "grid gap-6 lg:grid-cols-2" : "stack"}>
+          <Area
+            label="Markdown outline"
+            required
+            value={body}
+            onChange={(e) => set(e.target.value)}
+            maxLength={20000}
+          />
+          {item && (
+            <Card>
+              <CardContent className="stack">
+                <h2>Preview</h2>
+                <Prose body={body} />
+              </CardContent>
+            </Card>
+          )}
+        </div>
       </Form>
       {item ? (
         <Button
@@ -224,7 +252,7 @@ function Modules() {
         </Button>
       ) : (
         <>
-          {!rows.flow_items.length && <Empty />}
+          {!!rows.flow_items.length && <h2>Your outlines</h2>}
           {rows.flow_items.map((m) => (
             <div key={m._id} className="row">
               <To className="text grow" screen="preview" id={m._id}>
@@ -257,67 +285,76 @@ function Study() {
   }
   return (
     <>
-      <Form
-        key={edit}
-        clear
-        after={() => {
-          select("");
-          set("");
-        }}
-        label={current ? "Save" : "Add card"}
-        submit={(d) => {
-          const fields = { title: value(d, "title"), body: value(d, "body") };
-          return current
-            ? update("flow_items", edit, fields)
-            : create("flow_items", { ...fields, kind: "card", enabled: true });
-        }}
-      >
-        <Field
-          label="Question"
-          name="title"
-          maxLength={200}
-          required
-          defaultValue={current?.title}
-        />
-        <Area
-          label="Answer"
-          name="body"
-          required
-          maxLength={20000}
-          defaultValue={current?.body}
-        />
-      </Form>
-      {!rows.flow_items.length && <Empty />}
-      {rows.flow_items.map((c) => (
-        <section className="study-card" key={c._id}>
-          <h2 dir="auto">{c.title}</h2>
-          {c._id in scores && (
-            <small>
-              {scores[c._id] ? "Remembered" : "Practice again"}
-            </small>
-          )}
-          {reveal === c._id ? (
-            <>
-              <p dir="auto">{c.body}</p>
-              <div className="line">
-                <Button onClick={() => rate(c._id, true)}>I knew it</Button>
-                <Button onClick={() => rate(c._id, false)}>Again</Button>
-              </div>
-            </>
-          ) : (
-            <Button onClick={() => set(c._id)}>Reveal</Button>
-          )}
-          <div className="line">
-            <Button onClick={() => select(c._id)}>Edit</Button>
-            <Remove onClick={() => remove("flow_items", c._id)} />
+      {!rows.flow_items.length && <p>Write a question and answer for your first card.</p>}
+      <div className={rows.flow_items.length ? "grid items-start gap-6 lg:grid-cols-2" : "stack"}>
+        <Form
+          key={edit}
+          clear
+          after={() => {
+            select("");
+            set("");
+          }}
+          label={current ? "Save" : "Add card"}
+          submit={(d) => {
+            const fields = { title: value(d, "title"), body: value(d, "body") };
+            return current
+              ? update("flow_items", edit, fields)
+              : create("flow_items", { ...fields, kind: "card", enabled: true });
+          }}
+        >
+          <Field
+            label="Question"
+            name="title"
+            maxLength={200}
+            required
+            defaultValue={current?.title}
+          />
+          <Area
+            label="Answer"
+            name="body"
+            required
+            maxLength={20000}
+            defaultValue={current?.body}
+          />
+        </Form>
+        {!!rows.flow_items.length && (
+          <div className="stack">
+            <h2>Practice</h2>
+            {rows.flow_items.map((c) => (
+              <Card key={c._id}>
+                <CardContent className="stack">
+                  <h2 dir="auto">{c.title}</h2>
+                  {c._id in scores && (
+                    <small>
+                      {scores[c._id] ? "Remembered" : "Practice again"}
+                    </small>
+                  )}
+                  {reveal === c._id ? (
+                    <>
+                      <p className="whitespace-pre-wrap" dir="auto">{c.body}</p>
+                      <div className="line">
+                        <Button onClick={() => rate(c._id, true)}>I knew it</Button>
+                        <Button onClick={() => rate(c._id, false)}>Again</Button>
+                      </div>
+                    </>
+                  ) : (
+                    <Button onClick={() => set(c._id)}>Reveal</Button>
+                  )}
+                  <div className="line">
+                    <Button onClick={() => select(c._id)}>Edit</Button>
+                    <Remove onClick={() => remove("flow_items", c._id)} />
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
           </div>
-        </section>
-      ))}
+        )}
+      </div>
     </>
   );
 }
 function Stats({ period, choose }: { period: string; choose: (s: string) => void }) {
-  const { screen, rows, day, cal, prefs } = useFlow();
+  const { screen, rows, day, cal, prefs, go } = useFlow();
   const start =
     period === "week"
       ? week(day, prefs.weekStartsOn)
@@ -399,7 +436,9 @@ function Stats({ period, choose }: { period: string; choose: (s: string) => void
         }}
       />
       {!activity.some((r) => during(r.updatedAt)) ? (
-        <Empty />
+        <Empty action={{ label: "Open tasks", onClick: () => go("tasks") }}>
+          Finish a task to see it counted here.
+        </Empty>
       ) : (
         <div className="tiles stats">
           {stats.map(([label, n]) => (

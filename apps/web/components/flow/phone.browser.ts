@@ -1,6 +1,8 @@
-import { spawnSync } from "bun";
+import { build, spawnSync } from "bun";
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
 
 test("the dock reserves a row and keeps tap targets clear on a phone", async () => {
@@ -22,7 +24,22 @@ test("the dock reserves a row and keeps tap targets clear on a phone", async () 
     );
     await page.goto("http://127.0.0.1/");
     await page.addStyleTag({ content: "* { box-sizing: border-box } body { margin: 0 }" });
-    await page.addStyleTag({ path: import.meta.dir + "/flow.css" });
+    // Load the app's typography and hit targets. This fixture blocks all network imports.
+    const web = resolve(import.meta.dir, "../..");
+    const from = resolve(web, "app/globals.css");
+    const load = createRequire(resolve(web, "package.json"));
+    const globals = await load("postcss")([load("@tailwindcss/postcss")({ base: web })])
+      .process(readFileSync(from), { from });
+    await page.addStyleTag({ content: globals.css });
+    await page.addStyleTag({ path: resolve(web, "../../packages/ui/src/theme/tempo-flow-tokens.css") });
+    for (const file of ["flow.css", "areas/calendar.css", "../help/help.css"]) {
+      const styles = await build({
+        entrypoints: [resolve(import.meta.dir, file)],
+        external: ["*.woff2"],
+      });
+      if (!styles.success) throw new AggregateError(styles.logs);
+      await page.addStyleTag({ content: await styles.outputs[0].text() });
+    }
     await page.addScriptTag({ content: built.stdout.toString() });
     await page.waitForFunction(() => window.reviewFixture);
     for (const path of ["/today", "/command", "/calendar"]) {
