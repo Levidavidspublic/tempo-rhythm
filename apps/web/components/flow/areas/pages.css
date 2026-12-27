@@ -1,14 +1,24 @@
 /* Styles of the pages area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
-.tf[data-tempo-flow] .page-sheet {
-  background: var(--tp-paper);
-  border-block: 1px solid var(--tp-line);
-  padding-block: 0.75rem;
+/* Keep the title, writing and tools on the same sheet. The shell owns the surface. */
+.tf[data-tempo-flow] .editor-head > .line {
+  margin-inline-start: auto;
+}
+.tf[data-tempo-flow] .page-sheet > small,
+.tf[data-tempo-flow] .page-source small,
+.tf[data-tempo-flow] .period-nav bdi {
+  font-size: var(--place-size, max(17px, 1em));
+}
+.tf[data-tempo-flow] .page-sheet > .line {
+  gap: 12px;
+}
+.tf[data-tempo-flow] .page-source {
+  margin-block-start: 0.5rem;
 }
 .tf[data-tempo-flow] .page-paper {
   position: relative;
-  margin-block: 0.75rem;
-  padding-inline-start: 48px;
+  margin-block: 1rem 1.5rem;
+  padding-inline-start: 52px;
 }
 .tf[data-tempo-flow] .page-drop-notice {
   position: absolute;
@@ -19,20 +29,40 @@
   text-align: center;
   pointer-events: none;
 }
+/* The same measure in the editable document and its read-only versions. */
+.tf[data-tempo-flow] :is(.page-paper .ProseMirror, .page-preview .prose, .editor-head ~ .stack .prose,
+  .builder .prose, .builder textarea, .page-source textarea),
+.tf[data-tempo-flow][data-screen="run"] .prose {
+  font-size: var(--reading-size, max(19px, 1.1875rem, 1em));
+  line-height: calc(30 / 19);
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow][data-reading="true"] :is(.page-paper .ProseMirror, .page-preview .prose,
+  .editor-head ~ .stack .prose, .builder .prose, .builder textarea, .page-source textarea) {
+  line-height: 1.9;
+}
+.tf[data-tempo-flow] :is(.page-paper .ProseMirror > *, .page-preview .prose, .editor-head ~ .stack .prose,
+  .builder .prose),
+.tf[data-tempo-flow][data-screen="run"] .prose {
+  max-inline-size: 60ch;
+}
+.tf[data-tempo-flow] .editor-head ~ .stack,
+.tf[data-tempo-flow] .builder .stack textarea {
+  min-block-size: 40svh;
+}
 .tf[data-tempo-flow] .page-paper .ProseMirror {
   padding: 0.5rem;
-  min-height: 8rem;
+  min-height: max(18rem, 40svh);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.6;
   color: var(--tp-ink);
 }
 .tf[data-tempo-flow] .page-paper .ProseMirror :is(p, pre, li, h1, h2, h3, h4, h5, h6, ul, ol) {
   margin: 0;
-  min-height: 44px;
+  min-height: 48px;
 }
 .tf[data-tempo-flow] .page-paper .ProseMirror p {
-  padding-block: 0.5rem;
+  padding-block: 9px;
 }
 .tf[data-tempo-flow] .page-paper .ProseMirror pre {
   padding: 0.75rem;
@@ -54,15 +84,32 @@
 }
 .tf[data-tempo-flow] .page-paper .milkdown-task-checkbox {
   position: absolute;
-  inset-inline-start: -1.75rem;
-  top: 0.5rem;
-  width: 24px;
-  height: 24px;
+  inset-inline-start: -48px;
+  top: 0;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+}
+.tf[data-tempo-flow] .page-paper .ProseMirror :is(ul, ol):has(> li[data-item-type="task"]) {
+  padding-inline-start: 48px;
+}
+/* Retain the shared check mark and corners inside the larger hit area. */
+@media (forced-colors: none) {
+  .tf[data-tempo-flow] .page-paper .milkdown-task-checkbox {
+    border-color: transparent;
+  }
+  .tf[data-tempo-flow] .page-paper .milkdown-task-checkbox::after {
+    content: "";
+    position: absolute;
+    inset: 11px;
+    border: 1.7px solid var(--tp-ink-muted);
+    border-radius: inherit;
+  }
 }
 .tf[data-tempo-flow] .page-paper .page-tempo label {
   display: flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 48px;
   gap: 0.5rem;
   border-block: 1px solid var(--tp-line);
 }
@@ -72,13 +119,16 @@
   cursor: grab;
   touch-action: none;
   padding: 0;
-  width: 44px;
-  min-height: 44px;
+  width: 48px;
+  min-height: 48px;
   color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .page-sheet .page-grip[data-block]:not(:hover, :focus-visible, [data-target="true"]) {
   border: 0;
   background: transparent;
+  box-shadow: none;
 }
-.tf[data-tempo-flow] .page-grip[data-target="true"] {
+.tf[data-tempo-flow] .page-sheet .page-grip[data-target="true"] {
   background: var(--tp-sakura-chip);
 }
 .tf[data-tempo-flow] .page-paper :focus-visible {
@@ -93,7 +143,7 @@
 }
 .tf[data-tempo-flow] .page-source summary {
   cursor: pointer;
-  min-height: 44px;
+  min-height: 48px;
   padding-block: 0.75rem;
   color: var(--tp-ink-muted);
 }
@@ -113,4 +163,25 @@
   top: 0;
   z-index: 1;
   background: var(--tp-paper);
+}
+
+.tf[data-tempo-flow] .note-row > button.text {
+  align-items: flex-start;
+  flex-basis: min(100%, 22rem);
+  min-height: 48px;
+}
+.tf[data-tempo-flow] .note-row > button.text svg {
+  margin-block-start: 0.25em;
+}
+.tf[data-tempo-flow] .note-row > button.text bdi {
+  font-weight: 600;
+}
+.tf[data-tempo-flow] .note-row small,
+.tf[data-tempo-flow] .template-tile .quiet {
+  font-size: var(--place-size, max(17px, 1em));
+  max-inline-size: 60ch;
+}
+.tf[data-tempo-flow] .template-tile .tile-title,
+.tf[data-tempo-flow] .block-menu summary {
+  min-height: 48px;
 }

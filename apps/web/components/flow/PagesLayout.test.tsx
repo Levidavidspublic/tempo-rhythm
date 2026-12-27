@@ -1,0 +1,79 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
+
+test("the writing column reflows without separating handles from their blocks", async () => {
+  const flow = import.meta.dir;
+  const web = join(flow, "../..");
+  const bundle = await Bun.build({
+    entrypoints: ["pages-layout-fixture"],
+    target: "browser",
+    minify: true,
+    define: { "process.env": '{"NODE_ENV":"production"}' },
+    plugins: [{
+      name: "pages-layout",
+      setup(build) {
+        build.onResolve({ filter: /^pages-layout-fixture$/ }, () => ({ path: "pages-layout-fixture", namespace: "fixture" }));
+        build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+          loader: "js",
+          contents: `
+            import {createElement as h} from "${web}/node_modules/react";
+            import {createRoot} from "${web}/node_modules/react-dom/client";
+            import {Context} from "${flow}/ui";
+            import {Pages} from "${flow}/Pages";
+            const note = {_id:"a", title:"River walk", body:"First paragraph\\n\\n- [ ] Pack a pencil\\n\\n" + "word".repeat(55)};
+            const view = {mock:true, screen:"page", id:"a", rows:{notes:[note],tasks:[]}};
+            createRoot(document.querySelector("fieldset")).render(h(Context.Provider,{value:view},h(Pages)));
+          `,
+        }));
+      },
+    }],
+  });
+  if (!bundle.success) throw new Error(bundle.logs.join("\n"));
+  const css = (name: string) => readFileSync(join(flow, name), "utf8");
+  const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.on("pageerror", error => console.error(error.message));
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: '<div class="tf" data-tempo-flow data-screen="page" style="display:block"><fieldset></fieldset></div>' }));
+    await page.goto("http://localhost:3205/");
+    await page.addStyleTag({ content: [
+      "*{box-sizing:border-box}body{margin:0}",
+      css("areas/pages.css"),
+      css("flow.css").replaceAll(/@import .*;/g, ""),
+    ].join("\n") });
+    await page.addScriptTag({ content: await bundle.outputs[0].text() });
+    const checkbox = page.locator(".milkdown-task-checkbox");
+    await checkbox.waitFor();
+    expect(await checkbox.count()).toBe(1);
+    const grip = page.locator(".page-grip").first();
+    await grip.waitFor();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.locator(".tf").evaluate((root, large) => { root.dataset.large = String(large); }, width === 320);
+      await page.waitForFunction(() => {
+        const blocks = document.querySelectorAll(".ProseMirror > p, .ProseMirror li");
+        const handles = document.querySelectorAll(".page-grip");
+        return handles.length === 3 && Array.from(handles).every((handle, i) =>
+          Math.abs(handle.getBoundingClientRect().top - blocks[i].getBoundingClientRect().top) < 1);
+      }, undefined, { timeout: 5000 });
+      const paragraph = page.locator(".ProseMirror > p").first();
+      const type = await paragraph.evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight]);
+      if (width === 320) expect(parseFloat(type[0])).toBeGreaterThan(19);
+      else expect(type).toEqual(["19px", "30px"]);
+      expect(await page.locator(".page-sheet").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      for (const target of await page.locator(".page-grip, .milkdown-task-checkbox, .page-source summary").all()) {
+        const box = await target.boundingBox();
+        expect(box?.width).toBeGreaterThanOrEqual(48);
+        expect(box?.height).toBeGreaterThanOrEqual(48);
+      }
+    }
+    await grip.focus();
+    await page.keyboard.press("ArrowDown");
+    expect(await page.locator(".page-sheet > output").textContent()).toContain("position 2");
+    expect(await page.locator(".page-grip").nth(1).evaluate(el => el === document.activeElement)).toBe(true);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
