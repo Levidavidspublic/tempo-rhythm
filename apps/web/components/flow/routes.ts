@@ -64,7 +64,7 @@ export const routes = {
   movement: route("/movement", "Movement", "תנועה"),
   breathwork: route("/breathwork", "Breathwork", "תרגול נשימה"),
   insights: route("/insights", "Insights", "תובנות", ...stats),
-  dashboard: route("/my-dashboard", "Dashboard", "Dashboard", "tasks", "notes", "habits", "habit_check_ins", "flow_items", "time_blocks"),
+  dashboard: route("/my-dashboard", "Dashboard", "Dashboard", "tasks", "notes", "habits", "habit_check_ins", "flow_items", "time_blocks", "day_plans"),
   activity: route("/activity", "Activity", "פעילות", ...stats),
   coach: route("/coach", "Coach", "אימון", "coach_settings"),
   chat: route("/chat", "Chat", "Chat"),
