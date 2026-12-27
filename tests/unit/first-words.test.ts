@@ -103,3 +103,15 @@ test("Coach points to the notice when missing or outdated, without sending", asy
     expect(model).not.toHaveBeenCalled();
   } finally { read.mockRestore(); model.mockRestore(); }
 });
+
+test("an unconfirmed account does not blame or contact the key provider", async () => {
+  const read = spyOn(firstWordsStore, "read").mockResolvedValue({});
+  let sends = 0;
+  try {
+    expect(await aiKeys(u, { op: "test", provider: "deepinfra", models: "practice", key: "synthetic" }, {
+      db, env: { AI_PROVIDER: "fake" },
+      fetch: async () => { sends++; throw Error("unexpected request"); },
+    })).toMatchObject({ ok: false, reason: "first_words" });
+    expect(sends).toBe(0);
+  } finally { read.mockRestore(); }
+});

@@ -31,6 +31,8 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
     await page.goto(beta + path);
     await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
   };
+  await link("Continue without AI").waitFor();
+  await page.evaluate(() => history.replaceState(history.state, "", "#manual"));
   await link("Continue without AI").click();
   await page.locator(".tf input[name=name]").fill("Garden");
   await button("Start my day").click();
