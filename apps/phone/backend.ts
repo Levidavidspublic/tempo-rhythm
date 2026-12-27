@@ -2,10 +2,11 @@ import { createClient } from "@insforge/sdk";
 import { signIn, tasksFor, todayThree, type Task } from "../../packages/core";
 import { createTempoBackend, type Session } from "../../packages/utils/src/tempo-backend";
 import { vault, type Vault } from "./vault";
+import { phoneFlow } from "./flow";
 import type { Phone } from "./session";
 
 // The device supplies a local address, never an account ID or a service credential.
-export function connect(baseUrl: string, store: Vault | undefined = vault): Phone {
+export function connect(baseUrl: string, store: Vault | undefined = vault, web = ""): Phone {
   const sdk = createClient({
     isServerMode: !!store,
     baseUrl, retryCount: 0,
@@ -19,7 +20,6 @@ export function connect(baseUrl: string, store: Vault | undefined = vault): Phon
   const backend = createTempoBackend(!store ? sdk : {
     database: sdk.database,
     getHttpClient: () => sdk.getHttpClient(),
-    clearSession: () => store.clear(),
     auth: {
       signInWithOtp: input => sdk.auth.signInWithOtp(input),
       getCurrentUser: () => sdk.auth.getCurrentUser(),
@@ -55,6 +55,7 @@ export function connect(baseUrl: string, store: Vault | undefined = vault): Phon
     return profile?.onboardedAt ? true : { name: profile?.name ?? "" };
   }
   return {
+    flow: phoneFlow(() => active, () => sdk.getHttpClient().getHeaders().Authorization, !!store, web),
     async resume() {
       const refreshToken = await store?.read();
       if (!store || !refreshToken) return null;
@@ -115,6 +116,7 @@ export function connect(baseUrl: string, store: Vault | undefined = vault): Phon
     async signOut() {
       active = { status: "signedOut" };
       shown = [];
+      await store?.clear();
       await backend.signOut();
     },
   };

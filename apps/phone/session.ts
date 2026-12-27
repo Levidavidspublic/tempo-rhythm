@@ -1,7 +1,21 @@
+import type { createFlow, Proposal } from "../../packages/core";
+import { conversationRoute } from "../web/lib/ai/crisis";
+
+type Mode = "coach" | "capture";
+type Draft = Proposal & { edit?: string };
+type Workspace = {
+  capture: string; coach: string; answer: string; cards: Draft[]; later: string[];
+  chatId: string | null; question: string; earlier: string[];
+};
+const blank: Workspace = {
+  capture: "", coach: "", answer: "", cards: [], later: [], chatId: null, question: "", earlier: [],
+};
+
 export type Task = { id: string; title: string; done: boolean };
 type Screen = "offline" | "email" | "code" | "name" | "waiting" | "today" | "retry";
-type State = { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
+type State = Workspace & { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
 export type Phone = {
+  flow?: ReturnType<typeof createFlow>;
   resume?(): Promise<boolean | { name: string } | null>;
   request(email: string): Promise<void>;
   verify(email: string, code: string): Promise<boolean | { name: string }>;
@@ -11,7 +25,7 @@ export type Phone = {
   signOut(): Promise<void>;
 };
 
-const initial: State = { screen: "email", name: "", email: "", busy: false, error: "", tasks: [] };
+const initial: State = { ...blank, screen: "email", name: "", email: "", busy: false, error: "", tasks: [] };
 
 export function createSession(phone: Phone) {
   let state = initial;
@@ -52,6 +66,60 @@ export function createSession(phone: Phone) {
     else update({ screen: "name", name: result.name });
   }
   return {
+    write(mode: Mode, text: string) {
+      if (state.screen === "today") update({ [mode]: text });
+    },
+    send(mode: Mode) {
+      const flow = phone.flow;
+      const text = state[mode].trim();
+      if (!flow || state.screen !== "today" || !text) return;
+      return run(async () => {
+        const earlier = mode === "coach" ? state.earlier : [];
+        const fixed = conversationRoute(text, earlier).own;
+        if (fixed) {
+          update({ answer: fixed, question: text, earlier: [...earlier, text, fixed].slice(-6) });
+          return;
+        }
+        let incoming: Proposal[];
+        if (mode === "capture") {
+          const result = await flow.split(text);
+          incoming = result.proposals;
+          update({ later: result.later, question: "", answer: result.help ||
+            (incoming.length ? "Review each card before you save it." : "Try one thought at a time.") });
+        } else {
+          const result = await flow.ask({ text, cards: true, chatId: state.chatId });
+          if ("error" in result) throw Error();
+          incoming = result.proposals ?? [];
+          update({ question: text, answer: result.text, chatId: result.chatId,
+            earlier: [...earlier, text, result.text].slice(-6) });
+        }
+        const cards = new Map(state.cards.map(card => [card.id, card]));
+        for (const card of incoming) if (!cards.has(card.id)) cards.set(card.id, card);
+        update({ cards: [...cards.values()] });
+      }, "Check your connection. Your words are still here.");
+    },
+    edit(id: string, title: string) {
+      if (!state.busy && state.screen === "today")
+        update({ cards: state.cards.map(card => card.id === id ? { ...card, edit: title } : card) });
+    },
+    decide(id: string, action: "accept" | "reject" | "undo") {
+      const flow = phone.flow;
+      const card = state.cards.find(item => item.id === id);
+      if (!flow || state.screen !== "today" || !card ||
+        card.status !== (action === "undo" ? "accepted" : "pending")) return;
+      const area = card.from.area;
+      if (area !== "capture" && area !== "coach") return;
+      const title = card.edit?.trim();
+      if (action === "accept" && title !== undefined && !title) return;
+      return run(async () => {
+        const { proposal } = action === "accept"
+          ? await flow.accept(area, id, title ? { ...card.payload, title } : undefined)
+          : await flow[action](area, id);
+        if (proposal.id !== id) throw Error();
+        update({ cards: state.cards.map(item => item.id === id ? proposal : item) });
+        if (action !== "reject" && card.kind === "task") await load();
+      }, "We couldn’t confirm that change. Reload Today to check.");
+    },
     resume() {
       if (state.screen !== "email" && state.screen !== "offline") return;
       return run(async () => {
@@ -113,7 +181,7 @@ export function createSession(phone: Phone) {
     },
     signOut() {
       return run(async () => {
-        update({ tasks: [], screen: "retry" });
+        update({ ...blank, tasks: [], screen: "retry" });
         await phone.signOut();
         update(initial);
       }, "We couldn’t sign out. Try again.");

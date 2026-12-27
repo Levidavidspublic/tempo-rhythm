@@ -16,6 +16,8 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
   let access = "";
   let rotations = 0;
   let reads = 0;
+  let questions = 0;
+  let cleared = false;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
@@ -31,9 +33,19 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
         access = crypto.randomUUID();
         return Response.json({user, accessToken:access, refreshToken:refresh});
       }
+      if (pathname === "/api/chat") {
+        questions++;
+        if (!approved || req.headers.get("cookie") !== "insforge_access_token=" + access ||
+          req.headers.get("x-tempo-session") !== "1" || (await req.json()).op !== "ask")
+          return new Response(null, {status:403});
+        return Response.json({text:"Your own list.",chatId:null});
+      }
       if (req.headers.get("authorization") !== "Bearer " + access) return new Response(null,{status:401});
       if (pathname.endsWith("/current")) return Response.json({user});
-      if (pathname.endsWith("/logout")) return Response.json({});
+      if (pathname.endsWith("/logout")) {
+        cleared = stored === null;
+        return Response.json({});
+      }
       if (searchParams.get("user_id") !== "eq." + user.id) return new Response(null,{status:403});
       if (pathname.endsWith("/account_gate")) return Response.json([{
         user_id:user.id, email:user.email, approval_status:approved ? "approved" : "pending",
@@ -44,7 +56,7 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
       return Response.json([]);
     },
   });
-  const reopen = () => createSession(connect(server.url.origin, vault));
+  const reopen = () => createSession(connect(server.url.origin, vault, server.url.origin));
   try {
     expect(await connect(server.url.origin, vault).verify(user.email, "123456")).toBe(true);
     expect(stored === refresh && !!refresh).toBe(true);
@@ -57,13 +69,20 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
     expect(session.state().screen).toBe("today");
     expect(rotations).toBe(1);
     expect(stored === refresh).toBe(true);
+    session.write("coach","What is on my list?");
+    await session.send("coach");
+    expect(session.state().answer).toBe("Your own list.");
     const before = reads;
     approved = false;
     const pending = reopen();
     await pending.resume();
     expect(pending.state().screen).toBe("waiting");
     expect(reads).toBe(before);
+    pending.write("coach","What is on my list?");
+    await pending.send("coach");
+    expect(questions).toBe(1);
     await pending.signOut();
+    expect(cleared).toBe(true);
     expect(stored === null).toBe(true);
     const next = reopen();
     await next.resume();
