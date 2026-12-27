@@ -122,8 +122,26 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         await click("See the week");
         await heading("Spread things out");
         await photo("preview");
+        async function safeInset() {
+          if (width !== 390) return;
+          const session = await page.context().newCDPSession(page);
+          try {
+            await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+            await checkSurface();
+            await aboveDock("Reject");
+            await aboveDock("Accept");
+            const dock = (await page.locator(".dock").boundingBox())!;
+            const accept = (await page.getByRole("button", { name: "Accept", exact: true }).boundingBox())!;
+            expect(accept.y + accept.height).toBeLessThan(dock.y);
+            console.log({ width, theme, inset: 34, acceptBottom: accept.y + accept.height, dockTop: dock.y });
+          } finally {
+            await session.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+            await session.detach();
+          }
+        }
         await aboveDock("Accept");
         await checkSurface();
+        await safeInset();
         {
           await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
           await checkSurface();
@@ -131,6 +149,7 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
           await aboveDock("Accept");
           await page.getByRole("button", { name: "Reject" }).scrollIntoViewIfNeeded();
           await photo("end-zoom");
+          await safeInset();
           await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
         }
         await click("Edit");
