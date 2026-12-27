@@ -95,3 +95,36 @@ test("the three match web across local midnight, kept rows and focus", () => {
     }
   }
 });
+
+test("the web route accepts core requests and binds each one to its authenticated owner", async () => {
+  const { NextRequest } = await import("../../apps/web/node_modules/next/server");
+  const { flowRoute } = await import("../../apps/web/lib/server/ops/flow/proposals");
+  const { today } = await import("../../apps/web/lib/server/ops/flow/today");
+  const queries: unknown[] = [];
+  const forOwner = (owner: string | null) => createFlow(async (path, init) => {
+    const req = new NextRequest("https://example.invalid" + path, init);
+    return flowRoute(req, today, async (name, args) => {
+      queries.push([name, args]);
+      return { tasks: args.u === "a" ? [{ id: "1", title: "Read" }] : [] };
+    }, async () => owner);
+  }, "UTC");
+  const day = "2026-12-27";
+  expect((await forOwner("a").openDay(day)).tasks).toEqual([{ id: "1", title: "Read" }]);
+  expect((await forOwner("b").openDay(day)).tasks).toEqual([]);
+  await expect(forOwner(null).openDay(day)).rejects.toEqual({ code: "session", retryable: false });
+  expect(queries).toEqual(["a", "b"].map(u => ["flow_today", { u, op: "open_day", a: { date: day } }]));
+});
+
+test("capture and coach keep fixed help intact and never accept a card on their own", async () => {
+  const ops: string[] = [];
+  const flow = createFlow(async (_, init) => {
+    const { op } = JSON.parse(init.body);
+    ops.push(op);
+    const data = op === "split" ? { help: "Fixed help", later: [], proposals: [] }
+      : { firstStep: "Fixed help", minutes: 1, alone: true, askNext: "" };
+    return { ok: true, json: async () => data };
+  }, "UTC");
+  expect((await flow.split("Question")).help).toBe("Fixed help");
+  expect((await flow.stuck({ taskId: "a" })).alone).toBe(true);
+  expect(ops).toEqual(["split", "stuck"]);
+});
