@@ -1,8 +1,9 @@
+import { spawnSync } from "bun";
 import { expect, test } from "bun:test";
 import { chromium, expect as check } from "@playwright/test";
 
 test("Find from Study opens a page or task and recovers from no matches", async () => {
-  const bundle = Bun.spawnSync([
+  const bundle = spawnSync([
     process.execPath, "build", import.meta.dir + "/review.fixture.tsx",
     "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}',
     "--loader", ".css:text",
