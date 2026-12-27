@@ -99,7 +99,8 @@ export async function walkPhone({ page, beta, width, user, flow }: Fixture,
     await expect(checks.first()).toBeChecked();
     await shots("ticked");
     await page.reload();
-    await expect(page.getByRole("checkbox", { name: titles[0]!, exact: true })).toBeChecked();
+    assert(titles[0]);
+    await expect(page.getByRole("checkbox", { name: titles[0], exact: true })).toBeChecked();
     console.log("Expo and web agree on three rows and saved completion at", width);
   } finally {
     await phone.close();
