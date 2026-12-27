@@ -137,7 +137,7 @@
   box-shadow: none;
 }
 .tf[data-tempo-flow][data-screen="today"] .content small {
-  font: 400 0.9em / 1.4 var(--tp-font-sans);
+  font: 400 max(17px, 0.9em) / 1.4 var(--tp-font-sans);
 }
 /* The date, and the feeling beside it. Where they do not fit on one line the feeling goes under the date. */
 .tf[data-tempo-flow][data-screen="today"] .page-head {
@@ -152,7 +152,7 @@
 .tf[data-tempo-flow][data-screen="today"] .page-head .display {
   min-width: 0;
   margin-inline-end: auto;
-  font-size: 2.24em;
+  font: 500 1.12em / 1.4 var(--tp-font-sans);
 }
 /* What stands above or under something else is as high as its letters really are, in any font.
    With a fixed line height the letters of a fallback font stick out of their line. */
@@ -235,26 +235,21 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-block-end: 1px solid var(--tp-line);
 }
 .tf[data-tempo-flow] .today-list + .today-list {
   margin-block-start: -10px;
 }
 .tf[data-tempo-flow] .today-task {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 48px minmax(0, 1fr) fit-content(36%);
   align-items: start;
-  column-gap: 15px;
-  padding-block: 5px;
-  border-block-start: 1px solid var(--tp-line);
-}
-.tf[data-tempo-flow] .today-list + .today-list .today-task:first-child {
-  border-block-start: 0;
+  column-gap: 6px;
+  padding-block: 0;
 }
 .tf[data-tempo-flow] .today-check {
   display: grid;
   place-items: center;
-  height: 44px;
+  height: 48px;
 }
 /* The box looks drawn by hand. The part itself has room around it to press. */
 .tf[data-tempo-flow] :is(.today-check, .small-step, .plan-choice) [data-slot="checkbox"] {
@@ -276,7 +271,7 @@
 }
 .tf[data-tempo-flow] .today-name {
   display: block;
-  padding-block: 9px;
+  padding-block: 10px;
   font: 400 1.12em / 1.36 var(--tp-font-sans);
   cursor: pointer;
 }
@@ -291,21 +286,110 @@
   padding-block: 2px 9px;
 }
 .tf[data-tempo-flow] .today-facts {
-  font-size: 0.9em;
+  font-size: 1em;
 }
-/* The shell gives a card a light upper edge. On this paper it would look open, so all four sides are one line. */
+/* Keep the actual task label and its checkbox together, even as the next task changes. */
+.tf[data-tempo-flow] .today-task:has(.day-start) {
+  grid-template-columns: minmax(0, 1fr) 48px;
+  padding-block: 12px 20px;
+}
+.tf[data-tempo-flow] .today-task:has(.day-start) .today-check {
+  grid-area: 1 / 2;
+}
+.tf[data-tempo-flow] .today-task:has(.day-start) .today-name {
+  grid-area: 1 / 1;
+  padding: 0;
+  font: italic 450 clamp(2.5em, 6vw, 5.5em) / 1.05 var(--tp-font-serif);
+  color: var(--tp-accent);
+  text-wrap: balance;
+}
+.tf[data-tempo-flow] .today-name .struck {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .today-task:has(.day-start) .struck::first-line {
+  color: var(--tp-ink);
+  font-style: normal;
+}
+.tf[data-tempo-flow] .today-task:has(.day-start) .today-when {
+  grid-column: 1 / -1;
+  text-align: start;
+  padding: 0;
+}
+.tf[data-tempo-flow] .today-task:has(.day-start) .today-inside {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  gap: clamp(12px, 3vh, 32px);
+}
+.tf[data-tempo-flow] .today-inside .coach-says p,
+.tf[data-tempo-flow] .day-start p {
+  max-width: 60ch;
+  font: 400 1.12em / 1.58 var(--tp-font-sans);
+}
+.tf[data-tempo-flow] .today-inside .coach-says {
+  color: var(--tp-ink-muted);
+}
 .tf[data-tempo-flow] .day-start.day-start {
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-  border-color: var(--tp-line);
-  background: var(--tp-input);
+  min-width: 0;
+  gap: 20px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
 }
 .tf[data-tempo-flow] .day-start .grow {
-  flex: 1 1 15rem;
+  flex: none;
 }
-.tf[data-tempo-flow] .day-start p {
-  line-height: 1.4;
+.tf[data-tempo-flow] .day-start p > b {
+  display: block;
+  color: var(--tp-accent);
+  font-weight: 600;
+}
+.tf[data-tempo-flow] .day-start .line {
+  gap: 8px 20px;
+}
+.tf[data-tempo-flow] .today-main button[data-slot="button"],
+.tf[data-tempo-flow] .today-day-head button {
+  min-height: 48px;
+}
+.tf[data-tempo-flow] .today-main :is(.day-start, .quick-add) button.primary {
+  min-height: 60px;
+  border-radius: 999px;
+}
+.tf[data-tempo-flow] .day-start button.primary {
+  min-width: min(100%, 170px);
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .tf[data-tempo-flow] .today-task:has(.day-start) .today-name {
+    font-size: clamp(2em, 14vw, 3.5em);
+  }
+  .tf[data-tempo-flow] .today-task:has(.day-start) {
+    padding-block: 6px 12px;
+  }
+  .tf[data-tempo-flow] .today-task:has(.day-start) .today-inside,
+  .tf[data-tempo-flow] .day-start.day-start {
+    gap: 10px;
+  }
+  .tf[data-tempo-flow] .day-start button.primary {
+    min-width: min(100%, 144px);
+  }
+}
+.tf[data-tempo-flow] .today-small .small-step label {
+  min-height: 48px;
+}
+.tf[data-tempo-flow] .today-small .small-steps li:has(.day-start) .struck {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: 500 1.8em / 1.15 var(--tp-font-serif);
+}
+.tf[data-tempo-flow] .today-small .small-step label > span {
+  min-width: 0;
+}
+.tf[data-tempo-flow] .today-main:not(:has(.today-task, .small-day)) .coach-says p {
+  font-size: 1.8em;
+  max-width: 28ch;
 }
 /* What is folded away is named on one row. What is open has the whole width. */
 .tf[data-tempo-flow] .today-folds {
@@ -348,7 +432,7 @@
 .tf[data-tempo-flow] .today-main > form.line > label {
   display: flex;
   flex: 1 1 0;
-  height: 44px;
+  height: 48px;
   min-width: 0;
   justify-content: flex-end;
   overflow: clip;
@@ -360,9 +444,10 @@
 }
 .tf[data-tempo-flow] .today-main > form.line input {
   flex: none;
-  height: 44px;
+  height: 48px;
   min-height: 0;
   padding-inline: 4px;
+  unicode-bidi: plaintext;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -557,7 +642,7 @@
   gap: 1px 8px;
   min-height: 0;
   padding-block-end: 4px;
-  font-size: 0.85em;
+  font-size: max(17px, 0.85em);
   pointer-events: auto;
 }
 .tf[data-tempo-flow] .rule-refused .rule-word {
@@ -568,7 +653,7 @@
   display: grid;
   justify-items: start;
   padding: 6px 10px 2px;
-  font-size: 0.85em;
+  font-size: max(17px, 0.85em);
   line-height: 1.3;
 }
 /* The day has its own pane here, 372 pixels wide and 18 from the edge. */
@@ -594,7 +679,7 @@
   overflow-wrap: anywhere;
 }
 .tf[data-tempo-flow] .rule-told {
-  font-size: 0.9em;
+  font-size: 1em;
 }
 .tf[data-tempo-flow] .rule-parts {
   container: rule-width / inline-size;
@@ -658,7 +743,7 @@
   position: absolute;
   inset-inline-end: 18px;
   translate: 0 -50%;
-  font: 400 0.84em / 1 var(--tp-font-sans);
+  font: 400 max(17px, 0.84em) / 1 var(--tp-font-sans);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--tp-ink-muted);
@@ -682,8 +767,8 @@
 .tf[data-tempo-flow] .rule-item {
   display: flex;
   min-width: 0;
-  border-radius: 10px;
-  border: 1px solid var(--tp-line);
+  border-radius: 20px;
+  border: 1px solid transparent;
   background: var(--tp-input);
   box-shadow: var(--tp-shadow-card);
 }
@@ -726,7 +811,7 @@
 .tf[data-tempo-flow] .rule-item[data-kind="rest"],
 .tf[data-tempo-flow] .rule-item[data-state="Skipped"] {
   background: none;
-  border: 1.5px dashed var(--tp-line-strong);
+  border: 1.5px solid transparent;
   box-shadow: none;
 }
 .tf[data-tempo-flow] .rule-item[data-cut="true"] {
@@ -750,7 +835,7 @@
   border: 0;
   border-radius: inherit;
   text-align: start;
-  font: 600 0.94em / 1.25 var(--tp-font-sans);
+  font: 600 max(17px, 0.94em) / 1.25 var(--tp-font-sans);
 }
 .tf[data-tempo-flow] .rule-open small {
   display: block;
@@ -799,7 +884,7 @@
 }
 .tf[data-tempo-flow] .rule-handle {
   flex: none;
-  min-width: 34px;
+  min-width: 48px;
   min-height: 0;
   padding: 0;
   color: var(--tp-ink-muted);
@@ -813,8 +898,8 @@
   align-items: baseline;
   gap: 0 8px;
   padding: 5px 12px;
-  border: 1.5px dashed var(--tp-line-strong);
-  border-radius: 10px;
+  border: 1.5px solid transparent;
+  border-radius: 20px;
   color: var(--tp-ink-muted);
   line-height: 1.3;
   overflow: hidden;
@@ -902,7 +987,7 @@
     top: 0;
     max-height: calc(100dvh - 74px);
     padding: 16px 8px 8px 20px;
-    border-radius: 18px;
+    border-radius: 32px;
     background: var(--tp-paper);
     box-shadow: var(--sheet);
     gap: 6px;
@@ -922,7 +1007,7 @@
   }
   /* The day comes soon after the three things. How to move something is said under it. */
   .tf[data-tempo-flow] .today-main {
-    gap: 8px;
+    gap: 4px;
   }
   .tf[data-tempo-flow] :is(.today-day, .rule-part) {
     gap: 8px;
@@ -937,9 +1022,6 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .tf[data-tempo-flow][data-screen="today"] .page-head .display {
-    font-size: 1.82em;
-  }
   .tf[data-tempo-flow] .coach-says {
     gap: 12px;
   }
@@ -949,16 +1031,7 @@
   .tf[data-tempo-flow] .coach-says p {
     font-size: 1.12em;
   }
-  .tf[data-tempo-flow] .today-task {
-    column-gap: 12px;
-  }
   .tf[data-tempo-flow] .today-inside {
     grid-column: 1 / -1;
-  }
-  .tf[data-tempo-flow] .rule-open {
-    font-size: 1rem;
-  }
-  .tf[data-tempo-flow] .rule-handle {
-    min-width: 44px;
   }
 }
