@@ -36,19 +36,38 @@ Measured by the lead: the lowest text contrast is 4.68 to 1 (ink-subtle on accen
 - **Shadows** are tinted with #10233F, never brown or black.
 - **The brand mark** is indigo on white. **Red is only for danger.**
 
-## 2. Less like a web page
+## 2. The sentence every surface follows
 
-1. **Our own drawn world.** One waterfall and one wave, vector pictures with bold outlines and flat steps of blue. A calm strip at the top of Today, Coach, Study (when it exists) and the front page. Small pieces on empty, loading and error screens. The strip never pushes the first thing to do out of view.
-2. **Material.** A very fine paper grain. A soft step of blue from top to bottom on the desk. No box inside a box. Space and type instead of outlines. At most one outline in view on a phone screen: buttons are filled or plain, a text field is the one that may have it. The visible keyboard focus always stays.
-3. **The day is a stream.** Time runs down like water, a block floats on it, now is a line of foam. The hour and the title stay readable, and it also reads right without the drawing.
-4. **Movement, once and short.** A finished task sends one ripple. A sheet slides up from below. Nothing repeats in a rhythm. With reduced motion everything stands still.
-5. **Own icons and own controls everywhere.** No plain browser control is left.
+**White rice paper and clear water, light from the upper left.**
 
-## 3. Order
+## 3. Less like a web page
 
-1. Values only (crew B, `crew-b/colours`). It goes in front of every other look branch.
-2. The drawings and the material as shared parts (crew B, `crew-b/world`): the lead sees them as pictures before they go on a screen.
-3. **Today and Coach (crew A) and the front page (crew B) first.** Pictures before and after, 390 and 1280, day and night. They are shown before the rest follows.
-4. Then all other screens, each by the crew that has its row.
+In order of effect:
 
-**Done when:** a second agent that did not build it counts "still looks like HTML" on every picture, and the count is 0.
+1. **One hero.** The main thing takes more than half of the first view. On Today: the one next step, over the water. On the Coach: the talk.
+2. **One step for each screen.** A form becomes one question, a few things to tap, one button.
+3. **No outlines.** A surface has a white, slightly see-through body, a one-pixel line of light on its top edge, one wide soft shadow and one close shadow in #10233F at low strength, and the drawing shines through behind it. A browser without blur gets a solid colour. The visible keyboard focus always stays, and a text field can always be told from the paper around it (3 to 1).
+4. **Rounding with a system.** Buttons and chips are pills. Cards have 28 to 40 pixels. An inner corner is smaller than the outer one. A message has one small corner, on the side of the speaker.
+5. **One lit button on a screen,** in indigo, with a light top edge and its own soft shadow. All others are quiet.
+6. **Real differences in size.** One big title, one normal, one small.
+7. **The menu floats** as a pill a little above the edge, with the chosen place lit.
+8. **Reading.** Nothing under 17 pixels. Reading text is 19 on 30, left-aligned, at most 60 characters in a line. Touch places are 48 pixels, the main button 60. Contrast is measured on the brightest place behind the words. This replaces every older size rule.
+9. **With reduced motion everything stands still.**
+
+What makes the world:
+
+- **Our own drawings.** One waterfall and one wave, vector pictures with bold outlines and flat steps of blue. Small pieces on empty, loading and error screens.
+- **Material.** A very fine paper grain and a soft step of blue from top to bottom on the desk.
+- **The day is a stream.** Time runs down like water, a block floats on it, now is a line of foam. The hour and the title stay readable, and it reads right without the drawing.
+- **Movement, once and short.** A finished task sends one ripple. A sheet slides up from below. Nothing repeats in a rhythm.
+- **Own icons and own controls everywhere.** No plain browser control is left.
+
+## 4. Order
+
+1. The values only (crew B, `crew-b/colours`). They are approved and go in now, in front of every other look branch.
+2. **Draw first.** Today, Coach and the front page as plain pages at 390 and 1440, day and night, rendered to pictures, with our own waterfall and wave. Before drawing, look at the real screen and name what is blocky: outlines around boxes, boxes stacked like a form, facts in a table, everything the same size, square corners, large empty white.
+3. **Nothing of section 3 goes into the app before the drawings are approved.**
+4. Then the rules go into `docs/design/zen/DESIGN.md`, the shared parts are built once, and after that the **layout** of each screen changes too. New buttons on the old layout are not enough.
+5. Another agent puts each finished screen beside its drawing, both as pictures, and lists every difference. Look by name for: the hero shrank, a picture ends in a hard line, the lit place went dull, facts back in a table, a box inside a box, an outline came back.
+
+**Done when** the list of differences is empty.
