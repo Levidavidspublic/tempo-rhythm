@@ -5,7 +5,7 @@ import { conversationRoute, concern } from "../../lib/ai/crisis";
 import { AnswerText, Help, useHelpGate } from "../coach-crisis/Help";
 import { Area, Button } from "../flow/ui";
 import { listen, type PauseTalk } from "./listen";
-import { frame, type Minutes, question, turn } from "./pause";
+import { frame, type Minutes, question } from "./pause";
 import "./pause.css";
 
 export interface PauseProps {
@@ -120,15 +120,32 @@ function Mind({ talk, earlier, close }: MindProps) {
     (phone ?? field.current)?.focus();
   }, [spoken]);
 
-  function edit(value: string) {
-    // A blocked draft has no Next button. Preserve its source on replacement,
-    // without letting partial edits or dependent follow-ups crowd it out.
-    if (warning || fixed) {
-      if (concern(source) === "clear") {
-        rememberTurn([...history.slice(-2), source]);
-      } else if (turn(draft, []).kind === "fixed") {
+  // Read the selection before the browser collapses it on paste or typing.
+  const replacing = useRef(false);
+  const deleting = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!input) return;
+    function beforeInput() {
+      replacing.current = input?.selectionStart === 0 && input.selectionEnd === input.value.length;
+    }
+    input.addEventListener("beforeinput", beforeInput);
+    return () => input.removeEventListener("beforeinput", beforeInput);
+  }, []);
+
+  function edit(value: string, event: InputEvent) {
+    // A run of backspaces is one edit. Never route a later turn against a
+    // fragment exposed while deleting, or a prefix of a word still being typed.
+    const previous = deleting.current ?? source;
+    const replaced = !value || replacing.current || event.data === value;
+    replacing.current = false;
+    deleting.current = !replaced && event.inputType?.startsWith("delete") ? previous : null;
+    if (replaced && previous.trim() && !value.startsWith(previous)) {
+      if (concern(previous) === "clear") {
+        rememberTurn([...history.slice(-2), previous]);
+      } else if (conversationRoute(previous, []).own) {
         const urgent = history.find(line => concern(line) === "clear");
-        rememberTurn(urgent ? [urgent, draft] : [...history.slice(-2), draft]);
+        rememberTurn(urgent ? [urgent, previous] : [...history.slice(-2), previous]);
       }
     }
     gate.reset();
@@ -167,6 +184,7 @@ function Mind({ talk, earlier, close }: MindProps) {
         return;
       }
       gate.reset();
+      deleting.current = null;
       setSpoken(text);
       write(draft ? `${draft} ${text}` : text);
     });
@@ -174,6 +192,7 @@ function Mind({ talk, earlier, close }: MindProps) {
   function next(answer?: string) {
     stop();
     gate.reset();
+    deleting.current = null;
     if (answer) rememberTurn([...history.slice(-2), answer]);
     setSpoken("");
     write("");
@@ -188,7 +207,7 @@ function Mind({ talk, earlier, close }: MindProps) {
           <Area ref={field} label="Your words" rows={2} maxLength={8000} value={draft} onChange={event => {
             stop();
             setNotice("");
-            edit(event.target.value);
+            edit(event.target.value, event.nativeEvent as InputEvent);
           }} />
           {warning ? (
             <Help typing hint={warning.hint} close={warning.hint ? () => {
