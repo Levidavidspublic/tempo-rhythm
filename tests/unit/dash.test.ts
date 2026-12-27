@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { catalogue, parseCards, presets } from "../../apps/web/lib/dash/catalogue";
-import { choose, initial, move, restore } from "../../apps/web/lib/dash/layout";
+import { choose, initial, move, parseLayout, snapshot } from "../../apps/web/lib/dash/layout";
 
 test("five distinct layouts use only known cards", () => {
   const layouts = Object.values(presets).map((preset) => preset.cards);
@@ -30,7 +30,7 @@ test("switching away and reloading preserves a preset's order", () => {
   expect(move(changed, 0, -1)).toBe(changed);
   const saved = JSON.stringify(choose(changed, "calm"));
   expect(choose(restore(saved), "student").cards).toEqual(changed.cards);
-  expect(restore(JSON.stringify(changed))).toEqual(changed);
+  expect(restore(JSON.stringify(snapshot(changed)))).toEqual(changed);
   expect(choose(initial, "__proto__")).toBe(initial);
 });
 
@@ -45,3 +45,12 @@ test("broken or unexpected stored content cannot supply cards", () => {
     expect(restore(raw).cards).toEqual(presets.calm.cards);
   }
 });
+
+function restore(raw: string) {
+  try {
+    const { preset, orders, version } = JSON.parse(raw);
+    return parseLayout({ preset, orders, version }) ?? initial;
+  } catch {
+    return initial;
+  }
+}
