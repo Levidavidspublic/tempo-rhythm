@@ -207,12 +207,20 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const receipt = await allowed(given.userId, options.ledger.readReceipt).catch(() => null);
   if (receipt === null) throw new ProviderError("unavailable");
   if (!receipt) throw new NoticeRequired();
-  // Estimate and send the same filtered snapshot for this call.
+  // Read the caller's current messages each time. Reuse this call's filtered
+  // snapshot only while the messages are unchanged, including across awaits.
+  let snapshot: ChatInput["messages"] = [];
   let filtered: ChatInput["messages"] | undefined;
   const input: ChatInput = options.keepsMedicine ? given : {
     ...given,
     get messages() {
-      filtered ??= withoutMedicineIn(given.messages);
+      const current = given.messages;
+      if (!filtered || snapshot.length !== current.length || snapshot.some((m, i) =>
+        m.role !== current[i].role || m.content !== current[i].content || m.own !== current[i].own || m.picture !== current[i].picture
+      )) {
+        snapshot = current.map(m => ({ ...m }));
+        filtered = withoutMedicineIn(snapshot);
+      }
       return filtered;
     },
   };
