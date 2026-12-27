@@ -31,3 +31,32 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(config["encoder"], "/models/encoder.int8.onnx")
         self.assertEqual(config["provider"], "cpu")
         self.assertEqual(config["model_type"], "nemo_transducer")
+
+    def test_warm_worker(self):
+        from worker import serve
+        from struct import pack
+
+        frames = io.BytesIO((pack("<I", 2) + b"\x00\x40") * 2)
+        out = io.BytesIO()
+        streams = []
+        loads = []
+
+        def load():
+            loads.append(1)
+            def new_stream():
+                stream = SimpleNamespace(accept_waveform=lambda rate, samples: None)
+                streams.append(stream)
+                return stream
+
+            def decode_stream(stream):
+                stream.result = SimpleNamespace(text="Hello")
+
+            return SimpleNamespace(create_stream=new_stream, decode_stream=decode_stream)
+
+        serve(load, frames, out)
+        self.assertEqual(len(loads), 1)
+        self.assertEqual(len(streams), 2)
+        self.assertIsNot(streams[0], streams[1])
+        self.assertEqual(out.getvalue(), b'"Hello"\n"Hello"\n')
+        with self.assertRaises(ValueError):
+            serve(load, io.BytesIO(pack("<I", 4) + b"ab"), out)
