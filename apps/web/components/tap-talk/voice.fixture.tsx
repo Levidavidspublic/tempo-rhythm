@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "../flow/ui";
 import { VoiceScreen, type VoiceSlots } from "./VoiceScreen";
@@ -21,10 +22,10 @@ const slots: VoiceSlots = {
     </header>
     {children}
   </section>,
-  Action: ({ label, disabled, onClick }) => (
-    <Button data-fixture-action={label} aria-label={label} disabled={disabled} onClick={onClick}
-      className={label === "Talk" || label === "Stop" ? "primary" : undefined}>
-      {label === "Stop" ? <span/> : label}
+  Action: ({ label, kind, disabled, onClick }) => (
+    <Button data-fixture-action={label} data-kind={kind} aria-label={label} disabled={disabled} onClick={onClick}
+      className={kind === "main" || kind === "stop" ? "primary" : undefined}>
+      {kind === "stop" ? <span/> : label}
     </Button>
   ),
 };
@@ -43,6 +44,10 @@ const talk = createTalk({
   history: () => [],
   help() {},
   checkedReply: async (_, emit) => {
+    if (document.title === "List") {
+      for (const piece of "Plan:\n1. Wait 1.5 hours\n2. Start at 7.30") emit(piece, "fragment");
+      return;
+    }
     emit("Let’s make it one.");
     emit("Which one is bothering you most?");
   },
@@ -61,8 +66,11 @@ async function mount() {
     first = false;
     void talk.tap();
   }
-  createRoot(document.body).render(
+  const root = createRoot(document.body);
+  window.addEventListener("unmount", () => root.unmount());
+  talk.subscribe(() => { document.body.dataset.phase = talk.getSnapshot().phase; });
+  root.render(<StrictMode>
     <VoiceScreen slots={slots} talk={talk} onType={() => { document.title = "Typing"; }} />
-  );
+  </StrictMode>);
 }
 void mount();

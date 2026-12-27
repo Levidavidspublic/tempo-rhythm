@@ -73,3 +73,45 @@ test("listening, keyboard stop and return to typing", async () => {
     await browser.close();
   }
 }, 30000);
+
+test("development StrictMode keeps a deliberate turn alive until real unmount", async () => {
+  const bundle = spawnSync([process.execPath, "build", import.meta.dir + "/voice.fixture.tsx",
+    "--target", "browser", "--define", 'process.env={"NODE_ENV":"development"}', "--loader", ".css:text"]);
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<!doctype html><body></body>");
+    await page.addScriptTag({ content: bundle.stdout.toString() });
+    await page.locator("output").waitFor({ timeout: 3000 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.locator(".voice-meter").getAttribute("data-mood")).toBe("listening");
+    await page.evaluate(() => window.dispatchEvent(new Event("unmount")));
+    await page.waitForFunction(() => document.body.dataset.phase === "idle", null, { timeout: 2000 });
+    expect(await page.locator("output").count()).toBe(0);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+test("list display keeps newlines and slots expose action intent", async () => {
+  const bundle = spawnSync([process.execPath, "build", import.meta.dir + "/voice.fixture.tsx",
+    "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<!doctype html><title>List</title><body></body>");
+    await page.addStyleTag({ content: readFileSync(`${import.meta.dir}/voice.css`, "utf8") });
+    await page.addScriptTag({ content: bundle.stdout.toString() });
+    await page.locator("h1").waitFor({ timeout: 3000 });
+    expect(await page.locator("h1").innerText()).toBe("Plan:\nWait 1.5 hours\nStart at 7.30");
+    const stop = page.getByRole("button", { name: "Stop" });
+    expect(await stop.getAttribute("data-kind")).toBe("stop");
+    expect(await page.getByText("Type instead").getAttribute("data-kind")).toBe("quiet");
+    await stop.click();
+    expect(await page.getByRole("button", { name: "Talk" }).getAttribute("data-kind")).toBe("main");
+  } finally {
+    await browser.close();
+  }
+}, 15000);
