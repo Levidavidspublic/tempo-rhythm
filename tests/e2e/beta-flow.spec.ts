@@ -26,24 +26,38 @@ test("switching accounts discards the previous workspace and ignores late restor
   );
   const alice = page.getByText("Alice@example.com");
   await alice.waitFor();
+  // Both accounts are admins, so track the button's identity across the switch.
+  const adminName = "Approvals and agent account";
+  const admin = page.getByRole("button", { name: adminName, exact: true });
+  expect(await admin.isVisible()).toBe(true);
+  const aliceAdmin = await admin.elementHandle();
   // The first notification starts a recheck without confirming a new owner.
   await page.evaluate("void window.switchOwner()");
   expect(await page.evaluate("typeof window.late")).toBe("function");
   await paint();
   expect(await alice.isVisible()).toBe(true);
+  expect(await aliceAdmin.isVisible()).toBe(true);
 
   await page.evaluate("void window.switchOwner()");
-  const firstBea = await page.waitForFunction(() => {
+  const firstBea = await page.waitForFunction((previous) => {
     const text = document.body.innerText;
-    return text.includes("Bea@example.com") && text;
+    return text.includes("Bea@example.com") && { text, aliceConnected: previous.isConnected };
+  }, aliceAdmin);
+  expect(await firstBea.jsonValue()).toEqual({
+    text: expect.not.stringContaining("Alice"),
+    aliceConnected: false,
   });
-  expect(await firstBea.jsonValue()).not.toContain("Alice");
   await page.getByText("Bea@example.com").waitFor();
+  expect(await admin.isVisible()).toBe(true);
+  const beaAdmin = await admin.elementHandle();
   await page.evaluate("window.late()");
   await paint();
   const text = await page.locator("body").innerText();
   expect(text).toContain("Bea@example.com");
-  expect(text).not.toMatch(/Alice|Practice|Plan and billing|Approvals/);
+  expect(text).not.toMatch(/Alice|Practice|Plan and billing/);
+  expect(text.match(/Approvals[^\n]*/g)).toEqual([adminName]);
+  expect(await admin.isVisible()).toBe(true);
+  expect(await admin.evaluate((button, original) => button === original, beaAdmin)).toBe(true);
   expect(errors).toEqual([]);
   expect(requests).toEqual([]);
   console.log("PASS beta-flow.spec.ts: switching accounts discards the previous workspace and ignores late restores");
