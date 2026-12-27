@@ -349,7 +349,7 @@ const fixture = `
   import { Workspace } from "${flow}/App";
   import { memoryStore } from "${web}/lib/projects/store";
   import { createTempoBackend } from "${web}/../../packages/utils/src/tempo-backend";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, stepReply, refusal, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
+  window.start = async ({ undoUntil = null, theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, stepReply, refusal, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -421,8 +421,13 @@ const fixture = `
         if (b.op === "open_day") {
           if (window.state.hold) await new Promise((go) => waiting.push(go));
           const tasks = await c.list(uid, "tasks");
-          return J({ plan: { date: b.date, timezone: planZone ?? zone, doneKeys: window.state.done ?? [], mood: window.state.mood, mode: window.state.mood && window.state.mood <= 2 ? "small" : "normal", undoUntil: null },
+          return J({ plan: { date: b.date, timezone: planZone ?? zone, doneKeys: window.state.done ?? [], mood: window.state.mood, mode: window.state.mood && window.state.mood <= 2 ? "small" : "normal", undoUntil },
             blocks: planZone ? [] : blocks, tasks: ids.flatMap((id) => tasks.filter((t) => t._id === id && t.status === "todo")).map((t) => ({ id: t._id, title: t.title })), load: { minutes: 90, limit: small ? 15 : 240 } });
+        }
+        if (b.op === "start_fresh" && undoUntil != null) {
+          window.restoreRequest = b;
+          undoUntil = null;
+          return J({ moved: 1, skipped: 2 });
         }
         if (b.op === "range") return J({ blocks, events: [] });
         if (refusal && b.op === "proposals.accept") {
@@ -529,6 +534,17 @@ async function show(options: Record<string, unknown> = {}, width = 1366, reduced
 }
 
 describe("Today on the screen", () => {
+  test("Undo start fresh returns the exact deadline received on open and reports skipped tasks", async () => {
+    const undoUntil = Date.parse("2026-12-27T10:16:37.123+02:00");
+    const { page, button, close } = await show({ undoUntil });
+    await button("Undo start fresh").click();
+    await page.getByText("Couldn’t restore 2 tasks because they changed.", { exact: true }).waitFor();
+    expect(await page.evaluate(() => (window as Win).restoreRequest)).toEqual({
+      op: "start_fresh", date: "2026-12-27", undo: undoUntil,
+    });
+    await close();
+  }, 30000);
+
   test("at 1366 by 768 the three things and the day are both in view, with one filled button", async () => {
     const { page, button, close } = await show();
     await seen(page.locator(".today-three > .today-list > li")).toHaveCount(3);

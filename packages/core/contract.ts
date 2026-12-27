@@ -101,7 +101,15 @@ export function fail(code: FailureCode): never {
 }
 
 type Item = { id: string; title: string };
-type DayTask = Item & { doOn: string | null; dueAt: number | null; timeEstimate: number | null };
+type DayTask = Item & {
+  doOn: string | null;
+  dueAt: number | null;
+  /** A day-only deadline stays on this date across time zones. */
+  dueOn: string | null;
+  /** The server resolves a timed deadline in the task time zone. */
+  dueDay: string | null;
+  timeEstimate: number | null;
+};
 type Timed = Item & { version: number; startsAtMs: number; endsAtMs: number };
 type Block = Timed & {
   taskId: string | null;
@@ -177,4 +185,4 @@ export type ChatError = {
 export type Send = (
   path: string,
   init: { method: "POST"; headers: Record<string, string>; body: string }
-) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>;
