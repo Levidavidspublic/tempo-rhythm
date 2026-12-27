@@ -269,7 +269,7 @@ export function ProposalCard({
       data-kind={proposal.kind}
       data-status={status}
     >
-      <section>
+      <div role="region">
       <div className="grid justify-items-start gap-1">
         <Badge variant="secondary">{changed ? "Change to a page" : kinds[proposal.kind]}</Badge>
         <h3 dir="auto">{title}</h3>
@@ -345,7 +345,7 @@ export function ProposalCard({
           <Button onClick={() => run(() => decide("undo"))}>Undo</Button>
         </div>
       )}
-      </section>
+      </div>
     </Surface>
   );
 }
