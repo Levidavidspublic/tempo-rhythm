@@ -35,13 +35,19 @@ export async function walkPhone({ page, beta, width, user, flow }: Fixture,
   phone.setDefaultTimeout(15000);
   const service = "https://127.0.0.1:" + process.env.TEMPO_WALK_INSFORGE_PORT;
   let taskRequests = 0;
+  phone.on("requestfailed", request => console.log("Expo transport failure", new URL(request.url()).pathname, request.failure()?.errorText));
+  phone.on("response", response => {
+    const url = new URL(response.url());
+    if (url.pathname.startsWith("/api/") && !url.pathname.endsWith("/current")) console.log("Expo API", url.pathname, response.status());
+  });
+  phone.on("pageerror", error => console.log("Expo runtime error", error.name));
   await phone.route("**/*", route => {
     const {origin, pathname} = new URL(route.request().url());
-    if (origin === service) {
+    if (origin === service && pathname.startsWith("/api/")) {
       if (pathname.endsWith("/tasks")) taskRequests++;
       return route.continue();
     }
-    if (origin !== beta) return route.abort();
+    if (origin !== service) return route.abort();
     const path = resolve(bundle, "." + (pathname === "/" ? "/index.html" : pathname));
     return path.startsWith(resolve(bundle) + "/") ? route.fulfill({ path }) : route.abort();
   });
@@ -58,7 +64,10 @@ export async function walkPhone({ page, beta, width, user, flow }: Fixture,
     await phone.getByLabel("Email address").fill(email);
     await button("Send code").click();
     const field = phone.getByLabel("Six-digit code");
-    await field.waitFor();
+    await field.waitFor().catch(async error => {
+      console.log("Expo code form", await phone.getByRole("alert").count(), "alert(s)", inbox(email) ? "delivered" : "not delivered");
+      throw error;
+    });
     if (email === pending) {
       await field.fill("wrong");
       await button("Sign in").click();
@@ -71,7 +80,8 @@ export async function walkPhone({ page, beta, width, user, flow }: Fixture,
     await button("Sign in").click();
   }
   try {
-    await phone.goto(beta);
+    // Mount the static bundle beside the local API. All API traffic goes to the fixture.
+    await phone.goto(service);
     await button("Send code").waitFor();
     await shots("after");
     await login(pending);
