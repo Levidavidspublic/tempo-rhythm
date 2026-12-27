@@ -110,3 +110,12 @@ test("first tap waits for local voices, Stop cancels readiness",async()=>{
  }
  }
 });
+
+test("reports the observed gap between adjacent PCM schedules",async()=>{
+ const gaps:number[]=[];
+ const player=createSpeechPlayer({request:async()=>pcm(new Uint8Array(1920)),output:()=>({play:async()=>{},stop(){}}),onGap:ms=>gaps.push(ms)});
+ player.speak("First.");player.speak("Next.");
+ await delay(10);
+ expect(gaps).toHaveLength(1);
+ expect(gaps[0]).toBeGreaterThanOrEqual(0);
+});

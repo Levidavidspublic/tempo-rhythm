@@ -17,7 +17,7 @@ function fixture(){
  if(!weights) throw Error();
  return async function*({voice,text},signal) {
    yield new Uint8Array(1920).fill(1);
-   if(text==="Fault.") throw Error("fixture");
+   if(text==="Fault.") {await new Promise(r=>setTimeout(r,25));throw Error("fixture")}
    if(voice==="one") {
      if(!signal.aborted) await new Promise(r=>signal.addEventListener("abort",r));
    } else {
@@ -57,6 +57,8 @@ test("separate worker survives A stopping while B completes and accepts more wor
  a.abort();
  expect((await right.read()).value?.[0]).toBe(2);
  expect((await right.read()).done).toBe(true);
+ const fault=await open({voice:"two",text:"Fault."},AbortSignal.timeout(1000));
+ await expect(new Response(fault).arrayBuffer()).rejects.toThrow();
  const last=await open({voice:"two",text:"Again."},AbortSignal.timeout(2000));
  expect((await new Response(last).arrayBuffer()).byteLength).toBe(3840);
  expect(child.exitCode).toBeNull();
