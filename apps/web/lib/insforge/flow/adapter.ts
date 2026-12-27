@@ -35,7 +35,7 @@ type Driver = Omit<Backend, "list" | "create" | "update" | "account" | "current"
   >;
 };
 type Facade = Pick<Backend, "current" | "account"> & {
-  restore(): Promise<
+  restore(expectedId?: string): Promise<
     | Exclude<Session, { status: "approved" }>
     | { status: "approved"; account: Account; client: Driver }
   >;
@@ -44,7 +44,7 @@ type Facade = Pick<Backend, "current" | "account"> & {
 type Factory = (client: NonNullable<ReturnType<typeof getInsforgeClient>>) => Facade;
 
 export async function restoreAccount(facade: Facade, verifiedId: string): Promise<Session> {
-  const restored = await facade.restore();
+  const restored = await facade.restore(verifiedId);
   if (restored.status === "signedOut") return restored;
   const { account } = restored;
   if (account.user.id !== verifiedId || account.user.emailVerified !== true) fail("session");
@@ -74,10 +74,11 @@ export function browserAdapter(createTempoBackend: Factory) {
     return user;
   }
   async function restore(): Promise<Session> {
-    const user = await current();
-    if (!user) return { status: "signedOut" };
-    if (!client) return fail("unavailable");
-    return restoreAccount(client, user.id);
+    if (!source || !client) return fail("unavailable");
+    const { data } = await source.getCurrentUser();
+    if (!data.user) return { status: "signedOut" };
+    if (!data.user.id) return fail("session");
+    return restoreAccount(client, data.user.id);
   }
   return {
     ready: !!(client && source),
