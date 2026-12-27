@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
+import { assertSurface } from "./surface";
 
 const screens = ["today", "tasks", "chat", "notes", "jobs", "settings"];
 /** Only pictures. Their own walks check these. */
@@ -93,6 +94,7 @@ export const steps: AreaStep[] = [
 			await flow("tasks");
 			await button("First page of the talk").click();
 			const sheet = page.getByRole("dialog", { name: "Task details" });
+			await assertSurface(page, sheet);
 			const priority = sheet.getByRole("combobox", { name: "Priority", exact: true });
 			await priority.focus();
 			await page.keyboard.press("Enter");
@@ -109,6 +111,7 @@ export const steps: AreaStep[] = [
 				});
 			};
 			await focused("High");
+			await assertSurface(page, page.getByRole("listbox"));
 			// A late layout change can move the selected row out from under the pointer.
 			const selected = page.getByRole("option", { name: "High", exact: true });
 			await selected.dispatchEvent("pointerout", { pointerType: "mouse" });
@@ -119,6 +122,7 @@ export const steps: AreaStep[] = [
 			await expect(priority).toHaveText("Low");
 			const energy = sheet.getByRole("combobox", { name: "Energy", exact: true });
 			await energy.click();
+			await assertSurface(page, page.getByRole("listbox"));
 			const high = page.getByRole("option", { name: "High", exact: true });
 			await high.waitFor();
 			await expect.poll(async () => (await high.boundingBox())!.height).toBeGreaterThanOrEqual(44);

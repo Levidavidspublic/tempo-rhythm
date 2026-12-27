@@ -6,6 +6,7 @@
 // It runs by itself, because people here have no account when it starts: scripts/tempo-walk.ts signs in as a tester who
 // exists. Its own stand-in for InsForge makes accounts from a code, and checks passwords. Only sign-in is simulated.
 // Every read, write, grant, function and row rule runs in a throwaway Postgres. TEMPO_WALK_KEEP_BUILD=1 uses the last build.
+import { assertSurface, assertTodayTap } from "./surface";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -798,6 +799,8 @@ async function main() {
 			assert.equal(await question.locator("input,textarea,select").count(), 0);
 			assert.equal(await question.getByRole("button").count(), 2);
 			await shot(leaver, "question-light");
+			await assertSurface(leaver, question);
+			await assertTodayTap(leaver, () => rowsOf(gone.id));
 			await leaver.keyboard.press("Tab");
 			await expect(question.getByRole("button", { name: "Delete my account" })).toBeFocused();
 			await leaver.keyboard.press("Tab");
@@ -823,6 +826,7 @@ async function main() {
 			await opener.click();
 			await dark(true);
 			await shot(leaver, "question-dark");
+			await assertSurface(leaver, question);
 			const once = await size();
 			await large(true);
 			assert.equal(await size(), once * 2);
@@ -985,6 +989,7 @@ async function main() {
 			await button(admin, `Delete ${email}`).click();
 			const ask = admin.getByRole("alertdialog", { name: "Delete this account?" });
 			await expect(ask).toContainText(email);
+			await assertSurface(admin, ask);
 			await expect(ask.getByRole("button", { name: "Keep the account" })).toBeFocused();
 			await shot(admin, "admin-question");
 			await ask.getByRole("button", { name: "Delete the account" }).click();
