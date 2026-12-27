@@ -922,7 +922,7 @@ async function openPage(width: number, theme: Theme, clock = false) {
     route.fulfill({ contentType: "text/html", body: '<!doctype html><html><body style="margin:0"></body></html>' })
   );
   await page.goto("http://127.0.0.1/");
-  await page.addStyleTag({ content: lookCss });
+  const layerStyle = await page.addStyleTag({ content: lookCss });
   await page.addScriptTag({ content: pageJs, type: "module" });
   await page.locator("[data-parts]").waitFor();
   await page.evaluate((theme) => window.partsFixture.setTheme(theme), theme);
@@ -933,6 +933,7 @@ async function openPage(width: number, theme: Theme, clock = false) {
   return {
     page,
     settle,
+    layerStyle,
     show: async (name?: (typeof floats)[number]) => {
       await page.evaluate((name) => window.partsFixture.show(name), name);
       if (name === "list") await page.keyboard.press("Enter");
@@ -1249,19 +1250,47 @@ for (const theme of ["light", "dark"] as const)
         const rgb = [...counts].sort((a, b) => b[1] - a[1])[0][0].split(",").map(Number);
         // Below the border, ink darkens day paper and lights the night ground.
         const below = () => tone(middle, foot + 4, 40, 6);
+        const footPixel = [...canvas.getImageData(Math.round(middle), Math.round(foot) - 1, 1, 1).data].slice(0, 3);
         const painted = below();
         if (bare) {
           img.src = `data:image/png;base64,${bare}`;
           await img.decode();
           canvas.drawImage(img, 0, 0);
         }
-        return { inside, foot: Math.min(...lines), rgb, shadow: Math.abs(painted - below()) };
+        return { inside, foot: Math.min(...lines), rgb, footPixel, shadow: Math.abs(painted - below()) };
       }, { image, box, bare });
     await t.page.setViewportSize({ width: 1280, height: 900 });
     // The sheet reaches the foot of the window with 18 px of desk under it: read the desk in the menu.
     const desk = await measure({ image: await picture(t.page), box: { x: 60, y: 560, width: 100, height: 40 } });
     const main = (await t.page.locator(".content").boundingBox())!;
     const sheet = await measure({ image: await picture(t.page), box: { ...main, x: main.x + main.width - 34, width: 24, height: main.height } });
+    if (theme === "dark") {
+      const border = () => t.page.locator(".content").evaluate((el) => {
+        const style = getComputedStyle(el);
+        const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
+        canvas.fillStyle = style.borderBottomColor;
+        canvas.fillRect(0, 0, 1, 1);
+        return { color: style.borderBottomColor, rgb: [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3) };
+      });
+      const modern = await border();
+      expect(modern.color).toMatch(/^oklch\(/);
+      // Simulate an unknown relative colour function in the feature query and its declaration.
+      const style = t.layerStyle;
+      const original = lookCss;
+      const unsupported = original.replace(/oklch\(from\s+(?=currentcolor|var\(--tp-night-sunken\))/gi, "unsupported(from ");
+      expect(unsupported).not.toBe(original);
+      await style.evaluate((el, css) => { el.textContent = css; }, unsupported);
+      const fallback = await border();
+      const sample = await measure({ image: await picture(t.page), box: { ...main, x: main.x + main.width - 34, width: 24, height: main.height } });
+      await style.evaluate((el, css) => { el.textContent = css; }, original);
+      const margin = Math.min(sample.inside, desk.inside) - sample.foot;
+      console.log("night sheet border", { modern, fallback, margin });
+      expect(margin).toBeGreaterThan(2);
+      expect(fallback.color).toMatch(/^rgb\(/);
+      expect(fallback.rgb).toEqual(modern.rgb);
+      expect(sample.footPixel).toEqual(sheet.footPixel);
+      expect(sample.footPixel).toEqual(fallback.rgb);
+    }
     const card = await measure(await at("[data-part=card] [data-slot=card]"));
     await t.page.locator(".content").evaluate((el) => el.scrollTo(0, 0));
     await t.show("menu");
