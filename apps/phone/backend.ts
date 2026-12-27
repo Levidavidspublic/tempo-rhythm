@@ -82,6 +82,19 @@ export function connect(baseUrl: string, store: Vault | undefined = vault, web =
     return true;
   }
   const flow = phoneFlow(() => active, () => sdk.getHttpClient().getHeaders().Authorization, !!store, web, renew);
+  // Only retry a definite authentication refusal. An unconfirmed write
+  // (including a lost response) must be reconciled by reloading Today.
+  async function withRenewal<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      if (!error || typeof error !== "object" || !("code" in error) ||
+        (error.code !== "session" && error.code !== "expired")) throw error;
+      if (await renew()) return action();
+      if (active.status === "restricted") throw {code:"approval"};
+      throw error;
+    }
+  }
   async function today() {
     if (active.status !== "approved" || !active.account.profile?.onboardedAt) throw Error();
     const { client, account: { user: { id } } } = active;
@@ -125,21 +138,11 @@ export function connect(baseUrl: string, store: Vault | undefined = vault, web =
       if (!profile.onboardedAt) throw Error();
       active = { ...active, account: { ...account, profile } };
     },
-    async today() {
-      try {
-        return await today();
-      } catch (error) {
-        if (!error || typeof error !== "object" || !("code" in error) ||
-          (error.code !== "session" && error.code !== "expired")) throw error;
-        if (await renew()) return today();
-        if (active.status === "restricted") throw {code:"approval"};
-        throw error;
-      }
-    },
+    today: () => withRenewal(today),
     async tick(id, done) {
       const row = shown.find((task) => task._id === id);
       if (!row || (row.status === "done") === done) throw Error();
-      await tasksFor(active).tick(row, Date.now());
+      await withRenewal(() => tasksFor(active).tick(row, Date.now()));
     },
     async signOut() {
       active = { status: "signedOut" };
