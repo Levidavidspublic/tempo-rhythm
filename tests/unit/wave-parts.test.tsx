@@ -10,6 +10,7 @@ import { spawnSync } from "bun";
 import { Area, Empty, Field, Loading, Problem, Select } from "../../apps/web/components/flow/ui";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
+import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import { launchChrome } from "./launch-chrome";
 
 // The same patience as the walk: the machine that runs this can be busy.
@@ -1201,11 +1202,24 @@ for (const theme of ["light", "dark"] as const)
     const at = async (selector: string) => {
       const el = t.page.locator(selector).first();
       await el.scrollIntoViewIfNeeded();
-      return { image: await picture(t.page), box: (await el.boundingBox())! };
+      const image = await picture(t.page);
+      const box = (await el.boundingBox())!;
+      // The same pixels without this shadow isolate its contribution from the surface below.
+      const original = await el.evaluate((node) => {
+        const before = node.getAttribute("style");
+        node.style.setProperty("box-shadow", "none", "important");
+        return before;
+      });
+      const bare = await picture(t.page);
+      await el.evaluate((node, before) => {
+        if (before === null) node.removeAttribute("style");
+        else node.setAttribute("style", before);
+      }, original);
+      return { image, box, bare };
     };
     /** Lightness (L*, 0 to 100) inside a layer, on the one below it, and the darkest line at its foot. */
-    const measure = ({ image, box }: Awaited<ReturnType<typeof at>>) =>
-      t.page.evaluate(async ({ image, box }) => {
+    const measure = ({ image, box, bare = "" }: Omit<Awaited<ReturnType<typeof at>>, "bare"> & { bare?: string }) =>
+      t.page.evaluate(async ({ image, box, bare }) => {
         const img = new Image();
         img.src = `data:image/png;base64,${image}`;
         await img.decode();
@@ -1224,8 +1238,25 @@ for (const theme of ["light", "dark"] as const)
         const middle = box.x + box.width / 2 - 20;
         const foot = box.y + box.height;
         const lines = Array.from({ length: 8 }, (_, i) => tone(middle, foot - 3 + i, 40, 1));
-        return { inside: tone(middle, foot - 9, 40, 3), foot: Math.min(...lines) };
-      }, { image, box });
+        const inside = tone(middle, foot - 9, 40, 3);
+        // Use the most frequent actual pixel so sparse paper grain cannot tint the sample.
+        const pixels = canvas.getImageData(Math.round(middle), Math.round(foot - 9), 40, 3).data;
+        const counts = new Map<string, number>();
+        for (let i = 0; i < pixels.length; i += 4) {
+          const key = pixels.slice(i, i + 3).join(",");
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        const rgb = [...counts].sort((a, b) => b[1] - a[1])[0][0].split(",").map(Number);
+        // Below the border, ink darkens day paper and lights the night ground.
+        const below = () => tone(middle, foot + 4, 40, 6);
+        const painted = below();
+        if (bare) {
+          img.src = `data:image/png;base64,${bare}`;
+          await img.decode();
+          canvas.drawImage(img, 0, 0);
+        }
+        return { inside, foot: Math.min(...lines), rgb, shadow: Math.abs(painted - below()) };
+      }, { image, box, bare });
     await t.page.setViewportSize({ width: 1280, height: 900 });
     // The sheet reaches the foot of the window with 18 px of desk under it: read the desk in the menu.
     const desk = await measure({ image: await picture(t.page), box: { x: 60, y: 560, width: 100, height: 40 } });
@@ -1237,18 +1268,37 @@ for (const theme of ["light", "dark"] as const)
     const menu = await measure(await at("[role=menu]"));
     const tones = { desk: desk.inside, sheet: sheet.inside, card: card.inside, floating: menu.inside };
     console.log(`layers ${theme}: ${JSON.stringify({ ...tones, sheetFoot: sheet.foot, cardFoot: card.foot, floatingFoot: menu.foot }, (_, v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v))}`);
-    expect(tones.sheet - tones.desk).toBeGreaterThan(theme === "dark" ? 4 : 6);
-    if (theme === "dark") {
-      // Higher is lighter.
-      expect(tones.card - tones.sheet).toBeGreaterThan(4);
-      expect(tones.floating - tones.card).toBeGreaterThan(4);
-    } else {
-      // By day a sheet is nearly white already: a card is a shade lighter, and its foot and shadow carry the rest.
+    console.log("layer pixels", theme, JSON.stringify({ desk, sheet, card, menu }));
+    const palette = theme === "dark" ? tempoWaveColorsDark : tempoWaveColors;
+    const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+    const matches = (rgb: number[], start: string, end = start) => {
+      const from = channels(start);
+      const to = channels(end);
+      // A soft step must lie on the segment between its two named colours.
+      const steps = Math.max(1, ...from.map((v, i) => Math.abs(to[i] - v)));
+      const errors = Array.from({ length: steps + 1 }, (_, step) =>
+        Math.max(...rgb.map((v, i) => Math.abs(v - Math.round(from[i] + (to[i] - from[i]) * step / steps)))));
+      expect(Math.min(...errors)).toBeLessThanOrEqual(1);
+    };
+    matches(desk.rgb, palette.sunken, palette.ground);
+    matches(sheet.rgb, palette.ground);
+    matches(card.rgb, palette.paper);
+    matches(menu.rgb, palette.paper);
+    expect(tones.sheet).toBeGreaterThan(tones.desk);
+    expect(tones.card).toBeGreaterThan(tones.sheet);
+    if (theme === "light") {
       expect(tones.card - tones.sheet).toBeGreaterThan(0.8);
       expect(tones.floating).toBeGreaterThanOrEqual(tones.card - 0.1);
     }
-    for (const [name, layer, base] of [["sheet", sheet, tones.desk], ["card", card, tones.sheet], ["floating", menu, tones.sheet]] as const)
-      expect({ name, edge: Math.min(layer.inside, base) - layer.foot > (theme === "dark" ? 2 : 6) }).toEqual({ name, edge: true });
+    // The foot must stand out against the darker surface too (13.6 L* below the day desk, 2.63 below the night desk).
+    expect(Math.min(sheet.inside, tones.desk) - sheet.foot).toBeGreaterThan(theme === "dark" ? 2 : 6);
+    // Keep the drop from the sheet itself as a separate check.
+    expect(tones.sheet - sheet.foot).toBeGreaterThan(theme === "dark" ? 3 : 17);
+    // Approved card and floating feet measure 19.9 and 33.4 L* by day, both 3.6 at night.
+    for (const [name, layer] of [["card", card], ["floating", menu]] as const) {
+      expect({ name, edge: Math.min(layer.inside, tones.sheet) - layer.foot > (theme === "dark" ? 3 : 19) }).toEqual({ name, edge: true });
+    }
+    expect(menu.shadow).toBeGreaterThan(card.shadow);
     await t.close();
   }, 60000);
 

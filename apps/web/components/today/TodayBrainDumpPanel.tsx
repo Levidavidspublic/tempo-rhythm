@@ -157,7 +157,7 @@ export function TodayBrainDumpPanel({ dueAt }: TodayBrainDumpPanelProps) {
 
   return (
     <section
-      className="overflow-hidden rounded-[2rem] border border-border/80 bg-card/95 shadow-[0_16px_45px_rgba(26,25,23,0.08)]"
+      className="overflow-hidden rounded-[2rem] border border-border/80 bg-card/95 shadow-[0_16px_45px_color-mix(in_srgb,_var(--tp-shade)_8%,_transparent)]"
       aria-labelledby="today-brain-dump-heading"
     >
       <div className="border-b border-border/70 bg-[radial-gradient(circle_at_top_left,var(--color-accent-wash),transparent_40%),linear-gradient(135deg,var(--color-card),var(--color-surface-sunken))] px-6 py-6">
@@ -237,7 +237,7 @@ export function TodayBrainDumpPanel({ dueAt }: TodayBrainDumpPanelProps) {
                 disabled={busy}
                 placeholder={t("bd.ph")}
                 aria-describedby={helpId}
-                className="min-h-64 w-full resize-y rounded-[1.5rem] border border-border bg-background/85 px-4 py-4 text-base leading-7 text-foreground shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)] outline-none transition focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-70"
+                className="min-h-64 w-full resize-y rounded-[1.5rem] border border-border bg-background/85 px-4 py-4 text-base leading-7 text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,_var(--tp-shade)_6%,_transparent)] outline-none transition focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-70"
               />
             </div>
 
@@ -268,7 +268,7 @@ export function TodayBrainDumpPanel({ dueAt }: TodayBrainDumpPanelProps) {
                   type="button"
                   onClick={() => void runSort("planner")}
                   disabled={busy || !hasText}
-                  className="rounded-full shadow-[0_10px_24px_rgba(217,119,87,0.24)]"
+                  className="rounded-full shadow-[0_10px_24px_color-mix(in_srgb,_var(--tp-accent)_24%,_transparent)]"
                 >
                   {sorting === "planner" ? (
                     <>
@@ -405,7 +405,7 @@ export function TodayBrainDumpPanel({ dueAt }: TodayBrainDumpPanelProps) {
                       <li
                         key={`${titleId}-${priority.title}`}
                         className={cn(
-                          "rounded-[1.5rem] border bg-card/90 p-4 shadow-[0_8px_24px_rgba(26,25,23,0.05)]",
+                          "rounded-[1.5rem] border bg-card/90 p-4 shadow-[0_8px_24px_color-mix(in_srgb,_var(--tp-shade)_5%,_transparent)]",
                           isAccepted ? "border-primary/40" : "border-border/80",
                         )}
                       >

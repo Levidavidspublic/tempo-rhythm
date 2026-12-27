@@ -155,7 +155,10 @@ import type { Page, Browser } from "@playwright/test";
 let browser: Browser;
 let bundle: string;
 const web = join(import.meta.dir, "../../apps/web");
-const css = ["../../packages/ui/src/theme/tempo-flow-tokens.css", "components/flow/areas/coach.css", "components/flow/flow.css"]
+// Include the fixed colour bindings used by the shared stylesheet, without other app rules.
+const globals = readFileSync(join(web, "app/globals.css"), "utf8");
+const palette = globals.slice(globals.indexOf("/* Generated fixed theme"));
+const css = palette + ["../../packages/ui/src/theme/tempo-flow-tokens.css", "components/flow/areas/coach.css", "components/flow/flow.css"]
   .map((file) => readFileSync(join(web, file), "utf8").replaceAll(/@import .*;/g, ""))
   .join("\n");
 beforeAll(async () => {

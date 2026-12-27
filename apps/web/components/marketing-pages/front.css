@@ -159,7 +159,7 @@
 .front-hills {
   height: clamp(88px, 14vw, 190px);
   background: url("../flow/art/mountains.svg") bottom center / 100% 100% no-repeat;
-  mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(var(--tp-ink) 45%, transparent);
 }
 /* On a short page they stand at the foot of the screen. */
 .front-hills:last-child {

@@ -13,8 +13,7 @@
 .access-mark {
   width: 1.75rem;
   aspect-ratio: 1;
-  background: currentColor;
-  mask: url("../flow/art/tempo-seal.svg") center / contain no-repeat;
+  background: url("../flow/art/tempo-seal.svg") center / contain no-repeat;
 }
 
 .access .access-sheet {

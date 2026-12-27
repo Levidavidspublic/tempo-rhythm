@@ -1,6 +1,4 @@
-/* Night for the public pages. The shared token file has the day only, and the Workspace keeps its
-   night in components/flow/flow.css, on its own shell. These are the same values:
-   lib/public-words.test.ts compares the two lists, both ways. */
+/* Public pages and Workspace bind the same night colours from globals.css. */
 /* Night: chosen by hand, or by the system when nothing is chosen. Tailwind writes the rules below out
    for both, so there is one list. */
 @custom-variant night {
@@ -16,32 +14,48 @@
 :is(.front, .tf-page)[data-tempo-flow] {
   @variant night {
     color-scheme: dark;
-    --tp-ground: rgb(16 20 27);
-    --tp-paper: rgb(26 32 42);
-    --tp-input: rgb(30 37 49);
-    --tp-sunken: rgb(14 18 24);
-    --tp-hover: rgb(35 43 55);
-    --tp-ink: rgb(242 236 226);
-    --tp-ink-muted: rgb(196 188 176);
-    --tp-ink-subtle: rgb(192 183 170);
-    --tp-line-strong: rgb(92 101 116);
-    --tp-line-control: rgb(131 141 158);
-    --tp-accent: rgb(157 183 216);
-    --tp-on-accent: rgb(18 22 29);
-    --tp-accent-wash: rgb(34 49 74);
-    --tp-seal: rgb(232 128 111);
-    --tp-on-seal: rgb(18 22 29);
-    --tp-sakura: rgb(231 163 184);
-    --tp-sakura-chip: rgb(58 39 48);
-    --tp-on-sakura-chip: rgb(242 198 207);
-    --tp-sakura-wash: rgb(58 39 48);
-    --tp-wave-wash: rgb(42 58 80);
-    --tp-done: rgb(143 192 156);
-    --tp-done-wash: rgb(31 45 35);
-    --tp-wood: rgb(201 176 138);
-    --tp-wood-dark: rgb(168 140 98);
-    --tp-glass: rgba(26, 32, 42, 0.86);
-    --tp-glass-solid: rgb(26 32 42);
-    --tp-scrim: rgba(0, 0, 0, 0.48);
+    --tp-ground: var(--tp-night-ground);
+    --tp-paper: var(--tp-night-paper);
+    --tp-sunken: var(--tp-night-sunken);
+    --tp-hover: var(--tp-night-hover);
+    --tp-ink: var(--tp-night-ink);
+    --tp-ink-muted: var(--tp-night-ink-muted);
+    --tp-ink-subtle: var(--tp-night-ink-subtle);
+    --tp-line: var(--tp-night-line);
+    --tp-line-strong: var(--tp-night-line-strong);
+    --tp-line-control: var(--tp-night-line-control);
+    --tp-accent: var(--tp-night-accent);
+    --tp-on-accent: var(--tp-night-on-accent);
+    --tp-accent-wash: var(--tp-night-accent-wash);
+    --tp-done: var(--tp-night-done);
+    --tp-done-wash: var(--tp-night-done-wash);
+    --tp-info: var(--tp-night-info);
+    --tp-info-wash: var(--tp-night-info-wash);
+    --tp-caution: var(--tp-night-caution);
+    --tp-caution-wash: var(--tp-night-caution-wash);
+    --tp-danger: var(--tp-night-danger);
+    --tp-danger-wash: var(--tp-night-danger-wash);
+    --tp-glass-solid: var(--tp-night-glass-solid);
+    --tp-input: var(--tp-night-input);
+    --tp-card: var(--tp-night-card);
+    --tp-floating: var(--tp-night-floating);
+    --tp-edge-light: var(--tp-night-edge-light);
+    --tp-edge-dark: var(--tp-night-edge-dark);
+    --tp-well: var(--tp-night-well);
+    --tp-soft: var(--tp-night-soft);
+    --tp-seal: var(--tp-night-seal);
+    --tp-on-seal: var(--tp-night-on-seal);
+    --tp-sakura: var(--tp-night-sakura);
+    --tp-sakura-chip: var(--tp-night-sakura-chip);
+    --tp-on-sakura-chip: var(--tp-night-on-sakura-chip);
+    --tp-sakura-wash: var(--tp-night-sakura-wash);
+    --tp-wave-wash: var(--tp-night-wave-wash);
+    --tp-wave-light: var(--tp-night-wave-light);
+    --tp-wood: var(--tp-night-wood);
+    --tp-wood-dark: var(--tp-night-wood-dark);
+    --tp-highlight: var(--tp-night-highlight);
+    --tp-shade: var(--tp-night-shade);
+    --tp-glass: var(--tp-night-glass);
+    --tp-scrim: var(--tp-night-scrim);
   }
 }

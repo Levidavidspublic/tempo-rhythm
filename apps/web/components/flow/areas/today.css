@@ -632,7 +632,7 @@
   inset: -8px auto -8px var(--gutter);
   width: 12px;
   border-radius: 6px;
-  background: linear-gradient(90deg, var(--tp-wood-dark), var(--tp-wood) 45%, var(--tp-wood-dark));
+  background: linear-gradient(90deg, var(--tp-line), var(--tp-sunken) 45%, var(--tp-line));
   box-shadow:
     inset 0 1px 1px color-mix(in srgb, var(--tp-input) 50%, transparent), var(--tp-shadow-card);
 }
@@ -646,10 +646,10 @@
   position: absolute;
   inset-inline: 2px;
   height: 1px;
-  background: color-mix(in srgb, var(--tp-wood-dark) 45%, var(--tp-ink));
+  background: var(--tp-ink-muted);
 }
 .tf[data-tempo-flow][data-zen-theme="dark"] .rule-mark::before {
-  background: var(--tp-ground);
+  background: var(--tp-ink-muted);
 }
 .tf[data-tempo-flow] .rule-mark[data-hour="true"]::before {
   inset-inline: 0;
@@ -826,7 +826,7 @@
 .tf[data-tempo-flow] .rule-empty {
   padding-block: 10px;
 }
-/* Now: the red weight. It stands on the wood and never on words. */
+/* Now: the indigo weight. It stands on the wood and never on words. */
 .tf[data-tempo-flow] .rule-now {
   position: absolute;
   z-index: 3;

@@ -42,7 +42,7 @@ export function TodayQuickAdd({ dueAt }: TodayQuickAddProps) {
   };
 
   return (
-    <div className="rounded-2xl border border-border/80 bg-card/70 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]">
+    <div className="rounded-2xl border border-border/80 bg-card/70 p-4 shadow-[inset_0_1px_0_color-mix(in_srgb,_var(--tp-highlight)_45%,_transparent)]">
       <div className="mb-3">
         <label htmlFor={inputId} className="text-sm font-medium text-foreground">
           Add something small for today
@@ -71,7 +71,7 @@ export function TodayQuickAdd({ dueAt }: TodayQuickAddProps) {
           }}
           disabled={isSubmitting}
           placeholder="Reply to Sam, pay one bill, fold one shirt…"
-          className="min-h-12 flex-1 rounded-xl border border-border bg-background px-4 py-3 text-foreground shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)] outline-none transition focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-70"
+          className="min-h-12 flex-1 rounded-xl border border-border bg-background px-4 py-3 text-foreground shadow-[inset_0_1px_2px_color-mix(in_srgb,_var(--tp-shade)_6%,_transparent)] outline-none transition focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-70"
         />
 
         <Button
