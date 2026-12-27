@@ -88,3 +88,70 @@ test("barge-in releases a cancelled turn without ending the next turn's lease", 
   expect(result.status).toBe("closed");
   expect(events).toEqual(["one/check/thread/call", "model", "released"]);
 });
+
+test("return the final-window marker and the owner-only restart status", async () => {
+  const final = { ...active, ttlMs: 15000, limitReachedAtExpiry: true };
+  const { voice } = setup({ rpc: async (_, a) => a.op === "available" ? { status: "busy" } : final });
+  expect(await voice.renew("thread", "call")).toEqual(final);
+  expect(await voice.available("thread")).toEqual({ status: "busy" });
+});
+
+test("decline just the long playback unit and ignore a cancelled hold refusal", async () => {
+  const turn = new AbortController();
+  const { voice, events } = setup({ reserve: async () => { turn.abort(); return null; } });
+  const long = await voice.run("thread", "call", { kind: "playback", chars: 320 }, async () => 1);
+  expect(long.status).toBe("skipped");
+  const cancelled = await voice.run("thread", "call", { kind: "model" }, async () => 1, turn.signal);
+  expect(cancelled.status).toBe("closed");
+  expect(events.filter(e => e.includes("/end/"))).toEqual([]);
+});
+
+test("fresh checks let work cross the original grant without extending it themselves", async () => {
+  let checks = 0;
+  let time = 0;
+  const timers = new Map<() => void, number>();
+  const { voice } = setup({
+    now: () => time,
+    after: (ms, fn) => { timers.set(fn, time + ms); return () => { timers.delete(fn); }; },
+    rpc: async (_, args) => {
+      expect(args.op).toBe("check");
+      checks++;
+      return active;
+    },
+  });
+  const result = await voice.run("thread", "call", { kind: "model" }, async signal => {
+    for (let n = 0; n < 4; n++) {
+      const [fn, at] = [...timers].sort((a,b) => a[1] - b[1])[0];
+      time = at;
+      timers.delete(fn);
+      await fn();
+    }
+    expect(signal.aborted).toBe(false);
+    return "answer";
+  });
+  expect(checks).toBeGreaterThan(1);
+  expect(time).toBeGreaterThan(45000);
+  expect(result).toEqual({ status: "ok", value: "answer" });
+  expect(timers.size).toBe(0);
+});
+
+test("a missing renewal or hung model aborts work and settles the hold", async () => {
+  for (const limit of [45000, 600000]) {
+    const timers = new Map<number, () => void>();
+    const started = Promise.withResolvers<AbortSignal>();
+    const { voice, events } = setup({
+      now: () => 0,
+      after: (ms, fn) => { timers.set(ms, fn); return () => { timers.delete(ms); }; },
+    });
+    const running = voice.run("thread", "call", { kind: "model" }, async signal => {
+      started.resolve(signal);
+      return new Promise(() => {});
+    });
+    const signal = await started.promise;
+    timers.get(limit)!();
+    expect((await running).status).toBe("closed");
+    expect(signal.aborted).toBe(true);
+    expect(events.slice(-2)).toEqual(["released", "one/end/thread/call"]);
+    expect(timers.size).toBe(0);
+  }
+});
