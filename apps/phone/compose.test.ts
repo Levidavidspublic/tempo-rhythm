@@ -82,3 +82,93 @@ test("fixed help works offline and a waiting account cannot ask or capture", asy
   await waiting.send("capture");
   expect(calls).toBe(0);
 });
+
+test("Capture sends medicine errands to split and never teaches Coach their context", async () => {
+  const ops: string[] = [];
+  const session = await setup(async (_, init) => {
+    const {op} = JSON.parse(init.body);
+    ops.push(op);
+    return {ok:true,json:async () => op === "split" ? {proposals:[card],later:[]} :
+      {text:"On your list for today: Buy tape.",chatId:null}};
+  });
+  for (const text of ["buy tape. order more insulin", "pick up my prescription today"]) {
+    session.write("capture",text);
+    await session.send("capture");
+    expect(session.state().earlier).toEqual([]);
+    expect(session.state().answer).not.toContain("Quick add");
+  }
+  session.write("coach","What is on my list?");
+  await session.send("coach");
+  expect(ops).toEqual(["split","split","ask"]);
+  expect(session.state().coach).toBe("");
+  expect(session.state().answer).toContain("Buy tape");
+  session.write("coach","Remind me at 8 to take my medicine");
+  await session.send("coach");
+  expect(session.state().answer).not.toContain("Quick add");
+});
+
+test("second review cannot duplicate a task and accepts only a distinct edit", async () => {
+  const ops:string[] = [];
+  const session = await setup(async (_,init) => {
+    const {op,id,payload} = JSON.parse(init.body);
+    ops.push(op);
+    const duplicate = {...card,id:"repeat"};
+    return {ok:true,json:async () => op === "split" ? ops.length === 1 ?
+      {proposals:[card],later:[]} :
+      {proposals:[duplicate],already:[{id:"repeat",title:card.title,twice:true}],later:[]} :
+      {proposal:{...card,id,status:"accepted",title:payload?.title ?? card.title}}};
+  });
+  session.write("capture","buy tape");
+  await session.send("capture");
+  await session.decide(card.id,"accept");
+  await session.send("capture");
+  expect(ops).toEqual(["split","proposals.accept"]);
+  session.write("capture","buy tape again");
+  await session.send("capture");
+  await session.decide("repeat","accept");
+  session.edit("repeat","  BUY   TAPE ");
+  await session.decide("repeat","accept");
+  expect(ops).toEqual(["split","proposals.accept","split"]);
+  session.edit("repeat","Buy blue tape");
+  await session.decide("repeat","accept");
+  expect(ops.at(-1)).toBe("proposals.accept");
+});
+
+test("a verified account alone gets its drafts and pending edits back after reauthentication", async () => {
+  let owner = "first";
+  let expired = false;
+  const session = createSession({
+    async request() {}, async verify() { return true; }, async start() {}, owner: () => owner,
+    async today() { return []; }, async tick() {}, async signOut() {},
+    async waiting() { return {proposals:owner === "first" ? [card] : []}; },
+    flow: createFlow(async () => ({ok:!expired,json:async () => ({error:"session"})}),"UTC"),
+  });
+  async function login() {
+    await session.request("reed@example.test");
+    await session.verify("123456");
+  }
+  await login();
+  expect(session.state().cards[0]?.id).toBe(card.id);
+  session.edit(card.id,"Buy paper tape");
+  session.write("capture","  a long thought  ");
+  session.write("coach","another thought");
+  expired = true;
+  await session.send("capture");
+  expect(session.state().screen).toBe("email");
+  expect(session.state().capture).toBe("");
+  await login();
+  expect(session.state().capture).toBe("  a long thought  ");
+  expect(session.state().coach).toBe("another thought");
+  expect(session.state().cards[0]?.edit).toBe("Buy paper tape");
+  await session.send("capture");
+  owner = "second";
+  await login();
+  expect(session.state().capture).toBe("");
+  expect(session.state().coach).toBe("");
+  expect(session.state().cards).toEqual([]);
+  await session.signOut();
+  owner = "first";
+  await login();
+  expect(session.state().capture).toBe("");
+  expect(session.state().cards[0]?.edit).toBeUndefined();
+});

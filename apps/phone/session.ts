@@ -1,13 +1,33 @@
-import type { createFlow, Proposal } from "../../packages/core";
-import { conversationRoute } from "../web/lib/ai/crisis";
+import type { createFlow, Proposal, Waiting } from "../../packages/core";
+import { LINES } from "../web/lib/ai/dose-lines";
+import { conversationDose, conversationRoute } from "../web/lib/ai/crisis";
 
 type Mode = "coach" | "capture";
-type Draft = Proposal & { edit?: string };
+type Draft = Proposal & { edit?: string; duplicate?: string; twice?: boolean };
+const normalized = (s: string) => s.trim().replace(/\s+/g," ").toLowerCase();
+export function duplicate(card: Draft, cards: Draft[]) {
+  const title = normalized(card.edit ?? card.title);
+  if (card.duplicate && (title === normalized(card.title) || title === normalized(card.duplicate)))
+    return card.duplicate;
+  return cards.find(other => other.id !== card.id && other.kind === card.kind &&
+    other.status === "accepted" && normalized(other.title) === title)?.title;
+}
+function mergeCards(cards: Draft[], incoming: Waiting) {
+  const all = new Map(cards.map(card => [card.id,card]));
+  for (const card of incoming.proposals) {
+    const match = incoming.already?.find(item => item.id === card.id);
+    all.set(card.id, {...card, edit:all.get(card.id)?.edit, duplicate:match?.title, twice:match?.twice});
+  }
+  return [...all.values()];
+}
+
 type Workspace = {
   capture: string; coach: string; answer: string; cards: Draft[]; later: string[];
+  reviewed: string; captureReply: string; coachReply: string;
   chatId: string | null; question: string; earlier: string[];
 };
 const blank: Workspace = {
+  reviewed: "", captureReply: "", coachReply: "",
   capture: "", coach: "", answer: "", cards: [], later: [], chatId: null, question: "", earlier: [],
 };
 
@@ -15,6 +35,8 @@ export type Task = { id: string; title: string; done: boolean };
 type Screen = "offline" | "email" | "code" | "name" | "waiting" | "today" | "retry";
 type State = Workspace & { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
 export type Phone = {
+  owner?(): string | undefined;
+  waiting?(): Promise<Waiting>;
   flow?: ReturnType<typeof createFlow>;
   resume?(): Promise<boolean | { name: string } | null>;
   request(email: string): Promise<void>;
@@ -29,6 +51,8 @@ const initial: State = { ...blank, screen: "email", name: "", email: "", busy: f
 
 export function createSession(phone: Phone) {
   let state = initial;
+  let owner: string | undefined;
+  let held: { owner: string; capture: string; coach: string; edits: Map<string, string> } | undefined;
   const listeners = new Set<() => void>();
   function update(patch: Partial<State>) {
     state = { ...state, ...patch };
@@ -36,8 +60,18 @@ export function createSession(phone: Phone) {
   }
   function handleFailure(error: unknown, message: string) {
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
-    if (code === "approval") update({ ...initial, screen: "waiting" });
-    else if (code === "session" || code === "expired") update({ ...initial, error: "Please sign in again." });
+    if (code === "approval") {
+      owner = held = undefined;
+      update({ ...initial, screen: "waiting" });
+    } else if (code === "session" || code === "expired") {
+      if (owner) {
+        const edits = new Map<string,string>();
+        for (const card of state.cards) if (card.edit !== undefined) edits.set(card.id,card.edit);
+        held = {owner, capture:state.capture, coach:state.coach, edits};
+      }
+      owner = undefined;
+      update({ ...initial, error: "Please sign in again." });
+    }
     else if (code === "invalid-code") update({ error: "That code didn’t work. Try again or ask for another." });
     else update({ error: message });
   }
@@ -61,9 +95,28 @@ export function createSession(phone: Phone) {
     }
   }
   async function enter(result: boolean | { name: string }) {
-    if (result === true) await load();
-    else if (result === false) update({ ...initial, screen: "waiting" });
-    else update({ screen: "name", name: result.name });
+    owner = phone.owner?.();
+    if (held?.owner !== owner || result === false) held = undefined;
+    if (result === false) {
+      update({ ...initial, screen: "waiting" });
+      return;
+    }
+    if (result !== true) {
+      update({ screen: "name", name: result.name });
+      return;
+    }
+    if (held) update({capture:held.capture, coach:held.coach});
+    await load();
+    if (state.screen !== "today") return;
+    const edits = held?.edits;
+    held = undefined;
+    if (!phone.waiting) return;
+    try {
+      const cards = mergeCards([], await phone.waiting());
+      update({cards:cards.map(card => ({...card,edit:edits?.get(card.id)}))});
+    } catch (error) {
+      handleFailure(error,"We couldn’t load your waiting cards. Your drafts are still here.");
+    }
   }
   return {
     write(mode: Mode, text: string) {
@@ -71,31 +124,34 @@ export function createSession(phone: Phone) {
     },
     send(mode: Mode) {
       const flow = phone.flow;
-      const text = state[mode].trim();
-      if (!flow || state.screen !== "today" || !text) return;
+      const original = state[mode];
+      const text = original.trim();
+      if (!flow || state.screen !== "today" || !text ||
+        (mode === "capture" && state.reviewed === text)) return;
       return run(async () => {
-        const earlier = mode === "coach" ? state.earlier : [];
-        const fixed = conversationRoute(text, earlier).own;
-        if (fixed) {
-          update({ answer: fixed, question: text, earlier: [...earlier, text, fixed].slice(-6) });
+        if (mode === "capture") {
+          const kind = conversationDose(text);
+          if (kind) {
+            const answer = LINES[kind][0];
+            update({answer, captureReply:answer});
+            return;
+          }
+          const result = await flow.split(text);
+          const answer = result.help || (result.proposals.length ?
+            "Review each card before you save it." : "Try one thought at a time.");
+          update({ cards:mergeCards(state.cards,result), later:result.later, answer,
+            captureReply:answer, reviewed:result.proposals.length ? text : "" });
           return;
         }
-        let incoming: Proposal[];
-        if (mode === "capture") {
-          const result = await flow.split(text);
-          incoming = result.proposals;
-          update({ later: result.later, question: "", answer: result.help ||
-            (incoming.length ? "Review each card before you save it." : "Try one thought at a time.") });
-        } else {
-          const result = await flow.ask({ text, cards: true, chatId: state.chatId });
-          if ("error" in result) throw Error();
-          incoming = result.proposals ?? [];
-          update({ question: text, answer: result.text, chatId: result.chatId,
-            earlier: [...earlier, text, result.text].slice(-6) });
-        }
-        const cards = new Map(state.cards.map(card => [card.id, card]));
-        for (const card of incoming) if (!cards.has(card.id)) cards.set(card.id, card);
-        update({ cards: [...cards.values()] });
+        const fixed = conversationRoute(text, state.earlier).own;
+        const result = fixed ? null : await flow.ask({ text, cards:true, chatId:state.chatId });
+        if (result && "error" in result) throw Error();
+        const answer = fixed === LINES.keep[0] ? LINES.keep[0].replace(
+          "On Today, type it under Quick add and press Add task.", "Open Capture and press Review.") :
+          fixed ?? result?.text ?? "";
+        update({question:text, answer, coachReply:answer, coach:state.coach === original ? "" : state.coach,
+          chatId:result?.chatId ?? state.chatId, earlier:[...state.earlier,text,answer].slice(-6),
+          cards:mergeCards(state.cards,{proposals:result?.proposals ?? []})});
       }, "Check your connection. Your words are still here.");
     },
     edit(id: string, title: string) {
@@ -110,7 +166,7 @@ export function createSession(phone: Phone) {
       const area = card.from.area;
       if (area !== "capture" && area !== "coach") return;
       const title = card.edit?.trim();
-      if (action === "accept" && title !== undefined && !title) return;
+      if (action === "accept" && ((title !== undefined && !title) || duplicate(card,state.cards))) return;
       return run(async () => {
         const { proposal } = action === "accept"
           ? await flow.accept(area, id, title ? { ...card.payload, title } : undefined)
@@ -159,7 +215,7 @@ export function createSession(phone: Phone) {
       return run(async () => {
         await phone.start(state.name.trim());
         update({ name: "" });
-        await load();
+        await enter(true);
       }, "We couldn’t confirm your name. Try again.");
     },
     refresh() {
@@ -181,6 +237,7 @@ export function createSession(phone: Phone) {
     },
     signOut() {
       return run(async () => {
+        owner = held = undefined;
         update({ ...blank, tasks: [], screen: "retry" });
         await phone.signOut();
         update(initial);
