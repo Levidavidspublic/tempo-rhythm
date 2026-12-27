@@ -1,0 +1,63 @@
+.pause-options, .pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pause-options {
+  padding: 18px;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border-radius: 32px;
+}
+
+.pause-options h1, .pause-breath h1 {
+  font: normal 475 32px/1.04 var(--tp-font-serif);
+  letter-spacing: -.035em;
+  margin: 0;
+  position: relative;
+  text-wrap: balance;
+}
+
+.pause-actions {
+  align-items: center;
+  margin: auto 0 26px;
+  padding-top: 12px;
+}
+
+.pause-breath {
+  flex: none;
+  height: 350px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  margin-top: 14px;
+}
+
+.pause-breath span {
+  position: absolute;
+  border-radius: 50%;
+  width: min(326px, 100%);
+  aspect-ratio: 1;
+  background: var(--tp-water, var(--tp-accent));
+  opacity: .13;
+}
+
+.pause-breath span:nth-child(2) {
+  width: min(262px, 86%);
+  opacity: .2;
+}
+
+.pause-breath span:nth-child(3) {
+  width: min(196px, 70%);
+  opacity: 1;
+  background: var(--tp-paper);
+  box-shadow: var(--lift, var(--tp-shadow-raise));
+}
+
+.pause-time {
+  margin: 0;
+  font: 400 19px/27px var(--tp-font-sans);
+  color: var(--tp-ink-muted);
+  text-align: center;
+}
