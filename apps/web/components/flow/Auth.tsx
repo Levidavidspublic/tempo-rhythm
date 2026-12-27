@@ -75,7 +75,8 @@ function temporary(error: unknown) {
 
 export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
-  const [Workspace, setWorkspace] = useState<typeof import("./App").Workspace>();
+  // Undefined while loading, null if the code needs a manual retry.
+  const [Workspace, setWorkspace] = useState<typeof import("./App").Workspace | null>();
   const [session, setSession] = useState<Approved>();
   const owner = useRef<string | null>(null);
   // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
@@ -89,7 +90,13 @@ export function LiveFlow({ path }: { path: string }) {
     letGo();
     setGone(id);
   }), []);
-  const retry = () => setLive(browserAdapter(createTempoBackend));
+  function retry() {
+    if (Workspace === null) {
+      setSession(undefined);
+      setWorkspace(undefined);
+    }
+    setLive(browserAdapter(createTempoBackend));
+  }
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
@@ -207,7 +214,7 @@ export function LiveFlow({ path }: { path: string }) {
     // Only the code loads in parallel. The screen starts its reads after approval.
     void import("./App").then(
       (app) => { if (active) setWorkspace(() => app.Workspace); },
-      () => { if (active) setFailed(true); }
+      () => { if (active) setWorkspace(null); }
     );
     check();
     let turn: number | undefined;
@@ -249,7 +256,7 @@ export function LiveFlow({ path }: { path: string }) {
 
   // Before everything else, also when a sign-out came first: that says less than what happened.
   if (gone) return <AccountDeleted id={gone} />;
-  if (failed)
+  if (failed || Workspace === null)
     return (
       <main className="tp-auth">
         <AccessSheet
