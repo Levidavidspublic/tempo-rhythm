@@ -1,4 +1,5 @@
 "use client";
+import { tempoWaveColors, wavePigment } from "@tempo/ui/theme";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import "./pricing-design.css";
@@ -60,7 +61,7 @@ function ArtworkDefinitions() {
             />
             <feColorMatrix
               type="matrix"
-              values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.075 0`}
             />
           </filter>
           <filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%">
@@ -74,7 +75,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="g"
               type="matrix"
-              values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.32 0`}
               result="g2"
             />
             <feComposite in="g2" in2="SourceAlpha" operator="in" result="grain" />
@@ -88,7 +89,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="w"
               type="matrix"
-              values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.5 -0.12`}
               result="w2"
             />
             <feComposite in="w2" in2="SourceAlpha" operator="in" result="wash" />
@@ -117,7 +118,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="g"
               type="matrix"
-              values="0 0 0 0 0.1  0 0 0 0 0.09  0 0 0 0 0.08  0 0 0 0.38 0"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.38 0`}
               result="g2"
             />
             <feComposite in="g2" in2="SourceAlpha" operator="in" result="grain" />
@@ -131,7 +132,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="w"
               type="matrix"
-              values="0 0 0 0 0.3  0 0 0 0 0.28  0 0 0 0 0.26  0 0 0 0.55 -0.12"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.55 -0.12`}
               result="w2"
             />
             <feComposite in="w2" in2="SourceAlpha" operator="in" result="wash" />
@@ -160,7 +161,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="g"
               type="matrix"
-              values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3"
+              values={`${wavePigment(tempoWaveColors.ground)}  0 0 0 0.55 -0.3`}
               result="g2"
             />
             <feComposite in="g2" in2="SourceAlpha" operator="in" result="speck" />

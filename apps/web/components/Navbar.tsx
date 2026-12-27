@@ -248,7 +248,7 @@ export default function Navbar() {
             ) : (
               <Button
                 onClick={() => setShowSignInModal(true)}
-                className="bg-linear-to-r from-primary to-primary hover:from-primary hover:to-primary text-primary-foreground font-medium px-6 py-2 rounded-lg shadow-md transition-all"
+                className="bg-linear-to-r from-primary to-[var(--tp-seal)] hover:from-[var(--tp-seal)] hover:to-primary text-primary-foreground font-medium px-6 py-2 rounded-lg shadow-md transition-all"
               >
                 Sign in
               </Button>
@@ -303,7 +303,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={confirmSignOut}
-                    className="w-full rounded-xl bg-linear-to-r from-primary to-primary px-6 py-3 font-bold text-primary-foreground shadow-md transition-all hover:from-primary hover:to-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
+                    className="w-full rounded-xl bg-linear-to-r from-primary to-[var(--tp-seal)] px-6 py-3 font-bold text-primary-foreground shadow-md transition-all hover:from-[var(--tp-seal)] hover:to-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
                   >
                     Sign out
                   </button>
@@ -311,7 +311,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={goToDeleteConfirm}
-                    className="w-full rounded-xl border-2 border-destructive bg-destructive/30 px-6 py-3 font-bold text-destructive transition hover:bg-destructive/40"
+                    className="w-full rounded-xl border-2 border-destructive bg-danger-wash px-6 py-3 font-bold text-destructive transition hover:bg-destructive/15"
                   >
                     Delete account
                   </button>

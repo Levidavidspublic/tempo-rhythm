@@ -95,13 +95,13 @@
   --color-glass-solid: var(--tp-glass-solid);
 
   /* ---- Marketing surfaces (dark strips on landing) --------- */
-  --color-mkt-dark-bg: #09132A;
-  --color-mkt-dark-bg-2: #101F3B;
-  --color-mkt-dark-fg: #F1F7FF;
-  --color-mkt-dark-fg-muted: rgba(241, 247, 255, 0.75);
-  --color-mkt-dark-fg-subtle: rgba(241, 247, 255, 0.55);
-  --color-mkt-dark-border: rgba(241, 247, 255, 0.12);
-  --color-mkt-dark-bubble: rgba(241, 247, 255, 0.06);
+  --color-mkt-dark-bg: var(--tp-night-ground);
+  --color-mkt-dark-bg-2: var(--tp-night-paper);
+  --color-mkt-dark-fg: var(--tp-night-ink);
+  --color-mkt-dark-fg-muted: color-mix(in srgb, var(--tp-night-ink) 75%, transparent);
+  --color-mkt-dark-fg-subtle: color-mix(in srgb, var(--tp-night-ink) 55%, transparent);
+  --color-mkt-dark-border: color-mix(in srgb, var(--tp-night-ink) 12%, transparent);
+  --color-mkt-dark-bubble: color-mix(in srgb, var(--tp-night-ink) 6%, transparent);
 
   /* ---- Type scale ------------------------------------------ */
   --font-serif: var(--tp-font-serif);
@@ -161,8 +161,7 @@
 }
 
 /* ==========================================================================
-   Tempo v3 tokens — ported from docs/design/v3/tokens.css (single source of
-   truth for colour, type, space, radius, elevation, motion). tempo.css and
+   Active theme tokens. The old v3 reference stays frozen for the legacy app. tempo.css and
    every v3 component reference only var(--tp-*). Fonts ship locally (SIL OFL,
    licences next to each file in apps/web/fonts/).
    ========================================================================== */
@@ -220,7 +219,7 @@
   font-display: swap;
 }
 
-/* PROVISIONAL white and indigo. Edit day and explicit night here, then run bun scripts/sync-colours.ts. */
+/* PROVISIONAL white and indigo. Edit day and explicit night here, then run bun scripts/sync-colours.ts --write. */
 :root {
   color-scheme: light;
 
@@ -503,9 +502,9 @@
 
 /* ---- Dark mode (data attribute driven, user override wins) - */
 [data-theme="dark"] {
-  --color-mkt-dark-bg: #09132A;
-  --color-mkt-dark-bg-2: #101F3B;
-  --color-mkt-dark-fg: #F1F7FF;
+  --color-mkt-dark-bg: var(--tp-night-ground);
+  --color-mkt-dark-bg-2: var(--tp-night-paper);
+  --color-mkt-dark-fg: var(--tp-night-ink);
 
   --shadow-whisper: 0 1px 1px 0 rgba(2, 9, 27, 0.22);
   --shadow-card:
@@ -551,7 +550,7 @@
   --color-accent: var(--tp-hover);
   --color-accent-foreground: var(--tp-ink);
   --color-accent-wash: var(--tp-accent-wash);
-  /* The seal red, only for what cannot be taken back. */
+  /* The seal colour, only for what cannot be taken back. */
   --color-destructive: var(--tp-seal);
   --color-destructive-foreground: var(--tp-on-seal);
   --color-border: var(--tp-line);

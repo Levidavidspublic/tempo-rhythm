@@ -44,7 +44,7 @@ export function TodayTaskList({ tasks }: TodayTaskListProps) {
       aria-labelledby="today-task-list-heading"
     >
       <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-soft-orange text-primary-foreground shadow-inner">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-[var(--tp-seal)] text-primary-foreground shadow-inner">
           <ListTodo className="h-5 w-5" aria-hidden />
         </div>
         <div>

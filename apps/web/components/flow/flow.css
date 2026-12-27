@@ -10,7 +10,6 @@
   --tp-font-serif: var(--font-newsreader), "Frank Ruhl Libre", Georgia, serif;
   --tp-font-sans: "Source Sans 3", "Assistant", system-ui, sans-serif;
   --tp-font-mono: var(--font-ibm-mono), "Assistant", monospace;
-  --tp-danger: var(--tp-day-danger);
   --light: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--tp-highlight) 55%, transparent), transparent 60%);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --gap: 16px;

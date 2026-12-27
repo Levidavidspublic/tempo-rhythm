@@ -193,7 +193,7 @@ export default function PaywallModal({
             <button
               type="button"
               onClick={handleContinue}
-              className="w-full rounded-xl bg-linear-to-r from-primary to-primary px-6 py-4 font-bold text-primary-foreground shadow-md transition-all hover:from-primary hover:to-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
+              className="w-full rounded-xl bg-linear-to-r from-primary to-[var(--tp-seal)] px-6 py-4 font-bold text-primary-foreground shadow-md transition-all hover:from-[var(--tp-seal)] hover:to-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
             >
               {continueLabel}
             </button>
