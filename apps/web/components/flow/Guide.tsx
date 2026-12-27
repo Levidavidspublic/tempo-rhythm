@@ -377,6 +377,7 @@ function SessionGuide() {
           {sharing && (
             <div className="guide-share">
               <strong>Sharing a window</strong>
+              <p>I see a picture of this window when sharing starts and when you ask me to look again.</p>
               <Button ref={stopButton} onClick={stop}>
                 Stop sharing
               </Button>
