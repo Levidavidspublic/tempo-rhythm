@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "bun run build && electron .",
-    "test": "bun test test/capture.test.ts && bun test test/contract.test.ts && bun test test/delivery.test.ts && bun test test/packaging.test.ts && bun test test/restart.test.ts && bun test test/shell.test.ts && bun test test/updates.test.ts && bun test test/urls.test.ts",
+    "test": "bun -e \"const {spawnSync}=require('child_process'); let code=0; for (const file of ['capture','contract','delivery','packaging','restart','shell','updates','urls']) { const result=spawnSync('bun',['test','test/'+file+'.test.ts'],{stdio:'inherit'}); if (result.status) code=result.status; } process.exit(code);\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
     "dist:win": "bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never && electron-builder --win nsis --arm64 --config win/electron-builder.yml --publish never",
