@@ -121,6 +121,7 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         await heading("What matters this week?");
         await click("See the week");
         await heading("Spread things out");
+        await expect(page.getByRole("heading", { name: "Spread things out" })).toBeFocused();
         await photo("preview");
         async function safeInset() {
           if (width !== 390) return;
