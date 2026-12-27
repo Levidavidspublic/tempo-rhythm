@@ -41,7 +41,7 @@ const NOT_RUN_BROWSER_FILES: Record<string, string> = {
   "apps/web/english.browser.ts": "a script for a running dev server, no test file",
 };
 // What the unit run gets beside the files of tests/unit.
-const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages"];
+const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages", "apps/phone"];
 
 const mode = process.argv[2] ?? "all";
 // Optional: name browser suites to run (debugging one suite serially).
