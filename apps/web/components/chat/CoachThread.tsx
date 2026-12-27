@@ -174,13 +174,14 @@ export function CoachThread({
     return () => phone.removeEventListener("change", resize);
   }, []);
   const inThread = compact && failed && !panel;
-  const retryable = !["budget", "bad_input", "bad_model"].includes(failureCode);
+  const retryable = !["budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
   const feedback = (
     <>
       {phase && <output aria-live="polite">{phase}</output>}
       {props.error && (
         <div className="line" role="alert">
           {props.error}
+          {phase && failureCode === "first_words" && <a href="#first-words">Review how AI works</a>}
           {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
           {!busy && phase && retryable && (
             <Button onClick={() => {
