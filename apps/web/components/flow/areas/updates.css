@@ -4,15 +4,15 @@
   display: flex;
   align-items: start;
   flex-wrap: wrap;
-  gap: clamp(24px, 4vw, 56px);
+  gap: clamp(24px, 3vw, 48px);
 }
 .tf[data-tempo-flow] .updates-layout .updates-now {
-  flex: 2 1 32em;
+  flex: 3 1 34em;
   padding-block-start: 0;
   border-block-start: 0;
 }
 .tf[data-tempo-flow] .updates-layout > .stack {
-  flex: 1 1 16em;
+  flex: 1 1 15em;
   gap: 2em;
 }
 .tf[data-tempo-flow] .updates-layout .updates-every {
@@ -27,7 +27,7 @@
 .tf[data-tempo-flow] :is(.updates-now, .updates-said) li + li {
   border-block-start: 1px solid var(--tp-line);
 }
-.tf[data-tempo-flow] .updates-layout :is(button, label, .quiet, .updates-open, .updates-state, time) {
+.tf[data-tempo-flow] .updates-layout :is(button, label[data-slot], .quiet, .updates-open, .updates-state, time) {
   font-size: var(--update-note);
 }
 .tf[data-tempo-flow] .updates-layout button {

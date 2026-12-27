@@ -4,20 +4,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: start;
-  gap: clamp(24px, 4vw, 56px);
+  gap: clamp(24px, 3vw, 48px);
   container: jobs / inline-size;
 }
 .tf[data-tempo-flow] .jobs-layout > .stack:first-child {
-  flex: 2 1 32em;
+  flex: 3 1 34em;
 }
 .tf[data-tempo-flow] .jobs-layout > .stack:last-child {
-  flex: 1 1 16em;
+  flex: 1 1 15em;
   gap: 2em;
 }
-@container jobs (min-width: 52em) {
-  .tf[data-tempo-flow] .jobs-jump {
-    display: none;
-  }
+/* With no plan, the first question belongs directly below the empty state. */
+.tf[data-tempo-flow] .jobs-layout:not(:has(.job)) {
+  display: grid;
+  grid-template-columns: minmax(0, 60ch);
 }
 .tf[data-tempo-flow] .jobs-layout .stack > section:first-of-type {
   padding-block-start: 0;
@@ -63,6 +63,10 @@
   line-height: 1.35;
   color: var(--tp-ink);
 }
+.tf[data-tempo-flow] .job:first-of-type > p:has(> strong) {
+  font-size: 1.55em;
+  margin-block: 0.5em;
+}
 .tf[data-tempo-flow] .job > p > strong {
   color: var(--tp-accent);
 }
@@ -91,7 +95,7 @@
   padding-inline-start: 0.75em;
   border-inline-start: 3px solid var(--tp-accent);
 }
-.tf[data-tempo-flow] .jobs-layout :is(.quiet, label, button, input, textarea, [data-slot="select-value"]) {
+.tf[data-tempo-flow] .jobs-layout :is(.quiet, label[data-slot], button, input, textarea, [data-slot="select-value"]) {
   font-size: var(--job-note);
 }
 .tf[data-tempo-flow] .jobs-layout :is(button, input, textarea) {
@@ -111,9 +115,13 @@
   overflow: visible;
 }
 @container jobs (min-width: 52em) {
-  .tf[data-tempo-flow] .job:first-of-type {
-    padding-block: 3vh;
-    gap: 1.2em;
+  .tf[data-tempo-flow] .jobs-jump {
+    display: none;
+  }
+  .tf[data-tempo-flow] .job:first-of-type:has(> ol, > p strong, > .team) {
+    min-block-size: min(74dvh, 38em);
+    justify-content: space-evenly;
+    gap: 1em;
   }
   .tf[data-tempo-flow] .job:first-of-type > ol > li {
     padding-block: 0.3em;
