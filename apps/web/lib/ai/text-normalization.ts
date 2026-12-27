@@ -21,7 +21,7 @@ export function onTextLimit<T, F>(read: () => T, fallback: F): T | F {
 // Start the count only at a run's first code point. A shorter run is
 // examined once, and the 31st sign ends the check immediately.
 const longRun = /(?<![\p{M}\uff9e\uff9f])[\p{M}\uff9e\uff9f]{31}/u;
-export function normalizeText(text: string, limit = MAX_TEXT): string {
+export function normalizeText(text: string, limit = MAX_TEXT, form: "NFKC" | "NFC" = "NFKC"): string {
   checkSize(text, limit);
   if (!/[\u0080-\u05cf\u05eb-\uffff]/.test(text)) return text;
   if (longRun.test(text)) throw new TextLimit();
@@ -33,7 +33,7 @@ export function normalizeText(text: string, limit = MAX_TEXT): string {
   for (let start = 0; start < text.length;) {
     let end = Math.min(start + SECTION, text.length);
     if (end < text.length && /[\ud800-\udbff]/.test(text[end - 1])) end--;
-    const part = text.slice(start, end).normalize("NFKC");
+    const part = text.slice(start, end).normalize(form);
     length += part.length;
     if (length > limit) throw new TextLimit();
     parts.push(part);
@@ -42,8 +42,18 @@ export function normalizeText(text: string, limit = MAX_TEXT): string {
   const combined = parts.join("");
   if (combined !== text && longRun.test(combined)) throw new TextLimit();
   if (parts.length === 1) return combined;
-  const result = combined.normalize("NFKC");
+  const result = combined.normalize(form);
   checkSize(result, limit);
   if (result !== combined && longRun.test(result)) throw new TextLimit();
   return result;
+}
+
+// Charge the larger representation. Composition cannot buy extra turns,
+// and compatibility expansion cannot exceed the remaining allowance.
+export function textAllowance(limit = MAX_TEXT) {
+  let remaining = limit;
+  return (value: string) => {
+    const normalized = normalizeText(value, remaining);
+    remaining -= Math.max(value.length, normalized.length);
+  };
 }

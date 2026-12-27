@@ -48,6 +48,7 @@ import {
   modelOptions,
 } from "../../ai/models";
 import { type ChatInput, type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
+import { onTextLimit, textAllowance } from "../../ai/text-normalization";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../ai/retired-guard";
 import { searchQueryOf } from "../../coach-threads";
 import type { Proposal } from "../../insforge/flow/contract";
@@ -143,17 +144,33 @@ export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption
 
 /** Past turns from the browser. Only user and assistant roles, newest 20, each cut to MAX_CHARS. */
 export function parseHistory(input: unknown): ChatMessage[] {
-  if (!Array.isArray(input)) return [];
-  const out: ChatMessage[] = [];
-  for (const item of input) {
-    if (!item || typeof item !== "object") continue;
-    const { role, content } = item as Record<string, unknown>;
-    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim())
-      continue;
-    // A long one is read before it is cut.
-    out.push({ role, content: content.length > MAX_CHARS && namesMedicine(content) ? HIDDEN_TURN : content.slice(0, MAX_CHARS) });
-  }
-  return out.slice(-MAX_TURNS);
+  return checkedHistory(input, "") ?? [];
+}
+
+// Only the selected turns belong to this request. Charge the original text
+// before screening or shortening it. Never send a partial history on refusal.
+function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
+  if (!Array.isArray(input) || !input.length) return [];
+  return onTextLimit(() => {
+    const count = textAllowance();
+    count(current);
+    const out: ChatMessage[] = [];
+    for (let i = input.length - 1; i >= 0 && out.length < MAX_TURNS; i--) {
+      const item = input[i];
+      if (!item || typeof item !== "object") continue;
+      const { role, content } = item as Record<string, unknown>;
+      if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim()) continue;
+      count(content);
+      out.push({ role, content });
+    }
+    // Screen long turns before cutting them, only after the entire selected
+    // history fits. Save the original spelling, never the counting view.
+    return out.reverse().map(turn => {
+      const { content } = turn;
+      if (content.length <= MAX_CHARS) return turn;
+      return { ...turn, content: namesMedicine(content) ? HIDDEN_TURN : content.slice(0, MAX_CHARS) };
+    });
+  }, null);
 }
 
 export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
@@ -327,7 +344,7 @@ export async function chatOp(
 
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
   let chatId: string | null = null;
-  let history = parseHistory(a.history);
+  let prior = a.history;
   let ids: (string | null)[] = [];
   if (a.chatId !== undefined && a.chatId !== null) {
     if (!isChatId(a.chatId)) return GONE;
@@ -339,9 +356,11 @@ export async function chatOp(
     }
     if (!saved) return GONE;
     chatId = saved.id;
-    history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
+    prior = saved.turns;
     ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
   }
+  const checked = checkedHistory(prior, text);
+  let history = checked ?? [];
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
   // Only what the person wrote, also in turns that the AI no longer gets.
   const theirs = history.filter((turn) => turn.role === "user").map((turn) => turn.content);
@@ -374,7 +393,9 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  const { own } = conversationRoute(text, talk.words);
+  // Always read the current message. If its context could not be checked,
+  // keep the answer local even when the message alone would go to a model.
+  const own = conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
   /** The model says that this is about a medicine. Then it is as if no model had been asked. */
   let fallback = leaveMedicine(text);
   const ofMark = (e: unknown): "" => {
