@@ -1,4 +1,4 @@
-import { firstUse, manualAccounts, manualDay } from "./walk/first-words";
+import { firstUse, manualAccounts } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
 //   TEMPO_WALK_AREAS=today,coach bun scripts/tempo-walk.ts  sign in, then only these areas' steps
@@ -18,6 +18,7 @@ import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea])];
+walkAreas.push("first-words" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -33,6 +34,7 @@ export type AreaWalk = {
 	/** The signed-in tester, and an approved tester who must never see their data. */
 	user: { id: string; email: string };
 	other: { id: string; email: string };
+	signInManual: () => Promise<string>;
 	signBackIn: (otherAccount?: boolean) => Promise<void>;
 	/** Opens a path and waits until the screen is ready. */
 	flow: (path: string) => Promise<void>;
@@ -572,7 +574,6 @@ const steps = wanted.length ? [
 	"sign-in",
 	"verify",
 	"login",
-	"without AI",
 	"first words",
 	"onboarding",
 	...areaSteps.map((s) => s.label),
@@ -585,7 +586,6 @@ const steps = wanted.length ? [
 	"verify",
 	"wrong code",
 	"login",
-	"without AI",
 	"first words",
 	"used code",
 	"onboarding",
@@ -768,6 +768,11 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		beta,
 		user,
 		other,
+		async signInManual() {
+			const tester = "manual" + width;
+			await submit(page, await request(page, tester));
+			return server.users.get(tester)!.id;
+		},
 		async signBackIn(otherAccount = false) {
 			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
 			await submit(page, await request(page, tester));
@@ -859,16 +864,6 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"pending chat and jobs",
 	);
-	await step("without AI", async () => {
-		const tab = await context();
-		const manual = "manual" + width;
-		try {
-			await submit(tab, await request(tab, manual));
-			await manualDay(tab, beta, server.db, server.users.get(manual)!.id);
-		} finally {
-			await tab.context().close();
-		}
-	});
 	await page.context().clearCookies();
 	// Keep an independent verification form open before requesting the final code.
 	await step("replay form", () => request(replay, name));
