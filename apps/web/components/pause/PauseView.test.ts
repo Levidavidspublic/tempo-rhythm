@@ -213,3 +213,20 @@ test("a typed emergency still takes priority after a medicine replacement", asyn
   expect(await button("Close").count()).toBe(0);
   expect(await button("Next").count()).toBe(0);
 });
+
+for (const original of ["I took 20 ibuprofen", "I bought a pillow"]) {
+  test(`backspacing to empty considers only the original draft: ${original}`, async () => {
+    await box().fill(original);
+    for (const _character of original) await box().press("Backspace");
+    expect(await box().inputValue()).toBe("");
+    if (original.includes("ibuprofen")) {
+      await box().pressSequentially("what now?");
+      expect(await alert().count()).toBe(1);
+      expect(await button("Close").count()).toBe(0);
+    } else {
+      await box().pressSequentially(another);
+      expect(await button("Next").count()).toBe(1);
+      expect(await page.locator("output").count()).toBe(0);
+    }
+  });
+}
