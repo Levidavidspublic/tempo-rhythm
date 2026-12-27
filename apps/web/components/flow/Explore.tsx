@@ -2,6 +2,7 @@ import { projectPageText } from "@tempo/utils";
 import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
 import { useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
+import { StartHere } from "@/components/help/StartHere";
 import { Prose } from "./Pages";
 import { isAuth, routes, type Screen, screens } from "./routes";
 import {
@@ -28,6 +29,7 @@ export function Explore() {
   if (screen === "empty")
     return (
       <>
+        <StartHere />
         <section>
           <p>
             No tasks yet? Capture one line and choose what to keep.
