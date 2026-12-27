@@ -230,6 +230,7 @@ describe("waitlist form", () => {
       expect(html).not.toContain(error);
       expect(html).toContain('<div data-joined="" hidden="">');
       expect(render(lang, 502)).toContain(error);
+      expect(render(lang, 503)).toContain(error);
     }
   });
 });
