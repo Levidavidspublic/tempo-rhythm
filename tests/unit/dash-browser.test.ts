@@ -41,6 +41,9 @@ test("touch and keyboard moves, reload and account changes", async () => {
         const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch });
         page.setDefaultTimeout(5000);
         const errors: string[] = [];
+        const layouts = new Map<string, unknown>();
+        let owner = "River";
+        let rejectWrite = false;
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) =>
           route.fulfill({
@@ -53,6 +56,14 @@ test("touch and keyboard moves, reload and account changes", async () => {
         await page.route("**/api/flow/jobs", (route) =>
           route.fulfill({ json: { runs: [{ status: "waiting", goal: "Plan a trip" }] } })
         );
+        await page.route("**/api/flow/dash", route => {
+          const {op,preset,orders,version}=route.request().postDataJSON();
+          if(op==="save"){
+            if(rejectWrite) return route.fulfill({status:503,json:{}});
+            layouts.set(owner,{preset,orders,version:version+1});
+          }
+          return route.fulfill({json:layouts.get(owner) ?? {preset:"calm",orders:{},version:0}});
+        });
         await page.goto("http://dashboard.test/");
         const mount = () => page.addScriptTag({ type: "module", content: built.stdout.toString() });
         await mount();
@@ -78,6 +89,7 @@ test("touch and keyboard moves, reload and account changes", async () => {
             await page.keyboard.press("Enter");
           }
           await page.getByRole("option").first().waitFor({ state: "hidden" });
+          await page.getByText("Saved to your account.",{exact:true}).waitFor();
           expect(await picker.textContent()).toContain(label);
           if (label === "Directing agents") await page.getByText("Plan a trip").waitFor();
         }
@@ -86,6 +98,8 @@ test("touch and keyboard moves, reload and account changes", async () => {
         const up = page.getByRole("button", { name: /^Move .* up$/ }).first();
         if (touch) await up.tap();
         else await up.press("Enter");
+        await page.getByRole("button",{name:"Move Planned today down"}).waitFor();
+        await page.getByRole("button",{name:"Move Flashcards up"}).waitFor();
         expect(await headings.first().textContent()).toBe(second);
         if (!touch)
           expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
@@ -97,18 +111,23 @@ test("touch and keyboard moves, reload and account changes", async () => {
         expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
           "River question"
         );
+        owner = "Brook";
         await page.evaluate('window.show("Brook")');
         await page.getByText("Brook draft", { exact: true }).first().waitFor();
         expect(await picker.textContent()).toContain("A calm day");
         expect(await page.locator("body").innerText()).not.toContain("River");
         await page.evaluate('window.show("River","revoked")');
         await picker.waitFor({ state: "hidden" });
+        owner = "River";
         await page.evaluate('window.show("River")');
         await page.getByText("River question").waitFor();
         expect(await headings.first().textContent()).toBe(second);
-        await page.evaluate("Storage.prototype.setItem = () => { throw Error() }");
+        rejectWrite = true;
         await up.click();
-        await page.getByText("Changes last until you leave this page.").waitFor();
+        await page.getByText("Check the saved layout before trying again.").waitFor();
+        rejectWrite = false;
+        await page.getByRole("button",{name:"Reload layout"}).click();
+        await page.getByText("River question").waitFor();
         await page.route("**/api/flow/jobs", (route) => route.fulfill({ status: 503, json: {} }));
         await picker.click();
         await page.getByRole("option", { name: "Directing agents" }).click();
