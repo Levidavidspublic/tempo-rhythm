@@ -26,18 +26,21 @@ export function parseInput(value: unknown): Input {
 
 // No production adapter is registered. Slots are not voice assets.
 export class Busy extends Error {}
-export function createService(engine?: Engine, options:{deadlineMs?:number;onCleanupFailure?:()=>void}={}) {
-  let draining=0;
+export function createService(
+  engine?: Engine,
+  options: { deadlineMs?: number; onCleanupFailure?: () => void } = {}
+) {
+  let draining = 0;
   let active = 0;
   return {
-    async admit(value:unknown,signal:AbortSignal){
+    async admit(value: unknown, signal: AbortSignal) {
       // Allow a just-cancelled producer to finish without queuing a third live job.
-      if(active>=2) await new Promise(resolve=>setTimeout(resolve,10));
-      for(let n=0;n<12 && draining && active>=2;n++){
+      if (active >= 2) await new Promise((resolve) => setTimeout(resolve, 10));
+      for (let n = 0; n < 12 && draining && active >= 2; n++) {
         signal.throwIfAborted();
-        await new Promise(resolve=>setTimeout(resolve,10));
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
-      return this.open(value,signal);
+      return this.open(value, signal);
     },
     open(value: unknown, signal: AbortSignal) {
       const input = parseInput(value);
@@ -48,7 +51,7 @@ export function createService(engine?: Engine, options:{deadlineMs?:number;onCle
       const iterator = frames(engine({ ...input, preset: presets[input.voice] }, run.signal));
       active++;
       let closed = false;
-      const timer = setTimeout(abort, Math.min(options.deadlineMs??35000,35000));
+      const timer = setTimeout(abort, Math.min(options.deadlineMs ?? 35000, 35000));
       let sink: ReadableStreamDefaultController<Uint8Array>;
       async function finish() {
         if (closed) return;
@@ -61,7 +64,7 @@ export function createService(engine?: Engine, options:{deadlineMs?:number;onCle
           await iterator.return(undefined);
         } catch {
           // The reader already received its terminal result. Report no private details.
-          if(options.onCleanupFailure) options.onCleanupFailure();
+          if (options.onCleanupFailure) options.onCleanupFailure();
           else process.emitWarning("Speech adapter cleanup failed");
         } finally {
           draining--;

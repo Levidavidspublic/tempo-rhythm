@@ -1,4 +1,4 @@
-import {pronounce} from "./pronounce";
+import { pronounce } from "./pronounce";
 import { LINES, holdsMark } from "../../../ai/dose-lines";
 import { parseInput, type Input } from "../../../../../../services/pocket-tts/service";
 
@@ -28,7 +28,12 @@ const empty = (status: number) => new Response(null, { status, headers });
 export function createReader(ports: Ports) {
   const calls = new Map<string, number[]>();
   const active = new Set<string>();
-  return async (owner: string, body: unknown, signal: AbortSignal, mode:"speak"|"replay"="speak"): Promise<Response> => {
+  return async (
+    owner: string,
+    body: unknown,
+    signal: AbortSignal,
+    mode: "speak" | "replay" = "speak"
+  ): Promise<Response> => {
     if (
       !owner ||
       !body ||
@@ -57,7 +62,8 @@ export function createReader(ports: Ports) {
       !doc.checked ||
       doc.lang !== "en" ||
       doc.owner !== owner ||
-      doc.revision !== revision || (voice!=="one" && voice!=="two")
+      doc.revision !== revision ||
+      (voice !== "one" && voice !== "two")
     )
       return empty(403);
     const expected =
@@ -68,13 +74,17 @@ export function createReader(ports: Ports) {
           : undefined;
     if (sentence !== expected) return empty(403);
     const useWorker = await ports.consent(owner, "private");
-    if(mode==="replay" && (!useWorker || (doc.kind!=="answer" && doc.kind!=="note"))) return empty(403);
+    if (mode === "replay" && (!useWorker || (doc.kind !== "answer" && doc.kind !== "note")))
+      return empty(403);
     if (!useWorker && !(await ports.consent(owner, "browser"))) return empty(403);
 
-    const text=doc.kind==="answer" || doc.kind==="note"?pronounce(sentence):sentence;
-    let input:Input;
-    try{input=parseInput({voice,text})}
-    catch{return empty(205)}
+    const text = doc.kind === "answer" || doc.kind === "note" ? pronounce(sentence) : sentence;
+    let input: Input;
+    try {
+      input = parseInput({ voice, text });
+    } catch {
+      return empty(205);
+    }
     const now = performance.now();
     for (const [key, times] of calls) if (times[times.length - 1] <= now - 60000) calls.delete(key);
     const recent = (calls.get(owner) ?? []).filter((t) => t > now - 60000);
@@ -106,7 +116,7 @@ export function createReader(ports: Ports) {
         await finish();
         return empty(403);
       }
-      if(mode==="replay"){
+      if (mode === "replay") {
         await finish(true);
         return empty(204);
       }

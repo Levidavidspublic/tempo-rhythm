@@ -87,12 +87,12 @@ test("separate worker survives A stopping while B completes and accepts more wor
     a.abort();
     expect((await right.read()).value?.[0]).toBe(2);
     expect((await right.read()).done).toBe(true);
-    const stop=new AbortController();
-    const broken=(await open({voice:"one",text:"Cleanup."},stop.signal))!.getReader();
+    const stop = new AbortController();
+    const broken = (await open({ voice: "one", text: "Cleanup." }, stop.signal))!.getReader();
     expect((await broken.read()).value?.length).toBeGreaterThan(0);
-    const other=await open({voice:"two",text:"Continue."},AbortSignal.timeout(2000));
+    const other = await open({ voice: "two", text: "Continue." }, AbortSignal.timeout(2000));
     stop.abort();
-    const retry=await open({voice:"two",text:"Restart."},AbortSignal.timeout(2000));
+    const retry = await open({ voice: "two", text: "Restart." }, AbortSignal.timeout(2000));
     expect((await new Response(other).arrayBuffer()).byteLength).toBe(3840);
     expect((await new Response(retry).arrayBuffer()).byteLength).toBe(3840);
     const fault = await open({ voice: "two", text: "Fault." }, AbortSignal.timeout(1000));

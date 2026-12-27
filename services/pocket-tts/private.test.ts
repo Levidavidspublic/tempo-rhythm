@@ -82,9 +82,9 @@ test("three callers keep two timings and one refusal", async () => {
   }
 });
 
-test("a single capacity refusal at three is expected, faults are not",async()=>{
- const {expectedCapacity}=await import("./measure");
- expect(expectedCapacity(["ok","refused","ok"])).toBe(true);
- expect(expectedCapacity(["refused","ok"])).toBe(false);
- expect(expectedCapacity(["ok","unavailable","ok"])).toBe(false);
+test("a single capacity refusal at three is expected, faults are not", async () => {
+  const { expectedCapacity } = await import("./measure");
+  expect(expectedCapacity(["ok", "refused", "ok"])).toBe(true);
+  expect(expectedCapacity(["refused", "ok"])).toBe(false);
+  expect(expectedCapacity(["ok", "unavailable", "ok"])).toBe(false);
 });

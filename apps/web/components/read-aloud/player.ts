@@ -1,7 +1,7 @@
-import type {Replay} from "./replay";
+import type { Replay } from "./replay";
 type Output = { play(data: Uint8Array): Promise<void>; stop(): void };
 export type PlayerOptions = {
- replay?:Replay;
+  replay?: Replay;
   request(sentence: string, signal: AbortSignal): Promise<Response>;
   textOnly?: boolean;
   output?: () => Output;
@@ -99,7 +99,8 @@ async function playStream(
   output: Output,
   signal: AbortSignal,
   options: PlayerOptions,
-  previousEnd?: number, record?:(frame:Uint8Array)=>void
+  previousEnd?: number,
+  record?: (frame: Uint8Array) => void
 ) {
   const reader = body.getReader();
   const cancel = () => {
@@ -129,7 +130,7 @@ async function playStream(
       for (let i = 0; i < length; i += 1920) {
         if (pending.length === 2) await pending.shift();
         signal.throwIfAborted();
-        const frame=data.subarray(i,Math.min(length,i+1920));
+        const frame = data.subarray(i, Math.min(length, i + 1920));
         record?.(frame);
         pending.push(output.play(frame));
         if (!scheduled) {
@@ -152,10 +153,10 @@ export function createSpeechPlayer(options: PlayerOptions) {
   const queue: string[] = [];
   let current: AbortController | undefined;
   let output: Output | undefined;
-  let transaction:ReturnType<Replay["session"]["begin"]>|undefined;
+  let transaction: ReturnType<Replay["session"]["begin"]> | undefined;
   function stop() {
     transaction?.finish(false);
-    transaction=undefined;
+    transaction = undefined;
     queue.length = 0;
     const previous = current;
     current = undefined;
@@ -174,21 +175,24 @@ export function createSpeechPlayer(options: PlayerOptions) {
       options.onState?.("unavailable");
     }
     try {
-      const replay=options.replay;
-      if(replay)transaction=replay.session.begin(replay,stop);
+      const replay = options.replay;
+      if (replay) transaction = replay.session.begin(replay, stop);
       while (queue.length && !signal.aborted) {
         const sentence = queue.shift()!;
         timer = setTimeout(fail, 35000);
-        const cached=transaction?await transaction.next(sentence,signal):null;
+        const cached = transaction ? await transaction.next(sentence, signal) : null;
         signal.throwIfAborted();
-        const response = cached??await options.request(sentence, signal);
+        const response = cached ?? (await options.request(sentence, signal));
         if (signal.aborted) {
           await response.body?.cancel();
           return;
         }
         clearTimeout(timer);
         timer = setTimeout(fail, response.status === 204 ? 30000 : 35000);
-        if(response.status===205){clearTimeout(timer);continue}
+        if (response.status === 205) {
+          clearTimeout(timer);
+          continue;
+        }
         if (response.status === 204) await (options.fallback ?? localSpeech)(sentence, signal);
         else if (
           response.status === 200 &&
@@ -196,7 +200,14 @@ export function createSpeechPlayer(options: PlayerOptions) {
           response.body &&
           output
         )
-          await playStream(response.body, output, signal, options, previousEnd,transaction?.record);
+          await playStream(
+            response.body,
+            output,
+            signal,
+            options,
+            previousEnd,
+            transaction?.record
+          );
         else {
           await response.body?.cancel();
           throw new Error("Unavailable");
@@ -204,7 +215,10 @@ export function createSpeechPlayer(options: PlayerOptions) {
         previousEnd = response.status === 200 ? performance.now() : undefined;
         clearTimeout(timer);
       }
-      if (current === run) {transaction?.finish(true);stop()}
+      if (current === run) {
+        transaction?.finish(true);
+        stop();
+      }
     } catch {
       fail();
     } finally {

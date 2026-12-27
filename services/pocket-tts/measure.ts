@@ -56,7 +56,7 @@ if (import.meta.main) {
   for (const n of [1, 2, 3] as const) {
     const rows = await measure(open, n);
     console.log(rows);
-    if (!expectedCapacity(rows.map(row=>row.status))) process.exitCode = 1;
+    if (!expectedCapacity(rows.map((row) => row.status))) process.exitCode = 1;
   }
 }
 
@@ -71,6 +71,11 @@ export function turnSummary(turns: readonly { end: number; sentence: number; spo
   };
 }
 
-export function expectedCapacity(statuses:string[]){
- return statuses.every(s=>s==="ok") || (statuses.length===3 && statuses.filter(s=>s==="ok").length===2 && statuses.includes("refused"));
+export function expectedCapacity(statuses: string[]) {
+  return (
+    statuses.every((s) => s === "ok") ||
+    (statuses.length === 3 &&
+      statuses.filter((s) => s === "ok").length === 2 &&
+      statuses.includes("refused"))
+  );
 }

@@ -90,7 +90,7 @@ export async function listenPrivate(path: string, engine?: Engine) {
     } catch (error) {
       run.abort();
       if (res.headersSent) res.destroy();
-      else res.writeHead(error instanceof Busy?429:400).end();
+      else res.writeHead(error instanceof Busy ? 429 : 400).end();
     } finally {
       if (running.get(id) === run) running.delete(id);
     }
