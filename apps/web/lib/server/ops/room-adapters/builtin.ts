@@ -10,6 +10,7 @@ import { withoutRows } from "../../../ai/dose-rows";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
 import { plainError } from "../../../ai/provider";
+import { NoticeRequired } from "../../first-words";
 import type { Envelope, Reply, RoomAdapter } from "../rooms";
 import type { RoomAgent } from "../rooms-db";
 
@@ -206,6 +207,7 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
         if (signal.aborted) throw e;
         // The model says that this is about a medicine: Tempo's own text, and no second try.
         if (e instanceof MarkError) return { kind: "final", text: markedAnswer(e.code, env.text) };
+        if (e instanceof NoticeRequired) return { kind: "error", text: "To use Coach in this room, review how AI works in Settings → Privacy." };
         if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };
         return { kind: "error", text: plainError(e) };
       }
