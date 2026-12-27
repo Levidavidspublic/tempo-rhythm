@@ -572,6 +572,15 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/heroui-inc/tailwind-variants
 - Used by: apps/web/package.json (PanelUI's KPI and Day Grid, apps/web/components/panelui)
 
+### unpdf
+
+- Version: 3.1.0
+- License: MIT (unpdf), Apache-2.0 (PDF.js 6.5.438 and glyph metrics). See [full licenses and helper credits](docs/licenses/unpdf-3.1.0.txt) for additional terms.
+- Source: https://registry.npmjs.org/unpdf/-/unpdf-3.1.0.tgz
+- Used by: apps/web (planned server-side PDF text extraction from in-memory bytes only).
+- Intended subset: `unpdf/pdfjs` (`dist/pdfjs.mjs`) directly, without external paths or URLs. Exclude the root wrapper, both optional peers (`pdfjs-dist` and `@napi-rs/canvas`), their font and native binaries, browser viewer assets and separate image decoder chunks. Bundle contents and runtime behavior remain unverified.
+- Modifications: unpdf adapts PDF.js for serverless use, including an inline worker, viewer layer removal, decoder routing and polyfills. No local module changes planned.
+
 ### vaul
 
 - Version: 1.1.2
