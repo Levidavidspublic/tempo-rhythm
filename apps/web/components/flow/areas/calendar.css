@@ -596,6 +596,10 @@
   }
 }
 @media (max-width: 370px) {
+  /* Leave the year intact beside the arrows, even with extra reading spacing. */
+  .tf .cal .cal-tools > button:has(+ .cal-views) {
+    padding-inline: 2px;
+  }
   .tf[data-screen="calendar"] .cal .cal-tools > button.primary {
     width: 48px;
     font-size: 0;
