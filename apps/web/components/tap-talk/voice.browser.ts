@@ -33,6 +33,16 @@ test("listening, keyboard stop and return to typing", async () => {
         expect((await stop.boundingBox())!.y).toBeCloseTo(594, 0);
         if (process.env.VOICE_PROOF) await page.screenshot({ path: process.env.VOICE_PROOF });
       }
+      expect(await page.locator("header button svg").count()).toBe(1);
+      expect(await page.locator("header > svg .voice-t").count()).toBe(1);
+      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+      expect(await page.locator("h1").evaluate(h => parseFloat(getComputedStyle(h).fontSize))).toBe(80);
+      expect(await page.evaluate(() => {
+        const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        return rect(".voice-words").bottom <= rect(".voice-meter").top &&
+          rect(".voice-meter").bottom <= rect(".voice-actions").top &&
+          document.body.scrollWidth === innerWidth;
+      })).toBe(true);
       await stop.focus();
       await page.keyboard.press("Enter");
       expect(await page.getByRole("button", { name: "Talk", exact: true }).count()).toBe(1);
