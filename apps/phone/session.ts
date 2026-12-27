@@ -1,8 +1,18 @@
 import type { createFlow, Proposal, Waiting } from "../../packages/core";
 import { LINES } from "../web/lib/ai/dose-lines";
-import { conversationDose, conversationRoute } from "../web/lib/ai/crisis";
+import { doseSentence } from "../web/lib/ai/dose";
+import { medicineSentences } from "../web/lib/ai/dose-sentences";
+import { concern, conversationDose, conversationRoute } from "../web/lib/ai/crisis";
 
 type Mode = "coach" | "capture";
+function phoneReply(answer: string) {
+  if (answer === LINES.keep[0]) return answer.replace(
+    "On Today, type it under Quick add and press Add task.", "Open Capture and press Review.");
+  if (answer === LINES.keep[1]) return answer.replace(
+    "במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task.", "פותחים את Capture ולוחצים על Review.");
+  return answer;
+}
+
 type Draft = Proposal & { edit?: string; duplicate?: string; twice?: boolean };
 const normalized = (s: string) => s.trim().replace(/\s+/g," ").toLowerCase();
 export function duplicate(card: Draft, cards: Draft[]) {
@@ -23,11 +33,12 @@ function mergeCards(cards: Draft[], incoming: Waiting) {
 
 type Workspace = {
   capture: string; coach: string; answer: string; cards: Draft[]; later: string[];
+  warning?: Mode; allowed?: Mode;
   reviewed: string; captureReply: string; coachReply: string;
   chatId: string | null; question: string; earlier: string[];
 };
 const blank: Workspace = {
-  reviewed: "", captureReply: "", coachReply: "",
+  warning: undefined, allowed: undefined, reviewed: "", captureReply: "", coachReply: "",
   capture: "", coach: "", answer: "", cards: [], later: [], chatId: null, question: "", earlier: [],
 };
 
@@ -120,7 +131,14 @@ export function createSession(phone: Phone) {
   }
   return {
     write(mode: Mode, text: string) {
-      if (state.screen === "today") update({ [mode]: text });
+      if (state.screen === "today" && state[mode] !== text)
+        update({ [mode]: text, warning:undefined, allowed:undefined });
+    },
+    closeHelp(mode: Mode) {
+      if (!state.busy && state.warning === mode) {
+        update({warning:undefined,allowed:mode,answer:"",
+          ...(mode === "capture" ? {captureReply:""} : {coachReply:""})});
+      }
     },
     send(mode: Mode) {
       const flow = phone.flow;
@@ -129,15 +147,27 @@ export function createSession(phone: Phone) {
       if (!flow || state.screen !== "today" || !text ||
         (mode === "capture" && state.reviewed === text)) return;
       return run(async () => {
+        const risk = concern(text,mode === "coach" ? state.earlier : []);
+        if (risk === "clear" || (risk === "maybe" && state.allowed !== mode)) {
+          const answer = doseSentence("emergency",text);
+          update({answer,warning:risk === "maybe" ? mode : undefined,allowed:undefined,
+            ...(mode === "capture" ? {captureReply:answer} : {coachReply:answer,question:text,
+              earlier:risk === "clear" ? [...state.earlier,text,answer].slice(-6) : state.earlier})});
+          return;
+        }
+        update({warning:undefined,allowed:undefined});
         if (mode === "capture") {
           const kind = conversationDose(text);
-          if (kind) {
-            const answer = LINES[kind][0];
-            update({answer, captureReply:answer});
-            return;
+          const fixed = kind && doseSentence(kind,text);
+          if (fixed) {
+            update({answer:fixed, captureReply:fixed});
+            // Keep a standalone dose question local. Split mixed drafts with
+            // the same sentence boundaries as web Capture.
+            const parts = medicineSentences(text);
+            if (parts.length === 1 && parts[0].kind === "dose" && parts[0].text === text) return;
           }
           const result = await flow.split(text);
-          const answer = result.help || (result.proposals.length ?
+          const answer = fixed || result.help || (result.proposals.length ?
             "Review each card before you save it." : "Try one thought at a time.");
           update({ cards:mergeCards(state.cards,result), later:result.later, answer,
             captureReply:answer, reviewed:result.proposals.length ? text : "" });
@@ -146,9 +176,7 @@ export function createSession(phone: Phone) {
         const fixed = conversationRoute(text, state.earlier).own;
         const result = fixed ? null : await flow.ask({ text, cards:true, chatId:state.chatId });
         if (result && "error" in result) throw Error();
-        const answer = fixed === LINES.keep[0] ? LINES.keep[0].replace(
-          "On Today, type it under Quick add and press Add task.", "Open Capture and press Review.") :
-          fixed ?? result?.text ?? "";
+        const answer = phoneReply(fixed ?? result?.text ?? "");
         update({question:text, answer, coachReply:answer, coach:state.coach === original ? "" : state.coach,
           chatId:result?.chatId ?? state.chatId, earlier:[...state.earlier,text,answer].slice(-6),
           cards:mergeCards(state.cards,{proposals:result?.proposals ?? []})});

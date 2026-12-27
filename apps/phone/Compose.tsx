@@ -37,6 +37,11 @@ export function Compose({ session }: { session: Session }) {
     {!!answer && <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
       {!capture && !!question && <Text style={hint}>{question}</Text>}
       <Text style={body}><AnswerText text={answer} /></Text>
+      {session.state().warning === mode && <>
+        <Text style={hint}>{/[א-ת]/.test(value) ? "אם מדובר במשהו אחר, אפשר לסגור וללחוץ שוב." :
+          "If this is about something else, close this and press again."}</Text>
+        <Action label="Close" disabled={busy} press={() => session.closeHelp(mode)} />
+      </>}
     </View>}
     {cards.map(card => {
       const editable = typeof card.payload.title === "string";
