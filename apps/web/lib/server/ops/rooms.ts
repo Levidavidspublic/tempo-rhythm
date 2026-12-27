@@ -33,7 +33,7 @@ import {
   verifySignature,
   webhookAdapter,
 } from "./room-adapters/webhook";
-import { autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
+import { acceptBrief, autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
 import {
   type AgentKind,
   APPROVAL_REASONS,
@@ -756,6 +756,10 @@ export async function decideApproval(
   const ap = out.approval as RoomApproval | null;
   if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
+  if (ap.reason === "plan" && p.briefSuggestion) {
+    if (input.decision === "approved") await acceptBrief(u, ap.room_id, p.briefSuggestion, deps.db);
+    return { ok: true, decision: input.decision, results: [], followUps: [] };
+  }
   const to = typeof p.to === "string" ? p.to : null;
   const from = typeof p.from === "string" ? p.from : null;
   // The agent the card is about: the one that would act, else the agent that asked.

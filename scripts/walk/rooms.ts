@@ -26,6 +26,26 @@ async function fits({ page }: AreaWalk) {
   ).toBe(true);
 }
 
+async function captureRoom({ page, width, user, rows }: AreaWalk) {
+  const folder = process.env.TEMPO_ROOM_PICTURES;
+  if (!folder) return;
+  const [old] = await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
+  if (!old) await rows`insert into user_preferences(user_id) values(${user.id})`;
+  try {
+    for (const theme of ["light", "dark"]) {
+      await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
+      await page.reload();
+      await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
+      const card = page.locator('[data-component="ApprovalCard"]').last();
+      await card.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.screenshot({ path: `${folder}/room-${width}-${theme}.png` });
+    }
+  } finally {
+    await rows`update user_preferences set theme=${old?.theme ?? "system"} where user_id=${user.id}`;
+  }
+}
+
 export const steps: AreaStep[] = [
   {
     name: "create and write the shared brief",
@@ -113,7 +133,7 @@ export const steps: AreaStep[] = [
           .sort(),
       ).toEqual(["coach", "conductor"]);
       const [card] =
-        await rows`select id,payload from room_approvals where user_id=${user.id} and room_id=${roomId} and status='pending'`;
+        await rows`select id,payload from room_approvals where user_id=${user.id} and room_id=${roomId} and status='pending' and payload ? 'change'`;
       const { id } = card;
       expect((await api("rooms", "change", { id })).data.change).toEqual(card.payload.change);
       const preview = page.locator(".room-change");
@@ -140,6 +160,19 @@ export const steps: AreaStep[] = [
       ).toBe("stale");
       expect((await api("rooms", "change", { id })).data.change.status).toBe("waiting");
       await fits(walk);
+      const plan = page.locator('[data-component="ApprovalCard"][data-reason="plan"]');
+      await expect(plan).toContainText("Decision: Ship the beta on Friday");
+      await expect(plan).toContainText("Duty: @conductor — Keeps the group on track");
+      const readBrief = async () =>
+        (await rows`select decisions,roles from room_briefs where user_id=${user.id} and room_id=${roomId}`)[0];
+      expect(await readBrief()).toEqual({ decisions: [], roles: [] });
+      await captureRoom(walk);
+      await plan.getByRole("button", { name: "Approve" }).click();
+      await expect(plan).toHaveCount(0);
+      expect(await readBrief()).toEqual({
+        decisions: [{ by: "auto", text: "Ship the beta on Friday" }],
+        roles: [{ by: "auto", handle: "conductor", duty: "Keeps the group on track" }],
+      });
       await button("Approve").scrollIntoViewIfNeeded();
     },
   },
@@ -166,8 +199,11 @@ export const steps: AreaStep[] = [
       } finally {
         await tab.close();
       }
-      const cards =
+      const all =
         await rows`select status,payload from room_approvals where room_id=${roomId} and user_id=${user.id} order by created_at`;
+      expect(all).toHaveLength(3);
+      expect(all.filter((c) => c.payload.briefSuggestion).map((c) => c.status)).toEqual(["approved"]);
+      const cards = all.filter((c) => c.payload.change);
       expect(cards.map((c) => c.status)).toEqual(["declined", "approved"]);
       expect(cards.map((c) => c.payload.change.after)).toEqual([after, after]);
       expect(cards.map((c) => !!c.payload.receipt)).toEqual([false, true]);
@@ -190,7 +226,7 @@ export const steps: AreaStep[] = [
         await rows`select room(${other.id},'get',jsonb_build_object('room',${rid}::text)) as room,
         flow_rooms(${other.id},'agent',jsonb_build_object('roomId',${rid}::text,'handle','coach')) as agent,
         flow_rooms(${other.id},'change',jsonb_build_object('id',id)) as card
-        from room_approvals where room_id=${rid} limit 1`;
+        from room_approvals where room_id=${rid} and payload ? 'change' limit 1`;
       expect(check.room.room).toBeNull();
       expect(check.agent.error).toBe("missing");
       expect(check.card.error).toBe("missing");
@@ -220,6 +256,10 @@ export const steps: AreaStep[] = [
       await button("Send").click();
       await expect(page.locator('[data-sender="agent"]')).toHaveCount(1);
       const line = { by: "auto", text: "Ship the beta on Friday" };
+      const plan = page.locator('[data-component="ApprovalCard"][data-reason="plan"]');
+      await expect(plan).toContainText(line.text);
+      expect((await read())[0].decisions).toEqual([]);
+      await plan.getByRole("button", { name: "Approve" }).click();
       await expect.poll(async () => (await read())[0].decisions).toContainEqual(line);
       await button("Save brief").click();
       await page
