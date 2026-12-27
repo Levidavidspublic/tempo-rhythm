@@ -1,15 +1,23 @@
-import { CalendarDays, CheckSquare, House } from "lucide-react";
-import { resolve, screenName } from "@/components/flow/routes";
+import { BookOpen, CheckSquare, type LucideIcon, MessageSquare, Plus, Sun } from "lucide-react";
+import { resolve, type Screen, screenName } from "@/components/flow/routes";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EntryWave } from "./EntryWave";
 import "./access.css";
 import "./entry-frame.css";
 
-const items = [
-  ["Today", House],
-  ["Tasks", CheckSquare],
-  ["Calendar", CalendarDays],
-] as const;
+// Keep the initial bundle independent of the workspace. The parity test renders both menus.
+const items: [Screen, LucideIcon, Screen[]][] = [
+  ["today", Sun, ["today", "weekly", "daily", "journal", "insights", "activity", "notifications", "dump"]],
+  ["tasks", CheckSquare, [
+    "tasks", "priority", "energy", "checklists", "goals", "goal", "progress", "projects",
+    "project", "board", "nags",
+  ]],
+  ["dump", Plus, []],
+  ["notes", BookOpen, ["notes", "page", "newPage", "study"]],
+  ["coach", MessageSquare, [
+    "coach", "chat", "jobs", "rooms", "room", "needsYou", "agentMap", "guide", "history",
+  ]],
+];
 
 export function EntryFrame({ path }: { path: string }) {
   const route = resolve(path);
@@ -21,14 +29,6 @@ export function EntryFrame({ path }: { path: string }) {
           <span className="access-mark" aria-hidden="true" />
           Tempo Flow
         </div>
-        <nav aria-label="Workspace">
-          {items.map(([item, Icon]) => (
-            <span key={item} aria-current={title === item ? "page" : undefined}>
-              <Icon size={20} aria-hidden="true" />
-              {item}
-            </span>
-          ))}
-        </nav>
       </header>
       <section>
         <h1>{title}</h1>
@@ -45,6 +45,24 @@ export function EntryFrame({ path }: { path: string }) {
         <Skeleton className="h-4 w-4/5 animate-none" />
         <Skeleton className="h-4 w-3/5 animate-none" />
       </div>
+      <nav aria-label="Main">
+        {items.map(([key, Icon, screens]) => (
+          <span
+            key={key}
+            aria-current={key === route?.screen ? "page" : undefined}
+            data-selected={!!route && screens.includes(route.screen)}
+          >
+            {key === "dump" ? (
+              <Icon size={28} role="img" aria-label="Empty your head" />
+            ) : (
+              <>
+                <Icon size={20} aria-hidden="true" />
+                {screenName(key)}
+              </>
+            )}
+          </span>
+        ))}
+      </nav>
     </main>
   );
 }
