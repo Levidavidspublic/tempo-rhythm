@@ -969,3 +969,21 @@ steps.push({
     await fits(page);
   },
 });
+
+steps.push({
+  name: "clearing the finished draft leaves unanswered cards in place",
+  needs: ["a reused card follows sort order through Edit, Cancel and Save"],
+  async run(walk) {
+    const { page, button } = walk;
+    const box = page.getByLabel("What’s on your mind?");
+    const waiting = result(page).filter({ has: page.locator('[data-status="pending"]') });
+    const ids = await waiting.evaluateAll((items) => items.map((item) => item.dataset.id));
+    assert(ids.length > 0);
+    // Finish this draft before the next area signs out in the same browser.
+    await button("Clear the box").click();
+    await expect(box).toHaveValue("");
+    await expect(button("Sort it for me")).toBeDisabled();
+    assert.deepEqual(await waiting.evaluateAll((items) => items.map((item) => item.dataset.id)), ids);
+    await fits(page);
+  },
+});
