@@ -40,8 +40,12 @@ export function reply(data: unknown, status = 200, headers: Record<string, strin
 export async function owner(request: NextRequest, disconnect = false,
   read: (request: NextRequest) => Promise<Parameters<typeof betaAccess>[0]> = readBetaIdentity) {
   const identity = await read(request);
-  const access = betaAccess(identity);
   if (!identity) return null;
+  // Only for ending a revoked connection, keep every other identity check.
+  const gate = identity.gate;
+  const access = betaAccess(disconnect && gate?.approval_status === "revoked" && gate.is_active === false
+    ? { ...identity, gate: { ...gate, is_active: true } }
+    : identity);
   if (access === "approved") return identity.user.id;
   return disconnect && (access === "pending" || access === "revoked") &&
     !String(identity.gate?.legacy_convex_id).startsWith("agent:") ? identity.user.id : null;
