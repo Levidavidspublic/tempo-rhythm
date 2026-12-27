@@ -1034,6 +1034,8 @@ export function Hero({ waitlist }: { waitlist: ReactNode }) {
           flexWrap: "wrap",
           gap: "12px",
           position: "relative",
+          // Keep the text above the hills that overlap the bottom of the list.
+          zIndex: 1,
         }}
       >
         <li
