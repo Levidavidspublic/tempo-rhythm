@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { type ReactNode, useEffect, useState } from "react";
 import { SignUpForm } from "@/components/auth/SignUpForm";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
@@ -14,7 +16,7 @@ function OpenSignUp() {
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <SignUpForm variant="page" nextPath="/today" disabled={!hydrated} />
     </main>
   );

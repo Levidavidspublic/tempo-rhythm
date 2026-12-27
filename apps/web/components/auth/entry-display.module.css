@@ -1,0 +1,17 @@
+[data-still="true"] .entry *,
+[data-still="true"] .entry *::before,
+[data-still="true"] .entry *::after {
+  transition: none;
+  animation: none;
+  scroll-behavior: auto;
+}
+[data-still="true"] .entry button:active {
+  transform: none;
+}
+[data-text-size="l"] .entry {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+[data-text-size="l"] .entry :global(.tp-btn) {
+  white-space: normal;
+}

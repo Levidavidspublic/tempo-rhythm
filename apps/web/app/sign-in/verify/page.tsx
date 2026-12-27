@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import Link from "next/link";
 import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, Suspense, useState } from "react";
@@ -17,7 +19,7 @@ export default function VerifyPage() {
   if (DATA_BACKEND !== "insforge") redirect("/sign-in");
 
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <div className="tp-auth-card" data-component="AuthCard">
         <Link className="tp-auth-card__brand" href="/">
           Tempo

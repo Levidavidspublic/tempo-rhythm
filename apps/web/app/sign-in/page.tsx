@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth } from "convex/react";
 import Link from "next/link";
@@ -48,7 +50,7 @@ function BetaSignInStatus({ access }: { access: string }) {
   useWaiting(pending);
   const approved = access === "approved";
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <div
         className="tp-auth-card"
         data-component="AuthCard"
@@ -133,7 +135,7 @@ function InsforgeEntryRecovery() {
   }
 
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <div className="tp-auth-card" data-component="AuthCard">
         <Link className="tp-auth-card__brand" href="/">
           Tempo
@@ -208,7 +210,7 @@ function SignInScreen({
   );
   return (
     // English-only page: keep it left to right even when the app language is Hebrew.
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       {beta ? (
         <div className="tp-auth-stack">
           {form}

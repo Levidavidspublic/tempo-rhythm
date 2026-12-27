@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
@@ -36,7 +38,7 @@ export function WaitingForApproval({
 
   return (
     <main
-      className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground"
+      className={`${styles.entry} flex min-h-screen items-center justify-center bg-background p-6 text-foreground`}
       data-testid="approval-waiting"
     >
       <TpIconSprite />
