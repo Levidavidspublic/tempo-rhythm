@@ -9,12 +9,12 @@ Keep Tempo and its files on your own Linux computer.
 1. Install Docker with Compose v2, Bash and OpenSSL. Open the repository folder.
 2. Run `./self-host/start`. Enter one owner email when asked, or set `TEMPO_OWNER_EMAIL` beforehand. Keep the untracked `self-host/.env` private and backed up separately.
 3. Trust only the public certificate `self-host/certs/ca.pem` in your browser. Open https://localhost:8443/sign-in.
-4. Request a code for that address. Run `./self-host/mail-code` privately on the server. Enter the code, then refresh after a few seconds.
-5. Save a task. Stop with `docker compose -f self-host/compose.yml stop`. Run `./self-host/start` again.
+4. Choose **Request sign-in code**. Run `./self-host/mail-code` privately on the server. Enter it, choose **Verify code** and wait for approval.
+5. Choose **Start my day**, open Tasks and use **Add task**. Stop with `docker compose -f self-host/compose.yml stop`. Run `./self-host/start` again.
 
 ## You should now see
 
-Your task should remain. Only the verified owner gets automatic approval. Jobs then closes sign-up.
+Your task should remain. Only the verified owner gets automatic approval. Sign-up then closes.
 
 ## If it looks different
 
@@ -25,7 +25,7 @@ Your task should remain. Only the verified owner gets automatic approval. Jobs t
 
 `./self-host/backup` pauses writes and saves the database and uploads. Stop Tempo. With the original settings, run `./self-host/restore BACKUP_FOLDER tempo-copy` using the printed folder and an unused project name. Run `export COMPOSE_PROJECT_NAME=tempo-copy` in each shell before starting the copy. Check your words and files.
 
-A Docker fixture took about two seconds to check owner selection, restart and restore with 40 tasks, 15 pages and one file. Full sign-in and recovery remain untested.
+Local Docker proof with simulated AI confirmed sign-in and a saved task after restart and recovery. Backup took 29 seconds, restore 8 seconds before startup. A separate database fixture matched 40 tasks, 15 pages and one file.
 
 ### Hostinger VPS · untested
 
