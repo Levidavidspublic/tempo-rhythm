@@ -2,13 +2,19 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
+const bundles = new Map<string, string>();
+
 // Compile in memory. Measure only the call in a fresh Node process for each sample.
 export async function timing(file: string, operation: string, short = false, label = "") {
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, "../../apps/web/lib", file + ".ts")],
-    target: "node", format: "cjs",
-  });
-  const source = await built.outputs[0].text();
+  let source = bundles.get(file);
+  if (!source) {
+    const built = await Bun.build({
+      entrypoints: [join(import.meta.dir, "../../apps/web/lib", file + ".ts")],
+      target: "node", format: "cjs",
+    });
+    source = await built.outputs[0].text();
+    bundles.set(file, source);
+  }
   let sample = 0;
   return (unit: string, size: number, prefix = "") => {
     test(`${file} reads ${size} characters${label}, sample ${++sample}`, () => {

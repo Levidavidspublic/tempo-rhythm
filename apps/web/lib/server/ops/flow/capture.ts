@@ -141,6 +141,15 @@ function locate(text: string, quote: unknown): Span[] {
 
 const LEAD = /^(?:[^\p{L}\p{N}]*(?:i|need|to|and|then|also|please|אני|צריכה?|ו?גם|ו?אז|בבקשה)(?![\p{L}\p{N}]))+[^\p{L}\p{N}]*/iu;
 const hasWord = (words: string) => /[\p{L}\p{N}]/u.test(words);
+// Walk each edge once. Keep all punctuation between the two edges.
+function trimColumn(text: string) {
+  let left = 0;
+  let right = text.length;
+  while (left < right && /[\s,;]/.test(text[left])) left++;
+  while (left < right && /[\s,;]/.test(text[right - 1])) right--;
+  return text.slice(left, right);
+}
+
 /**
  * The words of a part of the text that no card saves, as typed. `saved` has a 1 for each sign that stands in a title or a
  * text of a card. Only a lead-in of small words goes, such as "need to" or "and", and not when the AI was unsure of it.
@@ -156,7 +165,7 @@ function unsaved(text: string, { start, end }: Span, saved: Uint8Array, loose: S
     // The whole part may go only when a card's words come behind it, and "and" in front of other words behind such ones.
     if (lead && !loose.some((s) => s.start < from + lead.trimEnd().length && s.end > from))
       part = lead.length < part.length ? from === start ? part : part.replace(/^[\s,;]*(?:(?:and|then|also|ו?גם|ו?אז)\s+)+/i, "") : at < end ? "" : part;
-    parts.push(...part.split(/[,;]\s+/).filter(hasWord).map((p) => p.replace(/^[\s,;]+|[\s,;]+$/g, "")));
+    parts.push(...part.split(/[,;]\s+/).filter(hasWord).map(trimColumn));
   }
   return parts;
 }
