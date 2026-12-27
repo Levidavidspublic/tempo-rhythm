@@ -24,25 +24,47 @@ const apart = (t: string) => !/\d|i ?\.? ?u/.test(t) ? t : readingDigits(t).repl
 // UUIDs and block IDs can spell B12 or 1MG. Keep one word between their neighbours
 // in the reading only, so links, prompts and saved text keep their original IDs.
 const IDENTIFIER = /(?<![\p{L}\p{N}_])(?:[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}|blk_[0-9A-HJKMNP-TV-Z]{26})(?![\p{L}\p{N}_])/gu;
-const maskIds = (text: string) => text.length < 30 ? text : text.replace(IDENTIFIER, " identifier ");
-const plain = (input: string, mark: " " | "" | "join" = " ") => {
-  const masked = maskIds(input);
-  const text = mark === "join" ? masked.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, "") : masked;
-  return apart(
-    /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? (/[^\S ]|  /.test(text) ? text.replace(/\s+/g, " ") : text).trim().toLowerCase() : text
-      .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
-      .replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
-      .normalize("NFKC")
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u0591-\u05bd\u05bf-\u05c7]/g, "")
-      .replace(/[*_~#`>]+/g, mark === "" ? "" : " ")
-      .replace(/[\u2018\u2019\u05f3]/g, "'")
-      .replace(/[\u2010-\u2015]/g, "-")
-      .replace(/(?<!\p{L})\u03bcg(?!\p{L})/giu, "mcg")
-      .replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1")
-      .replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
-};
+const maskIds = (text: string) => text.length < 30 || (!text.includes("-") && !text.includes("blk_")) ? text : text.replace(IDENTIFIER, " identifier ");
 const MARKS = /[*_~#`>]/;
-const readings = (text: string) => (MARKS.test(text) ? [plain(text), plain(text, ""), plain(text, "join")] : [plain(text)]);
+const simple = /^[a-z\d\sא-ת.,!?;:()'"-]*$/i;
+function prepare(text: string) {
+  if (text.includes("\\")) text = text.replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one));
+  return text.replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
+    .normalize("NFKC")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u0591-\u05bd\u05bf-\u05c7]/g, "");
+}
+function finish(text: string, mark: string) {
+  let t = text.replace(/[*_~#`>]+/g, mark)
+    .replace(/[\u2018\u2019\u05f3]/g, "'")
+    .replace(/[\u2010-\u2015]/g, "-");
+  if (/[μΜµ]/.test(t)) t = t.replace(/(?<!\p{L})\u03bcg(?!\p{L})/giu, "mcg");
+  if (t.includes("/")) t = t.replace(/(\p{Script=Hebrew})\/[יהתו](?!\p{L})/gu, "$1");
+  return apart(t.replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
+}
+const plain = (input: string) => {
+  const text = maskIds(input);
+  if (!simple.test(text)) return finish(prepare(text), " ");
+  return apart((/[^\S ]|  /.test(text) ? text.replace(/\s+/g, " ") : text).trim().toLowerCase());
+};
+// Spaced and compact readings share decoding and normalization. Joining
+// letters has to precede decoding, but only when it changes the source.
+function readings(text: string) {
+  if (!MARKS.test(text)) return [plain(text)];
+  const masked = maskIds(text);
+  const base = prepare(masked);
+  const spaced = finish(base, " ");
+  // Edge marks and marks next to whitespace yield the same trimmed,
+  // space-normalized text. Test the decoded and original contexts separately.
+  const inside = /[^\s*_~#`>][*_~#`>]+[^\s*_~#`>]/;
+  const compact = inside.test(base) ? finish(base, "") : spaced;
+  const joined = inside.test(masked) ? masked.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, "") : masked;
+  const results = compact === spaced ? [spaced] : [spaced, compact];
+  if (joined !== masked) {
+    const together = finish(prepare(joined), " ");
+    if (together !== spaced && together !== compact) results.push(together);
+  }
+  return results;
+}
 const TAKING = words("tak(?:e|es|en|ing)|took|swallow\\w*", TAKE_HE);
 /** A word of taking at the end of a line. */
 export const isTaking = (word: string) => TAKING.test(plain(word));
@@ -150,21 +172,20 @@ const actOf = (t: string) => t.replace(NOT_TAKEN, " ");
  * What names a medicine in one reading is too much of it in that same one: "20 Ty**le**nol". `t` is the plain one, read
  * already. Without marks there is no other. "2~3 pills" is not 23.
  */
-const loudReadings = (text: string, t = plain(text)) => (MARKS.test(text) ? readings(text.replace(/(?<=\d)[~#>](?=\d)/g, " ")) : [t]);
+const loudReadings = (text: string, t?: string) => (MARKS.test(text) ? readings(text.replace(/(?<=\d)[~#>](?=\d)/g, " ")) : [t ?? plain(text)]);
 const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) => actOf(one.replace(NO_TRIGGER, "then")));
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
 export const tookTooMuch = (said: string, acts = loudActs(said)) =>
   [...acts, ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act));
-// For plain drafts, check for the words required by ALONE, CHILD,
-// the overdose phrases and the amount rules before building readings.
-// Use substrings, including the first word of multiword verbs, so that
-// inflections, punctuation and line breaks cannot hide a candidate.
-const emergencyWord = new RegExp(`${TOOK_EN}|${TOOK_HE}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos|מנת`, "u");
+// English action words never start inside a run of English letters.
+// Keep Hebrew prefixes and every alternate reading of marked words.
+const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|מנת`, "u");
 function classify(said: string, emergencyOnly: boolean): DoseTalk {
-  const read = plain(said);
-  if (emergencyOnly && /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(said) && !emergencyWord.test(read)) return null;
-  const t = read.replace(NO_TRIGGER, "then");
-  const acts = MARKS.test(said) ? loudActs(said, read) : [actOf(t)];
+  const variants = loudReadings(said);
+  // Escapes can decode differently beside an inserted line terminator.
+  if (emergencyOnly && !said.includes("\\") && !variants.some((v) => emergencyWord.test(v))) return null;
+  const t = (MARKS.test(said) ? plain(said) : variants[0]).replace(NO_TRIGGER, "then");
+  const acts = MARKS.test(said) ? variants.map((v) => actOf(v.replace(NO_TRIGGER, "then"))) : [actOf(t)];
   if (tookTooMuch(said, acts)) return "emergency";
   if (!namesMedicine(said)) return null;
   if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
