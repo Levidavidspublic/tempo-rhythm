@@ -129,16 +129,16 @@
   --radius-pill: 9999px;
 
   /* ---- Shadows (extreme restraint per brand doc) ----------- */
-  --shadow-whisper: 0 1px 1px 0 rgba(10, 34, 80, 0.04);
+  --shadow-whisper: 0 1px 1px 0 rgba(16, 35, 63, 0.04);
   --shadow-card:
-    0 1px 2px 0 rgba(10, 34, 80, 0.05), 0 0 0 1px rgba(10, 34, 80, 0.04);
+    0 1px 2px 0 rgba(16, 35, 63, 0.05), 0 0 0 1px rgba(16, 35, 63, 0.04);
   --shadow-lift:
-    0 6px 16px -8px rgba(10, 34, 80, 0.1),
-    0 0 0 1px rgba(10, 34, 80, 0.04);
+    0 6px 16px -8px rgba(16, 35, 63, 0.1),
+    0 0 0 1px rgba(16, 35, 63, 0.04);
   /* The parts in components/ui: resting on the paper, and floating above it. */
   --shadow-raise: var(--tp-shadow-raise);
   --shadow-float: var(--tp-shadow-lift);
-  --shadow-modal: 0 30px 60px -30px rgba(10, 34, 80, 0.35);
+  --shadow-modal: 0 30px 60px -30px rgba(16, 35, 63, 0.35);
 
   /* ---- Motion ---------------------------------------------- */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -219,72 +219,81 @@
   font-display: swap;
 }
 
-/* PROVISIONAL white and indigo. Edit day and explicit night here, then run bun scripts/sync-colours.ts --write. */
+/* White and indigo, 27 December 2026. Edit day and explicit night here, then run bun scripts/sync-colours.ts --write. */
 :root {
   color-scheme: light;
 
+  /* Drawing pigments only. Constant in both themes. */
+  --tp-foam: #FFFFFF;
+  --tp-mist: #DCEAF5;
+  --tp-water: #5C97CC;
+  --tp-wave: #2F6CAB;
+  --tp-indigo: #1F4E8C;
+  --tp-deep: #163A6B;
+
+
   /* ---- Colour · light ------------------------------------- */
   --tp-input: #FFFFFF;
-  --tp-card: #FDFEFF;
+  --tp-card: #FFFFFF;
   --tp-floating: #FFFFFF;
   --tp-edge-light: #FFFFFF;
-  --tp-edge-dark: #BDCEE6;
-  --tp-well: #E3EFFD;
-  --tp-soft: #EAF3FF;
-  --tp-seal: #183B86;
+  --tp-edge-dark: #A9BFD5;
+  --tp-well: #E3EDF6;
+  --tp-soft: #E8F1F9;
+  --tp-seal: #1F4E8C;
   --tp-on-seal: #FFFFFF;
-  --tp-sakura: #2E4A97;
-  --tp-sakura-chip: #E3ECFF;
-  --tp-on-sakura-chip: #183675;
-  --tp-sakura-wash: #BFDFFF;
-  --tp-wave-wash: #42699D;
-  --tp-wave-light: #92BDEB;
-  --tp-wood: #C2DDFA;
-  --tp-wood-dark: #82B1E4;
+  --tp-sakura: #1F4E8C;
+  --tp-sakura-chip: #DCEAF5;
+  --tp-on-sakura-chip: #10233F;
+  --tp-sakura-wash: #DCEAF5;
+  --tp-wave-wash: #2F6CAB;
+  --tp-wave-light: #5C97CC;
+  --tp-wood: #DCEAF5;
+  --tp-wood-dark: #5C97CC;
   --tp-highlight: #FFFFFF;
-  --tp-shade: #0A2250;
-  --tp-ground:        #FFFFFF;  /* white page ground */
-  --tp-paper:         #F5F9FF;  /* the "paper" page, cards */
-  --tp-sunken:        #EAF3FF;  /* rails, wells, inputs */
-  --tp-hover:         #DCEBFF;  /* row hover / selected wash */
-  --tp-ink:           #10234C;  /* primary text */
-  --tp-ink-muted:     #334D73;  /* secondary text */
-  --tp-ink-subtle:    #41597B;  /* tertiary text, ≥13px only */
-  --tp-line:          #C8DBF1;  /* hairlines, dividers */
-  --tp-line-strong:   #99B8DC;  /* card edges (decorative) */
-  --tp-line-control:  #577397;  /* checkbox, input, button outlines (≥3:1) */
-  --tp-accent:        #1646A1;  /* one primary action + focus */
+  --tp-shade: #10233F;
+  --tp-ground:        #F3F8FC;  /* page ground */
+  --tp-paper:         #FFFFFF;  /* the "paper" page, cards */
+  --tp-sunken:        #E3EDF6;  /* rails, wells, inputs */
+  --tp-hover:         #E8F1F9;  /* row hover / selected wash */
+  --tp-ink:           #10233F;  /* primary text */
+  --tp-ink-muted:     #3F5877;  /* secondary text */
+  --tp-ink-subtle:    #4F6886;  /* tertiary text, ≥13px only */
+  --tp-line:          #D3E0EC;  /* hairlines, dividers */
+  --tp-line-strong:   #A9BFD5;  /* card edges (decorative) */
+  --tp-line-control:  #6481A0;  /* checkbox, input, button outlines (≥3:1) */
+  --tp-accent:        #1F4E8C;  /* one primary action + focus */
   --tp-on-accent:     #FFFFFF;
-  --tp-accent-wash:   #DEEEFF;  /* selected chip ground, never a large fill */
+  --tp-accent-wash:   #DCEAF5;  /* selected chip ground, never a large fill */
 
-  --tp-done:          #005379;  --tp-done-wash:    #DDF4FF;
-  --tp-info:          #174C8D;  --tp-info-wash:    #E3F1FF;
-  --tp-caution:       #333C87;  --tp-caution-wash: #EAEFFF;
-  --tp-danger:        #98213E;  --tp-danger-wash:  #FFEDF2;
+  --tp-done:          #2A6650;  --tp-done-wash:    #DFEFE9;
+  --tp-info:          #2A5F96;  --tp-info-wash:    #DCEAF5;
+  --tp-caution:       #735200;  --tp-caution-wash: #F5EDD2;
+  --tp-danger:        #A3262E;  --tp-danger-wash:  #F8E1E3;
 
   /* glass — floating chrome only */
-  --tp-glass:         rgba(245, 249, 255, 0.82);
-  --tp-glass-solid:   #F5F9FF;
+  --tp-glass:         rgba(255, 255, 255, 0.82);
+  --tp-glass-solid:   #FFFFFF;
   --tp-glass-edge:    rgba(255, 255, 255, 0.70);
-  --tp-glass-line:    rgba(16, 35, 76, 0.10);
-  --tp-scrim:         rgba(16, 35, 76, 0.28);
+  --tp-glass-line:    rgba(16, 35, 63, 0.10);
+  --tp-scrim:         rgba(16, 35, 63, 0.28);
 
   /* ---- Elevation ------------------------------------------ */
-  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 76, 0.05);
-  --tp-shadow-card:    0 1px 2px rgba(16, 35, 76, 0.06), 0 4px 12px -8px rgba(16, 35, 76, 0.14), 0 0 0 1px rgba(16, 35, 76, 0.06);
-  --tp-shadow-float:   0 12px 32px -12px rgba(16, 35, 76, 0.22), 0 2px 6px -2px rgba(16, 35, 76, 0.08);
-  --tp-shadow-modal:   0 28px 64px -24px rgba(16, 35, 76, 0.36);
+  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 63, 0.05);
+  --tp-shadow-card:    0 1px 2px rgba(16, 35, 63, 0.06), 0 4px 12px -8px rgba(16, 35, 63, 0.14), 0 0 0 1px rgba(16, 35, 63, 0.06);
+  --tp-shadow-float:   0 12px 32px -12px rgba(16, 35, 63, 0.22), 0 2px 6px -2px rgba(16, 35, 63, 0.08);
+  --tp-shadow-modal:   0 28px 64px -24px rgba(16, 35, 63, 0.36);
   /* Depth, run 2 polish: ground < paper (ring + long soft drop) < cards on paper (border + short drop). */
-  --tp-shadow-paper:   0 1px 2px rgba(16, 35, 76, 0.05), 0 18px 40px -26px rgba(16, 35, 76, 0.28), 0 0 0 1px rgba(16, 35, 76, 0.07);
-  --tp-shadow-raise:   0 1px 2px rgba(16, 35, 76, 0.05), 0 4px 10px -8px rgba(16, 35, 76, 0.16);
-  --tp-shadow-lift:    0 2px 4px rgba(16, 35, 76, 0.06), 0 12px 28px -14px rgba(16, 35, 76, 0.24);
+  --tp-shadow-paper:   0 1px 2px rgba(16, 35, 63, 0.05), 0 18px 40px -26px rgba(16, 35, 63, 0.28), 0 0 0 1px rgba(16, 35, 63, 0.07);
+  --tp-shadow-raise:   0 1px 2px rgba(16, 35, 63, 0.05), 0 4px 10px -8px rgba(16, 35, 63, 0.16);
+  --tp-shadow-lift:    0 2px 4px rgba(16, 35, 63, 0.06), 0 12px 28px -14px rgba(16, 35, 63, 0.24);
   --tp-line-card:      color-mix(in srgb, var(--tp-line) 55%, var(--tp-line-strong));
   /* Faint paper grain on the ground only (never on paper, cards or text). Light flecks on the
      light ground, dark flecks on the dark one: the grain only moves the ground away from the
      text, so no pair drops below DESIGN.md §6. */
   --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.28'/%3E%3C/svg%3E");
   /* Empty-state art: one quiet line drawing in the icon set's 1.5 px stroke. */
-  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(65 89 123)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(79 104 134)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
 
   /* ---- Type families -------------------------------------- */
   --tp-font-serif: var(--font-newsreader), "Frank Ruhl Libre", "Iowan Old Style", Georgia, serif;
@@ -354,118 +363,118 @@
 /* ---- Colour · dark (chosen independently, not inverted) ---- */
 [data-theme="dark"] {
   color-scheme: dark;
-  --tp-input: #152949;
-  --tp-card: #172B4C;
-  --tp-floating: #203657;
-  --tp-edge-light: #456189;
-  --tp-edge-dark: #050E21;
-  --tp-well: #08172F;
-  --tp-soft: #1C3254;
-  --tp-seal: #A8D1FF;
-  --tp-on-seal: #081832;
-  --tp-sakura: #B4C6FF;
-  --tp-sakura-chip: #213459;
-  --tp-on-sakura-chip: #DCEAFF;
-  --tp-sakura-wash: #243D6D;
-  --tp-wave-wash: #789ECC;
-  --tp-wave-light: #395E92;
-  --tp-wood: #C2DDFA;
-  --tp-wood-dark: #82B1E4;
+  --tp-input: #12263F;
+  --tp-card: #12263F;
+  --tp-floating: #12263F;
+  --tp-edge-light: #3F6190;
+  --tp-edge-dark: #071220;
+  --tp-well: #071220;
+  --tp-soft: #1A3352;
+  --tp-seal: #9CC8EE;
+  --tp-on-seal: #0A182B;
+  --tp-sakura: #9CC8EE;
+  --tp-sakura-chip: #1B3A5F;
+  --tp-on-sakura-chip: #EAF3FB;
+  --tp-sakura-wash: #1B3A5F;
+  --tp-wave-wash: #5C97CC;
+  --tp-wave-light: #27436A;
+  --tp-wood: #DCEAF5;
+  --tp-wood-dark: #5C97CC;
   --tp-highlight: #FFFFFF;
-  --tp-shade: #02091B;
-  --tp-ground:        #09132A;
-  --tp-paper:         #101F3B;
-  --tp-sunken:        #071127;
-  --tp-hover:         #1A3359;
-  --tp-ink:           #F1F7FF;
-  --tp-ink-muted:     #C5DCF9;
-  --tp-ink-subtle:    #B6CFF1;
-  --tp-line:          #344F75;
-  --tp-line-strong:   #59789F;
-  --tp-line-control:  #90AFDA;
-  --tp-accent:        #9BC8FF;
-  --tp-on-accent:     #081832;
-  --tp-accent-wash:   #173358;
+  --tp-shade: #10233F;
+  --tp-ground:        #0A182B;
+  --tp-paper:         #12263F;
+  --tp-sunken:        #071220;
+  --tp-hover:         #1A3352;
+  --tp-ink:           #EAF3FB;
+  --tp-ink-muted:     #A9C3DD;
+  --tp-ink-subtle:    #93AEC9;
+  --tp-line:          #27436A;
+  --tp-line-strong:   #3F6190;
+  --tp-line-control:  #6F93BC;
+  --tp-accent:        #9CC8EE;
+  --tp-on-accent:     #0A182B;
+  --tp-accent-wash:   #1B3A5F;
 
-  --tp-done:          #8EDBFF;  --tp-done-wash:    #0B324A;
-  --tp-info:          #A6D4FF;  --tp-info-wash:    #132D50;
-  --tp-caution:       #C0C7FF;  --tp-caution-wash: #252F54;
-  --tp-danger:        #FFABBC;  --tp-danger-wash:  #3B2038;
+  --tp-done:          #8FD0B5;  --tp-done-wash:    #12362F;
+  --tp-info:          #9CC8EE;  --tp-info-wash:    #1B3A5F;
+  --tp-caution:       #E3C56B;  --tp-caution-wash: #33301A;
+  --tp-danger:        #F2A0A6;  --tp-danger-wash:  #3E1F2B;
 
-  --tp-glass:         rgba(16, 31, 59, 0.86);
-  --tp-glass-solid:   #101F3B;
+  --tp-glass:         rgba(18, 38, 63, 0.86);
+  --tp-glass-solid:   #12263F;
   --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-  --tp-glass-line:    rgba(241, 247, 255, 0.10);
-  --tp-scrim:         rgba(2, 9, 27, 0.48);
+  --tp-glass-line:    rgba(234, 243, 251, 0.10);
+  --tp-scrim:         rgba(16, 35, 63, 0.48);
 
-  --tp-shadow-whisper: 0 1px 1px rgba(2, 9, 27, 0.30);
-  --tp-shadow-card:    0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 16px -10px rgba(2, 9, 27, 0.55), 0 0 0 1px rgba(241, 247, 255, 0.06);
-  --tp-shadow-float:   0 16px 36px -12px rgba(2, 9, 27, 0.60), 0 0 0 1px rgba(241, 247, 255, 0.06);
-  --tp-shadow-modal:   0 28px 64px -20px rgba(2, 9, 27, 0.70);
-  --tp-shadow-paper:   0 1px 2px rgba(2, 9, 27, 0.34), 0 22px 44px -24px rgba(2, 9, 27, 0.72), 0 0 0 1px rgba(241, 247, 255, 0.07);
-  --tp-shadow-raise:   0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 14px -10px rgba(2, 9, 27, 0.60);
-  --tp-shadow-lift:    0 2px 4px rgba(2, 9, 27, 0.40), 0 14px 30px -14px rgba(2, 9, 27, 0.68);
+  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 63, 0.30);
+  --tp-shadow-card:    0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 16px -10px rgba(16, 35, 63, 0.55), 0 0 0 1px rgba(16, 35, 63, 0.06);
+  --tp-shadow-float:   0 16px 36px -12px rgba(16, 35, 63, 0.60), 0 0 0 1px rgba(16, 35, 63, 0.06);
+  --tp-shadow-modal:   0 28px 64px -20px rgba(16, 35, 63, 0.70);
+  --tp-shadow-paper:   0 1px 2px rgba(16, 35, 63, 0.34), 0 22px 44px -24px rgba(16, 35, 63, 0.72), 0 0 0 1px rgba(16, 35, 63, 0.07);
+  --tp-shadow-raise:   0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 14px -10px rgba(16, 35, 63, 0.60);
+  --tp-shadow-lift:    0 2px 4px rgba(16, 35, 63, 0.40), 0 14px 30px -14px rgba(16, 35, 63, 0.68);
   --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
-  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(182 207 241)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(147 174 201)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
 }
 
 /* ---- System fallback: no stored theme, OS asks for dark ---- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --tp-input: #152949;
-    --tp-card: #172B4C;
-    --tp-floating: #203657;
-    --tp-edge-light: #456189;
-    --tp-edge-dark: #050E21;
-    --tp-well: #08172F;
-    --tp-soft: #1C3254;
-    --tp-seal: #A8D1FF;
-    --tp-on-seal: #081832;
-    --tp-sakura: #B4C6FF;
-    --tp-sakura-chip: #213459;
-    --tp-on-sakura-chip: #DCEAFF;
-    --tp-sakura-wash: #243D6D;
-    --tp-wave-wash: #789ECC;
-    --tp-wave-light: #395E92;
-    --tp-wood: #C2DDFA;
-    --tp-wood-dark: #82B1E4;
+    --tp-input: #12263F;
+    --tp-card: #12263F;
+    --tp-floating: #12263F;
+    --tp-edge-light: #3F6190;
+    --tp-edge-dark: #071220;
+    --tp-well: #071220;
+    --tp-soft: #1A3352;
+    --tp-seal: #9CC8EE;
+    --tp-on-seal: #0A182B;
+    --tp-sakura: #9CC8EE;
+    --tp-sakura-chip: #1B3A5F;
+    --tp-on-sakura-chip: #EAF3FB;
+    --tp-sakura-wash: #1B3A5F;
+    --tp-wave-wash: #5C97CC;
+    --tp-wave-light: #27436A;
+    --tp-wood: #DCEAF5;
+    --tp-wood-dark: #5C97CC;
     --tp-highlight: #FFFFFF;
-    --tp-shade: #02091B;
-    --tp-ground:        #09132A;
-    --tp-paper:         #101F3B;
-    --tp-sunken:        #071127;
-    --tp-hover:         #1A3359;
-    --tp-ink:           #F1F7FF;
-    --tp-ink-muted:     #C5DCF9;
-    --tp-ink-subtle:    #B6CFF1;
-    --tp-line:          #344F75;
-    --tp-line-strong:   #59789F;
-    --tp-line-control:  #90AFDA;
-    --tp-accent:        #9BC8FF;
-    --tp-on-accent:     #081832;
-    --tp-accent-wash:   #173358;
+    --tp-shade: #10233F;
+    --tp-ground:        #0A182B;
+    --tp-paper:         #12263F;
+    --tp-sunken:        #071220;
+    --tp-hover:         #1A3352;
+    --tp-ink:           #EAF3FB;
+    --tp-ink-muted:     #A9C3DD;
+    --tp-ink-subtle:    #93AEC9;
+    --tp-line:          #27436A;
+    --tp-line-strong:   #3F6190;
+    --tp-line-control:  #6F93BC;
+    --tp-accent:        #9CC8EE;
+    --tp-on-accent:     #0A182B;
+    --tp-accent-wash:   #1B3A5F;
 
-    --tp-done:          #8EDBFF;  --tp-done-wash:    #0B324A;
-    --tp-info:          #A6D4FF;  --tp-info-wash:    #132D50;
-    --tp-caution:       #C0C7FF;  --tp-caution-wash: #252F54;
-    --tp-danger:        #FFABBC;  --tp-danger-wash:  #3B2038;
+    --tp-done:          #8FD0B5;  --tp-done-wash:    #12362F;
+    --tp-info:          #9CC8EE;  --tp-info-wash:    #1B3A5F;
+    --tp-caution:       #E3C56B;  --tp-caution-wash: #33301A;
+    --tp-danger:        #F2A0A6;  --tp-danger-wash:  #3E1F2B;
 
-    --tp-glass:         rgba(16, 31, 59, 0.86);
-    --tp-glass-solid:   #101F3B;
+    --tp-glass:         rgba(18, 38, 63, 0.86);
+    --tp-glass-solid:   #12263F;
     --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-    --tp-glass-line:    rgba(241, 247, 255, 0.10);
-    --tp-scrim:         rgba(2, 9, 27, 0.48);
+    --tp-glass-line:    rgba(234, 243, 251, 0.10);
+    --tp-scrim:         rgba(16, 35, 63, 0.48);
 
-    --tp-shadow-whisper: 0 1px 1px rgba(2, 9, 27, 0.30);
-    --tp-shadow-card:    0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 16px -10px rgba(2, 9, 27, 0.55), 0 0 0 1px rgba(241, 247, 255, 0.06);
-    --tp-shadow-float:   0 16px 36px -12px rgba(2, 9, 27, 0.60), 0 0 0 1px rgba(241, 247, 255, 0.06);
-    --tp-shadow-modal:   0 28px 64px -20px rgba(2, 9, 27, 0.70);
-    --tp-shadow-paper:   0 1px 2px rgba(2, 9, 27, 0.34), 0 22px 44px -24px rgba(2, 9, 27, 0.72), 0 0 0 1px rgba(241, 247, 255, 0.07);
-    --tp-shadow-raise:   0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 14px -10px rgba(2, 9, 27, 0.60);
-    --tp-shadow-lift:    0 2px 4px rgba(2, 9, 27, 0.40), 0 14px 30px -14px rgba(2, 9, 27, 0.68);
+    --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 63, 0.30);
+    --tp-shadow-card:    0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 16px -10px rgba(16, 35, 63, 0.55), 0 0 0 1px rgba(16, 35, 63, 0.06);
+    --tp-shadow-float:   0 16px 36px -12px rgba(16, 35, 63, 0.60), 0 0 0 1px rgba(16, 35, 63, 0.06);
+    --tp-shadow-modal:   0 28px 64px -20px rgba(16, 35, 63, 0.70);
+    --tp-shadow-paper:   0 1px 2px rgba(16, 35, 63, 0.34), 0 22px 44px -24px rgba(16, 35, 63, 0.72), 0 0 0 1px rgba(16, 35, 63, 0.07);
+    --tp-shadow-raise:   0 1px 2px rgba(16, 35, 63, 0.32), 0 6px 14px -10px rgba(16, 35, 63, 0.60);
+    --tp-shadow-lift:    0 2px 4px rgba(16, 35, 63, 0.40), 0 14px 30px -14px rgba(16, 35, 63, 0.68);
     --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
-    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(182 207 241)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(147 174 201)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
   }
 }
 
@@ -506,11 +515,11 @@
   --color-mkt-dark-bg-2: var(--tp-night-paper);
   --color-mkt-dark-fg: var(--tp-night-ink);
 
-  --shadow-whisper: 0 1px 1px 0 rgba(2, 9, 27, 0.22);
+  --shadow-whisper: 0 1px 1px 0 rgba(16, 35, 63, 0.22);
   --shadow-card:
-    0 1px 2px 0 rgba(2, 9, 27, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    0 1px 2px 0 rgba(16, 35, 63, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-lift:
-    0 6px 20px -8px rgba(2, 9, 27, 0.55),
+    0 6px 20px -8px rgba(16, 35, 63, 0.55),
     0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
@@ -550,9 +559,9 @@
   --color-accent: var(--tp-hover);
   --color-accent-foreground: var(--tp-ink);
   --color-accent-wash: var(--tp-accent-wash);
-  /* The seal colour, only for what cannot be taken back. */
-  --color-destructive: var(--tp-seal);
-  --color-destructive-foreground: var(--tp-on-seal);
+  /* Danger, only for what cannot be taken back. */
+  --color-destructive: var(--tp-danger);
+  --color-destructive-foreground: var(--tp-on-accent);
   --color-border: var(--tp-line);
   --color-input: var(--tp-line-control);
   --color-ring: var(--tp-accent);
@@ -899,93 +908,93 @@
 /* Generated fixed theme references for independently themed surfaces. */
 :root {
   --tp-day-input: #FFFFFF;
-  --tp-day-card: #FDFEFF;
+  --tp-day-card: #FFFFFF;
   --tp-day-floating: #FFFFFF;
   --tp-day-edge-light: #FFFFFF;
-  --tp-day-edge-dark: #BDCEE6;
-  --tp-day-well: #E3EFFD;
-  --tp-day-soft: #EAF3FF;
-  --tp-day-seal: #183B86;
+  --tp-day-edge-dark: #A9BFD5;
+  --tp-day-well: #E3EDF6;
+  --tp-day-soft: #E8F1F9;
+  --tp-day-seal: #1F4E8C;
   --tp-day-on-seal: #FFFFFF;
-  --tp-day-sakura: #2E4A97;
-  --tp-day-sakura-chip: #E3ECFF;
-  --tp-day-on-sakura-chip: #183675;
-  --tp-day-sakura-wash: #BFDFFF;
-  --tp-day-wave-wash: #42699D;
-  --tp-day-wave-light: #92BDEB;
-  --tp-day-wood: #C2DDFA;
-  --tp-day-wood-dark: #82B1E4;
+  --tp-day-sakura: #1F4E8C;
+  --tp-day-sakura-chip: #DCEAF5;
+  --tp-day-on-sakura-chip: #10233F;
+  --tp-day-sakura-wash: #DCEAF5;
+  --tp-day-wave-wash: #2F6CAB;
+  --tp-day-wave-light: #5C97CC;
+  --tp-day-wood: #DCEAF5;
+  --tp-day-wood-dark: #5C97CC;
   --tp-day-highlight: #FFFFFF;
-  --tp-day-shade: #0A2250;
-  --tp-day-ground: #FFFFFF;
-  --tp-day-paper: #F5F9FF;
-  --tp-day-sunken: #EAF3FF;
-  --tp-day-hover: #DCEBFF;
-  --tp-day-ink: #10234C;
-  --tp-day-ink-muted: #334D73;
-  --tp-day-ink-subtle: #41597B;
-  --tp-day-line: #C8DBF1;
-  --tp-day-line-strong: #99B8DC;
-  --tp-day-line-control: #577397;
-  --tp-day-accent: #1646A1;
+  --tp-day-shade: #10233F;
+  --tp-day-ground: #F3F8FC;
+  --tp-day-paper: #FFFFFF;
+  --tp-day-sunken: #E3EDF6;
+  --tp-day-hover: #E8F1F9;
+  --tp-day-ink: #10233F;
+  --tp-day-ink-muted: #3F5877;
+  --tp-day-ink-subtle: #4F6886;
+  --tp-day-line: #D3E0EC;
+  --tp-day-line-strong: #A9BFD5;
+  --tp-day-line-control: #6481A0;
+  --tp-day-accent: #1F4E8C;
   --tp-day-on-accent: #FFFFFF;
-  --tp-day-accent-wash: #DEEEFF;
-  --tp-day-done: #005379;
-  --tp-day-done-wash: #DDF4FF;
-  --tp-day-info: #174C8D;
-  --tp-day-info-wash: #E3F1FF;
-  --tp-day-caution: #333C87;
-  --tp-day-caution-wash: #EAEFFF;
-  --tp-day-danger: #98213E;
-  --tp-day-danger-wash: #FFEDF2;
-  --tp-day-glass: rgba(245, 249, 255, 0.82);
-  --tp-day-glass-solid: #F5F9FF;
+  --tp-day-accent-wash: #DCEAF5;
+  --tp-day-done: #2A6650;
+  --tp-day-done-wash: #DFEFE9;
+  --tp-day-info: #2A5F96;
+  --tp-day-info-wash: #DCEAF5;
+  --tp-day-caution: #735200;
+  --tp-day-caution-wash: #F5EDD2;
+  --tp-day-danger: #A3262E;
+  --tp-day-danger-wash: #F8E1E3;
+  --tp-day-glass: rgba(255, 255, 255, 0.82);
+  --tp-day-glass-solid: #FFFFFF;
   --tp-day-glass-edge: rgba(255, 255, 255, 0.70);
-  --tp-day-glass-line: rgba(16, 35, 76, 0.10);
-  --tp-day-scrim: rgba(16, 35, 76, 0.28);
-  --tp-night-input: #152949;
-  --tp-night-card: #172B4C;
-  --tp-night-floating: #203657;
-  --tp-night-edge-light: #456189;
-  --tp-night-edge-dark: #050E21;
-  --tp-night-well: #08172F;
-  --tp-night-soft: #1C3254;
-  --tp-night-seal: #A8D1FF;
-  --tp-night-on-seal: #081832;
-  --tp-night-sakura: #B4C6FF;
-  --tp-night-sakura-chip: #213459;
-  --tp-night-on-sakura-chip: #DCEAFF;
-  --tp-night-sakura-wash: #243D6D;
-  --tp-night-wave-wash: #789ECC;
-  --tp-night-wave-light: #395E92;
-  --tp-night-wood: #C2DDFA;
-  --tp-night-wood-dark: #82B1E4;
+  --tp-day-glass-line: rgba(16, 35, 63, 0.10);
+  --tp-day-scrim: rgba(16, 35, 63, 0.28);
+  --tp-night-input: #12263F;
+  --tp-night-card: #12263F;
+  --tp-night-floating: #12263F;
+  --tp-night-edge-light: #3F6190;
+  --tp-night-edge-dark: #071220;
+  --tp-night-well: #071220;
+  --tp-night-soft: #1A3352;
+  --tp-night-seal: #9CC8EE;
+  --tp-night-on-seal: #0A182B;
+  --tp-night-sakura: #9CC8EE;
+  --tp-night-sakura-chip: #1B3A5F;
+  --tp-night-on-sakura-chip: #EAF3FB;
+  --tp-night-sakura-wash: #1B3A5F;
+  --tp-night-wave-wash: #5C97CC;
+  --tp-night-wave-light: #27436A;
+  --tp-night-wood: #DCEAF5;
+  --tp-night-wood-dark: #5C97CC;
   --tp-night-highlight: #FFFFFF;
-  --tp-night-shade: #02091B;
-  --tp-night-ground: #09132A;
-  --tp-night-paper: #101F3B;
-  --tp-night-sunken: #071127;
-  --tp-night-hover: #1A3359;
-  --tp-night-ink: #F1F7FF;
-  --tp-night-ink-muted: #C5DCF9;
-  --tp-night-ink-subtle: #B6CFF1;
-  --tp-night-line: #344F75;
-  --tp-night-line-strong: #59789F;
-  --tp-night-line-control: #90AFDA;
-  --tp-night-accent: #9BC8FF;
-  --tp-night-on-accent: #081832;
-  --tp-night-accent-wash: #173358;
-  --tp-night-done: #8EDBFF;
-  --tp-night-done-wash: #0B324A;
-  --tp-night-info: #A6D4FF;
-  --tp-night-info-wash: #132D50;
-  --tp-night-caution: #C0C7FF;
-  --tp-night-caution-wash: #252F54;
-  --tp-night-danger: #FFABBC;
-  --tp-night-danger-wash: #3B2038;
-  --tp-night-glass: rgba(16, 31, 59, 0.86);
-  --tp-night-glass-solid: #101F3B;
+  --tp-night-shade: #10233F;
+  --tp-night-ground: #0A182B;
+  --tp-night-paper: #12263F;
+  --tp-night-sunken: #071220;
+  --tp-night-hover: #1A3352;
+  --tp-night-ink: #EAF3FB;
+  --tp-night-ink-muted: #A9C3DD;
+  --tp-night-ink-subtle: #93AEC9;
+  --tp-night-line: #27436A;
+  --tp-night-line-strong: #3F6190;
+  --tp-night-line-control: #6F93BC;
+  --tp-night-accent: #9CC8EE;
+  --tp-night-on-accent: #0A182B;
+  --tp-night-accent-wash: #1B3A5F;
+  --tp-night-done: #8FD0B5;
+  --tp-night-done-wash: #12362F;
+  --tp-night-info: #9CC8EE;
+  --tp-night-info-wash: #1B3A5F;
+  --tp-night-caution: #E3C56B;
+  --tp-night-caution-wash: #33301A;
+  --tp-night-danger: #F2A0A6;
+  --tp-night-danger-wash: #3E1F2B;
+  --tp-night-glass: rgba(18, 38, 63, 0.86);
+  --tp-night-glass-solid: #12263F;
   --tp-night-glass-edge: rgba(255, 255, 255, 0.07);
-  --tp-night-glass-line: rgba(241, 247, 255, 0.10);
-  --tp-night-scrim: rgba(2, 9, 27, 0.48);
+  --tp-night-glass-line: rgba(234, 243, 251, 0.10);
+  --tp-night-scrim: rgba(16, 35, 63, 0.48);
 }

@@ -1,54 +1,65 @@
 # Tempo Flow - design system and screen handout
 
-## PROVISIONAL white and indigo
+## White and indigo · 27 December 2026
 
-Use white and indigo blue by day and night, inspired by Japanese wave and waterfall prints. Use original artwork only. No cream, parchment, orange or terracotta. Pair every state with words or a mark. Reserve red for warnings. Text needs 4.5:1 contrast, large text and meaningful marks 3:1.
+Use white and indigo blue by day and night, inspired by Japanese wave and waterfall prints. Use original artwork only. No cream, parchment, orange or terracotta. Pair every state with words or a mark. Reserve red for danger. Text needs 4.5:1 contrast, large text and meaningful marks 3:1.
 
 The values in `apps/web/app/globals.css` supersede all earlier colour directions and variants below. Use `--tp-*` names. Run `bun scripts/sync-colours.ts --write` to refresh mirrors.
 
+The desk uses sunken, the sheet ground, and cards and floating surfaces paper. Shadows use day ink. Use ink or muted ink for small text on the accent wash. The mark is indigo on white.
+
+Drawing pigments only, the same by day and night. Never place small text on them.
+
+- `--tp-foam` · `#FFFFFF`
+- `--tp-mist` · `#DCEAF5`
+- `--tp-water` · `#5C97CC`
+- `--tp-wave` · `#2F6CAB`
+- `--tp-indigo` · `#1F4E8C`
+- `--tp-deep` · `#163A6B`
+
 | Token | Day | Night |
 | --- | --- | --- |
-| `--tp-ground` | `#FFFFFF` | `#09132A` |
-| `--tp-paper` | `#F5F9FF` | `#101F3B` |
-| `--tp-sunken` | `#EAF3FF` | `#071127` |
-| `--tp-hover` | `#DCEBFF` | `#1A3359` |
-| `--tp-ink` | `#10234C` | `#F1F7FF` |
-| `--tp-ink-muted` | `#334D73` | `#C5DCF9` |
-| `--tp-ink-subtle` | `#41597B` | `#B6CFF1` |
-| `--tp-line` | `#C8DBF1` | `#344F75` |
-| `--tp-line-strong` | `#99B8DC` | `#59789F` |
-| `--tp-line-control` | `#577397` | `#90AFDA` |
-| `--tp-accent` | `#1646A1` | `#9BC8FF` |
-| `--tp-on-accent` | `#FFFFFF` | `#081832` |
-| `--tp-accent-wash` | `#DEEEFF` | `#173358` |
-| `--tp-done` | `#005379` | `#8EDBFF` |
-| `--tp-done-wash` | `#DDF4FF` | `#0B324A` |
-| `--tp-info` | `#174C8D` | `#A6D4FF` |
-| `--tp-info-wash` | `#E3F1FF` | `#132D50` |
-| `--tp-caution` | `#333C87` | `#C0C7FF` |
-| `--tp-caution-wash` | `#EAEFFF` | `#252F54` |
-| `--tp-danger` | `#98213E` | `#FFABBC` |
-| `--tp-danger-wash` | `#FFEDF2` | `#3B2038` |
-| `--tp-glass-solid` | `#F5F9FF` | `#101F3B` |
-| `--tp-input` | `#FFFFFF` | `#152949` |
-| `--tp-card` | `#FDFEFF` | `#172B4C` |
-| `--tp-floating` | `#FFFFFF` | `#203657` |
-| `--tp-edge-light` | `#FFFFFF` | `#456189` |
-| `--tp-edge-dark` | `#BDCEE6` | `#050E21` |
-| `--tp-well` | `#E3EFFD` | `#08172F` |
-| `--tp-soft` | `#EAF3FF` | `#1C3254` |
-| `--tp-seal` | `#183B86` | `#A8D1FF` |
-| `--tp-on-seal` | `#FFFFFF` | `#081832` |
-| `--tp-sakura` | `#2E4A97` | `#B4C6FF` |
-| `--tp-sakura-chip` | `#E3ECFF` | `#213459` |
-| `--tp-on-sakura-chip` | `#183675` | `#DCEAFF` |
-| `--tp-sakura-wash` | `#BFDFFF` | `#243D6D` |
-| `--tp-wave-wash` | `#42699D` | `#789ECC` |
-| `--tp-wave-light` | `#92BDEB` | `#395E92` |
-| `--tp-wood` | `#C2DDFA` | `#C2DDFA` |
-| `--tp-wood-dark` | `#82B1E4` | `#82B1E4` |
+| `--tp-ground` | `#F3F8FC` | `#0A182B` |
+| `--tp-paper` | `#FFFFFF` | `#12263F` |
+| `--tp-sunken` | `#E3EDF6` | `#071220` |
+| `--tp-hover` | `#E8F1F9` | `#1A3352` |
+| `--tp-ink` | `#10233F` | `#EAF3FB` |
+| `--tp-ink-muted` | `#3F5877` | `#A9C3DD` |
+| `--tp-ink-subtle` | `#4F6886` | `#93AEC9` |
+| `--tp-line` | `#D3E0EC` | `#27436A` |
+| `--tp-line-strong` | `#A9BFD5` | `#3F6190` |
+| `--tp-line-control` | `#6481A0` | `#6F93BC` |
+| `--tp-accent` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-on-accent` | `#FFFFFF` | `#0A182B` |
+| `--tp-accent-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-done` | `#2A6650` | `#8FD0B5` |
+| `--tp-done-wash` | `#DFEFE9` | `#12362F` |
+| `--tp-info` | `#2A5F96` | `#9CC8EE` |
+| `--tp-info-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-caution` | `#735200` | `#E3C56B` |
+| `--tp-caution-wash` | `#F5EDD2` | `#33301A` |
+| `--tp-danger` | `#A3262E` | `#F2A0A6` |
+| `--tp-danger-wash` | `#F8E1E3` | `#3E1F2B` |
+| `--tp-glass-solid` | `#FFFFFF` | `#12263F` |
+| `--tp-input` | `#FFFFFF` | `#12263F` |
+| `--tp-card` | `#FFFFFF` | `#12263F` |
+| `--tp-floating` | `#FFFFFF` | `#12263F` |
+| `--tp-edge-light` | `#FFFFFF` | `#3F6190` |
+| `--tp-edge-dark` | `#A9BFD5` | `#071220` |
+| `--tp-well` | `#E3EDF6` | `#071220` |
+| `--tp-soft` | `#E8F1F9` | `#1A3352` |
+| `--tp-seal` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-on-seal` | `#FFFFFF` | `#0A182B` |
+| `--tp-sakura` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-sakura-chip` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-on-sakura-chip` | `#10233F` | `#EAF3FB` |
+| `--tp-sakura-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-wave-wash` | `#2F6CAB` | `#5C97CC` |
+| `--tp-wave-light` | `#5C97CC` | `#27436A` |
+| `--tp-wood` | `#DCEAF5` | `#DCEAF5` |
+| `--tp-wood-dark` | `#5C97CC` | `#5C97CC` |
 | `--tp-highlight` | `#FFFFFF` | `#FFFFFF` |
-| `--tp-shade` | `#0A2250` | `#02091B` |
+| `--tp-shade` | `#10233F` | `#10233F` |
 
 > **This is the design document that counts (26 December 2026).** The Workspace uses its colours. `docs/design/v3/DESIGN.md` is replaced.
 > The drawing Amit approved on 24 December, [`docs/contracts/look/tempo.html`](../../contracts/look/tempo.html), is newer. Where it differs from this file, the drawing wins (EXTRAPOLATED). Section 0 says how.
