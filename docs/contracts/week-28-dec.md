@@ -1,5 +1,7 @@
 # Build plan: from 27 December to 10 January
 
+**The look changed on 27 December: white and indigo, and less like a web page. The values, the rules and the order are in [look-27-dec.md](look-27-dec.md). It wins over every older colour word below.**
+
 > **27 December, 11:37:** who builds, the pace and who may release are now in [crews-27-dec.md](./crews-27-dec.md). The rows, their done checks, the polish rules and the guide rules below still count.
 
 > **State: GO, from Amit, 26 December, 21:47 Israel time.** His words: "Update the plan so that we still get to the original goals by Monday with the coding agents, but so that they can continue past Monday", "if I can be slightly more ambitious, so be it", and "update the boat agents and the cloudroom agents". The GO is for building and for the road to the live site in section 2b. It does not cover real people's private words: that is question 5 in section 9.
