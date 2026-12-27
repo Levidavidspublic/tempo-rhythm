@@ -16,6 +16,11 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
   let access = "";
   let rotations = 0;
   let reads = 0;
+  let patches = 0;
+  let loseAnswer = false;
+  let switchUser = false;
+  const task = {id:crypto.randomUUID(),title:"Measure wall",priority:"medium",status:"todo",
+    created_at:1,updated_at:2,deleted_at:null};
   let questions = 0;
   let cleared = false;
   let reviews = 0;
@@ -32,6 +37,7 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
           if (offline) return new Response(null, {status:503});
           if ((await req.json()).refresh_token !== refresh) return new Response(null, {status:401});
           rotations++;
+          if (switchUser) user.id = crypto.randomUUID();
         }
         refresh = crypto.randomUUID();
         access = crypto.randomUUID();
@@ -67,6 +73,15 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
         user_id:user.id, email:user.email, approval_status:approved ? "approved" : "pending",
         is_active:true, deleted_at:null, role:"user", user_type:"paid",
       }]);
+      if (pathname.endsWith("/tasks")) {
+        if (req.method === "PATCH") {
+          patches++;
+          Object.assign(task,await req.json());
+          if (loseAnswer) return Response.json({}, {status:503});
+          return Response.json([{id:task.id,user_id:user.id}]);
+        }
+        return Response.json([{...task,user_id:user.id}]);
+      }
       reads++;
       if (pathname.endsWith("/profiles")) return Response.json([{user_id:user.id, name:"Reed", full_name:null, onboarded_at:1}]);
       return Response.json([]);
@@ -102,6 +117,29 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
     expect(session.state().screen).toBe("today");
     expect(rotations).toBe(3);
     expect(session.state().capture).toBe("buy tape");
+    access = crypto.randomUUID();
+    await Promise.all([session.tick(task.id),session.tick(task.id)]);
+    expect(rotations).toBe(4);
+    expect(patches).toBe(1);
+    expect(session.state().tasks[0]?.done).toBe(true);
+    loseAnswer = true;
+    await session.tick(task.id);
+    expect(session.state().screen).toBe("retry");
+    expect(patches).toBe(2);
+    expect(rotations).toBe(4);
+    await session.refresh();
+    expect(session.state().tasks[0]?.done).toBe(false);
+    expect(patches).toBe(2);
+    access = crypto.randomUUID();
+    switchUser = true;
+    await session.tick(task.id);
+    expect(rotations).toBe(5);
+    expect(patches).toBe(2);
+    expect(session.state().screen).toBe("email");
+    expect(session.state().capture).toBe("");
+    expect(stored === null).toBe(true);
+    switchUser = false;
+    expect(await connect(server.url.origin,vault).verify(user.email,"123456")).toBe(true);
     const before = reads;
     approved = false;
     const pending = reopen();

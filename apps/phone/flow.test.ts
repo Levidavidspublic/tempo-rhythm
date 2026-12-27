@@ -23,3 +23,40 @@ test("the transport blocks pending accounts and discards late answers after iden
     expect(calls).toBe(2);
   } finally { server.stop(true); }
 });
+
+test("renewal cannot replay the first person's question as a second approved person", async () => {
+  let calls = 0;
+  const approved = (id:string) => ({status:"approved",account:{user:{id},profile:{onboardedAt:1}}} as Session);
+  let current = approved("first");
+  const bearer = "Bearer " + crypto.randomUUID();
+  const server = Bun.serve({hostname:"127.0.0.1",port:0,fetch() {
+    calls++;
+    return Response.json({error:"session"},{status:401});
+  }});
+  try {
+    const flow = phoneFlow(() => current, () => bearer, true, server.url.origin, async () => {
+      current = approved("second");
+      return true;
+    });
+    await expect(flow.ask({text:"My own list"})).rejects.toMatchObject({code:"session"});
+    expect(calls).toBe(1);
+  } finally { server.stop(true); }
+});
+
+test("Coach waiting asks for pending Coach proposals under the current session only", async () => {
+  let request:unknown;
+  const session = {status:"approved",account:{user:{id:"first"},profile:{onboardedAt:1}}} as Session;
+  const bearer = "Bearer " + crypto.randomUUID();
+  const server = Bun.serve({hostname:"127.0.0.1",port:0,async fetch(req) {
+    if (!req.url.endsWith("/api/flow/coach") || req.headers.get("x-tempo-session") !== "1" ||
+        req.headers.get("cookie") !== "insforge_access_token=" + bearer.slice(7)) return new Response(null,{status:403});
+    request = await req.json();
+    const card = {id:"ask",from:{area:"coach"},status:"pending"};
+    return Response.json({proposals:[card,{...card,id:"gone",status:"accepted"},{...card,id:"other",from:{area:"capture"}}]});
+  }});
+  try {
+    const flow = phoneFlow(() => session, () => bearer, true, server.url.origin);
+    expect((await flow.coachWaiting()).proposals.map(card => card.id)).toEqual(["ask"]);
+    expect(request).toEqual({op:"proposals.list",status:"pending",from:{area:"coach"}});
+  } finally {server.stop(true);}
+});
