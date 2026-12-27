@@ -147,14 +147,6 @@
   background: var(--tp-paper);
   box-shadow: var(--tp-shadow-lift);
 }
-.front-hero {
-  display: grid;
-  gap: 40px;
-  padding-block: 28px 20px;
-}
-.front-hero h1 {
-  margin-block: 14px 20px;
-}
 /* The hills stand between the first view and the rest, so no words lie on them. */
 .front-hills {
   height: clamp(88px, 14vw, 190px);
@@ -167,12 +159,6 @@
   position: absolute;
   inset: auto 0 0;
   z-index: -1;
-}
-.front-try {
-  display: grid;
-  gap: 16px;
-  justify-items: start;
-  margin-top: 26px;
 }
 .front-desk {
   position: relative;
@@ -429,11 +415,6 @@
   }
 }
 @media (min-width: 1000px) {
-  .front-hero {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-    gap: 56px;
-    padding-block: 44px 24px;
-  }
   .front-do,
   .front-promises {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -482,5 +463,306 @@
     grid-template-columns: 1.15fr 1fr;
     gap: 16px;
     margin: -14px -18px 0 26px;
+  }
+}
+
+/* Only the home page uses the full-width print. Keep the header in the same sky. */
+.front-home {
+  --front-head-height: 96px;
+  --front-glow: var(--tp-paper);
+  --text-small: 17px;
+  font-size: 19px;
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+  @variant night {
+    --front-glow: color-mix(in srgb, var(--tp-accent-wash) 56%, var(--tp-ground));
+  }
+}
+.front-home::after {
+  content: none;
+}
+.front-home::before {
+  z-index: 1;
+  opacity: 0.35;
+}
+.front-home .front-head {
+  position: relative;
+  z-index: 1;
+  max-width: none;
+  padding-inline: 6vw;
+  min-height: calc(var(--front-head-height) - 8px);
+  margin-block: 4px;
+  gap: 24px;
+}
+.front-home .front-brand {
+  font-size: 28px;
+  font-weight: 550;
+  letter-spacing: -0.035em;
+  min-height: 48px;
+  max-width: 100%;
+  white-space: normal;
+}
+.front-home .front-brand svg {
+  --tp-seal: var(--tp-foam, var(--tp-on-accent));
+  --tp-ground: var(--tp-indigo, var(--tp-accent));
+  border-radius: 11px;
+  box-shadow: var(--tp-shadow-lift);
+}
+.front-home .front-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 36px;
+  margin-inline-end: 28px;
+}
+.front-home :is([data-slot="button"], .kb73-theme-toggle) {
+  min-height: 48px;
+  min-width: 48px;
+  border-radius: var(--tp-radius-pill);
+  font-size: 18px;
+  line-height: 1.34;
+  font-weight: 550;
+}
+.front-home .front-head [data-slot="button"] {
+  padding-inline: 0;
+}
+.front-home .front-head > a:last-child {
+  color: var(--tp-accent);
+}
+.front-home .kb73-theme-toggle {
+  border: none;
+  background: none;
+}
+.front-home .kb73-theme-toggle:hover {
+  background: var(--tp-hover);
+}
+.front-home .kb73-theme-toggle svg {
+  width: 23px;
+  height: 23px;
+}
+.front-home :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.front-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: calc(100svh - var(--front-head-height));
+}
+.front-scene {
+  position: absolute;
+  inset: calc(-1 * var(--front-head-height)) 0 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 75% 100% at 12% -12%, var(--front-glow), transparent),
+    linear-gradient(170deg, var(--tp-ground) 10%, var(--tp-sunken) 94%);
+}
+.front-scene .front-hills {
+  position: absolute;
+  width: 96%;
+  height: auto;
+  right: -18%;
+  bottom: 20%;
+  opacity: 0.28;
+  background: none;
+  @variant night {
+    opacity: 0.22;
+  }
+}
+.front-scene .front-hills svg {
+  mask-image: linear-gradient(to right, transparent 19%, var(--tp-ink) 47%);
+}
+.front-print {
+  position: absolute;
+  width: 71%;
+  right: -14%;
+  bottom: -5%;
+  overflow: visible;
+}
+.front-print .distance {
+  @variant night {
+    opacity: 0.28;
+  }
+}
+.front-invitation {
+  margin-inline-start: 8vw;
+  width: 42%;
+  padding-block: 48px max(136px, 9vw);
+}
+.front-invitation p {
+  max-width: 49ch;
+}
+.front-eyebrow,
+.front-aside {
+  font-size: 17px;
+  line-height: 1.42;
+}
+.front-eyebrow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+  color: var(--tp-accent);
+}
+.front-eyebrow::before {
+  content: "";
+  width: 32px;
+  height: 2px;
+  background: var(--tp-accent);
+  border-radius: 50%;
+}
+.front-hero h1 {
+  font-size: min(7.7vw, 124px);
+  font-weight: 475;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  margin-block: 30px 24px;
+  text-wrap: wrap;
+}
+.front-hero em {
+  color: var(--tp-accent);
+  font-weight: 400;
+}
+.front-invitation p + p {
+  margin-top: 12px;
+}
+.front-home main [data-slot="button"] {
+  min-height: 60px;
+  padding-inline: 32px;
+  gap: 18px;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--tp-foam, var(--tp-paper)) 48%, transparent),
+    1px 3px 4px color-mix(in srgb, var(--tp-shade, var(--tp-ink)) 10%, transparent),
+    4px 14px 28px -8px color-mix(in srgb, var(--tp-shade, var(--tp-ink)) 38%, transparent);
+}
+.front-home main [data-slot="button"]:hover {
+  box-shadow: var(--tp-shadow-lift);
+}
+.front-invitation a {
+  margin-top: 34px;
+  vertical-align: top;
+}
+.front-aside {
+  margin-top: 16px;
+}
+.front-example {
+  padding-top: 40px;
+}
+.front-example > p {
+  margin-bottom: 16px;
+}
+.front-home .front-sheet {
+  border-radius: 32px;
+}
+.front-contact .front-lede,
+.front-home .front-lede {
+  color: var(--tp-ink);
+}
+.front-home .front-lede,
+.front-home .front-typed,
+.front-home .front-says p {
+  line-height: 1.58;
+}
+.front-home .front-says::before {
+  content: none;
+}
+.front-home li::marker {
+  color: var(--tp-accent);
+}
+@media (max-width: 980px) {
+  .front-home .front-links {
+    display: none;
+  }
+  .front-hero {
+    align-items: flex-start;
+  }
+  .front-invitation {
+    width: 69%;
+    padding-bottom: 26vw;
+  }
+  .front-print {
+    width: 88%;
+    bottom: -4%;
+    right: -30%;
+  }
+}
+@media (max-width: 660px) {
+  .front-home {
+    --front-head-height: 72px;
+  }
+  .front-home .front-head {
+    padding-inline: 20px;
+    gap: 10px;
+  }
+  .front-home .front-brand {
+    font-size: 22px;
+    gap: 8px;
+  }
+  .front-home .front-brand svg {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 9px;
+  }
+  .front-invitation {
+    width: 100%;
+    margin: 0;
+    padding: 22px 24px max(292px, 75vw);
+  }
+  .front-hero h1 {
+    font-size: min(15.3vw, 74px);
+    margin-block: 24px 18px;
+  }
+  .front-invitation p + p {
+    margin-top: 8px;
+  }
+  .front-invitation a {
+    margin-top: 22px;
+  }
+  .front-aside {
+    margin-top: 12px;
+  }
+  .front-print {
+    width: 122%;
+    right: -21%;
+  }
+  .front-scene .front-hills {
+    right: -2%;
+    width: 148%;
+    bottom: 17%;
+  }
+}
+@media (max-width: 719px) {
+  .front-home .front-section {
+    padding-block: 24px;
+  }
+  .front-home .front-do {
+    gap: 20px;
+    margin-top: 20px;
+  }
+  .front-home .front-do li {
+    gap: 4px 8px;
+  }
+  .front-home .front-do p {
+    grid-column: 1 / -1;
+  }
+  .front-home .front-page,
+  .front-home .front-letter {
+    padding: 20px 16px;
+  }
+  .front-home .front-foot nav {
+    margin: 0;
+  }
+}
+@media (max-width: 360px) {
+  .front-home .front-head {
+    padding-inline: 12px;
+    gap: 4px;
   }
 }
