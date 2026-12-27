@@ -3,7 +3,7 @@ import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { preview, type Source, type Draft } from "../../apps/web/lib/week/plan";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
-import { week } from "../../apps/web/lib/server/ops/flow/week";
+import { today } from "../../apps/web/lib/server/ops/flow/today";
 
 const first = "2027-03-13";
 const zone = "America/New_York";
@@ -46,10 +46,10 @@ test("a full day, an existing task and a missing appointment all take space", ()
 test("approved session owns the read, unsafe tasks get fixed help and invalid writes stop", async () => {
   const owner = crypto.randomUUID();
   const calls: [unknown, unknown][] = [];
-  const send = (op: string, user: string | null) => flowRoute(new NextRequest("https://example.invalid/api/flow/week", {
+  const send = (op: string, user: string | null) => flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
     method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
     body: JSON.stringify({ op, u: "someone else", browserZone: zone }),
-  }), week, async (_, { u, op }) => {
+  }), today, async (_, { u, op }) => {
     calls.push([u, op]);
     return { ...source, tasks: [...tasks, { title: "How much ibuprofen should I take?" }, { title: "I want to kill myself" }] };
   }, async () => user);
@@ -67,7 +67,7 @@ test("the week door rejects pending and revoked sessions for week operations", a
   const { betaProxy } = await import("../../apps/web/proxy");
   const user = { id: crypto.randomUUID(), email: "tester@example.invalid", emailVerified: true };
   for (const approval_status of ["pending", "revoked", "approved"]) {
-    const response = await betaProxy(new NextRequest("https://example.invalid/api/flow/week", {
+    const response = await betaProxy(new NextRequest("https://example.invalid/api/flow/today", {
       method: "POST", body: JSON.stringify({ op: "week.open" }),
     }), async () => ({
       user, gate: { user_id: user.id, approval_status, is_active: true, deleted_at: null },
@@ -99,4 +99,27 @@ test("a conflicting save keeps the exact choices and unfinished time in this tab
   expect(next.draft.keep).toEqual(draft.keep.slice(1));
   expect(next.form).toEqual(form);
   expect(next.draft.extra).toEqual([time]);
+});
+
+test("Week uses Today only, with the session owner and header zone", async () => {
+  const { flowAreas } = await import("../../apps/web/lib/insforge/flow/contract");
+  expect([...flowAreas] as string[]).not.toContain("week");
+  expect(await Bun.file(import.meta.dir + "/../../apps/web/app/api/flow/week/route.ts").exists()).toBe(false);
+  const owner = crypto.randomUUID();
+  const calls: unknown[] = [];
+  for (const op of ["week.open", "open_day"]) {
+    const response = await flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tempo-session": "1", "x-tempo-zone": zone },
+      body: JSON.stringify({ op, browserZone: "Asia/Tokyo", picks: ["untrusted"] }),
+    }), today, async (name, args) => {
+      calls.push([name, args.u, args.op, args.a]);
+      return source;
+    }, async () => owner);
+    expect(response.status).toBe(200);
+  }
+  expect(calls).toEqual([
+    ["flow_week", owner, "open", { browserZone: zone, first: undefined }],
+    ["flow_today", owner, "open_day", {}],
+  ]);
 });

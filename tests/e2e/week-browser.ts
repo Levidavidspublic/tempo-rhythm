@@ -31,8 +31,10 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         if (url.hostname !== "example.invalid") return route.abort();
         const media = url.pathname.match(/^\/_next\/static\/media\/([\w.-]+)$/);
         if (media) return route.fulfill({ path: base + "/media/" + media[1] });
-        if (url.pathname === "/api/flow/week") {
+        if (url.pathname === "/api/flow/today") {
           const body = route.request().postDataJSON();
+          if (!body.op?.startsWith("week.")) return route.fallback();
+          expect(route.request().headers()["x-tempo-zone"]).toBe("UTC");
           calls.push(body.op);
           if (body.op === "week.accept" && fault === "offline") return route.abort();
           if (body.op === "week.accept" && fault === "stale")

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
-import { week } from "../../apps/web/lib/server/ops/flow/week";
+import { today } from "../../apps/web/lib/server/ops/flow/today";
 import { preview, type Draft, type Source } from "../../apps/web/lib/week/plan";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 
@@ -22,10 +22,10 @@ const db = new SQL({ adapter: "postgres", path: root + "/.s.PGSQL." + port, user
 const a = crypto.randomUUID(), b = crypto.randomUUID();
 let insertBetweenReads = false;
 async function request(user: string, body: Record<string, unknown>) {
-  return flowRoute(new NextRequest("https://example.invalid/api/flow/week", {
+  return flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
     method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1", "x-tempo-zone": "UTC" },
     body: JSON.stringify({ ...body, browserZone: "Asia/Tokyo", u: a }),
-  }), week, async (name, args) => {
+  }), today, async (name, args) => {
     assert.equal(name, "flow_week");
     if (args.op === "accept" && insertBetweenReads) {
       insertBetweenReads = false;
