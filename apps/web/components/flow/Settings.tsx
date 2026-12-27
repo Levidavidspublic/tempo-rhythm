@@ -1,3 +1,4 @@
+import { ReturnToNotice } from "./FirstWords";
 import { DeleteAccount } from "./DeleteAccount";
 import { Skills } from "./Skills";
 import { Executor } from "./Executor";
@@ -205,6 +206,7 @@ export function Settings() {
             </p>
           ) : (
             <>
+              <ReturnToNotice />
               <a href="/privacy">Privacy policy</a>
               <a href="/terms">Terms</a>
             </>
