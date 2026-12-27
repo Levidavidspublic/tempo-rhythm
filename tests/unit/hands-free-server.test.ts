@@ -246,3 +246,61 @@ test("in-flight budget withdrawal stops the turn with the minutes status", async
   expect(events.slice(-2)).toEqual(["released", "one/end/thread/call"]);
   expect(timers.size).toBe(0);
 });
+
+test("one failed observation retains the original deadline, only a real grant extends it", async () => {
+  for (const recovered of [true, false]) {
+    const timers = new Map<number, () => void>();
+    let time = 0;
+    let checks = 0;
+    const { voice } = setup({
+      now: () => time,
+      after: (ms, fn) => {
+        const at = time + ms;
+        timers.set(at, fn);
+        return () => { timers.delete(at); };
+      },
+      rpc: async (_, a) => {
+        if (a.op === "check" && ++checks > 1 && (checks === 2 || !recovered)) throw Error();
+        return active;
+      },
+    });
+    const fire = async (at: number) => {
+      time = at;
+      const task = timers.get(at)!;
+      timers.delete(at);
+      await task();
+    };
+    const seen: boolean[] = [];
+    const result = await voice.run("thread", "call", { kind: "model" }, async signal => {
+      await fire(15000);
+      seen.push(signal.aborted, timers.has(45000));
+      await fire(16000);
+      seen.push(timers.has(45000));
+      if (!recovered) await fire(45000);
+      return "answer";
+    });
+    expect(seen).toEqual([false, true, !recovered]);
+    expect(checks).toBe(3);
+    expect(result.status).toBe(recovered ? "ok" : "closed");
+    expect(timers.size).toBe(0);
+  }
+});
+
+test("initial check failure and explicit denial never get transient grace", async () => {
+  let ran = false;
+  const { voice } = setup({ rpc: async () => { throw Error(); } });
+  expect((await voice.run("thread", "call", { kind: "model" }, async () => { ran = true; })).status).toBe("closed");
+  expect(ran).toBe(false);
+  let refresh!: () => void;
+  let checks = 0;
+  const denied = setup({
+    now: () => 0,
+    after: (ms, fn) => { if (ms === 15000) refresh = fn; return () => {}; },
+    rpc: async () => ++checks === 1 ? active : { status: "closed" },
+  });
+  const result = await denied.voice.run("thread", "call", { kind: "model" }, async () => {
+    await refresh();
+    return "stale";
+  });
+  expect(result.status).toBe("closed");
+});
