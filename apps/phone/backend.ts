@@ -114,7 +114,7 @@ export function connect(baseUrl: string, store: Vault | undefined = vault, web =
   }
   return {
     owner, flow, resume,
-    waiting: () => flow.waiting(),
+    waiting: () => flow.waiting(), coachWaiting: () => flow.coachWaiting(),
     async request(email) {
       await auth.requestCode(email);
     },

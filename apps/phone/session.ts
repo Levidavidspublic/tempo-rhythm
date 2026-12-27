@@ -48,6 +48,7 @@ type State = Workspace & { screen: Screen; busy: boolean; name: string; email: s
 export type Phone = {
   owner?(): string | undefined;
   waiting?(): Promise<Waiting>;
+  coachWaiting?(): Promise<Waiting>;
   flow?: ReturnType<typeof createFlow>;
   resume?(): Promise<boolean | { name: string } | null>;
   request(email: string): Promise<void>;
@@ -76,7 +77,7 @@ export function createSession(phone: Phone) {
       update({ ...initial, screen: "waiting" });
     } else if (code === "session" || code === "expired") {
       if (owner) {
-        const edits = new Map<string,string>();
+        const edits = new Map(held?.edits);
         for (const card of state.cards) if (card.edit !== undefined) edits.set(card.id,card.edit);
         held = {owner, capture:state.capture, coach:state.coach, edits};
       }
@@ -117,17 +118,31 @@ export function createSession(phone: Phone) {
       return;
     }
     if (held) update({capture:held.capture, coach:held.coach});
+    await reload();
+  }
+  async function reload() {
     await load();
     if (state.screen !== "today") return;
-    const edits = held?.edits;
-    held = undefined;
-    if (!phone.waiting) return;
-    try {
-      const cards = mergeCards([], await phone.waiting());
-      update({cards:cards.map(card => ({...card,edit:edits?.get(card.id)}))});
-    } catch (error) {
-      handleFailure(error,"We couldn’t load your waiting cards. Your drafts are still here.");
+    let failed = false;
+    for (const area of ["capture","coach"] as const) {
+      if (area === "capture" ? !phone.waiting : !phone.coachWaiting) continue;
+      try {
+        const incoming = area === "capture" ? await phone.waiting?.() : await phone.coachWaiting?.();
+        if (!incoming) continue;
+        const ids = new Set(incoming.proposals.map(card => card.id));
+        const retained = state.cards.filter(card => card.from.area !== area ||
+          card.status !== "pending" || ids.has(card.id));
+        const cards = mergeCards(retained,incoming).map(card =>
+          card.status === "pending" && card.edit === undefined && held?.edits.has(card.id)
+            ? {...card,edit:held.edits.get(card.id)} : card);
+        update({cards});
+      } catch (error) {
+        failed = true;
+        handleFailure(error,"We couldn’t load your waiting cards. Reload Today to try again.");
+        if (state.screen !== "today") return;
+      }
     }
+    if (!failed) held = undefined;
   }
   return {
     write(mode: Mode, text: string) {
@@ -248,7 +263,7 @@ export function createSession(phone: Phone) {
     },
     refresh() {
       if (state.screen === "today" || state.screen === "retry")
-        return run(load, "Try again.");
+        return run(reload, "Try again.");
     },
     tick(id: string) {
       const row = state.tasks.find((task) => task.id === id);

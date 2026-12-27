@@ -1,4 +1,4 @@
-import { createFlow, fail, type Session, type FailureCode, type Send } from "../../packages/core";
+import { createFlow, fail, failureCodes, type Waiting, type Session, type FailureCode, type Send } from "../../packages/core";
 
 // createFlow maps thrown transport errors to unavailable. Return guard failures
 // as normal error responses so the session can distinguish reauthentication.
@@ -6,7 +6,7 @@ const refuse = (error: FailureCode) => ({ ok: false, json: async () => ({ error 
 
 export function phoneFlow(current: () => Session, authorization: () => string | undefined,
   native: boolean, web: string, renew?: () => Promise<boolean>) {
-  return createFlow(async (path, init) => {
+  const transport: Send = async (path, init) => {
     const original = current();
     const owner = original.status === "approved" ? original.account.user.id : undefined;
     async function send(retry: boolean): ReturnType<Send> {
@@ -37,5 +37,19 @@ export function phoneFlow(current: () => Session, authorization: () => string | 
       } finally { clearTimeout(timer); }
     }
     return send(true);
-  }, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  };
+  return {
+    ...createFlow(transport, Intl.DateTimeFormat().resolvedOptions().timeZone),
+    async coachWaiting(): Promise<Waiting> {
+      // Core waiting() lists Capture only. Coach uses the shared proposals operation.
+      const response = await transport("/api/flow/coach", {
+        method:"POST", headers:{"content-type":"application/json","x-tempo-session":"1"},
+        body:JSON.stringify({op:"proposals.list",status:"pending",from:{area:"coach"}}),
+      });
+      const data = await response.json() as (Waiting & {error?:unknown}) | null;
+      if (!response.ok) return fail(failureCodes.find(code => data?.error === code) ?? "unavailable");
+      if (!Array.isArray(data?.proposals)) return fail("unavailable");
+      return {proposals:data.proposals.filter(card => card.status === "pending" && card.from?.area === "coach")};
+    },
+  };
 }
