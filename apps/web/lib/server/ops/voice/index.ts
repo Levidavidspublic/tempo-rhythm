@@ -5,12 +5,13 @@ type Session = {
   zone: string;
   approved: boolean;
   live: boolean;
+  budget: "available" | "exhausted";
   consent: boolean;
 };
 type Usage = { kind: "audio"; ms: number } | { kind: "model" } | { kind: "playback"; chars: number };
 type Scope = { owner: string; thread: string; lease: string };
 export type VoicePorts = {
-  /** Fresh request identity. live includes entitlement and budget availability. */
+  /** Fresh request identity. live is entitlement only. Budget is a separate trusted decision. */
   session(): Promise<Session | null>;
   rpc: Rpc;
   now?(): number;
@@ -51,6 +52,10 @@ export function createVoice(ports: VoicePorts) {
     if (!session?.owner || !thread || ((op === "renew" || op === "check") && !lease)) return closed;
     try {
       if (session.approved === true && session.live === true && session.consent === true && session.zone) {
+        if (session.budget !== "available") {
+          if (lease && op !== "check") await end(thread, lease, session);
+          return session.budget === "exhausted" ? exhausted : closed;
+        }
         const data = await ports.rpc("hands_free", { u: session.owner, op, thread, lease, zone: session.zone });
         if (op === "available" && data.status === "busy") return { status: "busy" };
         if (op === "available" && data.status === "available") return { status: "available" };
@@ -115,7 +120,10 @@ export function createVoice(ports: VoicePorts) {
           const start = now();
           const next = await request("check", thread, lease, fresh);
           if (finished || signal.aborted) return;
-          if (next.status !== "active") return controller.abort();
+          if (next.status !== "active") {
+            limited = next.status === "exhausted";
+            return controller.abort();
+          }
           watch(next, start);
         });
       }
