@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 import { expect, spyOn, test } from "bun:test";
 import * as crisis from "../../apps/web/lib/ai/crisis";
 import * as dose from "../../apps/web/lib/ai/dose";

@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";

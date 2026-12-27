@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 import { expect, spyOn, test } from "bun:test";
 import * as fake from "../../apps/web/lib/ai/fake-provider";
 import { pages } from "../../apps/web/lib/server/ops/flow/pages";
