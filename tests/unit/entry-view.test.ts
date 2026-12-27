@@ -33,6 +33,7 @@ beforeAll(async () => {
               return {
                 restore: () => new Promise((resolve, reject) => answers.push(value => {
                   if (value.code) reject(value);
+                  else if (value.status) resolve(value);
                   else resolve({status:"approved",account:{user:{id:value}}});
                 })),
                 subscribe(fn) { window.refresh = fn; },
@@ -76,7 +77,7 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => { await browser?.close(); });
 
-async function answer(page: Page, index: number, reply: string | { code: string }) {
+async function answer(page: Page, index: number, reply: string | { code: string } | { status: string }) {
   await page.waitForFunction(`window.answers?.length > ${index}`);
   await page.evaluate(`answers[${index}](${JSON.stringify(reply)})`);
   await paint(page);
@@ -122,3 +123,46 @@ for (const width of [390, 1280]) {
     await page.close();
   }, 10000);
 }
+
+test("a second interruption offers manual retry", async () => {
+  const page = await open(390);
+  await foreground(page);
+  await answer(page, 1, { code: "unavailable" });
+  await answer(page, 2, { code: "unavailable" });
+  await page.getByRole("button", { name: "Retry" }).waitFor();
+  expect(await page.locator("input").count()).toBe(0);
+  await page.close();
+});
+
+test("a new selection supersedes pending work", async () => {
+  const page = await open(1280);
+  await foreground(page);
+  await page.evaluate("refresh()");
+  await answer(page, 2, "Pine");
+  await answer(page, 1, "Cedar");
+  expect(await page.locator("h1").innerText()).toBe("Pine");
+  expect(await page.locator("input").inputValue()).toBe("");
+  await page.close();
+});
+
+test("completed transitions leave the current form immediately", async () => {
+  for (const reply of [{ status: "signedOut" }, { status: "restricted" }, { code: "approval" }, { code: "session" }]) {
+    const page = await open(390);
+    await foreground(page);
+    await answer(page, 1, reply);
+    expect(await page.locator("input").count()).toBe(0);
+    expect(await page.evaluate("answers.length")).toBe(2);
+    await page.close();
+  }
+}, 15000);
+
+test("closing the view cancels scheduled work", async () => {
+  const page = await open(390);
+  await foreground(page);
+  await answer(page, 1, { code: "unavailable" });
+  await page.evaluate("gone('Cedar')");
+  await page.getByText("Closed").waitFor();
+  await page.waitForTimeout(650);
+  expect(await page.evaluate("answers.length")).toBe(2);
+  await page.close();
+});
