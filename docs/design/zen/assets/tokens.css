@@ -1,5 +1,14 @@
 /* Tempo Flow — Ukiyo-e Calm tokens, draft 2 (8 Nov 2026).
    Same --tp-* names as apps/web/app/globals.css so the app can switch values without renaming. */
+:root {
+  --tp-foam: #FFFFFF;
+  --tp-mist: #DCEAF5;
+  --tp-water: #5C97CC;
+  --tp-wave: #2F6CAB;
+  --tp-indigo: #1F4E8C;
+  --tp-deep: #163A6B;
+}
+
 :root,
 [data-theme="light"] {
   --tp-ground: #F3F8FC;
