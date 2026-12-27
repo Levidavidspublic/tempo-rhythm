@@ -128,3 +128,15 @@ test("an unconfirmed account does not blame or contact the key provider", async 
     expect(sends).toBe(0);
   } finally { read.mockRestore(); }
 });
+
+test("the key check distinguishes a receipt outage from a missing choice", async () => {
+  const read = spyOn(firstWordsStore, "read").mockRejectedValue(Error("offline"));
+  let sends = 0;
+  try {
+    expect(await aiKeys(u, { op: "test", provider: "deepinfra", models: "practice", key: "synthetic" }, {
+      db, env: { AI_PROVIDER: "fake" },
+      fetch: async () => { sends++; throw Error("unexpected request"); },
+    })).toMatchObject({ ok: false, reason: "notice_unavailable" });
+    expect(sends).toBe(0);
+  } finally { read.mockRestore(); }
+});
