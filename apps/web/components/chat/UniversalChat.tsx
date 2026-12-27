@@ -6,7 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
-import { useVoiceCheck } from "../../lib/first-words-client";
+import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { talkOf } from "@/lib/ai/dose";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
@@ -519,6 +519,17 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   // P10: read aloud.
   const [readAloud] = useReadAloudPref();
   const checkVoice = useVoiceCheck();
+  const confirmed = useContext(NoticeOwner);
+  const previousOwner = useRef(confirmed);
+  useEffect(() => {
+    // Only a fresh server confirmation clears this refusal. Leave the draft in place.
+    if (confirmed && !previousOwner.current && failureCode === "first_words") {
+      setError(null);
+      setFailureCode("");
+      setPhase("");
+    }
+    previousOwner.current = confirmed;
+  }, [confirmed, failureCode]);
   const speechLang = useSpeechLang();
   useStopReadingOnLeave();
 
