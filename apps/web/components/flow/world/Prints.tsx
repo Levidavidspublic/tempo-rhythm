@@ -173,7 +173,7 @@ export function Wave(props: PrintProps) {
 
 export function Strip({ className }: { className?: string }) {
   return (
-    <svg {...decoration} className={className} viewBox="0 235 480 84">
+    <svg {...decoration} className={className} viewBox="-205 205 480 130">
       <Foam />
     </svg>
   );

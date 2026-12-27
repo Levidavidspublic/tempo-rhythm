@@ -17,13 +17,18 @@
   opacity: 0;
 }
 
+/* DialogContent already has an open animation. Keep only the entrance below. */
+.tp-world-sheet[data-slot="dialog-content"] {
+  animation: none;
+}
+
 /* Only newly inserted elements move. Restoring motion cannot replay them. */
 @media (prefers-reduced-motion: no-preference) {
   .tp-world-sheet:not([data-still="true"], [data-still="true"] *) {
     transition: translate 220ms ease-out;
 
     @starting-style {
-      translate: 0 16px;
+      translate: var(--tw-translate-x, 0px) calc(var(--tw-translate-y, 0px) + 16px);
     }
   }
 
