@@ -16,7 +16,7 @@
 :is(.front, .tf-page)[data-tempo-flow] {
   @variant night {
     color-scheme: dark;
-    --tp-ground: rgb(18 22 29);
+    --tp-ground: rgb(16 20 27);
     --tp-paper: rgb(26 32 42);
     --tp-input: rgb(30 37 49);
     --tp-sunken: rgb(14 18 24);
@@ -24,9 +24,8 @@
     --tp-ink: rgb(242 236 226);
     --tp-ink-muted: rgb(196 188 176);
     --tp-ink-subtle: rgb(192 183 170);
-    --tp-line: rgb(56 51 45);
-    --tp-line-strong: rgb(92 85 76);
-    --tp-line-control: rgb(127 118 105);
+    --tp-line-strong: rgb(92 101 116);
+    --tp-line-control: rgb(131 141 158);
     --tp-accent: rgb(157 183 216);
     --tp-on-accent: rgb(18 22 29);
     --tp-accent-wash: rgb(34 49 74);
