@@ -34,9 +34,21 @@ export async function listenPrivate(path:string,engine?:Engine) {
   if(!isAbsolute(path) || !dir.isDirectory() || (dir.mode & 0o077)!==0 || dir.uid!==process.getuid?.())
     throw new Error("Private directory required");
   const service=createService(engine);
+  const running=new Map<string,AbortController>();
   const server=createServer(async(req,res)=>{
+    const id=req.headers["x-stream-id"];
+    if(req.method!=="POST" || typeof id!=="string" || !/^[a-f0-9-]{36}$/.test(id))
+      return res.writeHead(400).end();
+    if(req.url==="/stop") {
+      running.get(id)?.abort();
+      return res.writeHead(204).end();
+    }
     const run=new AbortController();
-    res.on("close",()=>run.abort());
+    const stop=()=>run.abort();
+    req.socket.once("close",stop);
+    req.once("aborted",stop);
+    res.once("close",stop);
+    res.once("finish",()=>req.socket.off("close",stop));
     res.setHeader("Cache-Control","no-store");
     if(req.method!=="POST" || req.url!=="/speak" || req.headers["content-type"]!=="application/json")
       return res.writeHead(400).end();
@@ -47,13 +59,17 @@ export async function listenPrivate(path:string,engine?:Engine) {
         body+=part;
         if(body.length>2048) return res.writeHead(413).end();
       }
+      if(running.has(id)) return res.writeHead(409).end();
+      running.set(id,run);
       const stream=service.open(JSON.parse(body),run.signal);
       if(!stream) return res.writeHead(503).end();
       res.setHeader("Content-Type","audio/pcm");
-      await pipeline(Readable.fromWeb(stream),res,{signal:run.signal});
+      await pipeline(Readable.fromWeb(stream as unknown as Parameters<typeof Readable.fromWeb>[0]),res,{signal:run.signal});
     } catch {
       if(res.headersSent) res.destroy();
       else res.writeHead(400).end();
+    } finally {
+      if(running.get(id)===run) running.delete(id);
     }
   });
   server.requestTimeout=5000;

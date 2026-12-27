@@ -7,8 +7,22 @@ import type { Input } from "../../../../../../services/pocket-tts/service";
 export function connectPrivate(socketPath:string) {
   if(!isAbsolute(socketPath)) throw new Error("Expected a private socket");
   return (input:Input,signal:AbortSignal)=>new Promise<ReadableStream<Uint8Array>|null>((resolve,reject)=>{
+    const id=crypto.randomUUID();
+    // Some runtimes delay the socket close event while the generator is waiting.
+    const cancel=()=>{
+      const stop=request({socketPath,path:"/stop",method:"POST",agent:false,
+        headers:{"x-stream-id":id},signal:AbortSignal.timeout(1000)},res=>res.resume());
+      stop.on("error",()=>{});
+      stop.end();
+    };
+    signal.addEventListener("abort",cancel,{once:true});
     const req=request({socketPath,path:"/speak",method:"POST",signal,agent:false,
-      headers:{"Content-Type":"application/json"}},res=>{
+      headers:{"Content-Type":"application/json","x-stream-id":id}},res=>{
+      res.once("end",()=>signal.removeEventListener("abort",cancel));
+      const stop=()=>res.destroy();
+      signal.addEventListener("abort",stop,{once:true});
+      res.once("close",()=>signal.removeEventListener("abort",stop));
+      if(signal.aborted) stop();
       if(res.statusCode===200 && res.headers["content-type"]==="audio/pcm")
         return resolve(Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>);
       res.resume();
