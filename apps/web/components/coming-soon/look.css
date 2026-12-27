@@ -49,6 +49,18 @@
   display: flow-root;
 }
 
+/* The export sets muted ink inline over the painted washes. */
+.tf-page #top h1 span,
+.tf-page #top h1 + p,
+.tf-page #top form ~ p,
+.tf-page section:has(.tf-inside) h2 + p {
+  color: var(--tp-ink) !important;
+}
+/* Match the heading on the closing band in both themes. */
+.tf-page #signin h2 + p {
+  color: inherit !important;
+}
+
 /* Petals, floating cards and waves stand still. What plays once still plays once. */
 .tf-page .tf-petal,
 .tf-page .tf-petal[class],
