@@ -10,7 +10,6 @@
 }
 .tf[data-tempo-flow]
   :is([data-component="RoomView"], [data-component="NewRoomForm"], [data-component="RoomList"]) {
-  overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr);
 }
 .tf[data-tempo-flow] [data-component="RoomList"] .tp-pagehead,
@@ -73,6 +72,7 @@
 }
 .tf[data-tempo-flow] .room-layout :is(.room-thread, .room-brief) > section {
   padding: 0;
+  border: 0;
 }
 .tf[data-tempo-flow] .room-message {
   display: flex;
@@ -83,13 +83,11 @@
 }
 .tf[data-tempo-flow] .room-message[data-sender="system"] {
   margin-inline-start: 44px;
+  color: var(--tp-ink-muted);
 }
 .tf[data-tempo-flow] .room-identity {
   display: grid;
   flex: 1 1 7rem;
-}
-.tf[data-tempo-flow] .room-actions {
-  flex-wrap: wrap;
 }
 .tf[data-tempo-flow] .room-mentions {
   max-height: 30dvh;
@@ -104,17 +102,13 @@
   align-items: start;
 }
 
-.tf[data-tempo-flow] :is(.room-layout, [data-component="NeedsYou"]) .room-request {
-  overflow-wrap: anywhere;
-}
-
 /* Keep the reading measure independent of the width available to the actions. */
 .tf[data-tempo-flow] :is(.room-layout, [data-component="RoomList"], [data-component="NewRoomForm"], [data-component="NeedsYou"]) {
   --room-label: max(17px, 1.0625rem * var(--tf-scale, 1));
   --room-reading: max(19px, 1.1875rem * var(--tf-scale, 1));
   overflow-wrap: anywhere;
 
-  & :is(.tp-small, .tp-xs, .tp-label, .quiet, [data-slot="badge"], [data-slot="item-actions"], code) {
+  & :is(.tp-small, .tp-xs, label.tp-label, legend, .quiet, [data-slot="badge"], [data-slot="item-actions"], code) {
     font-size: var(--room-label);
   }
 
@@ -136,15 +130,21 @@
     align-items: center;
   }
 
+  & .message-box :is(output small, button:has(.help-suffix) span, [role="alert"]) {
+    font-size: var(--room-label);
+  }
+
+  /* HelpDoor supplies its own inline 44px minimum after a failed send. */
+  & .message-box button:has(.help-suffix) {
+    min-block-size: 48px !important;
+  }
+
   & button.primary {
     min-block-size: 60px;
   }
 }
 
 /* The conversation sits directly on the sheet. Only the person's turns have a wash. */
-.tf[data-tempo-flow] .room-layout :is(.room-thread, .room-brief) > section {
-  border: 0;
-}
 .tf[data-tempo-flow] .room-message > div {
   min-inline-size: 0;
 }
@@ -162,9 +162,6 @@
   border-end-end-radius: 8px;
   box-shadow: inset 0 1px var(--tp-edge-light);
 }
-.tf[data-tempo-flow] .room-message[data-sender="system"] {
-  color: var(--tp-ink-muted);
-}
 .tf[data-tempo-flow] .room-actions > span {
   flex: 1 1 9rem;
 }
@@ -174,7 +171,7 @@
   text-align: start;
 }
 .tf[data-tempo-flow] .room-mentions [role="option"] > span,
-.tf[data-tempo-flow] [data-list="roles"] span {
+.tf[data-tempo-flow] .room-brief [data-list="roles"] span {
   max-inline-size: 100%;
 }
 
@@ -185,6 +182,10 @@
 .tf[data-tempo-flow] .room-request h3.tp-small {
   font-size: clamp(1.5rem, 3vw, 2rem);
   line-height: 1.2;
+}
+.tf[data-tempo-flow] .room-request details > code {
+  display: block;
+  margin-block-start: var(--tp-space-3);
 }
 .tf[data-tempo-flow] .room-change dt {
   color: var(--tp-ink-muted);
@@ -198,7 +199,7 @@
   color: var(--tp-accent);
 }
 .tf[data-tempo-flow] [data-component="NeedsYou"] .room-request > * {
-  margin-inline: clamp(0px, 2vw, 1.5rem);
+  margin-inline: clamp(0px, 3vw - 0.75rem, 1.5rem);
 }
 
 /* Counts sit below the description, away from the title's wrapping line. */
@@ -225,10 +226,10 @@
 .tf[data-tempo-flow]:is([data-screen="rooms"], [data-screen="room"]) main {
   container: rooms / inline-size;
 }
-@container rooms (min-width: 850px) {
+@container rooms (min-width: 700px) {
   .tf[data-tempo-flow] .room-layout,
   .tf[data-tempo-flow] [data-component="NewRoomForm"] {
-    grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%);
+    grid-template-columns: minmax(0, 1fr) minmax(16.5rem, 28%);
     column-gap: var(--tp-space-6);
     align-items: start;
   }
@@ -247,6 +248,7 @@
   }
   .tf[data-tempo-flow] .room-thread {
     grid-column: 1;
+    row-gap: var(--tp-space-6);
   }
   .tf[data-tempo-flow] [data-component="NewRoomForm"] > fieldset {
     grid-column: 2;

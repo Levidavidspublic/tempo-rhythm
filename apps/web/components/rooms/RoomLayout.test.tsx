@@ -62,14 +62,22 @@ test("room turns follow the speaker and the first change gets a full row", async
     for (const width of [320, 960]) {
       await page.setViewportSize({ width, height: 800 });
       for (const dir of ["ltr", "rtl"]) {
-        await page.locator("main").evaluate((el, direction) => { el.dir = direction; }, dir);
+        await page.locator("main").evaluate((el, direction) => el.setAttribute("dir", direction), dir);
         const human = page.locator('[data-sender="human"]');
         const reply = page.locator('[data-sender="agent"] p');
         expect(await human.evaluate((el) => getComputedStyle(el).justifySelf)).toBe("end");
+        const endGap = await human.evaluate((el, direction) => {
+          const turn = el.getBoundingClientRect();
+          const log = el.closest("ol")!.getBoundingClientRect();
+          return direction === "rtl" ? turn.left - log.left : log.right - turn.right;
+        }, dir);
+        expect(Math.abs(endGap)).toBeLessThan(1);
         expect(await reply.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(19);
         expect(await page.locator("textarea").inputValue()).toBe("עוד רעיון");
         const first = page.locator(".room-request").first();
         expect(await first.evaluate((el) => el.clientWidth / el.closest("ul")!.clientWidth)).toBeGreaterThan(0.9);
+        expect(await first.locator("summary").evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(48);
+        expect(await first.locator(".primary").evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(60);
         await first.locator("summary").focus();
         await page.keyboard.press("Enter");
         expect(await first.locator("code").isVisible()).toBe(true);
