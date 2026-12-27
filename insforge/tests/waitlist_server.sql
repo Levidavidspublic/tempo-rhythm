@@ -1,4 +1,5 @@
 begin;
+set local role project_admin;
 do $$
 declare
   address constant text := 'fern@example.test';

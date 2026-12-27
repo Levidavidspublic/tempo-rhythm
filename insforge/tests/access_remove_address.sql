@@ -1,4 +1,5 @@
 begin;
+set local role project_admin;
 do $$
 declare
   boss uuid := gen_random_uuid();
