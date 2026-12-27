@@ -34,7 +34,7 @@ export type AreaWalk = {
 	/** The signed-in tester, and an approved tester who must never see their data. */
 	user: { id: string; email: string };
 	other: { id: string; email: string };
-	signInManual: () => Promise<string>;
+	signInManual: () => Promise<{ tab: Page; id: string }>;
 	signBackIn: (otherAccount?: boolean) => Promise<void>;
 	/** Opens a path and waits until the screen is ready. */
 	flow: (path: string) => Promise<void>;
@@ -770,8 +770,9 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		other,
 		async signInManual() {
 			const tester = "manual" + width;
-			await submit(page, await request(page, tester));
-			return server.users.get(tester)!.id;
+			const tab = await context();
+			await submit(tab, await request(tab, tester));
+			return { tab, id: server.users.get(tester)!.id };
 		},
 		async signBackIn(otherAccount = false) {
 			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
