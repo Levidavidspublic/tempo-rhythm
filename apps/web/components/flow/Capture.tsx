@@ -562,7 +562,7 @@ export function Capture() {
             </Button>
             {!mock && !showHelp && (
               <Button
-                className="primary"
+                className={Object.keys(pins).length ? undefined : "primary"}
                 disabled={!text.trim() || tooLong || sorting || !!sorted}
                 disabledReason={!text.trim() ? "Write something first." : ""}
                 onClick={trySort}

@@ -1092,6 +1092,7 @@ for (const width of [390, 1280]) {
       await cards.getByRole("button", { name: "Edit", exact: true }).first().click();
       const none = cards.getByRole("button", { name: "Accept 0" });
       await see(none).toHaveAccessibleDescription("Save or cancel the open edit first.");
+      await see(page.locator("button.primary")).toHaveText("Save and accept");
       await cards.getByRole("button", { name: "Cancel" }).click();
       await ticks.first().uncheck();
       await see(none).toHaveAccessibleDescription("Select a card to accept it.");
