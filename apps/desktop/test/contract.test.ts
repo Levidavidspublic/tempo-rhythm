@@ -35,4 +35,9 @@ describe("section 3 names", () => {
 		expect(text).toContain("setBadge");
 		expect(text).not.toContain("ipcRenderer.send");
 	});
+
+	test("updater uses the named autoUpdater export", () => {
+		const text = readFileSync(join(root, "core/runtime.ts"), "utf8");
+		expect(text).toContain('import { autoUpdater } from "electron-updater"');
+	});
 });
