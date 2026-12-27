@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { AgentNow, Update, UpdateSettings, Who } from "@/lib/updates/types";
 import { everyWords, since, stateWords, when } from "@/lib/updates/words";
-import { Button, Empty, Select, useFlow } from "./ui";
+import { Button, Empty, Loading, Problem, Select, useFlow } from "./ui";
 
 type Now = { agents: AgentNow[]; updates: Update[]; more: boolean; settings: UpdateSettings };
 const PAGE = 10;
@@ -32,7 +32,7 @@ export function AgentMap() {
 }
 
 function Agents() {
-  const { run } = useFlow();
+  const { run, go } = useFlow();
   const [now, setNow] = useState<Now>();
   const [lost, setLost] = useState(false);
   const [resting, setResting] = useState(PAGE);
@@ -101,52 +101,54 @@ function Agents() {
   return (
     <>
       {lost && (
-        <section>
-          <p role="alert">I couldn’t refresh this page.</p>
-          <Button onClick={() => void load()}>Try again</Button>
-        </section>
+        <Problem action={{ label: "Try again", onClick: load }}>I couldn’t refresh this page.</Problem>
       )}
-      <section className="updates-now" aria-busy={!now && !lost}>
-        {!now && !lost && <Empty>Looking for who is working…</Empty>}
-        {/* Hidden until the answer is here, so it is never said too early. */}
-        <div hidden={now?.agents.length !== 0}>
-          <Empty>No agents are working, and the next one shows up here when it starts.</Empty>
+      <div className="updates-layout">
+        <section className="updates-now" aria-busy={!now && !lost}>
+          {!now && !lost && <Loading retry={load}>Looking for who is working…</Loading>}
+          {/* Hidden until the answer is here, so it is never said too early. */}
+          <div hidden={now?.agents.length !== 0}>
+            <Empty>No agents are working, and you can start a job here.</Empty>
+          </div>
+          {now?.agents.length === 0 && (
+            <Button className="primary" onClick={() => go("jobs")}>
+              Open jobs
+            </Button>
+          )}
+          {rows.agents.length > 0 && <AgentRows agents={rows.agents} />}
+          {rows.more && (
+            <Button aria-label="Show older jobs and agents" onClick={() => setResting((n) => n + PAGE)}>
+              Show older
+            </Button>
+          )}
+        </section>
+        <div className="stack">
+          {now && (
+            <section className="updates-every">
+              <Select
+                label="How often should they tell you how it is going?"
+                items={everyWords}
+                value={String(now.settings.everyMinutes)}
+                onChange={(event) => {
+                  const every = Number(event.target.value);
+                  run(() => choose(every));
+                }}
+              />
+              <p className="quiet">
+                You always hear when agents start, need your yes or finish. For a team,
+                requests and results also come to Notifications.
+              </p>
+            </section>
+          )}
+          {now && now.updates.length > 0 && (
+            <section className="updates-said">
+              <h2>What they said</h2>
+              <Said updates={now.updates} />
+              {now.more && <Button onClick={() => run(showOlder)}>Show older</Button>}
+            </section>
+          )}
         </div>
-        {rows.agents.length > 0 && <AgentRows agents={rows.agents} />}
-        {rows.more && (
-          <Button
-            aria-label="Show older jobs and agents"
-            onClick={() => setResting((n) => n + PAGE)}
-          >
-            Show older
-          </Button>
-        )}
-      </section>
-      {now && (
-        <section className="updates-every">
-          <Select
-            label="How often should they tell you how it is going?"
-            items={everyWords}
-            value={String(now.settings.everyMinutes)}
-            onChange={(event) => {
-              const every = Number(event.target.value);
-              run(() => choose(every));
-            }}
-          />
-          <p className="quiet">
-            You always hear when they start, when they need your yes and when they are done. It stays
-            on this page. When two agents share a goal, a needed yes and the end also come to
-            Notifications.
-          </p>
-        </section>
-      )}
-      {now && now.updates.length > 0 && (
-        <section className="updates-said">
-          <h2>What they said</h2>
-          <Said updates={now.updates} />
-          {now.more && <Button onClick={() => run(showOlder)}>Show older</Button>}
-        </section>
-      )}
+      </div>
     </>
   );
 }
@@ -162,7 +164,7 @@ export function AgentRows({ agents }: { agents: AgentNow[] }) {
         return (
           <li key={`${who.kind}:${who.id}:${who.handle}`}>
             <Button
-              className="updates-row"
+              className="updates-row quiet-button"
               data-state={state}
               onClick={() => go(...opens(who))}
             >
