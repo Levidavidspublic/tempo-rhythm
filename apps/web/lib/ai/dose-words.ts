@@ -48,15 +48,20 @@ const SWEETS = "מייפל|שוקולד|תמרים|סוכר|אגבה|קרמל|ו
 // For classification only. Keep the whole surrounding sentence and a multi-digit number.
 export const readingDigits = (text: string) => text.replace(/\d{13,}/g, digits => digits.slice(0, 12));
 
-const NUMBER = "(?:\\d+(?:[.,:/]\\d+)*|(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L}))";
+const SPOKEN_NUMBER = "(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L})";
+const NUMBER = `(?:\\d+(?:[.,:/]\\d+)*|${SPOKEN_NUMBER})`;
+// Before a unit of measure only the number ending matters. Every numeric
+// chain ends in a digit preceded by a digit or separator, or is a single
+// digit with the original left context. Food quantities still use NUMBER.
+const NUMBER_END = `(?:\\d|${SPOKEN_NUMBER})`;
 export const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|half(?: an?)?)(?!\\w))";
 const QUOTE = `["'״“”„]{1,2}`;
 /** The units of a dose, in one list for every check. "מג" alone is one only behind a number, and is not the start of מג"ב. */
-export const [UNIT_EN, UNIT_HE] = ["mgs?|mcgs?|ug|(?:milli|micro)[ -]?gram(?:me)?s?|iu|international units?", `מ${QUOTE}ג|מק${QUOTE}ג|(?<=${NUMBER}[ -]?)מק?ג(?!${QUOTE}\\p{L})|(?:מי?לי?|מי?קרו)[ -]?גר(?:ם|מים)|יחב${QUOTE}ל|יחידות בינלאומיות`];
+export const [UNIT_EN, UNIT_HE] = ["mgs?|mcgs?|ug|(?:milli|micro)[ -]?gram(?:me)?s?|iu|international units?", `מ${QUOTE}ג|מק${QUOTE}ג|(?<=${NUMBER_END}[ -]?)מק?ג(?!${QUOTE}\\p{L})|(?:מי?לי?|מי?קרו)[ -]?גר(?:ם|מים)|יחב${QUOTE}ל|יחידות בינלאומיות`];
 /** Milk has these too, so they are an amount and never a name. */
 export const [ML_EN, ML_HE] = ["ml|milli(?:liter|litre)s?", `מ${QUOTE}ל|מיליליטר`];
 /** "20 mg" in all its spellings. It is a name by itself. */
-export const [AMOUNT_EN, AMOUNT_HE] = [`${NUMBER_EN}[ -]?(?:${UNIT_EN})`, `${NUMBER}[ -]?(?:${UNIT_HE})`];
+export const [AMOUNT_EN, AMOUNT_HE] = [`${NUMBER_EN}[ -]?(?:${UNIT_EN})`, `${NUMBER_END}[ -]?(?:${UNIT_HE})`];
 
 /** Words of a dose. They beat a sign and a thing. */
 export const STRONG = words(
