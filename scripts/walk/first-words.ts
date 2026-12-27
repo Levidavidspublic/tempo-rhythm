@@ -53,6 +53,18 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   expect((await db`select 1 from first_words where user_id=${id}`).length).toBe(0);
   expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(0);
 
+  await ready("/rooms");
+  await button("New room").click();
+  await page.getByLabel("Room name").fill("Garden room");
+  await page.getByRole("checkbox", { name: /Coach/ }).check();
+  await button("Create room").click();
+  const question = "@coach Plan a herb garden";
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill(question);
+  await button("Send").click();
+  await expect(page.getByText("To use Coach in this room, review how AI works in Settings → Privacy.")).toBeVisible();
+  await expect(page.getByText(question, { exact: true })).toBeVisible();
+  expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(0);
+
   await ready("/chat");
   const draft = page.locator("[data-component=Composer] textarea");
   await draft.fill("Plan my garden");
@@ -82,6 +94,34 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   expect((await db`select 1 from first_words where user_id=${id} and version=${VERSION}`).length).toBe(1);
   await ready("/tasks");
   await button("Plant basil").waitFor();
+
+  // An open tab cannot rely on its earlier answer after a version change.
+  await ready("/chat");
+  await draft.waitFor();
+  await db`update first_words set version='previous' where user_id=${id} and version=${VERSION}`;
+  await draft.fill("Plan my herb garden");
+  await button("Send").click();
+  const review = link("Review how AI works");
+  await review.click();
+  await yes.click();
+  await expect(draft).toHaveValue("Plan my herb garden");
+  await expect(review).toHaveCount(0);
+  await expect(page.getByText(/Review how AI works before/)).toHaveCount(0);
+  expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(0);
+
+  // A stale link must consult the server in case another tab accepted.
+  await db`update first_words set version='older' where user_id=${id} and version=${VERSION}`;
+  await button("Send").click();
+  await review.waitFor();
+  await db`select public.first_words(${id}, 'accept', ${VERSION})`;
+  await review.click();
+  await expect(review).toHaveCount(0);
+  await expect(draft).toBeVisible();
+  await expect(button("Continue without AI")).toHaveCount(0);
+  await expect(draft).toHaveValue("Plan my herb garden");
+  await button("Send").click();
+  await page.locator('[data-role=assistant] .tp-msg__text').last().waitFor();
+  expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(1);
 }
 
 // Keep the previous area's tab and its unsaved text untouched.

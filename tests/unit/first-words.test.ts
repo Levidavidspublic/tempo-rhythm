@@ -26,14 +26,27 @@ const db: Rpc = async (name, { op }) => {
 const ask = (message: string) => chatOp(u, { op: "ask", text: message }, { db, env: { AI_PROVIDER: "fake" } });
 counts("Coach", () => ask(text));
 counts("capture", () => capture({ u, op: "split", input: { text }, db }));
-counts("rooms", () => liveAdapters(u, db).builtin.send({
+const roomMessage = () => liveAdapters(u, db).builtin.send({
   contract: "tempo-room/v1", roomId: "room", to: "coach", from: { kind: "human", handle: "human" },
   verb: "chat", text, brief: null, history: [{ from: "human", text }], hop: 0,
 }, {
   signal: new AbortController().signal,
   agent: { id: "agent", room_id: "room", handle: "coach", display_name: "Coach", kind: "builtin",
     connection_ref: null, model_label: null, status: "idle", timeout_s: 30 },
-}));
+});
+counts("rooms", roomMessage);
+
+test("a room names the notice and keeps the message away from the model", async () => {
+  const read = spyOn(firstWordsStore, "read").mockResolvedValue({});
+  const model = spyOn(fake, "fakeChat");
+  try {
+    expect(await roomMessage()).toEqual({
+      kind: "error", text: "To use Coach in this room, review how AI works in Settings → Privacy.",
+    });
+    expect(model).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); model.mockRestore(); }
+});
+
 counts("jobs", () => jobs({ u, op: "start", input: { goal: text }, db }));
 counts("timer", () => jobsTick(Date.now(), db));
 counts("import into day plan", async () => {
