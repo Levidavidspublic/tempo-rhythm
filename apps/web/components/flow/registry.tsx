@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Dashboard } from "../dash/Dashboard";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -39,6 +40,8 @@ function Rooms() {
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
+    case "dashboard":
+      return <Dashboard />;
     case "today":
       return <Today />;
     case "dump":
