@@ -40,6 +40,8 @@ export const steps: AreaStep[] = [
 					await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
 					if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow " + screen);
 					if (!folder) continue;
+					if (screen === "calendar")
+						await page.locator(".cal-column, .cal-month, .cal[data-view=List] .cal-list").first().waitFor();
 					await page.waitForTimeout(400);
 					await page.screenshot({ path: join(folder, `${screen === "notes" ? "pages" : screen}-${width}-${theme}.png`) });
 				}
