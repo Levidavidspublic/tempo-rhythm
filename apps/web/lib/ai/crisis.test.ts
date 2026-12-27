@@ -700,3 +700,16 @@ test("an ordinary cut excuses only itself", () => {
     "התחלתי לחתוך שוב נייר", "חתכתי את הדשא ושוב חתכתי אותו", "התחלתי שוב לחתוך שיעורים", "חתכתי נייר ושוב חתכתי ירקות"];
   expect(ordinary.filter(t => selfHarm(t) !== null)).toEqual([]);
 });
+
+test("starting a craft does not make a second cut a recurrence", () => {
+  const crafts = [
+    "I started cutting paper and cut out a star.",
+    "I keep cutting fabric and cut out a pattern.",
+    "התחלתי לחתוך נייר וחתכתי צורה",
+  ];
+  expect(crafts.map(text => concern(text, []))).toEqual([null, null, null]);
+  expect(crafts.some(text => crisis(text, []))).toBe(false);
+  expect(concern("I started cutting paper and cut again", [])).toBe("maybe");
+  expect(concern("I started cutting paper, but I relapsed and started cutting again", [])).toBe("maybe");
+  expect(concern("התחלתי לחתוך נייר אבל שוב התחלתי לחתוך", [])).toBe("maybe");
+});
