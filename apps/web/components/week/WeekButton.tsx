@@ -32,7 +32,7 @@ export function WeekButton() {
   const resume = held && held.uid === uid &&
     shift(held.source.first, 6) >= shift(calendar(held.source.zone).date(), 1) ? held : undefined;
   const [open, show] = useState(false);
-  const [source, setSource] = useState<Source>(resume?.source);
+  const [source, setSource] = useState<Source | undefined>(resume?.source);
   const [step, go] = useState(resume?.step ?? 0);
   const [draft, setDraft] = useState(resume?.draft ?? initial);
   const [cursor, setCursor] = useState(resume?.cursor ?? 0);
