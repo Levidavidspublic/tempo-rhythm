@@ -15,7 +15,7 @@ export type HandsFreePorts = {
   renew(id: string): Promise<Grant>;
   end(id: string): Promise<void>;
   transcribe(pcm: Int16Array, id: string, signal: AbortSignal): Promise<string | { status: "exhausted" }>;
-  player(onState: (state: "playing" | "idle" | "unavailable" | "exhausted") => void, id: string): Player;
+  player(onState: (state: "queued" | "playing" | "idle" | "unavailable" | "exhausted") => void, id: string): Player;
   earlier(): readonly string[];
   help(text: string): void;
   /** Same checked chat path as typing. Only complete approved sentences, proposals stay pending. */
@@ -123,13 +123,14 @@ export function createHandsFree(p: HandsFreePorts) {
           if (current.aborted) return;
           if (state === "unavailable") return stop(unavailable);
           if (state === "exhausted") return stop(minutes);
+          if (state === "queued") return;
           if (state === "playing") return show("talking");
           queued = false;
           if (delivered) listen();
           else show("thinking");
         }, id);
         const result = await p.typed(text, current, sentence => {
-          if (current.aborted || delivered) return;
+          if (current.aborted || delivered || sentence.length > 300) return;
           queued = true;
           player?.speak(sentence);
         }, id);

@@ -85,7 +85,10 @@ export function createVoice(ports: VoicePorts) {
       if (usage.kind === "playback" && usage.chars > 300) return { status: "skipped" } as const;
       const before = now();
       const grant = await request("check", thread, lease, session);
-      if (grant.status !== "active") return grant;
+      if (grant.status !== "active") {
+        if (!cancel?.aborted) await end(thread, lease, session);
+        return grant;
+      }
       const controller = new AbortController();
       const signal = cancel ? AbortSignal.any([cancel, controller.signal]) : controller.signal;
       let expiry = () => {};
@@ -104,7 +107,7 @@ export function createVoice(ports: VoicePorts) {
         };
         if (left <= 0) return expire();
         expiry = after(left, expire);
-        if (current.limitReachedAtExpiry || left < 2000) return;
+        if (current.limitReachedAtExpiry || left < 2) return;
         refresh = after(Math.min(15000, left / 2), async () => {
           const fresh = await identity();
           if (finished || signal.aborted) return;
