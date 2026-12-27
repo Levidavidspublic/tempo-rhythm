@@ -8,7 +8,6 @@ import { isFakeMode } from "../../../ai/provider";
 import { calendar, dueWord } from "../../../insforge/flow/dates";
 import { type Input, type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql, refusedMedicine } from "./proposals";
-import { week } from "./week";
 
 type Picked = { id: string; minutes: number; why: string };
 
@@ -98,7 +97,6 @@ export const today: AreaHandler = async ({ u, op, input, db }) => {
   const zone = db === rpc ? (await headers()).get("x-tempo-zone") : null;
   const { browserZone: _ignored, picks: _untrusted, ...args } = input;
   if (zone) args.browserZone = zone;
-  if (op.startsWith("week.")) return week({ u, op, input: args, db });
   if (op === "suggest_day" && !isFakeMode(process.env)) {
     // SQL still owns the clock, availability, pending cards and the deterministic fallback.
     const picks = await pickTasks(db, u, args).catch(() => []);
