@@ -1,4 +1,34 @@
 begin;
+-- Exercise the shipped rollback and reinstall before the functional assertions.
+\ir ../undo/20270102120200_hands-free.sql
+do $$ begin
+  assert to_regprocedure('public.hands_free(uuid,text,uuid,uuid,text)') is null;
+end $$;
+\ir ../migrations/20270102120200_hands-free.sql
+savepoint full_call;
+do $$
+declare
+  person uuid;
+  thread uuid;
+  lease uuid;
+  stamp bigint;
+  grant_info jsonb;
+begin
+  select user_id into strict person from public.account_gate order by user_id limit 1;
+  update public.account_gate set approval_status='approved', is_active=true where user_id=person;
+  insert into public.conversations(user_id,created_at,updated_at) values(person,0,0) returning id into thread;
+  set local role project_admin;
+  grant_info := public.hands_free(person,'start',thread,null,'UTC');
+  lease := (grant_info->>'id')::uuid;
+  assert lease is not null and grant_info->>'ttlMs'='45000';
+  stamp := floor(extract(epoch from clock_timestamp())*1000);
+  update public.voice_leases set started_at=stamp-885000,last_renewal_at=stamp-15000 where id=lease;
+  grant_info := public.hands_free(person,'renew',thread,lease,'UTC');
+  assert (grant_info->>'ttlMs')::int between 1 and 15000;
+  assert grant_info->>'limitReachedAtExpiry'='true', 'the last grant must signal the call limit';
+  assert public.hands_free(person,'available',thread,null,'UTC')='{"status":"busy"}';
+end $$;
+rollback to full_call;
 do $$
 declare
   a uuid;
