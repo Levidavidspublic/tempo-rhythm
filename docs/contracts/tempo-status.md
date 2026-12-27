@@ -5,9 +5,9 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 ## FOR AMIT · 27 December, 14:00
 
 - **Done:** train 107 is in the work branch (guide, "Plan my day" base, agents side by side). Seven screens in the new style, the first phone app and the web app's package updates have passed their second look. All six areas of the security look are read.
-- **Being done:** train 110 is next on the desktop (repairs, the drawn helpers, "Plan my day with me"). Train 111 waits behind it with the new style and those screens. Eleven other rows are being built.
-- **Next:** part 1 for the live site: 11 open points from CodeRabbit's second read are repaired and in review. Then one push, one question, and the merge into preview. Parts 2 and 3 follow.
-- **Late:** train 109 was stopped for a wrong test (repaired, about 40 minutes lost). Part 1 needs a third read by CodeRabbit.
+- **Being done:** train 111 runs on the desktop: the repairs, the drawn helpers, "Plan my day with me", the new style, six new screens, the first phone app and the packages. About ten other rows are being built or checked.
+- **Next:** part 1 for the live site: the 11 points of CodeRabbit's second read are repaired and pushed (12:11), its third read is asked. When it approves: merge into preview. Parts 2 and 3 follow.
+- **Late:** trains 109 and 110 were stopped, each for one old test that no longer fitted (both repaired, about 80 minutes lost). Part 1 needs a third read by CodeRabbit.
 - **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
 - **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
 
@@ -24,7 +24,7 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 11:45 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 12:15 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -66,6 +66,11 @@ NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.m
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:15 (27 Dec) PART 1 (#2341) is pushed at a5e04664 and CodeRabbit is asked once (12:11). On the desktop: 5,718 tests, 94 database steps, 63 of them undone and applied again, 45 checks between two accounts, build and scans pass. NOT RUN: the long browser walk (its script comes with parts 2 and 3). All 11 threads are answered.
+  THE DATABASE STEPS OF PART 1 WERE TRIED ON REAL COPIES of the preview and the live database (last night's copies, opened on Amit's own desktop only): all 63 apply, all 63 go back, all 63 apply again, and no old table has fewer rows. This is conditions 4 and 5, tried early; a fresh copy is made again right before each release.
+  TRAIN 110 stopped at 12:06: an old walk step counted every card in Needs you, and there is one more kind now. Step repaired at 615528f (Grok PASS, walk green at both widths). Everything goes on as TRAIN 111 with thirteen branches, running since 12:10.
+  TRAIN 112 is being joined: own model, plans, fair share, first five minutes, data repairs, Memory.
+  Astra 12 percent of the week. Cloud Credits 35,065.
 11:45 (27 Dec) TRAIN 109 stopped at 11:19: one unit test compared a copy with the database after later steps had changed it. Order repaired (89a9a33a, Grok PASS). TRAIN 110 has the same three branches and one more, and is next on the desktop.
   TRAIN 111 is ready but for one join: style 647a95b, long inputs, leaving, phone app with packages, sign-in, front page, Habits, Rooms, Jobs, guide.
   PART 1 at e1092496: all five required checks pass. CodeRabbit's second read has 11 open points; both repair branches are in review.
