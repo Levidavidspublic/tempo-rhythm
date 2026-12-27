@@ -4,6 +4,7 @@
 // the real SQL is proved separately on local PGlite (see docs/status/tempo-prototype-20261221.md).
 import { describe, expect, test } from "bun:test";
 import type { NextRequest } from "next/server";
+import { CoachThread } from "../../apps/web/components/chat/CoachThread";
 import { UniversalChatView } from "../../apps/web/components/chat/UniversalChat";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
 import { CHUNK_MAX_CHARS, chunkText } from "../../apps/web/lib/sources/chunk";
@@ -196,6 +197,63 @@ describe("P07 upload chip", () => {
         })
       )
     );
+
+  function expectPicker(html: string) {
+    const input = html.match(/<input\b[^>]*\btype="file"[^>]*>/g);
+    expect(input).toHaveLength(1);
+    expect(input?.[0]).toContain("hidden");
+    expect(input?.[0]).toContain('accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp"');
+    expect(html).toContain("Add a file");
+  }
+
+  test("Universal Chat offers only supported file types when uploads are enabled", () => {
+    expectPicker(render({ onUpload: noop }));
+  });
+
+  test("Coach offers only supported file types outside practice", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(CoachThread, {
+          coach: {
+            storageKey: "test",
+            mock: false,
+            text: "",
+            write: noop,
+            panel: "add",
+            show: noop,
+            toggle: noop,
+            tools: () => null,
+            starters: () => null,
+            storageError: false,
+          },
+          history: null,
+          stopForHelp: () => false,
+          onNew: noop,
+          phase: "",
+          announcement: "",
+          limited: false,
+          failureCode: "",
+          stop: noop,
+          models: [{ id: "tempo-default", label: "", byok: false }],
+          model: "tempo-default",
+          intensity: "fast",
+          turns: [],
+          input: "",
+          busy: false,
+          error: null,
+          onModel: noop,
+          onIntensity: noop,
+          onInput: noop,
+          onSend: noop,
+          onUpload: noop,
+        })
+      )
+    );
+    expect(html).toContain('aria-label="Choose a file"');
+    expectPicker(html);
+  });
 
   test("shows the Add a file button and a chip per file", () => {
     const html = render({
