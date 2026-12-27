@@ -67,3 +67,19 @@ test("a block in any fence is whole or gone", () => {
     ["It costs ~~10~~ 8. And", "It costs ~~10~~ 8."],
   ]) expect([cut, wholeSentences(cut)]).toEqual([cut, whole]);
 });
+
+test("a fence closes within its own quotation and list item", () => {
+  for (const block of [
+    "~~~text\n> ~~~\nmore\n~~~",
+    "> ~~~text\n> > ~~~\n> more\n> ~~~~",
+    "- ~~~text\n  > ~~~\n  more\n  ~~~",
+    "1. Example\n   - Item\n     ~~~text\n     more\n     ~~~",
+    "> - ```text\n>   more\n>   ```",
+  ]) {
+    const answer = "Done.\n" + block;
+    expect(wholeSentences(answer)).toBe(answer);
+    expect(wholeSentences(answer.slice(0, answer.lastIndexOf("\n")))).toBe("Done." + (block.startsWith("1.") ? "\n1. Example\n   - Item" : ""));
+  }
+  for (const block of ["> ~~~\n> more\n~~~", "- ~~~\n  more\n~~~", "- ~~~\n  more\n- ~~~", "~~~\n    ~~~", "> ~~~\n> more\n> > ~~~"])
+    expect(wholeSentences("Done.\n" + block)).toBe("Done.");
+});
