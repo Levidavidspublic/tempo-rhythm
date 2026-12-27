@@ -1,0 +1,38 @@
+[data-theme="dark"] .tp-world-distance {
+  opacity: 0.28;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .tp-world-distance {
+    opacity: 0.28;
+  }
+}
+
+.tp-world-ripple {
+  position: absolute;
+  inset: -5px;
+  pointer-events: none;
+  border: 2px solid var(--tp-water);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+/* Only newly inserted elements move. Restoring motion cannot replay them. */
+@media (prefers-reduced-motion: no-preference) {
+  .tp-world-sheet:not([data-still="true"], [data-still="true"] *) {
+    transition: translate 220ms ease-out;
+
+    @starting-style {
+      translate: 0 16px;
+    }
+  }
+
+  .tp-world-ripple:not([data-still="true"], [data-still="true"] *) {
+    transition: opacity 360ms ease-out, scale 360ms ease-out;
+
+    @starting-style {
+      opacity: 0.9;
+      scale: 0.65;
+    }
+  }
+}
