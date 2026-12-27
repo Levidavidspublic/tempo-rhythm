@@ -17,20 +17,34 @@ export function FirstWords({ owner, children }: { owner: string; children: React
   const key = `tempo:manual:${owner}:${VERSION}`;
 
   useEffect(() => {
+    if (state !== "checking") return;
     let active = true;
     void checkNotice(owner).then(
       (yes) => {
         if (!active) return;
         let manual = false;
         try { manual = sessionStorage.getItem(key) === "1"; } catch { /* Ask again. */ }
-        set(yes ? "open" : manual ? "manual" : "ask");
+        if (yes) setReview(false);
+        set(yes ? "open" : manual && !review ? "manual" : "ask");
       },
       () => { if (active) set("error"); }
     );
     return () => { active = false; };
-  }, [owner, key]);
+  }, [owner, key, state, review]);
 
-  function manual() {
+  async function manual() {
+    // Another tab may already have confirmed while the notice was open.
+    set("saving");
+    const yes = await checkNotice(owner).catch(() => null);
+    if (yes) {
+      set("open");
+      setReview(false);
+      return;
+    }
+    if (yes === null && state !== "error") {
+      set("error");
+      return;
+    }
     try { sessionStorage.setItem(key, "1"); } catch { /* This visit only. */ }
     set("manual");
     setReview(false);
@@ -41,7 +55,7 @@ export function FirstWords({ owner, children }: { owner: string; children: React
     function navigate() {
       if (location.hash === "#first-words" && (state === "manual" || state === "open")) {
         setReview(true);
-        set("ask");
+        set("checking");
       } else return;
       history.replaceState(history.state, "", location.pathname + location.search);
     }
@@ -81,7 +95,9 @@ export function FirstWords({ owner, children }: { owner: string; children: React
                 <Button className="primary" disabled={state === "saving"} disabledReason="Saving your choice" onClick={accept}>
                   {state === "saving" ? "Saving…" : "I understand"}
                 </Button>
-                {state !== "saving" && <Button onClick={manual}>Continue without AI</Button>}
+                {state !== "saving" && (
+                  <Button onClick={manual}>{state === "error" ? "Continue to Tempo" : "Continue without AI"}</Button>
+                )}
               </>
             )}
           </main>
