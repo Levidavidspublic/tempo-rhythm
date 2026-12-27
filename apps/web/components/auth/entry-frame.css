@@ -137,3 +137,12 @@
     width: min(46%, 136px);
   }
 }
+
+[data-theme="dark"] [data-entry-frame] .entry-wave {
+  opacity: 1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) [data-entry-frame] .entry-wave {
+    opacity: 1;
+  }
+}
