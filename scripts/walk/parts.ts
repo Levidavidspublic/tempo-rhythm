@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
+import { historySteps } from "./history";
 
 const screens = ["today", "tasks", "chat", "notes", "jobs", "settings"];
 /** Only pictures. Their own walks check these. */
@@ -163,4 +164,5 @@ export const steps: AreaStep[] = [
 			).toBeFocused();
 		},
 	},
+	...historySteps,
 ];
