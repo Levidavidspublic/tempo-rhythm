@@ -24,7 +24,7 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Tempo Flow
   uninstallDisplayName: Tempo Flow
-  artifactName: TempoFlow-Setup-${version}.${ext}
+  artifactName: TempoFlow-Setup-${version}-${arch}.${ext}
 protocols:
   - name: Tempo
     schemes:
