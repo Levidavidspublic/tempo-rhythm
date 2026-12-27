@@ -27,14 +27,14 @@ function readDraft(raw: unknown, source: Source): Draft {
   return { ...d, extra };
 }
 
-// Called by the approved Today route. Only the session supplies u.
-export const week: AreaHandler = async ({ u, op, input, db }) => {
+// Called by the approved week route. Only the session supplies u.
+export const week: AreaHandler = async ({ u, op, input, db, request }) => {
   if (op === "week.undo") {
     if (typeof input.id !== "string" || !validId(input.id)) fail("validation");
     return flowSql(db, "flow_week", u, "undo", { id: input.id });
   }
   if (op !== "week.open" && op !== "week.accept") fail("validation");
-  const browserZone = input.browserZone ?? "UTC";
+  const browserZone = request?.headers.get("x-tempo-zone") ?? "UTC";
   const first = input.first;
   if (first !== undefined && (typeof first !== "string" || !validDay(first))) fail("validation");
   const snapshot = await flowSql(db, "flow_week", u, "open", { browserZone, first }) as Source;
