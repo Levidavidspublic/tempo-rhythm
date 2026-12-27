@@ -13,7 +13,7 @@ const split = `
 const capture = await timing("server/ops/flow/capture", "const items = [];" + split, true);
 const page = await timing("server/ops/flow/pages", `
   const noteId = "11111111-1111-4111-8111-111111111111";
-  await lib.pages({
+  const result = await lib.pages({
     u: "owner", op: "draft", input: { noteId, ask: "Tidy this" },
     db: async (name, args) => {
       if (name === "flow_pages") return { note: { id: noteId, title: "Garden", body: s } };
@@ -21,8 +21,8 @@ const page = await timing("server/ops/flow/pages", `
       return { proposals: args.a.items };
     },
   });
+  if (result.proposal?.payload?.before !== s) throw Error("Expected a complete page draft");
 `, true);
-
 
 const continued = await timing("server/ops/chat", `
   const history = Array.from({ length: 20 }, (_, i) => ({
