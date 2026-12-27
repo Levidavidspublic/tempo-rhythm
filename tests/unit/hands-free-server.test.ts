@@ -155,3 +155,27 @@ test("a missing renewal or hung model aborts work and settles the hold", async (
     expect(timers.size).toBe(0);
   }
 });
+
+test("late lease checks cannot rearm a finished operation", async () => {
+  const timers = new Map<number, () => void>();
+  const delayed = Promise.withResolvers<typeof active>();
+  const entered = Promise.withResolvers<void>();
+  let checks = 0;
+  let checking: void | Promise<void>;
+  const { voice } = setup({
+    now: () => 0,
+    after: (ms, fn) => { timers.set(ms, fn); return () => { timers.delete(ms); }; },
+    rpc: async () => {
+      if (++checks === 1) return active;
+      entered.resolve();
+      return delayed.promise;
+    },
+  });
+  await voice.run("thread", "call", { kind: "model" }, async () => {
+    checking = timers.get(15000)!();
+    await entered.promise;
+  });
+  delayed.resolve(active);
+  await checking!;
+  expect(timers.size).toBe(0);
+});
