@@ -207,7 +207,15 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const receipt = await allowed(given.userId, options.ledger.readReceipt).catch(() => null);
   if (receipt === null) throw new ProviderError("unavailable");
   if (!receipt) throw new NoticeRequired();
-  const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
+  // Estimate and send the same filtered snapshot for this call.
+  let filtered: ChatInput["messages"] | undefined;
+  const input: ChatInput = options.keepsMedicine ? given : {
+    ...given,
+    get messages() {
+      filtered ??= withoutMedicineIn(given.messages);
+      return filtered;
+    },
+  };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
