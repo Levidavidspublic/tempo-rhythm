@@ -232,6 +232,7 @@ test("only silence consumes idle time, including after a long reply and playback
   const h = setup({ ...c, typed: async (_, __, emit) => {
     emit("First");
     h.state()("idle");
+    expect(h.call.getSnapshot()).toBe("thinking");
     await c.advance(95000);
     emit("Second");
     return "ok";
@@ -253,9 +254,11 @@ test("only silence consumes idle time, including after a long reply and playback
 test("hung capture, transcription, answer and playback have separate bounds", async () => {
   for (const stage of ["capture", "audio", "reply", "player"]) {
     const c = clock();
+    const answered = Promise.withResolvers<void>();
     const h = setup({ ...c,
       transcribe: async () => stage === "audio" ? new Promise<string>(() => {}) : "hello",
       typed: async (_, __, emit) => {
+        answered.resolve();
         if (stage === "reply") return new Promise<"ok">(() => {});
         emit("Hi.");
         return "ok";
@@ -263,8 +266,10 @@ test("hung capture, transcription, answer and playback have separate bounds", as
     });
     await h.call.start();
     const finish = h.begin();
-    if (stage !== "capture") void finish(new Int16Array([1]));
-    await c.advance(stage === "capture" ? 30000 : stage === "audio" ? 60000 : 620000);
+    if (stage === "player") await finish(new Int16Array([1]));
+    else if (stage !== "capture") void finish(new Int16Array([1]));
+    if (stage === "reply") await answered.promise;
+    await c.advance(stage === "capture" ? 30000 : stage === "audio" ? 60000 : 600000);
     expect(h.events).toContain("off");
     expect(h.events).toContain("end call");
     expect(h.events.at(-1)).toContain("keep typing");

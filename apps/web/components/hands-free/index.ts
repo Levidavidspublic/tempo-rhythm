@@ -3,23 +3,23 @@ import { VOICE_CLIENT_LIMITS } from "../../lib/voice-runtime";
 import { MAX_VOICE_TEXT_UNITS } from "../coach/voice/voiceSession";
 
 type Mood = "idle" | "listening" | "thinking" | "talking" | "resting";
-type Grant = { status: "active"; id: string; ttlMs: number } | { status: "closed" | "exhausted" };
+type Grant = { status: "active"; id: string; ttlMs: number; limitReachedAtExpiry?: boolean } | { status: "closed" | "exhausted" };
 type Mic = { listen(): void; stop(): void };
 type Player = { speak(sentence: string): void; stop(): void };
 type Finish = (pcm: Int16Array) => Promise<void>;
 export type HandsFreePorts = {
-  available(): Promise<{ status: "available" | "closed" | "exhausted" }>;
+  available(): Promise<{ status: "available" | "busy" | "closed" | "exhausted" }>;
   /** Request permission only. Begin capture in listen, bind track/permission loss to lost. */
   openMic(signal: AbortSignal, beginSpeech: () => Finish, lost: () => void): Promise<Mic>;
   start(): Promise<Grant>;
   renew(id: string): Promise<Grant>;
   end(id: string): Promise<void>;
-  transcribe(pcm: Int16Array, id: string, signal: AbortSignal): Promise<string>;
-  player(onState: (state: "playing" | "idle" | "unavailable") => void, id: string): Player;
+  transcribe(pcm: Int16Array, id: string, signal: AbortSignal): Promise<string | { status: "exhausted" }>;
+  player(onState: (state: "playing" | "idle" | "unavailable" | "exhausted") => void, id: string): Player;
   earlier(): readonly string[];
   help(text: string): void;
   /** Same checked chat path as typing. Only complete approved sentences, proposals stay pending. */
-  typed(text: string, signal: AbortSignal, sentence: (value: string) => void, id: string): Promise<"ok" | "help">;
+  typed(text: string, signal: AbortSignal, sentence: (value: string) => void, id: string): Promise<"ok" | "help" | "exhausted">;
   notice(text: string): void;
   now?(): number;
   after?(ms: number, fn: () => void): () => void;
@@ -48,7 +48,7 @@ export function createHandsFree(p: HandsFreePorts) {
   let interrupt = () => {};
   let expiry = () => {};
   let heartbeat = () => {};
-  let idle = () => {};
+  let phaseTimer = () => {};
 
   function show(next: Mood) {
     mood = next;
@@ -60,7 +60,7 @@ export function createHandsFree(p: HandsFreePorts) {
     life.abort();
     expiry();
     heartbeat();
-    idle();
+    phaseTimer();
     interrupt();
     try { mic?.stop(); } finally {
       if (id) void p.end(id).catch(() => {});
@@ -69,9 +69,15 @@ export function createHandsFree(p: HandsFreePorts) {
     }
   }
 
-  function activity() {
-    idle();
-    idle = after(VOICE_CLIENT_LIMITS.idleMs, () => stop());
+  function bound(ms: number) {
+    phaseTimer();
+    phaseTimer = after(ms, () => stop(unavailable));
+  }
+
+  function listen() {
+    phaseTimer();
+    phaseTimer = after(VOICE_CLIENT_LIMITS.idleMs, () => stop());
+    show("listening");
   }
 
   function beginSpeech(): Finish {
@@ -87,32 +93,40 @@ export function createHandsFree(p: HandsFreePorts) {
       turn.abort();
       try { player?.stop(); } catch { /* Continue microphone cleanup. */ }
     };
-    activity();
+    bound(30000);
     show("listening");
     return async pcm => {
       if (finished || current.aborted) return discard(pcm);
       finished = true;
       try {
         if (!pcm.length || pcm.length > 480000) throw Error();
+        bound(60000);
         show("thinking");
         const wipe = () => { pcm.fill(0); };
         current.addEventListener("abort", wipe, { once: true });
-        const text = (await p.transcribe(pcm, id, current).finally(() => {
+        const transcript = await p.transcribe(pcm, id, current).finally(() => {
           wipe();
           current.removeEventListener("abort", wipe);
-        })).trim();
+        });
         if (current.aborted) return;
-        if (!text) return show("listening");
+        if (typeof transcript !== "string") return stop(minutes);
+        const text = transcript.trim();
+        if (!text) return listen();
         if (text.length > MAX_VOICE_TEXT_UNITS) throw Error();
         if (concern(text, p.earlier())) {
           stop();
           p.help(text);
           return;
         }
+        bound(600000);
         player = p.player(state => {
           if (current.aborted) return;
           if (state === "unavailable") return stop(unavailable);
-          show(state === "playing" ? "talking" : "listening");
+          if (state === "exhausted") return stop(minutes);
+          if (state === "playing") return show("talking");
+          queued = false;
+          if (delivered) listen();
+          else show("thinking");
         }, id);
         const result = await p.typed(text, current, sentence => {
           if (current.aborted || delivered) return;
@@ -122,7 +136,9 @@ export function createHandsFree(p: HandsFreePorts) {
         delivered = true;
         if (current.aborted) return;
         if (result === "help") stop();
-        else if (!queued) show("listening");
+        else if (result === "exhausted") stop(minutes);
+        else if (queued) bound(600000);
+        else listen();
       } catch {
         pcm.fill(0);
         if (!current.aborted) stop(unavailable);
@@ -142,10 +158,11 @@ export function createHandsFree(p: HandsFreePorts) {
       if (!result.id || (id && result.id !== id)) return stop(unavailable);
       id = result.id;
       const ttl = result.ttlMs - Math.floor(now() - before);
-      if (!Number.isInteger(ttl) || ttl <= 0 || ttl > 45000) return stop(unavailable);
+      const message = result.limitReachedAtExpiry === true ? minutes : unavailable;
+      if (!Number.isInteger(ttl) || ttl <= 0 || ttl > 45000) return stop(message);
       expiry();
-      expiry = after(ttl, () => stop(unavailable));
-      heartbeat = after(15000, grant);
+      expiry = after(ttl, () => stop(message));
+      if (!result.limitReachedAtExpiry) heartbeat = after(15000, grant);
     } catch { stop(unavailable); }
   }
 
@@ -155,6 +172,7 @@ export function createHandsFree(p: HandsFreePorts) {
     try {
       const check = await p.available();
       if (signal.aborted) return;
+      if (check.status === "busy") return stop("A call is still open. Stop it or try again in 45 seconds. You can keep typing.");
       if (check.status !== "available") return stop(check.status === "exhausted" ? minutes : unavailable);
       const opened = await p.openMic(signal, beginSpeech, () => stop(unavailable));
       if (signal.aborted) return opened.stop();
@@ -162,8 +180,7 @@ export function createHandsFree(p: HandsFreePorts) {
       expiry = after(15000, () => stop(unavailable));
       await grant();
       if (signal.aborted) return;
-      activity();
-      show("listening");
+      listen();
       mic.listen();
     } catch { stop(unavailable); }
   }
