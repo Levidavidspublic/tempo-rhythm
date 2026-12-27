@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-27 10:42 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 10:57 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,10 @@ NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.m
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+10:57 (27 Dec) PART 1 (#2341) is pushed at e1092496 and CodeRabbit is asked once (10:52). On the desktop: 5,704 tests, 94 database steps, 63 of them undone and applied again, 45 checks between two accounts, build and scans pass. NOT RUN: the long browser walk; its script comes with parts 2 and 3. All 12 threads are answered with the repairing commit.
+  security look done at d34969ba (all six areas), open serious findings: 9. Repairs are being built.
+  FOUND before testers: a person has to sign in again after 15 minutes, because the sign-in is not renewed. Crew C repairs it now, before its other rows.
+  TRAIN 109 runs on the desktop (crew-c/art, the repairs of part 1 for the work branch, plan-room). Next train: crew-b/look-signup e866487 (Opus PASS).
 10:42 (27 Dec) PART 1 (#2341): both repair branches passed their second look (cr1-data by Grok, cr1-words by Astra and Grok) and are joined, with the database step for a team of two agents in its place. A full step back of all December database steps and forward again passes with the saved data. The whole check on the desktop waits in line; then one push and one question to CodeRabbit.
   "Plan my day with me" (fix/tempo-plan-room 2282971) PASS by Astra: 13 own cases and 84 walk steps.
   TRAIN 108 waits: crew-c/art, the repairs of part 1 for the work branch, plan-room.
