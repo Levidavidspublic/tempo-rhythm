@@ -2,67 +2,77 @@
    Same --tp-* names as apps/web/app/globals.css so the app can switch values without renaming. */
 :root,
 [data-theme="light"] {
-  --tp-ground: #F7F3EA;
-  --tp-paper: #FBF9F4;
-  --tp-input: #FFFDF8;
-  --tp-sunken: #EFE8DA;
-  --tp-hover: #EDE6DA;
-  --tp-ink: #1C1B19;
-  --tp-ink-muted: #57514A;
-  --tp-ink-subtle: #6B645C;
-  --tp-line: #D9D0C1;
-  --tp-line-strong: #B9AE9C;
-  --tp-line-control: #877C6B;
-  --tp-accent: #1F3A5F;          /* wave indigo: one main action per screen, links, focus */
+  --tp-ground: #FFFFFF;
+  --tp-paper: #F5F9FF;
+  --tp-input: #FFFFFF;
+  --tp-sunken: #EAF3FF;
+  --tp-hover: #DCEBFF;
+  --tp-ink: #10234C;
+  --tp-ink-muted: #334D73;
+  --tp-ink-subtle: #41597B;
+  --tp-line: #C8DBF1;
+  --tp-line-strong: #99B8DC;
+  --tp-line-control: #577397;
+  --tp-accent: #1646A1;
   --tp-on-accent: #FFFFFF;
-  --tp-accent-wash: #E0E7EE;
-  --tp-seal: #B3362B;            /* logo seal, delete (with a word) */
+  --tp-accent-wash: #DEEEFF;
+  --tp-seal: #183B86;
   --tp-on-seal: #FFFFFF;
-  --tp-sakura: #B4436A;          /* small accents */
-  --tp-sakura-chip: #F7E1E8;
-  --tp-on-sakura-chip: #8E2F52;
-  --tp-sakura-wash: #F2C6CF;     /* decoration only */
-  --tp-wave-wash: #5B7FA6;       /* decoration only */
-  --tp-done: #3B6948;
-  --tp-done-wash: #E3EBDF;
-  --tp-danger: var(--tp-seal);
-  --tp-wood: #E9D3AE;            /* mascot */
-  --tp-wood-dark: #D2B183;
-  --tp-glass: rgba(251, 249, 244, 0.82);
-  --tp-glass-solid: #FBF9F4;
-  --tp-scrim: rgba(28, 27, 25, 0.28);
+  --tp-sakura: #2E4A97;
+  --tp-sakura-chip: #E3ECFF;
+  --tp-on-sakura-chip: #183675;
+  --tp-sakura-wash: #BFDFFF;
+  --tp-wave-wash: #42699D;
+  --tp-done: #005379;
+  --tp-done-wash: #DDF4FF;
+  --tp-danger: #98213E;
+  --tp-wood: #C2DDFA;
+  --tp-wood-dark: #82B1E4;
+  --tp-glass: rgba(245, 249, 255, 0.82);
+  --tp-glass-solid: #F5F9FF;
+  --tp-scrim: rgba(16, 35, 76, 0.28);
+  --tp-shade: #0A2250;
+  --tp-highlight: #FFFFFF;
+  --tp-wave-light: #92BDEB;
+  --tp-caution: #333C87;
+  --tp-caution-wash: #EAEFFF;
 }
 
 [data-theme="dark"] {
-  --tp-ground: #12161D;
-  --tp-paper: #1A202A;
-  --tp-input: #1E2531;
-  --tp-sunken: #0E1218;
-  --tp-hover: #232B37;
-  --tp-ink: #F2ECE2;
-  --tp-ink-muted: #B5AC9F;
-  --tp-ink-subtle: #9E9588;
-  --tp-line: #38332D;
-  --tp-line-strong: #5C554C;
-  --tp-line-control: #7F7669;
-  --tp-accent: #9DB7D8;
-  --tp-on-accent: #12161D;
-  --tp-accent-wash: #22314A;
-  --tp-seal: #E8806F;
-  --tp-on-seal: #12161D;
-  --tp-sakura: #E7A3B8;
-  --tp-sakura-chip: #3A2730;
-  --tp-on-sakura-chip: #F2C6CF;
-  --tp-sakura-wash: #3A2730;
-  --tp-wave-wash: #2A3A50;
-  --tp-done: #8FC09C;
-  --tp-done-wash: #1F2D23;
-  --tp-danger: var(--tp-seal);
-  --tp-wood: #C9B08A;
-  --tp-wood-dark: #A88C62;
-  --tp-glass: rgba(26, 32, 42, 0.86);
-  --tp-glass-solid: #1A202A;
-  --tp-scrim: rgba(0, 0, 0, 0.48);
+  --tp-ground: #09132A;
+  --tp-paper: #101F3B;
+  --tp-input: #152949;
+  --tp-sunken: #071127;
+  --tp-hover: #1A3359;
+  --tp-ink: #F1F7FF;
+  --tp-ink-muted: #C5DCF9;
+  --tp-ink-subtle: #B6CFF1;
+  --tp-line: #344F75;
+  --tp-line-strong: #59789F;
+  --tp-line-control: #90AFDA;
+  --tp-accent: #9BC8FF;
+  --tp-on-accent: #081832;
+  --tp-accent-wash: #173358;
+  --tp-seal: #A8D1FF;
+  --tp-on-seal: #081832;
+  --tp-sakura: #B4C6FF;
+  --tp-sakura-chip: #213459;
+  --tp-on-sakura-chip: #DCEAFF;
+  --tp-sakura-wash: #243D6D;
+  --tp-wave-wash: #789ECC;
+  --tp-done: #8EDBFF;
+  --tp-done-wash: #0B324A;
+  --tp-danger: #FFABBC;
+  --tp-wood: #C2DDFA;
+  --tp-wood-dark: #82B1E4;
+  --tp-glass: rgba(16, 31, 59, 0.86);
+  --tp-glass-solid: #101F3B;
+  --tp-scrim: rgba(2, 9, 27, 0.48);
+  --tp-shade: #02091B;
+  --tp-highlight: #FFFFFF;
+  --tp-wave-light: #395E92;
+  --tp-caution: #C0C7FF;
+  --tp-caution-wash: #252F54;
 }
 
 :root {
@@ -104,8 +114,8 @@
   --tp-radius-xl: 20px;
   --tp-radius-pill: 999px;
 
-  --tp-shadow-card: 0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
-  --tp-shadow-lift: 0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-shadow-card: 0 1px 2px color-mix(in srgb, var(--tp-shade) 5%, transparent), 0 4px 10px -8px color-mix(in srgb, var(--tp-shade) 16%, transparent);
+  --tp-shadow-lift: 0 2px 4px color-mix(in srgb, var(--tp-shade) 6%, transparent), 0 12px 28px -14px color-mix(in srgb, var(--tp-shade) 24%, transparent);
 
   --tp-touch: 44px;
   --tp-button-h: 48px;
