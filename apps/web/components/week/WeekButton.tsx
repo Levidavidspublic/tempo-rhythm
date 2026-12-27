@@ -29,6 +29,10 @@ function callWeek<T = Record<string, unknown>>(op: string, input: Record<string,
   return callFlow<T>("week", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
 }
 
+function focusQuestion(question: HTMLHeadingElement | null) {
+  question?.focus();
+}
+
 export function WeekButton() {
   const { uid, reload } = useFlow();
   const session = useContext(Drafts);
@@ -170,7 +174,19 @@ export function WeekButton() {
               {step === 2 && conflict ? (
                 <p role="alert">A fixed time now overlaps. Remove it or choose another time.</p>
               ) : error && <p role="alert">{error}</p>}
-              <h2 aria-live="polite">{questions[step]}</h2>
+              <h2
+                ref={focusQuestion}
+                tabIndex={-1}
+                aria-live="polite"
+                onBlur={event => {
+                  // A touch on the backdrop can leave keyboard focus on the page.
+                  const question = event.currentTarget;
+                  if (!event.relatedTarget) requestAnimationFrame(() => {
+                    if (question.isConnected && document.activeElement === document.body)
+                      question.focus({ preventScroll: true });
+                  });
+                }}
+              >{questions[step]}</h2>
               {step === 0 && (
                 <>
                   <p>From {w.day(source.first)} through {w.day(dates[6])}. You can pause and come back.</p>
