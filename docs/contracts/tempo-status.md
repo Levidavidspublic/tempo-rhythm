@@ -6,7 +6,7 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 
 - **Done:** train 107 is in the work branch (guide, "Plan my day" base, agents side by side). Seven screens in the new style, the first phone app and the web app's package updates have passed their second look. All six areas of the security look are read.
 - **Being done:** train 111 runs on the desktop: the repairs, the drawn helpers, "Plan my day with me", the new style, six new screens, the first phone app and the packages. About ten other rows are being built or checked.
-- **Next:** part 1 for the live site: the 11 points of CodeRabbit's second read are repaired and pushed (12:11), its third read is asked. When it approves: merge into preview. Parts 2 and 3 follow.
+- **Next:** part 1 for the live site: the 11 points of CodeRabbit's second read are repaired and pushed (12:11). Its third read found 5 smaller points in one file, now being repaired. When it approves: merge into preview. Parts 2 and 3 follow.
 - **Late:** trains 109 and 110 were stopped, each for one old test that no longer fitted (both repaired, about 80 minutes lost). Part 1 needs a third read by CodeRabbit.
 - **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
 - **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
@@ -24,8 +24,9 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 12:24 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 12:25 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
+PART 1 12:25: CodeRabbit's third read of a5e04664 asks for changes: one open repair and four points in its summary, all about ending or renewing an Executor connection, plus one question (answered). Crew C repairs them in one piece (fix/cr3-executor), in front of its other rows. A fourth read is needed after that.
 SHELLS 12:24: the five shell branches join without a conflict (shell-join 36e6b27e). Handed out: crew A row self-host-entry IN FRONT (new value TEMPO_SURFACE=self-host, the InsForge door only); crew B row headless (review, repairs, a real run in Docker); crew C row desktop (review, repairs, a lost typed note first). None of them is in the wave yet.
 TRAIN 112 12:24: every line true so far (5,925 tests, 96 steps, 47 fixtures, build), the walk runs.
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
