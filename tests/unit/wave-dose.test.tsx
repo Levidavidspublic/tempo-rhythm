@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 import { newBlockId } from "../../apps/web/lib/editor/markdown-model";
 import { followUps, helpPhrases, ordinaryReplies, roomNumbers } from "./help-phrases";
 // Tempo never tells anyone what to do with a dose. A fake model gives the bad answers; every test goes through the
