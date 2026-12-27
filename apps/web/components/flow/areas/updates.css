@@ -1,39 +1,63 @@
-/* Styles of the updates area only. flow.css can load after this file, so start each selector with
-   .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
-/* Rows with thin lines on the sheet itself: no box inside a box. */
-.tf[data-tempo-flow] :is(.updates-now, .updates-every, .updates-said) {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  padding: 0;
+/* The work takes the wide column. Settings and older words follow on narrow sheets. */
+.tf[data-tempo-flow] .updates-layout {
+  --update-note: max(17px, 1.0625rem * var(--tf-scale, 1));
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: clamp(24px, 4vw, 56px);
 }
-.tf[data-tempo-flow] :is(.updates-every, .updates-said) {
-  margin-block-start: 20px;
+.tf[data-tempo-flow] .updates-layout .updates-now {
+  flex: 2 1 32em;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+.tf[data-tempo-flow] .updates-layout > .stack {
+  flex: 1 1 16em;
+  gap: 2em;
+}
+.tf[data-tempo-flow] .updates-layout .updates-every {
+  padding-block-start: 0;
+  border-block-start: 0;
 }
 .tf[data-tempo-flow] :is(.updates-now, .updates-said) ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.tf[data-tempo-flow] :is(.updates-now, .updates-said) li {
+.tf[data-tempo-flow] :is(.updates-now, .updates-said) li + li {
   border-block-start: 1px solid var(--tp-line);
 }
-.tf[data-tempo-flow] :is(.updates-now, .updates-said) li:last-child {
-  border-block-end: 1px solid var(--tp-line);
+.tf[data-tempo-flow] .updates-layout :is(button, label, .quiet, .updates-open, .updates-state, time) {
+  font-size: var(--update-note);
 }
-.tf[data-tempo-flow] .updates-row {
+.tf[data-tempo-flow] .updates-layout button {
+  min-height: 48px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .updates-layout button.primary {
+  min-height: 60px;
+}
+.tf[data-tempo-flow] .updates-layout .updates-row,
+.tf[data-tempo-flow] .updates-said p {
+  font-size: max(19px, 1.1875rem * var(--tf-scale, 1));
+  line-height: 1.58;
+}
+.tf[data-tempo-flow] .updates-layout .updates-row {
   display: grid;
-  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: stretch;
-  gap: 4px;
+  gap: 0.4em;
   width: 100%;
-  padding: 14px 8px;
+  padding: 1em 0.5em;
   border: 0;
-  border-radius: 6px;
+  border-radius: 16px;
   text-align: start;
   font-weight: 400;
-  line-height: 1.45;
+}
+.tf[data-tempo-flow] .updates-row > span {
+  max-inline-size: 60ch;
 }
 .tf[data-tempo-flow] .updates-head,
 .tf[data-tempo-flow] .updates-open {
@@ -41,35 +65,39 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 2px 12px;
+  gap: 4px 12px;
 }
 .tf[data-tempo-flow] .updates-state {
   font-weight: 600;
-  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .updates-doing {
+  font: 500 1.45em / 1.2 var(--tp-font-serif);
+}
+.tf[data-tempo-flow] [data-state="needs_yes"] .updates-doing {
+  font-size: clamp(1.85em, 4vw, 3em);
+  line-height: 1.08;
+  margin-block: 0.2em;
 }
 .tf[data-tempo-flow] [data-state="needs_yes"] .updates-state {
-  color: var(--tp-on-sakura-chip);
-  background: var(--tp-sakura-chip);
-  border-radius: 6px;
-  padding: 1px 10px;
+  color: var(--tp-accent);
+  background: var(--tp-accent-wash);
+  border-radius: 99px;
+  padding: 2px 12px;
 }
 .tf[data-tempo-flow] [data-state="working"] .updates-state {
   color: var(--tp-done);
 }
-.tf[data-tempo-flow] .updates-doing {
-  font: 500 1.2em / 1.3 var(--tp-font-serif);
-}
+.tf[data-tempo-flow] .updates-row[data-state="resting"],
 .tf[data-tempo-flow] .updates-open,
 .tf[data-tempo-flow] .updates-said time {
-  font-size: 0.88em;
   color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] [data-state="resting"] .updates-doing {
+  font-size: 1.15em;
 }
 .tf[data-tempo-flow] .updates-open > :last-child {
   font-weight: 600;
   color: var(--tp-accent);
-}
-.tf[data-tempo-flow] .updates-every label {
-  max-width: 26em;
 }
 .tf[data-tempo-flow] .updates-said li {
   padding-block: 12px;
@@ -81,26 +109,4 @@
 .tf[data-tempo-flow] .job[tabindex="-1"]:focus {
   outline: 2px solid var(--tp-accent);
   outline-offset: 2px;
-}
-
-.tf[data-tempo-flow] .updates-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap);
-  align-items: start;
-}
-.tf[data-tempo-flow] .updates-layout .updates-now {
-  padding-block-start: 0;
-  border-block-start: 0;
-}
-@media (min-width: 64rem) {
-  .tf[data-tempo-flow] .updates-layout {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: calc(2 * var(--gap));
-  }
-  .tf[data-tempo-flow] .updates-layout .updates-every {
-    margin-block-start: 0;
-    padding-block-start: 0;
-    border-block-start: 0;
-  }
 }
