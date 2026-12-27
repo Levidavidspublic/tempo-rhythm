@@ -4,6 +4,7 @@ import React from "../../apps/web/node_modules/react";
 import { createRoot } from "../../apps/web/node_modules/react-dom/client";
 import { Dashboard } from "../../apps/web/components/dash/Dashboard";
 import { Context, type View } from "../../apps/web/components/flow/ui";
+import { reason } from "../../apps/web/lib/insforge/flow/contract";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 
 const root = createRoot(document.querySelector("fieldset")!);
@@ -49,8 +50,8 @@ function show(uid: string, status = "approved", busyDay = false) {
     run: async (write: () => Promise<unknown>) => {
       try {
         await write();
-      } catch {
-        root.render(<p>Sign in again</p>);
+      } catch (error) {
+        root.render(<p data-workspace-refusal={reason(error)}>Sign in again</p>);
       }
     },
     client: { account: async () => account },
