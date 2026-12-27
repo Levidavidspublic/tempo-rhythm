@@ -14,10 +14,12 @@ window.tempoShell?.notify(title, body)
 
 ## Quick capture
 
-The shell opens `/brain-dump?note=` and the captured text. The web app should read that query and put the text in the brain dump field:
+Quick capture is a shell window. It saves the note to Pages on the chosen server. The web app does not need a call for that.
+
+After the note is saved, the web app can show a desktop notice with the same reminder call:
 
 ```js
-const note = new URLSearchParams(window.location.search).get("note")
+window.tempoShell?.notify("Tempo Flow", "Saved to Pages.")
 ```
 
 The page still sees only `window.tempoShell`: `version`, `platform`, `notify(title, body)`, and `setBadge(count)`.
