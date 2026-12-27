@@ -148,3 +148,14 @@ test("reports the observed gap between adjacent PCM schedules", async () => {
   expect(gaps).toHaveLength(1);
   expect(gaps[0]).toBeGreaterThanOrEqual(0);
 });
+
+test("a silent approved unit continues but authorization denial ends the queue",async()=>{
+ const asked:string[]=[];
+ const player=createSpeechPlayer({request:async sentence=>{
+ asked.push(sentence);
+ return new Response(null,{status:sentence==="🙂"?205:403});
+ }});
+ player.speak("🙂");player.speak("Denied.");player.speak("Never.");
+ await delay(10);
+ expect(asked).toEqual(["🙂","Denied."]);
+});

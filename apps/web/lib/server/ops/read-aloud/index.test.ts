@@ -166,3 +166,26 @@ test("missing socket authorizes only funded browser fallback", async () => {
   });
   expect((await read("A", query, signal)).status).toBe(204);
 });
+
+test("checked notation becomes speech without opening files or links",async()=>{
+ const sentences=["It costs £20.","It costs ₪20.","Two + two = four.","2 × 3 is six.","Add ½ cup of water.","Use Next.js for this.","Open report.pdf first.","Book it on Booking.com.","Check the data: it is ready.","Do it Mon / Tue.","Tea w/ milk.","🇮🇱 Trip to Israel.","• Buy milk","Start → finish.","non‑breaking space","10:30.","42","€20","20°C","C#","🙂"];
+ const {read,words}=setup({...source,sentences});
+ for(const [index,sentence] of sentences.entries()){
+ const response=await read("A",{...query,index,sentence},signal);
+ expect(response.status).toBe(sentence==="🙂"?205:200);
+ await response.arrayBuffer();
+ }
+ expect(words).toContain("Open report dot pdf first.");
+ expect(words.slice(-3)).toEqual(["20 euros","20 degrees C","C sharp"]);
+ expect((await read("A",{...query,sentence:"🙂"},signal)).status).toBe(403);
+});
+
+test("replay uses the same approval, private consent and ledger without synthesis",async()=>{
+ for(const instance of [setup(source,false),setup(source,true,false),setup({...source,checked:false})])
+ expect((await instance.read("A",query,signal,"replay")).status).toBe(403);
+ const {read,spent,words}=setup();
+ expect((await read("B",query,signal,"replay")).status).toBe(403);
+ expect((await read("A",query,signal,"replay")).status).toBe(204);
+ expect(spent).toEqual([30000]);
+ expect(words).toEqual([]);
+});
