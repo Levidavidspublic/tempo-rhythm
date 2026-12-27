@@ -2,7 +2,8 @@
 // Read aloud (contract P10): play / stop on an answer with the browser's own speechSynthesis.
 // The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
-// this device only. Nothing here calls a server or a paid voice service.
+// this device only. Check the account on the server before asking the browser to speak.
+import { useVoiceCheck } from "../../lib/first-words-client";
 import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -258,6 +259,7 @@ export function ReadAloudButtonView({ playing, lang, onPlay, onStop }: ReadAloud
 
 /** Play / stop for one answer. Hidden when the browser has no speech support. */
 export function ReadAloudButton({ id, text }: { id: string; text: string }) {
+  const check = useVoiceCheck();
   const supported = useSpeechSupported();
   const lang = useSpeechLang();
   const playing = useSyncExternalStore(
@@ -270,7 +272,7 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
     <ReadAloudButtonView
       playing={playing}
       lang={lang}
-      onPlay={() => void speak(id, text, lang)}
+      onPlay={async () => { if (await check()) speak(id, text, lang); }}
       onStop={() => stopSpeaking()}
     />
   );
