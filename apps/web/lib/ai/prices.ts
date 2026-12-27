@@ -29,7 +29,7 @@ export type PriceLookup = {
 };
 
 export function priceFor(model: string): PriceLookup {
-  const info = MODEL_INFO[model];
+  const info = Object.hasOwn(MODEL_INFO, model) ? MODEL_INFO[model] : undefined;
   if (!info) {
     return { inPer1k: FALLBACK_PER_1K, outPer1k: FALLBACK_PER_1K, known: false, reasoning: true };
   }

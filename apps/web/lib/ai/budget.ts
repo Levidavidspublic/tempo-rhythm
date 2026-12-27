@@ -195,6 +195,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
   if (isFakeMode(deps.env)) {
+    input.signal?.throwIfAborted();
     // Nothing is spent, so the check and the row are one step, before the answer is made. The tokens are the estimate's,
     // and an agent account is charged the price of an unknown model, so its limit can be tried.
     const row = { userId: input.userId || null, app, provider: "fake", model: input.model ?? "fake" };

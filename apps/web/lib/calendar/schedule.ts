@@ -114,5 +114,9 @@ export function planTime(
   const date = first.date(at);
   const zone = date === day ? first : local(date);
   if (zone.date(at) !== date) return { conflict: first.timeZone };
+  // SQL resolves a repeated wall minute to its later occurrence in the plan zone.
+  const extra = bounds(zone, date).minutes - 1440;
+  if (extra > 0 && zone.time(at + extra * minute) === zone.time(at))
+    return { conflict: zone.timeZone };
   return { date, zone, startMinute: minutes(zone.time(at)) };
 }

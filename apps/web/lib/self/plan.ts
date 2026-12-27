@@ -16,6 +16,8 @@ export const MAX_MORNING = 4000;
 const MAX_SKILL_TEXT = 4000;
 const MIN_MINUTES = 5;
 const MAX_MINUTES = 120;
+/** Minutes between two items, as the prompt says. */
+const GAP = 5;
 const MINUTE = 60_000;
 
 const block = (name: string, rows: string[]) => [`<<<${name}`, ...(rows.length ? rows : ["(none)"]), `${name}>>>`].join("\n");
@@ -244,8 +246,8 @@ export function readPlan(answer: string, g: Given): Read {
       wrong("it does not lie inside one FREE time.");
       continue;
     }
-    if (out.items.some((o) => from < o.startsAtMs + o.minutes * MINUTE && to > o.startsAtMs)) {
-      wrong("it overlaps another item.");
+    if (out.items.some((o) => from < o.startsAtMs + (o.minutes + GAP) * MINUTE && to + GAP * MINUTE > o.startsAtMs)) {
+      wrong(`it overlaps another item, or there are less than ${GAP} minutes between them.`);
       continue;
     }
     const why = typeof row.why === "string" ? line(row.why, 1000).replace(/\s*\[[MKT]\d{1,2}\]/g, "") : "";

@@ -167,10 +167,18 @@ begin
     if a ? 'undo' then
       if fresh.local_date is distinct from d or fresh.until_ms<=stamp
         or fresh.until_ms is distinct from public.flow_proposal_int(a,'undo') then return '{"error":"expired"}'; end if;
-      update public.tasks t set due_at=x.due_at,updated_at=greatest(stamp,t.updated_at+1)
-        from jsonb_to_recordset(fresh.previous) x(id uuid,due_at bigint,version bigint)
-        where t.user_id=u and t.id=x.id and t.deleted_at is null and t.due_at is null and t.updated_at=x.version;
-      get diagnostics moved = row_count;
+      -- A still-live receipt may have been written before this rollback.
+      if exists(select from jsonb_array_elements(fresh.previous) item where item ? 'do_on') then
+        update public.tasks t set do_on=x.do_on,updated_at=greatest(stamp,t.updated_at+1)
+          from jsonb_to_recordset(fresh.previous) x(id uuid,do_on date,version bigint)
+          where t.user_id=u and t.id=x.id and t.deleted_at is null and t.do_on is null and x.do_on is not null and t.updated_at=x.version;
+        get diagnostics moved = row_count;
+      else
+        update public.tasks t set due_at=x.due_at,updated_at=greatest(stamp,t.updated_at+1)
+          from jsonb_to_recordset(fresh.previous) x(id uuid,due_at bigint,version bigint)
+          where t.user_id=u and t.id=x.id and t.deleted_at is null and t.due_at is null and t.updated_at=x.version;
+        get diagnostics moved = row_count;
+      end if;
       update public.today_fresh set previous='[]',until_ms=0 where user_id=u;
       return jsonb_build_object('moved',moved,'skipped',jsonb_array_length(fresh.previous)-moved);
     else

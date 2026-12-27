@@ -213,7 +213,8 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
   const texts = (v: unknown, max: number) =>
     Array.isArray(v) &&
     v.length <= max &&
-    v.every((s) => typeof s === "string" && s.length <= 2000);
+    // Longer is refused, not cut: the person would not see that words were lost.
+    v.every((s) => typeof s === "string" && clip(s, 10_000).length <= BRIEF_LIMITS.text);
   if (a.decisions != null) {
     if (!texts(a.decisions, BRIEF_LIMITS.decisions)) return null;
     edit.decisions = a.decisions as string[];
@@ -228,7 +229,7 @@ export function editFromInput(a: Record<string, unknown>): BriefEdit | null {
     for (const r of a.roles) {
       const x = r as { handle?: unknown; duty?: unknown } | null;
       if (!x || typeof x.handle !== "string" || typeof x.duty !== "string") return null;
-      if (!isBriefHandle(x.handle.replace(/^@/, "")) || x.duty.length > 2000) return null;
+      if (!isBriefHandle(x.handle.replace(/^@/, "")) || clip(x.duty, 10_000).length > BRIEF_LIMITS.duty) return null;
       roles.push({ handle: x.handle.replace(/^@/, ""), duty: x.duty });
     }
     edit.roles = roles;

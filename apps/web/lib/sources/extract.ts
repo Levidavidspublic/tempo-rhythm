@@ -35,13 +35,14 @@ const fail = (code: UploadErrorCode): Extracted => ({
   message: UPLOAD_MESSAGES[code],
 });
 
-/** File name without folders or control characters, cut to 200 characters. */
-export function cleanName(name: string): string {
+/** File name without folders or control characters. */
+function baseName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
   // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters on purpose
-  const clean = base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
-  return clean.slice(0, MAX_NAME_CHARS);
+  return base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
+/** The same, cut to 200 characters. */
+export const cleanName = (name: string): string => baseName(name).slice(0, MAX_NAME_CHARS);
 
 export function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
@@ -79,7 +80,7 @@ export function decodeText(bytes: Uint8Array): string | null {
 export function extractSource(name: string, size: number, bytes: Uint8Array): Extracted {
   if (size > MAX_UPLOAD_BYTES || bytes.byteLength > MAX_UPLOAD_BYTES) return fail("too_big");
   if (size === 0 || bytes.byteLength === 0) return fail("empty");
-  const ext = extensionOf(cleanName(name));
+  const ext = extensionOf(baseName(name));
   if (LATER_EXT.has(ext)) return fail("not_supported");
   if (IMAGE_EXT.has(ext)) {
     return looksLikeImage(ext, bytes)

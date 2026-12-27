@@ -32,7 +32,7 @@ begin
    return jsonb_build_object('ok',true);
  elsif op='spent_today' then
    return jsonb_build_object('usd',coalesce((select sum(cost_usd) from public.ai_usage
-     where app=coalesce(a->>'app','tempo') and day=today and not byok),0));
+     where app=coalesce(a->>'app','tempo') and day=today and not byok and provider<>'fake'),0));
  end if;
  raise invalid_parameter_value;
 end $$;
