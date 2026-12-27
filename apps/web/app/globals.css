@@ -16,22 +16,22 @@
 
 @theme {
   /* ---- Core palette ---------------------------------------- */
-  --color-ink: #131312;
-  --color-cream: #f3ebe2;
-  --color-cream-raised: #faf6f0;
-  --color-cream-deep: #ebe0d2;
-  --color-tempo-orange: #d97757;
-  --color-soft-orange: #e8a87c;
-  --color-dust-grey: #6b6864;
-  --color-dust-grey-soft: #9a968f;
-  --color-line: #d7cec2;
-  --color-line-soft: #e6ddd1;
+  --color-ink: var(--tp-ink);
+  --color-cream: var(--tp-ground);
+  --color-cream-raised: var(--tp-paper);
+  --color-cream-deep: var(--tp-sunken);
+  --color-tempo-orange: var(--tp-accent);
+  --color-soft-orange: var(--tp-seal);
+  --color-dust-grey: var(--tp-ink-muted);
+  --color-dust-grey-soft: var(--tp-ink-subtle);
+  --color-line: var(--tp-line);
+  --color-line-soft: var(--tp-line);
 
   /* ---- Semantic status colours ----------------------------- */
-  --color-moss: #4a7c59;
-  --color-brick: #c8553d;
-  --color-amber: #d4a44c;
-  --color-slate-blue: #6e88a7;
+  --color-moss: var(--tp-done);
+  --color-brick: var(--tp-danger);
+  --color-amber: var(--tp-caution);
+  --color-slate-blue: var(--tp-info);
 
   /* ---- Semantic surfaces → Tempo v3 tokens (DESIGN.md §2, §9) ----
      The --tp-* values below switch with data-theme, so these follow. */
@@ -95,13 +95,13 @@
   --color-glass-solid: var(--tp-glass-solid);
 
   /* ---- Marketing surfaces (dark strips on landing) --------- */
-  --color-mkt-dark-bg: #1e1d1b;
-  --color-mkt-dark-bg-2: #2a2826;
-  --color-mkt-dark-fg: #f7f0e8;
-  --color-mkt-dark-fg-muted: rgba(247, 240, 232, 0.75);
-  --color-mkt-dark-fg-subtle: rgba(247, 240, 232, 0.55);
-  --color-mkt-dark-border: rgba(247, 240, 232, 0.12);
-  --color-mkt-dark-bubble: rgba(247, 240, 232, 0.06);
+  --color-mkt-dark-bg: #09132A;
+  --color-mkt-dark-bg-2: #101F3B;
+  --color-mkt-dark-fg: #F1F7FF;
+  --color-mkt-dark-fg-muted: rgba(241, 247, 255, 0.75);
+  --color-mkt-dark-fg-subtle: rgba(241, 247, 255, 0.55);
+  --color-mkt-dark-border: rgba(241, 247, 255, 0.12);
+  --color-mkt-dark-bubble: rgba(241, 247, 255, 0.06);
 
   /* ---- Type scale ------------------------------------------ */
   --font-serif: var(--tp-font-serif);
@@ -129,16 +129,16 @@
   --radius-pill: 9999px;
 
   /* ---- Shadows (extreme restraint per brand doc) ----------- */
-  --shadow-whisper: 0 1px 1px 0 rgba(19, 19, 18, 0.04);
+  --shadow-whisper: 0 1px 1px 0 rgba(10, 34, 80, 0.04);
   --shadow-card:
-    0 1px 2px 0 rgba(19, 19, 18, 0.05), 0 0 0 1px rgba(19, 19, 18, 0.04);
+    0 1px 2px 0 rgba(10, 34, 80, 0.05), 0 0 0 1px rgba(10, 34, 80, 0.04);
   --shadow-lift:
-    0 6px 16px -8px rgba(19, 19, 18, 0.1),
-    0 0 0 1px rgba(19, 19, 18, 0.04);
+    0 6px 16px -8px rgba(10, 34, 80, 0.1),
+    0 0 0 1px rgba(10, 34, 80, 0.04);
   /* The parts in components/ui: resting on the paper, and floating above it. */
   --shadow-raise: var(--tp-shadow-raise);
   --shadow-float: var(--tp-shadow-lift);
-  --shadow-modal: 0 30px 60px -30px rgba(19, 19, 18, 0.35);
+  --shadow-modal: 0 30px 60px -30px rgba(10, 34, 80, 0.35);
 
   /* ---- Motion ---------------------------------------------- */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -220,52 +220,72 @@
   font-display: swap;
 }
 
+/* PROVISIONAL white and indigo. Edit day and explicit night here, then run bun scripts/sync-colours.ts. */
 :root {
   color-scheme: light;
 
   /* ---- Colour · light ------------------------------------- */
-  --tp-ground:        #F3EEE4;  /* parchment page ground */
-  --tp-paper:         #FBF9F4;  /* the "paper" page, cards */
-  --tp-sunken:        #EAE3D6;  /* rails, wells, inputs */
-  --tp-hover:         #EDE6DA;  /* row hover / selected wash */
-  --tp-ink:           #1B1916;  /* primary text */
-  --tp-ink-muted:     #57514A;  /* secondary text */
-  --tp-ink-subtle:    #6B645C;  /* tertiary text, ≥13px only */
-  --tp-line:          #D9D0C1;  /* hairlines, dividers */
-  --tp-line-strong:   #B9AE9C;  /* card edges (decorative) */
-  --tp-line-control:  #877C6B;  /* checkbox, input, button outlines (≥3:1) */
-  --tp-accent:        #A3461F;  /* one primary action + focus */
+  --tp-input: #FFFFFF;
+  --tp-card: #FDFEFF;
+  --tp-floating: #FFFFFF;
+  --tp-edge-light: #FFFFFF;
+  --tp-edge-dark: #BDCEE6;
+  --tp-well: #E3EFFD;
+  --tp-soft: #EAF3FF;
+  --tp-seal: #183B86;
+  --tp-on-seal: #FFFFFF;
+  --tp-sakura: #2E4A97;
+  --tp-sakura-chip: #E3ECFF;
+  --tp-on-sakura-chip: #183675;
+  --tp-sakura-wash: #BFDFFF;
+  --tp-wave-wash: #42699D;
+  --tp-wave-light: #92BDEB;
+  --tp-wood: #C2DDFA;
+  --tp-wood-dark: #82B1E4;
+  --tp-highlight: #FFFFFF;
+  --tp-shade: #0A2250;
+  --tp-ground:        #FFFFFF;  /* white page ground */
+  --tp-paper:         #F5F9FF;  /* the "paper" page, cards */
+  --tp-sunken:        #EAF3FF;  /* rails, wells, inputs */
+  --tp-hover:         #DCEBFF;  /* row hover / selected wash */
+  --tp-ink:           #10234C;  /* primary text */
+  --tp-ink-muted:     #334D73;  /* secondary text */
+  --tp-ink-subtle:    #41597B;  /* tertiary text, ≥13px only */
+  --tp-line:          #C8DBF1;  /* hairlines, dividers */
+  --tp-line-strong:   #99B8DC;  /* card edges (decorative) */
+  --tp-line-control:  #577397;  /* checkbox, input, button outlines (≥3:1) */
+  --tp-accent:        #1646A1;  /* one primary action + focus */
   --tp-on-accent:     #FFFFFF;
-  --tp-accent-wash:   #F3E2D6;  /* selected chip ground, never a large fill */
+  --tp-accent-wash:   #DEEEFF;  /* selected chip ground, never a large fill */
 
-  --tp-done:          #3B6948;  --tp-done-wash:    #E3EBDF;
-  --tp-info:          #36628C;  --tp-info-wash:    #E0E7EE;
-  --tp-caution:       #7E5A0C;  --tp-caution-wash: #F1E6CC;
-  --tp-danger:        #9E3B27;  --tp-danger-wash:  #F3DFD7;
+  --tp-done:          #005379;  --tp-done-wash:    #DDF4FF;
+  --tp-info:          #174C8D;  --tp-info-wash:    #E3F1FF;
+  --tp-caution:       #333C87;  --tp-caution-wash: #EAEFFF;
+  --tp-danger:        #98213E;  --tp-danger-wash:  #FFEDF2;
 
   /* glass — floating chrome only */
-  --tp-glass:         rgba(251, 249, 244, 0.82);
-  --tp-glass-solid:   #FBF9F4;
+  --tp-glass:         rgba(245, 249, 255, 0.82);
+  --tp-glass-solid:   #F5F9FF;
   --tp-glass-edge:    rgba(255, 255, 255, 0.70);
-  --tp-glass-line:    rgba(27, 25, 22, 0.10);
-  --tp-scrim:         rgba(27, 25, 22, 0.28);
+  --tp-glass-line:    rgba(16, 35, 76, 0.10);
+  --tp-scrim:         rgba(16, 35, 76, 0.28);
 
   /* ---- Elevation ------------------------------------------ */
-  --tp-shadow-whisper: 0 1px 1px rgba(27, 25, 22, 0.05);
-  --tp-shadow-card:    0 1px 2px rgba(27, 25, 22, 0.06), 0 4px 12px -8px rgba(27, 25, 22, 0.14), 0 0 0 1px rgba(27, 25, 22, 0.06);
-  --tp-shadow-float:   0 12px 32px -12px rgba(27, 25, 22, 0.22), 0 2px 6px -2px rgba(27, 25, 22, 0.08);
-  --tp-shadow-modal:   0 28px 64px -24px rgba(27, 25, 22, 0.36);
+  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 76, 0.05);
+  --tp-shadow-card:    0 1px 2px rgba(16, 35, 76, 0.06), 0 4px 12px -8px rgba(16, 35, 76, 0.14), 0 0 0 1px rgba(16, 35, 76, 0.06);
+  --tp-shadow-float:   0 12px 32px -12px rgba(16, 35, 76, 0.22), 0 2px 6px -2px rgba(16, 35, 76, 0.08);
+  --tp-shadow-modal:   0 28px 64px -24px rgba(16, 35, 76, 0.36);
   /* Depth, run 2 polish: ground < paper (ring + long soft drop) < cards on paper (border + short drop). */
-  --tp-shadow-paper:   0 1px 2px rgba(27, 25, 22, 0.05), 0 18px 40px -26px rgba(27, 25, 22, 0.28), 0 0 0 1px rgba(27, 25, 22, 0.07);
-  --tp-shadow-raise:   0 1px 2px rgba(27, 25, 22, 0.05), 0 4px 10px -8px rgba(27, 25, 22, 0.16);
-  --tp-shadow-lift:    0 2px 4px rgba(27, 25, 22, 0.06), 0 12px 28px -14px rgba(27, 25, 22, 0.24);
+  --tp-shadow-paper:   0 1px 2px rgba(16, 35, 76, 0.05), 0 18px 40px -26px rgba(16, 35, 76, 0.28), 0 0 0 1px rgba(16, 35, 76, 0.07);
+  --tp-shadow-raise:   0 1px 2px rgba(16, 35, 76, 0.05), 0 4px 10px -8px rgba(16, 35, 76, 0.16);
+  --tp-shadow-lift:    0 2px 4px rgba(16, 35, 76, 0.06), 0 12px 28px -14px rgba(16, 35, 76, 0.24);
   --tp-line-card:      color-mix(in srgb, var(--tp-line) 55%, var(--tp-line-strong));
   /* Faint paper grain on the ground only (never on paper, cards or text). Light flecks on the
      light ground, dark flecks on the dark one: the grain only moves the ground away from the
      text, so no pair drops below DESIGN.md §6. */
   --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.28'/%3E%3C/svg%3E");
   /* Empty-state art: one quiet line drawing in the icon set's 1.5 px stroke. */
-  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(107 100 92)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(65 89 123)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
 
   /* ---- Type families -------------------------------------- */
   --tp-font-serif: var(--font-newsreader), "Frank Ruhl Libre", "Iowan Old Style", Georgia, serif;
@@ -335,80 +355,118 @@
 /* ---- Colour · dark (chosen independently, not inverted) ---- */
 [data-theme="dark"] {
   color-scheme: dark;
-  --tp-ground:        #161412;
-  --tp-paper:         #201D1A;
-  --tp-sunken:        #110F0D;
-  --tp-hover:         #2A2622;
-  --tp-ink:           #F2ECE2;
-  --tp-ink-muted:     #B5AC9F;
-  --tp-ink-subtle:    #9E9588;
-  --tp-line:          #38332D;
-  --tp-line-strong:   #5C554C;
-  --tp-line-control:  #7F7669;
-  --tp-accent:        #EE9468;
-  --tp-on-accent:     #1B1916;
-  --tp-accent-wash:   #3A2A20;
+  --tp-input: #152949;
+  --tp-card: #172B4C;
+  --tp-floating: #203657;
+  --tp-edge-light: #456189;
+  --tp-edge-dark: #050E21;
+  --tp-well: #08172F;
+  --tp-soft: #1C3254;
+  --tp-seal: #A8D1FF;
+  --tp-on-seal: #081832;
+  --tp-sakura: #B4C6FF;
+  --tp-sakura-chip: #213459;
+  --tp-on-sakura-chip: #DCEAFF;
+  --tp-sakura-wash: #243D6D;
+  --tp-wave-wash: #789ECC;
+  --tp-wave-light: #395E92;
+  --tp-wood: #C2DDFA;
+  --tp-wood-dark: #82B1E4;
+  --tp-highlight: #FFFFFF;
+  --tp-shade: #02091B;
+  --tp-ground:        #09132A;
+  --tp-paper:         #101F3B;
+  --tp-sunken:        #071127;
+  --tp-hover:         #1A3359;
+  --tp-ink:           #F1F7FF;
+  --tp-ink-muted:     #C5DCF9;
+  --tp-ink-subtle:    #B6CFF1;
+  --tp-line:          #344F75;
+  --tp-line-strong:   #59789F;
+  --tp-line-control:  #90AFDA;
+  --tp-accent:        #9BC8FF;
+  --tp-on-accent:     #081832;
+  --tp-accent-wash:   #173358;
 
-  --tp-done:          #8FC09C;  --tp-done-wash:    #1F2D23;
-  --tp-info:          #94B8DA;  --tp-info-wash:    #1C2632;
-  --tp-caution:       #DDB45E;  --tp-caution-wash: #30281A;
-  --tp-danger:        #EE9A86;  --tp-danger-wash:  #35211C;
+  --tp-done:          #8EDBFF;  --tp-done-wash:    #0B324A;
+  --tp-info:          #A6D4FF;  --tp-info-wash:    #132D50;
+  --tp-caution:       #C0C7FF;  --tp-caution-wash: #252F54;
+  --tp-danger:        #FFABBC;  --tp-danger-wash:  #3B2038;
 
-  --tp-glass:         rgba(36, 33, 29, 0.86);
-  --tp-glass-solid:   #24211D;
+  --tp-glass:         rgba(16, 31, 59, 0.86);
+  --tp-glass-solid:   #101F3B;
   --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-  --tp-glass-line:    rgba(242, 236, 226, 0.10);
-  --tp-scrim:         rgba(0, 0, 0, 0.48);
+  --tp-glass-line:    rgba(241, 247, 255, 0.10);
+  --tp-scrim:         rgba(2, 9, 27, 0.48);
 
-  --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
-  --tp-shadow-card:    0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 16px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 236, 226, 0.06);
-  --tp-shadow-float:   0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
-  --tp-shadow-modal:   0 28px 64px -20px rgba(0, 0, 0, 0.70);
-  --tp-shadow-paper:   0 1px 2px rgba(0, 0, 0, 0.34), 0 22px 44px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(242, 236, 226, 0.07);
-  --tp-shadow-raise:   0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -10px rgba(0, 0, 0, 0.60);
-  --tp-shadow-lift:    0 2px 4px rgba(0, 0, 0, 0.40), 0 14px 30px -14px rgba(0, 0, 0, 0.68);
+  --tp-shadow-whisper: 0 1px 1px rgba(2, 9, 27, 0.30);
+  --tp-shadow-card:    0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 16px -10px rgba(2, 9, 27, 0.55), 0 0 0 1px rgba(241, 247, 255, 0.06);
+  --tp-shadow-float:   0 16px 36px -12px rgba(2, 9, 27, 0.60), 0 0 0 1px rgba(241, 247, 255, 0.06);
+  --tp-shadow-modal:   0 28px 64px -20px rgba(2, 9, 27, 0.70);
+  --tp-shadow-paper:   0 1px 2px rgba(2, 9, 27, 0.34), 0 22px 44px -24px rgba(2, 9, 27, 0.72), 0 0 0 1px rgba(241, 247, 255, 0.07);
+  --tp-shadow-raise:   0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 14px -10px rgba(2, 9, 27, 0.60);
+  --tp-shadow-lift:    0 2px 4px rgba(2, 9, 27, 0.40), 0 14px 30px -14px rgba(2, 9, 27, 0.68);
   --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
-  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(158 149 136)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+  --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(182 207 241)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
 }
 
 /* ---- System fallback: no stored theme, OS asks for dark ---- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --tp-ground:        #161412;
-    --tp-paper:         #201D1A;
-    --tp-sunken:        #110F0D;
-    --tp-hover:         #2A2622;
-    --tp-ink:           #F2ECE2;
-    --tp-ink-muted:     #B5AC9F;
-    --tp-ink-subtle:    #9E9588;
-    --tp-line:          #38332D;
-    --tp-line-strong:   #5C554C;
-    --tp-line-control:  #7F7669;
-    --tp-accent:        #EE9468;
-    --tp-on-accent:     #1B1916;
-    --tp-accent-wash:   #3A2A20;
+    --tp-input: #152949;
+    --tp-card: #172B4C;
+    --tp-floating: #203657;
+    --tp-edge-light: #456189;
+    --tp-edge-dark: #050E21;
+    --tp-well: #08172F;
+    --tp-soft: #1C3254;
+    --tp-seal: #A8D1FF;
+    --tp-on-seal: #081832;
+    --tp-sakura: #B4C6FF;
+    --tp-sakura-chip: #213459;
+    --tp-on-sakura-chip: #DCEAFF;
+    --tp-sakura-wash: #243D6D;
+    --tp-wave-wash: #789ECC;
+    --tp-wave-light: #395E92;
+    --tp-wood: #C2DDFA;
+    --tp-wood-dark: #82B1E4;
+    --tp-highlight: #FFFFFF;
+    --tp-shade: #02091B;
+    --tp-ground:        #09132A;
+    --tp-paper:         #101F3B;
+    --tp-sunken:        #071127;
+    --tp-hover:         #1A3359;
+    --tp-ink:           #F1F7FF;
+    --tp-ink-muted:     #C5DCF9;
+    --tp-ink-subtle:    #B6CFF1;
+    --tp-line:          #344F75;
+    --tp-line-strong:   #59789F;
+    --tp-line-control:  #90AFDA;
+    --tp-accent:        #9BC8FF;
+    --tp-on-accent:     #081832;
+    --tp-accent-wash:   #173358;
 
-    --tp-done:          #8FC09C;  --tp-done-wash:    #1F2D23;
-    --tp-info:          #94B8DA;  --tp-info-wash:    #1C2632;
-    --tp-caution:       #DDB45E;  --tp-caution-wash: #30281A;
-    --tp-danger:        #EE9A86;  --tp-danger-wash:  #35211C;
+    --tp-done:          #8EDBFF;  --tp-done-wash:    #0B324A;
+    --tp-info:          #A6D4FF;  --tp-info-wash:    #132D50;
+    --tp-caution:       #C0C7FF;  --tp-caution-wash: #252F54;
+    --tp-danger:        #FFABBC;  --tp-danger-wash:  #3B2038;
 
-    --tp-glass:         rgba(36, 33, 29, 0.86);
-    --tp-glass-solid:   #24211D;
+    --tp-glass:         rgba(16, 31, 59, 0.86);
+    --tp-glass-solid:   #101F3B;
     --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-    --tp-glass-line:    rgba(242, 236, 226, 0.10);
-    --tp-scrim:         rgba(0, 0, 0, 0.48);
+    --tp-glass-line:    rgba(241, 247, 255, 0.10);
+    --tp-scrim:         rgba(2, 9, 27, 0.48);
 
-    --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
-    --tp-shadow-card:    0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 16px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 236, 226, 0.06);
-    --tp-shadow-float:   0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
-    --tp-shadow-modal:   0 28px 64px -20px rgba(0, 0, 0, 0.70);
-    --tp-shadow-paper:   0 1px 2px rgba(0, 0, 0, 0.34), 0 22px 44px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(242, 236, 226, 0.07);
-    --tp-shadow-raise:   0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -10px rgba(0, 0, 0, 0.60);
-    --tp-shadow-lift:    0 2px 4px rgba(0, 0, 0, 0.40), 0 14px 30px -14px rgba(0, 0, 0, 0.68);
+    --tp-shadow-whisper: 0 1px 1px rgba(2, 9, 27, 0.30);
+    --tp-shadow-card:    0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 16px -10px rgba(2, 9, 27, 0.55), 0 0 0 1px rgba(241, 247, 255, 0.06);
+    --tp-shadow-float:   0 16px 36px -12px rgba(2, 9, 27, 0.60), 0 0 0 1px rgba(241, 247, 255, 0.06);
+    --tp-shadow-modal:   0 28px 64px -20px rgba(2, 9, 27, 0.70);
+    --tp-shadow-paper:   0 1px 2px rgba(2, 9, 27, 0.34), 0 22px 44px -24px rgba(2, 9, 27, 0.72), 0 0 0 1px rgba(241, 247, 255, 0.07);
+    --tp-shadow-raise:   0 1px 2px rgba(2, 9, 27, 0.32), 0 6px 14px -10px rgba(2, 9, 27, 0.60);
+    --tp-shadow-lift:    0 2px 4px rgba(2, 9, 27, 0.40), 0 14px 30px -14px rgba(2, 9, 27, 0.68);
     --tp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.22'/%3E%3C/svg%3E");
-    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(158 149 136)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
+    --tp-empty-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='rgb(182 207 241)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h10l6 6v18H9z'/%3E%3Cpath d='M19 4v6h6'/%3E%3Cpath d='M12.5 15h9M12.5 19h9M12.5 23h5.5'/%3E%3C/svg%3E");
   }
 }
 
@@ -445,15 +503,15 @@
 
 /* ---- Dark mode (data attribute driven, user override wins) - */
 [data-theme="dark"] {
-  --color-mkt-dark-bg: #1f1e1c;
-  --color-mkt-dark-bg-2: #26241f;
-  --color-mkt-dark-fg: #f3ebe2;
+  --color-mkt-dark-bg: #09132A;
+  --color-mkt-dark-bg-2: #101F3B;
+  --color-mkt-dark-fg: #F1F7FF;
 
-  --shadow-whisper: 0 1px 1px 0 rgba(0, 0, 0, 0.22);
+  --shadow-whisper: 0 1px 1px 0 rgba(2, 9, 27, 0.22);
   --shadow-card:
-    0 1px 2px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    0 1px 2px 0 rgba(2, 9, 27, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-lift:
-    0 6px 20px -8px rgba(0, 0, 0, 0.55),
+    0 6px 20px -8px rgba(2, 9, 27, 0.55),
     0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
@@ -837,4 +895,98 @@
   ) {
     font-size: 1rem !important;
   }
+}
+
+/* Generated fixed theme references for independently themed surfaces. */
+:root {
+  --tp-day-input: #FFFFFF;
+  --tp-day-card: #FDFEFF;
+  --tp-day-floating: #FFFFFF;
+  --tp-day-edge-light: #FFFFFF;
+  --tp-day-edge-dark: #BDCEE6;
+  --tp-day-well: #E3EFFD;
+  --tp-day-soft: #EAF3FF;
+  --tp-day-seal: #183B86;
+  --tp-day-on-seal: #FFFFFF;
+  --tp-day-sakura: #2E4A97;
+  --tp-day-sakura-chip: #E3ECFF;
+  --tp-day-on-sakura-chip: #183675;
+  --tp-day-sakura-wash: #BFDFFF;
+  --tp-day-wave-wash: #42699D;
+  --tp-day-wave-light: #92BDEB;
+  --tp-day-wood: #C2DDFA;
+  --tp-day-wood-dark: #82B1E4;
+  --tp-day-highlight: #FFFFFF;
+  --tp-day-shade: #0A2250;
+  --tp-day-ground: #FFFFFF;
+  --tp-day-paper: #F5F9FF;
+  --tp-day-sunken: #EAF3FF;
+  --tp-day-hover: #DCEBFF;
+  --tp-day-ink: #10234C;
+  --tp-day-ink-muted: #334D73;
+  --tp-day-ink-subtle: #41597B;
+  --tp-day-line: #C8DBF1;
+  --tp-day-line-strong: #99B8DC;
+  --tp-day-line-control: #577397;
+  --tp-day-accent: #1646A1;
+  --tp-day-on-accent: #FFFFFF;
+  --tp-day-accent-wash: #DEEEFF;
+  --tp-day-done: #005379;
+  --tp-day-done-wash: #DDF4FF;
+  --tp-day-info: #174C8D;
+  --tp-day-info-wash: #E3F1FF;
+  --tp-day-caution: #333C87;
+  --tp-day-caution-wash: #EAEFFF;
+  --tp-day-danger: #98213E;
+  --tp-day-danger-wash: #FFEDF2;
+  --tp-day-glass: rgba(245, 249, 255, 0.82);
+  --tp-day-glass-solid: #F5F9FF;
+  --tp-day-glass-edge: rgba(255, 255, 255, 0.70);
+  --tp-day-glass-line: rgba(16, 35, 76, 0.10);
+  --tp-day-scrim: rgba(16, 35, 76, 0.28);
+  --tp-night-input: #152949;
+  --tp-night-card: #172B4C;
+  --tp-night-floating: #203657;
+  --tp-night-edge-light: #456189;
+  --tp-night-edge-dark: #050E21;
+  --tp-night-well: #08172F;
+  --tp-night-soft: #1C3254;
+  --tp-night-seal: #A8D1FF;
+  --tp-night-on-seal: #081832;
+  --tp-night-sakura: #B4C6FF;
+  --tp-night-sakura-chip: #213459;
+  --tp-night-on-sakura-chip: #DCEAFF;
+  --tp-night-sakura-wash: #243D6D;
+  --tp-night-wave-wash: #789ECC;
+  --tp-night-wave-light: #395E92;
+  --tp-night-wood: #C2DDFA;
+  --tp-night-wood-dark: #82B1E4;
+  --tp-night-highlight: #FFFFFF;
+  --tp-night-shade: #02091B;
+  --tp-night-ground: #09132A;
+  --tp-night-paper: #101F3B;
+  --tp-night-sunken: #071127;
+  --tp-night-hover: #1A3359;
+  --tp-night-ink: #F1F7FF;
+  --tp-night-ink-muted: #C5DCF9;
+  --tp-night-ink-subtle: #B6CFF1;
+  --tp-night-line: #344F75;
+  --tp-night-line-strong: #59789F;
+  --tp-night-line-control: #90AFDA;
+  --tp-night-accent: #9BC8FF;
+  --tp-night-on-accent: #081832;
+  --tp-night-accent-wash: #173358;
+  --tp-night-done: #8EDBFF;
+  --tp-night-done-wash: #0B324A;
+  --tp-night-info: #A6D4FF;
+  --tp-night-info-wash: #132D50;
+  --tp-night-caution: #C0C7FF;
+  --tp-night-caution-wash: #252F54;
+  --tp-night-danger: #FFABBC;
+  --tp-night-danger-wash: #3B2038;
+  --tp-night-glass: rgba(16, 31, 59, 0.86);
+  --tp-night-glass-solid: #101F3B;
+  --tp-night-glass-edge: rgba(255, 255, 255, 0.07);
+  --tp-night-glass-line: rgba(241, 247, 255, 0.10);
+  --tp-night-scrim: rgba(2, 9, 27, 0.48);
 }

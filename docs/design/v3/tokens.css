@@ -1,5 +1,5 @@
 /* ============================================================
-   Tempo v3 — design tokens (single source of truth)
+   Tempo v3 — design tokens (mirror of apps/web/app/globals.css)
    Every colour, type, space, radius, elevation and motion value
    lives here. tempo.css and screens only reference var(--tp-*).
    Maps 1:1 to Tailwind v4 @theme (see DESIGN.md §9).
@@ -22,37 +22,37 @@
   color-scheme: light;
 
   /* ---- Colour · light ------------------------------------- */
-  --tp-ground:        #F3EEE4;  /* parchment page ground */
-  --tp-paper:         #FBF9F4;  /* the "paper" page, cards */
-  --tp-sunken:        #EAE3D6;  /* rails, wells, inputs */
-  --tp-hover:         #EDE6DA;  /* row hover / selected wash */
-  --tp-ink:           #1B1916;  /* primary text */
-  --tp-ink-muted:     #57514A;  /* secondary text */
-  --tp-ink-subtle:    #6B645C;  /* tertiary text, ≥13px only */
-  --tp-line:          #D9D0C1;  /* hairlines, dividers */
-  --tp-line-strong:   #B9AE9C;  /* card edges (decorative) */
-  --tp-line-control:  #877C6B;  /* checkbox, input, button outlines (≥3:1) */
-  --tp-accent:        #A3461F;  /* one primary action + focus */
+  --tp-ground:        #FFFFFF;  /* white page ground */
+  --tp-paper:         #F5F9FF;  /* the "paper" page, cards */
+  --tp-sunken:        #EAF3FF;  /* rails, wells, inputs */
+  --tp-hover:         #DCEBFF;  /* row hover / selected wash */
+  --tp-ink:           #10234C;  /* primary text */
+  --tp-ink-muted:     #334D73;  /* secondary text */
+  --tp-ink-subtle:    #41597B;  /* tertiary text, ≥13px only */
+  --tp-line:          #C8DBF1;  /* hairlines, dividers */
+  --tp-line-strong:   #99B8DC;  /* card edges (decorative) */
+  --tp-line-control:  #577397;  /* checkbox, input, button outlines (≥3:1) */
+  --tp-accent:        #1646A1;  /* one primary action + focus */
   --tp-on-accent:     #FFFFFF;
-  --tp-accent-wash:   #F3E2D6;  /* selected chip ground, never a large fill */
+  --tp-accent-wash:   #DEEEFF;  /* selected chip ground, never a large fill */
 
-  --tp-done:          #3B6948;  --tp-done-wash:    #E3EBDF;
-  --tp-info:          #36628C;  --tp-info-wash:    #E0E7EE;
-  --tp-caution:       #7E5A0C;  --tp-caution-wash: #F1E6CC;
-  --tp-danger:        #9E3B27;  --tp-danger-wash:  #F3DFD7;
+  --tp-done:          #005379;  --tp-done-wash:    #DDF4FF;
+  --tp-info:          #174C8D;  --tp-info-wash:    #E3F1FF;
+  --tp-caution:       #333C87;  --tp-caution-wash: #EAEFFF;
+  --tp-danger:        #98213E;  --tp-danger-wash:  #FFEDF2;
 
   /* glass — floating chrome only */
-  --tp-glass:         rgba(251, 249, 244, 0.82);
-  --tp-glass-solid:   #FBF9F4;
+  --tp-glass:         rgba(245, 249, 255, 0.82);
+  --tp-glass-solid:   #F5F9FF;
   --tp-glass-edge:    rgba(255, 255, 255, 0.70);
-  --tp-glass-line:    rgba(27, 25, 22, 0.10);
-  --tp-scrim:         rgba(27, 25, 22, 0.28);
+  --tp-glass-line:    rgba(16, 35, 76, 0.10);
+  --tp-scrim:         rgba(16, 35, 76, 0.28);
 
   /* ---- Elevation ------------------------------------------ */
-  --tp-shadow-whisper: 0 1px 1px rgba(27, 25, 22, 0.04);
-  --tp-shadow-card:    0 1px 2px rgba(27, 25, 22, 0.05), 0 0 0 1px rgba(27, 25, 22, 0.05);
-  --tp-shadow-float:   0 12px 32px -12px rgba(27, 25, 22, 0.22), 0 2px 6px -2px rgba(27, 25, 22, 0.08);
-  --tp-shadow-modal:   0 28px 64px -24px rgba(27, 25, 22, 0.36);
+  --tp-shadow-whisper: 0 1px 1px rgba(16, 35, 76, 0.04);
+  --tp-shadow-card:    0 1px 2px rgba(16, 35, 76, 0.05), 0 0 0 1px rgba(16, 35, 76, 0.05);
+  --tp-shadow-float:   0 12px 32px -12px rgba(16, 35, 76, 0.22), 0 2px 6px -2px rgba(16, 35, 76, 0.08);
+  --tp-shadow-modal:   0 28px 64px -24px rgba(16, 35, 76, 0.36);
 
   /* ---- Type families -------------------------------------- */
   --tp-font-serif: "Newsreader", "Frank Ruhl Libre", "Iowan Old Style", Georgia, serif;
@@ -122,35 +122,35 @@
 /* ---- Colour · dark (chosen independently, not inverted) ---- */
 [data-theme="dark"] {
   color-scheme: dark;
-  --tp-ground:        #161412;
-  --tp-paper:         #201D1A;
-  --tp-sunken:        #110F0D;
-  --tp-hover:         #2A2622;
-  --tp-ink:           #F2ECE2;
-  --tp-ink-muted:     #B5AC9F;
-  --tp-ink-subtle:    #9E9588;
-  --tp-line:          #38332D;
-  --tp-line-strong:   #5C554C;
-  --tp-line-control:  #7F7669;
-  --tp-accent:        #EE9468;
-  --tp-on-accent:     #1B1916;
-  --tp-accent-wash:   #3A2A20;
+  --tp-ground:        #09132A;
+  --tp-paper:         #101F3B;
+  --tp-sunken:        #071127;
+  --tp-hover:         #1A3359;
+  --tp-ink:           #F1F7FF;
+  --tp-ink-muted:     #C5DCF9;
+  --tp-ink-subtle:    #B6CFF1;
+  --tp-line:          #344F75;
+  --tp-line-strong:   #59789F;
+  --tp-line-control:  #90AFDA;
+  --tp-accent:        #9BC8FF;
+  --tp-on-accent:     #081832;
+  --tp-accent-wash:   #173358;
 
-  --tp-done:          #8FC09C;  --tp-done-wash:    #1F2D23;
-  --tp-info:          #94B8DA;  --tp-info-wash:    #1C2632;
-  --tp-caution:       #DDB45E;  --tp-caution-wash: #30281A;
-  --tp-danger:        #EE9A86;  --tp-danger-wash:  #35211C;
+  --tp-done:          #8EDBFF;  --tp-done-wash:    #0B324A;
+  --tp-info:          #A6D4FF;  --tp-info-wash:    #132D50;
+  --tp-caution:       #C0C7FF;  --tp-caution-wash: #252F54;
+  --tp-danger:        #FFABBC;  --tp-danger-wash:  #3B2038;
 
-  --tp-glass:         rgba(36, 33, 29, 0.86);
-  --tp-glass-solid:   #24211D;
+  --tp-glass:         rgba(16, 31, 59, 0.86);
+  --tp-glass-solid:   #101F3B;
   --tp-glass-edge:    rgba(255, 255, 255, 0.07);
-  --tp-glass-line:    rgba(242, 236, 226, 0.10);
-  --tp-scrim:         rgba(0, 0, 0, 0.48);
+  --tp-glass-line:    rgba(241, 247, 255, 0.10);
+  --tp-scrim:         rgba(2, 9, 27, 0.48);
 
-  --tp-shadow-whisper: 0 1px 1px rgba(0, 0, 0, 0.30);
-  --tp-shadow-card:    0 1px 2px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(242, 236, 226, 0.05);
-  --tp-shadow-float:   0 16px 36px -12px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(242, 236, 226, 0.06);
-  --tp-shadow-modal:   0 28px 64px -20px rgba(0, 0, 0, 0.70);
+  --tp-shadow-whisper: 0 1px 1px rgba(2, 9, 27, 0.30);
+  --tp-shadow-card:    0 1px 2px rgba(2, 9, 27, 0.30), 0 0 0 1px rgba(241, 247, 255, 0.05);
+  --tp-shadow-float:   0 16px 36px -12px rgba(2, 9, 27, 0.60), 0 0 0 1px rgba(241, 247, 255, 0.06);
+  --tp-shadow-modal:   0 28px 64px -20px rgba(2, 9, 27, 0.70);
 }
 
 /* ---- Hebrew: open serif + sans that pair with Latin -------- */
