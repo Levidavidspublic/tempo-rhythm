@@ -90,7 +90,7 @@ scenario(
     await page.getByLabel("Also keep the original as a note").check();
     for (const text of ["First", "Second"]) {
       await page.locator("textarea").fill(text);
-      await page.getByText("Review tasks").click();
+      await page.getByRole("button", { name: "Review tasks", exact: true }).click();
       await page.getByText("Add to plan (1)").click();
       if (text === "First") {
         await page.getByRole("alert").waitFor();
