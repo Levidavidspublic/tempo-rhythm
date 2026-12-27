@@ -1,3 +1,4 @@
+import { assertSurface, assertTodayTap } from "../../scripts/walk/surface";
 import { chromium, expect } from "@playwright/test";
 import { readdirSync } from "node:fs";
 
@@ -63,6 +64,13 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         calls.length = 0;
         await click("Plan my week");
         await heading("How full should this week be?");
+        async function checkSurface() {
+          await assertSurface(page, page.getByRole("dialog"));
+          await assertTodayTap(page, async () => {
+            const data = await (await send({ op: "week.open" })).json();
+            return { saved: data.saved, busy: data.busy };
+          });
+        }
         async function aboveDock(name: string) {
           if (width !== 390) return;
           const control = page.getByRole("button", { name, exact: true });
@@ -78,6 +86,7 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
           await expect(control).toBeVisible();
         }
         await aboveDock("Light");
+        await checkSurface();
         await photo("after");
         await click("Normal");
         await heading("What is left over?");
@@ -114,10 +123,13 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         await heading("Spread things out");
         await photo("preview");
         await aboveDock("Accept");
-        if (width === 390) {
+        await checkSurface();
+        {
           await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+          await checkSurface();
           await aboveDock("Reject");
           await aboveDock("Accept");
+          await page.getByRole("button", { name: "Reject" }).scrollIntoViewIfNeeded();
           await photo("end-zoom");
           await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
         }
