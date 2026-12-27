@@ -30,13 +30,16 @@ export function FirstWords({ owner, children }: { owner: string; children: React
     return () => { active = false; };
   }, [owner, key]);
 
+  function manual() {
+    try { sessionStorage.setItem(key, "1"); } catch { /* This visit only. */ }
+    set("manual");
+    setReview(false);
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+
   useEffect(() => {
     function navigate() {
-      if (location.hash === "#manual" && (state === "ask" || state === "error")) {
-        try { sessionStorage.setItem(key, "1"); } catch { /* This visit only. */ }
-        set("manual");
-        setReview(false);
-      } else if (location.hash === "#first-words" && (state === "manual" || state === "open")) {
+      if (location.hash === "#first-words" && (state === "manual" || state === "open")) {
         setReview(true);
         set("ask");
       } else return;
@@ -72,13 +75,13 @@ export function FirstWords({ owner, children }: { owner: string; children: React
                 <p>What you write to the Coach goes to DeepInfra in the United States, along with the tasks and pages it needs. DeepInfra runs the AI model.</p>
                 <p><a href="https://deepinfra.com/terms" target="_blank" rel="noopener noreferrer" className="underline">{TERMS}</a></p>
                 <p>If you use your own AI key, your words go to the company that issued it.</p>
-                <p>You can write pages, manage tasks and plan your day without AI. You can review this choice in Settings → Privacy.</p>
+                <p>You can write pages, manage tasks and plan your day without AI. If you continue without AI, you can turn it on later in Settings → Privacy.</p>
                 <p>Read the <a href="/privacy" className="underline">privacy policy</a>. To delete your account and its contents, go to Settings → Privacy → Delete my account.</p>
                 {state === "error" && <p role="alert">We couldn’t confirm your choice. Reload this page or try again.</p>}
                 <Button className="primary" disabled={state === "saving"} disabledReason="Saving your choice" onClick={accept}>
                   {state === "saving" ? "Saving…" : "I understand"}
                 </Button>
-                {state !== "saving" && <a href="#manual" className="underline">Continue without AI</a>}
+                {state !== "saving" && <a href="#manual" className="underline" onClick={(event) => { event.preventDefault(); manual(); }}>Continue without AI</a>}
               </>
             )}
           </main>
