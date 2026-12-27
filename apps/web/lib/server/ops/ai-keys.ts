@@ -127,7 +127,9 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
     sealed?.sealed && a.key === undefined
       ? await open(await serverKey(env), u, sealed.id, sealed.sealed)
       : secretOf(a.key);
-  if (!(await allowed(u).catch(() => false))) return { ok: false, reason: "first_words" };
+  const receipt = await allowed(u).catch(() => null);
+  if (receipt === null) return { ok: false, reason: "notice_unavailable" };
+  if (!receipt) return { ok: false, reason: "first_words" };
   const endpoint = { provider, baseUrl, apiKey, byok: true };
   // With the practice model nothing goes out. Only the invented keys of the tests get an answer.
   if (!send && isFakeMode(env)) {
