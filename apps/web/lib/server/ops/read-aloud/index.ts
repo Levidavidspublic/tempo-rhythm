@@ -48,15 +48,20 @@ export function createReader(ports: Ports) {
       index < 0
     )
       return empty(403);
-    if(typeof sentence!=="string" || sentence.length>480 || holdsMark(sentence)) return empty(403);
+    if (typeof sentence !== "string" || sentence.length > 480 || holdsMark(sentence))
+      return empty(403);
     let input: Input;
     try {
       // Compare the original below. Only this pronunciation goes to synthesis.
-      const text=sentence.replace(/\bNode\.js\b/gi,"Node JS")
-        .replace(/\bfile:\s+/gi,"file, ")
-        .replace(/([a-z0-9])\/(?=[a-z0-9])/gi,"$1 slash ")
-        .replace(/€/g," euros ").replace(/°/g," degrees").replace(/#/g,"number ")
-        .replace(/[\r\n\t]+/g," ").replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f)/gu,"");
+      const text = sentence
+        .replace(/\bNode\.js\b/gi, "Node JS")
+        .replace(/\bfile:\s+/gi, "file, ")
+        .replace(/([a-z0-9])\/(?=[a-z0-9])/gi, "$1 slash ")
+        .replace(/€/g, " euros ")
+        .replace(/°/g, " degrees")
+        .replace(/#/g, "number ")
+        .replace(/[\r\n\t]+/g, " ")
+        .replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f)/gu, "");
       input = parseInput({ voice, text });
     } catch {
       return empty(403);
@@ -78,8 +83,8 @@ export function createReader(ports: Ports) {
           ? LINES[doc.kind]?.[0]
           : undefined;
     if (sentence !== expected) return empty(403);
-    const useWorker=await ports.consent(owner,"private");
-    if(!useWorker && !await ports.consent(owner,"browser")) return empty(403);
+    const useWorker = await ports.consent(owner, "private");
+    if (!useWorker && !(await ports.consent(owner, "browser"))) return empty(403);
 
     const now = performance.now();
     for (const [key, times] of calls) if (times[times.length - 1] <= now - 60000) calls.delete(key);

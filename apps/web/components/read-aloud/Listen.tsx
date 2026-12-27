@@ -3,8 +3,11 @@
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { createSpeechPlayer, type PlayerOptions } from "./player";
 
-export type ListenControl = { playing:boolean; toggle:()=>void; unavailable:boolean };
-type Props = PlayerOptions & { sentences: readonly string[]; control:ComponentType<ListenControl> };
+export type ListenControl = { playing: boolean; toggle: () => void; unavailable: boolean };
+type Props = PlayerOptions & {
+  sentences: readonly string[];
+  control: ComponentType<ListenControl>;
+};
 
 // Mount per owner/source revision and voice. The parent owns consent and the source.
 export function Listen({ sentences, ...options }: Props) {
@@ -12,7 +15,7 @@ export function Listen({ sentences, ...options }: Props) {
   return <Control key={JSON.stringify(sentences)} sentences={sentences} {...options} />;
 }
 
-function Control({ sentences, control:SharedControl, ...options }: Props) {
+function Control({ sentences, control: SharedControl, ...options }: Props) {
   const player = useRef<ReturnType<typeof createSpeechPlayer> | null>(null);
   const [state, setState] = useState<"playing" | "idle" | "unavailable">("idle");
   useEffect(() => {
@@ -45,5 +48,5 @@ function Control({ sentences, control:SharedControl, ...options }: Props) {
       instance.speak(sentence);
     }
   }
-  return <SharedControl playing={playing} toggle={toggle} unavailable={state==="unavailable"}/>;
+  return <SharedControl playing={playing} toggle={toggle} unavailable={state === "unavailable"} />;
 }

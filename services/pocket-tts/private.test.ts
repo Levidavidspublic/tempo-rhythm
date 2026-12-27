@@ -66,16 +66,18 @@ test("Stop reaches the private producer before it produces another frame", async
   }
 });
 
-test("three callers keep two timings and one refusal",async()=>{
- const path=join(mkdtempSync(join(tmpdir(),"listen-")),"tts.sock");
- const server=await listenPrivate(path,async function*(){
- await new Promise(resolve=>setTimeout(resolve,80));
- yield new Uint8Array(1920);
- });
- try{
- const rows=await measure(connectPrivate(path),3);
- expect(rows.map(r=>r.caller)).toEqual([1,2,3]);
- expect(rows.filter(r=>r.audioMs===40)).toHaveLength(2);
- expect(rows.filter(r=>r.status==="refused")).toHaveLength(1);
- }finally{server.close()}
+test("three callers keep two timings and one refusal", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "listen-")), "tts.sock");
+  const server = await listenPrivate(path, async function* () {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    yield new Uint8Array(1920);
+  });
+  try {
+    const rows = await measure(connectPrivate(path), 3);
+    expect(rows.map((r) => r.caller)).toEqual([1, 2, 3]);
+    expect(rows.filter((r) => r.audioMs === 40)).toHaveLength(2);
+    expect(rows.filter((r) => r.status === "refused")).toHaveLength(1);
+  } finally {
+    server.close();
+  }
 });

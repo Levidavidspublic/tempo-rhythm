@@ -76,12 +76,12 @@ export async function listenPrivate(path: string, engine?: Engine) {
       const stream = service.open(JSON.parse(body), run.signal);
       if (!stream) return res.writeHead(503).end();
       res.setHeader("Content-Type", "audio/pcm");
-      const reader=stream.getReader();
+      const reader = stream.getReader();
       try {
         for (;;) {
-          const frame=await reader.read();
-          if(frame.done) break;
-          if(!res.write(frame.value)) await once(res,"drain",{signal:run.signal});
+          const frame = await reader.read();
+          if (frame.done) break;
+          if (!res.write(frame.value)) await once(res, "drain", { signal: run.signal });
         }
         res.end();
       } finally {

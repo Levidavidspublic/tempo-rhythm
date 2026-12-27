@@ -116,30 +116,53 @@ test("two owners have independent audio and stops, unused time is released", asy
   expect(spent.sort()).toEqual(["A0", "B1"]);
 });
 
-test("ordinary checked sentences and every fixed help line retain their exact source",async()=>{
- const sentences=["Pick one task and/or one break.","Help is open 24/7.","It costs €20.","Set the oven to 180°.","Task #3 is next.","Use Node.js for this.","Read the file: page two.","Good work 🙂.","One\nstep."];
- const {read,words}=setup({...source,sentences});
- for(const [index,sentence] of sentences.entries()){
- const response=await read("A",{...query,index,sentence},signal);
- expect(response.status).toBe(200);
- await response.arrayBuffer();
- }
- expect(words).toHaveLength(sentences.length);
- for(const kind of Object.keys(LINES) as (keyof typeof LINES)[]){
- const fixed=setup({...source,kind});
- const sentence=LINES[kind][0];
- await (await fixed.read("A",{...query,sentence},signal)).arrayBuffer();
- expect(fixed.words).toEqual([sentence]);
- }
+test("ordinary checked sentences and every fixed help line retain their exact source", async () => {
+  const sentences = [
+    "Pick one task and/or one break.",
+    "Help is open 24/7.",
+    "It costs €20.",
+    "Set the oven to 180°.",
+    "Task #3 is next.",
+    "Use Node.js for this.",
+    "Read the file: page two.",
+    "Good work 🙂.",
+    "One\nstep.",
+  ];
+  const { read, words } = setup({ ...source, sentences });
+  for (const [index, sentence] of sentences.entries()) {
+    const response = await read("A", { ...query, index, sentence }, signal);
+    expect(response.status).toBe(200);
+    await response.arrayBuffer();
+  }
+  expect(words).toHaveLength(sentences.length);
+  for (const kind of Object.keys(LINES) as (keyof typeof LINES)[]) {
+    const fixed = setup({ ...source, kind });
+    const sentence = LINES[kind][0];
+    await (await fixed.read("A", { ...query, sentence }, signal)).arrayBuffer();
+    expect(fixed.words).toEqual([sentence]);
+  }
 });
-test("device consent alone never sends text to the worker",async()=>{
- let sent=false;
- const read=createReader({resolve:async()=>source,consent:async(_,mode)=>mode==="browser",reserve:async()=>()=>{},open:async()=>{sent=true;return null}});
- expect((await read("A",query,signal)).status).toBe(204);
- expect(sent).toBe(false);
+test("device consent alone never sends text to the worker", async () => {
+  let sent = false;
+  const read = createReader({
+    resolve: async () => source,
+    consent: async (_, mode) => mode === "browser",
+    reserve: async () => () => {},
+    open: async () => {
+      sent = true;
+      return null;
+    },
+  });
+  expect((await read("A", query, signal)).status).toBe(204);
+  expect(sent).toBe(false);
 });
-test("missing socket authorizes only funded browser fallback",async()=>{
- const {connectPrivate}=await import("./connect");
- const read=createReader({resolve:async()=>source,consent:async()=>true,reserve:async()=>()=>{},open:connectPrivate("/tmp/missing-"+crypto.randomUUID())});
- expect((await read("A",query,signal)).status).toBe(204);
+test("missing socket authorizes only funded browser fallback", async () => {
+  const { connectPrivate } = await import("./connect");
+  const read = createReader({
+    resolve: async () => source,
+    consent: async () => true,
+    reserve: async () => () => {},
+    open: connectPrivate("/tmp/missing-" + crypto.randomUUID()),
+  });
+  expect((await read("A", query, signal)).status).toBe(204);
 });

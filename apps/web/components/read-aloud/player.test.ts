@@ -89,33 +89,62 @@ test("split samples and complete sentences play in order", async () => {
   expect(played).toEqual([65, 66]);
 });
 
-test("first tap waits for local voices, Stop cancels readiness",async()=>{
- const heard:string[]=[];
- let ready=false;
- const synth=Object.assign(new EventTarget(),{
- getVoices:()=>ready?[{localService:false,lang:"en-US"},{localService:true,lang:"en-GB"}]:[],
- speak:(utterance:SpeechSynthesisUtterance)=>{heard.push(utterance.lang);utterance.onend?.(new Event("end") as SpeechSynthesisEvent)},cancel(){}
- });
- const old=Object.getOwnPropertyDescriptors(globalThis);
- Object.assign(globalThis,{window:{speechSynthesis:synth},SpeechSynthesisUtterance:class {}});
- try {
- const player=createSpeechPlayer({request:async()=>new Response(null,{status:204})});
- player.speak("First.");await delay(5);ready=true;synth.dispatchEvent(new Event("voiceschanged"));await delay(5);
- expect(heard).toEqual(["en-GB"]);
- ready=false;player.speak("Next.");await delay(5);player.stop();ready=true;synth.dispatchEvent(new Event("voiceschanged"));await delay(5);
- expect(heard).toEqual(["en-GB"]);
- }finally{
- for(const key of ["window","SpeechSynthesisUtterance"]) {
- if(old[key]) Object.defineProperty(globalThis,key,old[key]);else Reflect.deleteProperty(globalThis,key);
- }
- }
+test("first tap waits for local voices, Stop cancels readiness", async () => {
+  const heard: string[] = [];
+  let ready = false;
+  const synth = Object.assign(new EventTarget(), {
+    getVoices: () =>
+      ready
+        ? [
+            { localService: false, lang: "en-US" },
+            { localService: true, lang: "en-GB" },
+          ]
+        : [],
+    speak: (utterance: SpeechSynthesisUtterance) => {
+      heard.push(utterance.lang);
+      utterance.onend?.(new Event("end") as SpeechSynthesisEvent);
+    },
+    cancel() {},
+  });
+  const old = Object.getOwnPropertyDescriptors(globalThis);
+  Object.assign(globalThis, {
+    window: { speechSynthesis: synth },
+    SpeechSynthesisUtterance: class {},
+  });
+  try {
+    const player = createSpeechPlayer({ request: async () => new Response(null, { status: 204 }) });
+    player.speak("First.");
+    await delay(5);
+    ready = true;
+    synth.dispatchEvent(new Event("voiceschanged"));
+    await delay(5);
+    expect(heard).toEqual(["en-GB"]);
+    ready = false;
+    player.speak("Next.");
+    await delay(5);
+    player.stop();
+    ready = true;
+    synth.dispatchEvent(new Event("voiceschanged"));
+    await delay(5);
+    expect(heard).toEqual(["en-GB"]);
+  } finally {
+    for (const key of ["window", "SpeechSynthesisUtterance"]) {
+      if (old[key]) Object.defineProperty(globalThis, key, old[key]);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
 });
 
-test("reports the observed gap between adjacent PCM schedules",async()=>{
- const gaps:number[]=[];
- const player=createSpeechPlayer({request:async()=>pcm(new Uint8Array(1920)),output:()=>({play:async()=>{},stop(){}}),onGap:ms=>gaps.push(ms)});
- player.speak("First.");player.speak("Next.");
- await delay(10);
- expect(gaps).toHaveLength(1);
- expect(gaps[0]).toBeGreaterThanOrEqual(0);
+test("reports the observed gap between adjacent PCM schedules", async () => {
+  const gaps: number[] = [];
+  const player = createSpeechPlayer({
+    request: async () => pcm(new Uint8Array(1920)),
+    output: () => ({ play: async () => {}, stop() {} }),
+    onGap: (ms) => gaps.push(ms),
+  });
+  player.speak("First.");
+  player.speak("Next.");
+  await delay(10);
+  expect(gaps).toHaveLength(1);
+  expect(gaps[0]).toBeGreaterThanOrEqual(0);
 });

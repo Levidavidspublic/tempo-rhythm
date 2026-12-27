@@ -1,4 +1,4 @@
-import {existsSync} from "node:fs";
+import { existsSync } from "node:fs";
 import { request } from "node:http";
 import { Readable } from "node:stream";
 import { isAbsolute } from "node:path";
@@ -9,7 +9,7 @@ export function connectPrivate(socketPath: string) {
   if (!isAbsolute(socketPath)) throw new Error("Expected a private socket");
   return (input: Input, signal: AbortSignal) =>
     new Promise<ReadableStream<Uint8Array> | null>((resolve, reject) => {
-      if(!existsSync(socketPath)) return resolve(null);
+      if (!existsSync(socketPath)) return resolve(null);
       const id = crypto.randomUUID();
       // Some runtimes delay the socket close event while the generator is waiting.
       const cancel = () => {

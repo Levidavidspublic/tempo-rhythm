@@ -5,7 +5,7 @@ export type PlayerOptions = {
   output?: () => Output;
   fallback?: (sentence: string, signal: AbortSignal) => Promise<void>;
   onState?: (state: "playing" | "idle" | "unavailable") => void;
-  onGap?: (ms:number)=>void;
+  onGap?: (ms: number) => void;
   onTiming?: (event: "sentence" | "firstByte" | "scheduled", now: number) => void;
 };
 
@@ -44,24 +44,32 @@ function audioOutput(): Output {
 }
 
 async function localSpeech(text: string, signal: AbortSignal) {
-  const synth=window.speechSynthesis;
-  const find=()=>synth.getVoices().find(v=>v.localService && /^en(-|$)/i.test(v.lang));
-  const voice=find() ?? await new Promise<SpeechSynthesisVoice>((resolve,reject)=>{
-    const timer=setTimeout(cancel,1200);
-    function cleanup(){
-      clearTimeout(timer);
-      synth.removeEventListener("voiceschanged",ready);
-      signal.removeEventListener("abort",cancel);
-    }
-    function cancel(){cleanup();reject(new Error("Local voice unavailable"))}
-    function ready(){
-      const local=find();
-      if(local){cleanup();resolve(local)}
-    }
-    synth.addEventListener("voiceschanged",ready);
-    signal.addEventListener("abort",cancel,{once:true});
-    ready();
-  });
+  const synth = window.speechSynthesis;
+  const find = () => synth.getVoices().find((v) => v.localService && /^en(-|$)/i.test(v.lang));
+  const voice =
+    find() ??
+    (await new Promise<SpeechSynthesisVoice>((resolve, reject) => {
+      const timer = setTimeout(cancel, 1200);
+      function cleanup() {
+        clearTimeout(timer);
+        synth.removeEventListener("voiceschanged", ready);
+        signal.removeEventListener("abort", cancel);
+      }
+      function cancel() {
+        cleanup();
+        reject(new Error("Local voice unavailable"));
+      }
+      function ready() {
+        const local = find();
+        if (local) {
+          cleanup();
+          resolve(local);
+        }
+      }
+      synth.addEventListener("voiceschanged", ready);
+      signal.addEventListener("abort", cancel, { once: true });
+      ready();
+    }));
   signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
     const words = new SpeechSynthesisUtterance(text);
@@ -89,7 +97,7 @@ async function playStream(
   output: Output,
   signal: AbortSignal,
   options: PlayerOptions,
-  previousEnd?:number
+  previousEnd?: number
 ) {
   const reader = body.getReader();
   const cancel = () => {
@@ -121,9 +129,9 @@ async function playStream(
         signal.throwIfAborted();
         pending.push(output.play(data.subarray(i, Math.min(length, i + 1920))));
         if (!scheduled) {
-          const now=performance.now();
-          if(previousEnd!==undefined) options.onGap?.(now-previousEnd);
-          options.onTiming?.("scheduled",now);
+          const now = performance.now();
+          if (previousEnd !== undefined) options.onGap?.(now - previousEnd);
+          options.onTiming?.("scheduled", now);
         }
         scheduled = true;
       }
@@ -151,7 +159,7 @@ export function createSpeechPlayer(options: PlayerOptions) {
   }
   async function pump(run: AbortController) {
     const { signal } = run;
-    let previousEnd:number|undefined;
+    let previousEnd: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function fail() {
       if (current !== run) return;
@@ -168,7 +176,7 @@ export function createSpeechPlayer(options: PlayerOptions) {
           return;
         }
         clearTimeout(timer);
-        timer=setTimeout(fail,response.status===204?30000:35000);
+        timer = setTimeout(fail, response.status === 204 ? 30000 : 35000);
         if (response.status === 204) await (options.fallback ?? localSpeech)(sentence, signal);
         else if (
           response.status === 200 &&
@@ -181,7 +189,7 @@ export function createSpeechPlayer(options: PlayerOptions) {
           await response.body?.cancel();
           throw new Error("Unavailable");
         }
-        previousEnd=response.status===200?performance.now():undefined;
+        previousEnd = response.status === 200 ? performance.now() : undefined;
         clearTimeout(timer);
       }
       if (current === run) stop();
