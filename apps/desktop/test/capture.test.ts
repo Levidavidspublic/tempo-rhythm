@@ -43,7 +43,9 @@ test("offline words survive restart, retries and only matching confirmation rele
   expect(restart().queue(a).id).toBe(pending.id);
   expect(restart().confirm(a, pending.id, { saved: true, noteId: pending.id })).toBe(true);
   expect(restart().read(a)).toBeNull();
-  expect(statSync(join(dir, "drafts")).mode & 0o777).toBe(0o600);
+  const info = statSync(join(dir, "drafts"));
+  if (process.platform === "win32") expect(info.isFile()).toBe(true);
+  else expect(info.mode & 0o777).toBe(0o600);
 });
 
 test("a background refusal cannot replace or be overwritten by a newer edit", () => {

@@ -15,5 +15,7 @@ test("writing settings repairs profile file permissions", () => {
   const path = join(dir, "shell.json");
   chmodSync(path, 0o644);
   writeStore(dir, store);
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  const info = statSync(path);
+  if (process.platform === "win32") expect(info.isFile()).toBe(true);
+  else expect(info.mode & 0o777).toBe(0o600);
 });
