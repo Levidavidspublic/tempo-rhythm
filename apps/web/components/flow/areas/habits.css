@@ -54,7 +54,7 @@
 .tf .habit-group h2,
 .tf .habit-peek h2 {
   margin: var(--tp-space-4) 0 var(--tp-space-1);
-  font: 500 1.25rem / 1.3 var(--tp-font-serif);
+  font: 500 1.25em / 1.3 var(--tp-font-serif);
 }
 .tf .habit-row {
   display: grid;
@@ -81,7 +81,7 @@
 }
 .tf .habit-progress p {
   margin-block: var(--tp-space-3);
-  font: 500 1.25rem / 1.35 var(--tp-font-serif);
+  font: 500 1.25em / 1.35 var(--tp-font-serif);
 }
 .tf .habit-calendar {
   margin-block: var(--tp-space-3);
@@ -163,30 +163,34 @@
 .tf[data-tempo-flow] .content:has(.habit-layout) {
   max-width: 1200px;
 }
-@media (max-width: 920px) {
-  .tf[data-screen="goal"] .habit-layout > aside {
-    order: -1;
-  }
-}
 
-/* Only the chosen journal entry expands. Today also uses the compact row. */
+/* Only the chosen journal entry expands. Today keeps its compact rows. */
 .tf .habits .habit-group .habit-row[data-selected="true"] {
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  justify-items: start;
-  min-block-size: 52svh;
-  padding: var(--tp-space-6) clamp(16px, 3vw, 40px);
-  gap: var(--tp-space-4);
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--tp-space-4);
+  gap: var(--tp-space-2) var(--tp-space-4);
   border-radius: 28px;
 }
 .tf .habits .habit-row[data-selected="true"] > svg {
-  width: clamp(5rem, 13svh, 8rem);
+  grid-row: 1 / 3;
+  width: clamp(4rem, 11vw, 8rem);
   height: auto;
 }
+.tf .habits .habit-row[data-selected="true"] .habit-name > .text bdi,
+.tf .habit-layout .habit-group [aria-current="true"] .habit-name strong {
+  display: block;
+  font: 500 clamp(1.85em, 3vw, 2.5em) / 1.15 var(--tp-font-serif);
+}
 .tf .habits .habit-row[data-selected="true"] .habit-name small {
-  margin-block-start: var(--tp-space-2);
-  font: 500 clamp(1.75rem, 3vw, 2.75rem) / 1.15 var(--tp-font-serif);
+  margin-block-start: var(--tp-space-1);
+  padding-block-end: 0;
+  font-size: max(19px, 1em);
+  line-height: 1.58;
   color: var(--tp-ink);
+}
+.tf .habits .habit-row[data-selected="true"] .habit-name small bdi {
+  font-size: max(17px, 0.9em);
+  color: var(--tp-ink-muted);
 }
 .tf .habits .habit-row[data-selected="true"] .habit-actions {
   flex-direction: row;
@@ -195,23 +199,29 @@
   max-width: 100%;
 }
 
-/* Keep the current instruction and elapsed time ahead of the editor and log. */
-.tf .habit-layout > div > .stack:has(> h2[aria-live]),
-.tf .focus-layout > .hero:has(> .feature) {
+/* Keep the current instruction ahead of the editor. */
+.tf .habit-layout > div > .stack:has(> h2[aria-live]) {
   min-block-size: 54svh;
   justify-content: center;
 }
-.tf .habit-layout .stack > h2[aria-live],
-.tf .focus-layout .feature {
-  font-size: clamp(2.5rem, 5vw, 4.5rem);
+.tf .habit-layout .stack > h2[aria-live] {
+  font-size: clamp(2.35em, 5vw, 4em);
   line-height: 1.1;
   margin-block: var(--tp-space-4);
 }
-.tf .habit-layout .habit-group [aria-current="true"] .habit-name strong {
-  display: block;
-  font: 500 clamp(1.75rem, 3vw, 2.75rem) / 1.15 var(--tp-font-serif);
+.tf[data-screen="tracking"] .focus-layout .feature {
+  font: 500 clamp(3.25em, 7vw, 5em) / 1.1 var(--tp-font-serif);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
 }
 @media (max-width: 360px) {
+  .tf .habits .habit-row[data-selected="true"] > svg {
+    grid-row: 1;
+    width: 3rem;
+  }
+  .tf .habits .habit-row[data-selected="true"] .habit-actions {
+    grid-column: 1 / -1;
+  }
   .tf .habit-peek:has(.habit-calendar) {
     padding-inline: var(--tp-space-1);
   }
