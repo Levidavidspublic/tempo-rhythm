@@ -29,6 +29,7 @@ function setup(overrides: Partial<HandsFreePorts> = {}) {
     help: text => events.push("help " + text),
     typed: async (text, _, sentence) => { events.push(text); sentence("Answer."); return "ok"; },
     notice: text => events.push(text),
+    now: () => 0,
     after: (ms, fn) => { timers.set(ms, fn); return () => { timers.delete(ms); }; },
     ...overrides,
   });

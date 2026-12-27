@@ -21,6 +21,7 @@ export type HandsFreePorts = {
   /** Same checked chat path as typing. Only complete approved sentences, proposals stay pending. */
   typed(text: string, signal: AbortSignal, sentence: (value: string) => void, id: string): Promise<"ok" | "help">;
   notice(text: string): void;
+  now?(): number;
   after?(ms: number, fn: () => void): () => void;
 };
 
@@ -35,6 +36,7 @@ const discard: Finish = async pcm => { pcm.fill(0); };
 
 /** One instance per explicit Start, bound to one signed-in person and thread. */
 export function createHandsFree(p: HandsFreePorts) {
+  const now = p.now ?? (() => performance.now());
   const after = p.after ?? delay;
   const listeners = new Set<() => void>();
   const life = new AbortController();
@@ -93,7 +95,12 @@ export function createHandsFree(p: HandsFreePorts) {
       try {
         if (!pcm.length || pcm.length > 480000) throw Error();
         show("thinking");
-        const text = (await p.transcribe(pcm, id, current).finally(() => pcm.fill(0))).trim();
+        const wipe = () => { pcm.fill(0); };
+        current.addEventListener("abort", wipe, { once: true });
+        const text = (await p.transcribe(pcm, id, current).finally(() => {
+          wipe();
+          current.removeEventListener("abort", wipe);
+        })).trim();
         if (current.aborted) return;
         if (!text) return show("listening");
         if (text.length > MAX_VOICE_TEXT_UNITS) throw Error();
@@ -124,7 +131,7 @@ export function createHandsFree(p: HandsFreePorts) {
   }
 
   async function grant() {
-    const before = performance.now();
+    const before = now();
     try {
       const result = await (id ? p.renew(id) : p.start());
       if (result.status !== "active") return stop(result.status === "exhausted" ? minutes : unavailable);
@@ -134,7 +141,7 @@ export function createHandsFree(p: HandsFreePorts) {
       }
       if (!result.id || (id && result.id !== id)) return stop(unavailable);
       id = result.id;
-      const ttl = result.ttlMs - Math.floor(performance.now() - before);
+      const ttl = result.ttlMs - Math.floor(now() - before);
       if (!Number.isInteger(ttl) || ttl <= 0 || ttl > 45000) return stop(unavailable);
       expiry();
       expiry = after(ttl, () => stop(unavailable));
@@ -152,6 +159,7 @@ export function createHandsFree(p: HandsFreePorts) {
       const opened = await p.openMic(signal, beginSpeech, () => stop(unavailable));
       if (signal.aborted) return opened.stop();
       mic = opened;
+      expiry = after(15000, () => stop(unavailable));
       await grant();
       if (signal.aborted) return;
       activity();
