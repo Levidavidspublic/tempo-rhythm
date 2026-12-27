@@ -1,4 +1,4 @@
-import { tempoV3Colors, tempoV3ColorsDark } from "../../packages/ui/src/theme/tokens";
+import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -216,7 +216,7 @@ const root=createRoot(document.getElementById('app'));window.__kb59.unmountRoot=
     await expect(page.locator("#pref-coach-web-search")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("html")).toHaveAttribute("data-theme", options.theme ?? "light");
-    const ground = (options.theme === "dark" ? tempoV3ColorsDark : tempoV3Colors).ground;
+    const ground = (options.theme === "dark" ? tempoWaveColorsDark : tempoWaveColors).ground;
     const channels = [1, 3, 5].map((i) => Number.parseInt(ground.slice(i, i + 2), 16));
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))

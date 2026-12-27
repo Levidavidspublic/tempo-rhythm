@@ -1,6 +1,4 @@
-/* Night for the public pages. The shared token file has the day only, and the Workspace keeps its
-   night in components/flow/flow.css, on its own shell. These are the same values:
-   lib/public-words.test.ts compares the two lists, both ways. */
+/* Public pages and Workspace bind the same night colours from globals.css. */
 /* Night: chosen by hand, or by the system when nothing is chosen. Tailwind writes the rules below out
    for both, so there is one list. */
 @custom-variant night {

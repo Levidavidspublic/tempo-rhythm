@@ -1,3 +1,4 @@
+import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -146,8 +147,8 @@ createRoot(document.getElementById("app")).render(<StrictMode><LocaleProvider><T
         getComputedStyle(document.documentElement)
           .getPropertyValue("--tp-ground")
           .trim()
-          .toLowerCase() === (value === "dark" ? "#161412" : "#f3eee4"),
-      theme
+          .toUpperCase() === value,
+      (theme === "dark" ? tempoWaveColorsDark : tempoWaveColors).ground
     );
     return page;
   };
