@@ -13,7 +13,13 @@ import path from "node:path";
 const repoRoot = path.resolve(import.meta.dir, "..");
 
 function workspaceManifests(): string[] {
-  const manifests = ["package.json", "apps/web/package.json", "apps/mobile/package.json"];
+  const manifests = [
+    "package.json",
+    "apps/web/package.json",
+    "apps/mobile/package.json",
+    "apps/desktop/package.json",
+    "apps/phone/package.json",
+  ];
   const packagesDir = path.join(repoRoot, "packages");
   if (fs.existsSync(packagesDir)) {
     for (const entry of fs.readdirSync(packagesDir)) {

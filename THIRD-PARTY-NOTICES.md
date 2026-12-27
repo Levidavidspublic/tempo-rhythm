@@ -100,7 +100,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 6.1.2
 - License: MIT
 - Source: https://github.com/expo/expo/tree/main/packages/@expo/metro-runtime
-- Used by: apps/mobile/package.json
+- Used by: apps/mobile/package.json, apps/phone/package.json
 
 ### @expo/vector-icons
 
@@ -114,7 +114,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 1.5.2
 - License: Apache-2.0
 - Source: https://github.com/InsForge/insforge-sdk-js
-- Used by: apps/web/package.json
+- Used by: apps/web/package.json, apps/phone/package.json
 - Notes: InsForge client SDK (auth, database, realtime) for the planned InsForge backend. Not imported yet.
 
 ### @json-render/core
@@ -305,12 +305,20 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/get-convex/convex-helpers
 - Used by: package.json
 
+### electron-updater
+
+- Version: 6.8.11
+- License: MIT
+- Copyright: Copyright (c) 2015 Loopline Systems
+- Source: https://github.com/electron-userland/electron-builder
+- Used by: apps/desktop/package.json
+
 ### expo
 
 - Version: 54.0.33
 - License: MIT
 - Source: https://github.com/expo/expo/tree/main/packages/expo
-- Used by: apps/mobile/package.json
+- Used by: apps/mobile/package.json, apps/phone/package.json
 
 ### expo-constants
 
@@ -319,12 +327,28 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://docs.expo.dev/versions/latest/sdk/constants/
 - Used by: apps/mobile/package.json
 
+### expo-dev-client
+
+- Version: 6.0.21
+- License: MIT
+- Author: 650 Industries, Inc.
+- Source: https://github.com/expo/expo/tree/main/packages/expo-dev-client
+- Used by: apps/phone/package.json
+
 ### expo-font
 
 - Version: 14.0.11
 - License: MIT
 - Source: https://docs.expo.dev/versions/latest/sdk/font/
 - Used by: apps/mobile/package.json
+
+### expo-haptics
+
+- Version: 15.0.8
+- License: MIT
+- Author: 650 Industries, Inc.
+- Source: https://github.com/expo/expo/tree/main/packages/expo-haptics
+- Used by: apps/phone/package.json
 
 ### expo-linear-gradient
 
@@ -373,7 +397,15 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 3.0.9
 - License: MIT
 - Source: https://docs.expo.dev/versions/latest/sdk/status-bar/
-- Used by: apps/mobile/package.json
+- Used by: apps/mobile/package.json, apps/phone/package.json
+
+### expo-system-ui
+
+- Version: 6.0.9
+- License: MIT
+- Author: 650 Industries, Inc.
+- Source: https://github.com/expo/expo/tree/main/packages/expo-system-ui
+- Used by: apps/phone/package.json
 
 ### expo-updates
 
@@ -430,7 +462,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 19.1.0
 - License: MIT
 - Source: https://react.dev/
-- Used by: apps/web/package.json, apps/mobile/package.json
+- Used by: apps/web/package.json, apps/mobile/package.json, apps/phone/package.json
 
 ### react-day-picker
 
@@ -445,7 +477,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 19.1.0
 - License: MIT
 - Source: https://react.dev/
-- Used by: apps/web/package.json, apps/mobile/package.json
+- Used by: apps/web/package.json, apps/mobile/package.json, apps/phone/package.json
 
 ### react-markdown
 
@@ -460,7 +492,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 0.81.5
 - License: MIT
 - Source: https://reactnative.dev/
-- Used by: apps/mobile/package.json
+- Used by: apps/mobile/package.json, apps/phone/package.json
 
 ### react-native-purchases
 
@@ -481,7 +513,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 5.6.2
 - License: MIT
 - Source: https://github.com/AppAndFlow/react-native-safe-area-context#readme
-- Used by: apps/mobile/package.json
+- Used by: apps/mobile/package.json, apps/phone/package.json
 
 ### react-native-screens
 
@@ -502,7 +534,7 @@ section here. Add the entry in the same PR that adds the dependency.
 - Version: 0.21.2
 - License: MIT
 - Source: https://github.com/necolas/react-native-web.git
-- Used by: apps/mobile/package.json
+- Used by: apps/mobile/package.json, apps/phone/package.json
 
 ### react-native-webview
 
