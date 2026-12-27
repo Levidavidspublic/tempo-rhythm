@@ -181,13 +181,17 @@ export const steps: AreaStep[] = [
         ["Send"],
         ["New page", "Start blank", "Preview", "Save page"],
         ["3 days", "Day", "Today"],
-        ["New habit", "Add habit", "Did it", "Week", "Progress", "Today"],
+        ["New habit", "Habit", "Amount", "Unit", "Glasses", "Add habit", "+ 1", "Week", "Progress", "Today"],
       ];
       for (const [index, screen] of screens.entries()) {
         await flow(screen.path);
         const parsed = parseGuide(guide(screen.file));
         const quoted = parsed.parts[1].steps.flatMap(step => [...step.matchAll(/"([^"]+)"/g)].map(m => m[1]));
         assert.deepEqual(quoted, labels[index]);
+        if (screen.path === "habits") {
+          const alternatives = parsed.parts[3].items.flatMap(item => [...item.matchAll(/"([^"]+)"/g)].map(m => m[1]));
+          assert.deepEqual(alternatives, ["+ New", "Did it", "Undo"]);
+        }
         const first = named(page, quoted[0]);
         await expect(screen.path === "habits" ? first.or(named(page, "+ New")) : first).toBeVisible();
         for (const step of parsed.parts[1].steps) {
@@ -326,6 +330,23 @@ export const steps: AreaStep[] = [
       await flow("habits");
       const fresh = page.getByRole("button", { name: "New habit", exact: true });
       const more = page.getByRole("button", { name: "+ New", exact: true });
+      await fresh.or(more).click();
+      const water = "Drink water " + width;
+      const sheet = page.getByRole("dialog");
+      await sheet.getByLabel("Habit", { exact: true }).fill(water);
+      await sheet.getByLabel("Amount", { exact: true }).fill("4");
+      await sheet.locator('[data-name="unit"]').click();
+      await page.getByRole("option", { name: "Glasses", exact: true }).click();
+      await named(page, "Add habit").click();
+      const add = named(page, water + " + 1");
+      const row = page.locator(".habit-row").filter({ hasText: water });
+      await add.click();
+      await expect(row).toContainText("1 of 4 glasses");
+      await add.click();
+      await expect(row).toContainText("2 of 4 glasses");
+      await page.reload();
+      await expect(row).toContainText("2 of 4 glasses");
+
       await fresh.or(more).click();
       await page.getByRole("dialog").locator("input[name=name]").fill("Walk howto habit " + width);
       await page.getByRole("button", { name: "Add habit", exact: true }).click();
