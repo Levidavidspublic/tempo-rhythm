@@ -21,12 +21,12 @@ export function Pause(props: PauseProps) {
   return <Session key={props.ownerKey} {...props} />;
 }
 
+function focusHeading(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
+
 function Session({ Frame, messageIcon, returnFocus, onClose, talk, earlier }: PauseProps) {
   const [mode, choose] = useState<"choose" | "mind" | Minutes>("choose");
-  const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    heading.current?.focus();
-  }, [mode]);
 
   function close() {
     onClose();
@@ -43,7 +43,7 @@ function Session({ Frame, messageIcon, returnFocus, onClose, talk, earlier }: Pa
         <>
           {mode === "choose" ? (
             <section className="pause-options">
-              <h1 ref={heading} tabIndex={-1}>How long would you like?</h1>
+              <h1 ref={focusHeading} tabIndex={-1}>How long would you like?</h1>
               {([1, 2, 3] as const).map(minutes => (
                 <Button key={minutes} onClick={() => choose(minutes)}>
                   {minutes} {minutes === 1 ? "minute" : "minutes"}
@@ -104,20 +104,21 @@ function Mind({ talk, earlier, close }: MindProps) {
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
   const cancel = useRef<() => void>(() => {});
-  const heading = useRef<HTMLHeadingElement>(null);
   const result = turn(draft, history);
   const prompt = question[index];
   useLayoutEffect(() => {
-    heading.current?.focus();
-  }, [index]);
-  useLayoutEffect(() => {
+    if (!talk) return;
     function hide() {
-      if (document.hidden) stop();
+      if (document.hidden) {
+        cancel.current();
+        setListening(false);
+      }
     }
     document.addEventListener("visibilitychange", hide);
     return () => {
       document.removeEventListener("visibilitychange", hide);
       cancel.current();
+      setListening(false);
     };
   }, [talk]);
 
@@ -144,7 +145,7 @@ function Mind({ talk, earlier, close }: MindProps) {
   }
   return (
     <section className="pause-options">
-      <h1 ref={heading} tabIndex={-1}>{prompt?.title ?? "Take your time."}</h1>
+      <h1 key={index} ref={focusHeading} tabIndex={-1}>{prompt?.title ?? "Take your time."}</h1>
       {prompt && (
         <>
           <Area label="Your words" rows={2} maxLength={8000} value={draft} onChange={event => {
@@ -155,11 +156,11 @@ function Mind({ talk, earlier, close }: MindProps) {
           {result.kind === "help" ? (
             <Help typing />
           ) : result.kind === "fixed" ? (
-            <p role="status"><AnswerText text={result.text} /></p>
+            <output><AnswerText text={result.text} /></output>
           ) : (
             <>
               {talk && <Button onClick={listening ? stop : start}>{listening ? "Stop" : "Talk"}</Button>}
-              {notice && <p role="status">{notice}</p>}
+              {notice && <output>{notice}</output>}
               {draft.trim() ? (
                 <Button className="primary" onClick={() => next(draft)}>Next</Button>
               ) : prompt.choices.map(choice => (
