@@ -34,7 +34,7 @@ test("the selected habit and current routine step lead without crowding the seve
       <style>
         * { box-sizing: border-box }
         .sr-only { position: absolute; width: 1px; overflow: hidden }
-        .tf { --tp-space-1: 4px; --tp-space-3: 12px; --tp-space-4: 16px; --tp-space-5: 20px }
+        .tf { --tp-space-1: 4px; --tp-space-3: 12px; --tp-space-4: 16px; --tp-space-5: 20px; --tp-space-6: 24px }
         ${css("flow.css")}
         ${css("areas/habits.css")}
       </style>
@@ -53,6 +53,8 @@ test("the selected habit and current routine step lead without crowding the seve
     expect(await step.evaluate(el => parseFloat(getComputedStyle(el).fontSize)))
       .toBeGreaterThan(await step.evaluate(el => parseFloat(getComputedStyle(el.parentElement!.querySelector("h2")!).fontSize)));
     const dates = page.locator(".habit-facts .habit-day");
+    const weekday = page.locator(".habit-facts .habit-day small").first();
+    expect(await weekday.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(17);
     expect(await dates.count()).toBe(28);
     expect(await dates.evaluateAll(days => days.every(day => day.scrollWidth <= day.clientWidth + 1))).toBe(true);
     expect(await dates.locator('[data-state="part"]').count()).toBe(1);
