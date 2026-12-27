@@ -535,10 +535,89 @@ export function Capture() {
   }
   const showHelp = worried && help !== "closed";
   // Loading old cards alone must leave room for a new or continued draft.
-  const reviewing = fresh.length > 0 && (!!sorted || editing.length > 0 || (tooLong && !!result?.length));
-  if (!rows.length)
+  const reviewing = !showHelp && fresh.length > 0 && (!!sorted || editing.length > 0 || (tooLong && !!result?.length));
+  if (!rows.length) {
+    const tools = (
+      <div className="capture-tools stack">
+        {showHelp && (
+          <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
+            <p>Your text stays here. It was not sent to the AI.</p>
+            {hold && <output>{holdSort}</output>}
+          </Help>
+        )}
+        {!!sorted?.ids.length && !sorted.later.length && (
+          <Button onClick={() => edit("")}>Clear the box</Button>
+        )}
+        <div className="capture-actions">
+          {screen === "dump" && (
+            <Label>
+              <Checkbox checked={keep} onCheckedChange={(checked) => toggle(checked === true)} />
+              Also keep the original as a note
+            </Label>
+          )}
+          <Button
+            className={mock ? "primary" : "text"}
+            disabledReason={sorting ? "" : "Write something first."}
+            disabled={!text.trim() || sorting}
+            onClick={() => {
+              if (stopForOpenCard()) return;
+              propose(
+                text
+                  .split(/\r?\n/)
+                  .filter((s) => s.trim())
+                  .map((sourceLine) => ({
+                    id: uuid(),
+                    sourceLine,
+                    title: sourceLine.trim(),
+                    decision: "keep",
+                  }))
+              );
+            }}
+          >
+            Review tasks
+          </Button>
+          {!mock && !showHelp && (
+            <Button
+              className={editingVisible || primaryAccept || sortDisabled ? undefined : "primary"}
+              disabled={sortDisabled}
+              disabledReason={!text.trim() ? "Write something first." : ""}
+              onClick={trySort}
+            >
+              {sorting ? "Sorting…" : "Sort it for me"}
+            </Button>
+          )}
+        </div>
+        <p className="quiet">Review tasks makes one task per line for today.</p>
+        {tooLong && (
+          <p id="capture-long">
+            This is a lot at once. Sort the first part, then the rest. {MAX_TEXT} characters fit.
+          </p>
+        )}
+        <ReplyHelp text={reply} />
+        {modelFailed && <HelpDoor failure />}
+        {!showHelp && hold && <output>{holdSort}</output>}
+        {!showHelp && staleNote && <output>{staleSort}</output>}
+        {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
+        {!!sorted?.later.length && (
+          <div className="capture capture-later">
+            <h2>Left as it is</h2>
+            <p className="quiet">These have no card. Add a word or two and sort again, if you want.</p>
+            <ul>
+              {sorted.later.map((line, i) => (
+                <li key={`${i} ${line}`} dir="auto">
+                  {line}
+                </li>
+              ))}
+            </ul>
+            {!!sorted.ids.length && (
+              <Button onClick={() => edit(sorted.later.join("\n"))}>Keep only these in the box</Button>
+            )}
+          </div>
+        )}
+      </div>
+    );
     return (
-      <div className="capture-layout" data-reviewing={reviewing && !showHelp}>
+      <div className="capture-layout" data-reviewing={reviewing} data-help={showHelp}>
         <div className="capture stack">
           <Area
             ref={box}
@@ -550,89 +629,13 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
-          <div className="capture-actions">
-            {screen === "dump" && (
-              <Label>
-                <Checkbox checked={keep} onCheckedChange={(checked) => toggle(checked === true)} />
-                Also keep the original as a note
-              </Label>
-            )}
-            <Button
-              className={mock ? "primary" : "text"}
-              disabledReason={sorting ? "" : "Write something first."}
-              disabled={!text.trim() || sorting}
-              onClick={() => {
-                if (stopForOpenCard()) return;
-                propose(
-                  text
-                    .split(/\r?\n/)
-                    .filter((s) => s.trim())
-                    .map((sourceLine) => ({
-                      id: uuid(),
-                      sourceLine,
-                      title: sourceLine.trim(),
-                      decision: "keep",
-                    }))
-                );
-              }}
-            >
-              Review tasks
-            </Button>
-            {!mock && !showHelp && (
-              <Button
-                className={editingVisible || primaryAccept || sortDisabled ? undefined : "primary"}
-                disabled={sortDisabled}
-                disabledReason={!text.trim() ? "Write something first." : ""}
-                onClick={trySort}
-              >
-                {sorting ? "Sorting…" : "Sort it for me"}
-              </Button>
-            )}
-          </div>
-          <p className="quiet">Review tasks makes one task per line for today.</p>
-          {tooLong && (
-            <p id="capture-long">
-              This is a lot at once. Sort the first part, then the rest. {MAX_TEXT} characters fit.
-            </p>
-          )}
-          <ReplyHelp text={reply} />
-          {modelFailed && <HelpDoor failure />}
-          {showHelp && (
-            <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
-              <p>Your text stays here. It was not sent to the AI.</p>
-              {hold && <output>{holdSort}</output>}
-            </Help>
-          )}
-          {!showHelp && hold && <output>{holdSort}</output>}
-          {!showHelp && staleNote && <output>{staleSort}</output>}
-          {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
-          <div className="capture-summary">
-            <output>{sorted && sortedWords(sorted.ids, cards)}</output>
-            {!!sorted?.ids.length && !sorted.later.length && (
-              <Button onClick={() => edit("")}>Clear the box</Button>
-            )}
-          </div>
-          {!!sorted?.later.length && (
-            <div className="capture-later">
-              <h2>Left as it is</h2>
-              <p className="quiet">These have no card. Add a word or two and sort again, if you want.</p>
-              <ul>
-                {sorted.later.map((line, i) => (
-                  <li key={`${i} ${line}`} dir="auto">
-                    {line}
-                  </li>
-                ))}
-              </ul>
-              {!!sorted.ids.length && (
-                <Button onClick={() => edit(sorted.later.join("\n"))}>Keep only these in the box</Button>
-              )}
-            </div>
-          )}
+          <output className="capture-summary">{sorted && sortedWords(sorted.ids, cards)}</output>
         </div>
         <output className="sr-only" aria-live="polite" aria-atomic="true">
           {before.length > 0 && `Cards in From before: ${beforeCount}.`}
         </output>
         <div className="capture-results stack">
+          {!reviewing && tools}
           {failed && (
             <Empty data-state="error">
               <EmptyHeader role="status">
@@ -670,9 +673,11 @@ export function Capture() {
               {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
             </section>
           )}
+          {reviewing && tools}
         </div>
       </div>
     );
+  }
   return (
     <section className="capture-review">
       <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>

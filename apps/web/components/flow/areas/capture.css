@@ -9,10 +9,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: start;
-  reading-flow: flex-visual;
   gap: var(--tp-space-2) var(--tp-space-6);
 }
-.tf[data-tempo-flow] .capture {
+.tf[data-tempo-flow] .capture-layout[data-reviewing="false"] {
+  flex-direction: column;
+}
+.tf[data-tempo-flow] :is(.capture, .capture-tools) {
   width: min(100%, 60ch);
   font-size: var(--capture-reading);
   line-height: 1.58;
@@ -32,13 +34,14 @@
 .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] {
   row-gap: var(--tp-space-1);
 }
-.tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture textarea {
+.tf[data-tempo-flow] .capture-layout:is([data-reviewing="true"], [data-help="true"]) .capture textarea {
   height: calc(3lh + 18px);
   min-height: 48px;
   padding-block: 8px;
 }
 .tf[data-tempo-flow] .capture-results {
   flex: 1 1 100%;
+  width: 100%;
   max-width: 60ch;
   font-size: var(--capture-reading);
   line-height: 1.58;
@@ -46,16 +49,11 @@
 .tf[data-tempo-flow] .capture-results .proposal-card :is(p, output) {
   max-width: 48ch;
 }
-.tf[data-tempo-flow] .capture-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--tp-space-2);
-}
-.tf[data-tempo-flow] :is(.capture-results, .capture-summary > output):empty {
+.tf[data-tempo-flow] .capture > .capture-summary:empty {
   display: none;
 }
-.tf[data-tempo-flow] .capture-summary:has(> output:empty) {
-  display: contents;
+.tf[data-tempo-flow] .capture-tools > button {
+  align-self: start;
 }
 .tf[data-tempo-flow] :is(.capture-layout, .capture-review) :is(label, small, .quiet, .proposal-card output, [data-slot="badge"], button[data-size="touch"], input[data-slot]) {
   font-size: var(--capture-small);
@@ -107,41 +105,20 @@
   }
 }
 @container (max-width: 19rem) {
-  .tf[data-tempo-flow] .capture,
-  .tf[data-tempo-flow] .capture-actions {
+  .tf[data-tempo-flow] :is(.capture, .capture-tools, .capture-actions) {
     row-gap: var(--tp-space-1);
-  }
-  .tf[data-tempo-flow] .capture-summary {
-    flex-wrap: wrap;
   }
   .tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea {
     height: 36svh;
   }
 }
-/* Keep the draft and the status above the cards. Move secondary actions together
-   below them without remounting an open edit or the draft field. */
 @container (width < 45rem) {
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] :is(.capture, .capture-summary) {
-    display: contents;
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture {
+    gap: var(--tp-space-1);
   }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture > [data-slot="field-label"],
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-summary > output {
-    flex-basis: 100%;
-    max-width: 60ch;
-  }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-summary > output {
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-summary {
     font-size: var(--capture-small);
     line-height: 1.35;
-  }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-results {
-    order: 1;
-  }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-summary > button {
-    order: 2;
-  }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture > :is(.capture-actions, .quiet, .capture-later, #capture-long) {
-    order: 3;
-    flex-basis: 100%;
   }
   .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-cards {
     padding-block-start: var(--tp-space-2);
@@ -158,7 +135,7 @@
     height: calc(6lh + 18px);
   }
 }
-.tf[data-tempo-flow] :is(.capture, .capture-cards, .break-down) > output {
+.tf[data-tempo-flow] :is(.capture-tools, .capture-cards, .break-down) > output {
   display: block;
 }
 .tf[data-tempo-flow] .capture-cards > ul {
