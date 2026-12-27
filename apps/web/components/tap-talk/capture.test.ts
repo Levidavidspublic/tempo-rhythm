@@ -40,7 +40,7 @@ test("capture ends on silence and closes the graph before returning owned PCM", 
   expect(node.onaudioprocess).toBeNull();
 });
 
-for (const sound of ["continuous", "quiet", "pause"]) {
+for (const sound of ["continuous", "quiet", "pause", "short word"]) {
   test("30 second wall clock with 64 ms callbacks: " + sound, async () => {
     const node = { connect() {}, disconnect() {}, onaudioprocess: null as null | ((event: unknown) => void) };
     const graph = {
@@ -65,7 +65,7 @@ for (const sound of ["continuous", "quiet", "pause"]) {
       await Promise.resolve();
       await Promise.resolve();
       for (elapsed = 64; elapsed < deadline && elapsed <= 30000; elapsed += 64) {
-        const quiet = sound === "quiet" || (sound === "pause" && elapsed > 1024 && elapsed <= 1536);
+        const quiet = sound === "quiet" || (sound === "short word" && elapsed > 128 && elapsed <= 640) || (sound === "pause" && elapsed > 1024 && elapsed <= 1536);
         node.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(1024).fill(quiet ? 0 : .5) } });
       }
       expect(deadline).toBe(30000);

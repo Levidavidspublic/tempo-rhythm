@@ -194,3 +194,65 @@ test("finished playback returns directly to Talk and logs real turn events", asy
   expect(stamps.map(([name]) => name)).toEqual(["captureEnd","modelStart","firstSentence","playing"]);
   expect(stamps.every(([, time], i) => time >= (i ? stamps[i-1][1] : before) && time <= performance.now())).toBe(true);
 });
+
+test("every cut and chunk width matches whole checked speech and display", async () => {
+  const lines = [
+    "Plan:", "1. It takes 1.5 hours. Leave at 7.30 today.",
+    "2. Ask Dr. Lee, e.g. at 5 p.m. today. Then go!",
+    "3) Wait... Really?! Yes.", "- Last unfinished phrase",
+  ];
+  const text = lines.join("\r\n");
+  async function collect(parts: string[], mode: "unit" | "fragment") {
+    const { talk, ports, spoken } = setup();
+    ports.checkedReply = async (_, emit) => {
+      for (const part of parts) emit(part, mode);
+    };
+    await talk.tap();
+    const { reply, display } = talk.getSnapshot();
+    return { spoken, reply, display };
+  }
+  const whole = await collect([text], "unit");
+  expect(whole.spoken).toEqual(["Plan:", "It takes 1.5 hours.", "Leave at 7.30 today.",
+    "Ask Dr. Lee, e.g. at 5 p.m. today.", "Then go!", "Wait...", "Really?!", "Yes.", "Last unfinished phrase"]);
+  for (let cut = 0; cut <= text.length; cut++) {
+    expect(await collect([text.slice(0, cut), text.slice(cut)], "fragment")).toEqual(whole);
+  }
+  for (let width = 1; width <= text.length; width++) {
+    const parts = [];
+    for (let i = 0; i < text.length; i += width) parts.push(text.slice(i, i + width));
+    expect(await collect(parts, "fragment")).toEqual(whole);
+  }
+  expect(whole.display).toBe("Plan:\nIt takes 1.5 hours. Leave at 7.30 today.\nAsk Dr. Lee, e.g. at 5 p.m. today. Then go!\nWait... Really?! Yes.\nLast unfinished phrase");
+  expect(await collect(lines, "unit")).toEqual(whole);
+});
+
+test("fragment lookahead releases a stable sentence but drops a failed tail", async () => {
+  const { talk, ports } = setup();
+  const heard: string[] = [];
+  ports.player.speak = text => heard.push(text);
+  const seen: string[][] = [];
+  ports.checkedReply = async (_, emit) => {
+    emit("Wait until 5 p.m. ", "fragment");
+    seen.push([...heard]);
+    emit("today. Try", "fragment");
+    seen.push([...heard]);
+    throw Error();
+  };
+  await talk.tap();
+  expect(seen).toEqual([[], ["Wait until 5 p.m. today."]]);
+  expect(heard).toEqual(["Wait until 5 p.m. today."]);
+});
+
+test("queue start keeps thinking until output and never stamps playback", async () => {
+  const { talk, ports } = setup();
+  const events: string[] = [];
+  ports.onTiming = name => events.push(name);
+  await talk.tap();
+  expect(talk.getSnapshot().mood).toBe("thinking");
+  talk.playback("queued");
+  expect(talk.getSnapshot().mood).toBe("thinking");
+  expect(events).not.toContain("playing");
+  talk.playback("playing");
+  expect(talk.getSnapshot().mood).toBe("talking");
+  expect(events.at(-1)).toBe("playing");
+});
