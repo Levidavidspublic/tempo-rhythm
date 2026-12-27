@@ -1,0 +1,33 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { VERSION } from "./first-words";
+
+export async function checkNotice(owner: string, accept = false) {
+  const response = await fetch("/api/flow/coach", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    body: JSON.stringify({ op: accept ? "accept_first_words" : "first_words", owner, version: VERSION }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw Error("unavailable");
+  const row = await response.json();
+  if (row.owner !== owner || row.version !== VERSION) throw Error("reload");
+  return row.allowed === true;
+}
+
+export const NoticeOwner = createContext<string | null>(null);
+
+// Web Speech can leave the browser. Ask before handing it any audio or text.
+export function useVoiceCheck() {
+  const owner = useContext(NoticeOwner);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  return useCallback(async () => {
+    return !!owner && await checkNotice(owner).catch(() => false) && mounted.current;
+  }, [owner]);
+}
