@@ -1,13 +1,13 @@
 "use client";
 
 import { useContext, useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import { emptyTime, readPause, reconcile, type FormTime, type Pause } from "@/lib/week/draft";
 import { calendar, shift } from "@/lib/insforge/flow/dates";
 import { reason } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
 import { clashes, days, helpFor, preview, type Busy, type Draft, type Source } from "@/lib/week/plan";
-import { Drafts, type SessionDrafts } from "../flow/Pages";
-import { callToday } from "../flow/Plan";
+import { Drafts } from "../flow/Pages";
+import { callFlow } from "@/lib/insforge/flow/operations";
 import { Button, Empty, Field, Select, Sheet, useFlow } from "../flow/ui";
 
 const initial: Draft = { pace: "normal", keep: [], drop: [], moves: {}, extra: [] };
@@ -20,35 +20,41 @@ const questions = [
   "A small start for tomorrow",
 ];
 
-// The workspace holds this object through navigation and releases it on sign-out.
-// Keep the choices out of its serialized pages and out of the database.
-type Pause = { uid: string; source: Source; step: number; draft: Draft; cursor: number; editing: boolean };
-const paused = new WeakMap<SessionDrafts, Pause>();
+function callWeek<T = Record<string, unknown>>(op: string, input: Record<string, unknown>) {
+  const send = (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-tempo-zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    return fetch(url, { ...init, headers });
+  };
+  return callFlow<T>("week", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
+}
 
 export function WeekButton() {
   const { uid, reload } = useFlow();
   const session = useContext(Drafts);
-  const held = session && paused.get(session);
-  const resume = held && held.uid === uid &&
-    shift(held.source.first, 6) >= shift(calendar(held.source.zone).date(), 1) ? held : undefined;
+  const key = "week:" + uid;
   const [open, show] = useState(false);
-  const [source, setSource] = useState<Source | undefined>(resume?.source);
-  const [step, go] = useState(resume?.step ?? 0);
-  const [draft, setDraft] = useState(resume?.draft ?? initial);
-  const [cursor, setCursor] = useState(resume?.cursor ?? 0);
-  const [editing, edit] = useState(resume?.editing ?? false);
+  const [source, setSource] = useState<Source>();
+  const [previous, remember] = useState<string>();
+  const [step, go] = useState(0);
+  const [draft, setDraft] = useState(initial);
+  const [form, fill] = useState(emptyTime);
+  const [cursor, setCursor] = useState(0);
+  const [order, sort] = useState<string[]>([]);
+  const [editing, edit] = useState(false);
   const [pending, wait] = useState(false);
   const [error, warn] = useState("");
   const saved = source?.saved;
 
+  // The shared tab store handles owner changes, expiry, sign-out and unload warnings.
   useEffect(() => {
-    if (!session) return;
-    if (source && !source.saved && step > 0) {
-      paused.set(session, { uid, source, step, draft, cursor, editing });
-    } else {
-      paused.delete(session);
-    }
-  }, [session, uid, source, step, draft, cursor, editing]);
+    if (!session || !source) return;
+    if (!saved && (step > 0 || draft.extra.length || form.adding)) {
+      const pause: Pause = { first: source.first, zone: source.zone, previous, step, draft, cursor, editing, form, order };
+      session.pages.set(key, { title: "", body: JSON.stringify(pause), inline: "", base: { title: "", body: "" } });
+    } else session.pages.delete(key);
+    session.flush();
+  }, [session, key, source, saved, previous, step, draft, cursor, editing, form, order]);
 
   async function run(action: () => Promise<void>) {
     wait(true);
@@ -56,40 +62,74 @@ export function WeekButton() {
     try {
       await action();
     } catch (e) {
-      warn(reason(e) === "stale" ? "The week changed. Open it again to see what’s there." :
+      warn(saved && reason(e) === "stale" ? "A task or time changed after you accepted. Undo would overwrite that change." :
         "We couldn’t check the week. Try again.");
     } finally {
       wait(false);
     }
   }
+
+  async function refresh(fresh = false) {
+    const pause = fresh ? undefined : readPause(session?.pages.get(key)?.body);
+    const data = await callWeek<Source>("week.open", { first: pause?.first });
+    const accepted = !fresh && data.saved && data.saved.id !== pause?.previous;
+    const resume = pause && !accepted ? reconcile(pause, data) : undefined;
+    remember(data.saved?.id);
+    setSource(accepted ? data : { ...data, saved: null });
+    setDraft(resume?.draft ?? initial);
+    fill(resume?.form ?? emptyTime);
+    setCursor(resume?.cursor ?? 0);
+    sort(resume?.order ?? data.tasks.map(t => t.id));
+    edit(resume?.editing ?? false);
+    const conflict = resume?.draft.extra.some(item => data.busy.some(b => clashes(b, item)));
+    go(accepted ? 5 : conflict ? 2 : resume?.step ?? 0);
+    if (conflict) warn("A fixed time now overlaps. Remove it or choose another time.");
+    return !!accepted;
+  }
   function load(fresh = false) {
-    void run(async () => {
-      const data = await callToday<Source>("week.open", {});
-      setSource(fresh ? { ...data, saved: null } : data);
-      setDraft(initial);
-      setCursor(0);
-      edit(false);
-      go(!fresh && data.saved ? 5 : 0);
-    });
+    void run(async () => { await refresh(fresh); });
+  }
+  async function accept(current: Source, shown: NonNullable<Source["saved"]>["plan"]) {
+    try {
+      const result = await callWeek<NonNullable<Source["saved"]>>("week.accept", { draft, first: current.first, shown });
+      setSource({ ...current, saved: result });
+      go(5);
+    } catch (error) {
+      // A response can go missing after the transaction commits. Read before offering a retry.
+      if (!(await refresh().catch(() => false))) {
+        warn(reason(error) === "stale" ? "The week changed. Check the times before accepting again." :
+          "We couldn’t confirm the save. Your choices are here. Try Accept again.");
+        return;
+      }
+    }
+    reload?.();
   }
   function reject() {
+    session?.pages.delete(key);
+    session?.flush();
     show(false);
     setSource(undefined);
     warn("");
   }
   function begin(pace: Draft["pace"]) {
-    setDraft({ ...initial, pace });
+    setDraft({ ...initial, pace, extra: draft.extra });
     setCursor(0);
     go(1);
   }
   function choose(action: "keep" | "later" | "drop") {
     if (!source) return;
     if (action !== "later")
-      setDraft({ ...draft, [action]: [...draft[action], source.tasks[cursor].id] });
-    if (cursor + 1 === source.tasks.length) go(2);
-    else setCursor(cursor + 1);
+      setDraft({ ...draft, [action]: [...draft[action], order[cursor]] });
+    setCursor(cursor + 1);
+    if (cursor + 1 === order.length) go(2);
   }
-  const task = source?.tasks[cursor];
+  function back() {
+    const id = order[cursor - 1];
+    setDraft({ ...draft, keep: draft.keep.filter(v => v !== id), drop: draft.drop.filter(v => v !== id) });
+    setCursor(cursor - 1);
+    go(1);
+  }
+  const task = source?.tasks.find(t => t.id === order[cursor]);
   const plan = saved?.plan ?? (source && step >= 3 ? preview(source, draft, Date.now()) : null);
   const w = words(source?.zone ?? "UTC");
   const dates = source ? days(source.first) : [];
@@ -100,13 +140,14 @@ export function WeekButton() {
       <Button onClick={() => { show(true); if ((!source || saved) && !pending) load(); }}>Plan my week</Button>
       {open && (
         <Sheet close={() => show(false)} label="Plan my week">
-          {pending ? <output>Checking your week…</output> : error ? (
+          {pending ? <output>Checking your week…</output> : error && !source ? (
             <div role="alert">
               <p>{error}</p>
               <Button onClick={() => load()}>Open week again</Button>
             </div>
           ) : source && (
             <div className="stack" key={step}>
+              {error && <p role="alert">{error}</p>}
               <h2 aria-live="polite">{questions[step]}</h2>
               {step === 0 && (
                 <>
@@ -133,7 +174,7 @@ export function WeekButton() {
               ) : <Empty action={{ label: "See my calendar", onClick: () => go(2) }}>No open tasks to sort.</Empty>)}
               {step === 2 && (
                 <>
-                  <Fixed source={source} draft={draft} change={setDraft} next={() => go(3)} />
+                  <Fixed form={form} fill={fill} source={source} draft={draft} change={setDraft} next={() => go(3)} />
 
                 </>
               )}
@@ -154,7 +195,7 @@ export function WeekButton() {
                   <div className="line">
                     <Button onClick={() => show(false)}>Done</Button>
                     <Button onClick={() => void run(async () => {
-                      await callToday("week.undo", { id: saved.id });
+                      await callWeek("week.undo", { id: saved.id });
                       reject();
                       reload?.();
                     })}>Undo</Button>
@@ -163,8 +204,7 @@ export function WeekButton() {
                 </>
               )}
               {(step === 4 || step === 5) && plan && (
-                <Card>
-                  <CardContent><div className="stack">
+                  <div className="stack">
                     <h3>{step === 4 ? "Your preview" : "Your accepted week"}</h3>
                     {step === 4 && <p>Nothing changes until you accept. Evenings stay free of new tasks.</p>}
                     {step === 5 && plan.priorities.map(t => <p key={t.id}>{t.title} · {t.reason}</p>)}
@@ -191,22 +231,16 @@ export function WeekButton() {
                           </>
                         ) : (
                           <>
-                            <Button className="primary" onClick={() => void run(async () => {
-                              const result = await callToday<NonNullable<Source["saved"]>>("week.accept", { draft, first: source.first, shown: plan });
-                              if (session) paused.delete(session);
-                              setSource({ ...source, saved: result });
-                              go(5);
-                              reload?.();
-                            })}>Accept</Button>
+                            <Button className="primary" onClick={() => void run(() => accept(source, plan))}>Accept</Button>
                             <Button onClick={() => edit(true)}>Edit</Button>
                             <Button onClick={reject}>Reject</Button>
                           </>
                         )}
                       </div>
                     )}
-                  </div></CardContent>
-                </Card>
+                  </div>
               )}
+              {(step === 1 || step === 2) && cursor > 0 && <Button onClick={back}>Back</Button>}
               {step > 0 && step < 4 && <Button onClick={() => go(0)}>Start again</Button>}
             </div>
           )}
@@ -216,12 +250,12 @@ export function WeekButton() {
   );
 }
 
-function Fixed({ source, draft, change, next }: { next: () => void; source: Source; draft: Draft; change: (draft: Draft) => void }) {
-  const [adding, add] = useState(false);
-  const [title, name] = useState("");
-  const [day, choose] = useState(source.first);
-  const [from, start] = useState("09:00");
-  const [to, end] = useState("10:00");
+function Fixed({ source, draft, change, next, form, fill }: {
+  next: () => void; source: Source; draft: Draft; change: (draft: Draft) => void;
+  form: FormTime; fill: (form: FormTime) => void;
+}) {
+  const { adding, title, from, to } = form;
+  const day = form.day || source.first;
   const [error, warn] = useState("");
   const cal = calendar(source.zone);
   const w = words(source.zone);
@@ -235,9 +269,9 @@ function Fixed({ source, draft, change, next }: { next: () => void; source: Sour
       if (!item.title || item.end <= item.start) return warn("Add a name and a finish after the start.");
       if (busy.some(b => clashes(b, item))) return warn("That time is taken. Try another time.");
       change({ ...draft, extra: [...draft.extra, item] });
-      name("");
+
       warn("");
-      add(false);
+      fill(emptyTime);
     } catch {
       warn("Choose a time on this day.");
     }
@@ -261,17 +295,17 @@ function Fixed({ source, draft, change, next }: { next: () => void; source: Sour
       })}
       {adding ? (
         <>
-          <Field label="What’s missing?" value={title} maxLength={200} onChange={e => name(e.target.value)} />
-          <Select label="Day" items={Object.fromEntries(dates.map(d => [d, w.day(d)]))} value={day} onChange={e => choose(e.target.value)} />
-          <Field type="time" label="Start" value={from} onChange={e => start(e.target.value)} />
-          <Field type="time" label="Finish" value={to} onChange={e => end(e.target.value)} />
+          <Field label="What’s missing?" value={title} maxLength={200} onChange={e => fill({ ...form, title: e.target.value })} />
+          <Select label="Day" items={Object.fromEntries(dates.map(d => [d, w.day(d)]))} value={day} onChange={e => fill({ ...form, day: e.target.value })} />
+          <Field type="time" label="Start" value={from} onChange={e => fill({ ...form, from: e.target.value })} />
+          <Field type="time" label="Finish" value={to} onChange={e => fill({ ...form, to: e.target.value })} />
           {error && <p role="alert">{error}</p>}
           <Button onClick={include}>Add to preview</Button>
-          <Button onClick={() => add(false)}>Cancel</Button>
+          <Button onClick={() => fill(emptyTime)}>Cancel</Button>
         </>
       ) : (
         <div className="line">
-          <Button onClick={() => add(true)}>Add a fixed time</Button>
+          <Button onClick={() => fill({ ...form, adding: true })}>Add a fixed time</Button>
           <Button onClick={next}>See priorities</Button>
         </div>
       )}
