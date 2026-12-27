@@ -1475,4 +1475,31 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  {
+    name: "search 200 facts and correct one in two presses",
+    async run(w) {
+      const memories = Array.from({ length: 200 }, (_, i) => ({ content: `Studio shelf ${i + 1} holds clay` }));
+      assert.equal((await bring(w, crypto.randomUUID(), { memories })).status, 200);
+      await w.flow("settings/memory");
+      const search = w.page.locator(".tf .content input[type=search]");
+      await search.fill("STUDIO   shelf");
+      const rows = w.page.getByRole("list", { name: "Saved memories" }).getByRole("listitem");
+      await expect(rows).toHaveCount(200);
+      await fits(w);
+      await rows.filter({ hasText: "Studio shelf 200 holds clay" }).getByRole("button", { name: "Edit" }).click();
+      const edit = w.page.locator("textarea[name=text]");
+      await expect(edit).toBeFocused();
+      await w.page.keyboard.press("Control+a");
+      await w.page.keyboard.insertText("Studio shelf 200 holds ink");
+      await w.button("Save correction").click();
+      await expect(rows.filter({ hasText: "Studio shelf 200 holds ink" })).toHaveCount(1);
+      await w.page.reload();
+      await search.fill("shelf 200");
+      await expect(edit).toHaveValue("Studio shelf 200 holds ink");
+      await search.fill("no matching shelf");
+      await w.button("Clear search").click();
+      await expect(search).toHaveValue("");
+      await fits(w);
+    },
+  },
 ];
