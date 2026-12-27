@@ -28,6 +28,8 @@ export function SignUpForm({
       onSuccess={onSuccess}
       onSwitch={onSwitchToSignIn}
     >
+      {/* Restore the Europe gate (G-1) before admitting anyone in Europe. */}
+      <p>Tempo is open only to invited testers in Israel.</p>
       <p className="text-sm">
         By continuing you agree to the{" "}
         <Link href={TERMS_URL} target="_blank" rel="noopener noreferrer" className="underline">
