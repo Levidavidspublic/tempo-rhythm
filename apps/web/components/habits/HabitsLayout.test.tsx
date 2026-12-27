@@ -1,4 +1,5 @@
 import { chromium } from "@playwright/test";
+import { which } from "bun";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -25,7 +26,7 @@ function screen(screen: "habits" | "routine") {
 }
 
 test("the selected habit and current routine step lead without crowding the seven days", async () => {
-  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
+  const browser = await chromium.launch({ executablePath: which("chromium") ?? undefined });
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
     const css = (name: string) => readFileSync(import.meta.dir + "/../flow/" + name, "utf8");
