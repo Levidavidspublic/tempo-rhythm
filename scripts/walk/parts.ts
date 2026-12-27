@@ -1,11 +1,13 @@
 // Browser steps of the shared parts. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=parts bun scripts/tempo-walk.ts
-// TEMPO_WALK_PICTURES=<folder outside the repo> also saves the six screens in light and dark.
+// TEMPO_WALK_PICTURES=<folder outside the repo> also saves the six screens in light and dark, and three more.
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
 
 const screens = ["today", "tasks", "chat", "notes", "jobs", "settings"];
+/** Only pictures. Their own walks check these. */
+const alsoPictured = ["coach", "calendar", "habits"];
 
 export const steps: AreaStep[] = [
 	{
@@ -33,7 +35,7 @@ export const steps: AreaStep[] = [
 			if (!saved) await rows`insert into user_preferences(user_id) values(${user.id})`;
 			for (const theme of ["dark", "light"]) {
 				await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
-				for (const screen of screens) {
+				for (const screen of folder ? [...screens, ...alsoPictured] : screens) {
 					await flow(screen);
 					await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
 					if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow " + screen);

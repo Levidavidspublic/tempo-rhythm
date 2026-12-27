@@ -7,10 +7,12 @@ import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { letGo } from "@/lib/self/morning";
 import { discardWork } from "@/lib/self/discard";
+import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
+import { Button } from "@/components/ui/button";
 import { Workspace } from "./App";
 import { AccountDeleted } from "./DeleteAccount";
 import { openDrafts } from "./Pages";
-import { Button, Field, Form, useFlow } from "./ui";
+import { Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
 
@@ -27,9 +29,11 @@ export function Onboarding() {
         await refreshAccount();
       }}
     >
+      <p>You’re in. Choose a first name or a nickname.</p>
       <Field
         label="What should we call you?"
         name="name"
+        autoComplete="given-name"
         defaultValue={account.profile?.name ?? ""}
         required
         pattern={".*\\S.*"}
@@ -207,14 +211,26 @@ export function LiveFlow({ path }: { path: string }) {
   if (failed)
     return (
       <main className="tp-auth">
-        <p role="alert">
-          {leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}
-        </p>
-        <Button onClick={leaving ? leave : retry}>Retry</Button>
-        {!leaving && <a href="/sign-in">Sign in</a>}
+        <AccessSheet
+          title={leaving ? "Sign-out paused" : "Check your sign-in"}
+          guidance={
+            <p role="alert">
+              {leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}
+            </p>
+          }
+        >
+          <Button size="touch" onClick={leaving ? leave : retry}>
+            Retry
+          </Button>
+          {!leaving && (
+            <Button asChild size="touch" variant="link">
+              <a href="/sign-in">Sign in</a>
+            </Button>
+          )}
+        </AccessSheet>
       </main>
     );
-  if (!session || leaving) return <output>One moment…</output>;
+  if (!session || leaving) return <AccessLoading leaving={leaving} />;
   return (
     <div hidden={checking}>
       <Workspace
