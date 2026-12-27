@@ -20,12 +20,18 @@ pg("initdb", "-U", "postgres", "-A", "trust", "--locale=C", "-E", "UTF8");
 pg("pg_ctl", "-l", root + "/pg.log", "-o", `-k '${root}' -h '' -p ${port}`, "-w", "start");
 const db = new SQL({ adapter: "postgres", path: root + "/.s.PGSQL." + port, username: "postgres", database: "postgres", max: 1 });
 const a = crypto.randomUUID(), b = crypto.randomUUID();
+let insertBetweenReads = false;
 async function request(user: string, body: Record<string, unknown>) {
   return flowRoute(new NextRequest("https://example.invalid/api/flow/week", {
     method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1", "x-tempo-zone": "UTC" },
     body: JSON.stringify({ ...body, browserZone: "Asia/Tokyo", u: a }),
   }), week, async (name, args) => {
     assert.equal(name, "flow_week");
+    if (args.op === "accept" && insertBetweenReads) {
+      insertBetweenReads = false;
+      await db`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${a},'Concurrent note','todo','medium',1,1)`;
+    }
     const [row] = await db`select public.flow_week(${args.u}::uuid,${args.op},${JSON.stringify(args.a)}::text::jsonb) result`;
     return row.result;
   }, async () => user);
@@ -59,6 +65,12 @@ try {
   assert.equal((await request(b, accept)).status, 409);
   assert.equal((await request(a, { ...accept, shown: {} })).status, 409);
   assert.deepEqual(await open(), source);
+  insertBetweenReads = true;
+  assert.equal((await request(a, accept)).status, 409);
+  assert.equal(insertBetweenReads, false);
+  await db`update tasks set deleted_at=2 where user_id=${a} and title='Concurrent note'`;
+  assert.deepEqual(await open(), source);
+  console.log("Changed snapshot between server read and locked SQL write refused");
   assert.equal((await request(a, accept)).status, 200);
   const saved = await open();
   assert.equal(saved.busy.length, 16);
@@ -112,7 +124,13 @@ try {
   console.log("Later, let go, added event, undo and restricted access verified");
   if (process.env.WEEK_PHOTOS) {
     const { walkWeek } = await import("./week-browser");
-    await walkWeek(body => request(a, body), process.env.WEEK_PHOTOS);
+    await walkWeek(body => request(a, body), process.env.WEEK_PHOTOS, async action => {
+      if (action === "accept") assert.equal((await request(a, accept)).status, 200);
+      if (action === "undo") assert.equal((await request(a, { op: "week.undo", id: (await open()).saved?.id })).status, 200);
+      if (action === "busy") await db`insert into calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
+        values(${a},'New appointment',${cal.at(first,"18:30")},${cal.at(first,"19:30")},1,1)`;
+      if (action === "free") await db`update calendar_events set deleted_at=2 where user_id=${a} and title='New appointment'`;
+    });
     assert.deepEqual(await open(), source);
   }
   await db.unsafe(await Bun.file("insforge/undo/20261230110000_week.sql").text()).simple();

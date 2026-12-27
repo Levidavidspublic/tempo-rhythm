@@ -1,7 +1,7 @@
 import { chromium, expect } from "@playwright/test";
 import { readdirSync } from "node:fs";
 
-export async function walkWeek(send: (body: Record<string, unknown>) => Promise<Response>, photos: string) {
+export async function walkWeek(send: (body: Record<string, unknown>) => Promise<Response>, photos: string, competing: (action: "accept" | "undo" | "busy" | "free") => Promise<void>) {
   const bundle = await Bun.build({
     entrypoints: ["tests/e2e/week-render.tsx"], target: "browser", format: "esm",
     define: { global: "globalThis", "process.env.NODE_ENV": JSON.stringify("production") },
@@ -20,7 +20,7 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
   const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
   try {
     for (const width of [390, 1280]) {
-      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, timezoneId: "UTC" });
+      const page = await browser.newPage({ hasTouch: true, viewport: { width, height: width === 390 ? 844 : 900 }, timezoneId: "UTC" });
       page.setDefaultTimeout(5000);
       page.on("pageerror", e => console.error(e.stack?.slice(0, 400)));
       let fault = "";
@@ -37,6 +37,7 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
           if (body.op === "week.accept" && fault === "stale")
             return route.fulfill({ status: 409, json: { error: "stale" } });
           const response = await send(body);
+          if (body.op === "week.undo" && fault === "lostUndo") return route.abort();
           if (body.op === "week.accept" && fault === "lost") return route.abort();
           return route.fulfill({ status: response.status, contentType: "application/json", body: await response.text() });
         }
@@ -62,6 +63,21 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         calls.length = 0;
         await click("Plan my week");
         await heading("How full should this week be?");
+        async function aboveDock(name: string) {
+          if (width !== 390) return;
+          const control = page.getByRole("button", { name, exact: true });
+          await control.evaluate(el => el.scrollIntoView({ block: "end" }));
+          const dock = await page.locator(".dock").boundingBox();
+          const rect = await control.boundingBox();
+          expect(rect!.y + rect!.height).toBeLessThanOrEqual(dock!.y);
+          expect(rect!.y).toBeGreaterThanOrEqual(0);
+          const before = calls.length;
+          await page.touchscreen.tap(36, dock!.y + 22);
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+          expect(calls.length).toBe(before);
+          await expect(control).toBeVisible();
+        }
+        await aboveDock("Light");
         await photo("after");
         await click("Normal");
         await heading("What is left over?");
@@ -97,6 +113,14 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         await click("See the week");
         await heading("Spread things out");
         await photo("preview");
+        await aboveDock("Accept");
+        if (width === 390) {
+          await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+          await aboveDock("Reject");
+          await aboveDock("Accept");
+          await photo("end-zoom");
+          await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+        }
         await click("Edit");
         const move = page.getByRole("combobox").first();
         await move.click();
@@ -121,6 +145,64 @@ export async function walkWeek(send: (body: Record<string, unknown>) => Promise<
         await expect(page.getByRole("dialog")).toHaveCount(0);
         expect(calls).toEqual(["week.accept", "week.open", "week.open", "week.undo"]);
         fault = "";
+        async function addTime() {
+          await click("Plan my week");
+          await click("Normal");
+          for (let i = 0; i < 12; i++) await click("This week");
+          await click("Add a fixed time");
+          await title.fill("Violin visit");
+          await page.getByLabel("Start", { exact: true }).fill("18:00");
+          await page.getByLabel("Finish", { exact: true }).fill("19:00");
+          await click("Add to preview");
+        }
+        await addTime();
+        await click("Add a fixed time");
+        await title.fill("Unfinished words");
+        await click("Close");
+        await competing("accept");
+        await page.reload();
+        await click("Plan my week");
+        await expect(page.getByText(/accepted in another tab/i)).toBeVisible();
+        await click("Start a new plan");
+        await expect(title).toHaveValue("Unfinished words");
+        await expect(page.getByText(/Violin visit/)).toBeVisible();
+        await click("Cancel");
+        await click("See priorities");
+        await click("See the week");
+        await click("Reject");
+        await competing("undo");
+        await addTime();
+        await click("See priorities");
+        await click("See the week");
+        await competing("accept");
+        await click("Accept");
+        await expect(page.getByText(/accepted in another tab/i)).toBeVisible();
+        await page.reload();
+        await click("Plan my week");
+        await click("Start a new plan");
+        await expect(page.getByText(/Violin visit/)).toBeVisible();
+        await click("See priorities");
+        await click("See the week");
+        await click("Reject");
+        await competing("undo");
+        await addTime();
+        await click("See priorities");
+        await click("See the week");
+        await competing("busy");
+        await click("Accept");
+        await expect(page.getByRole("alert")).toContainText("overlaps");
+        await click("Remove");
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        await click("See priorities");
+        await click("See the week");
+        await click("Accept");
+        await heading("Your accepted week");
+        fault = "lostUndo";
+        await click("Undo");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        fault = "";
+        await competing("free");
+        console.log(width, theme, "competing acceptance, unfinished form, overlap repair and lost undo");
         console.log(width, theme, "six steps, leave and remount at step three, move, accept, reload, undo");
       }
       await page.close();
