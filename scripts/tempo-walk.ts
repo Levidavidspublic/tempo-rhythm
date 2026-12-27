@@ -784,7 +784,16 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	};
 	async function runAreas() {
 		for (const { area: key, label, step: item } of areaSteps)
-			await step(label, () => item.run(area), ...(item.needs ?? []).map((need) => `${key}: ${need}`));
+			await step(
+				label,
+				async () => {
+					// A theme that was chosen on this device wins over the account's. Many steps set the account's theme in the
+					// database, so no step starts with the choice of an earlier one.
+					await page.evaluate(() => localStorage.removeItem("tempo-theme")).catch(() => {});
+					await item.run(area);
+				},
+				...(item.needs ?? []).map((need) => `${key}: ${need}`),
+			);
 	}
 	async function request(p: typeof page, user: string) {
 		const email = server.users.get(user)!.email;
