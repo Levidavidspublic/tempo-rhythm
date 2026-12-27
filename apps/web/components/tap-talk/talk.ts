@@ -1,7 +1,9 @@
 import { conversationRoute, crisis } from "../../lib/ai/crisis";
 import { endsAt, sentencesOf } from "../../lib/ai/sentences";
 
+type Emit = (text: string, boundary?: "unit" | "fragment") => void;
 export interface Ports {
+  onTiming?(event: "captureEnd" | "modelStart" | "firstSentence" | "playing", time: number): void;
   /** True only for this owner with current voice and AI consent and available budget. */
   approved(): boolean;
   capture(signal: AbortSignal, listening: () => void): Promise<Uint8Array>;
@@ -9,7 +11,7 @@ export interface Ports {
   history(): readonly string[];
   help(transcript: string): void;
   /** Same typed path. Emit only complete sentences after all output checks. */
-  checkedReply(text: string, emit: (sentence: string) => void, signal: AbortSignal): Promise<void>;
+  checkedReply(text: string, emit: Emit, signal: AbortSignal): Promise<void>;
   player: { speak(sentence: string): void; stop(): void };
 }
 
@@ -29,6 +31,12 @@ export type Talk = ReturnType<typeof createTalk>;
 export function createTalk(ports: Ports) {
   let state = initial;
   let active: AbortController | undefined;
+  let replyDone = false;
+  let playing = false;
+  let drained = false;
+  function stamp(name: Parameters<NonNullable<Ports["onTiming"]>>[0]) {
+    ports.onTiming?.(name, performance.now());
+  }
   let disposed = false;
   let asked = false;
   const listeners = new Set<() => void>();
@@ -52,6 +60,7 @@ export function createTalk(ports: Ports) {
     stop();
     const turn = new AbortController();
     active = turn;
+    replyDone = playing = drained = false;
     const { signal } = turn;
     function current() {
       if (signal.aborted) return false;
@@ -72,6 +81,7 @@ export function createTalk(ports: Ports) {
       let text: string | undefined;
       try {
         if (!current()) return;
+        stamp("captureEnd");
         signal.addEventListener("abort", clear, { once: true });
         update({ phase: "thinking", mood: "thinking" });
         text = (await ports.transcribe(pcm, signal))?.trim();
@@ -92,6 +102,8 @@ export function createTalk(ports: Ports) {
       let accepting = true;
       function speak(sentence: string) {
         if (!accepting || !current() || !sentence.trim()) return;
+        if (!state.reply) stamp("firstSentence");
+        drained = false;
         update({ phase: "reply", mood: state.mood === "thinking" ? "idle" : state.mood, reply: [state.reply, sentence].filter(Boolean).join(" ") });
         if (current()) ports.player.speak(sentence);
       }
@@ -100,26 +112,38 @@ export function createTalk(ports: Ports) {
         if (current()) update({ reply: own });
       } else {
         let pending = "";
-        await ports.checkedReply(text, chunk => {
-          if (!accepting || !current()) return;
+        function flush() {
+          for (const part of sentencesOf(pending)) speak(part.text);
+          pending = "";
+        }
+        stamp("modelStart");
+        await ports.checkedReply(text, (chunk, boundary) => {
+          if (!accepting || !current() || !chunk) return;
+          if (chunk.length + pending.length + state.reply.length > 8000) throw Error();
+          // Older emitters use leading whitespace for a continuation. New
+          // producers specify boundaries so even a split inside a word is safe.
+          if (boundary === "unit" || (!boundary && !/^\s/.test(chunk))) flush();
           pending += chunk;
-          if (pending.length + state.reply.length > 8000) throw Error();
-          let end = 0;
+          if (boundary === "unit") return flush();
+          const lastBreak = Math.max(pending.lastIndexOf("\n"), pending.lastIndexOf("\r"));
+          let end = lastBreak + 1;
           for (const part of sentencesOf(pending)) {
-            if (!/[.!?]["”’)]?$/.test(part.text)) break;
-            if (part.text.endsWith(".") && !endsAt(pending, part.end - 1)) break;
+            if (part.end > lastBreak) {
+              if (!/[.!?]["”’)]?$/.test(part.text)) break;
+              if (part.text.endsWith(".") && !endsAt(pending, part.end - 1)) break;
+            }
             speak(part.text);
-            end = part.end;
+            end = Math.max(end, part.end);
           }
           pending = pending.slice(end);
         }, signal);
-        if (current() && pending.trim()) {
-          update({ reply: [state.reply, pending.trim()].filter(Boolean).join(" ") });
-        }
+        if (current()) flush();
       }
       accepting = false;
       if (!current()) return;
       if (!state.reply) throw Error();
+      replyDone = true;
+      if (drained) update({ phase: "idle" });
       firstUse();
     } catch {
       if (!signal.aborted) {
@@ -132,12 +156,17 @@ export function createTalk(ports: Ports) {
     tap, stop, firstUse,
     /** Bind only the active turn's player. Scheduling audio is not playback. */
     playback(event: "playing" | "idle" | "unavailable") {
-      if (!active || active.signal.aborted || state.phase !== "reply") return;
-      update({ mood: event === "playing" ? "talking" : event === "idle" ? "idle" : "resting" });
+      if (!active || active.signal.aborted || (!replyDone && state.phase !== "reply")) return;
+      if (event === "playing" && !playing) {
+        playing = true;
+        stamp("playing");
+      }
+      drained = event !== "playing";
+      update({ phase: drained && replyDone ? "idle" : "reply", mood: event === "playing" ? "talking" : event === "idle" ? "idle" : "resting" });
     },
     /** Host calls this only after a confirmed write succeeds. */
     confirmedDone() {
-      if (!disposed && state.mood === "idle" && state.phase === "reply") update({ mood: "happy" });
+      if (!disposed && active && replyDone && state.mood === "idle") update({ mood: "happy" });
     },
     getSnapshot: () => state,
     subscribe(fn: () => void) {
