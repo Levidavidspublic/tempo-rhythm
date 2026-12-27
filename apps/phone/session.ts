@@ -21,15 +21,24 @@ export function duplicate(card: Draft, cards: Draft[]) {
   return cards.find(other => other.id !== card.id && other.kind === card.kind &&
     other.status === "accepted" && normalized(other.title) === title)?.title;
 }
-function expired(card: Proposal) {
-  if (card.status !== "pending" || (card.kind !== "block" && card.kind !== "event")) return false;
-  const { startsAtMs, startDate } = card.payload;
-  if (typeof startsAtMs === "number") return startsAtMs < Date.now();
-  // All-day dates have no UTC offset. They remain current through local midnight.
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return typeof startDate !== "string" || !(new Date(startDate + "T00:00") >= today);
+// A captured event may already be underway. Coach suggestions must still
+// be ahead of us or exactly at their start. All-day ends are exclusive.
+export function expiresAt(card: Proposal) {
+  if (card.status !== "pending" || (card.kind !== "block" && card.kind !== "event")) return Infinity;
+  const { startsAtMs, endsAtMs, startDate, endDate } = card.payload;
+  const capture = card.from.area === "capture";
+  if (typeof startsAtMs === "number") {
+    if (capture && typeof endsAtMs === "number") return endsAtMs;
+    return startsAtMs + 1;
+  }
+  if (typeof startDate !== "string") return 0;
+  if (capture && typeof endDate === "string") return new Date(endDate + "T00:00").getTime();
+  const day = new Date(startDate + "T00:00");
+  return day.setDate(day.getDate() + 1);
 }
+
+const expired = (card: Proposal) => !(Date.now() < expiresAt(card));
+const keepCard = (card: Proposal) => card.from.area === "capture" || !expired(card);
 
 function mergeCards(cards: Draft[], incoming: Waiting) {
   const all = new Map(cards.map(card => [card.id,card]));
@@ -37,7 +46,7 @@ function mergeCards(cards: Draft[], incoming: Waiting) {
     const match = incoming.already?.find(item => item.id === card.id);
     all.set(card.id, {...card, edit:all.get(card.id)?.edit, duplicate:match?.title, twice:match?.twice});
   }
-  return [...all.values()].filter(card => !expired(card));
+  return [...all.values()].filter(keepCard);
 }
 
 // The server names the earlier title, not its ID. Release only the first
@@ -119,7 +128,7 @@ export function createSession(phone: Phone) {
     else update({ error: message });
   }
   function timePassed() {
-    update({cards:state.cards.filter(item => !expired(item)), error:"That time has passed. Choose another time."});
+    update({cards:state.cards.filter(keepCard), error:"That time has passed. Choose another time."});
   }
   async function run(action: () => Promise<void>, message: string) {
     if (state.busy) return;
