@@ -1,9 +1,9 @@
 import { Pressable, Text, TextInput, useColorScheme } from "react-native";
-import { tempoV3Colors, tempoV3ColorsDark } from "../../packages/ui/src/theme/tokens";
+import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import type { Task } from "./session";
 
 export function usePaper() {
-  return useColorScheme() === "dark" ? tempoV3ColorsDark : tempoV3Colors;
+  return useColorScheme() === "dark" ? tempoWaveColorsDark : tempoWaveColors;
 }
 export type ActionProps = { label: string; press: () => void; disabled: boolean; primary?: boolean };
 export type FieldProps = {
