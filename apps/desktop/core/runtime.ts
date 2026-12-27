@@ -59,6 +59,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 	let tray: Tray | null = null;
 	let lastGoodUrl: string | null = null;
 	let typedDraft: Record<string, string> = {};
+	let pendingCapture: string | null = null;
 	let pendingPath: string | null = pathFromArgv(process.argv);
 	let updateAsked = false;
 	let askedForUpdate = false;
@@ -161,6 +162,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 			if (!current.startsWith(`${LOCAL_SCHEME}:`)) {
 				lastGoodUrl = current;
 				void restoreDraft(win);
+				void fillCapture(win);
 			}
 		});
 		win.on("close", (event) => {
@@ -357,9 +359,60 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 	function sendCapture(text: string) {
 		const server = serverUrl();
 		if (!server) return;
-		const path = text.trim() ? `/brain-dump?note=${encodeURIComponent(text.trim())}` : "/brain-dump";
+		const trimmed = text.trim();
+		pendingCapture = trimmed || null;
+		const path = trimmed ? `/brain-dump?note=${encodeURIComponent(trimmed)}` : "/brain-dump";
 		openPath(path);
 		captureWindow?.close();
+	}
+
+	async function fillCapture(win: BrowserWindow) {
+		const text = pendingCapture;
+		if (!text) return;
+		const current = win.webContents.getURL();
+		if (!current.includes("/brain-dump")) return;
+		pendingCapture = null;
+		const payload = JSON.stringify(text);
+		try {
+			await win.webContents.executeJavaScript(
+				`(() => {
+					const text = ${payload};
+					const find = () => {
+						const label = [...document.querySelectorAll("label")].find((el) => /on your mind/i.test(el.textContent || ""));
+						return (label && label.htmlFor && document.getElementById(label.htmlFor)) || document.querySelector("textarea");
+					};
+					const put = (el) => {
+						const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
+						if (setter) setter.call(el, text);
+						else el.value = text;
+						el.dispatchEvent(new Event("input", { bubbles: true }));
+						el.dispatchEvent(new Event("change", { bubbles: true }));
+					};
+					const ready = find();
+					if (ready) {
+						put(ready);
+						return true;
+					}
+					return new Promise((resolve) => {
+						const start = Date.now();
+						const timer = setInterval(() => {
+							const el = find();
+							if (el) {
+								clearInterval(timer);
+								put(el);
+								resolve(true);
+							} else if (Date.now() - start > 3000) {
+								clearInterval(timer);
+								resolve(false);
+							}
+						}, 100);
+					});
+				})()`,
+				true,
+			);
+		} catch {
+			// The brain dump page may not be ready. The person can still type there.
+		}
 	}
 
 	function openOutside(url: string) {
