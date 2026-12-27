@@ -27,7 +27,7 @@ function readDraft(raw: unknown, source: Source): Draft {
   return { ...d, extra };
 }
 
-// Called by the approved week route. Only the session supplies u.
+// Called by the approved Today route. Only the session supplies u.
 export const week: AreaHandler = async ({ u, op, input, db, request }) => {
   if (op === "week.undo") {
     if (typeof input.id !== "string" || !validId(input.id)) fail("validation");

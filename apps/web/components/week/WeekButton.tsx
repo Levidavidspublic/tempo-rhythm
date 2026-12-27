@@ -26,7 +26,7 @@ function callWeek<T = Record<string, unknown>>(op: string, input: Record<string,
     headers.set("x-tempo-zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
     return fetch(url, { ...init, headers });
   };
-  return callFlow<T>("week", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
+  return callFlow<T>("today", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
 }
 
 function focusQuestion(question: HTMLHeadingElement | null) {
