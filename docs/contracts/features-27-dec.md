@@ -129,6 +129,8 @@ Read at the work branch of 27 December (train 113).
 | 56 | Joins on Activity | The present Activity is one of the numbers screens in `Explore.tsx`; `components/activity/**` is the old screen and is not used. The list gets its own file |
 | 62 | Take a photo of a page | Pictures are kept but not read today. The picture models of the Guide go through the budget already; use that road |
 
+**Phone, until the lead says otherwise:** Expo is connected to this repository (folder `apps/phone`). No build is started, no pull request gets a label that begins with `eas-build`, and no `.eas/workflows` folder is added, because each of them can start a build by itself.
+
 ### Files that two rows want
 
 A row on the right starts only when the row on the left is in the work branch.
