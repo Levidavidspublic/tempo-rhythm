@@ -1,7 +1,7 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE } from "./dose-lines";
-import { AMOUNT_EN, AMOUNT_HE, asPills, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -19,7 +19,7 @@ const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|oversl
 const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|did(?:n't| not)|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
 const DOTTED_IU = new RegExp(`(?<=(?<!\\w)${NUMBER_EN}[ -]?)i ?\\.? ?u(?: ?\\.|(?!\\w))`, "g");
 /** "Advil200mg" is three words, and "I. U." behind a number is one. */
-const apart = (t: string) => t.replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ").replace(DOTTED_IU, "iu");
+const apart = (t: string) => readingDigits(t).replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ").replace(DOTTED_IU, "iu");
 // UUIDs and block IDs can spell B12 or 1MG. Keep one word between their neighbours
 // in the reading only, so links, prompts and saved text keep their original IDs.
 const IDENTIFIER = /(?<![\p{L}\p{N}_])(?:[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}|blk_[0-9A-HJKMNP-TV-Z]{26})(?![\p{L}\p{N}_])/gu;
@@ -59,8 +59,8 @@ const names = (sentence: string, ball = false, asked = "") => {
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
 const more = (said: string) => `\n${MORE[hebrew(said) ? 1 : 0]}`;
-/** A line break inside a sentence is a space. */
-const joined = (text: string) => text.replace(/\r(?=\n)/g, " ").replace(/\n(?=[a-z\u05d0-\u05ea])|\n(?!\s*(?:$|\n|(?:[-*•+]|#+|\d+[.)])\s|\||<\/?[a-z]|\[(?:[ xX]?|[MS]\d+)\]|(?:Task|Page): ))/g, " ");
+/** A line break inside a sentence is a space. Look only as far as the next line break. */
+const joined = (text: string) => text.replace(/\r(?=\n)/g, " ").replace(/\n(?=[a-z\u05d0-\u05ea])|\n(?![^\S\n]*(?:$|\n|(?:[-*•+]|#+|\d+[.)])\s|\||<\/?[a-z]|\[(?:[ xX]?|[MS]\d+)\]|(?:Task|Page): ))/g, " ");
 export const sentencesIn = (text: string) => sentencesOf(joined(text));
 /** In a line that is an item, " - " begins the next one. Every sign keeps its place. */
 export const itemsApart = (text: string) => text.replace(/ - (?<=^[ \t]*(?:[-*•+]|\d{1,3}[.)])[ \t].* - )/gm, "\n- ");
