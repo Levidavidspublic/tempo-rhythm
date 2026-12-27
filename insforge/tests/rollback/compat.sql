@@ -51,13 +51,31 @@ rollback;
 -- Interrupted reapply leaves an empty column, unlike a clear after recovery.
 begin;
 set local role project_admin;
+insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
+  select user_id,kind,title,payload,confidence,from_area,created_at+n,updated_at+n
+  from public.flow_proposals cross join generate_series(1,2) n where title='Return';
 \ir ../../undo/tasks_due-day.sql
+-- As after lead_proposals.sql, the view still points at the previous table.
+alter table public.flow_proposals rename to saved_proposals;
+create table public.flow_proposals (like public.saved_proposals including all);
+insert into public.flow_proposals(id,user_id,kind,title,payload,confidence,from_area,status,created_at,updated_at)
+  select id,user_id,kind,title,case when n=1 then payload else payload||'{"dueOn":"2027-01-05"}' end,
+    confidence,from_area,case when n=1 then 'rejected' else 'pending' end,created_at,updated_at+1
+  from (select *,row_number() over(order by created_at desc) n from public.saved_proposals where title='Return') p
+  where n<=2;
 \ir ../../migrations/20261228100000_tasks-due-day.sql
 \ir ../../undo/tasks_due-day.sql
 \ir ../../migrations/20261228100000_tasks-due-day.sql
 \ir ../../migrations/20261228130500_restore-days.sql
 do $$ begin
   assert exists(select from public.tasks where title='Read' and due_on='2027-01-03'), 'lost interrupted day';
+  assert (select count(*)=1 from public.flow_proposals where title='Return' and status='pending'
+    and payload->>'dueOn'='2027-01-04'), 'lost interrupted proposal';
+  assert exists(select from public.flow_proposals where title='Return' and status='rejected'
+    and not payload ? 'dueOn'), 'revived rejected proposal';
+  assert exists(select from public.flow_proposals where title='Return' and status='pending'
+    and payload->>'dueOn'='2027-01-05'), 'lost newer proposal day';
+  update public.flow_proposals set payload=payload-'dueOn' where title='Return' and payload->>'dueOn'='2027-01-04';
   -- Clear every restored day, including the plan fixture, before the next undo in this transaction.
   update public.tasks set due_at=due_at where due_on is not null;
 end $$;
@@ -66,6 +84,8 @@ end $$;
 \ir ../../migrations/20261228130500_restore-days.sql
 do $$ begin
   assert exists(select from public.tasks where title='Read' and due_at is not null and due_on is null), 'revived cleared day';
+  assert exists(select from public.flow_proposals where title='Return' and status='pending'
+    and not payload ? 'dueOn' and due_payload_undo is null), 'revived cleared proposal day';
 end $$;
 rollback;
 

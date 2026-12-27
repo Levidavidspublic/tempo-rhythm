@@ -26,6 +26,19 @@ insert into public.tasks_due_day_undone(task_id,user_id,due_on,due_at)
 alter table public.flow_proposals add column if not exists due_payload_undo jsonb;
 update public.flow_proposals set due_payload_undo=payload,payload=payload-'dueOn'
   where kind='task' and status='pending' and payload ? 'dueOn';
+-- A partial reapply can recreate flow_proposals while the view still
+-- follows the renamed table. Carry missing decisions before rebinding it.
+do $$
+begin
+  if to_regclass('public.named_day_decisions') is null then return; end if;
+  insert into public.flow_proposals(id,user_id,kind,title,payload,confidence,why,from_area,from_id,
+    status,saved_id,undo_until,created_at,updated_at,due_payload_undo)
+    select id,user_id,kind,title,payload,confidence,why,from_area,from_id,
+      status,saved_id,undo_until,created_at,updated_at,due_payload_undo
+    from public.named_day_decisions
+    where status in ('pending','accepted') and payload=due_payload_undo-'dueOn'
+    on conflict(id) do nothing;
+end $$;
 create or replace view public.named_day_decisions as
   select id,user_id,kind,title,payload,confidence,why,from_area,from_id,status,saved_id,
     undo_until,created_at,updated_at,due_payload_undo
