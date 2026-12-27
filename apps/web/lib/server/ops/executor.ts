@@ -63,7 +63,7 @@ export function executor(u: string, db: Rpc, provider = live) {
     );
   }
   async function start() {
-    if (!resource || !site) throw Error("Unavailable");
+    if (!resource || !site || !env.TEMPO_CRON_SECRET?.trim()) throw Error("Unavailable");
     await key();
     await cleanup();
     const discovery = await oauth.discoverProtectedResource(send, resource);
@@ -102,6 +102,7 @@ export function executor(u: string, db: Rpc, provider = live) {
     };
   }
   async function callback(params: URLSearchParams) {
+    if (!env.TEMPO_CRON_SECRET?.trim()) throw Error("Unavailable");
     const hash = await sha256Hex(params.get("state") ?? "");
     const { pending } = await store("consume", { hash });
     const grant = await open<Grant & { verifier: string }>(pending, hash);
@@ -124,6 +125,7 @@ export function executor(u: string, db: Rpc, provider = live) {
       code,
       codeVerifier: grant.verifier,
     });
+    const candidate = await stage(grant, tokens, tokens);
     try {
       const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
       try {
@@ -133,30 +135,44 @@ export function executor(u: string, db: Rpc, provider = live) {
         session.close();
       }
     } catch (error) {
-      await endGrant(grant, tokens);
+      await discard(candidate.staged, grant, tokens);
       throw error;
     }
-    const saved = await save("commit", { hash, id: crypto.randomUUID() }, grant, tokens, tokens);
+    const saved = await save("commit", { hash, id: crypto.randomUUID() }, grant, tokens, candidate);
     await cleanup(saved.retired);
   }
 
-  async function save(op: "commit" | "refresh", args: Input, grant: Grant,
-    tokens: oauth.TokenSet, issued: oauth.TokenSet): Promise<Input> {
-    const sealed = await encode(grant, tokens).catch(async (error) => {
+  async function stage(grant: Grant, tokens: oauth.TokenSet, issued: oauth.TokenSet) {
+    const staged = crypto.randomUUID();
+    try {
+      const sealed = await encode(grant, tokens);
+      const result = await db("executor_cleanup", { op: "stage", a: { user: u, staged, sealed } });
+      if (result.error || result.ok === false) throw Error("Unavailable");
+      return { sealed, staged };
+    } catch (error) {
       await endGrant(grant, issued);
       throw error;
-    });
+    }
+  }
+
+  async function discard(id: string, grant: Grant, issued: oauth.TokenSet, keep?: oauth.TokenSet) {
+    if ((await endGrant(grant, issued, keep)).revoked)
+      await db("executor_cleanup", { op: "finish", a: { ids: [id] } }).catch(() => {});
+  }
+
+  async function save(op: "commit" | "refresh", args: Input, grant: Grant,
+    issued: oauth.TokenSet, candidate: { sealed: string; staged: string }): Promise<Input> {
     try {
-      const result = await store(op, { ...args, sealed });
+      const result = await store(op, { ...args, ...candidate });
       if (result.error || result.ok === false) throw Error("Reconnect");
       return result;
     } catch (error) {
       // If confirmation also fails, leave possibly live tokens alone and let the person retry.
       const current = await store("read", { confirm: true }).catch(() => { throw error; });
-      if (current.sealed === sealed) return {};
+      if (current.sealed === candidate.sealed) return {};
       if (current.sealed === null || typeof current.sealed === "string") {
         const keep = current.sealed ? (await open<Stored>(current.sealed, "grant")).tokens : undefined;
-        await endGrant(grant, issued, keep);
+        await discard(candidate.staged, grant, issued, keep);
       }
       throw error;
     }
@@ -190,8 +206,8 @@ export function executor(u: string, db: Rpc, provider = live) {
   }
   async function cleanup(first?: unknown) {
     const work = async () => {
-      const { rows } = await db("executor_cleanup", { op: "claim", a: { first } });
-      if (!Array.isArray(rows)) return false;
+      const { rows, expired } = await db("executor_cleanup", { op: "claim", a: { first } });
+      if (!Array.isArray(rows)) return null;
       const done = await Promise.all(rows.slice(0, 3).map(async (row) => {
         try {
           const old = await open<Stored>(row.sealed, "grant", row.user, true);
@@ -203,19 +219,20 @@ export function executor(u: string, db: Rpc, provider = live) {
       }));
       const ids = done.filter(Boolean);
       if (ids.length) await db("executor_cleanup", { op: "finish", a: { ids } });
-      return ids.includes(first);
+      return { claimed: done.length, revoked: ids.length, expired: typeof expired === "number" ? expired : 0,
+        ended: ids.includes(first) };
     };
-    const timeout = Promise.withResolvers<boolean>();
-    const timer = setTimeout(() => timeout.resolve(false), 1500);
+    const timeout = Promise.withResolvers<null>();
+    const timer = setTimeout(() => timeout.resolve(null), 1500);
     try {
-      return await Promise.race([work().catch(() => false), timeout.promise]);
+      return await Promise.race([work().catch(() => null), timeout.promise]);
     } finally {
       clearTimeout(timer);
     }
   }
   async function disconnect() {
     const { retired } = await store("disconnect");
-    return { revoked: await cleanup(retired) };
+    return { revoked: (await cleanup(retired))?.ended ?? false };
   }
   async function renew(grant: Stored, id: string, sealed: string) {
     const round: Renewal = renewals.get(sealed) ?? { pending: 0, refused: false };
@@ -238,9 +255,10 @@ export function executor(u: string, db: Rpc, provider = live) {
         throw error;
       });
       const tokens = { ...issued, refreshToken: issued.refreshToken ?? refreshToken };
-      await save("refresh", { id, before: sealed }, grant, tokens, issued);
+      const candidate = await stage(grant, tokens, issued);
+      await save("refresh", { id, before: sealed }, grant, issued, candidate);
       round.saved = tokens;
-      return tokens;
+      return { tokens, sealed: candidate.sealed };
     } finally {
       if (--round.pending === 0) {
         renewals.delete(sealed);
@@ -254,18 +272,33 @@ export function executor(u: string, db: Rpc, provider = live) {
     const grant = await open<Stored>(sealed, "grant");
     if (!resource || grant.resource !== resource || typeof id !== "string" || typeof sealed !== "string")
       throw Error("Reconnect");
-    const tokens = grant.expires !== undefined && grant.expires < Date.now() + 30000
+    const used = grant.expires !== undefined && grant.expires < Date.now() + 30000
       ? await renew(grant, id, sealed)
-      : grant.tokens;
-    const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
+      : { tokens: grant.tokens, sealed };
+    const session = openMcpSession(send, { url: resource, accessToken: used.tokens.accessToken });
     try {
       return await work(session, id);
     } catch (e) {
-      if (e instanceof McpCallError && e.kind === "unauthorized") await store("reauth", { id });
+      if (e instanceof McpCallError && e.kind === "unauthorized") await store("reauth", { id, before: used.sealed });
       throw e;
     } finally {
       session.close();
     }
   }
   return { start, callback, disconnect, use, cleanup };
+}
+
+// Maintenance has no session. Only the claimed row supplies the owner for its seal.
+export async function cleanExecutor(db: Rpc, provider = live) {
+  const worker = executor("00000000-0000-0000-0000-000000000000", db, provider);
+  const counts = { claimed: 0, revoked: 0, expired: 0 };
+  for (let batch = 0; batch < 4; batch++) {
+    const result = await worker.cleanup();
+    if (!result) throw Error("Unavailable");
+    counts.claimed += result.claimed;
+    counts.revoked += result.revoked;
+    counts.expired += result.expired;
+    if (!result.claimed) break;
+  }
+  return counts;
 }

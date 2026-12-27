@@ -9,6 +9,7 @@ const env = {
   EXECUTOR_MCP_URL: "https://executor.example.com/mcp",
   SITE_URL: "https://tempo.example.com",
   TEMPO_EXECUTOR_ENABLED: "true",
+  TEMPO_CRON_SECRET: crypto.randomUUID(),
   TEMPO_CONNECTIONS_KEY: Buffer.alloc(32, 7).toString("base64"),
   TEMPO_AGENT_TOOLS: JSON.stringify([{ path: "tools.demo.run", field: "text", readOnly: true }]),
 };
@@ -159,9 +160,15 @@ test("a callback returns unused grants promptly and leaves the saved connection 
   for (const outcome of ["listing failed", "disconnected", "saved", "lost", "unknown", "replace"]) {
     const { pending, sealed } = await setup(false, () => { throw Error("local only"); });
     const operations: string[] = [], ended: string[] = [];
+    let staged: unknown;
     let written: unknown;
     const returned: string[] = [];
     const client = executor("u", async (name, { op, a }) => {
+      if (name === "executor_cleanup" && op === "stage") {
+        operations.push("stage");
+        staged = (a as { sealed: string }).sealed;
+        return {};
+      }
       if (name === "executor_cleanup") return { rows: op === "claim" && outcome === "replace"
         ? [{ id: "old", user: "u", sealed, current: written }] : [] };
       if (op === "commit") written = (a as { sealed: string }).sealed;
@@ -198,15 +205,17 @@ test("a callback returns unused grants promptly and leaves the saved connection 
     if (["saved","lost","replace"].includes(outcome)) await result;
     else await expect(result).rejects.toThrow(outcome === "listing failed" ? "No Executor catalog" : "Disconnected");
     expect(performance.now() - start).toBeLessThan(2500);
-    expect(operations).toEqual(outcome === "listing failed" ? ["consume"] :
-      ["lost","unknown","disconnected"].includes(outcome) ? ["consume","commit","read"] : ["consume", "commit"]);
+    expect(typeof staged).toBe("string");
+    if (outcome !== "listing failed") expect(staged === written).toBe(true);
+    expect(operations).toEqual(outcome === "listing failed" ? ["consume","stage"] :
+      ["lost","unknown","disconnected"].includes(outcome) ? ["consume","stage","commit","read"] : ["consume","stage","commit"]);
     if (outcome === "replace") expect(returned).toEqual(["again", "old"]);
     expect(ended).toEqual(["saved","lost","unknown"].includes(outcome) ? [] : ["refresh_token", "access_token"]);
   }
 });
 
 test("only a verified owner may disconnect after approval changes", async () => {
-  for (const status of ["pending", "revoked", "deleted", "signed-out", "unverified", "agent"]) {
+  for (const status of ["pending", "revoked", "inactive", "inactive-pending", "deleted", "signed-out", "unverified", "agent"]) {
     for (const [action, op] of [["executor","disconnect"],["executor","start"],["executor","read"],["executor","commit"],["executor","refresh"],
       ["executor","consume"],["executor","reauth"],["executor","client"],["tokens","list"],["agents","run"],["memory","disconnect"],["skills","list"]]) {
       const request = new Request("https://tempo.example.com", {
@@ -219,10 +228,10 @@ test("only a verified owner may disconnect after approval changes", async () => 
         return {};
       }, (req, disconnect) => owner(req, disconnect, async () => status === "signed-out" ? null : ({
         user: { id: "u", email: "u@example.com", emailVerified: status !== "unverified" },
-        gate: { user_id: "u", legacy_convex_id: status === "agent" ? "agent:u" : null, is_active: true, deleted_at: status === "deleted" ? 1 : null,
-          approval_status: status === "pending" ? status : "revoked" },
+        gate: { user_id: "u", legacy_convex_id: status === "agent" ? "agent:u" : null, is_active: !status.startsWith("inactive"), deleted_at: status === "deleted" ? 1 : null,
+          approval_status: status.endsWith("pending") ? "pending" : "revoked" },
       })), { env: {}, send: async () => { throw Error("local"); } });
-      const allowed = ["pending","revoked"].includes(status) && action === "executor" && op === "disconnect";
+      const allowed = ["pending","revoked","inactive"].includes(status) && action === "executor" && op === "disconnect";
       expect(response.status).toBe(allowed ? 200 : 403);
       expect(calls).toEqual(allowed ? [["u", "disconnect"]] : []);
     }
@@ -238,7 +247,7 @@ test("retirement waits for a key and retries offline work with the switch off", 
       if (name === "connect_executor") return { retired: "one" };
       if (op === "finish") finished.push(a);
       return { rows: [{ id: "one", user: "u", sealed }] };
-    }, { env: mode === "missing" ? {} : { ...env, TEMPO_EXECUTOR_ENABLED: "false" },
+    }, { env: mode === "missing" ? {} : { TEMPO_CONNECTIONS_KEY: env.TEMPO_CONNECTIONS_KEY, TEMPO_EXECUTOR_ENABLED: "false" },
       async send() { calls++; return new Response(null, { status: mode === "offline" ? 503 : 200 }); } });
     expect(await client.disconnect()).toEqual({ revoked: mode === "ready" });
   }
@@ -264,6 +273,58 @@ test("a lost refresh response checks the saved grant before returning unused tok
     if (result === "stored") expect(await run).toBe("ok");
     else await expect(run).rejects.toThrow();
     expect(ended).toBe(result === "different" ? 1 : 0);
+  }
+});
+
+test("a refusal names exactly the seal the request used, including after renewal", async () => {
+  for (const expired of [false, true]) {
+    const { sealed } = await setup(expired, () => new Response(null));
+    let used = sealed;
+    let matched = false;
+    const client = executor("u", async (name, { op, a }) => {
+      if (name === "executor_cleanup") return {};
+      if (op === "read") return { id: "connection", sealed };
+      if (op === "refresh") used = (a as { sealed: string }).sealed;
+      if (op === "reauth") matched = (a as { before: string }).before === used;
+      return {};
+    }, { env, async send(url) {
+      return url.endsWith("/token") ? Response.json({ access_token: "unused", token_type: "Bearer" })
+        : new Response(null, { status: 401 });
+    } });
+    await expect(client.use(async (session) => session.listTools())).rejects.toThrow();
+    expect(matched).toBe(true);
+  }
+});
+
+test("starting requires both switches before discovery", async () => {
+  for (const [enabled, clock, expected] of [
+    ["true", undefined, false], ["true", " ", false], ["false", crypto.randomUUID(), false],
+    ["true", crypto.randomUUID(), true],
+  ] as const) {
+    let discovery = false;
+    const client = executor("u", async () => ({}), {
+      env: { ...env, TEMPO_EXECUTOR_ENABLED: enabled, TEMPO_CRON_SECRET: clock },
+      async send() { discovery = true; throw Error("local"); },
+    });
+    await expect(client.start()).rejects.toThrow();
+    expect(discovery).toBe(expected);
+  }
+});
+
+test("maintenance drains due rows without a session and stops at the batch limit", async () => {
+  const { cleanExecutor } = await import("./executor");
+  const { sealed } = await setup(false, () => new Response(null));
+  for (const due of [0, 2, 20]) {
+    let claims = 0, finished = 0;
+    const counts = await cleanExecutor(async (name, { op }) => {
+      if (name !== "executor_cleanup") throw Error("unexpected work");
+      if (op === "finish") { finished++; return {}; }
+      claims++;
+      return { rows: claims <= due ? [{ id: String(claims), user: "u", sealed }] : [], expired: 1 };
+    }, { env: { TEMPO_CONNECTIONS_KEY: env.TEMPO_CONNECTIONS_KEY }, send: async () => new Response(null) });
+    const limit = Math.min(due, 4);
+    expect(counts).toEqual({ claimed: limit, revoked: limit, expired: Math.min(due+1, 4) });
+    expect([claims, finished]).toEqual([Math.min(due+1, 4), limit]);
   }
 });
 
