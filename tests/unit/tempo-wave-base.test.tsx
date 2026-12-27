@@ -157,6 +157,19 @@ describe("POST /api/flow/tick", () => {
     expect(seen.sort()).toEqual([["jobs", 1234], ["reach", 1234], ["updates", 1234]]);
     expect(out).toEqual({ ok: false, reach: "failed", jobs: "ok", updates: "ok" });
   });
+  test("a tick alone claims retired grants without changing the three area results", async () => {
+    const calls: string[] = [];
+    const idle = async () => {};
+    for (const offline of [false, true]) {
+      const result = await runTick(1234, { reach: idle, jobs: idle, updates: idle }, async (name, args) => {
+        calls.push(name + ":" + args.op);
+        if (offline) throw Error("offline");
+        return { rows: [] };
+      });
+      expect(result).toEqual({ ok: true, reach: "ok", jobs: "ok", updates: "ok" });
+    }
+    expect(calls).toEqual(["executor_cleanup:claim", "executor_cleanup:claim"]);
+  });
   test("takes a clock from the body only with the fake AI", async () => {
     const { tickClock } = await import("../../apps/web/app/api/flow/tick/run");
     expect(tickClock('{"now":5}', { AI_PROVIDER: "fake" }, 9)).toBe(5);

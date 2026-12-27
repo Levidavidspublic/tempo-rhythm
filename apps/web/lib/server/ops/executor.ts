@@ -267,5 +267,5 @@ export function executor(u: string, db: Rpc, provider = live) {
       session.close();
     }
   }
-  return { start, callback, disconnect, use };
+  return { start, callback, disconnect, use, cleanup };
 }
