@@ -4,7 +4,11 @@ import { createCalmSound } from "./sound";
 
 // Test-only stand-in for the shared action slot.
 function Action({ playing, toggle }: { playing: boolean; toggle: () => void }) {
-  return <button type="button" onClick={toggle}>{playing ? "Stop" : "Play"}</button>;
+  return (
+    <button type="button" onClick={toggle}>
+      {playing ? "Stop" : "Play"}
+    </button>
+  );
 }
 
 const root = createRoot(document.body.appendChild(document.createElement("main")));

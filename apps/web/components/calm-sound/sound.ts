@@ -80,7 +80,8 @@ function playback(ctx: AudioContext | OfflineAudioContext, muted: boolean, expir
         release = resolve;
         function check() {
           if (ctx.currentTime >= until) silence();
-          else if (ctx.state === "closed" || (ctx.state === "suspended" && "close" in ctx)) expire();
+          else if (ctx.state === "closed" || (ctx.state === "suspended" && "close" in ctx))
+            expire();
           else poll = setTimeout(check, 10);
         }
         check();
@@ -107,9 +108,17 @@ function playback(ctx: AudioContext | OfflineAudioContext, muted: boolean, expir
   };
 }
 
-const initial = { kind: "brown" as Noise, volume: 25, minutes: 25, playing: false, unavailable: false };
+const initial = {
+  kind: "brown" as Noise,
+  volume: 25,
+  minutes: 25,
+  playing: false,
+  unavailable: false,
+};
 
-export function createCalmSound(open: () => AudioContext | OfflineAudioContext = () => new AudioContext()) {
+export function createCalmSound(
+  open: () => AudioContext | OfflineAudioContext = () => new AudioContext()
+) {
   let state = initial;
   let context: AudioContext | OfflineAudioContext | undefined;
   let audio: ReturnType<typeof playback> | undefined;
@@ -156,7 +165,9 @@ export function createCalmSound(open: () => AudioContext | OfflineAudioContext =
     getSnapshot: () => state,
     subscribe(notify: () => void) {
       if (!disposed) listeners.add(notify);
-      return () => { listeners.delete(notify); };
+      return () => {
+        listeners.delete(notify);
+      };
     },
     play,
     stop,

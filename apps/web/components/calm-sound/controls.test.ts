@@ -12,7 +12,10 @@ test("shared controls work by keyboard with reduced motion and a fresh owner", a
   const browser = await chromium.launch();
   try {
     for (const width of [390, 1280]) {
-      const page = await browser.newPage({ viewport: { width, height: 840 }, reducedMotion: "reduce" });
+      const page = await browser.newPage({
+        viewport: { width, height: 840 },
+        reducedMotion: "reduce",
+      });
       page.setDefaultTimeout(3000);
       const requests: string[] = [];
       await page.route("**/*", (route) => {
