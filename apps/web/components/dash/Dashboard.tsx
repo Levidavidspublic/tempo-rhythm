@@ -16,7 +16,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { type CardId, catalogue, presets } from "@/lib/dash/catalogue";
-import { choose, initial, move, restore } from "@/lib/dash/layout";
+import { choose, initial, move, parseLayout, snapshot } from "@/lib/dash/layout";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Button, Select, To, useFlow, type View } from "../flow/ui";
 
@@ -101,40 +101,55 @@ export function Dashboard() {
   if (!uid || account?.user.id !== uid || account.access?.status !== "approved") {
     return <p>Sign in with an approved account to open your dashboard.</p>;
   }
-  const storageKey = "tempo.dashboard.v1." + (mock ? "practice." : "account.") + uid;
-  return <Board key={storageKey} storageKey={storageKey} />;
+  return <Board key={mock ? "practice" : uid} />;
 }
 
-function Board({ storageKey }: { storageKey: string }) {
+function Board() {
   const view = useFlow();
+  const { mock, uid } = view;
   const [layout, set] = useState(initial);
-  const [ready, loaded] = useState(false);
-  const [temporary, warn] = useState(false);
+  const [phase, change] = useState<"opening" | "ready" | "saving" | "saved" | "error">("opening");
+  const [reloadKey, retry] = useState(0);
   const [message, announce] = useState("");
   const focus = useRef<string | null>(null);
   const jobs = useJobs(layout.cards.some((id) => id === "jobs" || id === "review"));
   useEffect(() => {
-    try {
-      set(restore(localStorage.getItem(storageKey)));
-    } catch {
-      warn(true);
+    if (reloadKey > 0) announce("");
+    let active = true;
+    async function read() {
+      const current = mock
+        ? initial
+        : parseLayout(await callFlow("dash", "read", { expected: uid }));
+      if (!current) throw Error();
+      if (active) {
+        set(current);
+        change("ready");
+      }
     }
-    loaded(true);
-  }, [storageKey]);
+    void read().catch(() => {
+      if (active) change("error");
+    });
+    return () => {
+      active = false;
+    };
+  }, [mock, uid, reloadKey]);
   useLayoutEffect(() => {
-    if (focus.current) document.getElementById(focus.current)?.focus();
-    focus.current = null;
+    if (phase === "saved" && focus.current) document.getElementById(focus.current)?.focus();
+    if (phase !== "saving") focus.current = null;
   });
-  function save(next: typeof initial) {
-    set(next);
+  async function save(next: typeof initial, moved = "") {
+    if (phase === "saving") return;
+    change("saving");
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({ preset: next.preset, orders: next.orders })
-      );
-      warn(false);
+      const saved = mock
+        ? next
+        : parseLayout(await callFlow("dash", "save", { expected: uid, ...snapshot(next) }));
+      if (!saved) throw Error();
+      set(saved);
+      announce(moved);
+      change("saved");
     } catch {
-      warn(true);
+      change("error");
     }
   }
   function shift(index: number, step: 1 | -1) {
@@ -144,29 +159,46 @@ function Board({ storageKey }: { storageKey: string }) {
       "dash-" +
       id +
       (next === 0 || (step === 1 && next < layout.cards.length - 1) ? "-down" : "-up");
-    save(move(layout, index, step));
-    announce(
+    void save(
+      move(layout, index, step),
       catalogue[id].title + " moved to position " + (next + 1) + " of " + layout.cards.length + "."
     );
   }
-  if (!ready) return <output>Opening your dashboard…</output>;
+  if (phase === "error")
+    return (
+      <div role="alert">
+        <p>Check the saved layout before trying again.</p>
+        <Button
+          onClick={() => {
+            change("opening");
+            retry((n) => n + 1);
+          }}
+        >
+          Reload layout
+        </Button>
+      </div>
+    );
+  if (phase === "opening") return <output>Opening your dashboard…</output>;
   return (
-    <>
+    <fieldset disabled={phase === "saving"} aria-label="Dashboard layout">
       <div className="line">
         <Select
           label="Layout"
           items={options}
           value={layout.preset}
           onChange={(event) => {
-            save(choose(layout, event.target.value));
-            announce("");
+            void save(choose(layout, event.target.value));
           }}
         />
-        <p className="quiet">
-          {temporary
-            ? "Changes last until you leave this page."
-            : "Your layout stays in this browser."}
-        </p>
+        <output className="quiet">
+          {mock
+            ? "Practice changes last while this page is open."
+            : phase === "saving"
+              ? "Saving…"
+              : phase === "saved"
+                ? "Saved to your account."
+                : "Choose a layout. Move cards with the arrows."}
+        </output>
       </div>
       <output className="sr-only">{message}</output>
       <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
@@ -239,6 +271,6 @@ function Board({ storageKey }: { storageKey: string }) {
           );
         })}
       </div>
-    </>
+    </fieldset>
   );
 }
