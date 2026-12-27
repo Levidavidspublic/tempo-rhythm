@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { Action, Words, usePaper } from "./controls";
-import type { createSession } from "./session";
+import { Action, AnswerText, Words, usePaper } from "./controls";
+import { details } from "./details";
+import { duplicate, type createSession } from "./session";
 
 type Session = ReturnType<typeof createSession>;
 
 export function Compose({ session }: { session: Session }) {
   const [mode, choose] = useState<"capture" | "coach">("capture");
-  const { busy, answer, question, cards, later } = session.state();
+  const { busy, captureReply, coachReply, question, cards, later, reviewed } = session.state();
   const c = usePaper();
   const capture = mode === "capture";
   const label = capture ? "Empty your head" : "Ask Coach";
   const value = session.state()[mode];
+  const answer = capture ? captureReply : coachReply;
+  const unchanged = capture && value.trim() === reviewed;
+  const first = cards.find(card => card.status === "pending" && !duplicate(card,cards));
   const body = { fontFamily: Platform.OS === "web" ? '"Source Sans 3", sans-serif' : undefined,
     fontSize: 17, lineHeight: 25, color: c.ink };
   const hint = { ...body, color: c.inkMuted, fontSize: 16 };
@@ -28,32 +32,30 @@ export function Compose({ session }: { session: Session }) {
     <View style={{ ...actions, justifyContent: "space-between" }}>
       {capture ? <Text style={hint}>You choose what to save.</Text> :
         <Action label="What’s on my list?" disabled={busy || !!value} press={() => session.write(mode, "What is on my list?")} />}
-      <Action label={capture ? "Review" : "Send"} primary disabled={busy || !value.trim()} press={() => session.send(mode)} />
+      <Action label={capture ? "Review" : "Send"} primary={!first} disabled={busy || unchanged || !value.trim()} press={() => session.send(mode)} />
     </View>
     {!!answer && <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
-      {!!question && <Text style={hint}>{question}</Text>}
-      <Text style={body}>{answer}</Text>
+      {!capture && !!question && <Text style={hint}>{question}</Text>}
+      <Text style={body}><AnswerText text={answer} /></Text>
     </View>}
     {cards.map(card => {
       const editable = typeof card.payload.title === "string";
       const pending = card.status === "pending";
+      const repeat = duplicate(card,cards);
+      const description = pending ? details(card) : "";
       return <View key={card.id} style={{ gap: 8, borderTopWidth: 1, borderColor: c.line, paddingTop: 16 }}>
         <Text style={{ ...hint, color: c.accent }}>{card.kind === "page" ? "Note" :
           card.kind[0].toUpperCase() + card.kind.slice(1)} · {pending ? "For review" :
             card.status === "accepted" ? "Saved" : card.status === "rejected" ? "Rejected" : "Undone"}</Text>
         {card.edit === undefined ? <Text style={{ ...body, fontWeight: "600" }}>{card.title}</Text> :
           <Words label="Card title" value={card.edit} change={words => session.edit(card.id, words)} />}
-        {pending && Object.entries(card.payload).map(([key, item]) => {
-          if (key === "title" || item == null || typeof item === "object") return null;
-          const name = key.replace(/([A-Z])/g, " $1").toLowerCase();
-          const date = typeof item === "string" && /^\d{4}-\d\d-\d\d$/.test(item);
-          const time = typeof item === "number" && (key.endsWith("Ms") || key === "dueAt");
-          return <Text key={key} style={hint}>{name} · {date ? new Date(item + "T12:00").toLocaleDateString("en", {
-            weekday: "short", month: "short", day: "numeric" }) : time ? new Date(item).toLocaleString("en") : String(item)}</Text>;
-        })}
+        {!!description && <Text style={hint}>{description}</Text>}
+        {pending && !!repeat && <Text style={body}>
+          {card.twice ? "You wrote this twice." : "You already have this."} {repeat}. Edit the title or reject this card.
+        </Text>}
         {!!card.why && pending && <Text style={hint}>{card.why}</Text>}
         {pending ? <View style={actions}>
-          <Action label="Accept" primary disabled={busy || (card.edit !== undefined && !card.edit.trim())}
+          <Action label="Accept" primary={first === card} disabled={busy || !!repeat || (card.edit !== undefined && !card.edit.trim())}
             press={() => session.decide(card.id, "accept")} />
           {editable && card.edit === undefined && <Action label="Edit" disabled={busy} press={() => session.edit(card.id, card.title)} />}
           <Action label="Reject" disabled={busy} press={() => session.decide(card.id, "reject")} />
@@ -61,6 +63,6 @@ export function Compose({ session }: { session: Session }) {
           <Action label="Undo" disabled={busy} press={() => session.decide(card.id, "undo")} />}
       </View>;
     })}
-    {!!later.length && <Text style={hint}>Still in your draft{"\n"}{later.join("\n")}</Text>}
+    {capture && !!later.length && <Text style={hint}>Still in your draft{"\n"}{later.join("\n")}</Text>}
   </View>;
 }

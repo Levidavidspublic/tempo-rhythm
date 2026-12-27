@@ -172,3 +172,16 @@ test("a verified account alone gets its drafts and pending edits back after reau
   expect(session.state().capture).toBe("");
   expect(session.state().cards[0]?.edit).toBeUndefined();
 });
+
+test("card details use a single deadline and readable event times", async () => {
+  const { details } = await import("./details");
+  const startsAtMs = new Date(2027,0,5,15,30).getTime();
+  const event = details({...card,kind:"event",payload:{startsAtMs, endsAtMs:startsAtMs+3600000}});
+  expect(event).toContain("Jan 5");
+  expect(event).toContain("3:30");
+  expect(event).not.toContain("ms");
+  const deadline = details({...card,payload:{dueAt:startsAtMs,dueOn:"2027-01-05"}});
+  expect(deadline.match(/Jan 5/g)).toHaveLength(1);
+  expect(deadline).not.toContain("2027-");
+  expect(details({...card,kind:"page",payload:{body:"Blue glaze",pageType:"plain"}})).toBe("Blue glaze");
+});

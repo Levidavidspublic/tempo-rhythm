@@ -1,3 +1,4 @@
+export { AnswerText } from "@/components/coach-crisis/Help";
 import "./web.css";
 import { Textarea } from "@/components/ui/textarea";
 import { useColorScheme } from "react-native";
