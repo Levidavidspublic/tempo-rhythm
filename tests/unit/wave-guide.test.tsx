@@ -351,6 +351,29 @@ describe("the guide in a browser", () => {
     await p.getByText("Speaking").waitFor();
     return ui;
   }
+  test("sharing explains snapshots without covering the step when the window narrows", async () => {
+    const { p } = await shared();
+    await p.addStyleTag({ content: "main { display: flex; flex-direction: column; overflow: auto }" });
+    const notice = p.locator(".guide-share");
+    expect(await notice.getByText("Sharing a window", { exact: true }).isVisible()).toBe(true);
+    expect(
+      await notice.getByText(
+        "I see a picture of this window when sharing starts and when you ask me to look again.",
+        { exact: true },
+      ).isVisible(),
+    ).toBe(true);
+    for (const width of [1280, 390, 320]) {
+      await p.setViewportSize({ width, height: 844 });
+      const bar = await notice.boundingBox();
+      const scene = await p.locator(".guide-scene").boundingBox();
+      expect(bar && scene && bar.y + bar.height <= scene.y).toBe(true);
+      expect(await p.locator("main").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await button(p, "Stop sharing").click();
+    expect(await notice.count()).toBe(0);
+    await p.close();
+  });
   async function paint(p: Page, x: number, y: number, width: number, height: number, white = true) {
     await p.evaluate(
       ({ x, y, width, height, white }) => {
