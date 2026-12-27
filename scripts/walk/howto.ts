@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { parseGuide } from "../../apps/web/components/help/text";
+import { parseGuide, spokenGuide } from "../../apps/web/components/help/text";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const screens = [
@@ -39,7 +39,10 @@ function named(page: AreaWalk["page"], name: string) {
 
 async function openHelp(page: AreaWalk["page"]) {
   await page.getByRole("button", { name: "How this works", exact: true }).click();
-  await page.getByRole("dialog").waitFor();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
 }
 
 async function closeHelp(page: AreaWalk["page"]) {
@@ -48,6 +51,27 @@ async function closeHelp(page: AreaWalk["page"]) {
 }
 
 export const steps: AreaStep[] = [
+  {
+    name: "day and night guide pictures",
+    async run({ page, rows, user, flow, width }) {
+      const folder = process.env.TEMPO_HELP_PICTURES;
+      const [old] = await rows`select theme from user_preferences where user_id=${user.id} and deleted_at is null`;
+      if (!old) await rows`insert into user_preferences(user_id) values(${user.id})`;
+      try {
+        for (const theme of ["light", "dark"]) {
+          await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
+          await flow("today");
+          await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
+          await openHelp(page);
+          await fits(page);
+          if (folder) await page.screenshot({path: folder + "/" + width + "-" + theme + ".png", animations: "disabled"});
+          await closeHelp(page);
+        }
+      } finally {
+        await rows`update user_preferences set theme=${old?.theme ?? "system"} where user_id=${user.id}`;
+      }
+    },
+  },
   {
     name: "each screen opens its own page",
     async run({ page, flow, width }) {
@@ -62,6 +86,7 @@ export const steps: AreaStep[] = [
         await expect(dialog.getByText(parsed.parts[0].body, { exact: true })).toBeVisible();
         await fits(page);
         await closeHelp(page);
+        await expect(named(page, "How this works")).toBeFocused();
         await expect(page).toHaveURL(new RegExp("/" + screen.path.replace("/", "\\/") + "$"));
       }
       assert.equal(width === 1280 || width === 390, true);
@@ -114,6 +139,7 @@ export const steps: AreaStep[] = [
       const start = parseGuide(guide("start-here.md"));
       await expect(page.getByRole("heading", { name: start.title, exact: true }).first()).toBeVisible();
       await expect(page.getByText(start.parts[0].body, { exact: true })).toBeVisible();
+      await expect(page.locator('[data-guide=start-here] [data-component=ReadAloudButton]')).toBeVisible();
       for (const screen of screens) {
         await page.locator("[data-guide=start-here]").getByRole("button", { name: screen.title, exact: true }).click();
         await expect(page.getByRole("dialog").getByRole("heading", { name: screen.title, exact: true })).toBeVisible();
@@ -130,7 +156,16 @@ export const steps: AreaStep[] = [
       await openHelp(page);
       const speak = page.locator('[data-component="ReadAloudButton"]');
       await expect(speak).toBeVisible();
+      await page.evaluate(() => {
+        const synth = window.speechSynthesis;
+        const speak = synth.speak.bind(synth);
+        synth.speak = utterance => {
+          document.documentElement.dataset.guideSpeech = utterance.text;
+          speak(utterance);
+        };
+      });
       await speak.click();
+      await expect(page.locator("html")).toHaveAttribute("data-guide-speech", spokenGuide("today"));
       await speak.click();
       await fits(page);
       await closeHelp(page);
@@ -139,9 +174,22 @@ export const steps: AreaStep[] = [
   {
     name: "named buttons are on each screen",
     async run({ page, flow }) {
-      for (const screen of screens) {
+      // Controls that appear after a press are checked in sequence below.
+      const labels = [
+        ["How are you feeling?", "Add task"],
+        ["Sort it for me", "Accept", "Reject"],
+        ["Send"],
+        ["New page", "Start blank", "Preview", "Save page"],
+        ["3 days", "Day", "Today"],
+        ["New habit", "Add habit", "Did it", "Week", "Progress", "Today"],
+      ];
+      for (const [index, screen] of screens.entries()) {
         await flow(screen.path);
         const parsed = parseGuide(guide(screen.file));
+        const quoted = parsed.parts[1].steps.flatMap(step => [...step.matchAll(/"([^"]+)"/g)].map(m => m[1]));
+        assert.deepEqual(quoted, labels[index]);
+        const first = named(page, quoted[0]);
+        await expect(screen.path === "habits" ? first.or(named(page, "+ New")) : first).toBeVisible();
         for (const step of parsed.parts[1].steps) {
           for (const name of [...step.matchAll(/"([^"]+)"/g)].map((match) => match[1])) {
             const button = named(page, name);
@@ -159,6 +207,7 @@ export const steps: AreaStep[] = [
       const feeling = named(page, "How are you feeling?");
       await feeling.click();
       await page.getByRole("button", { name: "Good", exact: true }).click();
+      await expect(named(page, "Feeling good")).toBeVisible();
       const plan = page.getByRole("button", { name: "Plan my day with me", exact: true });
       if (await plan.count()) {
         await plan.click();
@@ -168,66 +217,120 @@ export const steps: AreaStep[] = [
         if (await accept.count()) await accept.first().click();
       }
       const add = page.getByRole("button", { name: "Add task", exact: true });
-      if (await add.count()) {
-        await page.getByLabel("Quick add").fill("Walk howto task " + width);
-        await add.click();
-      }
+      await page.getByLabel("Quick add").fill("Walk howto task " + width);
+      await add.click();
+      await expect(page.getByLabel("Quick add")).toHaveValue("");
 
+      await fits(page);
+    },
+  },
+  {
+    name: "press the steps on brain-dump",
+    async run({ page, flow, width }) {
       await flow("brain-dump");
       const clearBox = page.getByRole("button", { name: "Clear the box", exact: true });
       if (await clearBox.count()) await clearBox.click();
       const dump = page.getByLabel("What’s on your mind?");
       await dump.fill("Buy oat milk\nCall the dentist");
-      const sort = page.getByRole("button", { name: "Sort it for me", exact: true });
-      await expect(sort).toBeEnabled();
-      await sort.click();
-      const acceptCard = page.getByRole("button", { name: "Accept", exact: true });
-      await acceptCard.first().waitFor();
-      await acceptCard.first().click();
-      const rejectCard = page.getByRole("button", { name: "Reject", exact: true });
-      if (await rejectCard.count()) await rejectCard.first().click();
       await page.getByRole("button", { name: "Review tasks", exact: true }).click();
       const drop = page.getByRole("button", { name: "Drop", exact: true });
       await drop.first().waitFor();
       await drop.first().click();
       const keep = page.getByRole("button", { name: /^Add to plan \(\d+\)$/ });
       await expect(keep.first()).toBeVisible();
-      if (await keep.first().isEnabled()) await keep.first().click();
+      await page.getByRole("button", { name: "Add to plan (1)", exact: true }).click();
+      await expect(page).toHaveURL(/\/tasks$/);
+      await flow("brain-dump");
+      await dump.fill("Buy fresh pears\nCall the library");
 
+      const sort = page.getByRole("button", { name: "Sort it for me", exact: true });
+      await expect(sort).toBeEnabled();
+      await sort.click();
+      const acceptCard = page.getByRole("button", { name: "Accept", exact: true });
+      await acceptCard.first().waitFor();
+      const paper = page.locator("#flow-content");
+      const link = named(page, "How this works");
+      const card = page.locator('[data-component=ProposalCard]').first();
+      await expect(card).toBeVisible();
+      const position = await paper.evaluate(el => {
+        el.scrollTop = 64;
+        return el.scrollTop;
+      });
+      if (width === 390) assert(position > 0);
+      await link.evaluate(el => (el as HTMLElement).focus({preventScroll: true}));
+      await page.keyboard.press("Enter");
+      await page.getByRole("dialog").waitFor();
+      await closeHelp(page);
+      await expect(link).toBeFocused();
+      await expect(card).toBeVisible();
+      await expect(dump).toHaveValue("Buy fresh pears\nCall the library");
+      assert.equal(await paper.evaluate(el => el.scrollTop), position);
+      await acceptCard.first().click();
+      const rejectCard = page.getByRole("button", { name: "Reject", exact: true });
+      await rejectCard.first().click();
+      await expect(page.locator('[data-status="accepted"]').first()).toBeVisible();
+      await expect(page.locator('[data-status="rejected"]').first()).toBeVisible();
+      await fits(page);
+    },
+  },
+  {
+    name: "press the steps on coach",
+    async run({ page, flow }) {
       await flow("coach");
       const composer = page.locator("[data-component=Composer] textarea");
       await composer.fill("What can I do in ten minutes?");
       await page.getByRole("button", { name: "Send", exact: true }).click();
+      await page.locator('.tp-msg[data-role="assistant"] .tp-msg__text').last().waitFor();
       await page.locator('[data-component="ReadAloudButton"]').first().waitFor();
       const accept = page.getByRole("button", { name: "Accept", exact: true });
       const reject = page.getByRole("button", { name: "Reject", exact: true });
       if (await accept.count()) await expect(accept.first()).toBeVisible();
       if (await reject.count()) await expect(reject.first()).toBeVisible();
 
+      await fits(page);
+    },
+  },
+  {
+    name: "press the steps on notes",
+    async run({ page, flow, width }) {
       await flow("notes");
       await page.getByRole("button", { name: "New page", exact: true }).click();
-      await page.getByLabel("Title").fill("Walk howto page " + width);
+      await page.locator("input[name=title]").fill("Walk howto page " + width);
       await page.getByRole("button", { name: "Start blank", exact: true }).click();
       await page.getByRole("button", { name: "Preview", exact: true }).click();
       await page.getByRole("button", { name: "Save page", exact: true }).click();
 
+      await fits(page);
+    },
+  },
+  {
+    name: "press the steps on calendar",
+    async run({ page, flow }) {
       await flow("calendar");
+      await named(page, "3 days").click();
       await page.getByRole("button", { name: "Day", exact: true }).click();
+      await page.locator(".cal-tools").getByRole("button", { name: "Today", exact: true }).click();
+      await expect(named(page, "Day")).toHaveAttribute("aria-pressed", "true");
       await page.getByRole("button", { name: "New", exact: true }).click();
       await expect(page.getByRole("button", { name: "Block", exact: true })).toBeVisible();
       await named(page, "Event").first().click();
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Today", exact: true }).click();
+      await page.locator(".cal-tools").getByRole("button", { name: "Today", exact: true }).click();
 
+      await fits(page);
+    },
+  },
+  {
+    name: "press the steps on habits",
+    async run({ page, flow, width }) {
       await flow("habits");
       const fresh = page.getByRole("button", { name: "New habit", exact: true });
       const more = page.getByRole("button", { name: "+ New", exact: true });
-      if (await fresh.count()) await fresh.click();
-      else await more.click();
-      await page.getByLabel("Habit").fill("Walk howto habit " + width);
+      await fresh.or(more).click();
+      await page.getByRole("dialog").locator("input[name=name]").fill("Walk howto habit " + width);
       await page.getByRole("button", { name: "Add habit", exact: true }).click();
-      const did = page.getByRole("button", { name: "Did it", exact: true });
-      if (await did.count()) await did.first().click();
+      await page.getByRole("button", { name: "Walk howto habit " + width + " Did it", exact: true }).click();
+      await expect(named(page, "Walk howto habit " + width + " Undo")).toBeVisible();
       await page.getByRole("tab", { name: "Week", exact: true }).click();
       await page.getByRole("tab", { name: "Progress", exact: true }).click();
       await page.getByRole("tab", { name: "Today", exact: true }).click();
