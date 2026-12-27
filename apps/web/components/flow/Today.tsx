@@ -315,7 +315,7 @@ export function Today() {
             }}>Back to the small day</Button>
           </p>
         )}
-        <section className="today-three">
+        <section className="today-three" data-long-title={next && next.title.length > 48}>
           <h2 className={next ? "sr-only" : undefined}>Three things today</h2>
           {three.length > 0 && <ul className="today-list">{three.map(line)}</ul>}
           {fresh.length > 0 && (

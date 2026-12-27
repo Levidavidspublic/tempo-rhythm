@@ -240,11 +240,26 @@
   margin-block-start: -10px;
 }
 .tf[data-tempo-flow] .today-task {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) fit-content(36%);
-  align-items: start;
-  column-gap: 6px;
-  padding-block: 0;
+  min-width: 0;
+}
+/* Let the date follow the title, or wrap under it, without a separate facts column. */
+.tf[data-tempo-flow] .today-task:not(:has(.day-start)) {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  padding-inline-start: 54px;
+  min-height: 48px;
+}
+.tf[data-tempo-flow] .today-task:not(:has(.day-start)) .today-check {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 48px;
+}
+.tf[data-tempo-flow] .today-task:not(:has(.day-start)) .today-inside {
+  flex-basis: 100%;
 }
 .tf[data-tempo-flow] .today-check {
   display: grid;
@@ -269,15 +284,17 @@
   height: 17px;
   stroke-width: 3;
 }
-.tf[data-tempo-flow] .today-name {
-  display: block;
-  padding-block: 10px;
+.tf[data-tempo-flow] .today-list .today-task .today-name {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  max-width: 100%;
   font: 400 1.12em / 1.36 var(--tp-font-sans);
   cursor: pointer;
 }
 .tf[data-tempo-flow] .today-when {
-  padding-block: 11px;
-  text-align: end;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 .tf[data-tempo-flow] .today-inside {
   grid-column: 2 / -1;
@@ -290,6 +307,9 @@
 }
 /* Keep the actual task label and its checkbox together, even as the next task changes. */
 .tf[data-tempo-flow] .today-task:has(.day-start) {
+  display: grid;
+  align-items: start;
+  column-gap: 6px;
   grid-template-columns: minmax(0, 1fr) 48px;
   padding-block: 12px 20px;
 }
@@ -298,7 +318,7 @@
 }
 .tf[data-tempo-flow] .today-task:has(.day-start) .today-name {
   grid-area: 1 / 1;
-  padding: 0;
+  display: block;
   font: italic 450 clamp(2.5em, 6vw, 5.5em) / 1.05 var(--tp-font-serif);
   color: var(--tp-accent);
   max-width: 6.5em;
@@ -314,8 +334,6 @@
 }
 .tf[data-tempo-flow] .today-task:has(.day-start) .today-when {
   grid-column: 1 / -1;
-  text-align: start;
-  padding: 0;
 }
 .tf[data-tempo-flow] .today-task:has(.day-start) .today-inside {
   grid-column: 1 / -1;
@@ -350,8 +368,8 @@
 .tf[data-tempo-flow] .day-start .line {
   gap: 8px 20px;
 }
-.tf[data-tempo-flow] .today-main button[data-slot="button"],
-.tf[data-tempo-flow] .today-day-head button {
+.tf[data-tempo-flow][data-screen="today"] .day-feeling,
+.tf[data-tempo-flow][data-screen="today"] :is(.today-main, .today-day, .today-rest) button:where(:not([role="checkbox"], .rule button, .rule-item button)) {
   min-height: 48px;
 }
 .tf[data-tempo-flow] .today-main :is(.day-start, .quick-add) button.primary {
@@ -382,6 +400,16 @@
   .tf[data-tempo-flow] .day-start button.primary {
     min-width: min(100%, 144px);
   }
+}
+/* Let a long name use the whole measure, even on a narrow phone. */
+.tf[data-tempo-flow] .today-three[data-long-title="true"] .today-task:has(.day-start) .today-name {
+  max-width: 100%;
+  font-size: clamp(1.25em, 3vw, 2em);
+  line-height: 1.2;
+  text-wrap: wrap;
+}
+.tf[data-tempo-flow][data-screen="today"] :is(.today-main, .today-day, .today-rest) .quiet {
+  font-size: max(17px, 0.94em);
 }
 .tf[data-tempo-flow] .today-small .small-step label {
   min-height: 48px;
@@ -591,7 +619,7 @@
   }
 }
 
-/* ---- The wooden rule --------------------------------------------------------------------- */
+/* ---- The day stream --------------------------------------------------------------------- */
 .tf[data-tempo-flow] .rule-day {
   --rule-unit: calc(1em / 17);
   display: grid;
@@ -724,9 +752,17 @@
   inset: -8px auto -8px var(--gutter);
   width: 12px;
   border-radius: 6px;
-  background: linear-gradient(90deg, var(--tp-wood-dark), var(--tp-wood) 45%, var(--tp-wood-dark));
+  background: linear-gradient(90deg, var(--tp-line), var(--tp-sunken) 45%, var(--tp-line));
   box-shadow:
     inset 0 1px 1px color-mix(in srgb, var(--tp-input) 50%, transparent), var(--tp-shadow-card);
+}
+/* The time scale keeps its measured gutter. Only the water inside it tapers. */
+.tf[data-tempo-flow] .rule-wood::before {
+  content: "";
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 50%;
+  background: linear-gradient(var(--tp-accent-wash), var(--tp-water, var(--tp-accent)) 45%, var(--tp-accent-wash));
 }
 .tf[data-tempo-flow] .rule-mark {
   position: absolute;
@@ -738,10 +774,10 @@
   position: absolute;
   inset-inline: 2px;
   height: 1px;
-  background: color-mix(in srgb, var(--tp-wood-dark) 45%, var(--tp-ink));
+  background: var(--tp-ink-muted);
 }
 .tf[data-tempo-flow][data-zen-theme="dark"] .rule-mark::before {
-  background: var(--tp-ground);
+  background: var(--tp-ink-muted);
 }
 .tf[data-tempo-flow] .rule-mark[data-hour="true"]::before {
   inset-inline: 0;
@@ -826,7 +862,7 @@
   border-start-end-radius: 0;
 }
 .tf[data-tempo-flow] .rule-item[data-state="now"] {
-  box-shadow: inset 3px 0 0 var(--tp-seal), var(--tp-shadow-card);
+  box-shadow: inset 3px 0 0 var(--tp-accent), var(--tp-shadow-card);
 }
 .tf[data-tempo-flow] .rule-item[data-lifted="true"] {
   z-index: 4;
@@ -918,24 +954,23 @@
 .tf[data-tempo-flow] .rule-empty {
   padding-block: 10px;
 }
-/* Now: the red weight. It stands on the wood and never on words. */
+/* Now: the indigo weight. It stands on the wood and never on words. */
 .tf[data-tempo-flow] .rule-now {
   position: absolute;
   z-index: 3;
   inset-inline-start: calc(var(--gutter) - 5px);
   width: 29px;
-  border-block-start: 2px solid var(--tp-seal);
+  border-block-start: 2px solid var(--tp-accent);
   pointer-events: none;
 }
 .tf[data-tempo-flow] .rule-now i {
   position: absolute;
-  inset: -11px auto auto 0;
+  inset: -5px auto auto 0;
   width: 22px;
-  height: 20px;
-  border-radius: 4px;
-  background: var(--tp-seal);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--tp-input) 45%, transparent), var(--tp-shadow-lift);
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tp-foam, var(--tp-input));
+  box-shadow: 0 0 0 2px var(--tp-accent);
 }
 
 .tf[data-tempo-flow] .today-day-head {
@@ -975,7 +1010,7 @@
   }
   .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .page-head {
     grid-row: 1;
-    padding-block-start: var(--inner);
+    padding-block-start: calc(var(--inner) - 6px);
   }
   .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .today-main {
     padding-block: 10px 20px;
