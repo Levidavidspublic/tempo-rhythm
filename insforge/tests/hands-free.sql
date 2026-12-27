@@ -29,6 +29,40 @@ begin
   assert public.hands_free(person,'available',thread,null,'UTC')='{"status":"busy"}';
 end $$;
 rollback to full_call;
+savepoint partial_window;
+do $$
+declare
+  person uuid;
+  thread uuid;
+  lease uuid;
+  stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
+  -- Pick a local day with room for both calls, even near UTC midnight.
+  zone text := case when extract(hour from now() at time zone 'UTC') < 6
+    then 'Etc/GMT-8' else 'UTC' end;
+  grant_info jsonb;
+begin
+  select user_id into strict person from public.account_gate order by user_id limit 1;
+  update public.account_gate set approval_status='approved', is_active=true where user_id=person;
+  insert into public.conversations(user_id,created_at,updated_at) values(person,0,0) returning id into thread;
+  set local role project_admin;
+  insert into public.voice_leases(user_id,conversation_id,client_key,language,started_at,
+    last_renewal_at,date_key,utc_date_key,created_at,updated_at,status,ended_at,duration_ms,end_reason)
+  values(person,thread,'earlier_call','en',stamp-900000,stamp-330000,current_date,current_date,
+    stamp-900000,stamp-300000,'ended',stamp-300000,600000,'stopped');
+  lease := (public.hands_free(person,'start',thread,null,zone)->>'id')::uuid;
+  assert lease is not null;
+  update public.voice_leases set started_at=stamp-256000,last_renewal_at=stamp-16000 where id=lease;
+  grant_info := public.hands_free(person,'renew',thread,lease,zone);
+  assert grant_info->>'status'='active', 'use the last 44 seconds of the owner day';
+  assert (grant_info->>'ttlMs')::int between 1 and 44000;
+  assert grant_info->>'limitReachedAtExpiry'='true';
+  assert public.hands_free(person,'check',thread,lease,zone)->>'limitReachedAtExpiry'='true';
+  perform public.hands_free(person,'renew',thread,lease,zone);
+  assert (select expires_at=stamp+44000 from public.voice_leases where id=lease);
+  perform public.hands_free(person,'end',thread,lease,zone);
+  assert public.hands_free(person,'available',thread,null,zone)->>'status'='exhausted';
+end $$;
+rollback to partial_window;
 do $$
 declare
   a uuid;
