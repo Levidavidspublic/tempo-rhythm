@@ -1,8 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Drafts } from "../core/drafts";
+import { expectOnlyThisPersonCanRead } from "./private-file";
+
+function notesDir() {
+  if (process.platform === "win32") return mkdtempSync(join(tmpdir(), "tempo-notes-"));
+  mkdirSync(join(import.meta.dir, "../.local-tests"), { recursive: true });
+  return mkdtempSync(join(import.meta.dir, "../.local-tests/notes-"));
+}
 
 const server = "http://127.0.0.1:3171";
 const codec = {
@@ -10,8 +18,7 @@ const codec = {
   decryptString: (b: Buffer) => b.toString(),
 };
 test("offline words survive restart, retries and only matching confirmation releases them", () => {
-  mkdirSync(join(import.meta.dir, "../.local-tests"), { recursive: true });
-  const dir = mkdtempSync(join(import.meta.dir, "../.local-tests/notes-"));
+  const dir = notesDir();
   const restart = () => new Drafts(dir, codec);
   const a = { server, user: "one" };
   const words = "First line\nSecond line";
@@ -43,7 +50,7 @@ test("offline words survive restart, retries and only matching confirmation rele
   expect(restart().queue(a).id).toBe(pending.id);
   expect(restart().confirm(a, pending.id, { saved: true, noteId: pending.id })).toBe(true);
   expect(restart().read(a)).toBeNull();
-  expect(statSync(join(dir, "drafts")).mode & 0o777).toBe(0o600);
+  expectOnlyThisPersonCanRead(join(dir, "drafts"));
 });
 
 test("a background refusal cannot replace or be overwritten by a newer edit", () => {
