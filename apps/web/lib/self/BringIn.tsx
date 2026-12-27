@@ -1,5 +1,7 @@
 // "Bring yourself in": three boxes, one list to look through, one press to save and one press to take it back.
 import { type DragEvent, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Drafts } from "@/components/flow/Pages";
 import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
 import { reason, uuid } from "../insforge/flow/contract";
@@ -12,9 +14,9 @@ import { MAX_WORDS_TOTAL } from "./split";
 import { FileError, readFile } from "./zip";
 
 const BOXES: { box: Box; title: string; hint: string; label: string; example: string }[] = [
-  { box: "memories", title: "Memories", hint: "Facts about you. An export from another assistant works too.", label: "Paste your memories", example: "- I have no calls before 11:00" },
-  { box: "words", title: "My words and rules", hint: "One on each line. The coach always gets these.", label: "Paste your words and rules", example: "the cave = my quiet desk upstairs\nNever tell me to hurry" },
-  { box: "skills", title: "Skills", hint: "Ways of working the coach may use as advice. A skill can never do something by itself.", label: "Paste one skill", example: "# Slow start\nBegin with one small thing." },
+  { box: "memories", title: "Memories", hint: "Facts about you, one per line. You can also use an export from another assistant.", label: "Paste your memories", example: "- I have no calls before 11:00" },
+  { box: "words", title: "My words and rules", hint: "Tell the coach what a word means or give it a rule. Use one line for each.", label: "Paste your words and rules", example: "the cave = my quiet desk upstairs\nNever tell me to hurry" },
+  { box: "skills", title: "Skills", hint: "Steps for a task. The coach can follow your advice. A skill can’t act on its own.", label: "Paste one skill", example: "# Slow start\nBegin with one small thing." },
 ];
 const EMPTY: Mine = { words: [], used: 0, limit: MAX_WORDS_TOTAL, imports: [], left: [] };
 const number = (n: number) => n.toLocaleString("en");
@@ -104,13 +106,13 @@ const lines = (n: number) => `${number(n)} ${n === 1 ? "line" : "lines"}`;
 const One = memo(function One({ item, day, change }: { item: Candidate; day: (iso: string) => string; change: (id: string) => void }) {
   return (
     <li>
-      <label>
-        <input type="checkbox" disabled={item.duplicate || item.saved || !item.fits} checked={item.selected} onChange={() => change(item.id)} />
+      <Label htmlFor={item.id}>
+        <Checkbox id={item.id} disabled={item.duplicate || item.saved || !item.fits} checked={item.selected} onCheckedChange={() => change(item.id)} />
         <span>
           <bdi>{item.content}</bdi>
           {(item.note || item.day) && <small>{[item.day && `noted ${day(item.day)}`, item.note].filter(Boolean).join(" · ")}</small>}
         </span>
-      </label>
+      </Label>
     </li>
   );
 });
@@ -467,7 +469,7 @@ export function BringIn() {
 
   return (
     <div className="self-in">
-      <To screen="memory" />
+      <To className="link" screen="memory" />
       {problem && <p role="alert">{problem}</p>}
       {done && (
         <section className="self-done">
@@ -500,55 +502,57 @@ export function BringIn() {
             void look();
           }}
         >
-          <p className="quiet">Paste, or drop .md, .txt or .zip files. You see every line before anything is saved.</p>
-          {BOXES.map(({ box, title, hint, label, example }) => (
-            <section key={box} className="self-box" aria-label={title} onDragOver={(e) => e.preventDefault()} onDrop={drop(box)}>
-              <h2>{title}</h2>
-              <p className="quiet">{hint}</p>
-              <Area
-                label={label}
-                name={box === "memories" ? "sourceText" : box}
-                rows={4}
-                placeholder={example}
-                value={text[box]}
-                readOnly={busy}
-                onChange={(e) => !asking.current && write({ [box]: e.target.value })}
-              />
-              <Field
-                type="file"
-                multiple
-                accept=".md,.txt,.zip"
-                disabled={busy}
-                label={`Or choose files for ${title.toLowerCase()}`}
-                onChange={(e) => {
-                  const chosen = Array.from(e.target.files ?? []);
-                  e.target.value = "";
-                  void add(box, chosen);
-                }}
-              />
-              {files[box].length > 0 && (
-                <p className="self-files">
-                  {files[box].length === 1 ? "1 file is ready" : `${files[box].length} files are ready`}{" "}
-                  <Button disabled={busy} onClick={() => !asking.current && setFiles({ ...files, [box]: [] })}>Take out</Button>
-                </p>
-              )}
-              {box === "words" && (
-                <small>
-                  {number(mine.used)} of {number(mine.limit)} characters used{mine.used >= mine.limit ? ". It is full." : ""}
-                </small>
-              )}
-            </section>
-          ))}
-          <Select
-            label="Where are the memories from?"
-            name="source"
-            value={source}
-            disabled={busy}
-            onChange={(e) => !asking.current && write({ source: e.target.value as Source }, "source")}
-            items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
-          />
+          <p className="quiet">Use any box. Paste text or drop .md, .txt or .zip files. You choose what to save next.</p>
+          <div className="self-boxes">
+            {BOXES.map(({ box, title, hint, label, example }) => (
+              <section key={box} className="self-box" aria-label={title} onDragOver={(e) => e.preventDefault()} onDrop={drop(box)}>
+                <h2>{title}</h2>
+                <p className="quiet">{hint}</p>
+                <Area
+                  label={label}
+                  name={box === "memories" ? "sourceText" : box}
+                  rows={4}
+                  placeholder={example}
+                  value={text[box]}
+                  readOnly={busy}
+                  onChange={(e) => !asking.current && write({ [box]: e.target.value })}
+                />
+                <Field
+                  type="file"
+                  multiple
+                  accept=".md,.txt,.zip"
+                  disabled={busy}
+                  label={`Or choose files for ${title.toLowerCase()}`}
+                  onChange={(e) => {
+                    const chosen = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    void add(box, chosen);
+                  }}
+                />
+                {files[box].length > 0 && (
+                  <p className="self-files">
+                    {files[box].length === 1 ? "1 file is ready" : `${files[box].length} files are ready`}{" "}
+                    <Button disabled={busy} onClick={() => !asking.current && setFiles({ ...files, [box]: [] })}>Take out</Button>
+                  </p>
+                )}
+                {box === "words" && (
+                  <small>
+                    {number(mine.used)} of {number(mine.limit)} characters used{mine.used >= mine.limit ? ". It is full." : ""}
+                  </small>
+                )}
+              </section>
+            ))}
+          </div>
           <div className="line">
-            <Button ref={submit} className="primary" type="submit" disabled={busy || saving || reading > 0}>
+            <Select
+              label="Where are the memories from?"
+              name="source"
+              value={source}
+              disabled={busy}
+              onChange={(e) => !asking.current && write({ source: e.target.value as Source }, "source")}
+              items={{ other: "Other", chatgpt: "ChatGPT", claude: "Claude", grok: "Grok" }}
+            />
+            <Button ref={submit} className={done || unknown.length ? undefined : "primary self-end"} type="submit" disabled={busy || saving || reading > 0}>
               {busy ? "Making the list…" : reading ? "Reading your files…" : "Show me the list"}
             </Button>
             {busy && <Button onClick={cancel}>Cancel</Button>}

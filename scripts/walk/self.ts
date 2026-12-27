@@ -835,7 +835,7 @@ export const steps: AreaStep[] = [
       await hook(w, "import", "drop second");
       await w.button("Save 201").click();
       await page.getByText("200 lines are saved.", { exact: false }).first().waitFor({ timeout: 30000 });
-      await expect(page.locator(".self-list li input").first()).toBeDisabled();
+      await expect(page.locator(".self-list li [data-slot=checkbox]").first()).toBeDisabled();
       await expect(page.getByLabel("Pebble diary 201")).toBeEnabled();
       await fits(w);
       assert.equal(await has("Pebble %"), 200);

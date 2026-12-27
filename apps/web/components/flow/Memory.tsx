@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import { Download, Import, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Item, ItemActions, ItemContent, ItemGroup } from "@/components/ui/item";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { type Fields, fail, type Row, reason } from "@/lib/insforge/flow/contract";
 import { BringIn } from "@/lib/self/BringIn";
@@ -83,6 +87,7 @@ function PracticeImport() {
   return (
     <>
       <To screen="memory" />
+      <p>Paste facts about yourself. Choose which lines to keep after you press Review.</p>
       <output>{count}</output>
       {!review.length ? (
         <form
@@ -117,12 +122,12 @@ function PracticeImport() {
       ) : (
         <>
           {review.map((item) => (
-            <label key={item.id}>
-              <input
-                type="checkbox"
+            <Label key={item.id} htmlFor={item.id}>
+              <Checkbox
+                id={item.id}
                 disabled={item.duplicate || item.content.length > 2000}
                 checked={item.selected}
-                onChange={() =>
+                onCheckedChange={() =>
                   show(review.map((x) => (x === item ? { ...x, selected: !x.selected } : x)))
                 }
               />
@@ -132,7 +137,7 @@ function PracticeImport() {
                 : item.content.length > 2000
                   ? "(too long)"
                   : ""}
-            </label>
+            </Label>
           ))}
           <Button
             className="primary"
@@ -204,73 +209,97 @@ export function Memories() {
     if (!mock) return callFlow("coach", "remember", { content, ...(old ? { replaces: old._id } : {}) });
     return old ? update("memories", old._id, { content }) : create("memories", memory(content, null));
   };
-  const filtered = rows.memories.filter((m) => normalize(m.content).includes(normalize(q)));
+  const query = normalize(q);
+  const filtered = rows.memories.filter((m) => normalize(m.content).includes(query));
+  const total = rows.memories.length;
+  const notes = new Map(held.map((note) => [note.id, note]));
   return (
     <>
-      <p className="quiet">
-        This is what Tempo knows about you. The coach uses it in every chat. Correct a line when it changes, or forget it.
-      </p>
-      <Form
-        clear
-        className="line"
-        label="Remember"
-        submit={(d) => remember(value(d, "content"))}
-      >
-        <Field required maxLength={2000} name="content" label="New memory" />
-      </Form>
-      <div className="line">
-        <To screen="importMemory">Bring in memories, words and skills</To>
-        <Button onClick={() => exportLocal(rows.memories)}>
-          Export Markdown
-        </Button>
-        <Button
-          disabled={!rows.memories.length}
-          onClick={() => {
-            if (confirm("Forget all memories?"))
-              run(() => batch(rows.memories, (m) => remove("memories", m._id)));
-          }}
-        >
-          Forget all
-        </Button>
+      <p className="quiet">The coach uses these facts in chat. You can change or forget any of them.</p>
+      <div className="self-tools">
+        <Form clear className="line" label="Remember" submit={(d) => remember(value(d, "content"))}>
+          <Field required maxLength={2000} name="content" label="New memory" />
+        </Form>
+        <div className="line">
+          <To className="link" screen="importMemory"><Import aria-hidden="true" />Bring in memories, words and skills</To>
+          <Button className="link" onClick={() => exportLocal(rows.memories)}><Download aria-hidden="true" />Export Markdown</Button>
+          {total > 0 && (
+            <Button className="link" onClick={() => {
+              if (confirm("Forget all memories?"))
+                run(() => batch(rows.memories, (m) => remove("memories", m._id)));
+            }}><Trash2 aria-hidden="true" />Forget all</Button>
+          )}
+        </div>
       </div>
-      <output>{count}</output>
-      <Field
-        type="search"
-        label="Search"
-        value={q}
-        onChange={(e) => set(e.target.value)}
-      />
+      {count && <output>{count}</output>}
       {unknown && <p role="alert">I couldn’t check which lines the coach uses. Reload to try again.</p>}
-      {!filtered.length && <Empty />}
-      {filtered.map((m) => (
-        <section key={m._id}>
-          {held.filter((note) => note.id === m._id).map((note) => (
-            <HeldBack key={note.id} note={note} />
-          ))}
-          <Form
-            primary={false}
-            label="Save correction"
-            submit={(d) => remember(value(d, "text"), m)}
-          >
-            <Area
-              label="Memory"
-              required
-              name="text"
-              rows={2}
-              maxLength={2000}
-              defaultValue={m.content}
+      <div className="line">
+        <Field type="search" label="Search" value={q} onChange={(e) => set(e.target.value)} />
+        <output>{query && `${filtered.length} of `}{total} {total === 1 ? "memory" : "memories"}</output>
+      </div>
+      {!filtered.length ? (
+        query ? (
+          <Empty action={{ label: "Clear search", onClick: () => set("") }}>No memories match your search.</Empty>
+        ) : (
+          <Empty>Try a preference in New memory, like “I prefer short lists.”</Empty>
+        )
+      ) : (
+        <ItemGroup aria-label="Saved memories">
+          {filtered.map((m) => (
+            <Fact key={m._id} fact={m} note={notes.get(m._id)} compact={filtered.length > 2}
+              save={(text) => remember(text, m)}
+              forget={() => {
+                if (confirm("Forget this memory?")) run(() => remove("memories", m._id));
+              }}
             />
-          </Form>
-          <Button
-            onClick={() => {
-              if (confirm("Forget this memory?"))
-                run(() => remove("memories", m._id));
-            }}
-          >
-            Forget
-          </Button>
-        </section>
-      ))}
+          ))}
+        </ItemGroup>
+      )}
     </>
+  );
+}
+
+// Short results are ready to type in. A long list opens editors only on request.
+function Fact({ fact, note, compact, save, forget }: {
+  fact: Row<"memories">;
+  note?: HeldNote;
+  compact: boolean;
+  save: (text: string) => Promise<unknown>;
+  forget: () => void;
+}) {
+  const [editing, edit] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (editing) field.current?.focus();
+  }, [editing]);
+  function close() {
+    edit(false);
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
+  return (
+    <Item role="listitem" aria-current={editing || undefined}>
+      <ItemContent className="min-w-0">
+        {note && <HeldBack note={note} />}
+        {compact && !editing ? (
+          <bdi>{fact.content}</bdi>
+        ) : (
+          <>
+            <Form primary={false} label="Save correction" submit={(d) => save(value(d, "text"))} after={close}>
+              <Area ref={field} label="Memory" required name="text" rows={2} maxLength={2000} defaultValue={fact.content} />
+            </Form>
+            <div className="line">
+              {compact && <Button onClick={close}>Cancel</Button>}
+              <Button className="link" onClick={forget}>Forget</Button>
+            </div>
+          </>
+        )}
+      </ItemContent>
+      {compact && !editing && (
+        <ItemActions>
+          <Button ref={trigger} className="link" onClick={() => edit(true)}><Pencil aria-hidden="true" />Edit</Button>
+        </ItemActions>
+      )}
+    </Item>
   );
 }

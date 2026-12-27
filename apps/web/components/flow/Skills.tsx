@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Field } from "./ui";
+import { Item, ItemActions, ItemContent, ItemGroup } from "@/components/ui/item";
+import { Button, Empty, Field, Loading, Problem } from "./ui";
 import { callSelf } from "@/lib/self/client";
 import { requestConnection } from "./Connections";
 
@@ -27,16 +28,18 @@ function SkillText({ id }: { id: string }) {
 export function Skills() {
   const [opened, open] = useState("");
   const [list, set] = useState<Skill[]>([]);
-  const [busy, lock] = useState(false);
+  const [busy, lock] = useState(true);
   const [filter, search] = useState("");
   const [error, warn] = useState("");
-  const change = useCallback(async (input: unknown) => {
+  const change = useCallback(async (input: { op: string; [key: string]: unknown }) => {
     lock(true);
     warn("");
     try {
       set((await requestConnection<{ items: Skill[] }>("skills", input)).items);
     } catch {
-      warn("Couldn’t update skills. Check the name, description and file size.");
+      warn(input.op === "list" ? "Skills didn’t load." : input.op === "import"
+        ? "Couldn’t import skills. Check the name, description and file size."
+        : "Couldn’t update this skill. Try again.");
     } finally {
       lock(false);
     }
@@ -58,60 +61,75 @@ export function Skills() {
     );
     await change({ op: "import", files });
   }
+  const query = filter.trim().toLowerCase();
+  const shown = list.filter((x) => (x.name + " " + x.description).toLowerCase().includes(query));
   return (
-    <section className="paper stack">
+    <section className="stack">
       <h2>Skills</h2>
-      <p>Import SKILL.md files or a ZIP of skill folders. Reimporting a name updates that skill.</p>
-      <p className="quiet">A skill is advice for the coach. It can never save, send or decide something for you.</p>
-      <Field
-        type="file"
-        multiple
-        accept=".md,.zip"
-        label="Import skills"
-        disabled={busy}
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          if (files.length) void upload(files).catch(() => warn("Couldn’t read this file."));
-        }}
-      />
-      <Field
-        label="Search skills"
-        type="search"
-        value={filter}
-        onChange={(e) => search(e.target.value)}
-      />
-      {error && <p role="alert">{error}</p>}
-      <output>{busy ? "Updating…" : list.length + " skills"}</output>
-      {list
-        .filter((x) => (x.name + " " + x.description).toLowerCase().includes(filter.toLowerCase()))
-        .map((x) => (
-          <article key={x.id}>
-            <h3>{x.name}</h3>
-            <p>{x.description}</p>
-            {opened === x.id && <SkillText id={x.id} />}
-            <div className="line">
-              <Button aria-expanded={opened === x.id} onClick={() => open(opened === x.id ? "" : x.id)}>
-                {opened === x.id ? "Close" : "Open"}
-              </Button>
-              <Button
-                aria-pressed={x.enabled}
-                disabled={busy}
-                onClick={() => void change({ op: "toggle", id: x.id, enabled: !x.enabled })}
-              >
-                {x.enabled ? "On" : "Off"}
-              </Button>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  if (confirm("Remove " + x.name + "?")) void change({ op: "remove", id: x.id });
-                }}
-              >
-                Remove
-              </Button>
-            </div>
-          </article>
-        ))}
+      <p>Skills give the coach steps to follow. They can’t save, send or decide anything for you.</p>
+      <p className="quiet">Choose SKILL.md files or a ZIP of skill folders. A matching name updates the existing skill.</p>
+      <div className="self-tools">
+        <Field
+          type="file"
+          multiple
+          accept=".md,.zip"
+          label="Import skills"
+          disabled={busy}
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) void upload(files).catch(() => warn("Couldn’t read this file."));
+          }}
+        />
+        <Field
+          label="Search skills"
+          type="search"
+          value={filter}
+          onChange={(e) => search(e.target.value)}
+        />
+      </div>
+      {error && <Problem action={{ label: "Reload skills", onClick: () => void change({ op: "list" }) }}>{error}</Problem>}
+      {busy && !list.length ? <Loading>Loading skills…</Loading> : !shown.length && !error ? (
+        query ? (
+          <Empty action={{ label: "Clear search", onClick: () => search("") }}>No skills match your search.</Empty>
+        ) : (
+          <Empty>Use Import skills to add your first set of instructions.</Empty>
+        )
+      ) : null}
+      {list.length > 0 && <output>{busy ? "Updating…" : `${shown.length} ${shown.length === 1 ? "skill" : "skills"}`}</output>}
+      {shown.length > 0 && (
+        <ItemGroup aria-label="Your skills">
+          {shown.map((x) => (
+            <Item key={x.id} role="listitem" aria-current={opened === x.id || undefined}>
+              <ItemContent className="basis-64 min-w-0">
+                <h3>{x.name}</h3>
+                <p>{x.description}</p>
+                {opened === x.id && <SkillText id={x.id} />}
+              </ItemContent>
+              <ItemActions>
+                <Button aria-expanded={opened === x.id} onClick={() => open(opened === x.id ? "" : x.id)}>
+                  {opened === x.id ? "Close" : "Open"}
+                </Button>
+                <Button
+                  aria-pressed={x.enabled}
+                  disabled={busy}
+                  onClick={() => void change({ op: "toggle", id: x.id, enabled: !x.enabled })}
+                >
+                  {x.enabled ? "On" : "Off"}
+                </Button>
+                <Button className="link"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm("Remove " + x.name + "?")) void change({ op: "remove", id: x.id });
+                  }}
+                >
+                  Remove
+                </Button>
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
+      )}
     </section>
   );
 }
