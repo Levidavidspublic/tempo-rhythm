@@ -910,6 +910,8 @@ export const steps: AreaStep[] = [
       const oaks = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null and content like 'Oak %' order by content`).map((r: { content: string }) => r.content);
       const memories = page.getByLabel("Paste your memories");
       const words = page.getByLabel("Paste your words and rules");
+      // An area before this one may have left an open draft in this tab. That one asks before a reload, and rightly so.
+      await page.evaluate(() => sessionStorage.removeItem("tempo:flow:tab:v1"));
       await open(w);
       await memories.fill("- Oak unheard\n- Oak remaining");
       await words.fill("oak = new");
