@@ -23,7 +23,7 @@ test("one entrance and one ring per completion, including preference changes", a
           }
         });
       });
-      await page.addScriptTag({ content: bundle.stdout.toString() });
+      await page.addScriptTag({ content: bundle });
       const tick = page.getByText("Tick");
       const ring = page.locator(".ring");
       const settle = () => page.evaluate(async () => {
@@ -80,10 +80,15 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
           const el = event.target;
           if (!(el instanceof HTMLElement) || !el.matches(".tp-world-ripple") || event.propertyName !== "opacity") return;
           const rect = el.getBoundingClientRect();
-          document.title += JSON.stringify([rect.x + rect.width / 2, rect.y + rect.height / 2, getComputedStyle(el).pointerEvents]);
+          // Animated scale introduces floating-point noise in the visual bounds.
+          document.title += JSON.stringify([
+            (rect.x + rect.width / 2).toFixed(3),
+            (rect.y + rect.height / 2).toFixed(3),
+            getComputedStyle(el).pointerEvents,
+          ]);
         });
       }, mode === "tempo");
-      await page.addScriptTag({ content: bundle.stdout.toString() });
+      await page.addScriptTag({ content: bundle });
       const open = page.locator("section").first().getByRole("checkbox");
       const completed = page.locator("section").last().getByRole("checkbox");
       const settle = () => page.evaluate(async () => {
@@ -100,7 +105,7 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
       const original = await open.elementHandle();
       const point = await open.evaluate(el => {
         const rect = el.getBoundingClientRect();
-        return [rect.x + rect.width / 2, rect.y + rect.height / 2, "none"];
+        return [(rect.x + rect.width / 2).toFixed(3), (rect.y + rect.height / 2).toFixed(3), "none"];
       });
       await open.click();
       await completed.waitFor({ timeout: 3000 });
@@ -119,13 +124,16 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
   }
 }, 30000);
 
+let script: string;
 function fixture() {
+  if (script) return script;
   const bundle = Bun.spawnSync([
     "bun", "build", "./world.fixture.tsx", "--target=browser", "--format=iife",
     "--loader", ".css:text", "--minify", "--define", "process.env={}",
   ], { cwd: import.meta.dir });
   expect(bundle.exitCode, bundle.stderr.toString()).toBe(0);
-  return bundle;
+  script = bundle.stdout.toString();
+  return script;
 }
 
 test("Strip leaves clear space above its natural edge", async () => {
@@ -133,7 +141,7 @@ test("Strip leaves clear space above its natural edge", async () => {
   try {
     const page = await browser.newPage();
     await page.setContent("<body></body>");
-    await page.addScriptTag({ content: fixture().stdout.toString() });
+    await page.addScriptTag({ content: fixture() });
     const pixels = await page.locator("svg").first().evaluate(async svg => {
       // Paint every token with currentColor so the alpha check needs no theme.
       const source = new XMLSerializer().serializeToString(svg).replace(/var\(--tp-\w+\)/g, "currentColor");
