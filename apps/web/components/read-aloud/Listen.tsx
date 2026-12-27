@@ -11,20 +11,31 @@ type Props = PlayerOptions & {
 
 // Mount per owner/source revision and voice. The parent owns consent and the source.
 export function Listen({ sentences, ...options }: Props) {
+  const session=options.replay?.session;
+  const source=options.replay?.source;
+  const id=source?.id;
+  const revision=source?.revision;
+  useEffect(()=>{
+    if(!session||!id||!revision)return;
+    if(options.textOnly)session.forget(id);
+    return ()=>session.forget(id);
+  },[session,id,revision,options.textOnly]);
   if (options.textOnly || !sentences.length) return null;
-  return <Control key={JSON.stringify(sentences)} sentences={sentences} {...options} />;
+  return <Control key={JSON.stringify([source,sentences])} sentences={sentences} {...options} />;
 }
 
 function Control({ sentences, control: SharedControl, ...options }: Props) {
+  const session=options.replay?.session;
   const player = useRef<ReturnType<typeof createSpeechPlayer> | null>(null);
   const [state, setState] = useState<"playing" | "idle" | "unavailable">("idle");
   useEffect(() => {
+    if(session) setState("idle");
     return () => {
       const previous = player.current;
       player.current = null;
       previous?.stop();
     };
-  }, []);
+  }, [session]);
   const playing = state === "playing";
   function toggle() {
     if (playing) return player.current?.stop();
