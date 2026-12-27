@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Ripple, Strip, Waterfall, Wave } from "../World";
+import { TaskRow } from "../Tasks";
+import { Context, type View } from "../ui";
+import { completionRipple, Ripple, Strip, Waterfall, Wave } from "../World";
 
 function Fixture() {
   const [done, setDone] = useState(true);
@@ -22,20 +24,21 @@ function Fixture() {
   );
 }
 
-import { TaskRow } from "../Tasks";
-import { Context, type View } from "../ui";
 
 // Same keyed parents as Tasks. Only the save and subsequent reload are simulated.
 function MovingTask() {
   const [done, setDone] = useState(false);
+  const feedback = useRef<ReturnType<typeof completionRipple>>(undefined);
   const [fail, setFail] = useState(true);
   const task = { _id: "sample", title: "Sort cards", status: done ? "done" : "todo" } as View["rows"]["tasks"][number];
-  const view = {
+  const view: Pick<View, "screen" | "tick" | "run"> = {
     screen: "tasks",
     tick: async () => {
       if (fail) throw new Error("Save refused");
     },
-    run: async (write, after) => {
+    run: async (write) => {
+      const after = feedback.current;
+      feedback.current = undefined;
       try {
         await write();
       } catch {
@@ -45,18 +48,19 @@ function MovingTask() {
       after?.();
       setDone(!done);
     },
-  } as View;
+  };
   return (
-    <Context.Provider value={view}>
+    <Context.Provider value={view as View}>
       <output>{fail ? "First save will fail" : "Retry"}</output>
       {["Open", "Completed"].map((group) => (
-        <section key={group} style={{ minHeight: 140 }}>
+        <section key={group} style={{ minHeight: 140 }}
+          onChangeCapture={event => {
+            if (event.target instanceof HTMLInputElement) feedback.current = completionRipple(event.target);
+          }}
+        >
           <h2>{group}</h2>
           {done === (group === "Completed") && (
-            <div key={task._id}>
-              <TaskRow task={task} />
-              <Ripple done={done} />
-            </div>
+            <TaskRow key={task._id} task={task} />
           )}
         </section>
       ))}
