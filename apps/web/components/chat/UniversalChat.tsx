@@ -358,7 +358,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                   id={`${inputId}-file`}
                   type="file"
                   hidden
-                  accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
+                  accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";

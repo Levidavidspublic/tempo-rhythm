@@ -363,7 +363,7 @@ export function CoachThread({
               aria-label="Choose a file"
               type="file"
               ref={file}
-              accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp,.pdf,.docx"
+              accept=".txt,.md,.markdown,.png,.jpg,.jpeg,.gif,.webp"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
