@@ -1,3 +1,4 @@
+import { assertSurface } from "./surface";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -370,6 +371,7 @@ export const steps: AreaStep[] = [
       await expect(sketchCheck).toBeChecked();
       await expect(button("Feeling very low")).toBeVisible();
       await feeling(page).click();
+      await assertSurface(page, page.locator("[data-slot=popover-content]"));
       await expect(button("Very low")).toHaveAttribute("aria-pressed", "true");
       await page.keyboard.press("Escape");
     },
@@ -380,6 +382,7 @@ export const steps: AreaStep[] = [
     async run({ page, button, width, flow, rows, user, other }) {
       await button("Open Sketch" + width).click();
       const sheet = page.getByRole("dialog", { name: "Task details" });
+      await assertSurface(page, sheet);
       await expect(sheet.getByLabel("Title", { exact: true })).toHaveValue("Sketch" + width);
       await flow("today");
       await expect(button("Feeling very low")).toBeVisible();

@@ -1,5 +1,6 @@
 // Browser steps of the coach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+import { assertSurface } from "./surface";
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
@@ -85,6 +86,7 @@ export const steps: AreaStep[] = [
 			const button = w.button("Help is available");
 			await button.click();
 			const panel = w.page.getByRole("dialog", { name: "Help is available" });
+			await assertSurface(w.page, panel);
 			for (const number of ["101", "1201"])
 				await expect(panel.getByRole("link", { name: number })).toHaveAttribute("href", "tel:" + number);
 			await fits(w);

@@ -1,12 +1,13 @@
 // Browser steps of the projects area. scripts/tempo-walk.ts runs them at 1280 and 390.
 // Run only this area: TEMPO_WALK_AREAS=projects bun scripts/tempo-walk.ts
+import { assertSurface } from "./surface";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Route } from "@playwright/test";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-const pictures = "/home/user/w/reports/projects";
+const pictures = process.env.TEMPO_PROJECTS_PICTURES || "/home/user/w/reports/projects";
 
 function shiftDay(day: string, days: number) {
   const [year, month, date] = day.split("-").map(Number);
@@ -880,6 +881,7 @@ export const steps: AreaStep[] = [
       const tape = other.locator(".projects-card").filter({ hasText: "Buy tape " + width });
       await expect(tape).toBeVisible();
       await tape.getByRole("button", { name: "Move" }).click();
+      await assertSurface(other, other.getByRole("menu"));
       await other.getByRole("menuitem", { name: "Done", exact: true }).click();
       await other.locator(".tf .content > fieldset[aria-busy='false']").waitFor();
       await expect(other.locator("section[aria-label='Done']").getByText("Buy tape " + width)).toBeVisible();
