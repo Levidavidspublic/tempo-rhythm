@@ -17,6 +17,7 @@
     --tp-ground: var(--tp-night-ground);
     --tp-paper: var(--tp-night-paper);
     --tp-sunken: var(--tp-night-sunken);
+    --tp-sheet-foot: var(--tp-sheet-foot-dark);
     --tp-hover: var(--tp-night-hover);
     --tp-ink: var(--tp-night-ink);
     --tp-ink-muted: var(--tp-night-ink-muted);
