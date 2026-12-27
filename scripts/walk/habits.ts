@@ -1,10 +1,11 @@
+import { assertSurface } from "./surface";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-const pictures = "playwright-report/habits";
+const pictures = process.env.TEMPO_HABITS_PICTURES || "playwright-report/habits";
 mkdirSync(pictures,{recursive:true});
 
 /** Puts the earlier habits away and starts with these, in a zone where the date is not about to change. */
@@ -83,6 +84,7 @@ export const steps: AreaStep[] = [{
     const add = async (name:string, unit:string, amount:number, part:string) => {
       await page.getByRole("button",{name:/^(New habit|\+ New)$/}).click();
       const sheet = page.getByRole("dialog");
+      await assertSurface(page, sheet);
       await sheet.locator("input[name=name]").fill(name);
       await sheet.locator("input[name=amount]").fill(String(amount));
       await select("unit",unit);
@@ -261,6 +263,7 @@ export const steps: AreaStep[] = [{
     await count(water,1);
     await expect(page.getByText(/changed in another tab/)).toHaveCount(0);
     await button("Keep only one").click();
+    await assertSurface(page, page.getByRole("dialog"));
     await page.getByRole("dialog").getByRole("button",{name:"Water"}).click();
     await button("Show all").waitFor();
     const [kept] = await rows`select habit_id from habit_entries where user_id=${user.id} and action='keep'`;
@@ -283,6 +286,7 @@ export const steps: AreaStep[] = [{
     await button("Edit habit").click();
     await button("Water "+date).click();
     const past = page.getByRole("dialog").getByLabel("Amount in glasses");
+    await assertSurface(page, page.getByRole("dialog"));
     await expect(past).toHaveValue("1");
     const pastTotal = async () => {
       const [row] = await rows`select total from habit_entries where habit_id=${water}

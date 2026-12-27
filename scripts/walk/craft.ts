@@ -1,3 +1,4 @@
+import { assertSurface, assertTodayTap } from "./surface";
 import { expect, type Page } from "@playwright/test";
 import { screenName } from "../../apps/web/components/flow/routes";
 import type { AreaStep } from "../tempo-walk";
@@ -536,9 +537,19 @@ export const steps: AreaStep[] = [
               await expect(first.nth(1)).toHaveAccessibleName("Needs your yes");
             }
             await capture(part.toLowerCase());
+            await assertSurface(page, layer);
             await page.goBack();
             await expect(layer).toBeHidden();
             await expect(page).toHaveURL(/\/today$/);
+            // A backdrop tap can dismiss the menu. Keep the Back check independent.
+            await button(part).click();
+            await assertSurface(page, layer);
+            await assertTodayTap(page, async () => [...(await rows`
+              select 'plan' as kind, id, updated_at from day_plans where user_id=${user.id}
+              union all select 'task', id, updated_at from tasks where user_id=${user.id}
+              union all select 'block', id, updated_at from time_blocks where user_id=${user.id}
+              order by kind, id`)]);
+            await expect(layer).toBeHidden();
           }
           await button("Coach panel").click();
           const draft = page.getByRole("textbox", { name: "Message", exact: true });

@@ -1,3 +1,4 @@
+import { assertSurface } from "./surface";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import { newTaskBlock, tempoFence } from "../../apps/web/lib/editor/markdown-model";
 import { expect } from "@playwright/test";
@@ -966,6 +967,7 @@ const keepSteps: AreaStep[] = [
 				else await peek.click();
 				const dialog = page.getByRole("dialog");
 				await expect(dialog).toContainText("Reading");
+				await assertSurface(page, dialog);
 				const close = dialog.getByRole("button", {name: "Close"});
 				if (mode === "back") {
 					const prose = dialog.locator(".prose").last();

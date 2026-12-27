@@ -893,6 +893,18 @@
     border-block-end: 0;
     min-height: 64px;
   }
+  /* Keep the dock row, but put it behind the open layer even for a non-modal menu. */
+  .tf .workspace-panes:has([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]) ~ .dock {
+    z-index: -1;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  /* A solid foot keeps even scrolled actions out of the former Today target. */
+  @media (width < 40rem) {
+    .tf .workspace-panes [role="dialog"][data-slot="dialog-content"]:has(> [data-slot="dialog-header"]) {
+      border-bottom: calc(64px + env(safe-area-inset-bottom)) solid var(--tp-floating);
+    }
+  }
   .tf .dock button {
     border: 0;
     flex-direction: column;

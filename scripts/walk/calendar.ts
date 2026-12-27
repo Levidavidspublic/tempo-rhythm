@@ -1,3 +1,4 @@
+import { assertSurface, assertTodayTap } from "./surface";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { expect, type Page, type Route } from "@playwright/test";
@@ -124,6 +125,7 @@ async function checkPicker(page: Page, width: number, theme: string) {
 	await page.locator(".cal-heading").click();
 	const picker = page.locator("[data-slot=calendar]");
 	await picker.waitFor();
+	await assertSurface(page, page.locator("[data-slot=popover-content]"));
 	await picker.evaluate(async (el) => {
 		await document.fonts.ready;
 		await Promise.all(
@@ -240,11 +242,32 @@ export const steps: AreaStep[] = [
 					);
 				await checkPicker(page, width, theme);
 				await button(page, "New").click();
+				await assertSurface(page, page.locator("[data-slot=popover-content]"));
 				await button(page, "Add event").click();
 				await input(page, "startTime").waitFor();
+				await assertSurface(page, editor(page));
 				await page.keyboard.press("Escape");
 				await editor(page).waitFor({ state: "hidden" });
 				await seen(button(page, "New")).toBeFocused();
+				// Repeat with a valid draft. An accidental Save must be detectable.
+				await button(page, "New").click();
+				await button(page, "Add event").click();
+				await input(page, "title").fill("Read outside");
+				await input(page, "startTime").fill("10:00");
+				await input(page, "endTime").fill("11:00");
+				const root = page.locator("html");
+				const size = await root.evaluate(el => el.style.fontSize);
+				await root.evaluate(el => { el.style.fontSize = "125%"; });
+				await assertSurface(page, editor(page));
+				await page.screenshot({path: folder + "/event-" + width + "-" + theme + ".png"});
+				await assertTodayTap(page, async () =>
+					[...(await rows`select id,updated_at from calendar_events where user_id=${user.id} order by id`)],
+				);
+				await seen(input(page, "title")).toHaveValue("Read outside");
+				await root.evaluate((el, size) => { el.style.fontSize = size; }, size);
+				page.once("dialog", dialog => dialog.accept());
+				await button(page, "Close").click();
+				await editor(page).waitFor({ state: "hidden" });
 				await show(page);
 				for (const mode of modes) {
 					await button(page, mode).click();
@@ -345,6 +368,7 @@ export const steps: AreaStep[] = [
 			).toHaveCSS("height", "96px");
 			await check(at, 60);
 			await page.locator(".cal-free").first().press("Enter");
+			await assertSurface(page, editor(page));
 			await input(page, "title").fill("Read a chapter");
 			await input(page, "time").fill("16:00");
 			await input(page, "length").press("Enter");
@@ -353,8 +377,12 @@ export const steps: AreaStep[] = [
 			const [added] =
 				await rows`select starts_at_ms from time_blocks where user_id=${user.id} and title='Read a chapter'`;
 			assert.equal(Number(added.starts_at_ms), cal.at(date, "16:00"));
-			if (width === 390) await button(page, "Not planned yet").click();
+			if (width === 390) {
+				await button(page, "Not planned yet").click();
+				await assertSurface(page, editor(page));
+			}
 			await page.getByRole("button", { name: /Collect prints/ }).click();
+			await assertSurface(page, editor(page));
 			const proposed = await input(page, "time").inputValue();
 			const [before] =
 				await rows`select count(*)::int as n from time_blocks where task_id=${task.id}`;
