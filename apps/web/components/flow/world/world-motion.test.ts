@@ -4,10 +4,7 @@ import { chromium } from "@playwright/test";
 
 test("one entrance and one ring per completion, including preference changes", async () => {
   // Keep the fixture build separate from other suites' Bun plugins.
-  const bundle = Bun.spawnSync(["bun", "build", "./world.fixture.tsx", "--target=browser", "--format=iife"], {
-    cwd: import.meta.dir,
-  });
-  expect(bundle.exitCode, bundle.stderr.toString()).toBe(0);
+  const bundle = fixture();
   const css = await Bun.file(import.meta.dir + "/world.css").text();
   const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
   try {
@@ -67,3 +64,137 @@ test("one entrance and one ring per completion, including preference changes", a
     await browser.close();
   }
 }, 30000);
+
+test("a successful TaskRow move rings at the original checkbox only", async () => {
+  const bundle = fixture();
+  const css = await Bun.file(import.meta.dir + "/world.css").text();
+  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  try {
+    for (const mode of ["normal", "system", "tempo"]) {
+      const page = await browser.newPage({ reducedMotion: mode === "system" ? "reduce" : "no-preference" });
+      page.setDefaultTimeout(4000);
+      await page.setContent(`<style>${css} input{width:32px;height:32px}</style><body data-move></body>`);
+      await page.evaluate((still) => {
+        document.body.dataset.still = String(still);
+        document.addEventListener("transitionrun", (event) => {
+          const el = event.target;
+          if (!(el instanceof HTMLElement) || !el.matches(".tp-world-ripple") || event.propertyName !== "opacity") return;
+          const rect = el.getBoundingClientRect();
+          document.title += JSON.stringify([rect.x + rect.width / 2, rect.y + rect.height / 2, getComputedStyle(el).pointerEvents]);
+        });
+      }, mode === "tempo");
+      await page.addScriptTag({ content: bundle.stdout.toString() });
+      const open = page.locator("section").first().getByRole("checkbox");
+      const completed = page.locator("section").last().getByRole("checkbox");
+      const settle = () => page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await Promise.all(document.getAnimations().map(a => a.finished));
+        await new Promise(requestAnimationFrame);
+        return document.title;
+      });
+      await open.waitFor({ timeout: 3000 });
+      expect(await settle()).toBe("");
+      await open.click();
+      await page.getByText("Retry").waitFor({ timeout: 3000 });
+      expect(await settle()).toBe("");
+      const original = await open.elementHandle();
+      const point = await open.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2, "none"];
+      });
+      await open.click();
+      await completed.waitFor({ timeout: 3000 });
+      expect(await original.evaluate(el => el.isConnected)).toBe(false);
+      expect(await completed.isChecked()).toBe(true);
+      const signal = mode === "normal" ? JSON.stringify(point) : "";
+      expect(await settle()).toBe(signal);
+      expect(await page.locator(".tp-world-ripple").count()).toBe(0);
+      await completed.click();
+      await open.waitFor({ timeout: 3000 });
+      expect(await settle()).toBe(signal);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+function fixture() {
+  const bundle = Bun.spawnSync([
+    "bun", "build", "./world.fixture.tsx", "--target=browser", "--format=iife",
+    "--loader", ".css:text", "--minify", "--define", "process.env={}",
+  ], { cwd: import.meta.dir });
+  expect(bundle.exitCode, bundle.stderr.toString()).toBe(0);
+  return bundle;
+}
+
+test("Strip leaves clear space above its natural edge", async () => {
+  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<body></body>");
+    await page.addScriptTag({ content: fixture().stdout.toString() });
+    const pixels = await page.locator("svg").first().evaluate(async svg => {
+      // Paint every token with currentColor so the alpha check needs no theme.
+      const source = new XMLSerializer().serializeToString(svg).replace(/var\(--tp-\w+\)/g, "currentColor");
+      const image = new Image();
+      image.src = "data:image/svg+xml," + encodeURIComponent(source);
+      await image.decode();
+      return [160, 390, 1280, 1440].map(width => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = Math.round(width * svg.clientHeight / svg.clientWidth);
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Missing canvas");
+        context.drawImage(image, 0, 0, width, canvas.height);
+        const painted = (y: number) => context.getImageData(0, y, width, 1).data
+          .filter((value, i) => i % 4 === 3 && value > 0).length;
+        return [painted(0), painted(canvas.height - 2) > 0];
+      });
+    });
+    expect(pixels).toEqual(Array(4).fill([0, true]));
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+test("a desktop dialog stays centered throughout its single entrance", async () => {
+  const css = await Bun.file(import.meta.dir + "/world.css").text();
+  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? chromium.executablePath() });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    // DialogContent's translate utilities and open-state float.
+    await page.setContent(`<style>
+      [data-slot="dialog-content"] {
+        position:fixed; top:50%; left:50%; width:560px; height:320px;
+        --tw-translate-x:-50%; --tw-translate-y:-50%;
+        translate:var(--tw-translate-x) var(--tw-translate-y);
+        animation:fixture-float 200ms;
+      }
+      @keyframes fixture-float { from { opacity:0 } }
+      ${css}
+    </style><body></body>`);
+    const samples = await page.evaluate(async () => {
+      const dialog = document.createElement("div");
+      dialog.dataset.slot = "dialog-content";
+      dialog.className = "tp-world-sheet";
+      document.body.append(dialog);
+      const animations = dialog.getAnimations();
+      const entrance = animations.find(a => a instanceof CSSTransition);
+      if (!entrance) throw new Error("Missing entrance");
+      entrance.pause();
+      const frames = [0, 110, 220].map(time => {
+        entrance.currentTime = time;
+        const rect = dialog.getBoundingClientRect();
+        return [rect.left, rect.top];
+      });
+      return { frames, count: animations.length };
+    });
+    expect(samples.frames.map(f => f[0])).toEqual([360, 360, 360]);
+    expect(samples.frames[0][1]).toBe(306);
+    expect(samples.frames[2][1]).toBe(290);
+    expect(samples.count).toBe(1);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
