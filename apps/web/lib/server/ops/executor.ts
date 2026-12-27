@@ -34,18 +34,18 @@ export function executor(u: string, db: Rpc, provider = live) {
   const site = siteOrigin(env.SITE_URL);
   const redirect = site + "/api/connect/callback";
   const store = (op: string, a: Input = {}) => db("connect_executor", { u, op, a });
-  async function key() {
+  async function key(retiring = false) {
     const k = await loadConnectionsKey(env);
-    if (!k || !resource || !site || env.TEMPO_EXECUTOR_ENABLED !== "true")
+    if (!k || (!retiring && (!resource || !site || env.TEMPO_EXECUTOR_ENABLED !== "true")))
       throw Error("Unavailable");
     return k;
   }
   async function seal(value: unknown, field: string, user = u) {
     return encryptSecret(await key(), JSON.stringify(value), secretAad(user, field));
   }
-  async function open<T>(cipher: unknown, field: string, user = u): Promise<T> {
+  async function open<T>(cipher: unknown, field: string, user = u, retiring = false): Promise<T> {
     if (typeof cipher !== "string") throw Error("Unavailable");
-    return JSON.parse(await decryptSecret(await key(), cipher, secretAad(user, field)));
+    return JSON.parse(await decryptSecret(await key(retiring), cipher, secretAad(user, field)));
   }
   async function encode(grant: Grant, tokens: oauth.TokenSet) {
     const expires =
@@ -65,6 +65,7 @@ export function executor(u: string, db: Rpc, provider = live) {
   async function start() {
     if (!resource || !site) throw Error("Unavailable");
     await key();
+    await cleanup();
     const discovery = await oauth.discoverProtectedResource(send, resource);
     const meta = await oauth.fetchAuthServerMetadata(send, discovery.issuer);
     const { issuer, tokenEndpoint: endpoint, authorizationEndpoint: authorize } = meta;
@@ -131,13 +132,36 @@ export function executor(u: string, db: Rpc, provider = live) {
       } finally {
         session.close();
       }
-      const saved = await store("commit", { hash, id: crypto.randomUUID(), sealed: await encode(grant, tokens) });
-      if (saved.error || saved.ok === false) throw Error("Reconnect");
     } catch (error) {
       await endGrant(grant, tokens);
       throw error;
     }
+    const saved = await save("commit", { hash, id: crypto.randomUUID() }, grant, tokens, tokens);
+    await cleanup(saved.retired);
   }
+
+  async function save(op: "commit" | "refresh", args: Input, grant: Grant,
+    tokens: oauth.TokenSet, issued: oauth.TokenSet): Promise<Input> {
+    const sealed = await encode(grant, tokens).catch(async (error) => {
+      await endGrant(grant, issued);
+      throw error;
+    });
+    try {
+      const result = await store(op, { ...args, sealed });
+      if (result.error || result.ok === false) throw Error("Reconnect");
+      return result;
+    } catch (error) {
+      // If confirmation also fails, leave possibly live tokens alone and let the person retry.
+      const current = await store("read", { confirm: true }).catch(() => { throw error; });
+      if (current.sealed === sealed) return {};
+      if (current.sealed === null || typeof current.sealed === "string") {
+        const keep = current.sealed ? (await open<Stored>(current.sealed, "grant")).tokens : undefined;
+        await endGrant(grant, issued, keep);
+      }
+      throw error;
+    }
+  }
+
   async function endGrant({ meta, client }: Grant, tokens: oauth.TokenSet, keep?: oauth.TokenSet) {
     const { revocationEndpoint } = meta;
     if (!revocationEndpoint) return { revoked: false };
@@ -164,15 +188,34 @@ export function executor(u: string, db: Rpc, provider = live) {
       clearTimeout(timer);
     }
   }
-  async function disconnect() {
-    const { sealed } = await store("disconnect");
+  async function cleanup(first?: unknown) {
+    const work = async () => {
+      const { rows } = await db("executor_cleanup", { op: "claim", a: { first } });
+      if (!Array.isArray(rows)) return false;
+      const done = await Promise.all(rows.slice(0, 3).map(async (row) => {
+        try {
+          const old = await open<Stored>(row.sealed, "grant", row.user, true);
+          const keep = row.current ? (await open<Stored>(row.current, "grant", row.user, true)).tokens : undefined;
+          return (await endGrant(old, old.tokens, keep)).revoked ? row.id : null;
+        } catch {
+          return null;
+        }
+      }));
+      const ids = done.filter(Boolean);
+      if (ids.length) await db("executor_cleanup", { op: "finish", a: { ids } });
+      return ids.includes(first);
+    };
+    const timeout = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => timeout.resolve(false), 1500);
     try {
-      const grant = await open<Stored>(sealed, "grant");
-      return await endGrant(grant, grant.tokens);
-    } catch {
-      /* Local wipe has committed even if the provider is offline. */
+      return await Promise.race([work().catch(() => false), timeout.promise]);
+    } finally {
+      clearTimeout(timer);
     }
-    return { revoked: false };
+  }
+  async function disconnect() {
+    const { retired } = await store("disconnect");
+    return { revoked: await cleanup(retired) };
   }
   async function renew(grant: Stored, id: string, sealed: string) {
     const round: Renewal = renewals.get(sealed) ?? { pending: 0, refused: false };
@@ -195,15 +238,9 @@ export function executor(u: string, db: Rpc, provider = live) {
         throw error;
       });
       const tokens = { ...issued, refreshToken: issued.refreshToken ?? refreshToken };
-      try {
-        const saved = await store("refresh", { id, before: sealed, sealed: await encode(grant, tokens) });
-        if (saved.error || saved.ok === false) throw Error("Reconnect");
-        round.saved = tokens;
-        return tokens;
-      } catch (error) {
-        await endGrant(grant, issued, round.saved ?? grant.tokens);
-        throw error;
-      }
+      await save("refresh", { id, before: sealed }, grant, tokens, issued);
+      round.saved = tokens;
+      return tokens;
     } finally {
       if (--round.pending === 0) {
         renewals.delete(sealed);
@@ -212,6 +249,7 @@ export function executor(u: string, db: Rpc, provider = live) {
     }
   }
   async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
+    await cleanup();
     const { id, sealed } = await store("read");
     const grant = await open<Stored>(sealed, "grant");
     if (!resource || grant.resource !== resource || typeof id !== "string" || typeof sealed !== "string")
