@@ -1,5 +1,5 @@
 import { fail, validId } from "../../../insforge/flow/contract";
-import { calendar, shift } from "../../../insforge/flow/dates";
+import { calendar, shift, validDay } from "../../../insforge/flow/dates";
 import { clashes, days, helpFor, preview, type Draft, type Source } from "../../../week/plan";
 import { type AreaHandler, flowSql } from "./proposals";
 
@@ -35,7 +35,9 @@ export const week: AreaHandler = async ({ u, op, input, db }) => {
   }
   if (op !== "week.open" && op !== "week.accept") fail("validation");
   const browserZone = input.browserZone ?? "UTC";
-  const snapshot = await flowSql(db, "flow_week", u, "open", { browserZone }) as Source;
+  const first = input.first;
+  if (first !== undefined && (typeof first !== "string" || !validDay(first))) fail("validation");
+  const snapshot = await flowSql(db, "flow_week", u, "open", { browserZone, first }) as Source;
   const help = new Set<string>();
   const tasks = snapshot.tasks.filter(task => {
     const reply = helpFor(task.title);
@@ -45,9 +47,9 @@ export const week: AreaHandler = async ({ u, op, input, db }) => {
   const source = { ...snapshot, tasks, help: [...help] };
   if (op === "week.open") return source;
   const draft = readDraft(input.draft, source);
-  const plan = preview(source, draft);
+  const plan = preview(source, draft, Date.now());
   // SQL checks equality with the displayed card and rechecks the snapshot under lock.
   return flowSql(db, "flow_week", u, "accept", {
-    browserZone, snapshot, plan, shown: input.shown, drop: draft.drop,
+    browserZone, first: snapshot.first, snapshot, plan, shown: input.shown, drop: draft.drop,
   });
 };

@@ -63,11 +63,15 @@ begin
   select coalesce((select time_zone from public.user_preferences where user_id=u and deleted_at is null),
     (select name from pg_timezone_names where name=a->>'browserZone'),'UTC') into zone;
   d := (now() at time zone zone)::date+1;
+  if a->>'first' is not null then
+    if (a->>'first')::date not between d-6 and d then return '{"error":"stale"}'; end if;
+    d := (a->>'first')::date;
+  end if;
   lo := extract(epoch from (d::timestamp at time zone zone))*1000;
   hi := extract(epoch from ((d+7)::timestamp at time zone zone))*1000;
   if op='open' then
     return jsonb_build_object('first',d,'zone',zone,
-      'saved',case when accepted.id is not null then jsonb_build_object('id',accepted.id,'plan',accepted.plan) end,
+      'saved',case when accepted.first_day+7>d then jsonb_build_object('id',accepted.id,'plan',accepted.plan) end,
       'lightFrom',(select min(local_date) from public.day_plans where user_id=u and deleted_at is null
         and local_date between d-1 and d+6 and (mode='small' or mood<=2)),
       'busy',coalesce((select jsonb_agg(to_jsonb(b) order by b.start,b.title,b."end") from (
@@ -97,7 +101,7 @@ begin
   end if;
   if op is distinct from 'accept' then return '{"error":"validation"}'; end if;
   perform 1 from public.tasks where user_id=u and deleted_at is null and status in ('todo','in_progress') for update;
-  snapshot := public.flow_week(u,'open',jsonb_build_object('browserZone',zone));
+  snapshot := public.flow_week(u,'open',jsonb_build_object('browserZone',zone,'first',d));
   if snapshot is distinct from a->'snapshot' or a->'plan' is distinct from a->'shown' then return '{"error":"stale"}'; end if;
   for item in select value from jsonb_array_elements(a->'plan'->'extra') loop
     insert into public.calendar_events(user_id,title,starts_at_ms,ends_at_ms,created_at,updated_at)
