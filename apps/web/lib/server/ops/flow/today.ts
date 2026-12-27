@@ -8,6 +8,7 @@ import { isFakeMode } from "../../../ai/provider";
 import { calendar, dueWord } from "../../../insforge/flow/dates";
 import { type Input, type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql, refusedMedicine } from "./proposals";
+import { week } from "./week";
 
 type Picked = { id: string; minutes: number; why: string };
 
@@ -93,7 +94,9 @@ async function withoutDoses(db: Rpc, u: string, args: Input) {
   return (await suggest({ ...rest, picks })).out;
 }
 
-export const today: AreaHandler = async ({ u, op, input, db }) => {
+export const today: AreaHandler = async (call) => {
+  if (call.op.startsWith("week.")) return week(call);
+  const { u, op, input, db } = call;
   const zone = db === rpc ? (await headers()).get("x-tempo-zone") : null;
   const { browserZone: _ignored, picks: _untrusted, ...args } = input;
   if (zone) args.browserZone = zone;
