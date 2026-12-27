@@ -248,10 +248,13 @@ begin
 end $$;
 
 -- A late refusal of an older Executor grant leaves the newer saved one connected. A refusal of the saved one asks to connect again.
+reset role;
+update auth.users set email_verified=true where id=:'owner_id';
+update public.account_gate set approval_status='approved' where user_id=:'owner_id';
+set local role project_admin;
 do $$
 declare a uuid := current_setting('test.a')::uuid; client uuid; kept uuid;
 begin
-  update public.account_gate set approval_status='approved' where user_id=a;
   insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,authorization_endpoint,
       token_endpoint,code_challenge_s256,created_at,updated_at)
     values('https://grant.example.invalid','https://tempo.example.invalid/grant','grant-client',1,'none',
