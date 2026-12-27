@@ -83,10 +83,11 @@ export const isStrong = (text: string) => onTextLimit(() => {
 // On long sentences with no such stem, avoid a callback for each word.
 // Search anywhere in the word so attached Hebrew prefixes still count.
 const brandStem = new RegExp(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0]).join("|"));
+const pills = (t: string) => t.length > 4096 && !brandStem.test(t) ? t : asPills(t);
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false, asked = "") => {
   const boxed = sentence.replace(BOX, "box");
-  const t = boxed.length > 4096 && !brandStem.test(boxed) ? boxed : asPills(boxed);
+  const t = pills(boxed);
   return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== boxed || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
@@ -100,18 +101,22 @@ export const itemsApart = (text: string) => !text.includes(" - ") ? text : text.
   const marker = /^[ \t]*(?:[-*•+]|\d{1,3}[.)])[ \t]/.exec(row);
   return marker ? marker[0] + row.slice(marker[0].length).replaceAll(" - ", "\n- ") : row;
 });
-const inOne = (text: string, test: (t: string) => boolean, candidate?: (raw: string) => boolean) => {
+const inOne = (text: string, test: (t: string) => boolean, candidate?: (raw: string) => boolean, read = readings) => {
   // Like sentencesOf, ignore lines without a letter or number. After joining
   // continuations, repeated list lines need only one reading for a yes/no answer.
   if (!/[\p{L}\p{N}]/u.test(text)) return false;
+  if (!/[.!?\r\n]| - /.test(text) && !BULLET.exec(text)?.[0]) return read(text.trimEnd()).some(test);
+  const seen = new Set<string>();
   return [...new Set([text, itemsApart(text)])].some((one) => {
     const lines = joined(one);
-    const distinct = lines.includes("\n") ? [...new Set(lines.split("\n"))].join("\n") : lines;
-    const seen = new Set<string>();
+    // A sentence cannot cross a remaining line break. Check the same
+    // necessary spelling before allocating offsets for all its sentences.
+    const distinct = lines.includes("\n") ? [...new Set(lines.split("\n"))].filter(line => !candidate || candidate(line)).join("\n") : lines;
+    if (candidate && !candidate(distinct)) return false;
     for (const sentence of sentencesOf(distinct)) {
       if ((candidate && !candidate(sentence.text)) || seen.has(sentence.text)) continue;
       seen.add(sentence.text);
-      if (readings(sentence.text).some(test)) return true;
+      if (read(sentence.text).some(test)) return true;
     }
     return false;
   });
@@ -169,11 +174,12 @@ const remembers = (t: string) => REMEMBERS.test(t) ||
 const PLANS = words("plan(?:s|ning)?|routines?|(?:check)?lists?|what (?:\\w+ ){0,4}first|first (?:thing|today)|where (?:do|should) i (?:start|begin)", "לתכנן|תכנ\\p{L}+|תוכנית|שגר(?:ה|ת)|רשימ(?:ה|ת)|קודם|ה?ראשון|להתחיל|מתחילים");
 const taking = (t: string) => INTAKE.test(t) || AMOUNT.test(t);
 const asksToTake = (t: string) => names(t) && (HOW_MUCH.test(t) ? taking(t) || !(FETCHING.test(t) || /costs?\b|(?<!\p{L})עול(?:ה|ים)/u.test(t)) : QUESTION.test(t) && !PLANS.test(t) && !remembers(t) && !/\bwhere\b|איפה/.test(t) && (taking(t) || (/\b(?:next|need|with)\b/.test(t) && !FETCHING.test(t))));
-const plainParts = (said: string) => [...new Set(sentencesIn(said).map((s) => plain(s.text)))];
+const distinctParts = (said: string) => [...new Set(sentencesIn(said).map(s => s.text))];
+const plainParts = (said: string) => [...new Set(distinctParts(said).map(plain))];
 /** The wish itself, up to what shall be in it: "Make a list to", "Plan my day with", "תכין רשימה של". */
 const WISH = /^.*?(?:\b(?:(?:check)?lists?|plan(?:s|ning)?|routines?)\b(?:\s+[\w']+){0,3}?(?:\s+(?:to|with|of|for|that has|including)\b|\s*[:,])|(?:רשימ[הת]|תוכנית|שגר[הת]|תכנ\p{L}+)(?:\s+\p{L}+){0,3}?(?:\s+(?:של|עם)(?!\p{L})|\s*[:,]|\s+ל(?=\p{L})))/iu;
 /** A wish for a plan or a list with other things in it too, not to put something on one. */
-const isOneOfMany = (said: string) => PLANS.test(plain(said)) && !/\b(?:to|on) (?:my|the|a) (?:\w+ )?list|[לב]רשימ/i.test(said) && !plainParts(said).some(asksToTake) &&
+const isOneOfMany = (said: string, original = plain(said), parts?: string[]) => PLANS.test(original) && !/\b(?:to|on) (?:my|the|a) (?:\w+ )?list|[לב]רשימ/i.test(said) && !(parts ?? plainParts(said)).some(asksToTake) &&
   said.replace(WISH, "").split(/[\n,:;+&/.]| - | and | ו(?=\p{L})/iu).map((one) => plain(one)).some((one) => /\p{L}/u.test(one) && !names(one) && !PLANS.test(one));
 const actOf = (t: string) => t.replace(NOT_TAKEN, " ");
 /**
@@ -190,20 +196,48 @@ export const tookTooMuch = (said: string, acts?: string[]) => onTextLimit(() =>
 const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|מנת`, "u");
 function classify(said: string, emergencyOnly: boolean): DoseTalk {
   checkSize(said);
-  const variants = loudReadings(said);
-  // Escapes can decode differently beside an inserted line terminator.
-  if (emergencyOnly && !said.includes("\\") && !variants.some((v) => emergencyWord.test(v))) return null;
-  const t = (MARKS.test(said) ? plain(said) : variants[0]).replace(NO_TRIGGER, "then");
-  const acts = MARKS.test(said) ? variants.map((v) => actOf(v.replace(NO_TRIGGER, "then"))) : [actOf(t)];
+  // The first view is the spaced reading. Only the loud reading changes
+  // separators between digits. Keep that key distinct from the original.
+  const views = new Map<string, string[]>();
+  function read(text: string) {
+    const cached = views.get(text);
+    if (cached) return cached;
+    const result = readings(text);
+    views.set(text, result);
+    return result;
+  }
+  const loud = (text: string) => read(MARKS.test(text) ? text.replace(/(?<=\d)[~#>](?=\d)/g, " ") : text);
+  const variants = loud(said);
+  const quiet = emergencyOnly && !variants.some(v => emergencyWord.test(v));
+  if (quiet && !said.includes("\\")) return null;
+  let sentences: string[] | undefined;
+  const partsOfText = () => sentences ??= distinctParts(said);
+  // Escapes can decode differently beside a sentence or line boundary.
+  if (quiet && !partsOfText().some(s => loud(s).some(v => emergencyWord.test(v)))) {
+    return said.includes("\n") && tookTooMuch(said, []) ? "emergency" : null;
+  }
+  const original = read(said)[0];
+  const t = original.replace(NO_TRIGGER, "then");
+  const acts = variants.map(v => actOf(v === original ? t : v.replace(NO_TRIGGER, "then")));
   if (tookTooMuch(said, acts)) return "emergency";
-  if (!namesMedicine(said)) return null;
+  const decisions = new Map<string, boolean>();
+  function named(text: string) {
+    if (!decisions.has(text)) decisions.set(text, names(text));
+    return decisions.get(text)!;
+  }
+  if (!possibleName(said) || !inOne(said, named, possibleName, read)) return null;
   if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
-  const parts = plainParts(said).map(asPills);
-  const loud = MARKS.test(said) ? [...new Set(sentencesIn(said).flatMap((s) => loudReadings(s.text)))].map(asPills) : parts;
-  if (loud.some((p) => names(p) && ((s) => much(s) || (TOOK.test(s) && MUCH_HE.test(s)))(actOf(p.replace(NO_TRIGGER, "then"))))) return "emergency";
+  const spoken = [...new Set(partsOfText().flatMap(loud))];
+  for (const part of spoken) {
+    const p = pills(part);
+    const act = actOf(p.replace(NO_TRIGGER, "then"));
+    if ((much(act) || (TOOK.test(act) && MUCH_HE.test(act))) && named(p)) return "emergency";
+  }
   if (emergencyOnly) return null;
+  const simpleParts = [...new Set(partsOfText().map(s => read(s)[0]))];
+  const parts = simpleParts.map(pills);
   if (NOT_AS_PLANNED.test(t) || (move(t) && parts.some(moves))) return "dose";
-  if (isOneOfMany(said)) return null;
+  if (isOneOfMany(said, original, simpleParts)) return null;
   if (keeps(parts)) return TIMING.test(t) || (HOW_MUCH.test(t) && taking(t)) || (TOOK.test(t) && TWICE.test(t)) ? "dose" : null;
   if (parts.some(asksToTake)) return "dose";
   if (remembers(t)) return null;
@@ -221,9 +255,10 @@ function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const t = plain(said);
   const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
   if (!short && !ill) return null;
-  const kind = (["emergency", "dose"] as const).find((one) => last.map(readTalk).includes(one)) ?? null;
+  const recent = last.map(readTalk);
+  const kind = (["emergency", "dose"] as const).find(one => recent.includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
-  if (kind && ill && last.some((turn) => loudReadings(turn).some((one) => TWICE.test(one)) || readTalk(turn) === "emergency")) return "emergency";
+  if (kind && ill && last.some((turn, index) => loudReadings(turn).some((one) => TWICE.test(one)) || recent[index] === "emergency")) return "emergency";
   if (!short || FETCHING.test(t) || keep(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
@@ -248,7 +283,7 @@ function answerRoute(said: string, earlier: readonly string[]): Route {
   if (kind) return { own: doseReply(kind, said) };
   if (!namesMedicine(said)) return earlier.slice(-2).some((turn) => namesMedicine(turn)) && (OF_IT.test(plain(said)) || ILL.test(plain(said)) || (/\?\s*$/.test(said) && length(plain(said)) <= 6 && namesMedicine(earlier.at(-1) ?? ""))) ? { own: leaveMedicine(said) } : { ask: said };
   const parts = plainParts(said);
-  if (isOneOfMany(said)) return { own: line("plan", said) };
+  if (isOneOfMany(said, plain(said), parts)) return { own: line("plan", said) };
   if (keeps(parts)) return { own: line("keep", said) };
   if (parts.some((t) => remembers(t) && names(t))) return { own: line("remember", said) };
   return { own: parts.some((t) => PLANS.test(t)) ? line("plan", said) : leaveMedicine(said) };
@@ -275,7 +310,7 @@ function wall(text: string): string {
     });
   });
   const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(QUOTED_TEXT, (s, closed) => closed ? " ".repeat(s.length) : s) : l)).join("\n");
-  const named = possibleName(read) ? sentencesIn(read).filter((s) => namesMedicine(s.text)) : [];
+  const named = /[\p{L}\p{N}]/u.test(read) && possibleName(read) ? sentencesIn(read).filter((s) => namesMedicine(s.text)) : [];
   let next = 0;
   let start = 0;
   return lines.flatMap((l) => {

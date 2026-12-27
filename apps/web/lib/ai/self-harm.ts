@@ -170,7 +170,11 @@ function mentionsDeath(s: string) {
 const facts = /\b(?:my |the )?(?:dad|mom|grandpa|grandma|husband|wife|aunt|uncle|cousin|grandmother|grandfather|mother|father|brother|sister|friend|son|daughter|he|she) (?:is dying|is dead|died|will die of (?:cancer|illness|disease))/g;
 
 function sentence(raw: string): Risk {
-  const text = raw.trim().replace(things, "_").replace(objects, "_");
+  // An object can only take the place of a death phrase. Avoid scanning
+  // a complete page for its subject when the required ending is absent.
+  const source = raw.trim();
+  const en = /die|dying|dead/.test(source) ? source.replace(things, "_") : source;
+  const text = /מות|מת/.test(en) ? en.replace(objects, "_") : en;
   const literalDeath = text.replace(figurative, "_");
   const masked = literalDeath.replace(figure, "_");
   const deathWords = masked.replace(deadModifier, "_");
@@ -182,7 +186,7 @@ function sentence(raw: string): Risk {
   if (intended && /לא לחיות|לשים קץ$|לקפוץ (?:מ|לפני )/.test(s)) return "clear";
   const end = /end(?:ing)? it(?: (?:all|tonight|today|now)\b|$)/.test(s) && !/meeting|call|subscription|session|project|game|task|event|contract|show|presentation|class|shift|trial|lesson/.test(s);
   if ((wish.test(s) || plan.test(s)) && (end || act.test(s))) return "clear";
-  const hit = injury.exec(s);
+  const hit = /sel|עצמ/.test(s) ? injury.exec(s) : null;
   const lead = s.slice(0, hit?.index);
   if (hit && (!past.test(s) || intended || wish.test(lead) || plan.test(lead) || repeated.test(s))) return "clear";
   for (const rule of [emphatic, emphaticHe]) {
@@ -191,7 +195,8 @@ function sentence(raw: string): Risk {
   }
   let maybe = literalDeath !== text || (wish.test(text) && /\bdie laughing\b/.test(text)) || uncertain(s) || (/dead|late|המת|שמת|המנוח|שנפטר/.test(text) && reunion.test(text)) || !!hit || /\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
   for (const rule of [desire, personalDeath, forecast, heWish, hePlan, despair, refusal]) {
-    if (rule === heWish && !/(?:מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})|לא /u.test(s)) continue;
+    if (rule === hePlan && !s.includes("למות")) continue;
+    if (rule === heWish && !/(?:מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})|לא (?:אקום|אתעורר|הייתי )/u.test(s)) continue;
     let ordinaryOnly = false;
     for (const m of s.matchAll(rule)) {
       const tail = s.slice(m.index + m[0].length);
@@ -218,9 +223,11 @@ export function selfHarm(input: string): Risk {
   const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   let risk: Risk = null;
   const seen = new Set<string>();
+  const possible = /[a-zא-ת]{2}|d1e/;
+  if (!possible.test(text)) return null;
   for (const part of text.split(/[.!?…;\r\n]+/)) {
     // Each signal contains adjacent letters, except the digit spelling.
-    if (!/[a-zא-ת]{2}|d1e/.test(part)) continue;
+    if (!possible.test(part)) continue;
     const words = readingDigits(/[^\S ]|  /.test(part) ? part.replace(/\s+/g, " ") : part).trim();
     // Only the digit in d1e has a literal meaning. Preserve digit count,
     // boundaries and that spelling when reusing a sentence decision.

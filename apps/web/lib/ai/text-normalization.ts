@@ -38,6 +38,7 @@ export function normalizeText(text: string, limit = MAX_TEXT): string {
     start = end;
   }
   const combined = parts.join("");
+  if (combined === text && parts.length === 1) return text;
   if (longRun.test(combined)) throw new TextLimit();
   return parts.length === 1 ? combined : combined.normalize("NFKC");
 }

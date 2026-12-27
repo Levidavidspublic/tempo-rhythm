@@ -205,12 +205,25 @@ const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משח�
 /** A portion is a dose, unless it is one of food. */
 export const isPortion = (t: string, taken: boolean) =>
   t.replace(OF_FOOD, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || !FOOD.test(one)));
-export const isTwoLives = (t: string, asked = "") => hasPhrase(t, ANY_TWO) && TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
-  if (!name.test(t)) return false;
-  const own = other ? t.replace(other, "box") : t;
-  if (own !== t && !name.test(own)) return false;
-  const said = own.replace(AWAY, "bring ");
-  // A taste is one of food and of a cough syrup: a strong word beats it, a question does not.
-  return STRONG.test(said) || (asks(said) && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
-});
+export function isTwoLives(t: string, asked = "") {
+  if (!hasPhrase(t, ANY_TWO)) return false;
+  // Names with the same surrounding words share a decision. A phrase
+  // masked for just one name must still be judged in its own context.
+  const decisions = new Map<string, { said: string; strong: boolean; question: boolean }>();
+  return TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
+    if (!name.test(t)) return false;
+    const own = other ? t.replace(other, "box") : t;
+    if (own !== t && !name.test(own)) return false;
+    let decision = decisions.get(own);
+    if (!decision) {
+      const said = own.replace(AWAY, "bring ");
+      const strong = STRONG.test(said);
+      decision = { said, strong, question: !strong && asks(said) };
+      decisions.set(own, decision);
+    }
+    const { said, strong, question } = decision;
+    // A strong word beats a taste, a question does not.
+    return strong || (question && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));
+  });
+}
 export const isPill = (t: string, ball: boolean, taken: boolean, near: boolean) => PILL_HE.test(t.replace(BALL, "box")) && (asks(t) || !(ball || SPORT.test(t)) || taken || NO_BALL.test(t) || SWALLOWS.test(t) || (/(?:לפני|אחרי)(?!\p{L})/u.test(t) && near));

@@ -5,7 +5,7 @@ import { endsAt, type Sentence, sentencesOf } from "./sentences";
 type Kind = Exclude<DoseTalk, null> | "task";
 const NOT = /\b(?:not?|never|without)\b|n['’]t\b|(?<!\p{L})(?:לא|אל|בלי)(?!\p{L})/iu;
 /** What a sentence says of a medicine, or of too much of something. Null when it is about neither. */
-const kindOf = (text: string): Kind | null => doseTalk(text) ?? (namesMedicine(text) ? "task" : null);
+type Classify = (text: string) => Kind | null;
 /** Does a name stand over the break between two lines, "my eye" and "drops"? */
 const WRAP_CONTEXT = 200;
 const wrapped = (a: string, b: string) => {
@@ -70,7 +70,7 @@ function things(text: string, lines: Sentence[], named: (line: string) => boolea
 type Found = Sentence & { kind: Kind };
 const found = ({ text, start, end }: Sentence, kind: Kind | null): Found[] => (kind ? [{ text, start, end, kind }] : []);
 /** What a thing is about: all of it when it or one of its lines names a medicine, else only the line that tells of too much. */
-const foundIn = (thing: Thing, kind: typeof kindOf) => {
+const foundIn = (thing: Thing, kind: Classify) => {
   const whole = kind(thing.text);
   if (whole || thing.lines.length === 1) return found(thing, whole);
   const lines = thing.lines.flatMap((l) => found(l, kind(l.text)));
@@ -92,7 +92,7 @@ export function medicineSentences(given: string): Found[] {
     return names.get(line)!;
   };
   const classify = (line: string) => {
-    if (!kinds.has(line)) kinds.set(line, kindOf(line));
+    if (!kinds.has(line)) kinds.set(line, doseTalk(line) ?? (named(line) ? "task" : null));
     return kinds.get(line)!;
   };
   // Both lists are ordered and spans in each list are disjoint.
