@@ -1,8 +1,7 @@
 import { createServer } from "node:http";
 import { statSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { once } from "node:events";
 import { createService, type Engine } from "./service";
 
 function cpus(list: string) {
@@ -27,10 +26,10 @@ function affinity(pid: number) {
 }
 
 // Run in a separate cpuset before loading native code. No weights or voices are bundled.
-export function startWorker(path: string, webPid: number, load: () => Engine) {
+export async function startWorker(path: string, webPid: number, load: () => Promise<Engine>) {
   if (!separateCores(affinity(process.pid), affinity(webPid)))
     throw new Error("Reserve separate CPUs");
-  return listenPrivate(path, load());
+  return listenPrivate(path, await load());
 }
 
 export async function listenPrivate(path: string, engine?: Engine) {
@@ -77,12 +76,19 @@ export async function listenPrivate(path: string, engine?: Engine) {
       const stream = service.open(JSON.parse(body), run.signal);
       if (!stream) return res.writeHead(503).end();
       res.setHeader("Content-Type", "audio/pcm");
-      await pipeline(
-        Readable.fromWeb(stream as unknown as Parameters<typeof Readable.fromWeb>[0]),
-        res,
-        { signal: run.signal }
-      );
+      const reader=stream.getReader();
+      try {
+        for (;;) {
+          const frame=await reader.read();
+          if(frame.done) break;
+          if(!res.write(frame.value)) await once(res,"drain",{signal:run.signal});
+        }
+        res.end();
+      } finally {
+        reader.releaseLock();
+      }
     } catch {
+      run.abort();
       if (res.headersSent) res.destroy();
       else res.writeHead(400).end();
     } finally {
