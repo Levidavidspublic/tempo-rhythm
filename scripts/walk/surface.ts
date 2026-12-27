@@ -30,7 +30,7 @@ export async function assertSurface(page: Page, surface: Locator) {
 			const previous = dock.style.cssText;
 			try {
 				dock.style.pointerEvents = "auto";
-				dock.style.setProperty("interactivity", "auto");
+				dock.style.visibility = "visible";
 				return hit() ? null : { reason: "covered", x, y };
 			} finally {
 				dock.style.cssText = previous;
