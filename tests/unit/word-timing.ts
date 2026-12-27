@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { current } from "./first-words-fixture";
 
 const bundles = new Map<string, string>();
 
@@ -8,8 +9,19 @@ const bundles = new Map<string, string>();
 export async function timing(file: string, operation: string, short = false, label = "") {
   let source = bundles.get(file);
   if (!source) {
+    const entry = join(import.meta.dir, "../../apps/web/lib", file + ".ts");
+    const owner = file === "server/ops/chat" ? "u" : file === "server/ops/flow/pages" ? "owner" : null;
+    const fixture = join(import.meta.dir, "word-account.ts");
     const built = await Bun.build({
-      entrypoints: [join(import.meta.dir, "../../apps/web/lib", file + ".ts")],
+      entrypoints: [owner ? fixture : entry],
+      files: owner ? {
+        [fixture]: `
+          import { firstWordsStore } from "../../apps/web/lib/server/first-words";
+          const receipt = ${JSON.stringify(current(owner))};
+          firstWordsStore.read = async u => u === receipt.owner ? receipt : {};
+          export * from ${JSON.stringify(entry)};
+        `,
+      } : undefined,
       target: "node", format: "cjs",
     });
     source = await built.outputs[0].text();
