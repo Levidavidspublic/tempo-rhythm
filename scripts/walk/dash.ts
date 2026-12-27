@@ -36,6 +36,8 @@ export const steps: AreaStep[] = [
       await pictures("before", "A calm day");
       await picker.click();
       await page.getByRole("option", { name: "Student", exact: true }).click();
+      await expect(picker).toHaveText("Student");
+      await expect(picker).toBeFocused();
       const up = page.getByRole("button", { name: "Move Planned today up", exact: true });
       await up.press("Enter");
       await expect(page.getByText("Saved to your account.", { exact: true })).toBeVisible();
@@ -51,6 +53,22 @@ export const steps: AreaStep[] = [
         await expect(
           second.locator(".content").getByRole("combobox", { name: "Layout" })
         ).toHaveText("Student");
+        await expect(second.locator(".content h2").first()).toHaveText("Planned today");
+        // Refuse this write only. The real Workspace must recheck the valid session
+        // and mount a fresh Dashboard that reads the unchanged order.
+        await second.route(
+          "**/api/flow/dash",
+          (route) => route.fulfill({ status: 403, body: "Forbidden" }),
+          { times: 1 }
+        );
+        const restored = second.waitForResponse(
+          (response) =>
+            response.url().endsWith("/api/flow/dash") &&
+            response.ok() &&
+            response.request().postDataJSON().op === "read"
+        );
+        await second.getByRole("button", { name: "Move Flashcards up" }).click();
+        await restored;
         await expect(second.locator(".content h2").first()).toHaveText("Planned today");
       } finally {
         await second.context().close();
