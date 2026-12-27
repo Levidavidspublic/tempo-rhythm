@@ -45,7 +45,7 @@ test("a full day, an existing task and a missing appointment all take space", ()
 
 test("approved session owns the read, unsafe tasks get fixed help and invalid writes stop", async () => {
   const owner = crypto.randomUUID();
-  const calls: unknown[] = [];
+  const calls: [unknown, unknown][] = [];
   const send = (op: string, user: string | null) => flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
     method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
     body: JSON.stringify({ op, u: "someone else", browserZone: zone }),
