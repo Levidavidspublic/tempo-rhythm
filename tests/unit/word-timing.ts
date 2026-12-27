@@ -3,22 +3,23 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 // Compile in memory. Measure only the call in a fresh Node process for each sample.
-export async function timing(file: string, operation: string) {
+export async function timing(file: string, operation: string, short = false, label = "") {
   const built = await Bun.build({
     entrypoints: [join(import.meta.dir, "../../apps/web/lib", file + ".ts")],
     target: "node", format: "cjs",
   });
   const source = await built.outputs[0].text();
   let sample = 0;
-  return (unit: string, size: number) => {
-    test(`${file} reads ${size} characters, sample ${++sample}`, () => {
+  return (unit: string, size: number, prefix = "") => {
+    test(`${file} reads ${size} characters${label}, sample ${++sample}`, () => {
       const result = spawnSync("node", ["--no-deprecation", "--input-type=commonjs"], {
-        encoding: "utf8", timeout: 5000, killSignal: "SIGKILL",
+        encoding: "utf8", timeout: short ? 4000 : 5000, killSignal: "SIGKILL",
         env: { AI_PROVIDER: "fake", NODE_ENV: "test" },
         input: source + `
           (async (lib) => {
             const unit = ${JSON.stringify(unit)};
-            const size = ${size};
+            const prefix = ${JSON.stringify(prefix)};
+            const size = ${size} - prefix.length;
             let s = "";
             if (unit.includes("{n}")) {
               const parts = [];
@@ -31,6 +32,8 @@ export async function timing(file: string, operation: string) {
             } else {
               s = unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
             }
+            s = prefix + s;
+            if (s.length !== ${size}) throw Error("Unexpected sample length");
             let best = Infinity;
             for (let i = 0; i < 3 && best >= 200; i++) {
               const start = process.cpuUsage();
@@ -48,6 +51,6 @@ export async function timing(file: string, operation: string) {
       const ms = Number.parseFloat(result.stdout);
       console.log(`CPU ${ms} ms`);
       expect(ms).toBeLessThan(200);
-    }, 9000);
+    }, short ? 8000 : 9000);
   };
 }

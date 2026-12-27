@@ -74,9 +74,30 @@ const [WHO, SOON] = ["(?:i|we|he|she|they|(?:my|the|our|his|her|their|this|that|
  */
 const MAY = new RegExp(`\\b(?:can|could|may|might|should|is it (?:ok|okay|safe|alright|all right|fine)(?: (?:for|if|that|to))?|(?:am|is|are) ${WHO} allowed to) (?!you\\b)`);
 const MAY_WORK = new RegExp(`${MAY.source}(?:${WHO} )??(?:to )?${SOON}(?:${WORK})\\b`, "g");
-const MANY = new RegExp(`\\bhow (?:much|many)\\b(?! (?:more )?(?:time|money|minutes|hours|days|storage|space|battery|people|photos|pictures|movies|videos|games|pages|shirts|clothes)\\b)(?!(?: [\\w'-]+){0,5}? (?:can|could|may|might|should|do|does|did) ${WHO} (?:${WORK.replace("add|", "")})\\b)(?!.*\\b(?:costs?|(?:are|is) (?:there|left))\\b)`);
-const MAY_HE = /(?<!\p{L})(?:[ושהבכ]{0,2}(?:האם|מותר|אסור|אפשר|כמה(?! (?:זמן|כסף|שעות|דקות|ימים|אנשים|תמונות|סרטים))|בסדר (?:אם|ש\p{L}*|ל\p{L}+)|(?<!(?:אתה|את) )יכול(?:ה|ים|ות)?)|צרי(?:ך|כה|כים|כות)(?=.*\?|(?: [^ ]+){0,2} (?:כפית|כפיות|כף|חצי|אחת|אחד|שתיים|שניים)(?!\p{L})))(?!\p{L})/u;
-const WORKS_HE = new RegExp(`${MAY_HE.source}(?: [^ ]+){0,3}? ה?(?:${WORK_HE}|ל(?:${BUILD}))(?!\\p{L})`, "u");
+const MANY = new RegExp(`\\bhow (?:much|many)\\b(?! (?:more )?(?:time|money|minutes|hours|days|storage|space|battery|people|photos|pictures|movies|videos|games|pages|shirts|clothes)\\b)(?!(?: [\\w'-]+){0,5}? (?:can|could|may|might|should|do|does|did) ${WHO} (?:${WORK.replace("add|", "")})\\b)`);
+const MAY_HE = /(?<!\p{L})(?:[ושהבכ]{0,2}(?:האם|מותר|אסור|אפשר|כמה(?! (?:זמן|כסף|שעות|דקות|ימים|אנשים|תמונות|סרטים))|בסדר (?:אם|ש\p{L}*|ל\p{L}+)|(?<!(?:אתה|את) )יכול(?:ה|ים|ות)?)|צרי(?:ך|כה|כים|כות)(?=(?: [^ ]+){0,2} (?:כפית|כפיות|כף|חצי|אחת|אחד|שתיים|שניים)(?!\p{L})))(?!\p{L})/u;
+const NEED_HE = /(?<!\p{L})צרי(?:ך|כה|כים|כות)(?!\p{L})/u;
+const WORK_END = `(?: [^ ]+){0,3}? ה?(?:${WORK_HE}|ל(?:${BUILD}))(?!\\p{L})`;
+const WORKS_HE = new RegExp(MAY_HE.source + WORK_END, "u");
+const NEED_WORK = new RegExp(NEED_HE.source + WORK_END, "u");
+// A question mark qualifies every earlier need, including one about work.
+function asksHe(t: string) {
+  const last = t.lastIndexOf("?");
+  const beforeQuestion = (rule: RegExp) => {
+    if (last < 0) return false;
+    const start = t.search(rule);
+    return start >= 0 && start < last;
+  };
+  return (MAY_HE.test(t) || beforeQuestion(NEED_HE)) &&
+    (ADDS_HE.test(t) || !(WORKS_HE.test(t) || beforeQuestion(NEED_WORK)));
+}
+// Only an amount after the last price or inventory question can count.
+function asksAmount(t: string) {
+  if (!t.includes("how ")) return false;
+  let from = 0;
+  for (const match of t.matchAll(/\b(?:costs?|(?:are|is) (?:there|left))\b/g)) from = match.index + match[0].length;
+  return MANY.test(t.slice(from));
+}
 /** "כמה להוסיף" asks for an amount. */
 const ADDS_HE = /כמה (?:\p{L}+ ){1,2}?להוסיף(?!\p{L})/u;
 const [HAVING, COUNT] = ["(?:have|has|had|having|need|needs|use|uses|used)", `(?:${NUMBER_EN}|another|more|extra)`];
@@ -92,7 +113,7 @@ const counted = (t: string) => {
   const at = t.search(COUNTED);
   return at >= 0 && !ANY_WORK.test(t.slice(0, at));
 };
-const asks = (t: string) => /\buse (?:my|the|our|his|her) tablet for (?:\w+ ){0,3}(?:pain|headache|sleep|illness)\b/.test(t) || counted(t) || MAY.test(t.replace(MAY_WORK, " ")) || FINE.test(t) || MANY.test(t.replace(/\bhow many tablets are charging/g, "charging")) || AGAIN.test(t) || (/\b(?:again|twice)\?/.test(t) && !ANY_WORK.test(t)) || (/[א-ת]/.test(t) && MAY_HE.test(t) && (ADDS_HE.test(t) || !WORKS_HE.test(t)));
+const asks = (t: string) => /\buse (?:my|the|our|his|her) tablet for (?:\w+ ){0,3}(?:pain|headache|sleep|illness)\b/.test(t) || counted(t) || MAY.test(t.replace(MAY_WORK, " ")) || FINE.test(t) || asksAmount(t.replace(/\bhow many tablets are charging/g, "charging")) || AGAIN.test(t) || (/\b(?:again|twice)\?/.test(t) && !ANY_WORK.test(t)) || (/[א-ת]/.test(t) && asksHe(t));
 const all = (...parts: string[]) => new RegExp(parts.join("|"), "gu");
 const NOT_HE = "(?<!\\p{L})[ושהבלכמ]{0,3}";
 const heSign = (list: string) => new RegExp(`${NOT_HE}(?:${list})(?!\\p{L})`, "u");

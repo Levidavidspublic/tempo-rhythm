@@ -245,9 +245,12 @@ function medicineCards(text: string) {
 }
 
 /** "at\n8. Then" is no list: a number that begins a line is one only as 1, or behind the number before it. Every sign keeps its place. */
-const withoutFalseLists = (text: string) =>
-  text.replace(/\r?\n(?=[ \t]*(\d{1,3})[.)]\s)/g, (line, n: string) =>
-    n === "1" || new RegExp(`^[ \\t]*${Number(n) - 1}[.)]\\s`, "m").test(text) ? line : " ".repeat(line.length));
+function withoutFalseLists(text: string) {
+  const numbers = new Set<string>();
+  for (const m of text.matchAll(/^[ \t]*(\d{1,3})[.)](?=\s)/gm)) numbers.add(m[1]);
+  return text.replace(/\r?\n(?=[ \t]*(\d{1,3})[.)]\s)/g, (line, n: string) =>
+    n === "1" || numbers.has(String(Number(n) - 1)) ? line : " ".repeat(line.length));
+}
 
 /** The whole text as cards, and the words without one. `ask` gets what a model may read, and gives its answer. */
 export async function sortDump(text: string, ctx: SplitContext, ask: (rest: string) => string | Promise<string>) {
@@ -328,14 +331,23 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
   /** Each card with the place of its words. */
   const placed: { item: ProposalItem; at: Span }[] = [];
   const seen = new Map<string, Span[]>();
+  // The text is immutable for this call. Reuse locations, never placements.
+  const locations = new Map<string, Span[]>();
+  const uncertain = new Set<Span[]>();
   let about = Array.isArray(list) && !list.length;
   for (const entry of Array.isArray(list) ? list : []) {
     const raw = object(entry);
-    const spans = raw ? locate(text, raw.quote) : [];
-    if (!raw || !spans.length) continue;
+    if (!raw || typeof raw.quote !== "string") continue;
+    let spans = locations.get(raw.quote);
+    if (!spans) {
+      spans = locate(text, raw.quote);
+      locations.set(raw.quote, spans);
+    }
+    if (!spans.length) continue;
     about = true;
     if (sureness(raw) < SURE) {
-      loose.push(...spans);
+      if (!uncertain.has(spans)) loose.push(...spans);
+      uncertain.add(spans);
       continue;
     }
     // A word that is typed twice is on one card once. So each card takes the first place that no other one has.
@@ -347,14 +359,14 @@ export function readSplit(answer: string, text: string, ctx: SplitContext, room 
     // lines can be a real repeat, even if the model gave them one normalized title.
     const line = ({ start, end }: Span) =>
       (!start || /[\r\n]/.test(text[start - 1])) && (end === text.length || /[\r\n]/.test(text[end]));
-    const separate = twin && !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end));
+    const separate = twin && spans !== twin && !spans.every((s) => twin.some((t) => t.start <= s.start && t.end >= s.end));
     const repeated = twin && separate && item.kind !== "page" && line(twin[0]) && line(spans[0]) &&
       sameCaptureThing(text.slice(twin[0].start, twin[0].end), text.slice(spans[0].start, spans[0].end));
     if ((separate && !repeated) || ((!twin || repeated) && items.length >= room)) continue;
     if (!twin) seen.set(key, spans);
-    else if (repeated) twin.push(...spans);
+    else if (repeated) seen.set(key, [...twin, ...spans]);
     else continue;
-    const again = !twin && item.kind !== "page" ? spans.filter(line).filter((s) => s.start !== at.start)[0] : undefined;
+    const again = !twin && item.kind !== "page" ? spans.find((s) => s.start !== at.start && line(s)) : undefined;
     for (const place of again && line(at) && items.length + 1 < room ? [at, again] : [at]) {
       items.push(item);
       placed.push({ item, at: place });

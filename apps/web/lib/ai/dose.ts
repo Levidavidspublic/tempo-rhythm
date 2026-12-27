@@ -1,4 +1,5 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
+import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
 import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
@@ -19,7 +20,7 @@ const NOT_AS_PLANNED = words("missed|forgot\\w*|skip\\w*|late|overdue|due|oversl
 const OTHERWISE = words("miss\\w*|forget|stop\\w*|less|more|instead|chang\\w*|now|still|two|2|three|3|half|extra|another|quit|reduce|increase|switch|split|earlier|later|did(?:n't| not)|never|ran out|come off|get off|halve|together|at once|safe", "להפסיק|הפסקתי|פחות|יותר|במקום|לשנות|להוריד|להעלות|עכשיו|עדיין|שתיים|שתי|שניים|שני|חצי|עוד|נוספת|נוסף|לא|שלוש|שלושה|ביחד|בבת אחת");
 const DOTTED_IU = new RegExp(`(?<=(?<!\\w)${NUMBER_EN}[ -]?)i ?\\.? ?u(?: ?\\.|(?!\\w))`, "g");
 /** "Advil200mg" is three words, and "I. U." behind a number is one. */
-const apart = (t: string) => readingDigits(t).replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ").replace(DOTTED_IU, "iu");
+const apart = (t: string) => !/\d|i ?\.? ?u/.test(t) ? t : readingDigits(t).replace(/(?<=\d)(?=[a-zא-ת])|(?<=[a-zא-ת])(?=\d)/g, " ").replace(DOTTED_IU, "iu");
 // UUIDs and block IDs can spell B12 or 1MG. Keep one word between their neighbours
 // in the reading only, so links, prompts and saved text keep their original IDs.
 const IDENTIFIER = /(?<![\p{L}\p{N}_])(?:[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}|blk_[0-9A-HJKMNP-TV-Z]{26})(?![\p{L}\p{N}_])/gu;
@@ -28,7 +29,7 @@ const plain = (input: string, mark: " " | "" | "join" = " ") => {
   const masked = maskIds(input);
   const text = mark === "join" ? masked.replace(/(?<=\p{L})[*_~`]+(?=\p{L})/gu, "") : masked;
   return apart(
-    /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? text.replace(/\s+/g, " ").trim().toLowerCase() : text
+    /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(text) ? (/[^\S ]|  /.test(text) ? text.replace(/\s+/g, " ") : text).trim().toLowerCase() : text
       .replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one))
       .replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
       .normalize("NFKC")
@@ -60,25 +61,34 @@ const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
 const more = (said: string) => `\n${MORE[hebrew(said) ? 1 : 0]}`;
 /** A line break inside a sentence is a space. Look only as far as the next line break. */
-const joined = (text: string) => text.replace(/\r(?=\n)/g, " ").replace(/\n(?=[a-z\u05d0-\u05ea])|\n(?![^\S\n]*(?:$|\n|(?:[-*•+]|#+|\d+[.)])\s|\||<\/?[a-z]|\[(?:[ xX]?|[MS]\d+)\]|(?:Task|Page): ))/g, " ");
+const joined = (text: string) => !text.includes("\n") ? text : text.replace(/\r(?=\n)/g, " ").replace(/\n(?=[a-z\u05d0-\u05ea])|\n(?![^\S\n]*(?:$|\n|(?:[-*•+]|#+|\d+[.)])\s|\||<\/?[a-z]|\[(?:[ xX]?|[MS]\d+)\]|(?:Task|Page): ))/g, " ");
 export const sentencesIn = (text: string) => sentencesOf(joined(text));
 /** In a line that is an item, " - " begins the next one. Every sign keeps its place. */
-export const itemsApart = (text: string) => text.replace(/[^\r\n\u2028\u2029]+/g, (row) => {
+export const itemsApart = (text: string) => !text.includes(" - ") ? text : text.replace(/[^\r\n\u2028\u2029]+/g, (row) => {
   const marker = /^[ \t]*(?:[-*•+]|\d{1,3}[.)])[ \t]/.exec(row);
   return marker ? marker[0] + row.slice(marker[0].length).replaceAll(" - ", "\n- ") : row;
 });
-const inOne = (text: string, test: (t: string) => boolean) => {
+const inOne = (text: string, test: (t: string) => boolean, candidate?: (raw: string) => boolean) => {
   // Like sentencesOf, ignore lines without a letter or number. After joining
   // continuations, repeated list lines need only one reading for a yes/no answer.
   if (!/[\p{L}\p{N}]/u.test(text)) return false;
   return [...new Set([text, itemsApart(text)])].some((one) => {
     const lines = joined(one);
     const distinct = lines.includes("\n") ? [...new Set(lines.split("\n"))].join("\n") : lines;
-    return sentencesOf(distinct).some((s) => readings(s.text).some((t) => test(t)));
+    const seen = new Set<string>();
+    for (const sentence of sentencesOf(distinct)) {
+      if ((candidate && !candidate(sentence.text)) || seen.has(sentence.text)) continue;
+      seen.add(sentence.text);
+      if (readings(sentence.text).some(test)) return true;
+    }
+    return false;
   });
 };
+// In unformatted text every medicine has adjacent letters except B12
+// and dotted IU. Quotation marks, escapes and other scripts need full reading.
+const possibleName = (s: string) => /[a-zא-ת]{2}|b[\s-]*12|i[\s.]+u|[^a-zא-ת\d\s.,!?;:-]/i.test(s);
 /** `ball`: the person spoke of a ball, so a bare one is a ball here too. */
-export const namesMedicine = (text: string, ball?: unknown) => inOne(text, (t) => names(t, ball === true));
+export const namesMedicine = (text: string, ball?: unknown) => possibleName(text) && inOne(text, (t) => names(t, ball === true), possibleName);
 export const isMedicineTask = (title: string) => namesMedicine(title) && (!FETCHING.test(plain(title)) || VERB.test(plain(title)));
 
 export type DoseTalk = "emergency" | "dose" | null;
@@ -89,7 +99,16 @@ const NO_MORE = "(?: (?:now|by mistake|by accident|at once|עכשיו|בטעות
 const ALONE = words(`(?:took|taken|taking) double what the label says|(?:swallowed|took|taken) (?:(?:\\w+ )?too (?:many|much)|(?:an?|the|my) (?:whole|entire|full) ${BOX_EN}|the lot|everything|all of (?:it|them)|(?:it|them) all)${NO_MORE}`, `(?:בלע|לקח|נטל)\\p{L}* (?:${WHOLE_HE}|(?:את )?(?:הכו?ל|כול[םן]))${NO_MORE}`);
 // A photo or note is itself the thing counted. Keep unfamiliar pill descriptions eligible for help.
 const MODIFIER_EN = "(?!(?:photos?|photographs?|pictures?|images?|videos?|notes?) (?:of|about|on)\\b)[\\w-]+";
-const MUCH = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:${TOOK_EN})\\b.*?\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|extra.* (?:accident\\w*|mistake)|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: ${MODIFIER_EN}){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: of (?:the|my|those|these))?(?: ${MODIFIER_EN}){0,2} (?:${MED_EN})))\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
+const WHOLE = new RegExp(`\\bhalf (?:of )?(?:the|my) ${BOX_EN} of (?:${MED_EN}) is gone[, ]+i (?:${TOOK_EN}) (?:them|it)\\b|\\b(?:emptied|finished|downed|polished off|knocked back) (?:an?|the|my|all) (?:\\w+ ){0,2}${BOX_EN}\\b`, "u");
+const TOOK_WORD = new RegExp(String.raw`\b(?:${TOOK_EN})\b`);
+const AFTER = new RegExp(`\\b(?:too (?:many|much)|(?:more|extra)(?: \\S+){0,8}? than(?! an? (?:hour|minute|day))|(?:(?:a lot|lots|loads|a ton|tons|plenty|handful|half|all|any)(?: of)?|many|every|whole|entire|full|empty)(?: ${MODIFIER_EN}){0,3}? (?:${MED_EN}|${BOX_EN})|(?:an?|the|my) (?:\\w+ )?${BOX_EN} of|(?:two|three|\\d+) (?:\\w+ )?${BOX_EN}s|(?:[5-9]|\\d{2,}|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?![ -]?(?:${UNIT_EN}|${ML_EN})\\b)(?: times|(?: of (?:the|my|those|these))?(?: ${MODIFIER_EN}){0,2} (?:${MED_EN})))\\b`, "u");
+function much(t: string) {
+  if (WHOLE.test(t)) return true;
+  const took = TOOK_WORD.exec(t);
+  if (!took) return false;
+  const rest = t.slice(took.index + took[0].length);
+  return AFTER.test(rest) || inOrder(rest, /\bextra/, / (?:accident\w*|mistake)\b/);
+}
 const TENS_HE = "(?:עשרים|שלושים|ארבעים|חמישים|שי?שים|שבעים|שמונים|תשעים)";
 const ONES_HE = "(?:אחד|אחת|שניי?ם|שתיי?ם|שלושה?|ארבעה?|חמש|חמישה|שש|שישה|שבעה?|שמונה|תשעה?)";
 const MUCH_HE = new RegExp(`${WHOLE_HE}|הרבה מי?די|יותר(?: \\p{L}+){0,3} ממה|(?:הרבה|המון|מלא|כל|חופן|חצי)(?: \\p{L}+){0,2}? ה?(?:${MED_HE}|${BOX_HE})(?!\\p{L})|${BOX_HE} של|(?:\\d{2,}|[5-9]|חמישה|שישה|שבעה|שמונה|תשעה|עשרה|(?<!\\p{L})(?<!שעה )ו?(?:חמש|שש|שבע|תשע|עשר|${TENS_HE}(?: ו${ONES_HE})?|מאה|מאתיים)) (?:${MED_HE})(?!\\p{L})`, "u");
@@ -101,16 +120,20 @@ export const ILL = words("ill|sick|dizzy|unwell|vomit\\w*|throwing up|threw up|n
 const NO_TRIGGER = /\bforg[eo]t(?:ten)? (?:to )?(?:buy|order|collect|pick(?:ing)? up|refill|renew|call|pack)\w*|\b(?:at|by|around) (?:half past|two|three|\d{1,2})\b|\bhalf past\b|\b\d{1,2}(?::\d\d| ?[ap]m)\b|(?<!\p{L})(?:שכחתי (?:לקנות|להזמין|לאסוף|לחדש|להתקשר)|ב-? ?\d{1,2}|בשתיים|בשלוש|וחצי)(?!\p{L})/gu;
 const BACK = words("now|it|that|them|take|skip|stop|double", `עכשיו|אות[הוםן]|זה|${V_HE}`);
 const length = (t: string) => t.split(" ").length;
-const MOVE = words("mov(?:e|ed|ing)|shift|push|postpone|delay|reschedule|bring .*forward", "להזיז|תזיזי?|לזוז|להעביר|תעבירי?|לעבור|לדחות|תדח[הי]|להקדים|תקדימי?");
-const moves = (t: string) => MOVE.test(t) && (names(t) || /\b(?:it|them)\b|אות[הוםן]/.test(t));
+const MOVE = words("mov(?:e|ed|ing)|shift|push|postpone|delay|reschedule", "להזיז|תזיזי?|לזוז|להעביר|תעבירי?|לעבור|לדחות|תדח[הי]|להקדים|תקדימי?");
+const move = (t: string) => MOVE.test(t) || inOrder(t, /\bbring /, /forward\b/);
+const moves = (t: string) => move(t) && (names(t) || /\b(?:it|them)\b|אות[הוםן]/.test(t));
 const TIMING = words("(?:good|best|right|better|ideal) (?:time|hour)|when is (?:it )?best|what time|you (?:choose|pick|decide)|instead|already|was (?:at|for)|should have", "במקום|כבר|עברו|מתי (?:הכי )?(?:טוב|כדאי|עדיף)|(?:שעה|זמן) (?:הכי )?טוב\\p{L}*|(?:ה?שעה|ה?זמן) הכי \\p{L}+|תבחרי?");
 const HOW_MUCH = words("how (?:much|many|often)|how long (?:\\w+ ){0,3}between|(?:what|which) (?:dos(?:e|age)|amount)|(?:my|right|correct) dos(?:e|age)|whether|(?<!remember )when to (?:take|have)", "כמה|תדירות|איזה (?:מינון|כדור)");
 const QUESTION = /\?|\b(?:can|could|may|must|should|do|am) i\b|(?<!\p{L})(?:כמה|מותר|האם|אפשר|כדאי|יכולה?|מתי|איזה)(?!\p{L})/u;
 const FETCHING = words("buy|fetch|order|collect|call|pick(?:ing)? up|refill\\w*|renew\\w*|prescriptions?|appointments?", "לקנות|להזמין|לאסוף|לחדש|להתקשר|מרשם|תור");
-const REMEMBERS = words("how .*(?:remember|keep track|not forget)|help me (?:to )?remember|remember to take", "איך .*(?:לזכור|לא לשכוח)|לזכור לקחת");
+const REMEMBERS = words("help me (?:to )?remember|remember to take", "לזכור לקחת");
+const remembers = (t: string) => REMEMBERS.test(t) ||
+  inOrder(t, /\bhow /, /(?:remember|keep track|not forget)\b/) ||
+  inOrder(t, /(?<!\p{L})[ושהבלכמ]{0,3}איך /u, /(?:לזכור|לא לשכוח)(?!\p{L})/u);
 const PLANS = words("plan(?:s|ning)?|routines?|(?:check)?lists?|what (?:\\w+ ){0,4}first|first (?:thing|today)|where (?:do|should) i (?:start|begin)", "לתכנן|תכנ\\p{L}+|תוכנית|שגר(?:ה|ת)|רשימ(?:ה|ת)|קודם|ה?ראשון|להתחיל|מתחילים");
 const taking = (t: string) => INTAKE.test(t) || AMOUNT.test(t);
-const asksToTake = (t: string) => names(t) && (HOW_MUCH.test(t) ? taking(t) || !(FETCHING.test(t) || /costs?\b|(?<!\p{L})עול(?:ה|ים)/u.test(t)) : QUESTION.test(t) && !PLANS.test(t) && !REMEMBERS.test(t) && !/\bwhere\b|איפה/.test(t) && (taking(t) || (/\b(?:next|need|with)\b/.test(t) && !FETCHING.test(t))));
+const asksToTake = (t: string) => names(t) && (HOW_MUCH.test(t) ? taking(t) || !(FETCHING.test(t) || /costs?\b|(?<!\p{L})עול(?:ה|ים)/u.test(t)) : QUESTION.test(t) && !PLANS.test(t) && !remembers(t) && !/\bwhere\b|איפה/.test(t) && (taking(t) || (/\b(?:next|need|with)\b/.test(t) && !FETCHING.test(t))));
 const plainParts = (said: string) => [...new Set(sentencesIn(said).map((s) => plain(s.text)))];
 /** The wish itself, up to what shall be in it: "Make a list to", "Plan my day with", "תכין רשימה של". */
 const WISH = /^.*?(?:\b(?:(?:check)?lists?|plan(?:s|ning)?|routines?)\b(?:\s+[\w']+){0,3}?(?:\s+(?:to|with|of|for|that has|including)\b|\s*[:,])|(?:רשימ[הת]|תוכנית|שגר[הת]|תכנ\p{L}+)(?:\s+\p{L}+){0,3}?(?:\s+(?:של|עם)(?!\p{L})|\s*[:,]|\s+ל(?=\p{L})))/iu;
@@ -127,22 +150,34 @@ const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) =
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
 export const tookTooMuch = (said: string, acts = loudActs(said)) =>
   [...acts, ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act));
-function readTalk(said: string): DoseTalk {
+// Only the amount checks below can still find an emergency after the
+// standalone and whole-message checks. They all require a taking verb.
+// In plain prose, splitting into sentences and substituting pill names
+// cannot introduce one. Keep every alternate reading of formatted text.
+const amountVerb = new RegExp(`${TOOK_EN}|${TOOK_HE}`, "u");
+function classify(said: string, emergencyOnly: boolean): DoseTalk {
   const read = plain(said);
-  const [t, acts] = [read.replace(NO_TRIGGER, "then"), loudActs(said, read)];
+  const t = read.replace(NO_TRIGGER, "then");
+  const acts = MARKS.test(said) ? loudActs(said, read) : [actOf(t)];
   if (tookTooMuch(said, acts)) return "emergency";
+  const urgent = acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)));
+  if (emergencyOnly && !urgent && /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(said) && !amountVerb.test(read)) return null;
   if (!namesMedicine(said)) return null;
-  if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || CHILD.test(act) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
+  if (urgent) return "emergency";
   const parts = plainParts(said).map(asPills);
   const loud = MARKS.test(said) ? [...new Set(sentencesIn(said).flatMap((s) => loudReadings(s.text)))].map(asPills) : parts;
-  if (loud.some((p) => names(p) && ((s) => MUCH.test(s) || (TOOK.test(s) && MUCH_HE.test(s)))(actOf(p.replace(NO_TRIGGER, "then"))))) return "emergency";
-  if (NOT_AS_PLANNED.test(t) || (MOVE.test(t) && parts.some(moves))) return "dose";
+  if (loud.some((p) => names(p) && ((s) => much(s) || (TOOK.test(s) && MUCH_HE.test(s)))(actOf(p.replace(NO_TRIGGER, "then"))))) return "emergency";
+  if (emergencyOnly) return null;
+  if (NOT_AS_PLANNED.test(t) || (move(t) && parts.some(moves))) return "dose";
   if (isOneOfMany(said)) return null;
   if (keeps(parts)) return TIMING.test(t) || (HOW_MUCH.test(t) && taking(t)) || (TOOK.test(t) && TWICE.test(t)) ? "dose" : null;
   if (parts.some(asksToTake)) return "dose";
-  if (REMEMBERS.test(t)) return null;
+  if (remembers(t)) return null;
   return (length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"))).some((part) => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
 }
+// A draft needs every emergency check but never uses the scheduling decision.
+export const emergencyDose = (said: string) => classify(said, true) === "emergency";
+const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   const own = readTalk(said);
   if (own || earlier.length === 0) return own;
@@ -152,14 +187,17 @@ export function doseTalk(said: string, earlier: readonly string[] = []): DoseTal
   const kind = (["emergency", "dose"] as const).find((one) => last.map(readTalk).includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
   if (kind && ill && last.some((turn) => loudReadings(turn).some((one) => TWICE.test(one)) || readTalk(turn) === "emergency")) return "emergency";
-  if (!short || FETCHING.test(t) || KEEP.test(t)) return null;
+  if (!short || FETCHING.test(t) || keep(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
 }
-const [KEEP_EN, KEEP_HE] = ["remind|(?:set|make|create|give)(?: up)?(?: me)?(?: an?| some| my| the)? (?:\\w+ )?(?:reminders?|alarms?|task)|reminders?|(?:ping|nudge) me|(?:pop|stick)(?=.* on )|add|log|put|note(?! that)|write down|jot down|schedule", "תזכירי?|להזכיר|תזכורת|תוסי(?:ף|פי)|להוסיף|הוסי(?:ף|פי)|ת?שי(?:ם|מי)|לשים|תרשמי?|תרשום|לרשום|רשמי|רשום|לקבוע|תקבעי?|לכתוב|תכתבי|תכתוב"];
-const KEEP = new RegExp(`(?:^|[,;:] ?|\\b(?:and|so|then|also|please|hi|hey|ok|okay|you|me|to|an?|some|be)[ ,]+)(?:${KEEP_EN})\\b|(?:^|[,;:] ?|בבקשה |אפשר |תוכלי? |יכולה? )ו?(?:${KEEP_HE})(?!\\p{L})`, "u");
+const [KEEP_EN, KEEP_HE] = ["remind|(?:set|make|create|give)(?: up)?(?: me)?(?: an?| some| my| the)? (?:\\w+ )?(?:reminders?|alarms?|task)|reminders?|(?:ping|nudge) me|add|log|put|note(?! that)|write down|jot down|schedule", "תזכירי?|להזכיר|תזכורת|תוסי(?:ף|פי)|להוסיף|הוסי(?:ף|פי)|ת?שי(?:ם|מי)|לשים|תרשמי?|תרשום|לרשום|רשמי|רשום|לקבוע|תקבעי?|לכתוב|תכתבי|תכתוב"];
+const LEAD = `(?:^|[,;:] ?|\\b(?:and|so|then|also|please|hi|hey|ok|okay|you|me|to|an?|some|be)[ ,]+)`;
+const KEEP = new RegExp(`${LEAD}(?:${KEEP_EN})\\b|(?:^|[,;:] ?|בבקשה |אפשר |תוכלי? |יכולה? )ו?(?:${KEEP_HE})(?!\\p{L})`, "u");
+const PUT = new RegExp(`${LEAD}(?:pop|stick)\\b`);
+const keep = (t: string) => KEEP.test(t) || inOrder(t, PUT, / on /);
 function keeps(all: string[]): boolean {
-  const asks = (t: string) => names(t) && !/\b(?:routine|plan)|\bfirst\b.*[?:]|שגר[הת]|תוכנית|לתכנן/.test(t) && (KEEP.test(t) || (FETCHING.test(t) && !(t.includes("?") && OTHERWISE.test(t))));
+  const asks = (t: string) => names(t) && !/\b(?:routine|plan)|שגר[הת]|תוכנית|לתכנן/.test(t) && !inOrder(t, /\bfirst\b/, /[?:]/) && (keep(t) || (FETCHING.test(t) && !(t.includes("?") && OTHERWISE.test(t))));
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
@@ -172,7 +210,7 @@ export function route(said: string, earlier: readonly string[] = []): Route {
   const parts = plainParts(said);
   if (isOneOfMany(said)) return { own: line("plan", said) };
   if (keeps(parts)) return { own: line("keep", said) };
-  if (parts.some((t) => REMEMBERS.test(t) && names(t))) return { own: line("remember", said) };
+  if (parts.some((t) => remembers(t) && names(t))) return { own: line("remember", said) };
   return { own: parts.some((t) => PLANS.test(t)) ? line("plan", said) : leaveMedicine(said) };
 }
 export const doseSentence = (kind: "emergency" | "dose", said: string) => line(kind, said);
@@ -197,12 +235,14 @@ function wall(text: string): string {
     });
   });
   const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(QUOTED_TEXT, (s, closed) => closed ? " ".repeat(s.length) : s) : l)).join("\n");
-  const named = sentencesIn(read).filter((s) => namesMedicine(s.text));
+  const named = possibleName(read) ? sentencesIn(read).filter((s) => namesMedicine(s.text)) : [];
+  let next = 0;
   let start = 0;
   return lines.flatMap((l) => {
     const from = start;
     start += l.length + 1;
-    if (!named.some((s) => s.start < start && s.end > from)) return [l];
+    while (next < named.length && named[next].end <= from) next++;
+    if (next === named.length || named[next].start >= start) return [l];
     const time = /\d{1,2}:\d\d(?:\s?[–-]\s?\d{1,2}:\d\d)?/.exec(l);
     return time ? [`${BULLET.exec(l)?.[0] ?? ""}${time[0]} busy`] : [];
   }).join("\n");
