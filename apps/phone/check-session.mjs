@@ -6,7 +6,7 @@ import { chromium } from "@playwright/test";
 
 const browser = await chromium.launch();
 const origin = "http://127.0.0.1";
-const modules = /^\/(apps\/phone\/session|packages\/core\/(index|contract)|apps\/web\/lib\/ai\/(crisis|self-harm|dose|dose-lines|dose-words|sentences|dose-sentences))$/;
+const modules = /^\/(apps\/phone\/(session|flow)|packages\/core\/(index|contract)|apps\/web\/lib\/ai\/(crisis|self-harm|dose|dose-lines|dose-words|sentences|dose-sentences))$/;
 try {
   for (const width of [390,1280]) {
     const page = await browser.newPage({viewport:{width,height:844},serviceWorkers:"block"});
@@ -14,6 +14,7 @@ try {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname === "/") return route.fulfill({contentType:"text/html",body:"<!doctype html>"});
+      if (url.pathname === "/packages/core") return route.fulfill({contentType:"text/javascript",body:'export * from "/packages/core/index";'});
       if (!modules.test(url.pathname)) return route.abort();
       const source = await readFile(new URL(`../..${url.pathname}.ts`,import.meta.url),"utf8");
       return route.fulfill({contentType:"text/javascript",body:stripTypeScriptTypes(source,{mode:"transform"})});
@@ -77,7 +78,47 @@ try {
       });
       assert.deepEqual(result,{fresh:true,offline:true,saved:["two"],reminder:true,help:true,empty:true,
         ops:["split","split","proposals.reject","proposals.accept"]});
-      console.log(width,scenario,result);
+      const review = await page.evaluate(async () => {
+        const {createSession} = await import("/apps/phone/session");
+        const {phoneFlow} = await import("/apps/phone/flow");
+        const {LINES} = await import("/apps/web/lib/ai/dose-lines");
+        const account = {status:"approved",account:{user:{id:"local"},profile:{onboardedAt:1}}};
+        const flow = phoneFlow(() => account,() => "Bearer local",false,"");
+        const session = createSession({flow,coachWaiting:flow.coachWaiting,async resume(){return true;},async today(){return [];}});
+        const words = "I forgot my pill and need to buy twine, return the ladder";
+        const midnight = new Date(2028,0,1).getTime();
+        const slot = (id,startsAtMs) => ({id,kind:"block",title:id,status:"pending",
+          from:{area:"coach",id},payload:{startsAtMs}});
+        const cards = [slot("today:2027-12-30",midnight+1000),slot("old",midnight-2000),
+          slot("soon",midnight),slot("later",midnight+60000)];
+        const writes = [];
+        const original = window.fetch;
+        const now = Date.now;
+        try {
+          Date.now = () => midnight-1000;
+          window.fetch = async (_,init) => {
+            const {op,id,text} = JSON.parse(init.body);
+            if (op === "proposals.list") return Response.json({proposals:cards});
+            if (op === "split") return Response.json({proposals:[{id:"note",title:text,kind:"page",
+              status:"pending",from:{area:"capture"},payload:{body:text}}],later:[]});
+            writes.push([op,id]);
+            return Response.json({proposal:{...cards.find(c => c.id === id),status:"accepted"}});
+          };
+          await session.resume();
+          await session.refresh();
+          const offered = session.state().cards.map(c => c.id);
+          session.write("capture",words);
+          await session.send("capture");
+          const kept = session.state().cards.at(-1)?.payload.body === words &&
+            session.state().captureReply.includes(LINES.dose[0]);
+          Date.now = () => midnight+1;
+          await session.decide("soon","accept");
+          await session.decide("later","accept");
+          return {offered,kept,writes};
+        } finally {window.fetch = original; Date.now = now;}
+      });
+      assert.deepEqual(review,{offered:["soon","later"],kept:true,writes:[["proposals.accept","later"]]});
+      console.log(width,scenario,result,review);
     }
     await page.close();
   }
