@@ -57,3 +57,29 @@ test("the provider's word for it is read: words are trimmed, JSON is left as it 
   expect((await ask("One.", "stop")).cut).toBeUndefined();
   await expect(ask(null, "stop")).rejects.toMatchObject({ code: "bad_response" });
 });
+test("a block in any fence is whole or gone", () => {
+  for (const [cut, whole] of [
+    ["Done.\n~~~text\nunfinished.", "Done."],
+    ["Done.\n````md\n```js\na.\n```\nstill open.", "Done."],
+    ["Done.\n```js\n~~~\na.", "Done."],
+    ["Done.\n~~~text\nfinished.\n~~~", "Done.\n~~~text\nfinished.\n~~~"],
+    ["Done.\n````md\n```js\na.\n```\n````\nMore. And", "Done.\n````md\n```js\na.\n```\n````\nMore."],
+    ["It costs ~~10~~ 8. And", "It costs ~~10~~ 8."],
+  ]) expect([cut, wholeSentences(cut)]).toEqual([cut, whole]);
+});
+
+test("a fence closes within its own quotation and list item", () => {
+  for (const block of [
+    "~~~text\n> ~~~\nmore\n~~~",
+    "> ~~~text\n> > ~~~\n> more\n> ~~~~",
+    "- ~~~text\n  > ~~~\n  more\n  ~~~",
+    "1. Example\n   - Item\n     ~~~text\n     more\n     ~~~",
+    "> - ```text\n>   more\n>   ```",
+  ]) {
+    const answer = "Done.\n" + block;
+    expect(wholeSentences(answer)).toBe(answer);
+    expect(wholeSentences(answer.slice(0, answer.lastIndexOf("\n")))).toBe("Done." + (block.startsWith("1.") ? "\n1. Example\n   - Item" : ""));
+  }
+  for (const block of ["> ~~~\n> more\n~~~", "- ~~~\n  more\n~~~", "- ~~~\n  more\n- ~~~", "~~~\n    ~~~", "> ~~~\n> more\n> > ~~~"])
+    expect(wholeSentences("Done.\n" + block)).toBe("Done.");
+});

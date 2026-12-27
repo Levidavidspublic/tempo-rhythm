@@ -129,7 +129,7 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
   let raw: Record<string, unknown> = {};
   const text = answer
     // An answer that was cut off has no closing fence. The rest of it is not for the person either.
-    .replace(/\s*```tempo-memory[ \t]*\n?([\s\S]*?)(?:```|$)/gi, (_all, body: string) => {
+    .replace(/(?<!\s)\s*```tempo-memory[ \t]*\n?([\s\S]*?)(?:```|$)/gi, (_all, body: string) => {
       try {
         const value = JSON.parse(body);
         if (value && typeof value === "object") raw = value;
@@ -138,13 +138,15 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
       }
       return "";
     })
-    .replace(/[ \t]*\[M\d{1,2}\]/g, "")
+    .replace(/(?<![ \t])[ \t]*\[M\d{1,2}\]/g, "")
     .trim();
   const tagged = (tag: unknown) => (typeof tag === "string" ? memories[Number(/^\[?M(\d{1,2})\]?$/.exec(tag)?.[1]) - 1] : undefined);
 
   const items: ProposalItem[] = [];
   // Only case and white space do not count: "sam_smith" to "sam.smith" is a correction.
   const wording = (content: string) => content.toLowerCase().replace(/\s+/g, " ").trim();
+  const statement = (words: string) => wording(words).replace(/[.!]$/, "");
+  const own = statement(askedToRemember(said) ?? said);
   const known = new Set(memories.map((m) => wording(m.content)));
   const keep = (content: string, replaces: Fact | undefined, confidence: unknown) => {
     if (!content || content.length > MAX_FACT || known.has(wording(content)) || items.length >= MAX_ITEMS) return;
@@ -154,17 +156,22 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
       title: content.slice(0, 200),
       payload: { content, ...(replaces ? { replaces: replaces.id } : {}) },
       confidence: typeof confidence === "number" && confidence >= 0 && confidence <= 1 ? confidence : 0.6,
-      why: replaces ? `This replaces: “${replaces.content.slice(0, 400)}”` : "You said this in our chat.",
+      why: replaces ? `This replaces: “${replaces.content.slice(0, 400)}”`
+        : statement(content) === own ? "You said this in our chat." : "The coach suggested this.",
     });
   };
   let medicine = false;
+  /** Wrong now, and the right one is there already: the wrong one goes, with no second copy. */
+  const outdated: Fact[] = [];
   for (const row of Array.isArray(raw.remember) ? raw.remember : []) {
     if (!row || typeof row.content !== "string") continue;
     const about = saysMedicine(row.content, talk);
+    const [old, twin] = [tagged(row.replaces), memories.find((m) => wording(m.content) === wording(String(row.content)))];
+    if (!about && old && twin && twin !== old && wording(old.content) !== wording(twin.content)) outdated.push(old);
     if (!about || !medicine) keep(about ? ownMedicine(said) : row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
     medicine ||= about;
   }
-  const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined));
+  const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined).concat(outdated));
 
   // A plain request always gets its card, also from a model that forgot the block.
   const wanted = askedToRemember(said);

@@ -47,7 +47,7 @@ const KINDS: readonly SourceItemKind[] = ["file", "link", "chat", "knowledge"];
 /** Marker text and fake tags inside a hit must not reach the prompt as structure. */
 export function cleanHitText(text: string, max = MAX_ITEM_CHARS): string {
   return text
-    .replace(/<<<\s*SOURCES|SOURCES\s*>>>/gi, "")
+    .replace(/<<<\s*SOURCES|SOURCES\s*>>>/gi, " ")
     .replace(/\[\[/g, "[ [")
     .replace(/\[S(\d{1,2})\]/g, "(S$1)")
     .replace(/\s+/g, " ")
@@ -194,21 +194,24 @@ export function contextMessage(ctx: SourceContext): string | null {
 
 const CITE = /\[S(\d{1,2})\]/g;
 
+/** "S1, S3-S5" as single tags. Null when an entry is something else: then the bracket is no citation. */
+function refsIn(inside: string): string[] | null {
+  const refs: string[] = [];
+  for (const entry of inside.split(/[,;]|\band\b|ו[-־]?/)) {
+    const range = /^S([1-9]\d?)(?:[ \t]*[-–][ \t]*S([1-9]\d?))?$/.exec(entry.trim());
+    if (!range || Number(range[1]) > Number(range[2] ?? range[1])) return null;
+    const last = Number(range[2] ?? range[1]);
+    for (let i = Number(range[1]); i <= last; i++) refs.push(`S${i}`);
+  }
+  return refs;
+}
+
 /** A bracket is a citation only when every entry belongs to this answer. */
 function* citations(text: string, known: Set<string>) {
   if (!known.size) return;
   for (const match of text.matchAll(/\[([^\[\]\r\n]+)\]/g)) {
-    const refs: string[] = [];
-    for (const entry of match[1].split(/[,;]|\band\b|ו[-־]?/)) {
-      const range = /^S([1-9]\d?)(?:[ \t]*[-–][ \t]*S([1-9]\d?))?$/.exec(entry.trim());
-      if (!range || Number(range[1]) > Number(range[2] ?? range[1])) {
-        refs.length = 0;
-        break;
-      }
-      const last = Number(range[2] ?? range[1]);
-      for (let i = Number(range[1]); i <= last; i++) refs.push(`S${i}`);
-    }
-    if (refs.length && refs.every(ref => known.has(ref))) {
+    const refs = refsIn(match[1]);
+    if (refs?.length && refs.every(ref => known.has(ref))) {
       yield { refs, start: match.index, end: match.index + match[0].length };
     }
   }
@@ -272,6 +275,12 @@ export function finishAnswer(
   const known = new Set(ctx.items.map((i) => i.ref));
   let text = answer
     .replace(CITE, (tag, n) => (known.has(`S${Number(n)}`) ? tag : ""))
+    // A group loses only what is not there: "[S1, S9]" is "[S1]".
+    .replace(/\[([^\[\]\r\n]+)\]/g, (tag, inside: string) => {
+      const refs = refsIn(inside);
+      const there = refs?.filter((ref) => known.has(ref));
+      return !refs || there?.length === refs.length ? tag : there?.length ? `[${there.join(", ")}]` : "";
+    })
     .replace(/[ \t]+([.,!?])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .trim();

@@ -181,6 +181,31 @@ function retryable(e: ProviderError): boolean {
 
 type Sent = { ok: true; json: unknown } | { ok: false; error: ProviderError; detail: string };
 
+// Count bytes as they arrive, including for responses without a length header.
+const MAX_REPLY_BYTES = 5 * 1024 * 1024;
+async function readReply(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let left = response.ok ? MAX_REPLY_BYTES : 2048;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      if (value.byteLength > left || (!response.ok && value.byteLength === left)) {
+        void reader.cancel().catch(() => {});
+        if (response.ok) throw new ProviderError("bad_response");
+        return text + decoder.decode(value.subarray(0, left));
+      }
+      left -= value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function postOnce(
   deps: ProviderDeps,
   ep: Endpoint,
@@ -190,6 +215,8 @@ async function postOnce(
   signal?: AbortSignal,
   picture = false,
 ): Promise<Sent> {
+  // Stopped before it went out, or in the wait before a second try.
+  signal?.throwIfAborted();
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -214,12 +241,14 @@ async function postOnce(
         void res.body?.cancel().catch(() => {});
         return { ok: false, error: errorFor(res.status), detail: "" };
       }
-      const detail = await res.text().catch(() => "");
+      const detail = await readReply(res).catch(() => "");
       return { ok: false, error: errorFor(res.status), detail: detail.slice(0, 500) };
     }
     try {
-      return { ok: true, json: await res.json() };
-    } catch {
+      return { ok: true, json: JSON.parse(await readReply(res)) };
+    } catch (e) {
+      // Stopped, or too slow, in the middle of the answer.
+      if (ctrl.signal.aborted) throw e;
       return { ok: false, error: new ProviderError("bad_response", res.status), detail: "" };
     }
   } catch (e) {
@@ -259,12 +288,13 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
   const cut = choice?.finish_reason === "length";
   const content = choice?.message?.content ?? (cut ? "" : undefined);
   if (typeof content !== "string") throw new ProviderError("bad_response");
-  const tin = Number(c.usage?.prompt_tokens);
-  const tout = Number(c.usage?.completion_tokens);
+  const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
+  // Half a count is no count: the budget then charges all that was set aside.
+  const counted = Number.isFinite(tin) && Number.isFinite(tout);
   return {
     text: content,
-    tokensIn: Number.isFinite(tin) ? tin : 0,
-    tokensOut: Number.isFinite(tout) ? tout : 0,
+    tokensIn: counted ? tin : 0,
+    tokensOut: counted ? tout : 0,
     ...(cut && { cut }),
   };
 }
@@ -311,11 +341,12 @@ export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Pro
     if (input.signal?.aborted) throw new ProviderError("unavailable");
     return chatOn(deps, endpoint, input, model);
   }
+  const wrongPlace = (ep: Endpoint) => input.once !== undefined && ep.provider !== input.once.provider;
+  if (own && wrongPlace(own)) throw new ProviderError("no_provider");
   // BYOK: the user's own key only, never a silent switch to Amit's keys.
   if (own) return chatOn(deps, own, input, model);
-  const all = builtinEndpoints(deps.env);
-  if (all.length === 0) throw new ProviderError("no_provider");
-  const endpoints = input.once ? [all.find((ep) => ep.provider === input.once?.provider) ?? all[0]] : all;
+  const endpoints = builtinEndpoints(deps.env).filter((ep) => !wrongPlace(ep));
+  if (endpoints.length === 0) throw new ProviderError("no_provider");
   let last: unknown = null;
   for (const ep of endpoints) {
     try {

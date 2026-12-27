@@ -228,5 +228,7 @@ export function readSkill(raw: string, file: string): Skill | string {
   const description = field("description") || plain(named.find((l) => l.kind !== "heading")?.text ?? "");
   if (!body || !name || !description) return NO_SKILL;
   if (body.length > MAX_SKILL) return "This skill is too long. The most is 60,000 characters.";
-  return { name: name.slice(0, 100), description: description.slice(0, 1500), body };
+  // By whole characters: the database takes no half of an emoji.
+  const first = (text: string, most: number) => (text.length > most ? [...text].slice(0, most).join("") : text);
+  return { name: first(name, 100), description: first(description, 1500), body };
 }
