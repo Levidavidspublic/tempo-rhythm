@@ -6,7 +6,14 @@
 -- The order of the locks, here, in the undo and in every function: the jobs, the settings of the updates, the plans,
 -- the updates. The tick of the updates goes this way.
 lock table public.harness_runs, public.update_settings, public.agent_updates in access exclusive mode;
-drop trigger if exists jobs_team_guard on public.harness_runs;
+-- The guard of the undo. After older undos it can also sit on a table that was put aside.
+do $$
+declare t record;
+begin
+  for t in select tgrelid::regclass as kept from pg_trigger where tgname='jobs_team_guard' and not tgisinternal loop
+    execute format('drop trigger jobs_team_guard on %s',t.kept);
+  end loop;
+end $$;
 drop function if exists public.jobs_team_guard();
 alter table public.harness_runs
   add column if not exists parent uuid,

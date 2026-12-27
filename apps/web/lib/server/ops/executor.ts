@@ -165,6 +165,11 @@ export function executor(u: string, db: Rpc, provider = live) {
         client: grant.client,
         tokenEndpoint: grant.meta.tokenEndpoint,
         resource,
+      }).catch(async (error) => {
+        // Refused for good. A slow or broken network is tried again next time.
+        if (error instanceof oauth.OAuthFlowError && (error.kind === "invalid_grant" || error.kind === "invalid_client"))
+          await store("reauth", { id });
+        throw error;
       });
       tokens.refreshToken ??= refreshToken;
       await store("refresh", { id, before: sealed, sealed: await encode(grant, tokens) });

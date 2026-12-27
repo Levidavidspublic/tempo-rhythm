@@ -35,3 +35,8 @@ test("greetings, alarms and indirect requests", () => {
   for (const text of ["אפשר להזכיר לי להתקשר לאמא", "היי תזכיר לי לקנות חלב", "קבע פגישה עם דנה", "תוכל להוסיף חלב?"])
     expect(keepTaskLabel(text)).toBe("לשמור כמשימה");
 });
+
+test("a question behind a polite Hebrew start is no task either", () => {
+  for (const text of ["אפשר להזכיר לי מה אמרנו?", "תוכלי להזכיר לי איך קוראים לזה", "תוכל להזכיר לי למה התחלתי"]) expect(keepTaskLabel(text)).toBeNull();
+  for (const text of ["אפשר להזכיר לי מחר", "תוכלי להזכיר לי להתקשר לאמא", "אפשר להוסיף חלב"]) expect(keepTaskLabel(text)).toBe("לשמור כמשימה");
+});

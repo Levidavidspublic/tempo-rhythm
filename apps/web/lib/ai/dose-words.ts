@@ -46,7 +46,7 @@ const SWEETS = "מייפל|שוקולד|תמרים|סוכר|אגבה|קרמל|ו
 
 /** Digits, and the numbers that are spelled out. */
 const NUMBER = "(?:\\d+(?:[.,:/]\\d+)*|(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L}))";
-export const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|half(?: an?)?)(?!\\w))";
+export const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|half(?: an?)?)(?!\\w))";
 const QUOTE = `["'״“”„]{1,2}`;
 /** The units of a dose, in one list for every check. "מג" alone is one only behind a number, and is not the start of מג"ב. */
 export const [UNIT_EN, UNIT_HE] = ["mgs?|mcgs?|ug|(?:milli|micro)[ -]?gram(?:me)?s?|iu|international units?", `מ${QUOTE}ג|מק${QUOTE}ג|(?<=${NUMBER}[ -]?)מק?ג(?!${QUOTE}\\p{L})|(?:מי?לי?|מי?קרו)[ -]?גר(?:ם|מים)|יחב${QUOTE}ל|יחידות בינלאומיות`];
@@ -76,15 +76,16 @@ const MAY_HE = /(?<!\p{L})(?:[ושהבכ]{0,2}(?:האם|מותר|אסור|אפש
 const WORKS_HE = new RegExp(`${MAY_HE.source}(?: [^ ]+){0,3}? ה?(?:${WORK_HE}|ל(?:${BUILD}))(?!\\p{L})`, "u");
 /** "כמה להוסיף" asks for an amount. */
 const ADDS_HE = /כמה (?:\p{L}+ ){1,2}?להוסיף(?!\p{L})/u;
-const [HAVING, COUNT] = ["(?:have|has|had|having|need|needs|use|uses|used)", "(?:one|two|three|four|half|\\d+|another|more|extra)"];
+const [HAVING, COUNT] = ["(?:have|has|had|having|need|needs|use|uses|used)", `(?:${NUMBER_EN}|another|more|extra)`];
 /** The same without a question: to have it again, more or twice, or a number of them before bed. */
 const AGAIN = new RegExp(`\\bdivid\\w*|\\b${HAVING} more\\b|\\b${HAVING} (?:\\S+ ){0,7}?(?:again|twice)\\b|\\b${HAVING} (?:\\S+ ){0,3}?${COUNT} (?:\\S+ ){0,3}?(?:before|after) (?:bed|sleep|breakfast|lunch|dinner)\\b`);
 const ANY_WORK = new RegExp(`\\b(?:${WORK.replace("|iron", "")})\\b`);
 /** "Is iron okay with soup?" */
 const FINE = /\b(?:is|are) (?:\S+ ){1,6}?(?:ok|okay|safe|allowed|alright|fine|good|bad) (?:for|with|in|on|at|after|before|while|if|to|twice|again)\b/;
 /** A counted one before bed, with no other verb before it: "two tablets before bed while I read". */
-const COUNTED = new RegExp(`\\b${COUNT} (?:tablets?|drops|patch(?:es)?) (?:at bedtime|(?:before|after) (?:bed|sleep|breakfast|lunch|dinner))\\b`);
+const COUNTED = new RegExp(`\\b(?:${COUNT}|several|a few|a couple of) (?:tablets?|drops|patch(?:es)?) (?:at bedtime|(?:before|after) (?:bed|sleep|breakfast|lunch|dinner))\\b`);
 const counted = (t: string) => {
+  if (!/tablet|drops|patch/.test(t)) return false;
   const at = t.search(COUNTED);
   return at >= 0 && !ANY_WORK.test(t.slice(0, at));
 };

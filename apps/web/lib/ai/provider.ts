@@ -190,6 +190,8 @@ async function postOnce(
   signal?: AbortSignal,
   picture = false,
 ): Promise<Sent> {
+  // Stopped before it went out, or in the wait before a second try.
+  signal?.throwIfAborted();
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -219,7 +221,9 @@ async function postOnce(
     }
     try {
       return { ok: true, json: await res.json() };
-    } catch {
+    } catch (e) {
+      // Stopped, or too slow, in the middle of the answer.
+      if (ctrl.signal.aborted) throw e;
       return { ok: false, error: new ProviderError("bad_response", res.status), detail: "" };
     }
   } catch (e) {
@@ -259,12 +263,13 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
   const cut = choice?.finish_reason === "length";
   const content = choice?.message?.content ?? (cut ? "" : undefined);
   if (typeof content !== "string") throw new ProviderError("bad_response");
-  const tin = Number(c.usage?.prompt_tokens);
-  const tout = Number(c.usage?.completion_tokens);
+  const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
+  // Half a count is no count: the budget then charges all that was set aside.
+  const counted = Number.isFinite(tin) && Number.isFinite(tout);
   return {
     text: content,
-    tokensIn: Number.isFinite(tin) ? tin : 0,
-    tokensOut: Number.isFinite(tout) ? tout : 0,
+    tokensIn: counted ? tin : 0,
+    tokensOut: counted ? tout : 0,
     ...(cut && { cut }),
   };
 }
@@ -311,11 +316,12 @@ export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Pro
     if (input.signal?.aborted) throw new ProviderError("unavailable");
     return chatOn(deps, endpoint, input, model);
   }
+  const wrongPlace = (ep: Endpoint) => input.once !== undefined && ep.provider !== input.once.provider;
+  if (own && wrongPlace(own)) throw new ProviderError("no_provider");
   // BYOK: the user's own key only, never a silent switch to Amit's keys.
   if (own) return chatOn(deps, own, input, model);
-  const all = builtinEndpoints(deps.env);
-  if (all.length === 0) throw new ProviderError("no_provider");
-  const endpoints = input.once ? [all.find((ep) => ep.provider === input.once?.provider) ?? all[0]] : all;
+  const endpoints = builtinEndpoints(deps.env).filter((ep) => !wrongPlace(ep));
+  if (endpoints.length === 0) throw new ProviderError("no_provider");
   let last: unknown = null;
   for (const ep of endpoints) {
     try {
