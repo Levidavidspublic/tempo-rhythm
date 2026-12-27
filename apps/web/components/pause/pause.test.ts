@@ -21,3 +21,28 @@ test("each prompt asks only one question and the sequence ends", () => {
   expect(question.length).toBeGreaterThan(1);
   for (const item of question) expect(item.title.match(/\?/g)).toHaveLength(1);
 });
+
+import { listen } from "./listen";
+
+test("stop cancels the shared Talk immediately and drops late transcripts", () => {
+  const events: string[] = [];
+  let late = (_text: string) => {};
+  const stop = listen({
+    tap(receive) { late = receive; },
+    stop() { events.push("stop"); },
+  }, text => events.push(text));
+  stop();
+  late("old draft");
+  expect(events).toEqual(["stop"]);
+});
+
+test("Talk delivers one final result, including a denial", () => {
+  const events: (string | null)[] = [];
+  for (const result of ["one", null]) {
+    listen({
+      tap(receive) { receive(result); receive("late"); },
+      stop() {},
+    }, text => events.push(text));
+  }
+  expect(events).toEqual(["one", null]);
+});
