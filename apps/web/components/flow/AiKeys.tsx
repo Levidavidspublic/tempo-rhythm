@@ -34,6 +34,7 @@ const WORDS: Record<string, string> = {
   limit: "The provider says this key has no room left right now. Check its limit or credit there, then try again.",
   address: "Something answered at that address, but not an AI provider. Check the address.",
   unclear: "The provider answered, but not in a way we can read, so we can’t tell if this key works. Try again in a moment.",
+  first_words: "Before you test a key, review how AI works in Settings → Privacy.",
   unreachable: "We couldn’t reach the provider. Check the connection, then try again in a moment.",
   missing: "That key is no longer here. The list is up to date again.",
   stale: "This key changed since you opened it. Here it is as it is now.",
