@@ -62,6 +62,12 @@ test("the writing area keeps its measure and actions in reach as the pane narrow
       });
       const compact = await box.boundingBox();
       expect(compact!.height).toBeLessThan(250);
+      const lines = await box.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return (el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) /
+          parseFloat(style.lineHeight);
+      });
+      expect(lines).toBeCloseTo(width === 960 ? 6 : 3, 1);
       expect(await box.evaluate((el) => parseFloat(getComputedStyle(el).paddingTop))).toBeGreaterThanOrEqual(8);
       const cards = await page.locator(".capture-results").boundingBox();
       if (width === 960) expect(cards!.x).toBeGreaterThanOrEqual(compact!.x + compact!.width);
