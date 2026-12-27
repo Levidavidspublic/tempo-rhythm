@@ -1,0 +1,124 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, Page } from "@playwright/test";
+import { resolve } from "node:path";
+import { launchChrome } from "./launch-chrome";
+
+let browser: Browser;
+let script: string;
+
+beforeAll(async () => {
+  const web = resolve(import.meta.dir, "../../apps/web");
+  const bundle = Bun.spawnSync([process.execPath, "-e", `
+    const bundle = await Bun.build({
+      entrypoints: ["./components/flow/Auth.tsx"],
+      target: "browser",
+      define: { "process.env": '{"NODE_ENV":"production"}' },
+      plugins: [{
+        name: "entry-view",
+        setup(build) {
+        build.onLoad({ filter: /flow\\/Auth\\.tsx$/ }, async ({path}) => ({
+          loader: "tsx",
+          contents: (await Bun.file(path).text()) + \`
+            import {createRoot} from "react-dom/client";
+
+            window.answers = [];
+            window.root = createRoot(document.body);
+            root.render(<LiveFlow path="/today" />);
+          \`,
+        }));
+        build.onLoad({ filter: /flow\\/adapter\\.ts$/ }, () => ({
+          loader: "js",
+          contents: \`
+            export function browserAdapter() {
+              return {
+                restore: () => new Promise((resolve, reject) => answers.push(value => {
+                  if (value.code) reject(value);
+                  else resolve({status:"approved",account:{user:{id:value}}});
+                })),
+                subscribe(fn) { window.refresh = fn; },
+                signOut: () => new Promise(() => {})
+              }
+            }
+          \`,
+        }));
+        build.onLoad({ filter: /flow\\/App\\.tsx$/ }, () => ({
+          loader: "tsx",
+          contents: \`
+            export function Workspace({session, exit, invalidate}) {
+              return <main><h1>{session.account.user.id}</h1><input />
+                <button onClick={exit}>Leave</button><button onClick={invalidate}>Reload</button>
+              </main>
+            }
+          \`,
+        }));
+        build.onLoad({ filter: /access\\/gone\\.ts$/ }, () => ({
+          loader: "js",
+          contents: \`
+            export function watchGone(fn) { window.gone = fn; }
+            export function keepTicket() {}
+            export function isGone() { return new Promise(() => {}); }
+            export function announceGone() {}
+          \`,
+        }));
+        build.onLoad({ filter: /flow\\/DeleteAccount\\.tsx$/ }, () => ({
+          loader: "tsx",
+          contents: 'export function AccountDeleted() { return <p>Closed</p>; }',
+        }));
+        build.onLoad({ filter: /\\.css$/ }, () => ({ loader: "js", contents: "" }));
+        }
+      }]
+    });
+    process.stdout.write(await bundle.outputs[0].text());
+  `], { cwd: web });
+  if (!bundle.success) throw new Error(bundle.stderr.toString());
+  script = bundle.stdout.toString();
+  browser = await launchChrome({ args: ["--no-sandbox"] });
+}, 30000);
+afterAll(async () => { await browser?.close(); });
+
+async function answer(page: Page, index: number, reply: string | { code: string }) {
+  await page.waitForFunction(`window.answers?.length > ${index}`);
+  await page.evaluate(`answers[${index}](${JSON.stringify(reply)})`);
+  await paint(page);
+}
+
+async function paint(page: Page) {
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
+async function open(width: number) {
+  const page = await browser.newPage({ viewport: { width, height: 844 } });
+  page.setDefaultTimeout(3000);
+  await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.goto("http://127.0.0.1/");
+  await page.addScriptTag({ content: script, type: "module" });
+  await answer(page, 0, "Cedar");
+  await page.locator("input").fill("Read tomorrow");
+  return page;
+}
+
+async function foreground(page: Page) {
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await paint(page);
+}
+
+for (const width of [390, 1280]) {
+  test(`returning to Today keeps the insertion point at ${width}`, async () => {
+    const page = await open(width);
+    const draft = page.locator("input");
+    const state = () => draft.evaluateAll(nodes => {
+      const field = nodes[0] as HTMLInputElement;
+      return [field?.checkVisibility(), field === document.activeElement, field?.value];
+    });
+    const initial = await state();
+    expect(initial).toEqual([true, true, "Read tomorrow"]);
+    await foreground(page);
+    const during = await state();
+    await answer(page, 1, { code: "unavailable" });
+    const after = await state();
+    expect({ during, after }).toEqual({ during: initial, after: initial });
+    await answer(page, 2, "Cedar");
+    expect(await state()).toEqual(initial);
+    await page.close();
+  }, 10000);
+}
