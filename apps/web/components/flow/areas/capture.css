@@ -9,7 +9,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: start;
-  justify-content: center;
+  reading-flow: flex-visual;
   gap: var(--tp-space-2) var(--tp-space-6);
 }
 .tf[data-tempo-flow] .capture {
@@ -25,13 +25,26 @@
   min-height: 3lh;
   resize: vertical;
 }
-.tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea[rows="5"] {
-  height: calc(2lh + 2px);
+/* Keep the native drag target. Draw the grip with the same ink as the field. */
+.tf[data-tempo-flow] .capture textarea::-webkit-resizer {
+  background: linear-gradient(135deg, transparent 45%, var(--tp-line-control) 46% 54%, transparent 55% 67%, var(--tp-line-control) 68% 76%, transparent 77%);
+}
+.tf[data-tempo-flow] .capture textarea:dir(rtl)::-webkit-resizer {
+  transform: scaleX(-1);
+}
+.tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture textarea {
+  height: calc(2lh + 18px);
   min-height: 48px;
-  padding-block: 0;
+  padding-block: 8px;
 }
 .tf[data-tempo-flow] .capture-results {
   flex: 1 1 100%;
+  max-width: 60ch;
+  font-size: var(--capture-reading);
+  line-height: 1.58;
+}
+.tf[data-tempo-flow] .capture-results .proposal-card :is(p, output) {
+  max-width: 48ch;
 }
 .tf[data-tempo-flow] .capture-summary {
   display: flex;
@@ -44,7 +57,7 @@
 .tf[data-tempo-flow] .capture-summary:has(> output:empty) {
   display: contents;
 }
-.tf[data-tempo-flow] :is(.capture-layout, .capture-review) :is(label, small, .quiet, .proposal-card output, [data-slot="badge"], button[data-size="touch"]) {
+.tf[data-tempo-flow] :is(.capture-layout, .capture-review) :is(label, small, .quiet, .proposal-card output, [data-slot="badge"], button[data-size="touch"], input[data-slot]) {
   font-size: var(--capture-small);
   line-height: 1.4;
 }
@@ -97,8 +110,33 @@
   .tf[data-tempo-flow] .capture-summary {
     flex-wrap: wrap;
   }
-  .tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea:where([rows="12"]) {
+  .tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea {
     height: 36svh;
+  }
+}
+/* Keep the draft and the status above the cards. Move secondary actions together
+   below them without remounting an open edit or the draft field. */
+@container (width < 45rem) {
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] :is(.capture, .capture-summary) {
+    display: contents;
+  }
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture > [data-slot="field-label"],
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-summary > output {
+    flex-basis: 100%;
+    max-width: 60ch;
+  }
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-results {
+    order: 1;
+  }
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-summary > button {
+    order: 2;
+  }
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture > :is(.capture-actions, .quiet, .capture-later, #capture-long) {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture-cards {
+    padding-block-start: var(--tp-space-2);
   }
 }
 @container (min-width: 45rem) {
@@ -108,8 +146,8 @@
   .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] > .capture-results {
     flex: 1;
   }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture textarea[rows="5"] {
-    height: calc(6lh + 2px);
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture textarea {
+    height: calc(6lh + 18px);
   }
 }
 .tf[data-tempo-flow] :is(.capture, .capture-cards, .break-down) > output {
@@ -144,8 +182,18 @@
   margin-top: var(--tp-space-6);
 }
 .tf[data-tempo-flow] .capture-from-before > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--tp-space-2);
+  list-style: none;
   cursor: pointer;
   padding-block: var(--tp-space-3);
+}
+.tf[data-tempo-flow] .capture-from-before > summary::-webkit-details-marker {
+  display: none;
+}
+.tf[data-tempo-flow] .capture-from-before[open] > summary svg {
+  transform: rotate(90deg);
 }
 .tf[data-tempo-flow] .capture-from-before > ul {
   display: grid;

@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { Card } from "@/components/ui/card";
@@ -323,7 +324,10 @@ function FromBefore({
   if (!cards.length) return null;
   return (
     <details className="capture-from-before" onToggle={(event) => onOpenChange(event.currentTarget.open)}>
-      <summary>{`From before (${count})`}</summary>
+      <summary>
+        <ChevronRight aria-hidden="true" />
+        {`From before (${count})`}
+      </summary>
       <ul>
         {cards.map((p) => (
           <Card asChild key={p.id}>
@@ -406,8 +410,8 @@ export function Capture() {
   const pending = fresh.filter((p) => p.status === "pending").map((p) => p.id);
   const editing = Object.keys(pins).filter((id) => pins[id] === "fresh");
   const editingVisible = editing.length > 0 || (beforeOpen && before.some((p) => pins[p.id] === "before"));
-  const primaryAccept = !editingVisible && pending.length > 1 ? pending[0] : null;
   const sortDisabled = !text.trim() || tooLong || sorting || !!sorted;
+  const primaryAccept = !editingVisible && (pending.length > 1 || sortDisabled) ? pending[0] ?? null : null;
   const beforeCount = `${before.length}${full ? " or more" : ""}`;
   useLayoutEffect(() => {
     let previous: Record<string, CardPlace> = {};
@@ -530,9 +534,11 @@ export function Capture() {
     setSorted(undefined);
   }
   const showHelp = worried && help !== "closed";
+  // Loading old cards alone must leave room for a new or continued draft.
+  const reviewing = fresh.length > 0 && (!!sorted || editing.length > 0 || (tooLong && !!result?.length));
   if (!rows.length)
     return (
-      <div className="capture-layout" data-reviewing={!!fresh.length && !showHelp}>
+      <div className="capture-layout" data-reviewing={reviewing && !showHelp}>
         <div className="capture stack">
           <Area
             ref={box}
@@ -607,7 +613,7 @@ export function Capture() {
             )}
           </div>
           {!!sorted?.later.length && (
-            <div>
+            <div className="capture-later">
               <h2>Left as it is</h2>
               <p className="quiet">These have no card. Add a word or two and sort again, if you want.</p>
               <ul>

@@ -36,6 +36,8 @@ test("the writing area keeps its measure and actions in reach as the pane narrow
       expect(size!.height).toBeGreaterThan(300);
       expect(size!.width).toBeLessThanOrEqual(Math.min(width, 760));
       expect(await box.evaluate((el) => getComputedStyle(el).fontSize)).toBe("19px");
+      expect(size!.x).toBe((await page.locator(".tf").boundingBox())!.x);
+      expect(await box.evaluate((el) => getComputedStyle(el).resize)).toBe("vertical");
       const actions = page.locator(".capture-actions");
       expect(await actions.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       const targets = await actions.locator("label, button:not([role=checkbox])").all();
@@ -45,6 +47,27 @@ test("the writing area keeps its measure and actions in reach as the pane narrow
         const primary = await action.evaluate((el) => el.matches(".primary"));
         expect(rect!.height).toBeGreaterThanOrEqual(primary ? 60 : 48);
         expect(rect!.y + rect!.height).toBeLessThan(740);
+      }
+    }
+    // A previous day's cards also set rows=5. Only an active review shrinks the draft.
+    await box.evaluate((el) => el.setAttribute("rows", "5"));
+    for (const width of [960, 338, 266]) {
+      await page.locator(".tf").evaluate((el, size) => { el.style.width = size + "px"; }, width);
+      const layout = page.locator(".capture-layout");
+      await layout.evaluate((el) => { el.dataset.reviewing = "false"; });
+      expect((await box.boundingBox())!.height).toBeGreaterThan(300);
+      await layout.evaluate((el) => {
+        el.dataset.reviewing = "true";
+        el.querySelector(".capture-results")!.textContent = "Your cards";
+      });
+      const compact = await box.boundingBox();
+      expect(compact!.height).toBeLessThan(250);
+      expect(await box.evaluate((el) => parseFloat(getComputedStyle(el).paddingTop))).toBeGreaterThanOrEqual(8);
+      const cards = await page.locator(".capture-results").boundingBox();
+      if (width === 960) expect(cards!.x).toBeGreaterThanOrEqual(compact!.x + compact!.width);
+      else {
+        expect(cards!.y).toBeGreaterThanOrEqual(compact!.y + compact!.height);
+        expect(cards!.y - compact!.y).toBeLessThan(250);
       }
     }
   } finally {
