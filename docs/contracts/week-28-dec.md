@@ -1,5 +1,7 @@
 # Build plan: from 27 December to 10 January
 
+> **27 December, 11:37:** who builds, the pace and who may release are now in [crews-27-dec.md](./crews-27-dec.md). The rows, their done checks, the polish rules and the guide rules below still count.
+
 > **State: GO, from Amit, 26 December, 21:47 Israel time.** His words: "Update the plan so that we still get to the original goals by Monday with the coding agents, but so that they can continue past Monday", "if I can be slightly more ambitious, so be it", and "update the boat agents and the cloudroom agents". The GO is for building and for the road to the live site in section 2b. It does not cover real people's private words: that is question 5 in section 9.
 > Read with [tempo-run.md](tempo-run.md) (machines, limits) and [tempo-wave.md](tempo-wave.md) (files, look, proofs). Their limits stay. This file adds the work from Amit's yes on.
 > **EXTRAPOLATED** = filled in by Claude. **OPEN** = waits for Amit. **UNKNOWN** = not checked.
