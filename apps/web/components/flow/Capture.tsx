@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
+import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
@@ -259,6 +260,7 @@ function Cards({
         <h2 id="capture-cards">Your cards</h2>
         {pending.length > 0 && (
           <Button
+            className={save.length && !editing.length ? "primary" : undefined}
             disabled={!save.length}
             disabledReason={
               editing.some((id) => ticks[id])
@@ -282,23 +284,25 @@ function Cards({
       )}
       <ul>
         {cards.map((p) => (
-          <li key={p.id} data-id={p.id}>
-            <div className="capture-meta">
-              {p.status === "pending" && (
-                <Label>
-                  <Checkbox
-                    checked={ticks[p.id]}
-                    onCheckedChange={(checked) => choose((was) => ({ ...was, [p.id]: checked === true }))}
-                  />
-                  Save this
-                </Label>
-              )}
-              {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
-            </div>
-            {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
-            <ProposalCard proposal={p} area="capture" onChange={change} />
-            <ReplyHelp text={p.why} quoted />
-          </li>
+          <Card asChild key={p.id}>
+            <li data-id={p.id}>
+              <div className="capture-meta">
+                {p.status === "pending" && (
+                  <Label>
+                    <Checkbox
+                      checked={ticks[p.id]}
+                      onCheckedChange={(checked) => choose((was) => ({ ...was, [p.id]: checked === true }))}
+                    />
+                    Save this
+                  </Label>
+                )}
+                {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+              </div>
+              {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
+              <ProposalCard proposal={p} area="capture" onChange={change} />
+              <ReplyHelp text={p.why} quoted />
+            </li>
+          </Card>
         ))}
       </ul>
       {!!editing.length && (
@@ -322,12 +326,14 @@ function FromBefore({
       <summary>{`From before (${count})`}</summary>
       <ul>
         {cards.map((p) => (
-          <li key={p.id} data-id={p.id}>
-            {notes[p.id] && <p>{notes[p.id]}</p>}
-            {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
-            <ProposalCard proposal={p} area="capture" onChange={change} />
-            <ReplyHelp text={p.why} quoted />
-          </li>
+          <Card asChild key={p.id}>
+            <li data-id={p.id}>
+              {notes[p.id] && <p>{notes[p.id]}</p>}
+              {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+              <ProposalCard proposal={p} area="capture" onChange={change} />
+              <ReplyHelp text={p.why} quoted />
+            </li>
+          </Card>
         ))}
       </ul>
     </details>
@@ -520,7 +526,7 @@ export function Capture() {
   const showHelp = worried && help !== "closed";
   if (!rows.length)
     return (
-      <div className="capture-layout">
+      <div className="capture-layout" data-reviewing={!!fresh.length && !showHelp}>
         <div className="capture stack">
           <Area
             ref={box}
@@ -562,7 +568,7 @@ export function Capture() {
             </Button>
             {!mock && !showHelp && (
               <Button
-                className={Object.keys(pins).length ? undefined : "primary"}
+                className={Object.keys(pins).length || fresh.length ? undefined : "primary"}
                 disabled={!text.trim() || tooLong || sorting || !!sorted}
                 disabledReason={!text.trim() ? "Write something first." : ""}
                 onClick={trySort}
@@ -651,7 +657,7 @@ export function Capture() {
       </div>
     );
   return (
-    <section>
+    <section className="capture-review">
       <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>
       {rows.map((r, i) => (
         <div className="row proposal" key={r.id}>
