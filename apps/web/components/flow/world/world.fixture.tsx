@@ -22,4 +22,46 @@ function Fixture() {
   );
 }
 
-createRoot(document.body).render(<Fixture />);
+import { TaskRow } from "../Tasks";
+import { Context, type View } from "../ui";
+
+// Same keyed parents as Tasks. Only the save and subsequent reload are simulated.
+function MovingTask() {
+  const [done, setDone] = useState(false);
+  const [fail, setFail] = useState(true);
+  const task = { _id: "sample", title: "Sort cards", status: done ? "done" : "todo" } as View["rows"]["tasks"][number];
+  const view = {
+    screen: "tasks",
+    tick: async () => {
+      if (fail) throw new Error("Save refused");
+    },
+    run: async (write, after) => {
+      try {
+        await write();
+      } catch {
+        setFail(false);
+        return;
+      }
+      after?.();
+      setDone(!done);
+    },
+  } as View;
+  return (
+    <Context.Provider value={view}>
+      <output>{fail ? "First save will fail" : "Retry"}</output>
+      {["Open", "Completed"].map((group) => (
+        <section key={group} style={{ minHeight: 140 }}>
+          <h2>{group}</h2>
+          {done === (group === "Completed") && (
+            <div key={task._id}>
+              <TaskRow task={task} />
+              <Ripple done={done} />
+            </div>
+          )}
+        </section>
+      ))}
+    </Context.Provider>
+  );
+}
+
+createRoot(document.body).render(document.body.hasAttribute("data-move") ? <MovingTask /> : <Fixture />);
