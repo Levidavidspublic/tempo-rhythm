@@ -249,26 +249,31 @@ export const steps: AreaStep[] = [
 				await page.keyboard.press("Escape");
 				await editor(page).waitFor({ state: "hidden" });
 				await seen(button(page, "New")).toBeFocused();
-				// Repeat with a valid draft. An accidental Save must be detectable.
-				await button(page, "New").click();
-				await button(page, "Add event").click();
-				await input(page, "title").fill("Read outside");
-				await input(page, "startTime").fill("10:00");
-				await input(page, "endTime").fill("11:00");
-				const root = page.locator("html");
-				const size = await root.evaluate(el => el.style.fontSize);
-				await root.evaluate(el => { el.style.fontSize = "125%"; });
-				await assertSurface(page, editor(page));
-				if (process.env.TEMPO_SHEET_PICTURES)
-					await page.screenshot({ path: folder + "/event-" + width + "-" + theme + ".png" });
-				await assertTodayTap(page, async () =>
-					[...(await rows`select id,updated_at from calendar_events where user_id=${user.id} order by id`)],
-				);
-				await seen(input(page, "title")).toHaveValue("Read outside");
-				await root.evaluate((el, size) => { el.style.fontSize = size; }, size);
-				page.once("dialog", dialog => dialog.accept());
-				await button(page, "Close").click();
-				await editor(page).waitFor({ state: "hidden" });
+				// Use a clean tab so a previous area’s draft cannot answer for this one.
+				const tab = await page.context().newPage();
+				try {
+					await tab.goto(page.url());
+					await seen(tab.locator(".tf")).toHaveAttribute("data-zen-theme", theme);
+					await button(tab, "New").click();
+					await button(tab, "Add event").click();
+					await input(tab, "title").fill("Read outside");
+					await input(tab, "startTime").fill("10:00");
+					await input(tab, "endTime").fill("11:00");
+					const root = tab.locator("html");
+					await root.evaluate(el => { el.style.fontSize = "125%"; });
+					await assertSurface(tab, editor(tab));
+					if (process.env.TEMPO_SHEET_PICTURES)
+						await tab.screenshot({ path: process.env.TEMPO_SHEET_PICTURES + "/event-" + width + "-" + theme + ".png" });
+					await assertTodayTap(tab, async () =>
+						[...(await rows`select id,updated_at from calendar_events where user_id=${user.id} order by id`)],
+					);
+					await seen(input(tab, "title")).toHaveValue("Read outside");
+					tab.once("dialog", dialog => dialog.accept());
+					await button(tab, "Close").click();
+					await editor(tab).waitFor({ state: "hidden" });
+				} finally {
+					await closeTab(tab);
+				}
 				await show(page);
 				for (const mode of modes) {
 					await button(page, mode).click();
