@@ -107,22 +107,32 @@ function Mind({ talk, earlier, close }: MindProps) {
   const cancel = useRef<() => void>(() => {});
   const field = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
-  const warning = gate.read(draft, history);
-  const fixed = warning ? undefined : conversationRoute(draft, history).own;
+  const [spoken, setSpoken] = useState("");
+  // A typed prefix must not mask a short spoken follow-up.
+  const source = spoken && concern(spoken, history) === "clear" ? spoken : draft;
+  const warning = gate.read(source, history, spoken || undefined);
+  const fixed = warning ? undefined : conversationRoute(draft, history).own
+    ?? (spoken ? conversationRoute(spoken, history).own : undefined);
+
+  useLayoutEffect(() => {
+    if (!spoken) return;
+    const phone = field.current?.closest("section")?.querySelector<HTMLAnchorElement>('[role="alert"] a');
+    (phone ?? field.current)?.focus();
+  }, [spoken]);
 
   function edit(value: string) {
     // A blocked draft has no Next button. Preserve its source on replacement,
     // without letting partial edits or dependent follow-ups crowd it out.
     if (warning || fixed) {
-      const source = turn(draft, []);
-      if (source.kind === "help" && concern(draft) === "clear") {
-        rememberTurn([...history.slice(-2), draft]);
-      } else if (source.kind === "fixed") {
+      if (concern(source) === "clear") {
+        rememberTurn([...history.slice(-2), source]);
+      } else if (turn(draft, []).kind === "fixed") {
         const urgent = history.find(line => concern(line) === "clear");
         rememberTurn(urgent ? [urgent, draft] : [...history.slice(-2), draft]);
       }
     }
     gate.reset();
+    setSpoken("");
     write(value);
   }
   const prompt = question[index];
@@ -152,14 +162,20 @@ function Mind({ talk, earlier, close }: MindProps) {
     setListening(true);
     cancel.current = listen(talk, text => {
       setListening(false);
-      if (text) write(text);
-      else setNotice("Talk is unavailable. You can type instead.");
+      if (!text?.trim()) {
+        setNotice("Talk is unavailable. You can type instead.");
+        return;
+      }
+      gate.reset();
+      setSpoken(text);
+      write(draft ? `${draft} ${text}` : text);
     });
   }
   function next(answer?: string) {
     stop();
     gate.reset();
     if (answer) rememberTurn([...history.slice(-2), answer]);
+    setSpoken("");
     write("");
     setNotice("");
     setIndex(index + 1);
@@ -183,7 +199,7 @@ function Mind({ talk, earlier, close }: MindProps) {
             <output><AnswerText text={fixed} /></output>
           ) : (
             <>
-              {talk && <Button onClick={listening ? stop : start}>{listening ? "Stop" : "Talk"}</Button>}
+              {talk && !spoken && <Button onClick={listening ? stop : start}>{listening ? "Stop" : "Talk"}</Button>}
               {notice && <output>{notice}</output>}
               {draft.trim() ? (
                 <Button className="primary" onClick={() => next(draft)}>Next</Button>
