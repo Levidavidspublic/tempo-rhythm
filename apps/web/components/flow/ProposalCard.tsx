@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { AnswerText } from "@/components/coach-crisis/Help";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -215,6 +215,8 @@ function Words({ label, children }: { label: string; children: string }) {
   );
 }
 
+export const PrimaryAcceptId = createContext<string | null>(null);
+
 /**
  * Something the AI wants to save, with Accept, Edit, Reject and Undo. `area` picks the address it
  * calls, POST /api/flow/<area>. `onChange` gets the new proposal, and the saved row's id after Accept.
@@ -231,6 +233,7 @@ export function ProposalCard({
   onChange?: (proposal: Proposal, savedId?: string) => void;
 }) {
   const { run, cal } = useFlow();
+  const primaryAcceptId = useContext(PrimaryAcceptId);
   const [proposal, setProposal] = useState(given);
   const [editing, edit] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -333,7 +336,11 @@ export function ProposalCard({
       <output>{states[status]}</output>
       {status === "pending" && !editing && (
         <div className="line">
-          <Button data-proposal-accept onClick={() => run(() => decide("accept"))}>
+          <Button
+            data-proposal-accept
+            className={primaryAcceptId === proposal.id ? "primary" : undefined}
+            onClick={() => run(() => decide("accept"))}
+          >
             Accept
           </Button>
           <Button onClick={() => edit(true)}>Edit</Button>
