@@ -55,8 +55,8 @@ export function Words({ label, value, change }: WordsProps) {
 }
 
 export function AnswerText({ text }: { text: string }) {
-  return text.split(/(\n)/).map((line, row) => !phoneLine(line) ? line :
+  return text.split(/(\n)/).map(line => !phoneLine(line) ? line :
     line.split(/\b(101|1201)\b/g).map((part, index) => index % 2 ?
-      <Text key={row + "-" + index} accessibilityRole="link" style={{textDecorationLine:"underline"}}
+      <Text key={line + part} accessibilityRole="link" style={{textDecorationLine:"underline"}}
         onPress={() => void Linking.openURL("tel:" + part)}>{part}</Text> : part));
 }
