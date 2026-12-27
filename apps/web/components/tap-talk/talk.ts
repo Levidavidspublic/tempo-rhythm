@@ -1,5 +1,5 @@
 import { conversationRoute, crisis } from "../../lib/ai/crisis";
-import { sentencesOf } from "../../lib/ai/sentences";
+import { endsAt, sentencesOf } from "../../lib/ai/sentences";
 
 export interface Ports {
   /** True only for this owner with current voice and AI consent and available budget. */
@@ -55,7 +55,11 @@ export function createTalk(ports: Ports) {
     const { signal } = turn;
     function current() {
       if (signal.aborted) return false;
-      if (!ports.approved()) throw Error();
+      if (!ports.approved()) {
+        asked = false;
+        state = initial;
+        throw Error();
+      }
       return true;
     }
     try {
@@ -86,16 +90,32 @@ export function createTalk(ports: Ports) {
       }
       const { own } = conversationRoute(text, history);
       let accepting = true;
-      function emit(sentence: string) {
+      function speak(sentence: string) {
         if (!accepting || !current() || !sentence.trim()) return;
         update({ phase: "reply", mood: state.mood === "thinking" ? "idle" : state.mood, reply: [state.reply, sentence].filter(Boolean).join(" ") });
         if (current()) ports.player.speak(sentence);
       }
       if (own) {
-        for (const sentence of sentencesOf(own)) emit(sentence.text);
+        for (const sentence of sentencesOf(own)) speak(sentence.text);
         if (current()) update({ reply: own });
       } else {
-        await ports.checkedReply(text, emit, signal);
+        let pending = "";
+        await ports.checkedReply(text, chunk => {
+          if (!accepting || !current()) return;
+          pending += chunk;
+          if (pending.length + state.reply.length > 8000) throw Error();
+          let end = 0;
+          for (const part of sentencesOf(pending)) {
+            if (!/[.!?]["”’)]?$/.test(part.text)) break;
+            if (part.text.endsWith(".") && !endsAt(pending, part.end - 1)) break;
+            speak(part.text);
+            end = part.end;
+          }
+          pending = pending.slice(end);
+        }, signal);
+        if (current() && pending.trim()) {
+          update({ reply: [state.reply, pending.trim()].filter(Boolean).join(" ") });
+        }
       }
       accepting = false;
       if (!current()) return;
