@@ -18,6 +18,10 @@ function fixture() {
  await new Promise(resolve=>setTimeout(resolve,10));
  if(!weights) throw Error();
  return async function*({voice,text},signal) {
+   if(text==="Cleanup.") {
+     try {while(!signal.aborted) yield new Uint8Array(48000)}
+     finally {await new Promise(r=>setTimeout(r,60));throw Error("cleanup")}
+   }
    yield new Uint8Array(1920).fill(1);
    if(text==="Fault.") {await new Promise(r=>setTimeout(r,25));throw Error("fixture")}
    if(voice==="one") {
@@ -83,6 +87,14 @@ test("separate worker survives A stopping while B completes and accepts more wor
     a.abort();
     expect((await right.read()).value?.[0]).toBe(2);
     expect((await right.read()).done).toBe(true);
+    const stop=new AbortController();
+    const broken=(await open({voice:"one",text:"Cleanup."},stop.signal))!.getReader();
+    expect((await broken.read()).value?.length).toBeGreaterThan(0);
+    const other=await open({voice:"two",text:"Continue."},AbortSignal.timeout(2000));
+    stop.abort();
+    const retry=await open({voice:"two",text:"Restart."},AbortSignal.timeout(2000));
+    expect((await new Response(other).arrayBuffer()).byteLength).toBe(3840);
+    expect((await new Response(retry).arrayBuffer()).byteLength).toBe(3840);
     const fault = await open({ voice: "two", text: "Fault." }, AbortSignal.timeout(1000));
     await expect(new Response(fault).arrayBuffer()).rejects.toThrow();
     const last = await open({ voice: "two", text: "Again." }, AbortSignal.timeout(2000));

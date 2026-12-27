@@ -67,3 +67,25 @@ test("long checked sources form bounded groups without dropping words", async ()
   expect(groups.every((g) => g.length <= 30 && g.every((s) => s.length <= 200))).toBe(true);
   expect(groups.flat().join(" ")).toEqual(input.join(" ").replace(/ +/g, " "));
 });
+
+test("failed cleanup on Stop and deadline frees capacity and preserves the other stream",async()=>{
+ for(const manual of [true,false]){
+ let faults=0;
+ const service=createService(async function*({voice}){
+ try {yield new Uint8Array(3840)}
+ finally{if(voice==="one")throw Error("cleanup")}
+ },{deadlineMs:manual?1000:20,onCleanupFailure:()=>faults++});
+ const run=new AbortController();
+ const left=service.open(call(),run.signal)!.getReader();
+ await left.read();
+ if(manual) run.abort();
+ await Bun.sleep(35);
+ expect(faults).toBe(1);
+ await expect(left.read()).rejects.toThrow("Stopped");
+ const b=new AbortController();
+ const right=service.open(call("two"),b.signal)!.getReader();
+ await service.open(call("two"),b.signal)!.cancel();
+ expect((await right.read()).value?.length).toBe(1920);
+ await right.cancel();
+ }
+});
