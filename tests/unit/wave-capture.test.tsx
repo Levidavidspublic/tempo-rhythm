@@ -457,7 +457,7 @@ describe("the screen", () => {
     const task = (payload: Record<string, unknown>) => dayWords({ kind: "task", payload } as unknown as Proposal, "2027-01-06");
     expect(task({ doOn: "2027-01-06" })).toBe("For today");
     expect(task({ doOn: "2027-01-07" })).toBe("For tomorrow");
-    expect(task({ doOn: "2027-02-01" })).toBe("For 2027-02-01");
+    expect(task({ doOn: "2027-02-01" })).toBe("For 1 February 2027");
     expect(task({})).toBe("No day yet");
     expect(task({ taskId: TASK })).toBeNull();
     expect(dayWords({ kind: "event", payload: {} } as unknown as Proposal, "2027-01-06")).toBeNull();
@@ -1072,6 +1072,25 @@ async function typedEditSurvivesSort(page: Page, where: "fresh" | "before", fail
 }
 
 for (const width of [390, 1280]) {
+  test(`at ${width} the box groups both actions and uses shared ticks for notes and cards`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      const actions = page.locator(".capture-actions");
+      await see(actions.getByRole("button", { name: "Review tasks" })).toBeDisabled();
+      await see(actions.getByRole("button", { name: "Sort it for me" })).toBeDisabled();
+      const keep = page.getByRole("checkbox", { name: "Also keep the original as a note" });
+      await see(keep).toHaveAttribute("data-slot", "checkbox");
+      await keep.press("Space");
+      await see(keep).toBeChecked();
+      await sortLinesOn(page, "Buy tape", "Water plants");
+      await see(keep).toBeChecked();
+      const cards = page.locator(".capture-cards");
+      await see(cards.getByRole("checkbox", { name: "Save this" }).first()).toHaveAttribute("data-slot", "checkbox");
+      await see(cards.getByRole("button", { name: "Accept 2" })).toHaveAttribute("data-variant", "outline");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   test(`at ${width} a changed open card keeps its words when Sort is pressed`, async () => {
     const page = await openCaptureScreen(width);
     try {
