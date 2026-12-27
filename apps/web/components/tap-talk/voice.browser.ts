@@ -1,0 +1,44 @@
+import { expect, test } from "bun:test";
+import { chromium } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+test("listening, keyboard stop and return to typing", async () => {
+  const bundle = Bun.spawnSync([process.execPath, "build", import.meta.dir + "/voice.fixture.tsx",
+    "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const browser = await chromium.launch();
+  try {
+    const css = readFileSync(import.meta.dir + "/voice.css", "utf8");
+    const font = (name: string, file: string) => {
+      const data = readFileSync(import.meta.dir + "/../../fonts/" + file).toString("base64");
+      return `@font-face{font-family:"${name}";src:url(data:font/woff2;base64,${data});font-weight:200 800}`;
+    };
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 },
+        deviceScaleFactor: 2, reducedMotion: "reduce" });
+      await page.setContent("<!doctype html><body style='margin:0'></body>");
+      await page.addStyleTag({ content: font("Source Sans 3", "source-sans-3/SourceSans3-latin.woff2")
+        + font("Newsreader", "newsreader/Newsreader-latin.woff2") + css });
+      await page.addScriptTag({ content: bundle.stdout.toString() });
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      await stop.waitFor({ timeout: 4000 });
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.locator("h1").evaluate(h => getComputedStyle(h).fontStyle)).toBe("normal");
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+      expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+      expect(await stop.boundingBox()).toMatchObject({ width: 84, height: 84 });
+      if (width === 390) {
+        expect((await stop.boundingBox())!.y).toBeCloseTo(594, 0);
+        if (process.env.VOICE_PROOF) await page.screenshot({ path: process.env.VOICE_PROOF });
+      }
+      await stop.focus();
+      await page.keyboard.press("Enter");
+      expect(await page.getByRole("button", { name: "Talk", exact: true }).count()).toBe(1);
+      await page.getByText("Type instead").click();
+      expect(await page.title()).toBe("Typing");
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30000);
