@@ -47,7 +47,7 @@ export function FirstWords({ owner, children }: { owner: string; children: React
     }
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
-  }, [key, state]);
+  }, [state]);
 
   async function accept() {
     set("saving");
@@ -81,7 +81,7 @@ export function FirstWords({ owner, children }: { owner: string; children: React
                 <Button className="primary" disabled={state === "saving"} disabledReason="Saving your choice" onClick={accept}>
                   {state === "saving" ? "Saving…" : "I understand"}
                 </Button>
-                {state !== "saving" && <a href="#manual" className="underline" onClick={(event) => { event.preventDefault(); manual(); }}>Continue without AI</a>}
+                {state !== "saving" && <Button onClick={manual}>Continue without AI</Button>}
               </>
             )}
           </main>
