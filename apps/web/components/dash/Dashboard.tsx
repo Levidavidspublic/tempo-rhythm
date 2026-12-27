@@ -232,6 +232,7 @@ function Board() {
             items={options}
             value={layout.preset}
             onChange={(event) => {
+              focus.current = "dash-layout";
               void save(choose(layout, event.target.value));
             }}
           />
