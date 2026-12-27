@@ -1,5 +1,5 @@
 import { chromium, expect as browserExpect } from "@playwright/test";
-import { spawnSync } from "bun";
+import { spawnSync, which } from "bun";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,7 +36,7 @@ test("the project list hands its one primary action to the form and takes it bac
     "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text",
   ]);
   if (!bundle.success) throw new Error(bundle.stderr.toString());
-  const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined });
+  const browser = await chromium.launch({ executablePath: which("chromium") ?? undefined });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.route("**/*", (route) => route.request().isNavigationRequest()
