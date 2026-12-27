@@ -3,15 +3,19 @@
 import { type FormEvent, useState } from "react";
 import { signInAgent } from "@/app/sign-in/insforge-actions";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AccessSheet } from "./AccessSheet";
+
 const words = {
   invalid: "That email and password don't open an agent account.",
   limited: "That was a lot of tries in a short time. Wait 15 minutes, then try again.",
   unavailable: "We couldn't sign in right now. Try again in a moment.",
 } as const;
 
-/** For the agent test account only. People sign in with the emailed code above. */
-export function AgentSignIn({ disabled = false }: { disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** For the agent test account only. People sign in with the emailed code. */
+export function AgentSignIn({ disabled, onBack }: { disabled: boolean; onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<keyof typeof words | null>(null);
   const off = disabled || busy;
@@ -33,37 +37,20 @@ export function AgentSignIn({ disabled = false }: { disabled?: boolean }) {
     setProblem(status);
   }
 
-  if (!open)
-    return (
-      <button
-        type="button"
-        className="tp-btn tp-btn--secondary"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      >
-        Sign in as an agent
-      </button>
-    );
   return (
-    <section className="tp-auth-card" aria-labelledby="agent-title">
-      <div>
-        <h2 className="tp-label" id="agent-title">
-          Agent account
-        </h2>
-        <p className="tp-auth-card__lede">Only for a test account that was given a password.</p>
-      </div>
+    <AccessSheet
+      title="Agent account"
+      guidance="Only for a test account that was given a password."
+    >
       {problem && (
-        <p className="tp-notice" data-tone="danger" id="agent-error" role="alert">
+        <p id="agent-error" role="alert">
           {words[problem]}
         </p>
       )}
-      <form className="tp-form" onSubmit={submit}>
-        <div className="tp-field">
-          <label className="tp-label" htmlFor="agent-email">
-            Agent email
-          </label>
-          <input
-            className="tp-input"
+      <form className="grid gap-4" onSubmit={submit}>
+        <div className="grid gap-2">
+          <Label htmlFor="agent-email">Agent email</Label>
+          <Input
             id="agent-email"
             name="agent-email"
             type="email"
@@ -74,12 +61,9 @@ export function AgentSignIn({ disabled = false }: { disabled?: boolean }) {
             aria-describedby={problem ? "agent-error" : undefined}
           />
         </div>
-        <div className="tp-field">
-          <label className="tp-label" htmlFor="agent-password">
-            Password
-          </label>
-          <input
-            className="tp-input"
+        <div className="grid gap-2">
+          <Label htmlFor="agent-password">Password</Label>
+          <Input
             id="agent-password"
             name="agent-password"
             type="password"
@@ -91,10 +75,13 @@ export function AgentSignIn({ disabled = false }: { disabled?: boolean }) {
             aria-describedby={problem ? "agent-error" : undefined}
           />
         </div>
-        <button type="submit" className="tp-btn tp-btn--primary tp-btn--block" disabled={off}>
+        <Button type="submit" size="touch" disabled={off}>
           {busy ? "Signing in…" : "Sign in with password"}
-        </button>
+        </Button>
       </form>
-    </section>
+      <Button type="button" variant="link" size="touch" disabled={busy} onClick={onBack}>
+        Sign in with a code
+      </Button>
+    </AccessSheet>
   );
 }
