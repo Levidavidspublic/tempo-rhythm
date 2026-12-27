@@ -80,10 +80,10 @@ export const isStrong = (text: string) => onTextLimit(() => {
   return STRONG.test(t) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(t);
 }, true);
 // Every inflected brand retains the letters before its final letter.
-// On long sentences with no such stem, avoid a callback for each word.
+// On sentences with no such stem, avoid a callback for each word.
 // Search anywhere in the word so attached Hebrew prefixes still count.
 const brandStem = new RegExp(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0]).join("|"));
-const pills = (t: string) => t.length > 4096 && !brandStem.test(t) ? t : asPills(t);
+const pills = (t: string) => brandStem.test(t) ? asPills(t) : t;
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false, asked = "") => {
   const boxed = sentence.replace(BOX, "box");

@@ -184,7 +184,10 @@ const NAMES = new Set(DOSE_NAMES.flatMap((name) => {
   return end === "ה" ? [name, `${stem}ת`, ...["ות", "תי", "תך", "תו", "תה", "תנו", "ותי", "ותיי", "ותיך", "ותיו", "ותיה", "ותינו"].map((one) => stem + one)] : [name, ...ENDS.map((one) => stem + (MIDDLE[end] ?? end) + one)];
 }));
 const isName = (word: string) => {
-  for (let i = 0; i < 4; i++) if (NAMES.has(word.slice(i)) || !/[ושהבלכמ]/.test(word[i] ?? "")) return NAMES.has(word.slice(i));
+  for (let i = 0; i < 4; i++) {
+    if (NAMES.has(word.slice(i))) return true;
+    if (!/[ושהבלכמ]/.test(word[i] ?? "")) return false;
+  }
   return false;
 };
 /** A name reads as "pills". */
