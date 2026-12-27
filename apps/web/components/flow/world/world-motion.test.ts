@@ -79,13 +79,19 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
         document.addEventListener("transitionrun", (event) => {
           const el = event.target;
           if (!(el instanceof HTMLElement) || !el.matches(".tp-world-ripple") || event.propertyName !== "opacity") return;
-          const rect = el.getBoundingClientRect();
-          // Animated scale introduces floating-point noise in the visual bounds.
+          // Compare exact layout coordinates, then the rendered center when scale finishes.
+          const style = el.computedStyleMap();
+          const px = (key: string) => (style.get(key) as CSSUnitValue).value;
           document.title += JSON.stringify([
-            (rect.x + rect.width / 2).toFixed(3),
-            (rect.y + rect.height / 2).toFixed(3),
+            px("left") + px("width") / 2,
+            px("top") + px("height") / 2,
             getComputedStyle(el).pointerEvents,
           ]);
+          const scale = el.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === "scale");
+          void scale?.finished.then(() => {
+            const rect = el.getBoundingClientRect();
+            document.title += JSON.stringify([rect.x + rect.width / 2, rect.y + rect.height / 2]);
+          });
         });
       }, mode === "tempo");
       await page.addScriptTag({ content: bundle });
@@ -105,13 +111,13 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
       const original = await open.elementHandle();
       const point = await open.evaluate(el => {
         const rect = el.getBoundingClientRect();
-        return [(rect.x + rect.width / 2).toFixed(3), (rect.y + rect.height / 2).toFixed(3), "none"];
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2];
       });
       await open.click();
       await completed.waitFor({ timeout: 3000 });
       expect(await original.evaluate(el => el.isConnected)).toBe(false);
       expect(await completed.isChecked()).toBe(true);
-      const signal = mode === "normal" ? JSON.stringify(point) : "";
+      const signal = mode === "normal" ? JSON.stringify([...point, "none"]) + JSON.stringify(point) : "";
       expect(await settle()).toBe(signal);
       expect(await page.locator(".tp-world-ripple").count()).toBe(0);
       await completed.click();
