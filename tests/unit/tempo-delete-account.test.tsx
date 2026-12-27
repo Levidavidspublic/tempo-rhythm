@@ -672,6 +672,8 @@ test("the button is where the privacy page says it is, and practice has none", (
     renderToStaticMarkup(createElement(Context.Provider, { value: { mock, uid: id } as View }, createElement(dialog.DeleteAccount)));
   expect(draw(true)).toBe("");
   expect(draw(false)).toMatch(/<button[^>]*>Delete my account<\/button>/);
+  const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
+  expect(file).toContain("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
   expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);
 });

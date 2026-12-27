@@ -1,4 +1,14 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { type Agent, callAccess, type Person, type Visit } from "@/lib/access/client";
 import { type FailureCode, reason } from "@/lib/insforge/flow/contract";
 import "./areas/access.css";
@@ -69,6 +79,34 @@ type Change = ReturnType<typeof useChange>["change"];
 
 type Tell = ReturnType<typeof useChange>["tell"];
 
+function RemoveAddress({ email, busy, change }: { email: string; busy: boolean; change: Change }) {
+  async function remove() {
+    if (await change("remove_address", { email, confirmed: true }, "Address removed from both lists.")) {
+      document.getElementById("access-people")?.focus();
+    }
+  }
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button disabled={busy} aria-label={`Remove address ${email}`}>Remove address</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogTitle>Remove this address?</AlertDialogTitle>
+        <AlertDialogDescription>
+          This removes <bdi dir="ltr" className="access-email">{email}</bdi> from both waiting lists.
+          Any approval or decline for this address goes too. No account is deleted.
+        </AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel size="touch">Keep address</AlertDialogCancel>
+          <AlertDialogAction size="touch" variant="destructive" disabled={busy} onClick={() => void remove()}>
+            Remove address
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function PersonLine({
   person,
   busy,
@@ -106,6 +144,7 @@ export function PersonLine({
             Decline
           </Button>
         )}
+        {!id && <RemoveAddress email={email} busy={busy} change={change} />}
         {id && tell && <DeletePerson id={id} email={email} busy={busy} done={() => tell("The account is deleted.")} />}
       </div>
     </li>

@@ -1,0 +1,50 @@
+.tp-auth:has(.access) {
+  display: block;
+  padding: 0;
+}
+
+.access-mascot {
+  flex: none;
+  width: clamp(3rem, 7vw, 5rem);
+  aspect-ratio: 52 / 88;
+  background: url("../flow/art/tempo-wood.svg") center / contain no-repeat;
+}
+
+.access-mark {
+  width: 1.75rem;
+  aspect-ratio: 1;
+  background: currentColor;
+  mask: url("../flow/art/tempo-seal.svg") center / contain no-repeat;
+}
+
+.access .access-sheet {
+  display: grid;
+  width: min(100%, 58rem);
+  margin: 0 auto auto;
+  flex: 1;
+  align-content: start;
+  padding: var(--tp-space-6) var(--tp-space-5);
+}
+
+.access-note {
+  display: flex;
+  align-items: center;
+  gap: var(--tp-space-4);
+}
+
+@media (min-width: 46rem) {
+  .access .access-sheet {
+    margin: auto;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+    column-gap: var(--tp-space-12);
+    padding: clamp(2rem, 5vw, 3.75rem);
+  }
+
+  .access-note {
+    grid-area: 1 / 1 / 3;
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: center;
+  }
+}
