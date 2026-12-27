@@ -50,6 +50,7 @@ export const steps: AreaStep[] = [
       const notice = region.getByText(fixed, { exact: true });
       const approve = region.getByRole("button", { name: "Approve plan" });
       await expect(notice).toBeVisible();
+      await expect(approve).toBeInViewport({ ratio: 1 });
       expect((await notice.boundingBox())!.y).toBeLessThan((await approve.boundingBox())!.y);
       expect((await tick(clock)).status).toBe(200);
       const [row] = await rows`select status, plan, completed from harness_runs
@@ -83,6 +84,16 @@ export const steps: AreaStep[] = [
         expect(answer.status).toBe(200);
       await flow("jobs");
       await page.getByText("1 of 2 steps finished").first().waitFor();
+      const active = page.getByRole("region", { name: goal(width) });
+      await expect(active.getByText("Step 2 of 2")).toBeVisible();
+      const history = active.getByRole("button", { name: /1 of 2 steps finished/ });
+      await expect(history).toHaveAttribute("aria-expanded", "false");
+      await history.focus();
+      await page.keyboard.press("Enter");
+      await expect(history).toHaveAttribute("aria-expanded", "true");
+      await expect(active.locator("ol li")).toHaveCount(1);
+      await history.click();
+      await expect(active.locator("ol li")).toHaveCount(0);
       const stale = await api("jobs", "stop", { id: run.id, version: run.version });
       expect(stale.status).toBe(409);
       expect(stale.data.error).toBe("stale");
@@ -430,6 +441,7 @@ export const steps: AreaStep[] = [
       const state = team(walk).locator(".job-state");
       await expect(state).toHaveText("Conductor: finished · Coach: needs your yes");
       const yes = coach.getByRole("button", { name: "Yes, do this step" });
+      await expect(yes).toBeInViewport({ ratio: 1 });
       await yes.focus();
       await listen(walk);
       await page.keyboard.press("Enter");
