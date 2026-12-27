@@ -42,7 +42,9 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
         delayed.play();
         const waiting = delayed.beforeSpeech();
         let drained = false;
-        waiting.ready.then(() => { drained = true; });
+        waiting.ready.then(() => {
+          drained = true;
+        });
         await new Promise((resolve) => setTimeout(resolve, 390));
         const early = drained;
         await buffered.startRendering();

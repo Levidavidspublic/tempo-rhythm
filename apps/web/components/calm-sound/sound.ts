@@ -75,8 +75,10 @@ function playback(ctx: AudioContext | OfflineAudioContext, muted: boolean, expir
       ramp(speech, 0, 0.08);
       const latency = "baseLatency" in ctx ? ctx.baseLatency : 0;
       const output = "outputLatency" in ctx ? ctx.outputLatency : 0;
-      const until = ctx.currentTime + 0.08 + latency + output;
-      const limit = performance.now() + 350;
+      const delay = Number.isFinite(latency + output) ? Math.max(0, latency + output) : 0;
+      const until = ctx.currentTime + 0.08 + delay;
+      // Allow for buffered output without trusting an unbounded device estimate.
+      const limit = performance.now() + Math.min(1000, 350 + delay * 1000);
       return new Promise<void>((resolve) => {
         release = resolve;
         function check() {
