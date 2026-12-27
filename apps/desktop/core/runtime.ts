@@ -212,8 +212,10 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 		}
 		if (!captureWindow || captureWindow.isDestroyed()) {
 			captureWindow = new BrowserWindow({
-				width: 480,
-				height: 280,
+				width: 520,
+				height: 440,
+				minWidth: 480,
+				minHeight: 400,
 				alwaysOnTop: true,
 				webPreferences: {
 					preload: join(__dirname, "preload.js"),
@@ -606,7 +608,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
 					.then((choice) => {
 						if (choice.response === 1) {
 							app.once("will-quit", () => {
-								autoUpdater.quitAndInstall(false, true);
+								autoUpdater.quitAndInstall(platform.id === "win", true);
 							});
 						}
 					});
