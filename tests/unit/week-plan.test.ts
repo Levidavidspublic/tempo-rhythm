@@ -62,3 +62,17 @@ test("approved session owns the read, unsafe tasks get fixed help and invalid wr
   expect((await send("week.save", owner)).status).toBe(400);
   expect(calls.every(([, op]) => op === "open")).toBe(true);
 });
+
+test("the Today door rejects pending and revoked sessions for week operations", async () => {
+  const { betaProxy } = await import("../../apps/web/proxy");
+  const user = { id: crypto.randomUUID(), email: "tester@example.invalid", emailVerified: true };
+  for (const approval_status of ["pending", "revoked", "approved"]) {
+    const response = await betaProxy(new NextRequest("https://example.invalid/api/flow/today", {
+      method: "POST", body: JSON.stringify({ op: "week.open" }),
+    }), async () => ({
+      user, gate: { user_id: user.id, approval_status, is_active: true, deleted_at: null },
+    }));
+    if (approval_status === "approved") expect(response.headers.get("x-middleware-next")).toBe("1");
+    else expect(response.status).toBe(403);
+  }
+});
