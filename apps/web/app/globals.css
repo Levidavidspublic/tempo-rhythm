@@ -974,6 +974,8 @@
   --tp-night-ground: #0A182B;
   --tp-night-paper: #12263F;
   --tp-night-sunken: #071220;
+  /* The desk is the darkest surface. Only the sheet border needs a darker shade to show against it. */
+  --tp-sheet-foot-dark: oklch(from var(--tp-night-sunken) calc(l * 0.65) calc(c * 0.65) h);
   --tp-night-hover: #1A3352;
   --tp-night-ink: #EAF3FB;
   --tp-night-ink-muted: #A9C3DD;
