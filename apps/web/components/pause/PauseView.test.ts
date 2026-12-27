@@ -1,6 +1,7 @@
 import { build } from "bun";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { type Browser, chromium, type Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
 import { conversationRoute } from "../../lib/ai/crisis";
 
 let browser: Browser;
@@ -42,7 +43,7 @@ beforeAll(async () => {
     }],
   });
   bundle = await built.outputs[0].text();
-  browser = await chromium.launch();
+  browser = await launchChrome({});
 });
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
