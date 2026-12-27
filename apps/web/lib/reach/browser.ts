@@ -18,12 +18,14 @@ export function pushProblem(pushKey: string | null): PushProblem | null {
   return Notification.permission === "denied" ? "blocked" : null;
 }
 
-/** This browser's push details, or null when it has none. */
-export async function currentPush(): Promise<PushSubscription | null> {
+/** The same, and it throws when the browser cannot tell: "none" and "unknown" are not one answer. */
+async function findPush(): Promise<PushSubscription | null> {
   if (!("serviceWorker" in navigator)) return null;
-  const registration = await navigator.serviceWorker.getRegistration("/").catch(() => undefined);
-  return (await registration?.pushManager?.getSubscription().catch(() => null)) ?? null;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  return (await registration?.pushManager?.getSubscription()) ?? null;
 }
+/** This browser's push details, or null when it has none. */
+export const currentPush = (): Promise<PushSubscription | null> => findPush().catch(() => null);
 
 /** One change at a time in this browser, also across tabs. So no tab drops what another is just turning on. */
 async function alone<T>(work: () => Promise<T>): Promise<T> {
@@ -64,10 +66,10 @@ export function subscribePush(
   });
 }
 
-/** Turns this browser off. When the server cannot be told, nothing changes and the person can try again. */
+/** Turns this browser off. When the browser cannot tell or the server cannot be told, nothing changes and the person can try again. */
 export function stopPush(drop: (push: PushSubscriptionJSON) => Promise<unknown>): Promise<void> {
   return alone(async () => {
-    const push = await currentPush();
+    const push = await findPush();
     if (!push) return;
     await drop(push.toJSON());
     await push.unsubscribe();
@@ -76,14 +78,14 @@ export function stopPush(drop: (push: PushSubscriptionJSON) => Promise<unknown>)
 
 /**
  * Does this browser get the messages of the signed-in person? When it is still set to someone else, it is turned
- * off here and on the server. Throws when `mine` cannot tell, and then nothing changes.
+ * off here and on the server. Throws when the browser or `mine` cannot tell, and then nothing changes.
  */
 export function checkPush(
   mine: (endpoint: string) => Promise<boolean>,
   drop: (push: PushSubscriptionJSON) => Promise<unknown>
 ): Promise<boolean> {
   return alone(async () => {
-    const push = await currentPush();
+    const push = await findPush();
     if (!push) return false;
     if (await mine(push.endpoint)) return true;
     // Here first: from now on nothing arrives, even if the server cannot be told.

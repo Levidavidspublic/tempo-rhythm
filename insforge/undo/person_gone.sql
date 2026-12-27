@@ -45,3 +45,16 @@ begin
     execute format('alter table public.%I drop constraint if exists tempo_person_owner_fk',child);
   end loop;
 end $$;
+
+-- While uploads are kept, deleting an account must still erase even an
+-- upload without a chat. The three NO ACTION child references above are
+-- checked at statement end, after all three owner cascades have run.
+do $$
+declare child text;
+begin
+  foreach child in array array['sources','source_chunks','source_links'] loop
+    execute format('alter table public.%I drop constraint if exists source_rollback_owner_fk,
+      add constraint source_rollback_owner_fk foreign key (user_id)
+      references auth.users(id) on delete cascade not valid',child);
+  end loop;
+end $$;
