@@ -673,5 +673,8 @@ test("the button is where the privacy page says it is, and practice has none", (
   expect(draw(true)).toBe("");
   expect(draw(false)).toMatch(/<button[^>]*>Delete my account<\/button>/);
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
+  const notice = "If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too.";
+  expect(draw(false)).toContain(notice);
+  expect(page).toContain(notice);
   expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);
 });
