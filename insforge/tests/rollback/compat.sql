@@ -58,7 +58,8 @@ set local role project_admin;
 \ir ../../migrations/20261228130500_restore-days.sql
 do $$ begin
   assert exists(select from public.tasks where title='Read' and due_on='2027-01-03'), 'lost interrupted day';
-  update public.tasks set due_at=due_at where title='Read';
+  -- Clear every restored day, including the plan fixture, before the next undo in this transaction.
+  update public.tasks set due_at=due_at where due_on is not null;
 end $$;
 \ir ../../undo/tasks_due-day.sql
 \ir ../../migrations/20261228100000_tasks-due-day.sql
