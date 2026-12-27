@@ -1,0 +1,57 @@
+import {expect, test} from "bun:test";
+import {createReader, type Approved} from "./index";
+import {LINES} from "../../../ai/dose-lines";
+
+const source: Approved = {owner:"A",revision:"1",lang:"en",kind:"answer",checked:true,sentences:["Walk now."]};
+const query = {id:"turn",revision:"1",index:0,sentence:"Walk now.",voice:"one"};
+function setup(doc=source, consent=true, budget=true) {
+  const spent:number[]=[];
+  const words:string[]=[];
+  const read=createReader({
+    resolve:async()=>doc,
+    consent:async()=>consent,
+    reserve:async()=>budget?(ms)=>{spent.push(ms)}:null,
+    open:async ({text})=>{
+      words.push(text);
+      return new ReadableStream({start(c){c.enqueue(new Uint8Array(480));c.close()}});
+    },
+  });
+  return {read,spent,words};
+}
+const signal=new AbortController().signal;
+test("trusted owner, English, checked exact revision and approved words only", async()=>{
+  const {read,words}=setup();
+  for(const patch of [{owner:"A"},{sentence:"Other."},{revision:"2"},{index:1},{voice:"clone"}])
+    expect((await read("A",{...query,...patch},signal)).status).toBe(403);
+  expect((await read("B",query,signal)).status).toBe(403);
+  for(const instance of [setup({...source,checked:false}),setup({...source,lang:"fr"}),setup(source,false),setup(source,true,false)])
+    expect((await instance.read("A",query,signal)).status).toBe(403);
+  expect(words).toEqual([]);
+});
+test("notes and typed fixed help remain verbatim and usage settles once",async()=>{
+  for(const kind of ["emergency","dose","note"] as const){
+    const sentence=kind==="note"?query.sentence:LINES[kind][0];
+    const {read,words,spent}=setup({...source,kind});
+    const response=await read("A",{...query,sentence},signal);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect((await response.arrayBuffer()).byteLength).toBe(480);
+    expect(words).toEqual([sentence]);
+    expect(spent).toEqual([10]);
+  }
+});
+test("one active per owner and a bounded rolling allowance including fallback",async()=>{
+  const {read}=setup();
+  const first=await read("A",query,signal);
+  expect((await read("A",query,signal)).status).toBe(429);
+  await first.body!.cancel();
+  for(let n=1;n<30;n++) await (await read("A",query,signal)).arrayBuffer();
+  expect((await read("A",query,signal)).status).toBe(429);
+});
+test("browser only with affirmative consent and a funded request",async()=>{
+  const {read}=setup();
+  expect((await read("A",{...query,sentence:"Wrong."},signal)).status).toBe(403);
+  const spent:number[]=[];
+  const fallback=createReader({resolve:async()=>source,consent:async()=>true,reserve:async()=>ms=>{spent.push(ms)},open:async()=>null});
+  expect((await fallback("A",query,signal)).status).toBe(204);
+  expect(spent).toEqual([30000]);
+});
