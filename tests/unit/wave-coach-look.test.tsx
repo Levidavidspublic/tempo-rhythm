@@ -29,7 +29,7 @@ async function launchFixture() {
     window.fetch = (url, init) => {
       if (url === "/api/flow/coach") {
         const {op,owner,version} = JSON.parse(init.body);
-        if (op === "first_words") return Promise.resolve(Response.json({ owner, version, allowed: true }));
+        if (op === "first_words") return Promise.resolve({ ok: true, json: async () => ({ owner, version, allowed: true }) });
       }
       return original(url, init);
     };
