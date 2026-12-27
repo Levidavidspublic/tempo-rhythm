@@ -7,6 +7,46 @@ import type { AreaStep, AreaWalk } from "../tempo-walk";
 const pictures = process.env.TEMPO_HABIT_PICTURES || "playwright-report/habits";
 mkdirSync(pictures,{recursive:true});
 
+async function contrast(page:Page, selector:string, theme:string, view:string) {
+  const minimum = await page.locator(selector).evaluate(root => {
+    const pixel = document.createElement("canvas").getContext("2d", {willReadFrequently:true})!;
+    function luminance() {
+      const values = Array.from(pixel.getImageData(0,0,1,1).data).map(c=>c/255)
+        .map(v=>v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4);
+      return values[0]*0.2126 + values[1]*0.7152 + values[2]*0.0722;
+    }
+    function paint(color:string) {
+      pixel.fillStyle = color;
+      pixel.fillRect(0,0,1,1);
+    }
+    const ratios = [];
+    for (const el of root.querySelectorAll("*")) {
+      if (!el.getClientRects().length || el.closest(".sr-only,[aria-hidden=true]") ||
+        !Array.from(el.childNodes).some(n=>n.nodeType===3 && n.textContent?.trim())) continue;
+      const layers = [];
+      for (let parent:Element|null=el;parent;parent=parent.parentElement)
+        layers.push(getComputedStyle(parent).backgroundColor);
+      pixel.clearRect(0,0,1,1);
+      layers.reverse().forEach(paint);
+      const paper = luminance()+0.05;
+      paint(getComputedStyle(el).color);
+      const ink = luminance()+0.05;
+      ratios.push(Math.max(ink/paper,paper/ink));
+    }
+    return ratios.length ? Math.min(...ratios) : 0;
+  });
+  console.log(page.viewportSize()?.width,theme,view,"minimum text contrast",minimum.toFixed(2));
+  assert(minimum>=4.5);
+}
+
+async function picture(page:Page, view:string) {
+  if (!process.env.TEMPO_HABIT_PICTURES) return;
+  await fits(page);
+  const theme = await page.locator(".tf").getAttribute("data-zen-theme") ?? "system";
+  await contrast(page,".habit-layout",theme,view);
+  await page.screenshot({path:`${pictures}/${view}-${theme}-${page.viewportSize()?.width}.png`,fullPage:true});
+}
+
 /** Puts the earlier habits away and starts with these, in a zone where the date is not about to change. */
 async function begin({ user, rows, api }: AreaWalk, goals: [name:string, amount:number][]) {
   const now = Date.now();
@@ -314,8 +354,8 @@ export const steps: AreaStep[] = [{
         for (const [path, name] of [["goals","Add goal"],["routines","Add routine"],["tracking","Start focus"]]) {
           await flow(path);
           await named(page,name).waitFor();
-          await fits(page);
-          await page.screenshot({path:`${pictures}/${path}-${theme}-${width}.png`,fullPage:true});
+          await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme",theme);
+          await picture(page,path);
         }
       }
       await flow("habits");
@@ -330,35 +370,7 @@ export const steps: AreaStep[] = [{
         assert(await tab.evaluate(el=>getComputedStyle(el).outlineStyle!=="none"));
         await expect(page.locator('.habits :is(button,input,select):not([aria-hidden=true]):not([data-slot])')).toHaveCount(0);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-        const minimum = await page.locator(".habits").evaluate(root => {
-          const pixel = document.createElement("canvas").getContext("2d", {willReadFrequently:true})!;
-          function luminance() {
-            const values = Array.from(pixel.getImageData(0,0,1,1).data).map(c=>c/255)
-              .map(v=>v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4);
-            return values[0]*0.2126 + values[1]*0.7152 + values[2]*0.0722;
-          }
-          function paint(color:string) {
-            pixel.fillStyle = color;
-            pixel.fillRect(0,0,1,1);
-          }
-          const ratios = [];
-          for (const el of root.querySelectorAll("*")) {
-            if (!el.getClientRects().length || el.closest(".sr-only,[aria-hidden=true]") ||
-              !Array.from(el.childNodes).some(n=>n.nodeType===3 && n.textContent?.trim())) continue;
-            const layers = [];
-            for (let parent:Element|null=el;parent;parent=parent.parentElement)
-              layers.push(getComputedStyle(parent).backgroundColor);
-            pixel.clearRect(0,0,1,1);
-            layers.reverse().forEach(paint);
-            const paper = luminance()+0.05;
-            paint(getComputedStyle(el).color);
-            const ink = luminance()+0.05;
-            ratios.push(Math.max(ink/paper,paper/ink));
-          }
-          return ratios.length ? Math.min(...ratios) : 0;
-        });
-        console.log(width,theme,view,"minimum text contrast",minimum.toFixed(2));
-        assert(minimum>=4.5);
+        await contrast(page,".habits",theme,view);
         await page.screenshot({path:`${pictures}/fix2-${view}-${theme}-${width}.png`,fullPage:true});
       }
     }
@@ -878,6 +890,7 @@ export const steps: AreaStep[] = [{
     await expect(page.getByLabel("Progress (%)",{exact:true})).toHaveValue("40");
     await chosen(page,"Status","Active");
     await fits(page);
+    await picture(page,"edit-goal");
     // Over a hundred is refused before it is sent.
     const progress = page.getByLabel("Progress (%)",{exact:true});
     await progress.fill("101");
@@ -893,6 +906,7 @@ export const steps: AreaStep[] = [{
       await expect(seen).not.toContainText(day);
       await expect(seen.locator("xpath=ancestor::*[@data-slot='item']")).toBeVisible();
       assert.equal(await bar(page,"Give the short talk"),40);
+      await picture(page,path==="goals"?"active-goals":"goal-progress");
       await fits(page);
     }
   }
@@ -969,6 +983,7 @@ export const steps: AreaStep[] = [{
     const [made] = await rows`select id,body,enabled from flow_items where user_id=${user.id} and kind='routine' and title='Leave the house' and deleted_at is null`;
     assert.equal(made.body,"Keys, wallet, phone\nמים\nLock the door");
     assert.equal(made.enabled,true);
+    await picture(page,"routine-list");
     await fits(page);
     await row.click();
     await expect(page).toHaveURL(new RegExp("/routines/"+made.id+"$"));
@@ -981,6 +996,7 @@ export const steps: AreaStep[] = [{
       await expect(named(page,"Next")).toBeEnabled({enabled:step<3});
     };
     await at(0);
+    await picture(page,"routine-step");
     for (const step of [1,2]) {
       await named(page,"Next").click();
       await at(step);
@@ -1268,6 +1284,7 @@ export const steps: AreaStep[] = [{
       await page.reload();
       await reads(page,took("25:00"));
       await reads(page,took("10:00"));
+      await picture(page,"focus-record");
       for (const start of [old,blocks[0].start]) await reads(page,dated(cal.date(start)));
       // The order of the record itself. Where each entry stands on the screen is up to the look.
       assert.deepEqual(await page.getByText(/^(Invoice חשבונית|Old letter)$/).filter({visible:true}).allInnerTexts(),["Invoice חשבונית","Old letter"]);
