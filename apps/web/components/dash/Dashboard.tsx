@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { type CardId, catalogue, presets } from "@/lib/dash/catalogue";
 import { choose, initial, move, parseLayout, snapshot } from "@/lib/dash/layout";
+import { open, todayLists } from "@/lib/today/order";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Button, Select, To, useFlow, type View } from "../flow/ui";
 
@@ -34,11 +35,20 @@ const icons = {
 const options = Object.fromEntries(Object.entries(presets).map(([id, p]) => [id, p.label]));
 type Job = { goal: string; status: string };
 
-function lines(id: CardId, { rows, day, cal }: View, jobs: Job[]) {
-  const tasks = rows.tasks.filter((t) => t.status === "todo" || t.status === "in_progress");
+function lines(id: CardId, { rows, day, cal, focus }: View, jobs: Job[], opened: number) {
+  const tasks = rows.tasks.filter(open);
   switch (id) {
-    case "today":
-      return tasks.filter((t) => t.doOn === day).map((t) => t.title);
+    case "today": {
+      const { three, fresh, rest } = todayLists({
+        tasks: rows.tasks,
+        day,
+        cal,
+        opened,
+        top: rows.day_plans.find((plan) => plan.localDate === day)?.topTaskIds ?? [],
+        focus: focus && !focus.stopped ? focus.taskId : null,
+      });
+      return [...three, ...fresh, ...rest].filter(open).map((task) => task.title);
+    }
     case "priority":
       return tasks.filter((t) => t.priority === "high").map((t) => t.title);
     case "energy":
@@ -107,6 +117,7 @@ export function Dashboard() {
 function Board() {
   const view = useFlow();
   const { mock, uid } = view;
+  const [opened] = useState(Date.now);
   const [layout, set] = useState(initial);
   const [phase, change] = useState<"opening" | "ready" | "saving" | "saved" | "error">("opening");
   const [reloadKey, retry] = useState(0);
@@ -206,7 +217,7 @@ function Board() {
           const card = catalogue[id];
           const Icon = icons[id];
           const agent = id === "review" || id === "jobs";
-          const items = lines(id, view, Array.isArray(jobs) ? jobs : []);
+          const items = lines(id, view, Array.isArray(jobs) ? jobs : [], opened);
           const hint =
             agent && view.mock
               ? "Jobs are off in practice."
@@ -234,6 +245,12 @@ function Board() {
                   </ul>
                 ) : (
                   <p>{hint}</p>
+                )}
+                {items.length > 3 && (
+                  <p className="quiet">
+                    {items.length - 3} more
+                    {id === "today" ? (items.length === 4 ? " task" : " tasks") : ""}
+                  </p>
                 )}
               </CardContent>
               <CardFooter className="flex-wrap gap-1">
