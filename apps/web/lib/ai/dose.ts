@@ -63,7 +63,10 @@ const more = (said: string) => `\n${MORE[hebrew(said) ? 1 : 0]}`;
 const joined = (text: string) => text.replace(/\r(?=\n)/g, " ").replace(/\n(?=[a-z\u05d0-\u05ea])|\n(?![^\S\n]*(?:$|\n|(?:[-*•+]|#+|\d+[.)])\s|\||<\/?[a-z]|\[(?:[ xX]?|[MS]\d+)\]|(?:Task|Page): ))/g, " ");
 export const sentencesIn = (text: string) => sentencesOf(joined(text));
 /** In a line that is an item, " - " begins the next one. Every sign keeps its place. */
-export const itemsApart = (text: string) => text.replace(/ - (?<=^[ \t]*(?:[-*•+]|\d{1,3}[.)])[ \t].* - )/gm, "\n- ");
+export const itemsApart = (text: string) => text.replace(/[^\r\n\u2028\u2029]+/g, (row) => {
+  const marker = /^[ \t]*(?:[-*•+]|\d{1,3}[.)])[ \t]/.exec(row);
+  return marker ? marker[0] + row.slice(marker[0].length).replaceAll(" - ", "\n- ") : row;
+});
 const inOne = (text: string, test: (t: string) => boolean) => [...new Set([text, itemsApart(text)])].some((one) => sentencesIn(one).some((s) => readings(s.text).some((t) => test(t))));
 /** `ball`: the person spoke of a ball, so a bare one is a ball here too. */
 export const namesMedicine = (text: string, ball?: unknown) => inOne(text, (t) => names(t, ball === true));

@@ -63,6 +63,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (op !== "draft") return context;
   const note = context.note as { id: string; title: string; body: string } | null;
   if (note && note.id !== input.noteId) return fail("missing");
+  if (note && note.body.length > 200_000) return fail("validation");
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const from = { area: "coach" as const, id: note?.id ?? null };
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
