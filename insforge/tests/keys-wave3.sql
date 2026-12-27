@@ -246,4 +246,27 @@ begin
     perform pg_temp.ok(false, 'the agent account adds no key');
   exception when insufficient_privilege then null; end;
 end $$;
+
+-- A late refusal of an older Executor grant leaves the newer saved one connected. A refusal of the saved one asks to connect again.
+do $$
+declare a uuid := current_setting('test.a')::uuid; client uuid; kept uuid;
+begin
+  update public.account_gate set approval_status='approved' where user_id=a;
+  insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,authorization_endpoint,
+      token_endpoint,code_challenge_s256,created_at,updated_at)
+    values('https://grant.example.invalid','https://tempo.example.invalid/grant','grant-client',1,'none',
+      'https://grant.example.invalid/authorize','https://grant.example.invalid/token',true,1,1) returning id into client;
+  insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+    values(a,'executor','connected','https://grant.example.invalid/mcp','https://grant.example.invalid',client,1,1,1) returning id into kept;
+  insert into public.connection_secrets(user_id,connection_id,access_token_cipher,key_version,created_at,updated_at)
+    values(a,kept,'grant-1',1,1,1);
+  perform public.connect_executor(a,'refresh',jsonb_build_object('id',kept,'before','grant-1','sealed','grant-2'));
+  perform public.connect_executor(a,'reauth',jsonb_build_object('id',kept,'before','grant-1'));
+  perform pg_temp.ok((select status='connected' from public.connections where id=kept), 'an older grant changes nothing');
+  perform public.connect_executor(a,'reauth',jsonb_build_object('id',kept,'before','grant-2'));
+  perform pg_temp.ok((select status='needs_reauth' from public.connections where id=kept), 'the saved grant was refused');
+  update public.connections set status='connected' where id=kept;
+  perform public.connect_executor(a,'reauth',jsonb_build_object('id',kept));
+  perform pg_temp.ok((select status='needs_reauth' from public.connections where id=kept), 'an unauthorized answer still asks');
+end $$;
 rollback;
