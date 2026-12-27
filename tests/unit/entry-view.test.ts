@@ -222,3 +222,15 @@ test("Retry remains available until the workspace module can load", async () => 
   await page.locator("input").waitFor();
   await page.close();
 }, 10000);
+
+test("switching to a new account shows the notice before its workspace", async () => {
+  const page = await open(390);
+  await foreground(page);
+  await answer(page, 1, "Maple");
+  await page.getByRole("heading", { name: "Before you use AI" }).waitFor();
+  expect(await page.locator("input").count()).toBe(0);
+  await page.getByRole("button", { name: "Continue without AI" }).click();
+  await page.getByRole("heading", { name: "Maple" }).waitFor();
+  expect(await page.locator("input").inputValue()).toBe("");
+  await page.close();
+});
