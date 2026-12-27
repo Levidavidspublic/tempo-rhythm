@@ -1,3 +1,5 @@
+import { hasPhrase } from "./word-scan";
+
 /** A name with any mark between its parts, and a plural. */
 export const english = (names: string) => `(?:${names.replaceAll(" ", "[ /-]{0,3}").replace(/y(?=\|)/g, "(?:y|ies)")})(?:e?s)?`;
 /** "My" to "their". */
@@ -123,7 +125,9 @@ const all = (...parts: string[]) => new RegExp(parts.join("|"), "gu");
 const NOT_HE = "(?<!\\p{L})[ושהבלכמ]{0,3}";
 const heSign = (list: string) => new RegExp(`${NOT_HE}(?:${list})(?!\\p{L})`, "u");
 const enSign = (list: string) => new RegExp(`\\b(?:${list})\\b`);
-const remedyPattern = (en: string, hebrew = "(?!)") => words(en, hebrew);
+// These names each have one language. Keep the same word edges without
+// a second scan for an empty alternative in the other language.
+const remedyPattern = (en: string, hebrew?: string) => hebrew ? heSign(hebrew) : enSign(en);
 const CLOTHES = "(?:shirt|blouse|dress|cloth(?:es|ing)?|trouser|pant|jean|skirt|suit|uniform|curtain|sheet|napkin|tablecloth|laundry|linen|fabric|collar|sleeve|crease|apron|tie|scarf|jacket|costume|things)(?:e?s)?";
 const FREE = "(?:(?!(?:and|or|with|after|before|in|on|from|for|at|is|to|off|if|then|when|near|by|under|beside|behind|over|every|twice|again)\\b)[\\w'-]+ ){0,3}";
 const PLACE = "(?:shop|store|repair|service|room|closet|cupboard|shelf|drawer|box|bag|suitcase|car|hotel|office|basement|kitchen|neighbou?r|counter|table|socket|garage)";
@@ -134,7 +138,7 @@ const AWAY = new RegExp(`\\b(?:tak(?:e|es|en|ing)|took|giv(?:e|es|en|ing)|gave|h
  * Words with two lives. In this order: `other` is another word, "iron gate", "iron the shirt". `STRONG` stops. `thing` stands
  * right beside it, "turn the iron off". `sign` stands anywhere in the sentence. Without one it is a medicine.
  */
-const ANY_TWO = /iron|zinc|omega|12|calcium|magnesium|potassium|supplement|tablet|drops|patch|syrup|refill|ברזל|אב[ץצ]|אומג|סיד[ןנ]|מגנזיו|אשלג|תוס[ףפ]|טבלי|טיפות|סירופ/;
+const ANY_TWO = /iron|zinc|omega|b ?-? ?12|calcium|magnesium|potassium|supplement|tablet|drops|patch|syrup|refill|ברזל|אב[ץצ]|אומג|סיד[ןנ]|מגנזיו|אשלג|תוס[ףפ]|טבלי|טיפות|סירופ/;
 const TWO_LIVES: { name: { test: (t: string) => boolean }; other?: RegExp; taste?: RegExp; thing?: RegExp; sign: RegExp }[] = [
   {
     name: remedyPattern("irons?"),
@@ -201,9 +205,10 @@ const SPORT = /כדור(?:סל|גל|עף|יד)|מגרש|פארק(?!ינ)|משח�
 /** A portion is a dose, unless it is one of food. */
 export const isPortion = (t: string, taken: boolean) =>
   t.replace(OF_FOOD, "box").split(/[,;:.!?](?!\d)| ואז | ואחר כך /).some((one) => DISH.test(one) && (taken || / של |(?<!\p{L})[ושהבלכמ]{0,3}מנת /u.test(one) || !FOOD.test(one)));
-export const isTwoLives = (t: string, asked = "") => ANY_TWO.test(t) && TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
-  const own = other && name.test(t) ? t.replace(other, "box") : t;
-  if (!name.test(own)) return false;
+export const isTwoLives = (t: string, asked = "") => hasPhrase(t, ANY_TWO) && TWO_LIVES.some(({ name, other, taste, thing, sign }) => {
+  if (!name.test(t)) return false;
+  const own = other ? t.replace(other, "box") : t;
+  if (own !== t && !name.test(own)) return false;
   const said = own.replace(AWAY, "bring ");
   // A taste is one of food and of a cough syrup: a strong word beats it, a question does not.
   return STRONG.test(said) || (asks(said) && (!taste || name.test(said.replace(taste, "box")))) || (!sign.test(t) && !name.test(asked) && (!thing || name.test(own.replace(thing, "box"))));

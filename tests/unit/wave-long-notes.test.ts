@@ -44,3 +44,35 @@ test("quantities at the end of a chart keep the original units", () => {
   expect(namesMedicine(chart + "רבע מג")).toBe(true);
   expect(namesMedicine(chart + "3 מטר")).toBe(false);
 });
+
+page("iron the shirts, iron the trousers, iron the towels, ", 200_000);
+page("charge the tablet and wipe the tablet screen, ", 200_000);
+page("08:15, 09:20, 12:30, 14:45, 17:20, ", 200_000, "שעות רכבת: ");
+
+const plants = ["mint", "basil", "tulips", "rosemary", "parsley", "chives", "sage", "thyme"];
+const places = ["gate", "shed", "path", "pond", "wall", "well", "porch", "greenhouse"];
+const jobs = ["check", "water", "move", "label", "photograph", "sketch", "trim", "count"];
+const notes = ["after lunch", "before sunset", "on Saturday", "after the rain", "this morning"];
+const journal = notes.flatMap(when => jobs.flatMap(job => places.flatMap(place => plants.map(plant =>
+  "🌿 **Garden log** “Please " + job + " the " + plant + " near the " + place + " " + when + "” and bring a pencil for the drawing.\n"
+)))).join("");
+page(journal, 200_000);
+
+page("אני אוסף מתנה קטנה, אח שלי ואני בוחרים צבע, אני אורז את הספר, ", 200_000);
+page("אני מצייר, אח שלי כותב, אני קורא, אח שלי שר, ", 200_000, "מתנה לחג: ");
+
+const columns = await timing("server/ops/flow/capture",
+  'const items = [{ quote: "Buy seeds" }];' + split, true, " in columns");
+columns(" ", 20_000, "Buy seeds, check tools" + " ".repeat(19_900) + "return the rake");
+columns(",", 20_000, "Buy seeds, check tools" + ",".repeat(19_900) + "return the rake");
+
+const excerpts = await timing("server/ops/flow/capture", `
+  const quote = s.slice(0, 9600);
+  const items = ["morning", "noon", "evening"].map(time => ({ quote: quote + time }));
+  items.push({ quote });
+` + split, true, " with excerpts");
+excerpts("Check the blue pots and bring the garden tools to the shed. ", 20_000);
+const longNotes = await timing("server/ops/flow/capture", `
+  const items = [s, s.slice(0, -6) + "later."].map(quote => ({ kind: "note", quote }));
+` + split, true, " with long notes");
+longNotes(journal, 20_000);
