@@ -204,7 +204,7 @@ function Mind({ talk, earlier, close }: MindProps) {
               {draft.trim() ? (
                 <Button className="primary" onClick={() => next(draft)}>Next</Button>
               ) : prompt.choices.map(choice => (
-                <Button key={choice} onClick={() => next(choice)}>{choice}</Button>
+                <Button key={choice} onClick={choice === "Go back to my step" ? close : () => next(choice)}>{choice}</Button>
               ))}
               <Button onClick={() => next()}>Skip</Button>
             </>
