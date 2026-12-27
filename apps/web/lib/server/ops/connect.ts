@@ -61,11 +61,14 @@ export async function connect(
   )
     return reply({}, 403);
   try {
+    // Who asks comes before what they send. Only a disconnect has to be read first, and that body is small.
+    let u = action === "executor" ? null : await identity(request);
+    if (!u && action !== "executor") return reply({}, 403);
     const raw = await readBodyLimited(request, action === "skills" ? 6000000 : 256 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
-    const u = await identity(request, action === "executor" && a.op === "disconnect");
+    u ??= await identity(request, a.op === "disconnect");
     if (!u) return reply({}, 403);
     if (action === "agents") return reply(await agents(u, a, db, provider));
     if (action === "skills") return reply(await skills(u, a, db));

@@ -266,3 +266,15 @@ test("a lost refresh response checks the saved grant before returning unused tok
     expect(ended).toBe(result === "different" ? 1 : 0);
   }
 });
+
+test("only Executor reads a request body before identifying the owner", async () => {
+  for (const action of ["executor", "skills", "tokens", "memory", "agents"]) {
+    const request = new Request("https://tempo.example.com", {
+      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
+      body: JSON.stringify({ op: "disconnect" }),
+    }) as Parameters<typeof connect>[0];
+    const response = await connect(request, action, async () => { throw Error("unexpected call"); }, async () => null);
+    expect(response.status).toBe(403);
+    expect(request.bodyUsed).toBe(action === "executor");
+  }
+});
