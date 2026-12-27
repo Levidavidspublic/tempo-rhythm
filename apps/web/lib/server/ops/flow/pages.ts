@@ -6,6 +6,7 @@ import { line, medicineFree, namesMedicine } from "../../../ai/dose";
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
+import { liveProvider } from "../chat";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
@@ -83,7 +84,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
         { role: "user", content: JSON.stringify({ ask: input.ask, page: note?.body }) },
       ],
     },
-    { ledger: rpcLedger(db) }
+    { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
   ).catch((error) => {
     if (error instanceof MarkError) return error;
     throw error;

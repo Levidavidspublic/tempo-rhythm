@@ -43,6 +43,8 @@ export const DOSE_RULE = [
 /** Does an answer hold the mark, anywhere, in any capitals, and with spaces, Markdown or JSON escapes in or round it? */
 const compact = (text: string) =>
   text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16))).normalize("NFKC").replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase();
+// Consume a final unfinished string once. Only a captured closing quote completes a token.
+export const QUOTED_TEXT = /"(?:[^"\\]|\\.)*(")?/g;
 /** JSON strings may themselves contain JSON, including inside Markdown fences.
  * Read every quoted token even if the outer response was cut. Help always wins. */
 export function markOf(text: string): typeof MARK | typeof HELP_MARK | null {
@@ -60,7 +62,8 @@ export function markOf(text: string): typeof MARK | typeof HELP_MARK | null {
       medicine ||= MARK.startsWith(prefix);
     }
     if (depth >= 5 || !value.includes('"')) return false;
-    for (const [token] of value.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+    for (const [token, closed] of value.matchAll(QUOTED_TEXT)) {
+      if (!closed) continue;
       let decoded: string;
       try { decoded = JSON.parse(token); } catch { continue; }
       if (helpIn(decoded, depth + 1)) return true;

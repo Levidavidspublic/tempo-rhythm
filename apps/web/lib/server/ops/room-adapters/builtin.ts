@@ -5,7 +5,7 @@ import "../../../ai/fakes/rooms";
 import type { AppGrant } from "../../../rooms/apps";
 import type { Reviewed } from "../room-apps";
 import { markedAnswer, medicineFree, talkOf, withoutMedicine } from "../../../ai/dose";
-import { MarkError, onceMore } from "../../../ai/dose-lines";
+import { MarkError, onceMore, QUOTED_TEXT } from "../../../ai/dose-lines";
 import { withoutRows } from "../../../ai/dose-rows";
 import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
@@ -148,7 +148,8 @@ function modelReply(raw: string, apps: AppGrant[] = []): Reply {
   // JSON.parse silently accepts duplicate keys. Reject ambiguous requests.
   try {
     const keys = new Set<string>();
-    for (const token of source.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+    for (const token of source.matchAll(QUOTED_TEXT)) {
+      if (!token[1]) return unreadable;
       if (!/^\s*:/.test(source.slice(token.index + token[0].length))) continue;
       const key = JSON.parse(token[0]);
       if (keys.has(key)) return unreadable;

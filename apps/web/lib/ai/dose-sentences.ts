@@ -7,11 +7,12 @@ const NOT = /\b(?:not?|never|without)\b|n['’]t\b|(?<!\p{L})(?:לא|אל|בלי
 /** What a sentence says of a medicine, or of too much of something. Null when it is about neither. */
 const kindOf = (text: string): Kind | null => doseTalk(text) ?? (namesMedicine(text) ? "task" : null);
 /** Does a name stand over the break between two lines, "my eye" and "drops"? */
-const wrapped = (a: string, b: string) =>
-  [1, 2].some((n) => {
-    const [end, start] = [a.split(/\s+/).slice(-n).join(" "), b.split(/\s+/)[0]];
-    return isNameOver(end, start);
-  });
+const WRAP_CONTEXT = 200;
+const wrapped = (a: string, b: string) => {
+  const end = a.split(/\s+/).slice(-2);
+  const start = b.split(/\s+/, 1)[0];
+  return isNameOver(end[end.length - 1], start) || (end.length === 2 && isNameOver(end.join(" "), start));
+};
 /** Does a line end with a word of taking, so that the next one says what? "Take" and "INSULIN at 8". */
 const hangs = (line: string) => {
   const last = line.split(/\s+/).at(-1) ?? "";
@@ -59,7 +60,7 @@ const foundIn = (thing: Thing) => {
  */
 export function medicineSentences(given: string): Found[] {
   // A bullet inside a line begins a new thing. Every sign keeps its place.
-  const text = itemsApart(given).replace(/ - (?<=\S - )(?=\p{Lu})/gu, "\n- ").replace(/\n- /g, (mark, at: number) => (given[at] === " " && wrapped(given.slice(0, at), given.slice(at + 3)) ? " - " : mark));
+  const text = itemsApart(given).replace(/ - (?<=\S - )(?=\p{Lu})/gu, "\n- ").replace(/\n- /g, (mark, at: number) => (given[at] === " " && wrapped(given.slice(Math.max(0, at - WRAP_CONTEXT), at), given.slice(at + 3, at + 3 + WRAP_CONTEXT)) ? " - " : mark));
   const lines = sentencesOf(text);
   return sentencesIn(text).flatMap((whole) => {
     const kind = kindOf(whole.text);
@@ -68,7 +69,7 @@ export function medicineSentences(given: string): Found[] {
     const parts = things(text, inside);
     const own = parts.flatMap(foundIn);
     if (!kind) return own;
-    if (parts.some((l, i) => i > 0 && wrapped(parts[i - 1].text, l.text))) return found(whole, kind);
+    if (parts.some((l, i) => i > 0 && wrapped(parts[i - 1].text.slice(-WRAP_CONTEXT), l.text.slice(0, WRAP_CONTEXT)))) return found(whole, kind);
     return own.some((l) => l.kind === kind) && !parts.some((l) => !own.some((o) => o.start === l.start) && NOT.test(l.text)) ? own : found(whole, kind);
   });
 }

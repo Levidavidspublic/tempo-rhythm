@@ -1,6 +1,6 @@
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import type { ChatMessage } from "./provider";
-import { holdsMark, LINES, MORE } from "./dose-lines";
+import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
 import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
@@ -67,7 +67,16 @@ export const itemsApart = (text: string) => text.replace(/[^\r\n\u2028\u2029]+/g
   const marker = /^[ \t]*(?:[-*•+]|\d{1,3}[.)])[ \t]/.exec(row);
   return marker ? marker[0] + row.slice(marker[0].length).replaceAll(" - ", "\n- ") : row;
 });
-const inOne = (text: string, test: (t: string) => boolean) => [...new Set([text, itemsApart(text)])].some((one) => sentencesIn(one).some((s) => readings(s.text).some((t) => test(t))));
+const inOne = (text: string, test: (t: string) => boolean) => {
+  // Like sentencesOf, ignore lines without a letter or number. After joining
+  // continuations, repeated list lines need only one reading for a yes/no answer.
+  if (!/[\p{L}\p{N}]/u.test(text)) return false;
+  return [...new Set([text, itemsApart(text)])].some((one) => {
+    const lines = joined(one);
+    const distinct = lines.includes("\n") ? [...new Set(lines.split("\n"))].join("\n") : lines;
+    return sentencesOf(distinct).some((s) => readings(s.text).some((t) => test(t)));
+  });
+};
 /** `ball`: the person spoke of a ball, so a bare one is a ball here too. */
 export const namesMedicine = (text: string, ball?: unknown) => inOne(text, (t) => names(t, ball === true));
 export const isMedicineTask = (title: string) => namesMedicine(title) && (!FETCHING.test(plain(title)) || VERB.test(plain(title)));
@@ -176,18 +185,18 @@ const textsOf = (thing: unknown): string => (typeof thing === "string" ? thing :
 /** What the app puts beside a message. Each is one thing, read as it was saved, and goes whole. */
 export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thing) => !namesMedicine(textsOf(thing)));
 
-const TEXT = /"(?:[^"\\]|\\.)*"/g;
 const JSON_LINE = /[{[]\s*"/;
 /** Every line of a sentence with a medicine goes. A time in it stays. In JSON each text is read alone. */
 function wall(text: string): string {
   const lines = text.split("\n").map((line) => {
     if (!JSON_LINE.test(line)) return line;
-    return line.replace(TEXT, (quoted) => {
+    return line.replace(QUOTED_TEXT, (quoted, closed) => {
+      if (!closed) return quoted;
       const value = quoted.slice(1, -1).replace(/\\[nr]/g, "\n");
       return namesMedicine(value) ? '""' : quoted;
     });
   });
-  const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(TEXT, (s) => " ".repeat(s.length)) : l)).join("\n");
+  const read = lines.map((l) => (JSON_LINE.test(l) ? l.replace(QUOTED_TEXT, (s, closed) => closed ? " ".repeat(s.length) : s) : l)).join("\n");
   const named = sentencesIn(read).filter((s) => namesMedicine(s.text));
   let start = 0;
   return lines.flatMap((l) => {
