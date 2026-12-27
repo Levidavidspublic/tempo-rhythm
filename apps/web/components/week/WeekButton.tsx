@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { emptyTime, readPause, reconcile, sameChanges, type FormTime, type Pause } from "@/lib/week/draft";
 import { calendar, shift } from "@/lib/insforge/flow/dates";
 import { reason } from "@/lib/insforge/flow/contract";
@@ -27,28 +27,6 @@ function callWeek<T = Record<string, unknown>>(op: string, input: Record<string,
     return fetch(url, { ...init, headers });
   };
   return callFlow<T>("week", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
-}
-
-// Keep the scrolling region, including its hit targets, above the workspace dock.
-// A bottom spacer alone would still let buttons pass behind it while scrolling.
-function WeekBody({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [bottom, reserve] = useState(0);
-  useLayoutEffect(() => {
-    const dock = ref.current?.closest(".tf")?.querySelector<HTMLElement>(".dock");
-    if (!dock) return;
-    const measure = () => reserve(dock.offsetHeight);
-    const observer = new ResizeObserver(measure);
-    observer.observe(dock);
-    measure();
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div ref={ref} data-week-scroll="" className="min-h-0 overflow-y-auto overscroll-contain"
-      style={{ marginBlockEnd: bottom }}>
-      {children}
-    </div>
-  );
 }
 
 export function WeekButton() {
@@ -182,7 +160,6 @@ export function WeekButton() {
       <Button onClick={() => { show(true); if ((!source || saved) && !pending) load(); }}>Plan my week</Button>
       {open && (
         <Sheet close={() => show(false)} label="Plan my week">
-          <WeekBody key={pending ? "waiting" : step}>
           {pending ? <output>Checking your week…</output> : error && !source ? (
             <div role="alert">
               <p>{error}</p>
@@ -286,7 +263,6 @@ export function WeekButton() {
               {step > 0 && step < 4 && <Button onClick={() => go(0)}>Start again</Button>}
             </div>
           )}
-          </WeekBody>
         </Sheet>
       )}
     </>
