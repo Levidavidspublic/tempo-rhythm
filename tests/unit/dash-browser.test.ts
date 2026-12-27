@@ -84,7 +84,7 @@ test("touch and keyboard moves, reload and account changes", async () => {
         const layoutWidth = (await picker.boundingBox())?.width;
         await page.evaluate('window.show("River","approved",true)');
         await page.getByText("Started", { exact: true }).waitFor();
-        expect(await page.locator("li").allTextContents()).toEqual(["Started", "Plan", "Read"]);
+        expect(await page.locator("li").allTextContents()).toEqual(["Started", "Plan", "Read", "Walk"]);
         await page.getByText("1 more task", { exact: true }).waitFor();
         await page.evaluate('window.show("River")');
         await page.getByText("River draft", { exact: true }).waitFor();
