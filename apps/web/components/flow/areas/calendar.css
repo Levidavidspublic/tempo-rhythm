@@ -302,9 +302,8 @@
   top: 2px;
   margin-inline-start: 8px;
   background: var(--tp-ground);
-  color: var(--tp-accent);
-  font-size: max(19px, 1.1875rem);
-  font-weight: 600;
+  color: var(--tp-ink-muted);
+  font-size: max(17px, 1.0625rem * var(--tf-scale, 1));
   z-index: 1;
 }
 .tf .cal-piece {
@@ -563,13 +562,6 @@
 .tf .cal .cal-tools .primary {
   min-height: 60px;
 }
-.tf .cal .cal-views {
-  padding-block: 0;
-}
-.tf .cal .cal-views button {
-  flex: 1 0 auto;
-  padding-inline: 4px;
-}
 .tf .cal .cal-tools .cal-unplanned {
   padding: 0 4px;
   line-height: 22px;
@@ -585,13 +577,21 @@
     gap: 2px 0;
   }
   .tf .cal .cal-tools h2 {
-    font-size: 1.125rem;
+    font-size: 1.5rem;
+    line-height: 1.1;
+  }
+  .tf .cal .cal-tools .cal-heading {
+    padding-block: 0;
+  }
+  .tf .cal .cal-views {
+    padding-block: 0;
   }
   .tf[data-screen="calendar"] .cal .cal-tools > button.primary {
     padding-inline: 4px;
     gap: 4px;
   }
   .tf .cal .cal-views button {
+    flex: 1 0 auto;
     padding-inline: 0;
   }
 }
@@ -603,6 +603,11 @@
   }
 }
 @media (max-width: 389px) {
+  /* A longer guide label wraps in its row without narrowing the date above. */
+  .tf .cal .cal-tools .help-link {
+    contain: inline-size;
+    line-height: 22px;
+  }
   .tf .cal .cal-tools:not(:has(.help-link)) .cal-views {
     grid-column: 1 / -1;
   }
@@ -611,6 +616,25 @@
   }
 }
 @media (min-width: 390px) and (max-width: 760px) {
+  /* The guide and unplanned actions share the second row with the four phone views. */
+  .tf .cal .cal-tools:has(.help-link) {
+    grid-template-columns: minmax(0, 1fr) 48px 48px 98px 78px;
+  }
+  .tf .cal .cal-tools:has(.help-link) .cal-views {
+    display: grid;
+    grid-template-columns: 1fr 1fr minmax(58px, 1fr) 1fr;
+  }
+  .tf .cal .cal-tools:has(.help-link) .cal-views button {
+    min-width: 44px;
+    padding: 0;
+    white-space: normal;
+    line-height: 22px;
+  }
+  .tf .cal .cal-tools:has(.help-link) :is(.cal-unplanned, .help-link) {
+    font-size: 17px;
+    padding: 0;
+    line-height: 22px;
+  }
   .tf .cal .cal-tools:not(:has(.help-link)) .cal-views {
     grid-column: 1 / -1;
     width: calc(100% - 122px);
