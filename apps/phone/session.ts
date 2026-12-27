@@ -1,7 +1,6 @@
 import type { createFlow, Proposal, Waiting } from "../../packages/core";
 import { LINES } from "../web/lib/ai/dose-lines";
 import { doseSentence } from "../web/lib/ai/dose";
-import { medicineSentences } from "../web/lib/ai/dose-sentences";
 import { concern, conversationDose, conversationRoute } from "../web/lib/ai/crisis";
 
 type Mode = "coach" | "capture";
@@ -196,10 +195,9 @@ export function createSession(phone: Phone) {
           const fixed = kind && doseSentence(kind,text);
           if (fixed) {
             update({answer:fixed, captureReply:fixed});
-            // Keep a standalone dose question local. Split mixed drafts with
-            // the same sentence boundaries as web Capture.
-            const parts = medicineSentences(text);
-            if (parts.length === 1 && parts[0].kind === "dose" && parts[0].text === text) return;
+            // Only short, unambiguous missed-dose statements need no review.
+            // Capture protects medicine sentences whole, including any errands.
+            if (/^(?:i )?(?:missed|forgot)(?: to take)? (?:my )?(?:pills?|meds?|medicine|medication|dose)[.!?]*$/i.test(normalized(text))) return;
           }
           const result = await flow.split(text);
           const answer = fixed || result.help || (result.proposals.length ?
