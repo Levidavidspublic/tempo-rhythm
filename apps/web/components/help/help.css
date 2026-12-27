@@ -6,7 +6,7 @@
   background: none;
   color: var(--tp-ink-muted);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
