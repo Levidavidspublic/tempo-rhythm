@@ -1,6 +1,6 @@
 appId: dev.tempoflow.desktop
 productName: Tempo Flow
-artifactName: Tempo-Flow-${version}.${ext}
+artifactName: Tempo-Flow-${version}-${arch}.${ext}
 copyright: Tempo Flow
 directories:
   output: linux/dist
