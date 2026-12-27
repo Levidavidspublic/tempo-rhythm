@@ -138,8 +138,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   function timeout() {
     clearTimeout(loading);
     loading = setTimeout(() => {
-      win.webContents.stop();
-      offline();
+      loading = undefined;
+      void probe();
     }, 15000);
   }
   function offline() {
@@ -362,7 +362,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       details.error !== "net::ERR_ABORTED" &&
       allowed(details.url)
     )
-      offline();
+      void probe();
   });
   web.on("render-process-gone", () => {
     dirty = false;
@@ -426,7 +426,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       details.statusCode >= 500 &&
       route.startsWith("/api/")
     )
-      offline();
+      void probe();
   });
   function persist() {
     store.window = win.getBounds();
