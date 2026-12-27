@@ -185,4 +185,4 @@ export type ChatError = {
 export type Send = (
   path: string,
   init: { method: "POST"; headers: Record<string, string>; body: string }
-) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>;

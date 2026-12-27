@@ -28,6 +28,10 @@ test("task writes use only the restored account and the web patch", async () => 
   });
   const first = session("one");
   if (first.status !== "approved") throw Error();
+  const access = first.account.access!;
+  for (const status of ["pending", "revoked"] as const) {
+    expect(() => tasksFor({ ...first, account: { ...first.account, access: { ...access, status } } })).toThrow();
+  }
   expect(() => tasksFor({ status: "restricted", account: first.account })).toThrow();
   expect(await tasksFor(session("two")).list()).toEqual([]);
   const tasks = tasksFor(first);
@@ -127,4 +131,52 @@ test("capture and coach keep fixed help intact and never accept a card on their 
   expect((await flow.split("Question")).help).toBe("Fixed help");
   expect((await flow.stuck({ taskId: "a" })).alone).toBe(true);
   expect(ops).toEqual(["split", "stuck"]);
+});
+
+test("web checks track core sources even without a package manifest", async () => {
+  const turbo = await Bun.file(new URL("../../turbo.json", import.meta.url)).json();
+  const web = await Bun.file(new URL("../../apps/web/package.json", import.meta.url)).json();
+  expect(turbo.globalDependencies).toContain("packages/core/**/*.ts");
+  expect(web.scripts.lint.split(/\s+/)).toContain("../../packages/core");
+});
+
+test("date-only deadlines stay local, a deadline today wins, then priority decides", () => {
+  const cal = calendar("America/New_York");
+  const day = "2026-12-28";
+  const opened = cal.at(day, "09:00");
+  const tasks: Task[] = [
+    { ...task, _id: "medium", doOn: day },
+    { ...task, _id: "high", priority: "high", doOn: day },
+    { ...task, _id: "due", doOn: "2026-12-30", dueOn: day, dueAt: Date.parse("2026-12-27T23:00Z"),
+      flexibility: "fixed" },
+    { ...task, _id: "tomorrow", dueOn: "2026-12-29", dueAt: cal.at(day, "18:00"), flexibility: "fixed" },
+  ];
+  const three = todayThree({ tasks, day, date: cal.date });
+  expect(three.map(t => t._id)).toEqual(["due", "high", "medium"]);
+  expect(three).toEqual(todayLists({ tasks, day, cal, opened, top: [] }).three);
+});
+
+test("an unlabelled access refusal stops retries but explicit approval errors survive", async () => {
+  for (const status of [401, 403]) {
+    const flow = createFlow(async () => ({ status, ok: false, json: async () => { throw Error(); } }), "UTC");
+    await expect(flow.openDay("2026-12-27")).rejects.toEqual({ code: "session", retryable: false });
+    await expect(flow.ask({ text: "Next?" })).rejects.toEqual({ code: "session", retryable: false });
+  }
+  const denied = createFlow(async () => ({
+    status: 403, ok: false, json: async () => ({ error: "approval" }),
+  }), "UTC");
+  await expect(denied.waiting()).rejects.toEqual({ code: "approval", retryable: false });
+});
+
+test("chat sends the last twenty turns in order and returns a structured error", async () => {
+  const history = Array.from({ length: 25 }, (_, i) => ({ role: "user" as const, content: String(i) }));
+  const error = { code: "provider", error: "Please try again." };
+  let body;
+  const flow = createFlow(async (_, init) => {
+    body = JSON.parse(init.body);
+    return { status: 502, ok: false, json: async () => error };
+  }, "UTC");
+  expect(await flow.ask({ text: "Next?", chatId: "chat", cards: true, history })).toEqual(error);
+  expect(body).toMatchObject({ history: history.slice(5), chatId: "chat", cards: true });
+  expect(history).toHaveLength(25);
 });
