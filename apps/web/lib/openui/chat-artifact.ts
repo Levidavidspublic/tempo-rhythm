@@ -21,8 +21,10 @@ export function cardsOf(text: string): Card[] {
   let at = 0;
   for (const raw of text.split("\n")) {
     const line = raw.replace(/\r$/, "");
-    const opener = /^(?:[ \t>]*|.*?(?=(?:`{3,}|~{3,})[ \t]*openui[ \t]*$))(`{3,}|~{3,})[ \t]*openui\b(.*)$/i.exec(line);
-    const words = opener ? line.slice(0, line.indexOf(opener[1])) : "";
+    // A standalone fence can have a program after it. An inline opener must end the line.
+    const opener = /^[ \t>]*(`{3,}|~{3,})[ \t]*openui\b(.*)$/i.exec(line)
+      ?? /((?<!`)`{3,}|(?<!~)~{3,})[ \t]*openui([ \t]*)$/i.exec(line);
+    const words = opener ? line.slice(0, opener.index) : "";
     if (opener) {
       // A card on one line has its end there too.
       const [first, whole] = opener[2].trimEnd().endsWith(opener[1]) ? [opener[2].trimEnd().slice(0, -opener[1].length), true] : [opener[2], false];
@@ -42,7 +44,16 @@ export function cardsOf(text: string): Card[] {
   }
   return cards;
 }
-const without = (text: string, cards: Card[]) => cards.reduceRight((out, { start, end }) => out.slice(0, start) + out.slice(end), text);
+function without(text: string, cards: Card[]) {
+  const parts: string[] = [];
+  let at = 0;
+  for (const card of cards) {
+    parts.push(text.slice(at, card.start));
+    at = card.end;
+  }
+  parts.push(text.slice(at));
+  return parts.join("");
+}
 /** A card without an end is no card. */
 export function withoutOpenCard(text: string): string {
   const open = cardsOf(text).filter((card) => !card.whole);
