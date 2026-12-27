@@ -26,17 +26,27 @@ revoke all on function public.executor_removed() from public,anon,authenticated;
 create trigger executor_removed after delete on public.connection_secrets
   for each row when (old.access_token_cipher is not null) execute function public.executor_removed();
 
+-- These migrations install no database scheduler. The minute tick (POST /api/flow/tick)
+-- calls cleanExecutor when the routes arrive. Each claim also removes expired rows.
 -- Server maintenance only. A claim schedules its own retry if the worker stops.
 create function public.executor_cleanup(op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
-declare stamp timestamptz := clock_timestamp(); batch jsonb;
+declare stamp timestamptz := clock_timestamp(); batch jsonb; expired integer;
 begin
+  -- Keep issued grants even when admission changes before the owner can save.
+  -- Allow time for catalog validation. Once claimed, a grant cannot become live.
+  if op='stage' then
+    insert into public.executor_retired(id,user_id,sealed,next_try)
+      values((a->>'staged')::uuid,(a->>'user')::uuid,a->>'sealed',stamp+interval '2 minutes');
+    return '{}';
+  end if;
   if op='finish' then
     delete from public.executor_retired where id in (select value::uuid from jsonb_array_elements_text(a->'ids'));
     return '{}';
   end if;
   if op is distinct from 'claim' then raise invalid_parameter_value; end if;
   delete from public.executor_retired where created_at <= stamp-interval '24 hours';
+  get diagnostics expired = row_count;
   with due as (
     select id from public.executor_retired where next_try<=stamp
     order by (id=(a->>'first')::uuid) desc,next_try,id limit 3 for update skip locked
@@ -45,11 +55,11 @@ begin
     from due where r.id=due.id returning r.*
   )
   select jsonb_agg(jsonb_build_object('id',r.id,'user',r.user_id,'sealed',r.sealed,
-    'current',s.access_token_cipher)) into batch
+    'current',s.access_token_cipher) order by (r.id=(a->>'first')::uuid) desc,r.next_try,r.id) into batch
     from claimed r left join public.connections c on c.user_id=r.user_id and c.deleted_at is null
       and c.provider='executor' and c.status in ('connected','needs_reauth','unavailable')
     left join public.connection_secrets s on s.connection_id=c.id and s.user_id=r.user_id and s.deleted_at is null;
-  return jsonb_build_object('rows',coalesce(batch,'[]'));
+  return jsonb_build_object('expired',expired,'rows',coalesce(batch,'[]'));
 end $$;
 revoke all on function public.executor_cleanup(text,jsonb) from public,anon,authenticated;
 
@@ -66,7 +76,7 @@ begin
    if op is distinct from 'disconnect' or not exists(
      select from public.account_gate g join auth.users person on person.id=g.user_id
      where g.user_id=u and person.email_verified and g.approval_status in ('pending','revoked')
-       and coalesce(g.is_active,true) and g.deleted_at is null and coalesce(g.legacy_convex_id,'') not like 'agent:%'
+       and (coalesce(g.is_active,true) or g.approval_status='revoked') and g.deleted_at is null and coalesce(g.legacy_convex_id,'') not like 'agent:%'
    ) then raise insufficient_privilege; end if;
    -- Agent accounts arrive in a later migration.
    if to_regclass('public.agent_accounts') is not null then
@@ -100,13 +110,21 @@ begin
    if op<>'commit' or p.used_at is null then raise insufficient_privilege; end if;
    update public.oauth_pending set deleted_at=stamp where id=p.id;
  end if;
+ if op in ('commit','refresh') then
+   delete from public.executor_retired where id=(a->>'staged')::uuid and user_id=u
+     and sealed=a->>'sealed' and tries=0;
+   if not found then raise no_data_found; end if;
+ end if;
  select * into c from public.connections where user_id=u and provider='executor' and deleted_at is null
    and status in ('connected','needs_reauth','unavailable') for update;
  select * into s from public.connection_secrets where user_id=u and connection_id=c.id and deleted_at is null;
  if op='disconnect' or op='commit' then
-   if s.access_token_cipher is not null then
-     insert into public.executor_retired(user_id,sealed) values(u,s.access_token_cipher) returning id into retired;
-   end if;
+   -- Queue every seal we clear, including connections already winding down.
+   -- Give the usable one priority in the immediate cleanup batch.
+   if s.access_token_cipher is not null then retired := gen_random_uuid(); end if;
+   insert into public.executor_retired(id,user_id,sealed)
+     select case when id=s.id then retired else gen_random_uuid() end,u,access_token_cipher
+     from public.connection_secrets where user_id=u and deleted_at is null and access_token_cipher is not null;
    update public.connection_secrets set access_token_cipher=null,refresh_token_cipher=null,deleted_at=stamp,
      updated_at=stamp where user_id=u and deleted_at is null;
    update public.connections set status='disconnected',deleted_at=stamp,updated_at=stamp
@@ -131,7 +149,7 @@ begin
  elsif op='reauth' then
    -- A late refusal of an older grant leaves the one saved since then connected.
    update public.connections set status='needs_reauth',updated_at=stamp where id=c.id and id=(a->>'id')::uuid
-     and (a->>'before' is null or s.access_token_cipher=a->>'before');
+     and s.access_token_cipher=a->>'before';
  else raise invalid_parameter_value;
  end if;
  return '{}';
