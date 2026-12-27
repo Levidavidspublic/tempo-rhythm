@@ -371,3 +371,30 @@ test("Hebrew emergency and following urgent question stay local even next to err
   expect(session.state().answer).toBe(LINES.emergency[1]);
   expect(calls).toBe(0);
 });
+
+for (const words of [
+  "missed my pill this morning, need to buy masking tape today, measure the wall",
+  "I forgot my pill and need to buy masking tape today",
+  "pick up clay, measure the shelf, forgot my meds",
+  "book the van but I missed my pill so call the studio",
+  "I missed my pill; collect the keys & return the drill",
+  "I missed my pill — post the parcel",
+  "שכחתי לקחת את התרופה ולקנות חלב",
+  "I missed my pill, should I take it now and pick up the prints?",
+]) {
+  test("Review keeps the complete medicine note once: " + words, async () => {
+    const calls: unknown[] = [];
+    const session = await setup(async (_,init) => {
+      const {op,text} = JSON.parse(init.body);
+      calls.push([op,text]);
+      return {ok:true,json:async () => ({proposals:[{...card,kind:"page",payload:{body:text}}],later:[]})};
+    });
+    session.write("capture",words);
+    const review = session.send("capture");
+    expect(session.state().captureReply).toContain(LINES.dose[/[א-ת]/.test(words) ? 1 : 0]);
+    await review;
+    await session.send("capture");
+    expect(calls).toEqual([["split",words]]);
+    expect(session.state().cards.map(c => [c.status,c.payload.body])).toEqual([["pending",words]]);
+  });
+}
