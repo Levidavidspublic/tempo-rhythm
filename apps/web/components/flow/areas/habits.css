@@ -40,15 +40,15 @@
   align-self: start;
   justify-self: start;
 }
-.tf :is(.habit-layout, .habit-row, .habits) small {
+.tf[data-tempo-flow] :is(.habit-layout, .habit-row, .habits) small {
   font-family: var(--tp-font-sans);
-  font-size: 0.9375rem;
+  font-size: max(1.0625rem, 0.88em);
 }
 .tf .habit-facts {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 }
 .tf .habit-facts > div {
-  padding: var(--tp-space-3);
+  padding-block: var(--tp-space-3);
   border-block-start: 1px solid var(--tp-line);
 }
 .tf .habit-group h2,
@@ -66,7 +66,6 @@
 .tf .habit-peek small {
   display: block;
   color: var(--tp-ink-muted);
-  font-size: 0.9375rem;
   line-height: 1.35;
 }
 .tf .habit-row .habit-name small {
@@ -88,17 +87,18 @@
   margin-block: var(--tp-space-3);
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--tp-space-1);
+  gap: var(--tp-space-1) 0;
 }
 .tf .habit-day {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--tp-space-1);
 }
 .tf .habit-dot {
   display: grid;
   place-items: center;
-  width: min(100%, 2.5rem);
+  width: min(90%, 2.5rem);
   flex: none;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -124,9 +124,12 @@
     padding-inline: 0;
     gap: var(--tp-space-2);
   }
-  .tf .habit-actions {
-    flex-direction: column-reverse;
-    gap: 0;
+  .tf .habit-row:has(.habit-actions > :nth-child(2)) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .tf .habit-row .habit-actions:has(> :nth-child(2)) {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -140,9 +143,6 @@
 }
 .tf .habit-layout > :is(aside, div) {
   min-width: 0;
-}
-.tf .habit-layout .habit-calendar {
-  gap: var(--tp-space-1) 0;
 }
 .tf .habit-layout .habit-calendar .habit-dot {
   width: min(2.4rem, 9vw);
@@ -169,5 +169,52 @@
 @media (max-width: 920px) {
   .tf[data-screen="goal"] .habit-layout > aside {
     order: -1;
+  }
+}
+
+/* Only the chosen journal entry expands. Today also uses the compact row. */
+.tf .habits .habit-group .habit-row[data-selected="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: start;
+  min-block-size: 52svh;
+  padding: var(--tp-space-6, 24px) clamp(16px, 3vw, 40px);
+  gap: var(--tp-space-4);
+  border-radius: 28px;
+}
+.tf .habits .habit-row[data-selected="true"] > svg {
+  width: clamp(5rem, 13svh, 8rem);
+  height: auto;
+}
+.tf .habits .habit-row[data-selected="true"] .habit-name small {
+  margin-block-start: var(--tp-space-2);
+  font: 500 clamp(1.75rem, 3vw, 2.75rem) / 1.15 var(--tp-font-serif);
+  color: var(--tp-ink);
+}
+.tf .habits .habit-row[data-selected="true"] .habit-actions {
+  justify-content: flex-start;
+  gap: var(--tp-space-4);
+  max-width: 100%;
+}
+
+/* Keep the current instruction and elapsed time ahead of the editor and log. */
+.tf .habit-layout > div > .stack:has(> h2[aria-live]),
+.tf .focus-layout > .hero:has(> .feature) {
+  min-block-size: 54svh;
+  justify-content: center;
+}
+.tf .habit-layout .stack > h2[aria-live],
+.tf .focus-layout .feature {
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  line-height: 1.1;
+  margin-block: var(--tp-space-4);
+}
+.tf .habit-layout .habit-group [aria-current="true"] .habit-name strong {
+  display: block;
+  font: 500 clamp(1.75rem, 3vw, 2.75rem) / 1.15 var(--tp-font-serif);
+}
+@media (max-width: 360px) {
+  .tf .habit-peek:has(.habit-calendar) {
+    padding-inline: var(--tp-space-1);
   }
 }
