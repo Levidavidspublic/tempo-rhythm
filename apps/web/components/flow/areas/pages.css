@@ -161,6 +161,19 @@
   padding-block: 0.75rem;
   color: var(--tp-ink-muted);
 }
+/* The shared checkbox uses grid. Reserve its own gutter so wrapped text
+   and inline Markdown stay together, without a second list marker. */
+.tf[data-tempo-flow] :is(.editor-head ~ .stack, .page-preview) .prose .task-list-item {
+  position: relative;
+  list-style: none;
+}
+.tf[data-tempo-flow] :is(.editor-head ~ .stack, .page-preview) .task-list-item input[type="checkbox"] {
+  position: absolute;
+  inset-inline-start: -1.5em;
+  inset-block-start: 0.3em;
+  margin: 0;
+  font: inherit;
+}
 /* Only the reading area scrolls, so Close remains reachable on phones. */
 .tf[data-tempo-flow] .page-preview {
   max-height: 58dvh;

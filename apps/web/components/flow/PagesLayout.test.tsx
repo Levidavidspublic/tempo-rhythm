@@ -106,6 +106,35 @@ test("the writing column reflows without separating handles from their blocks", 
     const openScreen = (screen: string) => page.evaluate(detail => {
       window.dispatchEvent(new CustomEvent("fixture-screen", { detail }));
     }, screen);
+    const checkPreview = async (container: string) => {
+      const row = page.locator(container).locator("li.task-list-item").first();
+      await row.waitFor();
+      const geometry = await row.evaluate(item => {
+        const box = item.querySelector("input")!.getBoundingClientRect();
+        const text = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        let node = text.nextNode();
+        while (node && !node.textContent?.trim()) node = text.nextNode();
+        const range = document.createRange();
+        range.selectNodeContents(node!);
+        const first = range.getClientRects()[0];
+        return {
+          marker: getComputedStyle(item).listStyleType,
+          beside: box.right <= first.left,
+          aligned: box.top < first.bottom && box.bottom > first.top,
+          fits: item.scrollWidth <= item.clientWidth,
+        };
+      });
+      expect(geometry).toEqual({ marker: "none", beside: true, aligned: true, fits: true });
+    };
+    await page.getByRole("button", { name: "Preview", exact: true }).press("Enter");
+    await checkPreview(".editor-head ~ .stack");
+    await openScreen("notes");
+    const peek = page.getByRole("button", { name: "Preview River walk" });
+    await peek.press("Enter");
+    await checkPreview(".page-preview");
+    await page.keyboard.press("Escape");
+    await page.locator(".page-preview").waitFor({ state: "hidden" });
+    expect(await peek.evaluate(el => document.activeElement === el)).toBe(true);
     await openScreen("run");
     const run = page.locator('[data-screen="run"] .prose');
     await run.locator("p").waitFor();
