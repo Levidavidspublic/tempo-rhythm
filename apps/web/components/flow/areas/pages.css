@@ -29,6 +29,10 @@
   text-align: center;
   pointer-events: none;
 }
+.tf[data-tempo-flow] .page-source textarea {
+  font-family: var(--tp-font-mono);
+  min-height: 12rem;
+}
 /* The same measure in the editable document and its read-only versions. */
 .tf[data-tempo-flow] :is(.page-paper .ProseMirror, .page-preview .prose, .editor-head ~ .stack .prose,
   .builder .prose, .builder textarea, .page-source textarea),
@@ -146,10 +150,6 @@
   min-height: 48px;
   padding-block: 0.75rem;
   color: var(--tp-ink-muted);
-}
-.tf[data-tempo-flow] .page-source textarea {
-  font-family: var(--tp-font-mono);
-  min-height: 12rem;
 }
 /* Only the reading area scrolls, so Close remains reachable on phones. */
 .tf[data-tempo-flow] .page-preview {

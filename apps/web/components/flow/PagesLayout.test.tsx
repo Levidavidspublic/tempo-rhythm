@@ -1,3 +1,4 @@
+import * as Bun from "bun";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +36,8 @@ test("the writing column reflows without separating handles from their blocks", 
   const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, args: ["--no-sandbox"] });
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
-    page.on("pageerror", error => console.error(error.message));
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: '<div class="tf" data-tempo-flow data-screen="page" style="display:block"><fieldset></fieldset></div>' }));
     await page.goto("http://localhost:3205/");
     await page.addStyleTag({ content: [
@@ -73,6 +75,7 @@ test("the writing column reflows without separating handles from their blocks", 
     await page.keyboard.press("ArrowDown");
     expect(await page.locator(".page-sheet > output").textContent()).toContain("position 2");
     expect(await page.locator(".page-grip").nth(1).evaluate(el => el === document.activeElement)).toBe(true);
+    expect(errors).toEqual([]);
   } finally {
     await browser.close();
   }
