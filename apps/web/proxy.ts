@@ -2,6 +2,7 @@ import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server
 import { betaRoute } from "./components/flow/routes";
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
+import { sessionForRequest } from "./lib/access/renew";
 import { isAccessAdmin, isAgent, readBetaIdentity } from "./lib/access/session";
 import { betaAccess, type BetaIdentity } from "./lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "./lib/insforge/server-session";
@@ -186,38 +187,49 @@ export async function betaProxy(
   if (pathname.startsWith("/_next")) {
     return reading && isBetaStaticAsset(pathname) ? NextResponse.next() : closed();
   }
-  if (signIn || pathname === "/privacy" || pathname === "/terms") {
-    if (!reading) return closed();
-    if (pathname !== "/sign-in") return NextResponse.next();
-    // Presentation only. Overwrite any client hint. Protected requests always recheck the gate.
-    const forwarded = new Headers(headers);
-    forwarded.set("x-tempo-beta-access", betaAccess(await read(request)));
-    const response = NextResponse.next({ request: { headers: forwarded } });
-    response.headers.set("cache-control", "private, no-store");
-    return response;
-  }
-
-  // Open sign-up. Someone who already has an account in this browser does not need the form.
-  if (pathname === "/sign-up") {
-    if (!reading) return closed();
-    const access = betaAccess(await read(request));
-    if (access === "approved") return closed();
-    const response =
-      access === "signed-out"
-        ? NextResponse.next()
-        : NextResponse.redirect(new URL("/sign-in", request.url));
-    response.headers.set("cache-control", "private, no-store");
-    return response;
-  }
-
-  const apiRequest = /^\/(?:api|trpc)(?:\/|$)/.test(pathname);
-  const identity = await read(request);
-  const access = betaAccess(identity);
   // Even a revoked account can clear its own cookies. Never dispatch a server action here.
   if (pathname === betaSignOutPath) {
     if (method !== "POST") return closed();
     return sameOriginSignOut(request) ? NextResponse.next() : new NextResponse(null, { status: 403 });
   }
+
+  let apply: ((response: NextResponse) => void) | undefined;
+  const session = () => sessionForRequest(request, read, (write) => {
+    apply = write;
+  });
+  const forward = () => apply ? { request: { headers: request.headers } } : undefined;
+  const finish = (response: NextResponse) => {
+    apply?.(response);
+    return response;
+  };
+  if (signIn || pathname === "/privacy" || pathname === "/terms") {
+    if (!reading) return closed();
+    if (pathname !== "/sign-in") return NextResponse.next();
+    // Presentation only. Overwrite any client hint. Protected requests always recheck the gate.
+    const status = betaAccess(await session());
+    const forwarded = new Headers(request.headers);
+    forwarded.set("x-tempo-beta-access", status);
+    const response = NextResponse.next({ request: { headers: forwarded } });
+    response.headers.set("cache-control", "private, no-store");
+    return finish(response);
+  }
+
+  // Open sign-up. Someone who already has an account in this browser does not need the form.
+  if (pathname === "/sign-up") {
+    if (!reading) return closed();
+    const access = betaAccess(await session());
+    if (access === "approved") return finish(closed());
+    const response =
+      access === "signed-out"
+        ? NextResponse.next(forward())
+        : NextResponse.redirect(new URL("/sign-in", request.url));
+    response.headers.set("cache-control", "private, no-store");
+    return finish(response);
+  }
+
+  const apiRequest = /^\/(?:api|trpc)(?:\/|$)/.test(pathname);
+  const identity = await session();
+  const access = betaAccess(identity);
   if (
     (pathname === ACCESS_PATH || pathname === ACCESS_ROUTE) &&
     method === "POST" &&
@@ -226,10 +238,10 @@ export async function betaProxy(
     // A server that listens on 127.0.0.1 sends the rewritten request through here once more.
     const response =
       pathname === ACCESS_ROUTE
-        ? NextResponse.next()
-        : NextResponse.rewrite(new URL(ACCESS_ROUTE, request.url));
+        ? NextResponse.next(forward())
+        : NextResponse.rewrite(new URL(ACCESS_ROUTE, request.url), forward());
     response.headers.set("cache-control", "private, no-store");
-    return response;
+    return finish(response);
   }
   if (access !== "approved") {
     // Someone who is signed in but not approved is not told that these screens exist.
@@ -242,7 +254,7 @@ export async function betaProxy(
           )
         : new NextResponse("Forbidden", { status: 403 });
     response.headers.set("cache-control", "no-store");
-    return response;
+    return finish(response);
   }
 
   // The same 404 as the admin's screen below gives it, for every method.
@@ -255,9 +267,9 @@ export async function betaProxy(
     (method === "POST" && BETA_API_POSTS.has(pathname)) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
-    const response = NextResponse.next();
+    const response = NextResponse.next(forward());
     response.headers.set("cache-control", "private, no-store");
-    return response;
+    return finish(response);
   }
   return closed();
 }
