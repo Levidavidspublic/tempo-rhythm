@@ -1,4 +1,3 @@
-import { WeekButton } from "../week/WeekButton";
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
@@ -195,12 +194,7 @@ function DayPlan({ day, children }: { day: string; children: ReactNode }) {
 
 export function Calendar() {
   const { screen, uid } = useFlow();
-  return screen === "plan" ? <PlanScreen /> : (
-    <>
-      <WeekButton key={uid} />
-      <Planner key={uid} EventEditor={EventEditor} />
-    </>
-  );
+  return screen === "plan" ? <PlanScreen /> : <Planner key={uid} EventEditor={EventEditor} />;
 }
 function PlanScreen() {
   const { day: today, id, cal } = useFlow();
