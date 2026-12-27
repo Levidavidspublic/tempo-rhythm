@@ -14,7 +14,7 @@ import {
 	type IpcMainInvokeEvent,
 	type WebContents,
 } from "electron";
-import electronUpdater from "electron-updater";
+import { autoUpdater } from "electron-updater";
 import { capturePage, firstStartPage, offlinePage, shortcutPage, updatePage } from "./pages";
 import { readStore, writeStore } from "./store";
 import type { ShellActions, ShellPlatform } from "./types";
@@ -27,8 +27,6 @@ import {
 	parseServerAddress,
 	pathFromTempoLink,
 } from "./urls";
-
-const { autoUpdater } = electronUpdater;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RELEASES = "https://github.com/Levidavidspublic/tempo-rhythm/releases";
