@@ -23,6 +23,11 @@ const live: Provider = {
   send: (url, init) => fetch(url, { ...init, cache: "no-store", redirect: "error" }),
 };
 
+// Different requests can renew the same stored grant. Keep their result only
+// until the last overlapping request has finished.
+type Renewal = { pending: number; refused: boolean; saved?: oauth.TokenSet };
+const renewals = new Map<string, Renewal>();
+
 export function executor(u: string, db: Rpc, provider = live) {
   const { env, send } = provider;
   const resource = publicHttpsUrl(env.EXECUTOR_MCP_URL);
@@ -118,22 +123,46 @@ export function executor(u: string, db: Rpc, provider = live) {
       code,
       codeVerifier: grant.verifier,
     });
-    const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
-      if (!(await session.listTools()).some((t) => t.name === "search"))
-        throw Error("No Executor catalog");
-    } finally {
-      session.close();
+      const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
+      try {
+        if (!(await session.listTools()).some((t) => t.name === "search"))
+          throw Error("No Executor catalog");
+      } finally {
+        session.close();
+      }
+      const saved = await store("commit", { hash, id: crypto.randomUUID(), sealed: await encode(grant, tokens) });
+      if (saved.error || saved.ok === false) throw Error("Reconnect");
+    } catch (error) {
+      await endGrant(grant, tokens);
+      throw error;
     }
-    await store("commit", { hash, id: crypto.randomUUID(), sealed: await encode(grant, tokens) });
   }
-  async function endGrant({ meta, client }: Grant, tokens: oauth.TokenSet) {
+  async function endGrant({ meta, client }: Grant, tokens: oauth.TokenSet, keep?: oauth.TokenSet) {
     const { revocationEndpoint } = meta;
     if (!revocationEndpoint) return { revoked: false };
-    const revoke = (token: string, tokenTypeHint: "refresh_token" | "access_token") =>
-      oauth.revokeToken(send, { token, tokenTypeHint, client, revocationEndpoint });
-    const refresh = !tokens.refreshToken || (await revoke(tokens.refreshToken, "refresh_token"));
-    return { revoked: (await revoke(tokens.accessToken, "access_token")) && refresh };
+    const controller = new AbortController();
+    const bounded: oauth.FetchLike = (url, init) => send(url, { ...init, signal: controller.signal });
+    const revoke = (token: string | undefined, tokenTypeHint: "refresh_token" | "access_token") =>
+      !token || token === keep?.refreshToken || token === keep?.accessToken ||
+      oauth.revokeToken(bounded, { token, tokenTypeHint, client, revocationEndpoint });
+    // Both requests share one deadline, even when the provider ignores cancellation.
+    const deadline = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => {
+      controller.abort();
+      deadline.resolve(false);
+    }, 1000);
+    try {
+      const ended = Promise.all([
+        revoke(tokens.refreshToken, "refresh_token"),
+        revoke(tokens.accessToken, "access_token"),
+      ]).then((results) => results.every(Boolean));
+      return { revoked: await Promise.race([ended, deadline.promise]) };
+    } catch {
+      return { revoked: false };
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function disconnect() {
     const { sealed } = await store("disconnect");
@@ -145,41 +174,51 @@ export function executor(u: string, db: Rpc, provider = live) {
     }
     return { revoked: false };
   }
-  async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
-    const { id, sealed } = await store("read");
-    const grant = await open<Stored>(sealed, "grant");
-    if (!resource || grant.resource !== resource || typeof id !== "string")
-      throw Error("Reconnect");
-    let { tokens } = grant;
-    if (grant.expires !== undefined && grant.expires < Date.now() + 30000) {
-      const refreshToken = tokens.refreshToken;
+  async function renew(grant: Stored, id: string, sealed: string) {
+    const round: Renewal = renewals.get(sealed) ?? { pending: 0, refused: false };
+    renewals.set(sealed, round);
+    round.pending++;
+    try {
+      const { refreshToken } = grant.tokens;
       if (!refreshToken) {
-        await store("reauth", { id });
+        round.refused = true;
         throw Error("Reconnect");
       }
-      tokens = await oauth.refreshTokens(send, {
+      const issued = await oauth.refreshTokens(send, {
         refreshToken,
         client: grant.client,
         tokenEndpoint: grant.meta.tokenEndpoint,
-        resource,
-      }).catch(async (error) => {
-        // Refused for good. A slow or broken network is tried again next time.
+        resource: grant.resource,
+      }).catch((error) => {
         if (error instanceof oauth.OAuthFlowError && (error.kind === "invalid_grant" || error.kind === "invalid_client"))
-          await store("reauth", { id });
+          round.refused = true;
         throw error;
       });
-      // Only a renewal saved against the same connection can start a session.
-      // End newly issued access if disconnect or another renewal finished first.
-      const issued = tokens;
-      tokens = { ...issued, refreshToken: issued.refreshToken ?? refreshToken };
+      const tokens = { ...issued, refreshToken: issued.refreshToken ?? refreshToken };
       try {
         const saved = await store("refresh", { id, before: sealed, sealed: await encode(grant, tokens) });
         if (saved.error || saved.ok === false) throw Error("Reconnect");
+        round.saved = tokens;
+        return tokens;
       } catch (error) {
-        await endGrant(grant, issued).catch(() => undefined);
+        await endGrant(grant, issued, round.saved ?? grant.tokens);
         throw error;
       }
+    } finally {
+      if (--round.pending === 0) {
+        renewals.delete(sealed);
+        if (round.refused && !round.saved) await store("reauth", { id, before: sealed });
+      }
     }
+  }
+  async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
+    const { id, sealed } = await store("read");
+    const grant = await open<Stored>(sealed, "grant");
+    if (!resource || grant.resource !== resource || typeof id !== "string" || typeof sealed !== "string")
+      throw Error("Reconnect");
+    const tokens = grant.expires !== undefined && grant.expires < Date.now() + 30000
+      ? await renew(grant, id, sealed)
+      : grant.tokens;
     const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
       return await work(session, id);
