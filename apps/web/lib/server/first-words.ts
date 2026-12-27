@@ -6,6 +6,12 @@ async function receipt(u: string, op: "read" | "accept") {
   return rpc("first_words", { u, op, v: VERSION });
 }
 
+export class NoticeRequired extends Error {
+  constructor() {
+    super("Review how AI works before you send this message.");
+  }
+}
+
 export const firstWordsStore = {
   read: (u: string) => receipt(u, "read"),
   write: (u: string) => receipt(u, "accept"),
