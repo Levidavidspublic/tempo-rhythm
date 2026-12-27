@@ -73,6 +73,7 @@ function Preferences() {
           }}
           defaultValue={prefs.theme}
         />
+        <p className="quiet">This device keeps its own theme.</p>
         <Select
           name="week"
           label="Week starts on"
