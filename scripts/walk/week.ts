@@ -3,7 +3,7 @@ import type { AreaStep } from "../tempo-walk";
 
 export const steps: AreaStep[] = [{
   name: "pause, reload, accept and restore the week",
-  async run({ user, other, rows, page, flow, button, api }) {
+  async run({ width, user, other, rows, page, flow, button, api }) {
     const title = "Draw the garden path";
     const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
       values(${user.id},${title},'todo','high',1,1) returning id`;
@@ -11,6 +11,19 @@ export const steps: AreaStep[] = [{
     const dialog = page.getByRole("dialog");
     const click = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
     await button("Plan my week").click();
+    async function clearOfDock(name: string) {
+      if (width !== 390) return;
+      const action = dialog.getByRole("button", { name, exact: true });
+      await action.evaluate(el => el.scrollIntoView({ block: "end" }));
+      const dock = await page.locator(".dock").boundingBox();
+      const bounds = await action.boundingBox();
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(dock!.y);
+      expect(bounds!.y).toBeGreaterThanOrEqual(0);
+      console.log("Week", name, "bottom", bounds!.y + bounds!.height, "dock", dock!.y);
+      await page.mouse.click(36, dock!.y + 22);
+      await expect(action).toBeVisible();
+    }
+    await clearOfDock("Normal");
     await click("Normal");
     await expect(dialog.getByText("What is left over?")).toBeVisible();
     const open = await api("week", "week.open");
@@ -28,6 +41,8 @@ export const steps: AreaStep[] = [{
     await click("See priorities");
     await click("See the week");
     await expect(dialog.getByText(title, { exact: true })).toBeVisible();
+    expect((await api("week", "week.open")).data.saved).toBeNull();
+    await clearOfDock("Accept");
     expect((await api("week", "week.open")).data.saved).toBeNull();
     await click("Accept");
     await expect(dialog.getByText("Your accepted week")).toBeVisible();
