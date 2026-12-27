@@ -36,7 +36,7 @@ export function Mascot({ pose = "steady" }: { pose?: "steady" | "leaning" | "res
 }
 
 const groups = {
-  today: ["today", "weekly", "daily", "journal", "insights", "activity", "notifications", "dump"],
+  today: ["today", "dashboard", "weekly", "daily", "journal", "insights", "activity", "notifications", "dump"],
   tasks: [
     "tasks",
     "priority",
