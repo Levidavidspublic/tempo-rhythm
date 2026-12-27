@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as nextHeaders from "next/headers";
 import { type NextFetchEvent, NextRequest } from "next/server";
+import { createElement } from "react";
+import { renderToReadableStream } from "react-dom/server";
+import { ComingSoon } from "../components/coming-soon/ComingSoon";
 import proxy from "../proxy";
 import * as session from "./access/session";
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
@@ -47,7 +51,31 @@ describe.serial("self-host entry", () => {
     }
   });
 
-  for (const production of ["tempoflow.dev", "www.tempoflow.dev", "live.test"]) {
+  const productionHosts = ["tempoflow.dev", "www.tempoflow.dev", "one.test", "live.test"];
+
+  test("the landing enables all three sign-in links only away from production", async () => {
+    const headers = spyOn(nextHeaders, "headers");
+    try {
+      async function landing(host: string, forwarded: string) {
+        headers.mockResolvedValue(new Headers({ host, "x-forwarded-host": forwarded }));
+        const page = createElement(ComingSoon, { trialHref: "/checkout" });
+        return new Response(await renderToReadableStream(page)).text();
+      }
+
+      const own = await landing(local, local);
+      expect(own.match(/href="\/sign-in"/g)).toHaveLength(3);
+      for (const production of productionHosts) {
+        for (const html of [await landing(production, local), await landing(local, production)]) {
+          expect(html.match(/href="\/sign-in"/g) ?? []).toHaveLength(0);
+          expect(html.match(/<button[^>]* disabled=""[^>]*>Beta tester\? Sign in/g)).toHaveLength(3);
+        }
+      }
+    } finally {
+      headers.mockRestore();
+    }
+  });
+
+  for (const production of productionHosts) {
     test(`${production} stays launch-only in any host source`, async () => {
       for (const [host, forwarded, url] of [
         [production, local, local],
