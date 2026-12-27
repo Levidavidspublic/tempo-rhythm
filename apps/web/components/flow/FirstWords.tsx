@@ -1,0 +1,89 @@
+"use client";
+
+import { useContext, useEffect, useState, type ReactNode } from "react";
+import { TERMS, VERSION } from "../../lib/first-words";
+import { checkNotice, NoticeOwner } from "../../lib/first-words-client";
+import { Button } from "./ui";
+
+export function ReturnToNotice() {
+  const owner = useContext(NoticeOwner);
+  return owner === "" ? <a href="#first-words">Review how AI works</a> : null;
+}
+
+export function FirstWords({ owner, children }: { owner: string; children: ReactNode }) {
+  const [state, set] = useState<"checking" | "ask" | "saving" | "error" | "open" | "manual">("checking");
+  const [review, setReview] = useState(false);
+  // Only a preference to stay offline from AI, never authority to send.
+  const key = `tempo:manual:${owner}:${VERSION}`;
+
+  useEffect(() => {
+    let active = true;
+    void checkNotice(owner).then(
+      (yes) => {
+        if (!active) return;
+        let manual = false;
+        try { manual = sessionStorage.getItem(key) === "1"; } catch { /* Ask again. */ }
+        set(yes ? "open" : manual ? "manual" : "ask");
+      },
+      () => { if (active) set("error"); }
+    );
+    return () => { active = false; };
+  }, [owner, key]);
+
+  useEffect(() => {
+    function navigate() {
+      if (location.hash === "#manual" && (state === "ask" || state === "error")) {
+        try { sessionStorage.setItem(key, "1"); } catch { /* This visit only. */ }
+        set("manual");
+        setReview(false);
+      } else if (location.hash === "#first-words" && state === "manual") {
+        setReview(true);
+        set("ask");
+      } else return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, [key, state]);
+
+  async function accept() {
+    set("saving");
+    if (await checkNotice(owner, true).catch(() => false)) {
+      set("open");
+      setReview(false);
+    } else set("error");
+  }
+
+  const inside = state === "open" || state === "manual";
+  return (
+    <>
+      {(inside || review) && (
+        <div hidden={!inside}>
+          <NoticeOwner.Provider value={state === "open" ? owner : ""}>{children}</NoticeOwner.Provider>
+        </div>
+      )}
+      {!inside && (
+        <div className="tf auth" data-tempo-flow="" lang="en" dir="ltr">
+          <main style={{ width: "min(100%, 38rem)", fontSize: "1.125rem", lineHeight: 1.5 }}>
+            {state === "checking" ? <output>Checking your account…</output> : (
+              <>
+                <h1>Before you use AI</h1>
+                <p>The Coach uses AI. It can be wrong. It is not a doctor or an emergency service.</p>
+                <p>What you write to the Coach goes to DeepInfra in the United States, along with the tasks and pages it needs. DeepInfra runs the AI model.</p>
+                <p><a href="https://deepinfra.com/terms" target="_blank" rel="noopener noreferrer" className="underline">{TERMS}</a></p>
+                <p>If you use your own AI key, your words go to the company that issued it.</p>
+                <p>You can write pages, manage tasks and plan your day without AI. You can review this choice in Settings → Privacy.</p>
+                <p>Read the <a href="/privacy" className="underline">privacy policy</a>. To delete your account and its contents, go to Settings → Privacy → Delete my account.</p>
+                {state === "error" && <p role="alert">We couldn’t confirm your choice. Reload this page or try again.</p>}
+                <Button className="primary" disabled={state === "saving"} disabledReason="Saving your choice" onClick={accept}>
+                  {state === "saving" ? "Saving…" : "I understand"}
+                </Button>
+                {state !== "saving" && <a href="#manual" className="underline">Continue without AI</a>}
+              </>
+            )}
+          </main>
+        </div>
+      )}
+    </>
+  );
+}
