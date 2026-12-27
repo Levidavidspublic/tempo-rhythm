@@ -466,7 +466,7 @@
   display: inline-block;
   width: 30px;
   height: 30px;
-  background: var(--tp-indigo);
+  background: var(--tp-seal);
   mask: url("./art/tempo-seal.svg") center / contain no-repeat;
 }
 .tf.gateway .tp-auth-card__title::before,
@@ -1963,8 +1963,8 @@
   margin-block: 7px;
   overflow: visible;
   clip-path: inset(-8px -9px);
-  background: linear-gradient(var(--tp-wood), var(--tp-wood-dark));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tp-wood-dark) 80%, var(--tp-ink)), inset 0 2px 1px -1px var(--tp-edge-light);
+  background: linear-gradient(var(--tp-sunken), var(--tp-line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tp-line) 80%, var(--tp-ink)), inset 0 2px 1px -1px var(--tp-edge-light);
 }
 .tf [data-slot="progress-indicator"] { position: relative; background: transparent; }
 .tf [data-slot="progress-indicator"]::after {
@@ -1976,7 +1976,7 @@
   background: var(--tp-accent);
   box-shadow: var(--tp-shadow-fill);
 }
-[data-zen-theme="dark"].tf [data-slot="progress-indicator"]::after { background: var(--tp-accent-wash); }
+[data-zen-theme="dark"].tf [data-slot="progress-indicator"]::after { background: var(--tp-accent); }
 /* Nothing in the Workspace moves in a rhythm. What waits comes up once and stands still. */
 .tf [data-slot="progress"][data-state="indeterminate"] > [data-slot="progress-indicator"] {
   animation: tp-float 240ms var(--ease) 1;

@@ -179,10 +179,10 @@
   border-radius: 5px;
   box-shadow: var(--tp-shadow-card);
   background:
-    repeating-linear-gradient(to bottom, var(--tp-wood-dark) 0 2px, transparent 2px 96px),
-    repeating-linear-gradient(to bottom, var(--tp-wood-dark) 0 1px, transparent 1px 24px) right /
+    repeating-linear-gradient(to bottom, var(--tp-ink-muted) 0 2px, transparent 2px 96px),
+    repeating-linear-gradient(to bottom, var(--tp-ink-muted) 0 1px, transparent 1px 24px) right /
     55% 100% no-repeat,
-    linear-gradient(to right, var(--tp-wood-dark), var(--tp-wood) 22% 78%, var(--tp-wood-dark));
+    linear-gradient(to right, var(--tp-line), var(--tp-sunken) 22% 78%, var(--tp-line));
 }
 .tf .cal-hour {
   position: absolute;
