@@ -444,3 +444,75 @@ for (const zone of ["Pacific/Kiritimati","America/Los_Angeles","Asia/Kathmandu"]
     }
   });
 }
+
+for (const kind of ["event","block"] as const) {
+  test("Capture keeps ongoing and past " + kind + " words across Review, Reload and delayed Accept", async () => {
+    const midnight = new Date(2028,0,1).getTime();
+    setSystemTime(midnight);
+    try {
+      const timed = (title:string, startsAtMs:number, endsAtMs?:number):Proposal =>
+        ({...card,id:title,title,kind,payload:{title,startsAtMs,endsAtMs}});
+      const proposals = [timed("Pottery fair",midnight-60000,midnight+60000),
+        timed("Repair visit",midnight-60000,midnight),timed("Dentist",midnight-1),
+        timed("Market",midnight+1,midnight+2),card];
+      const calls:string[] = [];
+      const s = createSession({
+        async request(){},async verify(){return true;},async start(){},async today(){return [];},
+        async tick(){},async signOut(){},async resume(){return true;},
+        async waiting(){return {proposals};},
+        flow:createFlow(async (_,init) => {
+          const {op,id,payload} = JSON.parse(init.body);
+          calls.push(op);
+          const original = proposals.find(p => p.id === id);
+          const status = op === "proposals.accept" ? "accepted" : op === "proposals.undo" ? "undone" : "rejected";
+          return {ok:true,json:async () => op === "split" ? {proposals,later:[]} :
+            {proposal:{...original,title:payload?.title ?? original?.title,status}}};
+        },"UTC"),
+      });
+      await s.resume();
+      const words = "I forgot my pill. Pottery fair, repair visit, dentist, market and buy tape";
+      s.write("capture",words);
+      await s.send("capture");
+      expect(s.state().captureReply).toContain(LINES.dose[0]);
+      expect(s.state().cards.map(c => c.title)).toEqual(proposals.map(p => p.title));
+      s.edit("Pottery fair","Clay fair");
+      await s.refresh();
+      expect(s.state().cards[0].edit).toBe("Clay fair");
+      expect(calls).toEqual(["split"]);
+      setSystemTime(midnight+2);
+      for (const id of ["Repair visit","Dentist","Market"]) {
+        await s.decide(id,"accept");
+        expect(s.state().error).toContain("time has passed");
+        expect(s.state().cards.find(c => c.id === id)?.status).toBe("pending");
+      }
+      expect(s.state().capture).toBe(words);
+      await s.decide("Pottery fair","accept");
+      expect(s.state().cards[0].title).toBe("Clay fair");
+      await s.decide("Pottery fair","undo");
+      await s.decide("Market","reject");
+      expect(calls).toEqual(["split","proposals.accept","proposals.undo","proposals.reject"]);
+    } finally {setSystemTime();}
+  });
+}
+
+test("a captured multi-day event remains current until its exclusive local end date", async () => {
+  const end = new Date(2028,0,2).getTime();
+  const fair = {...card,kind:"event",payload:{title:"Fair",startDate:"2027-12-31",endDate:"2028-01-02"}};
+  const calls:string[] = [];
+  try {
+    for (const now of [end-1,end]) {
+      setSystemTime(now);
+      const s = await setup(async (_,init) => {
+        const {op} = JSON.parse(init.body);
+        calls.push(op);
+        return {ok:true,json:async () => op === "split" ? {proposals:[fair],later:[]} :
+          {proposal:{...fair,status:"accepted"}}};
+      });
+      s.write("capture","Fair");
+      await s.send("capture");
+      await s.decide(card.id,"accept");
+      expect(s.state().cards[0]?.status).toBe(now < end ? "accepted" : "pending");
+    }
+    expect(calls).toEqual(["split","proposals.accept","split"]);
+  } finally {setSystemTime();}
+});
