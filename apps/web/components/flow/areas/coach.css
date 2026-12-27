@@ -190,6 +190,11 @@
 }
 /* HelpDoor sets compact inline sizes in the shared thread. */
 .tf[data-tempo-flow] .coach-row button:has(.help-suffix) {
+  /* Reserve the action targets first. Let the words wrap within Help. */
+  flex: 1 1 48px;
+  max-width: max-content;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
   font-size: var(--coach-label) !important;
   min-height: 48px !important;
   color: var(--tp-ink-muted);
@@ -213,8 +218,12 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+.tf[data-tempo-flow] .coach-row label {
+  display: flex;
+  align-items: center;
+}
 .tf[data-tempo-flow] .coach-row [role="combobox"] {
-  border-radius: 4px;
+  border-radius: 99px;
   width: auto;
 }
 .tf[data-tempo-flow] .coach-row input[hidden] {
@@ -271,9 +280,29 @@
     overflow-wrap: anywhere;
   }
 }
+@container (max-width: 300px) {
+  /* Stack the chevron below the effort name to leave room for Help. */
+  .tf[data-tempo-flow] .coach-row label {
+    max-width: 58px;
+  }
+  .tf[data-tempo-flow] .coach-row [role="combobox"] {
+    flex-direction: column;
+    justify-content: center;
+    padding: 0;
+  }
+  .tf[data-tempo-flow] .coach-row button:has(.help-suffix) {
+    padding-inline: 0 !important;
+  }
+}
 @container (max-width: 335px) {
-  .tf[data-tempo-flow] .coach-row .help-suffix {
-    display: none;
+  .tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+    padding-inline: 6px;
+  }
+  /* Preserve the short Help door on compact, short phones. */
+  @media (max-height: 640px) {
+    .tf[data-tempo-flow] .content .coach-row .help-suffix {
+      display: none;
+    }
   }
   .tf[data-tempo-flow] .coach-space .coach-head h1 {
     font-size: 2rem;

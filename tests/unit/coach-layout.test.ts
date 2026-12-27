@@ -62,6 +62,47 @@ test("Coach gives the conversation room and keeps its controls reachable", async
       expect(await space.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await box.fill("");
     }
+    for (const [width, panel] of [[390, false], [320, false], [380, true]] as const) {
+      await page.setViewportSize({ width: panel ? 1280 : width, height: 844 });
+      await page.locator("fieldset").evaluate((el, panel) => {
+        el.classList.toggle("side-coach", panel);
+        el.style.width = panel ? "380px" : "auto";
+      }, panel);
+      for (const night of [false, true]) {
+        for (const large of [true, false]) {
+          await page.locator(".tf").evaluate((el, { night, large, panel }) => {
+            el.dataset.zenTheme = night ? "dark" : "light";
+            el.dataset.large = el.dataset.reading = String(large);
+            el.style.paddingInline = panel ? "0" : "23px";
+          }, { night, large, panel });
+          const row = page.locator(".coach-row");
+          const controls = await row.locator("button").evaluateAll(buttons => buttons.map(button => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return {
+              x, width, height, center: y + height / 2,
+              size: parseFloat(getComputedStyle(button).fontSize),
+              fits: button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight,
+            };
+          }));
+          expect(controls).toHaveLength(4);
+          const [add, , , send] = controls;
+          expect(send.center).toBeCloseTo(add.center, 0);
+          expect(Math.min(send.width, send.height)).toBeGreaterThanOrEqual(60);
+          for (let i = 1; i < controls.length; i++) {
+            expect(controls[i].x).toBeGreaterThanOrEqual(controls[i - 1].x + controls[i - 1].width);
+          }
+          for (const control of controls) {
+            expect(Math.min(control.width, control.height)).toBeGreaterThanOrEqual(48);
+            expect(control.size).toBeGreaterThanOrEqual(large ? 20 : 17);
+            expect(control.fits).toBe(true);
+            expect(control.center).toBeCloseTo(add.center, 0);
+          }
+          const help = row.getByRole("button", { name: "Help is available" });
+          expect((await help.innerText()).replace(/\s+/g, " ")).toBe("Help is available");
+          expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+      }
+    }
   } finally {
     await browser.close();
   }
