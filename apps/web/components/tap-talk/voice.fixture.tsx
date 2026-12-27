@@ -24,9 +24,16 @@ const talk = createTalk({
 
 async function mount() {
   await talk.tap();
-  talk.choose("Skip");
-  first = false;
-  void talk.tap();
+  if (document.title === "Playback") {
+    for (const event of ["playing", "idle", "unavailable"] as const) {
+      window.addEventListener(event, () => talk.playback(event));
+    }
+    window.addEventListener("confirmed", () => talk.confirmedDone());
+  } else {
+    talk.choose("Skip");
+    first = false;
+    void talk.tap();
+  }
   createRoot(document.body).render(
     <VoiceScreen talk={talk} onType={() => { document.title = "Typing"; }} />
   );

@@ -39,6 +39,19 @@ test("listening, keyboard stop and return to typing", async () => {
       await page.getByText("Type instead").click();
       expect(await page.title()).toBe("Typing");
       await page.close();
+      const playback = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+      await playback.setContent("<!doctype html><title>Playback</title><body></body>");
+      await playback.addStyleTag({ content: css });
+      await playback.addScriptTag({ content: bundle.stdout.toString() });
+      await playback.getByText("Start with voice next time?").waitFor({ timeout: 3000 });
+      for (const [event, mood] of [["playing","talking"], ["idle","idle"], ["confirmed","happy"], ["unavailable","resting"]]) {
+        await playback.evaluate(event => window.dispatchEvent(new Event(event)), event);
+        expect(await playback.locator(".voice-meter").getAttribute("data-mood")).toBe(mood);
+        expect(await playback.evaluate(() => document.getAnimations().length)).toBe(0);
+      }
+      await playback.getByRole("button", { name: "Skip" }).click();
+      expect(await playback.getByText("Start with voice next time?").count()).toBe(0);
+      await playback.close();
     }
   } finally {
     await browser.close();

@@ -125,3 +125,29 @@ test("mood follows permission, mic, processing and real player signals only", as
   expect(talk.getSnapshot().mood).toBe("resting");
   expect(talk.getSnapshot().reply).toBeTruthy();
 });
+
+test("revoking approval while transcribing clears prior owner state and never speaks", async () => {
+  const { ports, talk, spoken } = setup();
+  await talk.tap();
+  talk.choose("Voice");
+  ports.transcribe = async () => {
+    ports.approved = () => false;
+    return "Not current";
+  };
+  await talk.tap();
+  expect(talk.getSnapshot().transcript).toBe("");
+  expect(talk.getSnapshot().reply).toBe("");
+  expect(talk.getSnapshot().preference).toBeUndefined();
+  expect(spoken).toEqual([]);
+});
+
+test("incomplete checked chunks never go to playback", async () => {
+  const { ports, talk, spoken } = setup();
+  ports.checkedReply = async (_, emit) => {
+    emit("Not finished");
+    emit(" yet. Next");
+    emit(" one!");
+  };
+  await talk.tap();
+  expect(spoken).toEqual(["Not finished yet.", "Next one!"]);
+});
