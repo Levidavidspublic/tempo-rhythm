@@ -13,15 +13,15 @@
   }
 }
 .tf-page {
-  --tf-glass: rgba(251, 249, 244, 0.58);
-  --tf-glass-low: rgba(251, 249, 244, 0.66);
-  --tf-rim: rgba(255, 255, 255, 0.75);
-  --tf-gleam: rgba(255, 255, 255, 0.85);
-  --tf-cast: rgba(31, 58, 95, 0.35);
-  --tf-hair: rgba(28, 27, 25, 0.08);
-  --tf-sea: rgba(224, 231, 238, 0.9);
-  --tf-sea-low: rgba(224, 231, 238, 0.55);
-  --tf-glow: rgba(247, 243, 234, 0.97);
+  --tf-glass: color-mix(in srgb, var(--tp-paper) 58%, transparent);
+  --tf-glass-low: color-mix(in srgb, var(--tp-paper) 66%, transparent);
+  --tf-rim: color-mix(in srgb, var(--tp-highlight) 75%, transparent);
+  --tf-gleam: color-mix(in srgb, var(--tp-highlight) 85%, transparent);
+  --tf-cast: color-mix(in srgb, var(--tp-shade) 35%, transparent);
+  --tf-hair: color-mix(in srgb, var(--tp-ink) 8%, transparent);
+  --tf-sea: color-mix(in srgb, var(--tp-accent-wash) 90%, transparent);
+  --tf-sea-low: color-mix(in srgb, var(--tp-accent-wash) 55%, transparent);
+  --tf-glow: color-mix(in srgb, var(--tp-ground) 97%, transparent);
   --tf-band: var(--tp-accent);
   --tf-on-band: var(--tp-ground);
   --tf-on-band-low: var(--tp-ground);
@@ -32,11 +32,11 @@
     --tf-glass-low: var(--tp-glass);
     --tf-rim: var(--tp-line);
     --tf-gleam: transparent;
-    --tf-cast: rgba(0, 0, 0, 0.6);
+    --tf-cast: color-mix(in srgb, var(--tp-shade) 60%, transparent);
     --tf-hair: var(--tp-line);
     --tf-sea: var(--tp-accent-wash);
     --tf-sea-low: var(--tp-paper);
-    --tf-glow: rgba(242, 236, 226, 0.14);
+    --tf-glow: color-mix(in srgb, var(--tp-ink) 14%, transparent);
     --tp-wave-light: var(--tp-wave-wash);
     --tf-band: var(--tp-accent-wash);
     --tf-on-band: var(--tp-ink);

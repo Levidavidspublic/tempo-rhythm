@@ -1,3 +1,4 @@
+import { tempoV3Colors, tempoV3ColorsDark } from "@tempo/ui/theme";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { headers } from "next/headers";
@@ -50,8 +51,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F3EEE4" },
-    { media: "(prefers-color-scheme: dark)", color: "#161412" },
+    { media: "(prefers-color-scheme: light)", color: tempoV3Colors.ground },
+    { media: "(prefers-color-scheme: dark)", color: tempoV3ColorsDark.ground },
   ],
 };
 
