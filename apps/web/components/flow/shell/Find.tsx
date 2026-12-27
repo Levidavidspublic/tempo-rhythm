@@ -164,9 +164,8 @@ function Finder({
   return (
     <>
       <Command label="Find a screen, task or page" shouldFilter={false}>
-        <CommandInput ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={search} />
+        <CommandInput autoComplete="off" ref={input} placeholder="Find a screen, task or page" value={query} onValueChange={search} />
         <CommandList>
-          {!term && results}
           {screens.length > 0 && (
             <CommandGroup heading="Screens">
               {screens.map((key) => (
@@ -177,7 +176,7 @@ function Finder({
               ))}
             </CommandGroup>
           )}
-          {term && results}
+          {results}
         </CommandList>
       </Command>
       {!items ? (
