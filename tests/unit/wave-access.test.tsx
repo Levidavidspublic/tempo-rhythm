@@ -632,6 +632,8 @@ describe("the screen", () => {
     expect(draw(createElement(PersonLine, { person: unproven, busy: false, change }))).toContain("Approved. Gets in once the email is checked");
     expect(line("waiting", id)).toMatch(/Waiting · Signed up .*24 Dec, 10:05.*Approve .*Decline /s);
     expect(line("approved", null)).toMatch(/Approved\. Gets in at sign-up · Joined the list/);
+    expect(line("approved", null)).toContain("Remove address");
+    expect(line("waiting", id)).not.toContain("Remove address");
     expect(line("approved", id)).not.toContain(">Approve<");
     expect(line("declined", id)).not.toContain(">Decline<");
   });

@@ -1,11 +1,11 @@
 /**
  * Saves a coming-soon join to InsForge `waitlist_signups`.
- * Uses the public anon key. The table policy accepts only a pending row.
+ * Only the server saves a pending row.
  */
 
 export type WaitlistEnv = {
   url?: string;
-  anonKey?: string;
+  apiKey?: string;
 };
 
 export type WaitlistSaveResult =
@@ -17,11 +17,11 @@ type WaitlistFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 const TABLE_PATH = "/api/database/records/waitlist_signups";
 
-/** Names of the public settings that are missing. Never returns a value. */
+/** Names of the server settings that are missing. Never returns a value. */
 export function missingWaitlistEnv(env: WaitlistEnv): string[] {
   const missing: string[] = [];
   if (!env.url?.trim()) missing.push("NEXT_PUBLIC_INSFORGE_URL");
-  if (!env.anonKey?.trim()) missing.push("NEXT_PUBLIC_INSFORGE_ANON_KEY");
+  if (!env.apiKey?.trim()) missing.push("INSFORGE_API_KEY");
   return missing;
 }
 
@@ -43,8 +43,8 @@ export async function saveWaitlistSignup(
 ): Promise<WaitlistSaveResult> {
   if (missingWaitlistEnv(env).length > 0) return { result: "not_configured" };
   const url = recordsUrl(env.url ?? "");
-  const anonKey = env.anonKey?.trim();
-  if (!url || !anonKey) return { result: "unavailable" };
+  const apiKey = env.apiKey?.trim();
+  if (!url || !apiKey) return { result: "unavailable" };
 
   try {
     const response = await fetchImpl(url, {
@@ -52,10 +52,8 @@ export async function saveWaitlistSignup(
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
       headers: {
-        // InsForge routes x-api-key to admin authentication before anonymous access.
-        Authorization: `Bearer ${anonKey}`,
+        "x-api-key": apiKey,
         "Content-Type": "application/json",
-        // Anon may insert a pending row and may not read the table back.
         Prefer: "return=minimal",
       },
       body: JSON.stringify([{ email, source: "coming-soon", approved: false }]),
