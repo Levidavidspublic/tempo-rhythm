@@ -903,10 +903,13 @@
     visibility: hidden;
     pointer-events: none;
   }
-  /* A solid foot keeps even scrolled actions out of the former Today target. */
+  /* Allow 2px for fractional scroll positions above the 64px dock. */
   @media (width < 40rem) {
     .tf .workspace-panes [role="dialog"][data-slot="dialog-content"]:has(> [data-slot="dialog-header"]) {
-      border-bottom: calc(64px + env(safe-area-inset-bottom)) solid var(--tp-floating);
+      --dock-clearance: calc(66px + env(safe-area-inset-bottom));
+      /* Keep the original 90dvh for the form where the viewport allows. */
+      max-height: min(100dvh, 90dvh + var(--dock-clearance));
+      border-bottom: var(--dock-clearance) solid var(--tp-floating);
     }
   }
   .tf .dock button {
