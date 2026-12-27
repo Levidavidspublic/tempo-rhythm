@@ -1,12 +1,12 @@
 // Uploads (contract P07): decide what a file is and get its text. Pure, no I/O.
 // TXT and Markdown are read. Images are kept as a "not read yet" source (P1 reads them).
-// PDF and Word: no parser has passed the licence rule yet, so they get a plain "not supported yet".
+// Confirmed PDFs use the asynchronous server reader before this synchronous fallback.
 // The raw file is never kept: callers store only the name, type, size and the text.
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_NAME_CHARS = 200;
 
-export type SourceKind = "text" | "markdown" | "image";
+export type SourceKind = "text" | "markdown" | "image" | "pdf";
 export type SourceStatus = "ready" | "not_read";
 export type UploadErrorCode = "too_big" | "empty" | "bad_type" | "not_supported" | "bad_text";
 
@@ -16,7 +16,7 @@ export const UPLOAD_MESSAGES: Record<UploadErrorCode, string> = {
   empty: "This file is empty.",
   bad_type: "This file type is not supported. Try a .txt or .md file.",
   not_supported:
-    "PDF and Word files are not supported yet. Save it as .txt or .md, or paste the text.",
+    "Word files are not supported yet. Export a PDF with selectable text.",
   bad_text: "This file is not plain text we can read. Try a .txt or .md file.",
 };
 

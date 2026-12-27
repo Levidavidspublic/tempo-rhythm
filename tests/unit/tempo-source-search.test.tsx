@@ -272,3 +272,20 @@ describe("screen", () => {
     expect(html(createElement(SourceChips, { sources: [] }))).toBe("");
   });
 });
+
+test("Coach saves only a verified page and marks an unproved page answer", async () => {
+  const page = { page: 9, ord: 8, chunkId: "00000000-0000-4000-8000-000000000009" };
+  for (const hits of [[{ ...HITS[0], ...page }], []]) {
+    const f = fakeDb({ hits, failed: [] });
+    const out = await chatOp(U, { op: "ask", text: "What is on page 9?" },
+      { db: f.db, env: { AI_PROVIDER: "fake" }, ledger: ledger(), provider: noNetwork() });
+    if (!("text" in out)) throw Error("No answer");
+    if (hits.length) {
+      expect(out.sources[0]).toMatchObject(page);
+      expect(f.calls.find((c) => c.name === "chat_extras")?.args.a).toMatchObject({ sources: out.sources });
+    } else {
+      expect(out.text).toContain("not from your source");
+      expect(out.sources).toEqual([]);
+    }
+  }
+});

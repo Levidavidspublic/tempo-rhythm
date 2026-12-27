@@ -69,6 +69,7 @@ import {
   EMPTY_CONTEXT,
   finishAnswer,
   parseChips,
+  requestedPage,
   type SourceChip,
   searchContext,
 } from "../../sources/search";
@@ -368,6 +369,7 @@ export async function chatOp(
     );
   let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
+  let pageQuestion = false;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   let modelFailed = false;
   /** What an answer without any words says instead. */
@@ -480,6 +482,7 @@ export async function chatOp(
       if (again === "") got = "";
       else if (again && hasWords(again.came)) got = { ...again, safe: again.safe || withoutRows(again.came) };
     }
+    pageQuestion = !!got && !!got.safe && requestedPage(text) !== undefined;
     if (!got) [out, found, memory] = [tempo, EMPTY_CONTEXT, { items: [], forget: [], text: fallback }];
     else [out, memory] = [got.out, { ...got.read, text: got.safe }];
     if (got && !hasWords(got.came)) {
@@ -492,7 +495,9 @@ export async function chatOp(
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
   const answer = finishAnswer(spoken, found);
-  const answerText = answer.text || nothing;
+  const answerText = pageQuestion && !answer.sources.some((source) => source.page)
+    ? "I couldn’t verify that page. This answer is not from your source."
+    : answer.text || nothing;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;

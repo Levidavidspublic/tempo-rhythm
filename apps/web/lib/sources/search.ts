@@ -14,8 +14,23 @@ export const MAX_KNOWLEDGE = 2;
 
 export type SourceItemKind = "file" | "link" | "chat" | "knowledge";
 
+type Passage = { chunkId: string; page: number; ord: number };
+
+function passage(row: Record<string, unknown>): Passage | undefined {
+  const { chunkId, page, ord } = row;
+  if (row.kind !== "file" || typeof chunkId !== "string" || !chunkId ||
+      typeof page !== "number" || !Number.isInteger(page) || page < 1 ||
+      typeof ord !== "number" || !Number.isInteger(ord) || ord < 0) return;
+  return { chunkId, page, ord };
+}
+
+export function requestedPage(question: string): number | undefined {
+  const match = /\b(?:page|p\.)\s*#?\s*(\d+)\b/i.exec(question);
+  return match ? Math.min(Number(match[1]), 2147483647) : undefined;
+}
+
 /** One search hit, tagged S1..S8 in the prompt. */
-export type ContextItem = {
+export type ContextItem = Partial<Passage> & {
   ref: string;
   kind: SourceItemKind;
   /** Source id (file or link) or chat id. */
@@ -30,7 +45,7 @@ export type FailedLink = { url: string; reason: string };
 export type SourceContext = { items: ContextItem[]; failed: FailedLink[] };
 
 /** What the screen shows under an answer. */
-export type SourceChip = { ref: string; kind: SourceItemKind; id: string; name: string };
+export type SourceChip = Partial<Passage> & { ref: string; kind: SourceItemKind; id: string; name: string };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
@@ -72,11 +87,12 @@ export function parseContext(raw: Record<string, unknown>): SourceContext {
     const id = typeof row.id === "string" ? row.id : "";
     const text = typeof row.content === "string" ? cleanHitText(row.content) : "";
     if (!kind || !id || !text) continue;
-    const key = `${kind}:${id}:${text.slice(0, 80)}`;
+    const location = passage(row);
+    const key = location ? `pdf:${id}:${location.chunkId}` : `${kind}:${id}:${text.slice(0, 80)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const name = typeof row.name === "string" && row.name.trim() ? oneLine(row.name, 120) : "";
-    items.push({ ref: `S${items.length + 1}`, kind, id, name, text });
+    items.push({ ref: `S${items.length + 1}`, kind, id, name, text, ...location });
   }
   const failed: FailedLink[] = [];
   const rows = Array.isArray(raw.failed) ? raw.failed : [];
@@ -111,6 +127,7 @@ export async function searchContext(
   deps: SearchDeps
 ): Promise<SourceContext> {
   const own = await searchOwnContext(u, question, chatId, deps);
+  if (requestedPage(question) !== undefined) return own;
   return withKnowledge(own, searchKnowledge(question, MAX_KNOWLEDGE));
 }
 
@@ -123,13 +140,18 @@ async function searchOwnContext(
 ): Promise<SourceContext> {
   const q = question.trim().slice(0, 500);
   if (!q) return EMPTY_CONTEXT;
+  const page = requestedPage(question);
   let ctx: SourceContext;
   try {
     const out = await deps.db("source_context", {
       u,
       q,
-      a: { conversation_id: chatId, n: MAX_ITEMS },
+      a: { conversation_id: chatId, n: MAX_ITEMS, ...(page !== undefined && { page }) },
     });
+    if (page !== undefined) {
+      const hits = Array.isArray(out.hits) ? out.hits.filter((hit) => hit && passage(hit)?.page === page) : [];
+      return parseContext({ hits });
+    }
     ctx = parseContext(out);
   } catch {
     return EMPTY_CONTEXT;
@@ -179,7 +201,7 @@ export function contextMessage(ctx: SourceContext): string | null {
       "Use it only to answer. When you use a source, cite its tag, for example [S1]. Never cite a tag that is not listed.",
       "<<<SOURCES",
       ...ctx.items.map(
-        (i) => `[${i.ref}] ${KIND_WORD[i.kind]}${i.name ? ` "${i.name}"` : ""}: ${i.text}`
+        (i) => `[${i.ref}] ${KIND_WORD[i.kind]}${i.name ? ` "${i.name}"` : ""}${i.page ? ` · page ${i.page}` : ""}: ${i.text}`
       ),
       "SOURCES>>>"
     );
@@ -248,7 +270,7 @@ export function citedSources(answer: string, ctx: SourceContext): SourceChip[] {
       const item = byRef.get(ref);
       if (!item || seen.has(ref)) continue;
       seen.add(ref);
-      out.push({ ref, kind: item.kind, id: item.id, name: item.name });
+      out.push({ ref, kind: item.kind, id: item.id, name: item.name, ...passage(item) });
     }
   }
   return out;
@@ -299,6 +321,7 @@ export function parseChips(raw: unknown): SourceChip[] {
     if (typeof ref !== "string" || !/^S\d{1,2}$/.test(ref)) continue;
     if (!KINDS.includes(kind as SourceItemKind) || typeof id !== "string") continue;
     out.push({
+      ...passage(row),
       ref,
       kind: kind as SourceItemKind,
       id,
