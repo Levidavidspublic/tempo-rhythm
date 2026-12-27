@@ -89,9 +89,9 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const { room, agents, messages } = props;
   const first = props.approvals?.find((item) => !isSettled(props.outcomeOf?.(item)));
   const end = useRef<HTMLDivElement>(null);
-  const openedWithHistory = useRef(messages.length > 0);
+  // Open at the writing end once. Polling must never pull someone away from Stop.
   useEffect(() => {
-    if (openedWithHistory.current && window.matchMedia?.("(max-width: 760px)").matches) {
+    if (window.matchMedia?.("(max-width: 760px)").matches) {
       end.current?.scrollIntoView?.({ block: "end", behavior: "instant" });
     }
   }, []);
