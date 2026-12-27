@@ -10,7 +10,7 @@ export function connectPrivate(socketPath:string) {
     const req=request({socketPath,path:"/speak",method:"POST",signal,agent:false,
       headers:{"Content-Type":"application/json"}},res=>{
       if(res.statusCode===200 && res.headers["content-type"]==="audio/pcm")
-        return resolve(Readable.toWeb(res) as ReadableStream<Uint8Array>);
+        return resolve(Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>);
       res.resume();
       if(res.statusCode===503) resolve(null);
       else reject(new Error("Speech rejected"));
