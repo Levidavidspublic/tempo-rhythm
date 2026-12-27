@@ -12,31 +12,36 @@ export async function assertSurface(page: Page, surface: Locator) {
 	const controls = surface.locator(
 		":is(button, [role=button], [role=menuitem], [role=option]):visible",
 	);
-	const count = await controls.count();
-	assert(count > 0, "expected controls on the open surface");
-	for (let i = 0; i < count; i++) {
-		const control = controls.nth(i);
-		await control.scrollIntoViewIfNeeded();
-		const issue = await control.evaluate(el => {
+	// Check one rendered frame. Loading a task can replace its controls
+	// between separate Playwright scroll and measurement calls.
+	const results = await controls.evaluateAll(buttons => {
+		const dock = document.querySelector<HTMLElement>(".dock");
+		return buttons.map((el, index) => {
+			const sheet = dock?.offsetHeight && el.closest('[data-slot="dialog-content"]:has(> [data-slot="dialog-header"])');
+			el.scrollIntoView({ block: sheet ? "end" : "center", behavior: "instant" });
 			const box = el.getBoundingClientRect();
 			const x = box.left + box.width / 2;
 			const y = box.top + box.height / 2;
+			if (sheet && dock && box.bottom >= dock.getBoundingClientRect().top)
+				return { index, reason: "dock clearance", bottom: box.bottom, top: dock.getBoundingClientRect().top };
 			const hit = () => el.contains(document.elementFromPoint(x, y));
-			if (!hit()) return { reason: "miss", x, y };
-			// Radix disables background hit testing. Also check paint order with
-			// the dock hit-testable for this synchronous measurement only.
-			const dock = document.querySelector<HTMLElement>(".dock");
+			if (!hit()) return { index, reason: "miss", x, y };
+			// Radix disables background hit testing. Restore the dock for a
+			// separate paint-order check, then restore its actual styles.
 			if (!dock) return null;
 			const previous = dock.style.cssText;
 			try {
 				dock.style.pointerEvents = "auto";
 				dock.style.visibility = "visible";
-				return hit() ? null : { reason: "covered", x, y };
+				return hit() ? null : { index, reason: "covered", x, y };
 			} finally {
 				dock.style.cssText = previous;
 			}
 		});
-		assert.equal(issue, null, "control " + i + " " + JSON.stringify(issue));
+	});
+	assert(results.length > 0, "missing controls on open surface");
+	for (const issue of results) {
+		if (issue) throw Error("missing surface hit " + JSON.stringify(issue));
 	}
 	await page.locator(".dock button").evaluateAll(buttons => {
 		for (const button of buttons) {

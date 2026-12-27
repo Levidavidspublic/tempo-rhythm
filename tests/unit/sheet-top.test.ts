@@ -47,17 +47,32 @@ test("Event keeps the saving fieldset and clears Today at large text", async () 
         if (folder) await page.screenshot({ path: `${folder}/event-${width}-${theme}.png` });
         if (width === 390) {
           const session = await page.context().newCDPSession(page);
-          for (const bottom of [0, 34]) {
+          const checkInset = async (bottom: number) => {
             await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom } });
-            await save.scrollIntoViewIfNeeded();
+            await assertSurface(page, dialog);
+            await save.evaluate(el => el.scrollIntoView({ block: "end", behavior: "instant" }));
             const rect = (await save.boundingBox())!;
             const dock = (await page.locator(".dock").boundingBox())!;
             console.log({ width, theme, bottom, saveBottom: rect.y + rect.height, dockTop: dock.y });
-            expect(rect.y + rect.height).toBeLessThanOrEqual(dock.y);
+            expect(rect.y + rect.height).toBeLessThan(dock.y);
             const point = (await today.boundingBox())!;
             await page.touchscreen.tap(point.x + point.width / 2, point.y + point.height / 2);
             expect(await dialog.isVisible()).toBe(true);
-          }
+          };
+          await checkInset(0);
+          await checkInset(34);
+          // A long sheet can align an interior action flush with the scroll
+          // edge. Save itself has extra padding after it, so test both.
+          await dialog.evaluate(el => {
+            for (let i = 1; i <= 12; i++) {
+              const action = document.createElement("button");
+              action.textContent = "Choice " + i;
+              el.append(action);
+            }
+          });
+          expect(await dialog.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+          await checkInset(0);
+          await checkInset(34);
           await session.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
           await session.detach();
         }
