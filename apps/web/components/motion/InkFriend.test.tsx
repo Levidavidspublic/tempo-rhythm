@@ -9,7 +9,7 @@ for (const kind of ["wren", "snail"] as const) {
     expect(html).toContain('type="button"');
     expect(html).toContain(`Greet the ${kind}`);
     expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain('role="status"');
+    expect(html).toContain('<output aria-live="polite"');
     expect(html).not.toContain("<animate");
     expect(html).not.toContain("<image");
     expect(renderToStaticMarkup(<InkFriend kind={kind} reducedMotion />)).toEqual(html);
