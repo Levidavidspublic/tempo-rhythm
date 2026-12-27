@@ -6,14 +6,16 @@
   overflow-wrap: anywhere;
 }
 .tf[data-tempo-flow] .capture-layout {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   align-items: start;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--tp-space-4);
+  justify-content: center;
+  gap: var(--tp-space-2) var(--tp-space-6);
 }
 .tf[data-tempo-flow] .capture {
   width: min(100%, 60ch);
-  justify-self: center;
+  font-size: var(--capture-reading);
+  line-height: 1.58;
   gap: var(--tp-space-2);
 }
 .tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea {
@@ -23,15 +25,28 @@
   min-height: 3lh;
   resize: vertical;
 }
-.tf[data-tempo-flow] .capture-layout:is([data-reviewing="true"], :has(.capture textarea[rows="5"])) .capture textarea {
-  height: calc(2lh + 1.25rem);
-  min-height: calc(2lh + 1.25rem);
+.tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea[rows="5"] {
+  height: calc(2lh + 2px);
+  min-height: 48px;
+  padding-block: 0;
 }
-.tf[data-tempo-flow] :is(.capture-results, .capture > output):empty {
+.tf[data-tempo-flow] .capture-results {
+  flex: 1 1 100%;
+}
+.tf[data-tempo-flow] .capture-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] :is(.capture-results, .capture-summary > output):empty {
   display: none;
 }
-.tf[data-tempo-flow] :is(.capture-layout, .capture-review) :is(label, small, .quiet, [data-slot="badge"], button[data-size="touch"]) {
+.tf[data-tempo-flow] .capture-summary:has(> output:empty) {
+  display: contents;
+}
+.tf[data-tempo-flow] :is(.capture-layout, .capture-review) :is(label, small, .quiet, .proposal-card output, [data-slot="badge"], button[data-size="touch"]) {
   font-size: var(--capture-small);
+  line-height: 1.4;
 }
 .tf[data-tempo-flow] :is(.capture-layout, .capture-review) :is(button[data-size="touch"], input[data-slot], summary, label:has([role="checkbox"])) {
   min-height: 48px;
@@ -79,22 +94,22 @@
   }
 }
 @container (max-width: 19rem) {
+  .tf[data-tempo-flow] .capture-summary {
+    flex-wrap: wrap;
+  }
   .tf[data-tempo-flow] .capture > [data-slot="field-label"] textarea:where([rows="12"]) {
     height: 36svh;
   }
 }
 @container (min-width: 45rem) {
   .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] > .capture {
-    grid-area: 1 / 1;
-    width: 36%;
-    justify-self: start;
+    flex: 0 0 36%;
   }
   .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] > .capture-results {
-    grid-area: 1 / 1;
-    margin-inline-start: 40%;
+    flex: 1;
   }
-  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture textarea {
-    height: 7lh;
+  .tf[data-tempo-flow] .capture-layout[data-reviewing="true"] .capture textarea[rows="5"] {
+    height: calc(6lh + 2px);
   }
 }
 .tf[data-tempo-flow] :is(.capture, .capture-cards, .break-down) > output {
@@ -103,7 +118,7 @@
 .tf[data-tempo-flow] .capture-cards > ul {
   display: grid;
   gap: var(--tp-space-6);
-  margin: var(--tp-space-4) 0;
+  margin: 0 0 var(--tp-space-4);
   padding: 0;
   list-style: none;
 }

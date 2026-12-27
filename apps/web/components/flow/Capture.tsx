@@ -260,7 +260,6 @@ function Cards({
         <h2 id="capture-cards">Your cards</h2>
         {pending.length > 0 && (
           <Button
-            className={save.length && !editing.length ? "primary" : undefined}
             disabled={!save.length}
             disabledReason={
               editing.some((id) => ticks[id])
@@ -568,7 +567,7 @@ export function Capture() {
             </Button>
             {!mock && !showHelp && (
               <Button
-                className={Object.keys(pins).length || fresh.length ? undefined : "primary"}
+                className={Object.keys(pins).length ? undefined : "primary"}
                 disabled={!text.trim() || tooLong || sorting || !!sorted}
                 disabledReason={!text.trim() ? "Write something first." : ""}
                 onClick={trySort}
@@ -594,7 +593,12 @@ export function Capture() {
           {!showHelp && hold && <output>{holdSort}</output>}
           {!showHelp && staleNote && <output>{staleSort}</output>}
           {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
-          <output>{sorted && sortedWords(sorted.ids, cards)}</output>
+          <div className="capture-summary">
+            <output>{sorted && sortedWords(sorted.ids, cards)}</output>
+            {!!sorted?.ids.length && !sorted.later.length && (
+              <Button onClick={() => edit("")}>Clear the box</Button>
+            )}
+          </div>
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>
@@ -610,9 +614,6 @@ export function Capture() {
                 <Button onClick={() => edit(sorted.later.join("\n"))}>Keep only these in the box</Button>
               )}
             </div>
-          )}
-          {!!sorted?.ids.length && !sorted.later.length && (
-            <Button onClick={() => edit("")}>Clear the box</Button>
           )}
         </div>
         <output className="sr-only" aria-live="polite" aria-atomic="true">
