@@ -13,14 +13,16 @@ export type VoicePorts = {
   /** Fresh request identity. live includes entitlement and budget availability. */
   session(): Promise<Session | null>;
   rpc: Rpc;
+  now?(): number;
+  after?(ms: number, fn: () => void): () => void;
   /** Atomically hold against call, person/day and global limits. Holds must auto-expire. */
   reserve(scope: Scope, usage: Usage, signal: AbortSignal): Promise<null | ((spent: boolean) => Promise<void>)>;
 };
 
 const closed = { status: "closed" } as const;
 const exhausted = { status: "exhausted" } as const;
-type Grant = { status: "active"; id: string; ttlMs: number };
-type Result = Grant | typeof closed | typeof exhausted | { status: "available" };
+type Grant = { status: "active"; id: string; ttlMs: number; limitReachedAtExpiry?: true };
+type Result = Grant | typeof closed | typeof exhausted | { status: "available" | "busy" };
 
 function bounded(usage: Usage) {
   if (usage.kind === "model") return true;
@@ -29,6 +31,12 @@ function bounded(usage: Usage) {
 }
 
 export function createVoice(ports: VoicePorts) {
+  const now = ports.now ?? (() => performance.now());
+  const after = ports.after ?? ((ms, fn) => {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  });
+
   async function end(thread: string, lease: string, session?: Session) {
     try {
       const u = session?.owner ?? (await ports.session())?.owner;
@@ -44,19 +52,21 @@ export function createVoice(ports: VoicePorts) {
     try {
       if (session.approved === true && session.live === true && session.consent === true && session.zone) {
         const data = await ports.rpc("hands_free", { u: session.owner, op, thread, lease, zone: session.zone });
+        if (op === "available" && data.status === "busy") return { status: "busy" };
         if (op === "available" && data.status === "available") return { status: "available" };
         if (op !== "available" && data.status === "active" && typeof data.id === "string" && data.id &&
             (!lease || lease === data.id) && typeof data.ttlMs === "number" &&
             Number.isInteger(data.ttlMs) && data.ttlMs > 0 && data.ttlMs <= 45000) {
-          return { status: "active", id: data.id, ttlMs: data.ttlMs };
+          return { status: "active", id: data.id, ttlMs: data.ttlMs,
+            ...(data.limitReachedAtExpiry === true && { limitReachedAtExpiry: true as const }) };
         }
-        if (lease) await end(thread, lease, session);
+        if (lease && op !== "check") await end(thread, lease, session);
         return data.status === "exhausted" ? exhausted : closed;
       }
     } catch {
       // Never forward provider or database errors.
     }
-    if (lease) await end(thread, lease, session);
+    if (lease && op !== "check") await end(thread, lease, session);
     return closed;
   }
 
@@ -72,35 +82,73 @@ export function createVoice(ports: VoicePorts) {
       work: (signal: AbortSignal, spend: () => void) => Promise<T>, cancel?: AbortSignal) {
       const session = await identity();
       if (!session) return closed;
-      const before = performance.now();
+      if (usage.kind === "playback" && usage.chars > 300) return { status: "skipped" } as const;
+      const before = now();
       const grant = await request("check", thread, lease, session);
       if (grant.status !== "active") return grant;
       const controller = new AbortController();
       const signal = cancel ? AbortSignal.any([cancel, controller.signal]) : controller.signal;
-      const remaining = grant.ttlMs - (performance.now() - before);
-      const timer = setTimeout(() => controller.abort(), remaining);
+      let expiry = () => {};
+      let refresh = () => {};
+      let limited = false;
+      const timeout = after(usage.kind === "model" ? 600000 : 60000, () => controller.abort());
+      // A check only observes renewals from the browser. Keep the current
+      // deadline armed until a fresh grant for this exact owner arrives.
+      function watch(current: Grant, sent: number) {
+        const left = current.ttlMs - (now() - sent);
+        expiry();
+        const expire = () => {
+          limited = current.limitReachedAtExpiry === true;
+          controller.abort();
+        };
+        if (left <= 0) return expire();
+        expiry = after(left, expire);
+        if (current.limitReachedAtExpiry || left < 2000) return;
+        refresh = after(Math.min(15000, left / 2), async () => {
+          const fresh = await identity();
+          if (signal.aborted) return;
+          if (fresh?.owner !== session?.owner) return controller.abort();
+          const start = now();
+          const next = await request("check", thread, lease, fresh);
+          if (signal.aborted) return;
+          if (next.status !== "active") return controller.abort();
+          watch(next, start);
+        });
+      }
       try {
-        if (remaining <= 0 || !bounded(usage)) throw Error();
+        if (!bounded(usage)) throw Error();
+        watch(grant, before);
         signal.throwIfAborted();
-        const settle = await ports.reserve({ owner: session.owner, thread, lease }, usage, signal);
+        const stopped = new Promise<never>((_, reject) => {
+          signal.addEventListener("abort", () => reject(Error()), { once: true });
+        });
+        const pending = ports.reserve({ owner: session.owner, thread, lease }, usage, signal);
+        const settle = await Promise.race([pending, stopped]).catch(error => {
+          // A slow ledger may grant a hold after cancellation.
+          void pending.then(late => late?.(false)).catch(() => {});
+          throw error;
+        });
         if (!settle) {
+          if (signal.aborted) return closed;
           await end(thread, lease, session);
           return exhausted;
         }
         let spent = false;
         try {
           signal.throwIfAborted();
-          const value = await work(signal, () => { spent = true; });
+          const value = await Promise.race([work(signal, () => { spent = true; }), stopped]);
           signal.throwIfAborted();
           return { status: "ok", value } as const;
         } finally {
-          await settle(spent);
+          await Promise.race([settle(spent), stopped]);
         }
       } catch {
-        if (!cancel?.aborted || controller.signal.aborted) await end(thread, lease, session);
-        return closed;
+        if (!cancel?.aborted) await end(thread, lease, session);
+        return limited ? exhausted : closed;
       } finally {
-        clearTimeout(timer);
+        expiry();
+        refresh();
+        timeout();
       }
     },
   };
