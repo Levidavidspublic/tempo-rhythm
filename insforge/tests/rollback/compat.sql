@@ -47,3 +47,23 @@ begin
   assert exists(select from public.tasks where id=k and checklist='[{"id":"keep"}]'::jsonb and deleted_at is null);
 end $$;
 rollback;
+
+-- Interrupted reapply leaves an empty column, unlike a clear after recovery.
+begin;
+set local role project_admin;
+\ir ../../undo/tasks_due-day.sql
+\ir ../../migrations/20261228100000_tasks-due-day.sql
+\ir ../../undo/tasks_due-day.sql
+\ir ../../migrations/20261228100000_tasks-due-day.sql
+\ir ../../migrations/20261228130500_restore-days.sql
+do $$ begin
+  assert exists(select from public.tasks where title='Read' and due_on='2027-01-03'), 'lost interrupted day';
+  update public.tasks set due_at=due_at where title='Read';
+end $$;
+\ir ../../undo/tasks_due-day.sql
+\ir ../../migrations/20261228100000_tasks-due-day.sql
+\ir ../../migrations/20261228130500_restore-days.sql
+do $$ begin
+  assert exists(select from public.tasks where title='Read' and due_at is not null and due_on is null), 'revived cleared day';
+end $$;
+rollback;
