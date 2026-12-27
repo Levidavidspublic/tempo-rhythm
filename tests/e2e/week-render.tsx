@@ -25,6 +25,7 @@ function navigate() {
     <Context.Provider value={view}>
       <div className="tf" data-tempo-flow="" data-zen-theme={query.get("theme")} data-screen="calendar">
         <Rail {...nav} />
+        <div className="workspace-panes h-full">
         <main>
           <TopBar waiting={false} intro={false} name="" mock go={nav.go} exit={nav.go} />
           <div className="content">
@@ -34,6 +35,7 @@ function navigate() {
             </fieldset>
           </div>
         </main>
+        </div>
         <Dock {...nav} />
       </div>
     </Context.Provider>
