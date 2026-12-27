@@ -86,6 +86,7 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
             px("left") + px("width") / 2,
             px("top") + px("height") / 2,
             getComputedStyle(el).pointerEvents,
+            getComputedStyle(el).transformOrigin,
           ]);
           const scale = el.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === "scale");
           void scale?.finished.then(() => {
@@ -117,7 +118,7 @@ test("a successful TaskRow move rings at the original checkbox only", async () =
       await completed.waitFor({ timeout: 3000 });
       expect(await original.evaluate(el => el.isConnected)).toBe(false);
       expect(await completed.isChecked()).toBe(true);
-      const signal = mode === "normal" ? JSON.stringify([...point, "none"]) + JSON.stringify(point) : "";
+      const signal = mode === "normal" ? JSON.stringify([...point, "none", "21px 21px"]) + JSON.stringify(point) : "";
       expect(await settle()).toBe(signal);
       expect(await page.locator(".tp-world-ripple").count()).toBe(0);
       await completed.click();
