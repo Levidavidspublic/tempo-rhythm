@@ -2,6 +2,9 @@
 // Needs-you cards (contract P15): one card for something an agent waits on, in a room or in the
 // Needs-you list. Approve runs the waiting call once; Decline records it and tells the agent.
 // While a card's own request runs, both buttons wait (disabled), so a double tap sends nothing twice.
+import { Button } from "@/components/flow/ui";
+import { Card } from "@/components/ui/card";
+import { changeWords } from "./change-words";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -64,26 +67,12 @@ export type ApprovalCardProps = {
   outcome?: CardOutcome | null;
   /** Show "In <room>" / "Task: <title>" (the Needs-you list). */
   showWhere?: boolean;
+  primary?: boolean;
   onDecide: (item: NeedsYouItem, decision: Decision) => void;
 };
 
-function ChangeFields({ input }: { input: string }) {
-  try {
-    const entries = Object.entries(JSON.parse(input));
-    if (entries.length === 1 && typeof entries[0][1] === "string") {
-      const [name] = entries[0];
-      return (
-        <>
-          <strong>{name}</strong>
-          {"\n"}
-          <bdi>{entries[0][1]}</bdi>
-        </>
-      );
-    }
-  } catch {
-    // Older cards may have plain text.
-  }
-  return <>{input}</>;
+export function isSettled(outcome?: CardOutcome | null) {
+  return outcome === "approved" || outcome === "declined" || outcome === "already";
 }
 
 export function ChangePreview({ change }: { change: Change }) {
@@ -98,7 +87,7 @@ export function ChangePreview({ change }: { change: Change }) {
         <dd>{change.before ?? "The current value is unknown."}</dd>
         <dt>After</dt>
         <dd>
-          <ChangeFields input={change.after} />
+          <bdi>{changeWords(change.after, "Check the exact input for details.")}</bdi>
         </dd>
       </dl>
       <details>
@@ -116,14 +105,16 @@ export function ApprovalCard({
   busy = null,
   outcome = null,
   showWhere,
+  primary = true,
   onDecide,
 }: ApprovalCardProps) {
   const { t } = useLocale();
   const titleId = `needs-${item.kind}-${item.id}`;
-  const settled = outcome === "approved" || outcome === "declined" || outcome === "already";
-  return (
+  const settled = isSettled(outcome);
+  const preview = changeWords(item.text);
+  const card = (
     <article
-      className="tp-card"
+      className="room-request"
       data-component="ApprovalCard"
       data-kind={item.kind}
       data-reason={item.reason}
@@ -134,7 +125,6 @@ export function ApprovalCard({
         gap: "var(--tp-space-2, 8px)",
         padding: "var(--tp-space-3, 12px)",
         minWidth: 0,
-        borderInlineStart: "3px solid var(--tp-accent, currentColor)",
       }}
     >
       <h3
@@ -142,7 +132,7 @@ export function ApprovalCard({
         className="tp-small"
         style={{ margin: 0, fontWeight: 600, overflowWrap: "anywhere" }}
       >
-        {cardTitle(t, item)}
+        {item.change ? `Let @${item.change.handle} make this change?` : cardTitle(t, item)}
       </h3>
       {showWhere ? (
         <p className="tp-xs tp-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
@@ -156,34 +146,41 @@ export function ApprovalCard({
       {item.change ? (
         <ChangePreview change={item.change} />
       ) : item.text ? (
-        <p
-          className="tp-small"
-          dir="auto"
-          style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
-        >
-          {item.text}
-        </p>
+        <>
+          <p
+            className="tp-small"
+            dir="auto"
+            style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+          >
+            {preview}
+          </p>
+          {preview !== item.text && (
+            <details>
+              <summary>Show exact input</summary>
+              <code className="whitespace-pre-wrap">{item.text}</code>
+            </details>
+          )}
+        </>
       ) : null}
       {settled ? null : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--tp-space-2, 8px)" }}>
-          <button
+          <Button
             type="button"
-            className="tp-btn tp-btn--primary tp-btn--sm"
+            className={primary ? "primary" : undefined}
             data-action="approve"
             disabled={busy !== null}
             onClick={() => onDecide(item, "approved")}
           >
             {busy === "approved" ? t("needs.approving") : t("needs.approve")}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="tp-btn tp-btn--sm"
             data-action="decline"
             disabled={busy !== null}
             onClick={() => onDecide(item, "declined")}
           >
             {busy === "declined" ? t("needs.declining") : t("needs.decline")}
-          </button>
+          </Button>
         </div>
       )}
       {outcome ? (
@@ -198,6 +195,7 @@ export function ApprovalCard({
       ) : null}
     </article>
   );
+  return primary && !settled ? <Card asChild>{card}</Card> : card;
 }
 
 /** Sends one decision per card and keeps each card's busy word and outcome. */
