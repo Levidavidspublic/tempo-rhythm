@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "@playwright/test";
 import { resolve } from "node:path";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { launchChrome } from "./launch-chrome";
 
 let browser: Browser;
@@ -94,6 +95,11 @@ async function start(width: number, pauseImport = false) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(3000);
   await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.route("**/api/flow/coach", route => {
+    const { op, owner, version } = route.request().postDataJSON();
+    if (op !== "first_words" || version !== VERSION) return route.abort();
+    return route.fulfill({ json: { owner, version: VERSION, allowed: owner === "Cedar" || owner === "Pine" } });
+  });
   await page.goto("http://127.0.0.1/");
   if (pauseImport) await page.evaluate("window.pauseImport = true");
   await page.addScriptTag({ content: script, type: "module" });
