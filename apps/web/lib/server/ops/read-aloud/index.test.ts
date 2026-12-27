@@ -55,3 +55,20 @@ test("browser only with affirmative consent and a funded request",async()=>{
   expect((await fallback("A",query,signal)).status).toBe(204);
   expect(spent).toEqual([30000]);
 });
+
+test("two owners have independent audio and stops, unused time is released",async()=>{
+ const spent:string[]=[];
+ const read=createReader({
+   resolve:async owner=>({...source,owner,sentences:[owner+"."]}),
+   consent:async()=>true,
+   reserve:async owner=>ms=>{spent.push(owner+ms)},
+   open:async({text})=>new ReadableStream({start(c){c.enqueue(new Uint8Array(48).fill(text.charCodeAt(0)));c.close()}})
+ });
+ const a=new AbortController();
+ const first=await read("A",{...query,sentence:"A."},a.signal);
+ const second=await read("B",{...query,sentence:"B."},signal);
+ a.abort();
+ await expect(first.arrayBuffer()).rejects.toThrow();
+ expect(new Uint8Array(await second.arrayBuffer())[0]).toBe(66);
+ expect(spent.sort()).toEqual(["A0","B1"]);
+});

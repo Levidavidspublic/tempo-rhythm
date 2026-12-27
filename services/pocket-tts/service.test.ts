@@ -32,3 +32,10 @@ test("two simultaneous streams, bounded chunks, cancellation releases the slot",
   expect((await right.read()).value?.[0]).toBe(2);
   await right.cancel();
 });
+
+test("the adapter receives only mapped non-cloning presets",async()=>{
+ const names:string[]=[];
+ const service=createService(async function*({preset}){names.push(preset);yield new Uint8Array(2)});
+ for(const slot of ["one","two"]) await new Response(service.open(call(slot),new AbortController().signal)).arrayBuffer();
+ expect(names).toEqual(["caro_davy","peter_yearsley"]);
+});

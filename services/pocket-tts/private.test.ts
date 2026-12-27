@@ -23,3 +23,11 @@ test("private socket transmits only fixed PCM and records durations",async()=>{
    expect(summary([1,2,3,4,5,6,7,8,9,10])).toEqual({p50:5,p90:9});
  } finally {server.close()}
 });
+
+test("measures sentence and acoustic delays separately from scheduling",async()=>{
+ const {turnSummary}=await import("./measure");
+ expect(turnSummary([{end:200,sentence:800,spoken:1500},{end:10,sentence:510,spoken:2410}])).toEqual({
+   sentenceMs:{p50:500,p90:600},firstWordMs:{p50:1300,p90:2400}
+ });
+ expect(()=>turnSummary([{end:10,sentence:1,spoken:100}])).toThrow();
+});
