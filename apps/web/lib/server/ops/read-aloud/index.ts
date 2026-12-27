@@ -48,9 +48,16 @@ export function createReader(ports: Ports) {
       index < 0
     )
       return empty(403);
+    if(typeof sentence!=="string" || sentence.length>480 || holdsMark(sentence)) return empty(403);
     let input: Input;
     try {
-      input = parseInput({ voice, text: sentence });
+      // Compare the original below. Only this pronunciation goes to synthesis.
+      const text=sentence.replace(/\bNode\.js\b/gi,"Node JS")
+        .replace(/\bfile:\s+/gi,"file, ")
+        .replace(/([a-z0-9])\/(?=[a-z0-9])/gi,"$1 slash ")
+        .replace(/€/g," euros ").replace(/°/g," degrees").replace(/#/g,"number ")
+        .replace(/[\r\n\t]+/g," ").replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]/gu,"");
+      input = parseInput({ voice, text });
     } catch {
       return empty(403);
     }
@@ -70,7 +77,9 @@ export function createReader(ports: Ports) {
         : index === 0
           ? LINES[doc.kind]?.[0]
           : undefined;
-    if (input.text !== expected || !(await ports.consent(owner, "private"))) return empty(403);
+    if (sentence !== expected) return empty(403);
+    const useWorker=await ports.consent(owner,"private");
+    if(!useWorker && !await ports.consent(owner,"browser")) return empty(403);
 
     const now = performance.now();
     for (const [key, times] of calls) if (times[times.length - 1] <= now - 60000) calls.delete(key);
@@ -103,7 +112,7 @@ export function createReader(ports: Ports) {
         await finish();
         return empty(403);
       }
-      const stream = await ports.open(input, run.signal);
+      const stream = useWorker ? await ports.open(input, run.signal) : null;
       if (!stream) {
         const allowed = (await ports.consent(owner, "browser")) && !run.signal.aborted;
         await finish(allowed);
