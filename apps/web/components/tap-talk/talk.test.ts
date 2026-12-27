@@ -151,3 +151,46 @@ test("incomplete checked chunks never go to playback", async () => {
   await talk.tap();
   expect(spoken).toEqual(["Not finished yet.", "Next one!"]);
 });
+
+for (const single of [true, false]) {
+  test("checked heading, list and final line keep boundaries, single emit " + single, async () => {
+    const { ports, talk, spoken } = setup();
+    const lines = ["Here is a small plan:", "- Open the laptop", "- Write one line", "Then take a break. You can stop there."];
+    ports.checkedReply = async (_, emit) => {
+      for (const line of single ? [lines.join("\n")] : lines) emit(line);
+      emit("Start with one thing");
+    };
+    await talk.tap();
+    const expected = [lines[0], "Open the laptop", "Write one line", "Then take a break.", "You can stop there.", "Start with one thing"];
+    expect(spoken).toEqual(expected);
+    expect(talk.getSnapshot().reply).toEqual(expected.join(" "));
+  });
+}
+
+test("explicit units play immediately, fragments flush only on successful completion", async () => {
+  const { ports, talk, spoken } = setup();
+  const snapshots: string[][] = [];
+  ports.checkedReply = async (_, emit) => {
+    emit("Begin here", "unit");
+    snapshots.push([...spoken]);
+    emit("Try so", "fragment");
+    emit("mething", "fragment");
+    snapshots.push([...spoken]);
+  };
+  await talk.tap();
+  expect(snapshots).toEqual([["Begin here"], ["Begin here"]]);
+  expect(spoken).toEqual(["Begin here", "Try something"]);
+});
+
+test("finished playback returns directly to Talk and logs real turn events", async () => {
+  const { talk, ports } = setup();
+  const before = performance.now();
+  const stamps: [string, number][] = [];
+  ports.onTiming = (name, time) => stamps.push([name, time]);
+  await talk.tap();
+  talk.playback("playing");
+  talk.playback("idle");
+  expect(talk.getSnapshot().phase).toBe("idle");
+  expect(stamps.map(([name]) => name)).toEqual(["captureEnd","modelStart","firstSentence","playing"]);
+  expect(stamps.every(([, time], i) => time >= (i ? stamps[i-1][1] : before) && time <= performance.now())).toBe(true);
+});

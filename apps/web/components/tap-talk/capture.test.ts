@@ -39,3 +39,41 @@ test("capture ends on silence and closes the graph before returning owned PCM", 
   expect(stopped && closed).toBe(true);
   expect(node.onaudioprocess).toBeNull();
 });
+
+for (const sound of ["continuous", "quiet", "pause"]) {
+  test("30 second wall clock with 64 ms callbacks: " + sound, async () => {
+    const node = { connect() {}, disconnect() {}, onaudioprocess: null as null | ((event: unknown) => void) };
+    const graph = {
+      sampleRate: 16000, createMediaStreamSource: () => node,
+      createScriptProcessor: () => node, resume: async () => {}, close: async () => {},
+    };
+    let elapsed = 0;
+    let deadline = Infinity;
+    let expire = () => {};
+    const original = globalThis.setTimeout;
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => {
+        expire = fn;
+        deadline = elapsed + ms;
+        return 0;
+      }) as unknown as typeof setTimeout;
+      const result = capture(new AbortController().signal, () => {},
+        async () => ({ getTracks: () => [] }) as unknown as MediaStream,
+        () => graph as unknown as AudioContext).catch(() => null);
+      await Promise.resolve();
+      await Promise.resolve();
+      for (elapsed = 64; elapsed < deadline && elapsed <= 30000; elapsed += 64) {
+        const quiet = sound === "quiet" || (sound === "pause" && elapsed > 1024 && elapsed <= 1536);
+        node.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(1024).fill(quiet ? 0 : .5) } });
+      }
+      expect(deadline).toBe(30000);
+      expire();
+      const clip = await result;
+      if (sound === "quiet") expect(clip).toBeNull();
+      else expect(clip?.length).toBe(468 * 2048);
+      expect(node.onaudioprocess).toBeNull();
+    } finally {
+      globalThis.setTimeout = original;
+    }
+  });
+}
