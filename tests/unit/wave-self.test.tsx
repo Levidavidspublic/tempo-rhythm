@@ -2045,10 +2045,21 @@ describe("the address and the screen", () => {
         createElement(Memories)
       )
     );
+  test("200 facts are readable rows without 200 open editors", () => {
+    const memories = Array.from({ length: 200 }, (_, i) => ({ _id: uid(i + 1), content: `Studio shelf ${i + 1}` }));
+    const view = { mock: true, screen: "memory", rows: { memories }, go() {} } as unknown as View;
+    const html = renderToStaticMarkup(createElement(Context.Provider, { value: view }, createElement(Memories)));
+    expect(html.match(/role="listitem"/g)).toHaveLength(200);
+    expect(html).toContain("Studio shelf 200");
+    expect(html).toContain("200 memories");
+    expect(html).not.toContain("<textarea");
+  });
   test("one screen has the three boxes, and practice has only the memories", () => {
     const html = draw(false);
     for (const text of ["Memories", "My words and rules", "Skills", "0 of 4,000 characters used", ".md,.txt,.zip"]) expect(html).toContain(text);
     expect(html.match(/<textarea/g)?.length).toBe(3);
+    expect(html.match(/<input(?=[^>]*type="file")(?=[^>]*hidden)/g)).toHaveLength(3);
+    expect(html.match(/<button[^>]*>[^<]*Or choose files for/g)).toHaveLength(3);
     expect(draw(true).match(/<textarea/g)?.length).toBe(1);
   });
 });
