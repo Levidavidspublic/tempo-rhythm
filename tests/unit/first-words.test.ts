@@ -92,3 +92,14 @@ counts("own-key test", async () => {
     },
   });
 }, () => probes);
+
+test("Coach points to the notice when missing or outdated, without sending", async () => {
+  const read = spyOn(firstWordsStore, "read").mockResolvedValueOnce({}).mockResolvedValueOnce({ ...current(u), version: "old" });
+  const model = spyOn(fake, "fakeChat");
+  try {
+    for (const draft of [text, "Help me plan the garden"]) {
+      expect(await ask(draft)).toMatchObject({ code: "first_words", error: "Review how AI works before you send this message." });
+    }
+    expect(model).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); model.mockRestore(); }
+});

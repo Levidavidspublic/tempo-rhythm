@@ -51,6 +51,18 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   expect((await db`select 1 from first_words where user_id=${id}`).length).toBe(0);
   expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(0);
 
+  await ready("/chat");
+  const draft = page.locator("[data-component=Composer] textarea");
+  await draft.fill("Plan my garden");
+  await button("Send").click();
+  await expect(page.getByRole("alert").filter({ hasText: "Review how AI works before" })).toBeVisible();
+  await expect(button("Try again")).toHaveCount(0);
+  await expect(draft).toHaveValue("Plan my garden");
+  await link("Review how AI works").click();
+  await link("Continue without AI").click();
+  await expect(draft).toHaveValue("Plan my garden");
+  expect((await db`select 1 from ai_usage where user_id=${id}`).length).toBe(0);
+
   await page.goto(beta + "/privacy");
   await expect(link(TERMS)).toHaveAttribute("href", "https://deepinfra.com/terms");
   await ready("/settings/privacy");
