@@ -87,13 +87,23 @@ beforeAll(async () => {
             contents: `
             import {createElement as h} from "${web}/node_modules/react/index.js";
             import {createRoot} from "${web}/node_modules/react-dom/client.js";
+            import {NoticeOwner} from "${web}/lib/first-words-client.ts";
+            const original = window.fetch;
+            window.fetch = async (url, init) => {
+              if (url === "/api/flow/coach") {
+                const {op,owner,version} = JSON.parse(init.body);
+                if (op === "first_words") return Response.json(window.voiceReceipt
+                  ? await window.voiceReceipt({op,owner,version}) : { owner, version, allowed: true });
+              }
+              return original(url, init);
+            };
             import {Guide} from "${web}/components/flow/Guide.tsx";
             import {Context} from "${web}/components/flow/ui.tsx";
             const root = createRoot(document.querySelector("main"));
             import {picture} from "${web}/lib/guide/picture.ts";
             window.encode=picture;
             window.leave = () => root.unmount();
-            window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(Guide)));
+            window.account = uid => root.render(h(Context.Provider,{value:{uid}},h(NoticeOwner.Provider,{value:uid},h(Guide))));
             window.account("A");
           `,
           }));
@@ -1207,6 +1217,28 @@ describe("the guide in a browser", () => {
     expect(looks).toHaveLength(0);
     await p.close();
   });
+  for (const [state, read] of Object.entries(receipts)) {
+    test("first words / microphone / " + state, async () => {
+      const prior = firstWordsStore.read;
+      const { p } = await screen(390, true, true);
+      const checks: string[] = [];
+      try {
+        firstWordsStore.read = async (id) => { checks.push(id); return read(); };
+        await p.exposeFunction("voiceReceipt", (input: Input) =>
+          coach({ u: firstOwner, op: "first_words", input, db: ok }));
+        await p.evaluate((id) => (window as any).account(id), firstOwner);
+        await button(p, "Push to talk").click();
+        await p.getByText(state === "current" ? "Listening" : "You can type instead.", { exact: true }).waitFor();
+        const sent = await p.evaluate(() => Number(!!(window as any).mic));
+        expect(checks).toEqual([firstOwner]);
+        expect(sent).toBe(state === "current" ? 1 : 0);
+        console.log("voice mic", state, sent);
+      } finally {
+        firstWordsStore.read = prior;
+        await p.close();
+      }
+    });
+  }
   test("voice is opt-in, push to talk preserves Hebrew, four poses are still with reduced motion", async () => {
     const { p, release } = await screen(1280, true, true);
     const poses = new Set<string>();
@@ -1997,5 +2029,7 @@ test("B3 B4 sample marks and medicine use the same path", async () => {
   }
 });
 
-import { counts, owner as firstOwner } from "./first-words-fixture";
+import { counts, owner as firstOwner, receipts } from "./first-words-fixture";
+import { firstWordsStore } from "../../apps/web/lib/server/first-words";
+import { coach } from "../../apps/web/lib/server/ops/flow/coach";
 counts("guide", () => ask(blank, ok, firstOwner));
