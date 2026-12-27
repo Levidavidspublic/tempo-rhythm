@@ -161,7 +161,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                         {m.sender_handle ? ` · @${m.sender_handle} · agent` : " · agent"}
                       </span>
                     )}
-                    <p dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    <p className="tp-small text-base" dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
                     {m.sender_kind !== "human" && <ReplyHelp text={m.body} />}
