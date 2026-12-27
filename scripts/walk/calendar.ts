@@ -265,7 +265,8 @@ export const steps: AreaStep[] = [
 				const size = await root.evaluate(el => el.style.fontSize);
 				await root.evaluate(el => { el.style.fontSize = "125%"; });
 				await assertSurface(page, editor(page));
-				await page.screenshot({path: folder + "/event-" + width + "-" + theme + ".png"});
+				if (process.env.TEMPO_SHEET_PICTURES)
+					await page.screenshot({ path: folder + "/event-" + width + "-" + theme + ".png" });
 				await assertTodayTap(page, async () =>
 					[...(await rows`select id,updated_at from calendar_events where user_id=${user.id} order by id`)],
 				);
