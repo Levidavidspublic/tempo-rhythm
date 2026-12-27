@@ -457,7 +457,7 @@ describe("the screen", () => {
     const task = (payload: Record<string, unknown>) => dayWords({ kind: "task", payload } as unknown as Proposal, "2027-01-06");
     expect(task({ doOn: "2027-01-06" })).toBe("For today");
     expect(task({ doOn: "2027-01-07" })).toBe("For tomorrow");
-    expect(task({ doOn: "2027-02-01" })).toBe("For 2027-02-01");
+    expect(task({ doOn: "2027-02-01" })).toBe("For 1 February 2027");
     expect(task({})).toBe("No day yet");
     expect(task({ taskId: TASK })).toBeNull();
     expect(dayWords({ kind: "event", payload: {} } as unknown as Proposal, "2027-01-06")).toBeNull();
@@ -1072,6 +1072,34 @@ async function typedEditSurvivesSort(page: Page, where: "fresh" | "before", fail
 }
 
 for (const width of [390, 1280]) {
+  test(`at ${width} the box groups both actions and uses shared ticks for notes and cards`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      const actions = page.locator(".capture-actions");
+      await see(actions.getByRole("button", { name: "Review tasks" })).toBeDisabled();
+      await see(actions.getByRole("button", { name: "Sort it for me" })).toBeDisabled();
+      const keep = page.getByRole("checkbox", { name: "Also keep the original as a note" });
+      await see(keep).toHaveAttribute("data-slot", "checkbox");
+      await keep.press("Space");
+      await see(keep).toBeChecked();
+      await sortLinesOn(page, "Buy tape", "Water plants");
+      await see(keep).toBeChecked();
+      const cards = page.locator(".capture-cards");
+      await see(cards.getByRole("checkbox", { name: "Save this" }).first()).toHaveAttribute("data-slot", "checkbox");
+      await see(cards.getByRole("button", { name: "Accept 2" })).toHaveAttribute("data-variant", "outline");
+      const ticks = cards.getByRole("checkbox");
+      await ticks.last().uncheck();
+      await cards.getByRole("button", { name: "Edit", exact: true }).first().click();
+      const none = cards.getByRole("button", { name: "Accept 0" });
+      await see(none).toHaveAccessibleDescription("Save or cancel the open edit first.");
+      await see(page.locator("button.primary")).toHaveText("Save and accept");
+      await cards.getByRole("button", { name: "Cancel" }).click();
+      await ticks.first().uncheck();
+      await see(none).toHaveAccessibleDescription("Select a card to accept it.");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   test(`at ${width} a changed open card keeps its words when Sort is pressed`, async () => {
     const page = await openCaptureScreen(width);
     try {
@@ -1454,6 +1482,8 @@ test("review 4: a remote answer clears the last draft only after both reads succ
     await revisit(page);
     const retry = page.getByRole("button", { name: "Try again" });
     await retry.waitFor();
+    await see(page.getByRole("status").filter({ hasText: "Couldn’t load the cards" })).toBeVisible();
+    await see(page.getByLabel("What’s on your mind?")).toBeEditable();
     expect(await draftKept(page)).toBe(true);
     fail = false;
     await retry.click();
