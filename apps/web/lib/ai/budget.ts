@@ -2,6 +2,7 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
+import { allowed } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
 import { HELP_MARK, markOf, MarkError, stampDose } from "./dose-lines";
@@ -201,6 +202,7 @@ function unmarked(out: ChatOutput): ChatOutput {
 
 /** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
 export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
+  if (!(await allowed(given.userId).catch(() => false))) throw new ProviderError("unavailable");
   const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
