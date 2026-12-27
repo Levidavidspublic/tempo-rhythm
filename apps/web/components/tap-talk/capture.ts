@@ -15,7 +15,7 @@ export async function capture(
   const bytes = new Uint8Array(960000);
   const view = new DataView(bytes.buffer);
   let length = 0;
-  let heard = false;
+  let voicedSamples = 0;
   let silence = 0;
   let cancel: () => void = () => {};
   function close() {
@@ -46,7 +46,13 @@ export async function capture(
       cancel = () => { close(); reject(new Error("Type instead.")); };
       signal.addEventListener("abort", cancel, { once: true });
       for (const track of stream.getTracks()) track.onended = cancel;
-      timer = setTimeout(cancel, 30000);
+      function finish() {
+        if (ended) return;
+        if (!voicedSamples) return cancel();
+        resolve(bytes.slice(0, length));
+        close();
+      }
+      timer = setTimeout(finish, 30000);
       processor!.onaudioprocess = event => {
         if (ended) return;
         const frame = event.inputBuffer.getChannelData(0);
@@ -58,13 +64,13 @@ export async function capture(
           length += 2;
         }
         if (energy > frame.length * 0.0004) {
-          heard = true;
+          voicedSamples += frame.length;
           silence = 0;
         } else silence += frame.length;
-        if (heard && (silence >= 6400 || length === bytes.length)) {
-          resolve(bytes.slice(0, length));
-          close();
-        } else if (length === bytes.length) cancel();
+        // Allow a longer mid-phrase pause after sustained speech. Provisional
+        // thresholds until measured on devices with the full reply pipeline.
+        const pause = voicedSamples >= 3200 ? 10240 : 6400;
+        if ((voicedSamples && silence >= pause) || length === bytes.length) finish();
       };
       void graph!.resume().then(() => { if (!ended) listening(); }).catch(cancel);
     });
