@@ -1,3 +1,4 @@
+import { build } from "bun";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { conversationRoute } from "../../lib/ai/crisis";
@@ -7,7 +8,7 @@ let page: Page;
 let bundle: string;
 
 beforeAll(async () => {
-  const built = await Bun.build({
+  const built = await build({
     target: "browser",
     format: "iife",
     entrypoints: ["pause-fixture.tsx"],
@@ -63,11 +64,11 @@ test("fixed medicine reply survives clearing and typing a follow-up", async () =
   const first = "Should I take more ibuprofen?";
   const follow = "can I take another one?";
   await box().fill(first);
-  expect(await page.locator("output").textContent()).toBe(conversationRoute(first, []).own);
+  expect(await page.locator("output").textContent()).toBe(conversationRoute(first, []).own!);
   await box().fill("");
   await box().pressSequentially(follow);
   expect(await button("Next").count()).toBe(0);
-  expect(await page.locator("output").textContent()).toBe(conversationRoute(follow, [first]).own);
+  expect(await page.locator("output").textContent()).toBe(conversationRoute(follow, [first]).own!);
   expect(await box().evaluate(el => el === document.activeElement)).toBe(true);
 });
 
@@ -126,7 +127,7 @@ test("hidden page and withdrawn Talk stop capture and ignore late results", asyn
   await page.evaluate('window.show("first", false)');
   await button("Stop").waitFor({ state: "detached" });
   await page.evaluate('window.receive("late again")');
-  expect(await page.evaluate("window.stops")).toBe(2);
+  expect(await page.evaluate<number>("window.stops")).toBe(2);
   expect(await box().inputValue()).toBe("My sketch");
 });
 
