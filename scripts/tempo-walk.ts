@@ -1,3 +1,4 @@
+import { firstUse, manualAccounts, manualDay } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
 //   TEMPO_WALK_AREAS=today,coach bun scripts/tempo-walk.ts  sign in, then only these areas' steps
@@ -189,6 +190,7 @@ const serviceFunctions = new Set([
 	"connect_tokens",
 	"connect_library",
 	"connect_needs_you",
+	"first_words",
 	"ai_budget",
 	"ai_key",
 	"chat_thread",
@@ -239,7 +241,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 	const errors: string[] = [];
 	const executed = new Set<string>();
 	const run = crypto.randomUUID();
-	for (const name of ["a", "b", "pending", "admin", "target"]) {
+	for (const name of ["a", "b", "pending", "admin", "target", ...manualAccounts]) {
 		const id = crypto.randomUUID();
 		const email = name + "-" + run + "@example.invalid";
 		users.set(name, { id, email, emailVerified: true });
@@ -570,6 +572,8 @@ const steps = wanted.length ? [
 	"sign-in",
 	"verify",
 	"login",
+	"without AI",
+	"first words",
 	"onboarding",
 	...areaSteps.map((s) => s.label),
 ] : [
@@ -581,6 +585,8 @@ const steps = wanted.length ? [
 	"verify",
 	"wrong code",
 	"login",
+	"without AI",
+	"first words",
 	"used code",
 	"onboarding",
 	"add task",
@@ -765,6 +771,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		async signBackIn(otherAccount = false) {
 			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
 			await submit(page, await request(page, tester));
+			await firstUse(page);
 			await ready();
 		},
 		flow,
@@ -852,6 +859,16 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"pending chat and jobs",
 	);
+	await step("without AI", async () => {
+		const tab = await context();
+		const manual = "manual" + width;
+		try {
+			await submit(tab, await request(tab, manual));
+			await manualDay(tab, beta, server.db, server.users.get(manual)!.id);
+		} finally {
+			await tab.context().close();
+		}
+	});
 	await page.context().clearCookies();
 	// Keep an independent verification form open before requesting the final code.
 	await step("replay form", () => request(replay, name));
@@ -868,6 +885,15 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"login",
 		async () => {
 			await submit(page, code);
+			await step("first words", async () => {
+				await firstUse(page);
+				const receipts = await server.db`select version, accepted_at from first_words where user_id=${user.id}`;
+				assert.equal(receipts.length, 1);
+				assert(receipts[0].accepted_at);
+				await page.reload();
+				await page.locator(".tf[data-screen]").waitFor();
+				await expect(button("I understand")).toHaveCount(0);
+			});
 			await page.locator(".tf input[name=name]").waitFor();
 			assert(!server.inbox.has(server.users.get(name)!.email));
 		},
