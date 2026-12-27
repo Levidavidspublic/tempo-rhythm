@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-27 10:13 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 10:42 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,11 @@ NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.m
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+10:42 (27 Dec) PART 1 (#2341): both repair branches passed their second look (cr1-data by Grok, cr1-words by Astra and Grok) and are joined, with the database step for a team of two agents in its place. A full step back of all December database steps and forward again passes with the saved data. The whole check on the desktop waits in line; then one push and one question to CodeRabbit.
+  "Plan my day with me" (fix/tempo-plan-room 2282971) PASS by Astra: 13 own cases and 84 walk steps.
+  TRAIN 108 waits: crew-c/art, the repairs of part 1 for the work branch, plan-room.
+  The check of the database steps is stricter now: from the oldest step a branch touches, everything is undone newest first and applied again (55 steps, 45 checks between two accounts pass).
+  Security look: two of six areas read, repairs under way.
 10:13 (27 Dec) TRAIN 107 PASS (10:09): agents-b-keep, guide-base, elsewhere and coach-other-day are in the wave, merge e91660d, wave at dcd84d64. 8,253 tests and 1,172 walk steps passed on the first run, 84 database steps applied, 41 checks between two accounts passed.
   All three crews are building. A security look by reviewers who did not write the code is ordered for all three crews; it comes before the first release. Only its date, commit and number will stand here.
   Rows 27 and 33 are free for crew B.
