@@ -1,6 +1,7 @@
 // Operations of the coach area (docs/contracts/tempo-wave.md section 6): stuck, context, remember.
 // Every other name is refused here, also the ones our own server code uses in SQL (clean, retired).
 // SQL: insforge/migrations/20261223140000_coach-memory.sql.
+import { firstWords } from "../../first-words";
 import "../../../ai/fakes/coach";
 import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
@@ -31,6 +32,7 @@ function givenId(input: Input, key: string) {
 }
 
 export const coach: AreaHandler = async ({ u, op, input, db }) => {
+  if (op === "first_words" || op === "accept_first_words") return firstWords(u, input, op === "accept_first_words");
   const guard = retiredGuard(() => flowSql(db, "flow_coach", u, "retired", {}));
   if (op === "context") {
     const text = needed(input, "text", 8000);
