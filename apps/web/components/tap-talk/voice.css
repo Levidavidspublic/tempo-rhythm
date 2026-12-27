@@ -18,8 +18,9 @@
   align-items: center;
   min-height: max(800px, 100dvh);
   padding: 0 22px 98px;
+  overflow-wrap: anywhere;
   color: var(--ink);
-  font: 400 19px/27px "Source Sans 3", sans-serif;
+  font: 400 1.1875rem/1.421052632 "Source Sans 3", sans-serif;
   background: radial-gradient(ellipse 75% 100% at 12% -12%, white, transparent),
     linear-gradient(170deg, rgb(243 248 252) 10%, rgb(227 237 246) 94%);
 }
@@ -48,7 +49,7 @@
   font-size: 18px;
 }
 .voice-view strong { font-weight: 600 }
-.voice-view header svg { margin: 8px; box-shadow: var(--lift); border-radius: 8px }
+.voice-view header > svg { margin: 8px; box-shadow: var(--lift); border-radius: 8px }
 .voice-view button {
   display: inline-flex;
   justify-content: center;
@@ -59,7 +60,7 @@
   border-radius: 99px;
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   color: var(--accent);
-  font: 600 18px/24px "Source Sans 3", sans-serif;
+  font: 600 1.125rem/1.33333 "Source Sans 3", sans-serif;
   box-shadow: var(--lift);
   cursor: pointer;
   border: none;
@@ -71,6 +72,7 @@
   overflow: auto;
   overflow-wrap: anywhere;
   height: max(232px, 100dvh - 578px);
+  scrollbar-width: thin;
 }
 .voice-words p {
   box-sizing: border-box;
@@ -82,7 +84,7 @@
   margin: 8px 0 32px auto;
 }
 .voice-view h1 {
-  font: normal 475 40px/1.1 var(--font-newsreader, "Newsreader"), Georgia, serif;
+  font: normal 475 2.5rem/1.1 var(--font-newsreader, "Newsreader"), Georgia, serif;
   letter-spacing: -.041em;
   margin: 0;
   color: var(--ink);
@@ -115,6 +117,17 @@
 }
 .voice-actions button span { width: 17px; height: 17px; border-radius: 4px; background: currentColor }
 .voice-actions button:last-child { min-height: 56px }
-.voice-question { position: absolute; top: 38%; width: min(85%, 380px); background: var(--paper); padding: 16px; border-radius: 28px; box-shadow: var(--lift) }
+.voice-question { box-sizing: border-box; position: relative; order: 1; margin-top: 16px; width: min(100%, 380px); background: var(--paper); padding: 16px; border-radius: 28px; box-shadow: var(--lift) }
 .voice-question h2 { margin: 0 0 8px; font-size: 22px }
 .voice-question button { padding: 0 12px }
+.voice-view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url("../flow/art/paper.svg");
+  opacity: .46;
+}
+.voice-view:has(.voice-question) .voice-actions { margin-top: 17px }
+.voice-view:has(.voice-question) { padding-bottom: 24px }
+.voice-view .voice-actions button:first-of-type { font-size: min(1.125rem, 26px) }
