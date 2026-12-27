@@ -58,7 +58,9 @@ export function InkFriend({
   reducedMotion: boolean;
 }) {
   const drawing = useRef<SVGSVGElement>(null);
-  const [greeted, setGreeted] = useState(false);
+  const [greeting, setGreeting] = useState(0);
+  const restTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(restTimer.current), []);
   const bird = kind === "wren";
 
   useEffect(() => {
@@ -76,7 +78,10 @@ export function InkFriend({
   }, [reducedMotion]);
 
   function greet() {
-    setGreeted((previous) => !previous);
+    // Give each activation a fresh live-region update, even during a previous bow.
+    window.clearTimeout(restTimer.current);
+    setGreeting((previous) => previous + 1);
+    restTimer.current = window.setTimeout(() => setGreeting(0), 1800);
     const pose = drawing.current?.querySelector("g[data-pose]");
     if (
       !pose ||
@@ -119,7 +124,9 @@ export function InkFriend({
         Greet the {kind}
       </Button>
       <output aria-live="polite">
-        {greeted ? `The ${kind} says hello.` : `The ${kind} is resting.`}
+        <span key={greeting}>
+          {greeting ? `The ${kind} says hello.` : `The ${kind} is resting.`}
+        </span>
       </output>
     </div>
   );
