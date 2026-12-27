@@ -25,6 +25,8 @@ test("listening, keyboard stop and return to typing", async () => {
       await page.addScriptTag({ content: bundle.stdout.toString() });
       const stop = page.getByRole("button", { name: "Stop", exact: true });
       await stop.waitFor({ timeout: 4000 });
+      expect(await page.locator("[data-fixture-shell]").count()).toBe(1);
+      expect(await stop.getAttribute("data-fixture-action")).toBe("Stop");
       expect(await page.locator(".voice-meter").getAttribute("data-mood")).toBe("listening");
       await page.evaluate(() => document.fonts.ready);
       expect(await page.locator("h1").evaluate(h => getComputedStyle(h).fontStyle)).toBe("normal");
@@ -59,6 +61,7 @@ test("listening, keyboard stop and return to typing", async () => {
       for (const [event, mood] of [["playing","talking"], ["idle","idle"], ["confirmed","happy"], ["unavailable","resting"]]) {
         await playback.evaluate(event => window.dispatchEvent(new Event(event)), event);
         expect(await playback.locator(".voice-meter").getAttribute("data-mood")).toBe(mood);
+        if (event === "idle") expect(await playback.getByRole("button", { name: "Talk", exact: true }).count()).toBe(1);
         expect(await playback.evaluate(() => document.getAnimations().length)).toBe(0);
       }
       await playback.getByRole("button", { name: "Skip" }).click();
