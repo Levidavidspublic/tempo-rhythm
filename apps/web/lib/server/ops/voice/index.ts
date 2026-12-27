@@ -48,7 +48,7 @@ export function createVoice(ports: VoicePorts) {
   }
 
   async function request(op: "available" | "start" | "renew" | "check", thread: string,
-    lease: string | null, session: Session | null): Promise<Result> {
+    lease: string | null, session: Session | null, observing = false): Promise<Result> {
     if (!session?.owner || !thread || ((op === "renew" || op === "check") && !lease)) return closed;
     try {
       if (session.approved === true && session.live === true && session.consent === true && session.zone) {
@@ -69,7 +69,8 @@ export function createVoice(ports: VoicePorts) {
         return data.status === "exhausted" ? exhausted : closed;
       }
     } catch {
-      // Never forward provider or database errors.
+      // Only a background observation may retain an already authorized window.
+      if (observing) throw Error();
     }
     if (lease && op !== "check") await end(thread, lease, session);
     return closed;
@@ -113,19 +114,24 @@ export function createVoice(ports: VoicePorts) {
         if (left <= 0) return expire();
         expiry = after(left, expire);
         if (current.limitReachedAtExpiry || left < 2) return;
-        refresh = after(Math.min(15000, left / 2), async () => {
+        async function observe(retry: boolean) {
           const fresh = await identity();
           if (finished || signal.aborted) return;
           if (fresh?.owner !== session?.owner) return controller.abort();
           const start = now();
-          const next = await request("check", thread, lease, fresh);
+          const next = await request("check", thread, lease, fresh, true).catch(() => null);
           if (finished || signal.aborted) return;
+          if (!next) {
+            if (retry && sent + current.ttlMs - now() > 1000) refresh = after(1000, () => observe(false));
+            return;
+          }
           if (next.status !== "active") {
             limited = next.status === "exhausted";
             return controller.abort();
           }
           watch(next, start);
-        });
+        }
+        refresh = after(Math.min(15000, left / 2), () => observe(true));
       }
       try {
         if (!bounded(usage)) throw Error();
