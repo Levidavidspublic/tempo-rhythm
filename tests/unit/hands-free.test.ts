@@ -275,3 +275,21 @@ test("hung capture, transcription, answer and playback have separate bounds", as
     expect(h.events.at(-1)).toContain("keep typing");
   }
 });
+
+test("oversized unsegmented speech stays text-only and queueing never signals talking", async () => {
+  const long = "x".repeat(320);
+  const h = setup({ typed: async (_, __, emit) => {
+    emit(long);
+    emit("Checked heading");
+    return "ok";
+  } });
+  await h.call.start();
+  await h.begin()(new Int16Array([3]));
+  expect(h.events).not.toContain(long);
+  expect(h.events).toContain("Checked heading");
+  h.state()("queued");
+  expect(h.call.getSnapshot()).toBe("thinking");
+  h.state()("playing");
+  expect(h.call.getSnapshot()).toBe("talking");
+  h.call.stop();
+});

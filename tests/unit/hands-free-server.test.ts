@@ -179,3 +179,39 @@ test("late lease checks cannot rearm a finished operation", async () => {
   await checking!;
   expect(timers.size).toBe(0);
 });
+
+test("even short active windows can be refreshed, and withdrawn consent releases the lease", async () => {
+  const timers = new Map<number, () => void>();
+  let time = 0;
+  let consent = true;
+  const ops: unknown[] = [];
+  const { voice } = setup({
+    now: () => time,
+    after: (ms, fn) => { timers.set(ms, fn); return () => { timers.delete(ms); }; },
+    session: async () => ({ ...session, consent }),
+    rpc: async (_, a) => { ops.push(a.op); return { ...active, ttlMs: 100 }; },
+  });
+  const result = await voice.run("thread", "call", { kind: "model" }, async () => {
+    time = 50;
+    await timers.get(50)!();
+    time = 110;
+    return "new window";
+  });
+  expect(result).toEqual({ status: "ok", value: "new window" });
+  consent = false;
+  await voice.run("thread", "call", { kind: "model" }, async () => "unused");
+  expect(ops).toEqual(["check", "check", "end"]);
+});
+
+test("cancel while reserving releases a later hold once, never dispatches", async () => {
+  const pending = Promise.withResolvers<(spent: boolean) => Promise<void>>();
+  const turn = new AbortController();
+  const settled: boolean[] = [];
+  const { voice, events } = setup({ reserve: async () => { turn.abort(); return pending.promise; } });
+  await voice.run("thread", "call", { kind: "model" }, async () => { events.push("dispatch"); }, turn.signal);
+  const released = Promise.withResolvers<void>();
+  pending.resolve(async spent => { settled.push(spent); released.resolve(); });
+  await released.promise;
+  expect(settled).toEqual([false]);
+  expect(events).toEqual(["one/check/thread/call"]);
+});
