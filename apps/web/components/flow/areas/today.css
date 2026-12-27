@@ -373,11 +373,11 @@
     font-size: clamp(2em, 14vw, 3.5em);
   }
   .tf[data-tempo-flow] .today-task:has(.day-start) {
-    padding-block: 4px 8px;
+    padding-block: 0;
   }
   .tf[data-tempo-flow] .today-task:has(.day-start) .today-inside,
   .tf[data-tempo-flow] .day-start.day-start {
-    gap: 10px;
+    gap: var(--tp-space-1);
   }
   .tf[data-tempo-flow] .day-start button.primary {
     min-width: min(100%, 144px);
