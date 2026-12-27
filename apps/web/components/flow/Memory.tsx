@@ -1,5 +1,5 @@
 import { Download, Import, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Item, ItemActions, ItemContent, ItemGroup } from "@/components/ui/item";
@@ -187,6 +187,27 @@ export function Memories() {
   const { held, unknown } = useHeld();
   const [q, set] = useState("");
   const [count, report] = useState("");
+  const query = normalize(q);
+  const filtered = useMemo(
+    () => rows.memories.filter((m) => normalize(m.content).includes(query)),
+    [rows.memories, query]
+  );
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const corrected = useRef<string | null>(null);
+  // A correction may replace the row ID. Wait for the new list before returning focus.
+  useEffect(() => {
+    const text = corrected.current;
+    if (text === null) return;
+    corrected.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const index = filtered.findIndex((fact) => fact.content === text);
+      const row = list.current?.children[index];
+      (row?.querySelector<HTMLElement>("textarea, button") ?? search.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [filtered]);
   async function batch<T>(items: T[], action: (x: T) => Promise<unknown>) {
     let done = 0;
     try {
@@ -209,8 +230,6 @@ export function Memories() {
     if (!mock) return callFlow("coach", "remember", { content, ...(old ? { replaces: old._id } : {}) });
     return old ? update("memories", old._id, { content }) : create("memories", memory(content, null));
   };
-  const query = normalize(q);
-  const filtered = rows.memories.filter((m) => normalize(m.content).includes(query));
   const total = rows.memories.length;
   const notes = new Map(held.map((note) => [note.id, note]));
   return (
@@ -234,7 +253,7 @@ export function Memories() {
       {count && <output>{count}</output>}
       {unknown && <p role="alert">I couldn’t check which lines the coach uses. Reload to try again.</p>}
       <div className="line">
-        <Field type="search" label="Search" value={q} onChange={(e) => set(e.target.value)} />
+        <Field ref={search} type="search" label="Search" value={q} onChange={(e) => set(e.target.value)} />
         <output>{query && `${filtered.length} of `}{total} {total === 1 ? "memory" : "memories"}</output>
       </div>
       {!filtered.length ? (
@@ -244,10 +263,14 @@ export function Memories() {
           <Empty>Try a preference in New memory, like “I prefer short lists.”</Empty>
         )
       ) : (
-        <ItemGroup aria-label="Saved memories">
+        <ItemGroup ref={list} aria-label="Saved memories">
           {filtered.map((m) => (
             <Fact key={m._id} fact={m} note={notes.get(m._id)} compact={filtered.length > 2}
-              save={(text) => remember(text, m)}
+              save={async (text) => {
+                const result = await remember(text, m);
+                corrected.current = text;
+                return result;
+              }}
               forget={() => {
                 if (confirm("Forget this memory?")) run(() => remove("memories", m._id));
               }}
@@ -285,7 +308,7 @@ function Fact({ fact, note, compact, save, forget }: {
           <bdi>{fact.content}</bdi>
         ) : (
           <>
-            <Form primary={false} label="Save correction" submit={(d) => save(value(d, "text"))} after={close}>
+            <Form primary={false} label="Save correction" submit={(d) => save(value(d, "text"))} after={() => edit(false)}>
               <Area ref={field} label="Memory" required name="text" rows={2} maxLength={2000} defaultValue={fact.content} />
             </Form>
             <div className="line">

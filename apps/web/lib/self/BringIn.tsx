@@ -1,9 +1,12 @@
 // "Bring yourself in": three boxes, one list to look through, one press to save and one press to take it back.
-import { type DragEvent, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Upload } from "lucide-react";
+import { Button as ButtonPart } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drafts } from "@/components/flow/Pages";
-import { Area, Button, Field, Select, To, useFlow } from "@/components/flow/ui";
+import { Area, Button, Select, To, useFlow } from "@/components/flow/ui";
 import { reason, uuid } from "../insforge/flow/contract";
 import { words as dateWords } from "../time/words";
 import { callSelf, type Import, type Mine, until } from "./client";
@@ -12,6 +15,47 @@ import { importTimes } from "./times";
 import { type Box, type Candidate, checked, checkedAgain, firstLines, importCalls, MAX_LINES, MOST_PRESSES, pressed, reviewMemories, reviewSkills, reviewWords, type Source, tick, tickAll, toSave, wordsAfter } from "./review";
 import { MAX_WORDS_TOTAL } from "./split";
 import { FileError, readFile } from "./zip";
+
+export function FilePicker({ label, accept, disabled, choose }: {
+  label: string;
+  accept: string;
+  disabled: boolean;
+  choose: (files: File[]) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Input
+        ref={input}
+        type="file"
+        hidden
+        multiple
+        aria-label={label}
+        accept={accept}
+        disabled={disabled}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length) choose(files);
+        }}
+      />
+      <Button disabled={disabled} onClick={() => input.current?.click()}>
+        {label}<Upload aria-hidden="true" />
+      </Button>
+    </>
+  );
+}
+
+function Fold({ children }: { children: ReactNode }) {
+  return (
+    <ButtonPart asChild variant="ghost" size="touch">
+      <summary className="list-none [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden="true" className="group-open/fold:rotate-90 motion-reduce:transition-none" />
+        {children}
+      </summary>
+    </ButtonPart>
+  );
+}
 
 const BOXES: { box: Box; title: string; hint: string; label: string; example: string }[] = [
   { box: "memories", title: "Memories", hint: "Facts about you, one per line. You can also use an export from another assistant.", label: "Paste your memories", example: "- I have no calls before 11:00" },
@@ -517,17 +561,11 @@ export function BringIn() {
                   readOnly={busy}
                   onChange={(e) => !asking.current && write({ [box]: e.target.value })}
                 />
-                <Field
-                  type="file"
-                  multiple
+                <FilePicker
                   accept=".md,.txt,.zip"
                   disabled={busy}
                   label={`Or choose files for ${title.toLowerCase()}`}
-                  onChange={(e) => {
-                    const chosen = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    void add(box, chosen);
-                  }}
+                  choose={(files) => void add(box, files)}
                 />
                 {files[box].length > 0 && (
                   <p className="self-files">
@@ -608,10 +646,10 @@ export function BringIn() {
             const on = toSave(list).length;
             return (
               list.length > 0 && (
-                <details key={box} open>
-                  <summary>
+                <details key={box} className="group/fold" open>
+                  <Fold>
                     {title} · {number(on)} of {number(list.length)}
-                  </summary>
+                  </Fold>
                   <fieldset className="self-lines" disabled={saving || unclear}>
                     <Button onClick={() => show(tickAll(review, box, !on))}>
                       {on ? "Untick all" : "Tick all"}
@@ -627,10 +665,10 @@ export function BringIn() {
       {failed && <p role="alert">Your words and earlier imports didn’t load. Reload to see them.</p>}
       <LeftOutNote mine={mine} />
       {mine.words.length > 0 && (
-        <details className="self-words">
-          <summary>
+        <details className="self-words group/fold">
+          <Fold>
             My words and rules now · {number(mine.used)} of {number(mine.limit)} characters
-          </summary>
+          </Fold>
           <ul>
             {mine.words.map(({ id, word, meaning }) => (
               <li key={id}>
@@ -644,8 +682,8 @@ export function BringIn() {
         </details>
       )}
       {mine.imports.length > 0 && (
-        <details className="self-imports">
-          <summary>Earlier imports</summary>
+        <details className="self-imports group/fold">
+          <Fold>Earlier imports</Fold>
           <p className="quiet">Undo takes back only what that import brought. Lines you changed since then stay. {OLD_CHATS}</p>
           <ul>
             {mine.imports.map((item, at) => (

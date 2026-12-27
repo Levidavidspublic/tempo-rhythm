@@ -1818,6 +1818,8 @@ describe("the address and the screen", () => {
     const html = draw(false);
     for (const text of ["Memories", "My words and rules", "Skills", "0 of 4,000 characters used", ".md,.txt,.zip"]) expect(html).toContain(text);
     expect(html.match(/<textarea/g)?.length).toBe(3);
+    expect(html.match(/<input(?=[^>]*type="file")(?=[^>]*hidden)/g)).toHaveLength(3);
+    expect(html.match(/<button[^>]*>[^<]*Or choose files for/g)).toHaveLength(3);
     expect(draw(true).match(/<textarea/g)?.length).toBe(1);
   });
 });

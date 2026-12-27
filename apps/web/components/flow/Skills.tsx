@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Item, ItemActions, ItemContent, ItemGroup } from "@/components/ui/item";
 import { Button, Empty, Field, Loading, Problem } from "./ui";
+import { FilePicker } from "@/lib/self/BringIn";
 import { callSelf } from "@/lib/self/client";
 import { requestConnection } from "./Connections";
 
@@ -69,17 +70,11 @@ export function Skills() {
       <p>Skills give the coach steps to follow. They can’t save, send or decide anything for you.</p>
       <p className="quiet">Choose SKILL.md files or a ZIP of skill folders. A matching name updates the existing skill.</p>
       <div className="self-tools">
-        <Field
-          type="file"
-          multiple
+        <FilePicker
           accept=".md,.zip"
           label="Import skills"
           disabled={busy}
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = "";
-            if (files.length) void upload(files).catch(() => warn("Couldn’t read this file."));
-          }}
+          choose={(files) => void upload(files).catch(() => warn("Couldn’t read this file."))}
         />
         <Field
           label="Search skills"

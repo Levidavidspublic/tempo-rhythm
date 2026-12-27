@@ -213,6 +213,13 @@ export const steps: AreaStep[] = [
       await w.page.getByText("20 files are ready").waitFor();
       await w.button("Show me the list").click();
       await summary(w, "Memories · 200 of 200").waitFor();
+      const fold = summary(w, "Memories · 200 of 200");
+      await expect(fold).toHaveAttribute("data-slot", "button");
+      await fold.press("Space");
+      await expect(fold.locator("..")).not.toHaveAttribute("open", "");
+      await fold.press("Enter");
+      await expect(fold.locator("..")).toHaveAttribute("open", "");
+      await expect(fold).toBeFocused();
       await w.button("Save 256").click();
       await w.page.getByText("Saved 200 memories, 36 words and rules, 20 skills.").waitFor({ timeout: 60000 });
       assert.deepEqual([await count(w, "memories"), await count(w, "self_words"), await count(w, "connect_skills")], [200, 36, 20]);
@@ -1493,6 +1500,7 @@ export const steps: AreaStep[] = [
       await w.page.keyboard.insertText("Studio shelf 200 holds ink");
       await w.button("Save correction").click();
       await expect(rows.filter({ hasText: "Studio shelf 200 holds ink" })).toHaveCount(1);
+      await expect(rows.filter({ hasText: "Studio shelf 200 holds ink" }).getByRole("button", { name: "Edit" })).toBeFocused();
       await w.page.reload();
       await search.fill("shelf 200");
       await expect(edit).toHaveValue("Studio shelf 200 holds ink");
