@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { finishAnswer } from "../../apps/web/lib/sources/search";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";

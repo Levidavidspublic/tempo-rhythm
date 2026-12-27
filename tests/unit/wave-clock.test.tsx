@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Proof of the coach clock: the line that is sent to the model, and the start card on Today.
 import { describe, expect, test } from "bun:test";
 import { liveAdapters } from "../../apps/web/lib/server/ops/rooms";

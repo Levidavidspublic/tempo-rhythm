@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Contract P09: search and sources in answers.
 // The fake `source_context` below follows insforge/migrations/20261221060000_tempo-vectors.sql;
 // the real SQL is proved separately on local PGlite (see docs/status/tempo-prototype-20261221.md).
