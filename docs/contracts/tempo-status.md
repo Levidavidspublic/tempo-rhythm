@@ -5,13 +5,13 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 ## FOR AMIT · 27 December, 14:00
 
 - **Done:** train 107 is in the work branch (guide, "Plan my day" base, agents side by side). Seven screens in the new style, the first phone app and the web app's package updates have passed their second look. All six areas of the security look are read.
-- **Being done:** train 110 is next on the desktop (repairs, the drawn helpers, "Plan my day with me"). Train 111 waits behind it with the new style and those screens. Eleven other rows are being built.
-- **Next:** part 1 for the live site: 11 open points from CodeRabbit's second read are repaired and in review. Then one push, one question, and the merge into preview. Parts 2 and 3 follow.
-- **Late:** train 109 was stopped for a wrong test (repaired, about 40 minutes lost). Part 1 needs a third read by CodeRabbit.
+- **Being done:** train 111 runs on the desktop: the repairs, the drawn helpers, "Plan my day with me", the new style, six new screens, the first phone app and the packages. About ten other rows are being built or checked.
+- **Next:** part 1 for the live site: the 11 points of CodeRabbit's second read are repaired and pushed (12:11). Its third read found 5 smaller points in one file, now being repaired. When it approves: merge into preview. Parts 2 and 3 follow.
+- **Late:** trains 109 and 110 were stopped, each for one old test that no longer fitted (both repaired, about 80 minutes lost). Part 1 needs a third read by CodeRabbit.
 - **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
 - **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
 
-**Between today's version and the first testers:** parts 1, 2 and 3 on the live site; the repair so a person stays signed in; the open security repairs (number in the LOG); the walk of a brand-new person on the preview; your answer on the Europe rule before their real words go to the AI model. My estimate: not today on the live site, tomorrow at the earliest.
+**Between today's version and the first testers:** parts 1, 2 and 3 on the live site; the repair so a person stays signed in; the open security repairs (number in the LOG); the walk of a brand-new person on the preview; the page before the first use, which says where the words go (crew C, new). The Europe rule is closed for the beta. My estimate: not today on the live site, tomorrow at the earliest.
 
 **Packages:** the web app's updates are done and passed their second look. They are not on the live site yet. The rest sits in the old phone app (apps/mobile), which is closed to us.
 
@@ -24,8 +24,13 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 11:45 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 12:42 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
+COLOURS 12:35: decided by Amit, 14:32: white and indigo blue, day and night, no cream and no orange. The exact values come from the planning chat. Told to all crews. Crew B prepares one branch with values only (crew-b/colours) with a provisional set and pictures; it goes on no train before the exact values are in.
+FIRST WORDS 12:35: the Europe rule is closed for the beta (testers in Israel only). Crew C builds the page before the first use, and the server keeps every word from the model until the person has said yes. Needed before the first tester.
+PART 1 12:42: the Executor points of CodeRabbit's third read are repaired and passed their second look (Opus). One small line of the lead on top is with Grok. d9e7aceb waits for the desktop. All 63 database steps ran, were undone and ran again on fresh copies of the preview and the live database, nothing lost. Then: one push, the fourth read.
+SHELLS 12:24: the five shell branches join without a conflict (shell-join 36e6b27e). Handed out: crew A row self-host-entry IN FRONT (new value TEMPO_SURFACE=self-host, the InsForge door only); crew B row headless (review, repairs, a real run in Docker); crew C row desktop (review, repairs, a lost typed note first). None of them is in the wave yet.
+TRAIN 112 12:42: five steps of the page 'bring yourself in' fail at both sizes; the part runs again alone at the end. Crew B looks for the cause. Train 113 waits with seven finished branches and join/a-112.
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
@@ -62,10 +67,14 @@ NEEDS AMIT Boat hours: under 24 hours left, they end about Monday 28 Dec, 14:00 
 NEEDS AMIT yes or no: may the list "Old Convex and Vercel things" above go (points 1 to 4)? They are in .github and in the GitHub settings, which are closed to us
 NEEDS AMIT #2339 needs the `config` label; part 3 will need it too
 NEEDS AMIT small: a Hebrew speaker should read the Hebrew medicine sentences once
-NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.md, section 10)
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+12:15 (27 Dec) PART 1 (#2341) is pushed at a5e04664 and CodeRabbit is asked once (12:11). On the desktop: 5,718 tests, 94 database steps, 63 of them undone and applied again, 45 checks between two accounts, build and scans pass. NOT RUN: the long browser walk (its script comes with parts 2 and 3). All 11 threads are answered.
+  THE DATABASE STEPS OF PART 1 WERE TRIED ON REAL COPIES of the preview and the live database (last night's copies, opened on Amit's own desktop only): all 63 apply, all 63 go back, all 63 apply again, and no old table has fewer rows. This is conditions 4 and 5, tried early; a fresh copy is made again right before each release.
+  TRAIN 110 stopped at 12:06: an old walk step counted every card in Needs you, and there is one more kind now. Step repaired at 615528f (Grok PASS, walk green at both widths). Everything goes on as TRAIN 111 with thirteen branches, running since 12:10.
+  TRAIN 112 is being joined: own model, plans, fair share, first five minutes, data repairs, Memory.
+  Astra 12 percent of the week. Cloud Credits 35,065.
 11:45 (27 Dec) TRAIN 109 stopped at 11:19: one unit test compared a copy with the database after later steps had changed it. Order repaired (89a9a33a, Grok PASS). TRAIN 110 has the same three branches and one more, and is next on the desktop.
   TRAIN 111 is ready but for one join: style 647a95b, long inputs, leaving, phone app with packages, sign-in, front page, Habits, Rooms, Jobs, guide.
   PART 1 at e1092496: all five required checks pass. CodeRabbit's second read has 11 open points; both repair branches are in review.

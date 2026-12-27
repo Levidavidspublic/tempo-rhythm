@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth } from "convex/react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +50,7 @@ function BetaSignInStatus({ access }: { access: string }) {
   useWaiting(pending);
   const approved = access === "approved";
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <AccessSheet
         waiting={pending}
         title={
@@ -135,7 +137,7 @@ function InsforgeEntryRecovery() {
   }
 
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <AccessSheet title="Continue sign-in" guidance="Use the same email for both sign-ins.">
         {pairingRejected ? (
           <p>
@@ -201,7 +203,7 @@ function SignInScreen({
   const form = <SignInForm variant="page" nextPath={nextPath} disabled={!hydrated || isLoading} />;
   return (
     // English-only page: keep it left to right even when the app language is Hebrew.
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       {form}
     </main>
   );

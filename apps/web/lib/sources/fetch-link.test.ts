@@ -139,3 +139,11 @@ server.listen(0, "127.0.0.1", async () => {
   process.exit(0);
 });
 `;
+
+test("short unfinished markup keeps the visible words and final line break", () => {
+  const page = "<p>Today</p>Read <i draft <b next<br>Tomorrow";
+  expect(htmlToText(page).text).toBe("Today\n\nRead <i draft <b next\nTomorrow");
+  expect(htmlToText("Start <span draft <li>Tea</li>").text).toBe("Start <span draft\n\n- Tea");
+  expect(htmlToText("One <b draft <em>two</em>").text).toBe("One <b draft two");
+  expect(fastest(page.repeat(20))).toBeLessThan(100);
+});

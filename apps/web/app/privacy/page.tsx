@@ -25,7 +25,7 @@ const EMAIL = "amit@tempoflow.app";
 const deleting: readonly string[] =
   DATA_BACKEND === "insforge"
     ? [
-        "To delete your account, go to Settings → Privacy → Delete my account. Tempo asks you once. Then your account and everything in it are erased from the database: your tasks, habits, pages, chats, the text of your files, reminders, memories, settings and connection keys. You are signed out everywhere. It can’t be undone.",
+        "To delete your account, go to Settings → Privacy → Delete my account. Tempo asks you once. Everything in Tempo is deleted now. If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too. You are signed out everywhere. It can’t be undone.",
         "What can stay after that: your email address, if it is on the list of people who asked to join or were let in; what a coach reply cost, without your name; and the record of a payment, if you made one. An app you connected keeps what it already received.",
         "The company that runs our database may keep backups for a while. We have not checked for how long yet. We will add it here after review.",
         `While you wait for approval you have no settings screen yet. Write to ${EMAIL} and we delete the account for you.`,

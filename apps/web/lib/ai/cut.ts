@@ -5,13 +5,44 @@ import { endsAt } from "./sentences";
 
 export { withoutOpenCard } from "../openui/chat-artifact";
 
+// A quotation repeats its marker. A list item continues at its content column.
+type Container = ">" | number;
+const QUOTE = /^ {0,3}> ?/;
+const LIST = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
 /** Takes away a block that was opened and never closed. */
 export function withoutOpenBlock(text: string): string {
   let open: { mark: string; at: number } | null = null;
-  for (const { 1: mark, 2: rest, index } of text.matchAll(/^[ \t>]*(`{3,}|~{3,})([^\n]*)$/gm)) {
-    if (!open) open = { mark, at: index };
-    // It ends at the same signs, as many or more, with nothing behind them.
-    else if (mark.startsWith(open.mark) && !rest.trim()) open = null;
+  const parents: Container[] = [];
+  let at = 0;
+  for (const raw of text.split("\n")) {
+    const start = at;
+    at += raw.length + 1;
+    let line = raw.replace(/\r$/, "").replaceAll("\t", "    ");
+    if (!line.trim()) continue;
+    let depth = 0;
+    for (const parent of parents) {
+      const prefix = parent === ">" ? QUOTE.exec(line)?.[0] : " ".repeat(parent);
+      if (!prefix || !line.startsWith(prefix)) break;
+      line = line.slice(prefix.length);
+      depth++;
+    }
+    if (open) {
+      // Additional quotation or list markers here are part of the code.
+      const close = depth === parents.length && FENCE.exec(line);
+      if (close && close[1].startsWith(open.mark) && !close[2].trim()) open = null;
+      continue;
+    }
+    parents.length = depth;
+    for (;;) {
+      const prefix = QUOTE.exec(line)?.[0] ?? LIST.exec(line)?.[0];
+      if (!prefix) break;
+      parents.push(prefix.includes(">") ? ">" : prefix.length);
+      line = line.slice(prefix.length);
+    }
+    const fence = FENCE.exec(line);
+    if (fence) open = { mark: fence[1], at: start };
   }
   return open ? text.slice(0, open.at).trimEnd() : text;
 }

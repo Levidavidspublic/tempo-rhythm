@@ -365,7 +365,8 @@ begin
     from public.harness_runs j where j.user_id=new.user_id and j.id=new.who_id) for key share;
   if exists(select from public.harness_runs j where j.user_id=new.user_id and j.id=new.who_id
     and ((new.kind='needs_yes' and j.status='paused' and (j.parent is not null or j.team_key is not null))
-      or (new.kind='done' and j.team_key is not null and not j.deferred and new.run not like '%-undone'))) then
+      or (new.kind='done' and j.team_key is not null and not j.deferred
+        and j.status in ('stopped','done') and new.run=(j.version-j.completed)::text))) then
     perform public.flow_reach('00000000-0000-0000-0000-000000000000'::uuid,'job',jsonb_build_object(
       'userId',new.user_id,'key',new.once_key,'body',new.body,'targetId',new.who_id));
   end if;

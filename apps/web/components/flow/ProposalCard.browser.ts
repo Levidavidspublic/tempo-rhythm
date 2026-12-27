@@ -154,6 +154,22 @@ async function mount(width: number, given: Proposal) {
 }
 
 describe.each([390, 1280])("ProposalCard at %d", (width) => {
+  test("only the editor is raised and visible dates read in words", async () => {
+    const t = await mount(width, trip);
+    try {
+      expect(await t.card.getAttribute("data-slot")).toBe("item");
+      expect(await t.card.getByRole("button", { name: "Accept", exact: true }).getAttribute("data-variant")).toBe("outline");
+      expect(await t.card.innerText()).toContain("2 January 2027 10:00:05.123 PM – 4 January 2027 9:30:50.456 AM");
+      await t.click("Edit");
+      expect(await t.card.getAttribute("data-slot")).toBe("card");
+      await t.click("Cancel");
+      expect(await t.card.getAttribute("data-slot")).toBe("item");
+      expect(t.sent).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  }, 30000);
+
   test("Accept saves what the card shows, then Undo takes it back", async () => {
     const t = await mount(width, trip);
     expect(await t.title()).toBe("Trip");
