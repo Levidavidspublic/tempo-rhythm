@@ -97,7 +97,7 @@ export function createVoice(ports: VoicePorts) {
           await settle(spent);
         }
       } catch {
-        await end(thread, lease, session);
+        if (!cancel?.aborted || controller.signal.aborted) await end(thread, lease, session);
         return closed;
       } finally {
         clearTimeout(timer);
