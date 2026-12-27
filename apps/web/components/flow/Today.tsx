@@ -11,7 +11,7 @@ import { useMessage } from "@/components/today/use-message";
 import { Card } from "@/components/ui/card";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { createFlow, type StuckStep } from "../../../../packages/core";
+import { createFlow, fail, type StuckStep } from "../../../../packages/core";
 import { PlanWithMe } from "@/lib/self/PlanWithMe";
 import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
@@ -27,6 +27,20 @@ type Step = Pick<StuckStep, "firstStep" | "minutes">;
 
 function todayApi(send = fetch) {
   return createFlow(send, Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+export async function moveTodayItem(
+  api: Pick<ReturnType<typeof createFlow>, "move">,
+  rows: { _id: string; updatedAt: number }[],
+  item: RuleItem,
+  startsAtMs: number
+) {
+  const row = rows.find(r => r._id === item.id);
+  if (!row) return fail("stale");
+  return api.move({
+    kind: item.kind, id: item.id, version: row.updatedAt,
+    startsAtMs, endsAtMs: startsAtMs + item.end - item.start,
+  });
 }
 
 export async function askForStep(taskId: string, send = fetch): Promise<Step> {
@@ -387,14 +401,8 @@ export function Today() {
           items={items}
           open={(item) =>
             item.kind === "event" ? go("calendar") : edit(rows.time_blocks.find((b) => b._id === item.id) ?? null)}
-          move={mock ? undefined : (item, startsAtMs) => {
-            const row = [...rows.time_blocks, ...rows.calendar_events].find((r) => r._id === item.id);
-            if (!row) return Promise.reject({ code: "stale", retryable: false });
-            return todayApi().move({
-              kind: item.kind, id: item.id, version: row.updatedAt,
-              startsAtMs, endsAtMs: startsAtMs + item.end - item.start,
-            });
-          }}
+          move={mock ? undefined : (item, startsAtMs) =>
+            moveTodayItem(todayApi(), [...rows.time_blocks, ...rows.calendar_events], item, startsAtMs)}
         />
         <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>
