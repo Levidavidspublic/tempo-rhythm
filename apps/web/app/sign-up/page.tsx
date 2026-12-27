@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
 import { useConvexAuth } from "convex/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
@@ -27,7 +28,7 @@ export default function SignUpPage() {
 
   return (
     // English-only page: keep it left to right even when the app language is Hebrew.
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <SignUpForm variant="page" nextPath={nextPath} />
     </main>
   );
