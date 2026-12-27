@@ -125,3 +125,42 @@ test("a late start after sign-out is released without opening capture", async ()
   await pending;
   expect(h.events).toEqual(["permission", "off", "end call"]);
 });
+
+test("interrupt wipes pending PCM immediately even when transcription ignores cancellation", async () => {
+  const words = Promise.withResolvers<string>();
+  const h = setup({ transcribe: () => words.promise });
+  await h.call.start();
+  const pcm = new Int16Array([5, 6]);
+  const pending = h.begin()(pcm);
+  h.begin();
+  expect([...pcm]).toEqual([0, 0]);
+  words.resolve("old words");
+  await pending;
+  expect(h.events).not.toContain("old words");
+  h.call.stop();
+});
+
+test("a missing grant cannot hold a permitted mic indefinitely", async () => {
+  const grant = Promise.withResolvers<typeof active>();
+  const ready = Promise.withResolvers<void>();
+  const h = setup({ start: () => { ready.resolve(); return grant.promise; } });
+  const pending = h.call.start();
+  await ready.promise;
+  h.timers.get(15000)!();
+  expect(h.events).toContain("off");
+  grant.resolve(active);
+  await pending;
+  expect(h.events).toContain("end call");
+});
+
+test("a failed transcription or oversized buffer ends capture and discards samples", async () => {
+  for (const n of [1, 480001]) {
+    const h = setup({ transcribe: async () => { throw Error(); } });
+    await h.call.start();
+    const pcm = new Int16Array(n).fill(5);
+    await h.begin()(pcm);
+    expect(pcm[0]).toBe(0);
+    expect(h.events).toContain("off");
+    expect(h.events).toContain("end call");
+  }
+});
