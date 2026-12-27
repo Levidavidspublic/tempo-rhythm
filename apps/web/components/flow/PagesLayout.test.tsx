@@ -15,6 +15,10 @@ test("the writing column reflows without separating handles from their blocks", 
     plugins: [{
       name: "pages-layout",
       setup(build) {
+        // The virtual entry has no tsconfig of its own. Resolve web imports from the app.
+        build.onResolve({ filter: /^@\// }, ({ path }) => ({
+          path: Bun.resolveSync(join(web, path.slice(2)), web),
+        }));
         build.onResolve({ filter: /^pages-layout-fixture$/ }, () => ({ path: "pages-layout-fixture", namespace: "fixture" }));
         build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
           loader: "js",
@@ -84,6 +88,21 @@ test("the writing column reflows without separating handles from their blocks", 
     await page.keyboard.press("ArrowDown");
     expect(await page.locator(".page-sheet > output").textContent()).toContain("position 2");
     expect(await page.locator(".page-grip").nth(1).evaluate(el => el === document.activeElement)).toBe(true);
+    const separated = await page.locator(".page-sheet").evaluate(sheet => {
+      const help = sheet.querySelector("small")!.getBoundingClientRect();
+      const status = sheet.querySelector("output")!.getBoundingClientRect();
+      return status.top >= help.bottom;
+    });
+    expect(separated).toBe(true);
+    await page.locator(".page-source summary").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    const source = page.locator(".page-source textarea");
+    expect(await source.evaluate(el => el === document.activeElement)).toBe(true);
+    const space = await page.locator(".page-source").evaluate(details =>
+      details.querySelector("small")!.getBoundingClientRect().top -
+      details.querySelector("textarea")!.getBoundingClientRect().bottom);
+    expect(space).toBeGreaterThanOrEqual(8);
     const openScreen = (screen: string) => page.evaluate(detail => {
       window.dispatchEvent(new CustomEvent("fixture-screen", { detail }));
     }, screen);

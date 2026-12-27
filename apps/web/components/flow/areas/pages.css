@@ -11,6 +11,11 @@
 ) {
   font-size: var(--place-size, max(17px, 1em));
 }
+.tf[data-tempo-flow] .page-sheet > output:not(:empty),
+.tf[data-tempo-flow] .page-source > small {
+  display: block;
+  margin-block-start: 0.75rem;
+}
 .tf[data-tempo-flow] .page-sheet > .line {
   gap: 12px;
 }
