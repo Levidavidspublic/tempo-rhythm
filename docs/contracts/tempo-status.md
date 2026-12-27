@@ -2,12 +2,12 @@
 
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
-## FOR AMIT · 27 December, 14:00
+## FOR AMIT · 27 December, 15:30
 
 - **Done:** train 107 is in the work branch (guide, "Plan my day" base, agents side by side). Seven screens in the new style, the first phone app and the web app's package updates have passed their second look. All six areas of the security look are read.
-- **Being done:** train 111 runs on the desktop: the repairs, the drawn helpers, "Plan my day with me", the new style, six new screens, the first phone app and the packages. About ten other rows are being built or checked.
-- **Next:** part 1 for the live site: the 11 points of CodeRabbit's second read are repaired and pushed (12:11). Its third read found 5 smaller points in one file, now being repaired. When it approves: merge into preview. Parts 2 and 3 follow.
-- **Late:** trains 109 and 110 were stopped, each for one old test that no longer fitted (both repaired, about 80 minutes lost). Part 1 needs a third read by CodeRabbit.
+- **Being done:** train 113 runs on the desktop with 22 finished branches: seven screens in the new style, the first phone app, one sign-in that lasts a week, and the door for running Tempo on your own server. The first white and indigo pictures are ready to look at.
+- **Next:** part 1 for the live site: CodeRabbit's fourth read closed the last open point and found one new one (leftover connections must be cleaned up by a clock, not by a visitor). It is being repaired. When it approves: merge into preview. Parts 2 and 3 follow. Running Tempo on your own server passed its second look and comes with train 114.
+- **Late:** train 112 failed after 40 minutes on one test, not on the app: an earlier test left an open draft in the same tab. Repaired, everything goes on as train 113.
 - **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
 - **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
 
@@ -24,13 +24,13 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 12:42 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 13:30 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
-COLOURS 12:35: decided by Amit, 14:32: white and indigo blue, day and night, no cream and no orange. The exact values come from the planning chat. Told to all crews. Crew B prepares one branch with values only (crew-b/colours) with a provisional set and pictures; it goes on no train before the exact values are in.
+COLOURS 13:30: a provisional white and indigo set stands on crew-b/colours at 92ba34db, day and night, with 24 pictures (Today, Coach, Calendar, Rooms, front page, sign-in at 390 and 1280). They are a possible sample for Amit. The branch goes on no train before the exact values come from the planning chat.
 FIRST WORDS 12:35: the Europe rule is closed for the beta (testers in Israel only). Crew C builds the page before the first use, and the server keeps every word from the model until the person has said yes. Needed before the first tester.
-PART 1 12:42: the Executor points of CodeRabbit's third read are repaired and passed their second look (Opus). One small line of the lead on top is with Grok. d9e7aceb waits for the desktop. All 63 database steps ran, were undone and ran again on fresh copies of the preview and the live database, nothing lost. Then: one push, the fourth read.
-SHELLS 12:24: the five shell branches join without a conflict (shell-join 36e6b27e). Handed out: crew A row self-host-entry IN FRONT (new value TEMPO_SURFACE=self-host, the InsForge door only); crew B row headless (review, repairs, a real run in Docker); crew C row desktop (review, repairs, a lost typed note first). None of them is in the wave yet.
-TRAIN 112 12:42: five steps of the page 'bring yourself in' fail at both sizes; the part runs again alone at the end. Crew B looks for the cause. Train 113 waits with seven finished branches and join/a-112.
+PART 1 13:30: d9e7aceb is on GitHub. On the desktop: 5,721 tests, 94 database steps, 63 undone and applied again, 45 checks between two accounts, build and scans pass; NOT RUN: the long browser walk (its script comes with parts 2 and 3). CodeRabbit's fourth read closed the open thread and opened one: the clean-up of ended Executor connections needs a caller without a person. Crew C repairs it with the five small summary points (row cr4-executor). Next question about 14:15.
+SHELLS 13:30: self-host-entry (TEMPO_SURFACE=self-host, the InsForge door only) is in train 113. headless f1f17fab passed its second look (a real run in Docker, backup and restore, an owner by address); it carries the five shells, so it goes on train 114 together with crew-c/desktop, which is being read. No shell is in the wave yet.
+TRAIN 112 13:30: FAIL, for a test only. The checking machine runs capture before 'bring yourself in' in one tab, and the draft that capture leaves makes the app ask before a reload, which is right. Proven by a run of the same areas alone. One line in the test repaired (22367d2, Grok PASS). TRAIN 113 (cc0ec90d, all of 112 and nine more) runs since 13:25.
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
