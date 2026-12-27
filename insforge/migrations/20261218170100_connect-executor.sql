@@ -58,7 +58,9 @@ begin
      where id=s.id and connection_id=(a->>'id')::uuid and access_token_cipher=a->>'before';
    if not found then raise no_data_found; end if;
  elsif op='reauth' then
-   update public.connections set status='needs_reauth',updated_at=stamp where id=c.id and id=(a->>'id')::uuid;
+   -- A late refusal of an older grant leaves the one saved since then connected.
+   update public.connections set status='needs_reauth',updated_at=stamp where id=c.id and id=(a->>'id')::uuid
+     and (a->>'before' is null or s.access_token_cipher=a->>'before');
  else raise invalid_parameter_value;
  end if;
  return '{}';
