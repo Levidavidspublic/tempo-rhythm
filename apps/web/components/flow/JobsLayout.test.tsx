@@ -79,6 +79,7 @@ test("decisions lead, history stays folded and long agent rows fit at larger siz
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const size = (selector: string) => page.locator(selector).first().evaluate(el => parseFloat(getComputedStyle(el).fontSize));
       expect(await size(".updates-open")).toBeGreaterThanOrEqual(17);
+      expect(await size(".updates-row")).toBeGreaterThanOrEqual(19);
       expect(await size("[data-state=needs_yes] .updates-doing")).toBeGreaterThan(await size("[data-state=resting] .updates-doing"));
       expect(await size(".job > p")).toBeGreaterThan(await size(".job > ol li"));
     }

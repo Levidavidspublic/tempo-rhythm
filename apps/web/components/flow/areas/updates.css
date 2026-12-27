@@ -27,7 +27,8 @@
 .tf[data-tempo-flow] :is(.updates-now, .updates-said) li + li {
   border-block-start: 1px solid var(--tp-line);
 }
-.tf[data-tempo-flow] .updates-layout :is(button, label[data-slot], .quiet, .updates-open, .updates-state, time) {
+.tf[data-tempo-flow] .updates-layout label[data-slot],
+.tf[data-tempo-flow] .updates-layout :is(button, .quiet, .updates-open, .updates-state, time) {
   font-size: var(--update-note);
 }
 .tf[data-tempo-flow] .updates-layout button {
@@ -39,7 +40,7 @@
 .tf[data-tempo-flow] .updates-layout button.primary {
   min-height: 60px;
 }
-.tf[data-tempo-flow] .updates-layout .updates-row,
+.tf[data-tempo-flow] .updates-layout button.updates-row,
 .tf[data-tempo-flow] .updates-said p {
   font-size: max(19px, 1.1875rem * var(--tf-scale, 1));
   line-height: 1.58;
