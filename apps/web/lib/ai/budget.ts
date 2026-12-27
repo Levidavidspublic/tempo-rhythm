@@ -44,6 +44,8 @@ export type UsageRow = {
 /** `ok: false` means there is no room left today, on the site or for an agent account. `hold` is the money set aside. */
 export type Room = { ok: boolean; hold: string | null };
 export type Ledger = {
+  /** The offline budget proof has a synthetic account as well as a synthetic balance. */
+  readReceipt?: (u: string) => Promise<Record<string, unknown>>;
   spentToday(app: string): Promise<number>;
   /** `estimate` is for the fake model: check the agent account's own limit and record, in one step. */
   record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
@@ -202,7 +204,7 @@ function unmarked(out: ChatOutput): ChatOutput {
 
 /** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
 export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
-  if (!(await allowed(given.userId).catch(() => false))) throw new ProviderError("unavailable");
+  if (!(await allowed(given.userId, options.ledger.readReceipt).catch(() => false))) throw new ProviderError("unavailable");
   const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
