@@ -43,3 +43,12 @@ export function Row({ task, press, disabled }: RowProps) {
       textDecorationLine: task.done ? "line-through" : "none" }}>{task.title}</Text>
   </Pressable>;
 }
+
+export type WordsProps = { label: string; value: string; change: (value: string) => void };
+
+export function Words({ label, value, change }: WordsProps) {
+  const c = usePaper();
+  return <TextInput multiline accessibilityLabel={label} value={value} onChangeText={change}
+    style={{ fontSize: 17, color: c.ink, textAlignVertical: "top", minHeight: 108, padding: 14,
+      borderRadius: 10, borderWidth: 1, borderColor: c.lineControl }} />;
+}
