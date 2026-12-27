@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
-# One command. Writes a dump under self-host/backups. Never prints a secret.
-set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
-ENV_FILE="$HERE/.env"
-[ -f "$ENV_FILE" ] || { echo "Run self-host/start first."; exit 1; }
-set -a
-. "$ENV_FILE"
-set +a
-mkdir -p "$HERE/backups"
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-out="$HERE/backups/tempo-${stamp}.sql"
-if docker info >/dev/null 2>&1; then
-  docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
-    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists > "$out"
-else
-  sudo docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" exec -T postgres \
-    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists > "$out"
-fi
-echo "$out"
+. "$(dirname "$0")/data.sh"
+trap 'echo "Backup incomplete. Check free space and run ./self-host/start before retrying." >&2' ERR
+mkdir -p backups
+out=$(mktemp -d "backups/tempo-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+compose stop jobs web deno insforge postgrest
+trap 'compose start postgrest insforge deno web jobs || echo "Restart with ./self-host/start." >&2' EXIT
+save_data /uploads "$out" 2>/dev/null || false
+(cd "$out" && sha256sum database.dump uploads.tar > SHA256SUMS)
+echo "Saved self-host/$out"

@@ -2,8 +2,21 @@
 // Room screens (contract P14): the message box. Typing @ opens the list of agents in the room;
 // Up / Down move, Enter or Tab adds `@handle `, Escape closes it. Enter sends, Shift+Enter is a new line.
 // Layout follows the mention references in the universal chat spec; the look is Tempo's own classes.
+import { Check } from "lucide-react";
+import { Button } from "@/components/flow/ui";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { RoomFace } from "./RoomFace";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -20,6 +33,7 @@ export type RoomComposerViewProps = {
   /** Null when the @ list is closed. */
   options: readonly MentionAgent[] | null;
   active: number;
+  quiet?: boolean;
   busy?: boolean;
   error?: string | null;
   modelFailed?: boolean;
@@ -38,8 +52,13 @@ export function RoomComposerView(props: RoomComposerViewProps) {
   const open = options !== null;
   const listId = `${id}-mentions`;
   const optionId = (i: number) => `${id}-opt-${i}`;
+  useEffect(() => {
+    if (open)
+      document.getElementById(`${id}-opt-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, active, id]);
   return (
     <form
+      className="message-box"
       data-component="RoomComposer"
       onSubmit={(event) => {
         event.preventDefault();
@@ -48,16 +67,16 @@ export function RoomComposerView(props: RoomComposerViewProps) {
       style={{ display: "grid", gap: "var(--tp-space-2, 8px)", minWidth: 0, position: "relative" }}
     >
       {props.help}
-      <label className="tp-sr-only" htmlFor={`${id}-input`}>
+      <Label className="sr-only" htmlFor={`${id}-input`}>
         {t("rooms.message")}
-      </label>
+      </Label>
       {open ? (
         <div
-          className="tp-card"
+          className="room-mentions"
           style={{ padding: "var(--tp-space-1, 4px)", minWidth: 0 }}
           data-component="MentionList"
         >
-          <p id={`${id}-hint`} className="tp-xs tp-muted" style={{ margin: "4px 8px" }}>
+          <p id={`${id}-hint`} className="quiet text-sm" style={{ margin: "4px 8px" }}>
             {options.length > 0
               ? t("rooms.mentionHint").replace("{n}", String(options.length))
               : t("rooms.mentionNone")}
@@ -69,77 +88,64 @@ export function RoomComposerView(props: RoomComposerViewProps) {
             style={{ display: "grid", gap: 2 }}
           >
             {options.map((a, i) => (
-              <div
+              <Button
+                type="button"
+                className="text"
                 key={a.handle}
                 id={optionId(i)}
                 role="option"
                 tabIndex={-1}
                 aria-selected={i === active}
                 data-handle={a.handle}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  props.onPick(i);
-                }}
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "baseline",
-                  gap: "var(--tp-space-2, 8px)",
-                  padding: "var(--tp-space-2, 8px)",
-                  borderRadius: "var(--tp-radius-md, 8px)",
-                  cursor: "pointer",
-                  background: i === active ? "var(--tp-hover)" : undefined,
-                  fontWeight: i === active ? 600 : undefined,
-                  minWidth: 0,
-                }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onPick(i)}
               >
+                {i === active && <Check aria-hidden="true" />}
+                <RoomFace handle={a.handle} />
                 <span dir="ltr">@{a.handle}</span>
-                <span className="tp-xs tp-muted" style={{ overflowWrap: "anywhere" }}>
+                <span className="quiet text-sm" style={{ overflowWrap: "anywhere" }}>
                   {a.display_name}
                 </span>
-              </div>
+              </Button>
             ))}
           </div>
         </div>
       ) : null}
-      <div className="room-input" style={{ display: "grid", gap: "var(--tp-space-2, 8px)" }}>
-        <textarea
-          id={`${id}-input`}
-          ref={props.textareaRef}
-          className="tp-textarea"
-          dir="auto"
-          rows={2}
-          value={value}
-          placeholder={t("rooms.placeholder")}
-          aria-autocomplete="list"
-          aria-controls={open ? listId : undefined}
-          aria-describedby={open ? `${id}-hint` : undefined}
-          aria-activedescendant={open && options.length > 0 ? optionId(active) : undefined}
-          onChange={(event) =>
-            props.onChange(
-              event.target.value,
-              event.target.selectionStart ?? event.target.value.length
-            )
-          }
-          onSelect={(event) => props.onCaret(event.currentTarget.selectionStart ?? 0)}
-          onKeyDown={props.onKeyDown}
-          style={{ flex: "1 1 auto", minWidth: 0, minHeight: "calc(var(--tp-space-10, 40px) * 2)" }}
-        />
-        <div className="room-actions">
-          <span>Use @ to choose who answers.</span>
-          <button
-            type="submit"
-            className="tp-btn tp-btn--primary primary"
-            disabled={busy || !value.trim()}
-            style={{ flex: "0 0 auto" }}
-          >
-            {busy ? t("rooms.sending") : t("rooms.send")}
-          </button>
-        </div>
+      <Textarea
+        id={`${id}-input`}
+        ref={props.textareaRef}
+        dir="auto"
+        rows={2}
+        value={value}
+        placeholder={t("rooms.placeholder")}
+        aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-describedby={error ? `${id}-error` : open ? `${id}-hint` : undefined}
+        aria-activedescendant={open && options.length > 0 ? optionId(active) : undefined}
+        onChange={(event) =>
+          props.onChange(
+            event.target.value,
+            event.target.selectionStart ?? event.target.value.length
+          )
+        }
+        onSelect={(event) => props.onCaret(event.currentTarget.selectionStart ?? 0)}
+        onKeyDown={props.onKeyDown}
+      />
+      <div className="room-actions quiet text-sm">
+        <span className="grow">Use @ to choose who answers.</span>
+        <Button
+          type="submit"
+          className={props.quiet ? undefined : "primary"}
+          disabledReason={busy ? "Sending…" : "Write something first."}
+          disabled={busy || !value.trim()}
+          style={{ flex: "0 0 auto" }}
+        >
+          {busy ? t("rooms.sending") : t("rooms.send")}
+        </Button>
       </div>
       {(error || props.modelFailed) && <HelpDoor failure reveal />}
       {error ? (
-        <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
+        <p id={`${id}-error`} className="tp-error-text" role="alert" style={{ margin: 0 }}>
           {error}
         </p>
       ) : null}
@@ -150,6 +156,7 @@ export function RoomComposerView(props: RoomComposerViewProps) {
 export type RoomComposerProps = {
   earlier?: readonly string[];
   agents: readonly MentionAgent[];
+  quiet?: boolean;
   busy?: boolean;
   error?: string | null;
   modelFailed?: boolean;
@@ -161,6 +168,7 @@ export type RoomComposerProps = {
 
 export function RoomComposer({
   earlier,
+  quiet,
   agents,
   busy,
   error,
@@ -215,7 +223,20 @@ export function RoomComposer({
 
   return (
     <RoomComposerView
-      help={help && warning && <Help hint={warning.hint} close={() => { gate.close(warning); setHelp(false); ref.current?.focus(); }} />}
+      quiet={quiet}
+      help={
+        help &&
+        warning && (
+          <Help
+            hint={warning.hint}
+            close={() => {
+              gate.close(warning);
+              setHelp(false);
+              ref.current?.focus();
+            }}
+          />
+        )
+      }
       value={value}
       options={options}
       active={safeActive}

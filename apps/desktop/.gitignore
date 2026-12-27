@@ -3,3 +3,4 @@ dist/
 linux/dist/
 mac/dist/
 win/dist/
+.local-tests/

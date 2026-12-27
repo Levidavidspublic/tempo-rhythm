@@ -1,3 +1,4 @@
+import { McpCallError } from "@/convex/lib/connections/mcpClient";
 import { isRecord } from "@/convex/lib/mcp/jsonrpc";
 import { catalog, invoke, outcome } from "./catalog";
 import { executor, type Provider } from "./executor";
@@ -75,8 +76,11 @@ export async function agents(u: string, a: Input, db: Rpc, provider?: Provider) 
         "done",
         typeof value === "string" ? value : (JSON.stringify(value) ?? "Completed")
       );
-    } catch {
-      return finish("unknown", "No confirmed result. Check Executor before trying again.");
+    } catch (error) {
+      const done = await finish("unknown", "No confirmed result. Check Executor before trying again.");
+      // The key was refused. `use` in executor.ts then marks the connection, so the person is asked to connect again.
+      if (error instanceof McpCallError && error.kind === "unauthorized") throw error;
+      return done;
     }
   });
 }

@@ -120,6 +120,6 @@ At 14:00, 17:00, 20:00 and 23:00, and at once when something is live, broken or 
 
 ## 10. Open, with the guess that stands meanwhile
 
-1. The Europe rule for real testers' private words. Until he answers: invented people, and whatever he types himself.
+1. CLOSED, 27 December, 14:32. The Europe rule: **Decided by Amit, 27 December, 14:32: closed for the beta.** Every beta tester is in Israel, so the European standard is not needed for now. Invited testers in Israel may use their own words with DeepInfra in the United States. A page before the first use says where the words go and that it is an AI; only invited people in Israel are let in; the gate comes back before anybody in Europe is let in.
 2. Voice-to-voice, Pocket TTS and other extra features: he brings them after the first releases. Nothing is built for them.
 3. Which five ready dashboards. The guess is in row 39.

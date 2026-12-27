@@ -91,10 +91,19 @@ describe("a person deletes their own account", () => {
     const seen = site();
     expect(await ask({ op: "delete_me", ticket: mine() })).toEqual([200, { state: "deleted" }]);
     const work = seen.filter(({ road }) => road.includes("/rpc/") || road.startsWith("DELETE"));
-    expect(work.map(({ road, body }) => body.op ?? road)).toEqual(["delete_me", DELETE, "person_here"]);
+    expect(work.map(({ road, body }) => body.op ?? road)).toEqual(["delete_me", "disconnect", DELETE, "person_here"]);
     expect(work[0].body).toEqual({ u: id, op: "delete_me", a: {} });
-    expect(work[1]).toEqual({ road: DELETE, body: { userIds: [id] }, key: `Bearer ${settings.INSFORGE_API_KEY}` });
-    expect(work[2].body.a).toEqual({ id });
+    expect(work[1].body).toEqual({ u: id, op: "disconnect", a: {} });
+    expect(work[2]).toEqual({ road: DELETE, body: { userIds: [id] }, key: `Bearer ${settings.INSFORGE_API_KEY}` });
+    expect(work[3].body.a).toEqual({ id });
+  });
+
+  test("the account selected for removal ends its own connection first", async () => {
+    const seen = site({ sql: { delete_person: () => ({ id: other, gone: false }) } });
+    expect(await ask({ op: "delete_person", id: other, ticket: goneTicket(other, "other") }))
+      .toEqual([200, { state: "deleted" }]);
+    const work = seen.filter(({ road }) => road.includes("/rpc/connect_executor") || road === DELETE);
+    expect(work.map(({ body }) => body)).toEqual([{ u: other, op: "disconnect", a: {} }, { userIds: [other] }]);
   });
 
   test("a body that names anyone is refused whole", async () => {
@@ -206,7 +215,8 @@ describe("the answer is what was read back", () => {
   };
   const db = (...looks: (boolean | Error)[]) => {
     const asked: unknown[] = [];
-    const rpc: Rpc = async (_, { a }) => {
+    const rpc: Rpc = async (name, { a }) => {
+      if (name === "connect_executor") throw Error("offline");
       asked.push(a);
       const here = looks.length > 1 ? looks.shift() : looks[0];
       if (here instanceof Error) throw here;
@@ -662,6 +672,11 @@ test("the button is where the privacy page says it is, and practice has none", (
     renderToStaticMarkup(createElement(Context.Provider, { value: { mock, uid: id } as View }, createElement(dialog.DeleteAccount)));
   expect(draw(true)).toBe("");
   expect(draw(false)).toMatch(/<button[^>]*>Delete my account<\/button>/);
+  const file = readFileSync(join(import.meta.dir, "../../apps/web/components/flow/DeleteAccount.tsx"), "utf8");
+  expect(file).toContain("Your email address can stay on the list of people who asked to join. Write to us to remove it.");
   const page = readFileSync(join(import.meta.dir, "../../apps/web/app/privacy/page.tsx"), "utf8");
+  const notice = "If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too.";
+  expect(draw(false)).toContain(notice);
+  expect(page).toContain(notice);
   expect(page).toContain(`${routes.settings.en} → ${routes.privacy.en} → Delete my account. Tempo asks you once.`);
 });

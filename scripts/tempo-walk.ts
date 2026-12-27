@@ -1204,16 +1204,21 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"create room",
 	);
+	const messageCards = "[data-component=ApprovalCard]:not([data-reason=plan])";
 	await step("needs-you", async () => {
 		await prototype("needs-you");
 		await page.locator("[data-component=NeedsYou] h1").waitFor();
-		await expect(page.locator("[data-component=ApprovalCard]")).toHaveCount(2);
+		await expect(page.locator(messageCards)).toHaveCount(2);
+		// What the agents want to write into the shared brief waits for a yes as well.
+		const plan = page.locator("[data-component=ApprovalCard][data-reason=plan]");
+		await expect(plan).toHaveCount(1);
+		await expect(plan).toContainText("Decision: ");
 	});
 	for (const decision of ["Approve", "Decline"])
 		await step(
 			decision.toLowerCase(),
 			async () => {
-				const cards = page.getByRole("button", { name: decision, exact: true });
+				const cards = page.locator(messageCards).getByRole("button", { name: decision, exact: true });
 				await cards.first().waitFor();
 				const before = await cards.count();
 				await cards.first().click();

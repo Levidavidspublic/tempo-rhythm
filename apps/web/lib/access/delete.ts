@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { clearAuthCookies, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { fail, validId } from "../insforge/flow/contract";
 import { type Rpc, reply } from "../server/ops/connect";
+import { executor } from "../server/ops/executor";
 import { insforge } from "./agent";
 import { accessRpc, keyed, serverWork } from "./db";
 import { GONE_HEADER } from "./client";
@@ -32,6 +33,10 @@ export async function removeUser(
   wait = sleep,
   still: () => Promise<void> = async () => {}
 ): Promise<"deleted" | "unsure"> {
+  await still();
+  // End the target's connection while its grant is still available. A provider
+  // outage must not delay removal beyond the disconnect attempt.
+  await executor(id, db).disconnect().catch(() => undefined);
   await still();
   await insforge("/api/auth/users", process.env.INSFORGE_API_KEY, { userIds: [id] }, "DELETE").catch(() => null);
   for (const ms of [0, 500, 1500]) {

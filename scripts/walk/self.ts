@@ -213,6 +213,13 @@ export const steps: AreaStep[] = [
       await w.page.getByText("20 files are ready").waitFor();
       await w.button("Show me the list").click();
       await summary(w, "Memories · 200 of 200").waitFor();
+      const fold = summary(w, "Memories · 200 of 200");
+      await expect(fold).toHaveAttribute("data-slot", "button");
+      await fold.press("Space");
+      await expect(fold.locator("..")).not.toHaveAttribute("open", "");
+      await fold.press("Enter");
+      await expect(fold.locator("..")).toHaveAttribute("open", "");
+      await expect(fold).toBeFocused();
       await w.button("Save 256").click();
       await w.page.getByText("Saved 200 memories, 36 words and rules, 20 skills.").waitFor({ timeout: 60000 });
       assert.deepEqual([await count(w, "memories"), await count(w, "self_words"), await count(w, "connect_skills")], [200, 36, 20]);
@@ -835,7 +842,7 @@ export const steps: AreaStep[] = [
       await hook(w, "import", "drop second");
       await w.button("Save 201").click();
       await page.getByText("200 lines are saved.", { exact: false }).first().waitFor({ timeout: 30000 });
-      await expect(page.locator(".self-list li input").first()).toBeDisabled();
+      await expect(page.locator(".self-list li [data-slot=checkbox]").first()).toBeDisabled();
       await expect(page.getByLabel("Pebble diary 201")).toBeEnabled();
       await fits(w);
       assert.equal(await has("Pebble %"), 200);
@@ -910,6 +917,8 @@ export const steps: AreaStep[] = [
       const oaks = async () => (await w.rows`select content from memories where user_id = ${user.id} and deleted_at is null and content like 'Oak %' order by content`).map((r: { content: string }) => r.content);
       const memories = page.getByLabel("Paste your memories");
       const words = page.getByLabel("Paste your words and rules");
+      // An area before this one may have left an open draft in this tab. That one asks before a reload, and rightly so.
+      await page.evaluate(() => sessionStorage.removeItem("tempo:flow:tab:v1"));
       await open(w);
       await memories.fill("- Oak unheard\n- Oak remaining");
       await words.fill("oak = new");
@@ -1473,6 +1482,34 @@ export const steps: AreaStep[] = [
       } finally {
         await w.rows`alter function public.ai_budget_away(text, jsonb) rename to ai_budget`;
       }
+    },
+  },
+  {
+    name: "search 200 facts and correct one in two presses",
+    async run(w) {
+      const memories = Array.from({ length: 200 }, (_, i) => ({ content: `Studio shelf ${i + 1} holds clay` }));
+      assert.equal((await bring(w, crypto.randomUUID(), { memories })).status, 200);
+      await w.flow("settings/memory");
+      const search = w.page.locator(".tf .content input[type=search]");
+      await search.fill("STUDIO   shelf");
+      const rows = w.page.getByRole("list", { name: "Saved memories" }).getByRole("listitem");
+      await expect(rows).toHaveCount(200);
+      await fits(w);
+      await rows.filter({ hasText: "Studio shelf 200 holds clay" }).getByRole("button", { name: "Edit" }).click();
+      const edit = w.page.locator("textarea[name=text]");
+      await expect(edit).toBeFocused();
+      await w.page.keyboard.press("Control+a");
+      await w.page.keyboard.insertText("Studio shelf 200 holds ink");
+      await w.button("Save correction").click();
+      await expect(rows.filter({ hasText: "Studio shelf 200 holds ink" })).toHaveCount(1);
+      await expect(rows.filter({ hasText: "Studio shelf 200 holds ink" }).getByRole("button", { name: "Edit" })).toBeFocused();
+      await w.page.reload();
+      await search.fill("shelf 200");
+      await expect(edit).toHaveValue("Studio shelf 200 holds ink");
+      await search.fill("no matching shelf");
+      await w.button("Clear search").click();
+      await expect(search).toHaveValue("");
+      await fits(w);
     },
   },
 ];

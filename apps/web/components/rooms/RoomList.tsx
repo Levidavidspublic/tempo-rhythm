@@ -2,6 +2,21 @@
 // Room screens (contract P14): the room list and the "New room" form.
 // Agents to pick: built-in Coach and Conductor, any Executor tool from the reviewed list
 // (TEMPO_AGENT_TOOLS, PR #2331), your own webhook agent, and a test agent in e2e mode only.
+import { Button, Loading, Empty, Problem } from "@/components/flow/ui";
+import { Badge } from "@/components/ui/badge";
+import {
+  ItemGroup,
+  Item,
+  ItemContent,
+  ItemTitle,
+  ItemActions,
+  ItemMedia,
+} from "@/components/ui/item";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { MessagesSquare, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -52,14 +67,29 @@ export function picksFrom(
 ): AgentPick[] {
   const picks: AgentPick[] = [];
   if (form.conductor)
-    picks.push({ handle: "conductor", display_name: names.conductor, kind: "builtin", connection_ref: null });
+    picks.push({
+      handle: "conductor",
+      display_name: names.conductor,
+      kind: "builtin",
+      connection_ref: null,
+    });
   if (form.coach)
-    picks.push({ handle: "coach", display_name: names.coach, kind: "builtin", connection_ref: null });
+    picks.push({
+      handle: "coach",
+      display_name: names.coach,
+      kind: "builtin",
+      connection_ref: null,
+    });
   const taken = new Set(picks.map((p) => p.handle));
   for (const path of form.tools) {
     const handle = handleFromPath(path, taken);
     taken.add(handle);
-    picks.push({ handle, display_name: path.replace(/^tools\./, ""), kind: "executor", connection_ref: path });
+    picks.push({
+      handle,
+      display_name: path.replace(/^tools\./, ""),
+      kind: "executor",
+      connection_ref: path,
+    });
   }
   if (form.webhook)
     picks.push({
@@ -69,7 +99,12 @@ export function picksFrom(
       connection_ref: form.webhookUrl.trim() || null,
     });
   if (form.fake)
-    picks.push({ handle: "helper", display_name: names.fake, kind: "builtin", connection_ref: FAKE_REF });
+    picks.push({
+      handle: "helper",
+      display_name: names.fake,
+      kind: "builtin",
+      connection_ref: FAKE_REF,
+    });
   return picks;
 }
 
@@ -85,7 +120,10 @@ export type RoomListViewProps = {
 export function RoomListView({ rooms, state, onNew, onRetry }: RoomListViewProps) {
   const { t } = useLocale();
   return (
-    <div data-component="RoomList" style={{ display: "grid", gap: "var(--tp-space-4, 16px)", minWidth: 0 }}>
+    <div
+      data-component="RoomList"
+      style={{ display: "grid", gap: "var(--tp-space-4, 16px)", minWidth: 0 }}
+    >
       <header className="tp-pagehead" data-component="PageHeader">
         <div className="tp-pagehead__text">
           <h1 className="tp-pagehead__title">{t("rooms.title")}</h1>
@@ -94,61 +132,52 @@ export function RoomListView({ rooms, state, onNew, onRetry }: RoomListViewProps
           </p>
         </div>
         <div className="tp-pagehead__actions">
-          <button type="button" className="tp-btn tp-btn--primary primary" onClick={onNew}>
+          <Button type="button" className="primary" onClick={onNew}>
+            <Plus aria-hidden="true" />
             {t("rooms.new")}
-          </button>
+          </Button>
         </div>
       </header>
       {state === "loading" ? (
-        <output className="tp-small tp-muted" style={{ display: "block" }}>
-          {t("rooms.loading")}
-        </output>
+        <Loading>{t("rooms.loading")}</Loading>
       ) : state === "error" ? (
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-          <p className="tp-small" role="alert" style={{ margin: 0 }}>
-            {t("rooms.loadError")}
-          </p>
-          <button type="button" className="tp-btn tp-btn--sm" onClick={onRetry}>
-            {t("rooms.retry")}
-          </button>
-        </div>
+        <Problem action={{ label: t("rooms.retry"), onClick: onRetry }}>
+          {t("rooms.loadError")}
+        </Problem>
       ) : rooms.length === 0 ? (
-        <p className="tp-empty">{t("rooms.empty")}</p>
+        <div className="tp-empty">
+          <Empty>{t("rooms.empty")}</Empty>
+        </div>
       ) : (
-        <ul className="tp-list" data-component="RoomRows">
+        <ItemGroup data-component="RoomRows">
           {rooms.map((r) => (
-            <li key={r.id}>
-              <Link className="tp-list-row" href={`/rooms/${r.id}`} style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-                <span className="tp-list-row__body">
-                  <span className="tp-list-row__title" dir="auto" title={r.title}>
-                    {r.title}
-                  </span>
-                  {r.purpose ? (
-                    <span
-                      className="tp-list-row__meta"
-                      dir="auto"
-                      style={{ display: "block", overflowWrap: "anywhere" }}
-                    >
+            <Item key={r.id} role="listitem">
+              <Link className="line grow" href={`/rooms/${r.id}`}>
+                <ItemMedia>
+                  <MessagesSquare aria-hidden="true" size={20} />
+                </ItemMedia>
+                <ItemContent className="grow">
+                  <ItemTitle dir="auto">{r.title}</ItemTitle>
+                  {r.purpose && (
+                    <span dir="auto" className="quiet">
                       {r.purpose}
                     </span>
-                  ) : null}
-                </span>
-                <span className="tp-list-row__end" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  )}
+                </ItemContent>
+                <ItemActions className="flex-wrap">
                   <span>
                     {r.agents === 1
                       ? t("rooms.agentsOne")
                       : t("rooms.agentsCount").replace("{n}", String(r.agents))}
                   </span>
-                  {r.pending > 0 ? (
-                    <span className="tp-badge" data-tone="caution">
-                      {t("rooms.pending").replace("{n}", String(r.pending))}
-                    </span>
-                  ) : null}
-                </span>
+                  {r.pending > 0 && (
+                    <Badge>{t("rooms.pending").replace("{n}", String(r.pending))}</Badge>
+                  )}
+                </ItemActions>
               </Link>
-            </li>
+            </Item>
           ))}
-        </ul>
+        </ItemGroup>
       )}
     </div>
   );
@@ -176,20 +205,18 @@ function Check(props: {
   onChange: (on: boolean) => void;
 }) {
   return (
-    <li style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
-      <input
+    <li style={{ display: "flex", alignItems: "center", minHeight: 44, gap: 16, minWidth: 0 }}>
+      <Checkbox
         id={props.id}
-        type="checkbox"
         checked={props.checked}
-        onChange={(e) => props.onChange(e.target.checked)}
-        style={{ marginTop: 4, flex: "0 0 auto" }}
+        onCheckedChange={(on) => props.onChange(on === true)}
       />
-      <label htmlFor={props.id} style={{ display: "grid", gap: 2, minWidth: 0 }}>
+      <Label htmlFor={props.id} style={{ display: "grid", gap: 2, minWidth: 0 }}>
         <span className="tp-small" dir="auto" style={{ overflowWrap: "anywhere" }}>
           {props.label}
         </span>
-        {props.hint ? <span className="tp-xs tp-muted">{props.hint}</span> : null}
-      </label>
+        {props.hint ? <span className="quiet text-sm">{props.hint}</span> : null}
+      </Label>
     </li>
   );
 }
@@ -223,12 +250,11 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         {t("rooms.form.title")}
       </h1>
       <div className="tp-field">
-        <label className="tp-label" htmlFor={`${id}-name`}>
+        <Label className="tp-label" htmlFor={`${id}-name`}>
           {t("rooms.form.name")}
-        </label>
-        <input
+        </Label>
+        <Input
           id={`${id}-name`}
-          className="tp-input"
           dir="auto"
           maxLength={120}
           value={form.title}
@@ -236,12 +262,12 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         />
       </div>
       <div className="tp-field">
-        <label className="tp-label" htmlFor={`${id}-purpose`}>
-          {t("rooms.form.purpose")} <span className="tp-label__opt">{t("rooms.form.optional")}</span>
-        </label>
-        <textarea
+        <Label className="tp-label" htmlFor={`${id}-purpose`}>
+          {t("rooms.form.purpose")}{" "}
+          <span className="tp-label__opt">{t("rooms.form.optional")}</span>
+        </Label>
+        <Textarea
           id={`${id}-purpose`}
-          className="tp-textarea"
           dir="auto"
           rows={2}
           maxLength={2000}
@@ -249,7 +275,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
           value={form.purpose}
           onChange={(e) => set({ purpose: e.target.value })}
         />
-        <span id={`${id}-purpose-hint`} className="tp-help">
+        <span id={`${id}-purpose-hint`} className="quiet text-sm">
           {t("rooms.form.purposeHint")}
         </span>
       </div>
@@ -257,10 +283,10 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         <legend className="tp-label" style={{ padding: 0 }}>
           {t("rooms.form.agents")}
         </legend>
-        <p className="tp-help" style={{ margin: 0 }}>
+        <p className="quiet text-sm" style={{ margin: 0 }}>
           {t("rooms.form.agentsHint")}
         </p>
-        <p className="tp-xs tp-muted" style={{ margin: 0 }}>
+        <p className="quiet text-sm" style={{ margin: 0 }}>
           {t("rooms.form.builtin")}
         </p>
         <ul style={listStyle}>
@@ -287,7 +313,7 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
             />
           ) : null}
         </ul>
-        <p className="tp-xs tp-muted" style={{ margin: 0 }}>
+        <p className="quiet text-sm" style={{ margin: 0 }}>
           {t("rooms.form.executor")}
         </p>
         {tools.length === 0 ? (
@@ -325,12 +351,11 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         {form.webhook ? (
           <div style={{ display: "grid", gap: 8, paddingInlineStart: 24, minWidth: 0 }}>
             <div className="tp-field">
-              <label className="tp-label" htmlFor={`${id}-wh-handle`}>
+              <Label className="tp-label" htmlFor={`${id}-wh-handle`}>
                 {t("rooms.form.webhookHandle")}
-              </label>
-              <input
+              </Label>
+              <Input
                 id={`${id}-wh-handle`}
-                className="tp-input"
                 dir="ltr"
                 autoCapitalize="none"
                 autoComplete="off"
@@ -340,17 +365,16 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
                 value={form.webhookHandle}
                 onChange={(e) => set({ webhookHandle: e.target.value.toLowerCase() })}
               />
-              <span id={`${id}-wh-hint`} className="tp-help">
+              <span id={`${id}-wh-hint`} className="quiet text-sm">
                 {t("rooms.form.webhookHandleHint")}
               </span>
             </div>
             <div className="tp-field">
-              <label className="tp-label" htmlFor={`${id}-wh-name`}>
+              <Label className="tp-label" htmlFor={`${id}-wh-name`}>
                 {t("rooms.form.webhookName")}
-              </label>
-              <input
+              </Label>
+              <Input
                 id={`${id}-wh-name`}
-                className="tp-input"
                 dir="auto"
                 maxLength={80}
                 value={form.webhookName}
@@ -358,13 +382,12 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
               />
             </div>
             <div className="tp-field">
-              <label className="tp-label" htmlFor={`${id}-wh-url`}>
+              <Label className="tp-label" htmlFor={`${id}-wh-url`}>
                 {t("rooms.form.webhookUrl")}{" "}
                 <span className="tp-label__opt">{t("rooms.form.optional")}</span>
-              </label>
-              <input
+              </Label>
+              <Input
                 id={`${id}-wh-url`}
-                className="tp-input"
                 type="url"
                 dir="ltr"
                 maxLength={200}
@@ -386,12 +409,12 @@ export function NewRoomFormView(props: NewRoomFormViewProps) {
         </output>
       ) : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <button type="submit" className="tp-btn tp-btn--primary primary" disabled={busy}>
+        <Button type="submit" className="primary" disabled={busy}>
           {busy ? t("rooms.form.creating") : t("rooms.form.create")}
-        </button>
-        <button type="button" className="tp-btn tp-btn--ghost" onClick={props.onCancel} disabled={busy}>
+        </Button>
+        <Button type="button" className="text" onClick={props.onCancel} disabled={busy}>
           {t("rooms.form.cancel")}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -465,7 +488,10 @@ export function RoomsScreen() {
         }
       }
       if (missed.length > 0) {
-        setNotice({ text: t("rooms.form.someAgents").replace("{list}", missed.join(", ")), roomId: room.id });
+        setNotice({
+          text: t("rooms.form.someAgents").replace("{list}", missed.join(", ")),
+          roomId: room.id,
+        });
         return;
       }
       router.push(`/rooms/${room.id}`);

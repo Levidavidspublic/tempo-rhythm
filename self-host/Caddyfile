@@ -4,7 +4,7 @@
 
 https://localhost:8443, https://127.0.0.1:8443 {
 	tls /certs/cert.pem /certs/key.pem
-	reverse_proxy web:3000
+	reverse_proxy 127.0.0.1:3000
 }
 
 https://localhost:8444, https://127.0.0.1:8444 {

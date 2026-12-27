@@ -4,6 +4,7 @@ import {
   BudgetError,
   chatWithBudget,
   dailyCapUsd,
+  estimateUsd,
   type Ledger,
   type UsageRow,
 } from "./budget";
@@ -105,4 +106,16 @@ describe("budget guard", () => {
     expect(dailyCapUsd({ TEMPO_AI_DAILY_BUDGET_USD: "2.5" })).toBe(2.5);
     expect(dailyCapUsd({ TEMPO_AI_DAILY_BUDGET_USD: "lots" })).toBe(5);
   });
+});
+
+test("an answer with half a count costs all that was set aside", async () => {
+  const ledger = memoryLedger(0);
+  const reply = async () => Response.json({ choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 1000 } });
+  await chatWithBudget(input, { ledger, deps: liveDeps({ DEEPINFRA_API_KEY: KEY }, reply) });
+  expect(ledger.rows[0].costUsd).toBe(estimateUsd(input, "unpriced-model"));
+});
+test("a stopped practice question is not written down", async () => {
+  const ledger = memoryLedger(0);
+  await expect(chatWithBudget({ ...input, signal: AbortSignal.abort() }, { ledger, deps: liveDeps({ AI_PROVIDER: "fake" }, async () => okReply()) })).rejects.toMatchObject({ name: "AbortError" });
+  expect(ledger.rows).toHaveLength(0);
 });

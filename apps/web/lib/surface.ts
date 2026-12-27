@@ -56,6 +56,10 @@ export function getSurface(env: SurfaceEnv = process.env, host = ""): Surface {
     ...(env.TEMPO_PRODUCTION_HOSTS ?? "").split(",").map(hostname).filter(Boolean),
   ];
   if (host.split(",").some((value) => production.includes(hostname(value)))) return "launch-only";
+  // Self-host uses the same account gate as invite beta, without requiring an email list.
+  if (explicit === "self-host") {
+    return env.NEXT_PUBLIC_DATA_BACKEND?.trim() === "insforge" ? "invite-beta" : "launch-only";
+  }
   return env.VERCEL_ENV === "production" ? "coming-soon" : "app";
 }
 
@@ -101,7 +105,7 @@ export function decideLaunchRequest(
   pathname: string,
   method: string,
   hasServerAction: boolean,
-  hasNextDataHeader = false
+  hasNextDataHeader?: boolean
 ): ComingSoonDecision {
   if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
   // The proxy shares these exact-path decisions with invite beta. Only an explicit,
@@ -110,7 +114,14 @@ export function decideLaunchRequest(
   const connector =
     (method === "POST" && (pathname === "/api/mcp" || /^\/api\/connect\/(tokens|executor|memory|skills|agents)$/.test(pathname))) ||
     (method === "GET" && pathname === "/api/connect/callback");
-  if (connector && requestSurface(new Headers()) === "invite-beta") return { action: "next" };
+  // Only betaProxy has already checked Next data and omits the fourth argument.
+  // Never reselect self-host without the production host after the proxy chose launch-only.
+  if (connector) {
+    if (process.env.TEMPO_SURFACE?.trim() === "self-host" && hasNextDataHeader !== undefined) {
+      return { action: "not-found" };
+    }
+    if (requestSurface(new Headers()) === "invite-beta") return { action: "next" };
+  }
   if (pathname === "/api/waitlist" && method === "POST") return { action: "next" };
   if (pathname === PAYMENT_WEBHOOK_PATH && method === "POST") return { action: "next" };
   if (method !== "GET" && method !== "HEAD") return { action: "not-found" };

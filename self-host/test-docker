@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# A private socket in memory. No Compose settings, host ports or existing volumes.
+set -euo pipefail
+cd "$(dirname "$0")"
+project="tempo-fixture-$(date +%s)-$$"
+tar cf - test.sh owner.sql owner.sh archive.sh | docker run --pull=never -i \
+  --name "$project-db" --label "com.docker.compose.project=$project" \
+  --network none --memory 384m --cpus 1 --user postgres \
+  --tmpfs /tmp:rw,size=192m,mode=1777 --entrypoint bash ghcr.io/insforge/postgres:v15.13.4 \
+  -ec 'export PATH=/usr/lib/postgresql/15/bin:$PATH; cd /tmp; tar xf -; bash test.sh'

@@ -13,7 +13,17 @@ declare
   stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
   parent uuid := public.flow_proposal_text(p,'parentTaskId',36)::uuid;
   project text := public.flow_proposal_text(p,'projectId',200);
+  target uuid := public.flow_proposal_text(p,'taskId',36)::uuid;
 begin
+  if op = 'undo' and target is not null then
+    -- Takes out only the steps this proposal added. Everything else in the task stays.
+    update public.tasks x set updated_at=greatest(x.updated_at+1,stamp),checklist=(
+        select jsonb_agg(s.value order by s.ordinality)
+          from jsonb_array_elements(case when jsonb_typeof(x.checklist)='array' then x.checklist else '[]' end) with ordinality s
+          where not exists(select from jsonb_array_elements(p->'checklist') e where e->'id' = s.value->'id'))
+      where x.user_id=u and x.id=target and x.deleted_at is null;
+    return target;
+  end if;
   if op = 'undo' then
     update public.tasks set deleted_at=stamp,updated_at=greatest(updated_at+1,stamp)
       where user_id=u and id=k and deleted_at is null;

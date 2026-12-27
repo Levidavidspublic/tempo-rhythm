@@ -13,9 +13,9 @@
     "test": "bun test test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
-    "dist:linux": "bun run build && electron-builder --linux AppImage deb --x64 --arm64 --config linux/electron-builder.yml --publish never",
+    "dist:win": "bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never",
     "dist:mac": "bun run build && electron-builder --mac --config mac/electron-builder.yml --publish never",
-    "dist:win": "bun run build && electron-builder --win --config win/electron-builder.yml --publish never"
+    "dist:linux": "bun run build && electron-builder --linux AppImage deb --x64 --arm64 --config linux/electron-builder.yml --publish never"
   },
   "dependencies": {
     "electron-updater": "6.8.11"

@@ -341,7 +341,7 @@ All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: no change
 5. **Real people's private words and the AI provider.** This is the one question that has to be answered before a real tester signs in. The PRD (R-09, gate G-1) lets only invented data go to the model until two things are confirmed in writing: no training on the data, and servers in Europe. What was found on 26 December:
    - **No training, nothing kept: yes, in writing,** in [DeepInfra's terms, sections 5 and 7(b)](https://deepinfra.com/terms). It keeps some data where the law asks for it or against abuse.
    - **Europe: no.** Its own [article](https://deepinfra.com/blog/data-sovereignty-ai-open-weight-adoption) speaks of data centres in the United States. The terms name no place.
-   - So the gate does not pass as it is written. Only Amit can change it. Until he answers: invented people only, except what he decides to type in himself.
+   - So the gate does not pass as it is written. Only Amit can change it. Until 27 December: invented people only. **Decided by Amit, 27 December, 14:32: closed for the beta.** Every beta tester is in Israel, so the European standard is not needed for now. Invited testers in Israel may use their own words with DeepInfra in the United States. A page before the first use says where the words go and that it is an AI; only invited people in Israel are let in; the gate comes back before anybody in Europe is let in. Built as the row first-words (crew C).
 6. **How long the free plan lasts for a tester.** Until then: until he ends it.
 
 ## 10. Later

@@ -1,4 +1,4 @@
-// Limits on tries, for each address and each email. The same answer for a known and an unknown email.
+// Limits on tries, for each pair, address and email. The same answer for a known and an unknown email.
 import type { Rpc } from "../server/ops/connect";
 import { accessRpc, keyed, serverWork } from "./db";
 
@@ -25,15 +25,18 @@ export async function allowed(
   attempt: Attempt,
   email: string,
   address: string,
-  db: Rpc = accessRpc
+  db: Rpc = accessRpc,
+  digest: (purpose: string, value: string) => string = keyed
 ): Promise<boolean> {
   const { windowMs, ...limit } = limits[attempt];
+  const normalized = email.trim().toLowerCase();
   const out = await serverWork(db, "attempt", {
     bucket: attempt,
     windowMs,
     keys: [
-      { key: keyed("attempt-email", email), limit: limit.email },
-      { key: keyed("attempt-address", address), limit: limit.address },
+      { key: digest("attempt-email", normalized), limit: 60, windowMs: HOUR },
+      { key: digest("attempt-address", address), limit: limit.address },
+      { key: digest("attempt-pair", JSON.stringify([normalized, address])), limit: limit.email },
     ],
   });
   if (typeof out.ok !== "boolean") throw Error("Unavailable");

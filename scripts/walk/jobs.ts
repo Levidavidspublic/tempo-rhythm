@@ -1,10 +1,40 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { presentZone } from "../../apps/web/lib/ai/now";
-import type { AreaStep } from "../tempo-walk";
+import type { AreaStep, AreaWalk } from "../tempo-walk";
 
 const goal = (width: number) => `Draft a garden checklist ${width}`;
 const fixed = "I can use your Tempo chats and sources, draw on what I know, and write drafts for you to review. I can’t go online, use other apps, pay, send messages or open files you haven’t shared.";
 const clock = 1800000000000;
+// The draft of a team carries the goal's name too, and stands inside the team. So the team is the first one.
+/** One goal for two agents: a Hebrew goal on the small screen, an English one on the large one. */
+const shared = (width: number) => (width < 600 ? `לתכנן שוק קטן ביום ראשון ${width}` : `Plan a small street market ${width}`);
+const team = ({ page, width }: AreaWalk) => page.getByRole("region", { name: shared(width) }).first();
+/** The team as it is saved: its own job first, then the agents' jobs. */
+const saved = async ({ rows, user, width }: AreaWalk) => [
+  ...(await rows`select r.id, r.status, r.completed, r.version, r.parent, r.agent->>'name' as name,
+      (select array_agg(s.result is not null order by s.position) from harness_steps s where s.run_id=r.id) as finished
+    from harness_runs r left join harness_runs p on p.id=r.parent
+    where r.user_id=${user.id} and coalesce(p.goal,r.goal)=${shared(width)} order by r.agent->>'n' nulls first`),
+];
+/** The focus is on this control, and it shows. */
+const focused = async (control: Locator) => {
+  await expect(control).toBeFocused();
+  expect(await control.evaluate((el) => getComputedStyle(el).outlineStyle !== "none" && parseFloat(getComputedStyle(el).outlineWidth) >= 2)).toBe(true);
+};
+/** Every sentence that a screen reader hears in the team from now on. */
+const listen = async (walk: AreaWalk) =>
+  team(walk).evaluate((el) => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    new MutationObserver((changes) => {
+      const lives = new Set(changes.map(({ target }) => (target instanceof Element ? target : target.parentElement)?.closest("output, [aria-live], [role=status], [role=alert]")));
+      for (const live of lives) if (live) heard.push(live.textContent!);
+    }).observe(el, { subtree: true, childList: true, characterData: true });
+  });
+const heard = ({ page }: AreaWalk) => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+const fits = async ({ page }: AreaWalk) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
 export const steps: AreaStep[] = [
   {
     name: "review plan",
@@ -20,6 +50,7 @@ export const steps: AreaStep[] = [
       const notice = region.getByText(fixed, { exact: true });
       const approve = region.getByRole("button", { name: "Approve plan" });
       await expect(notice).toBeVisible();
+      await expect(approve).toBeInViewport({ ratio: 1 });
       expect((await notice.boundingBox())!.y).toBeLessThan((await approve.boundingBox())!.y);
       expect((await tick(clock)).status).toBe(200);
       const [row] = await rows`select status, plan, completed from harness_runs
@@ -53,6 +84,16 @@ export const steps: AreaStep[] = [
         expect(answer.status).toBe(200);
       await flow("jobs");
       await page.getByText("1 of 2 steps finished").first().waitFor();
+      const active = page.getByRole("region", { name: goal(width) });
+      await expect(active.getByText("Step 2 of 2")).toBeVisible();
+      const history = active.getByRole("button", { name: /1 of 2 steps finished/ });
+      await expect(history).toHaveAttribute("aria-expanded", "false");
+      await history.focus();
+      await page.keyboard.press("Enter");
+      await expect(history).toHaveAttribute("aria-expanded", "true");
+      await expect(active.locator("ol li")).toHaveCount(1);
+      await history.click();
+      await expect(active.locator("ol li")).toHaveCount(0);
       const stale = await api("jobs", "stop", { id: run.id, version: run.version });
       expect(stale.status).toBe(409);
       expect(stale.data.error).toBe("stale");
@@ -234,6 +275,259 @@ export const steps: AreaStep[] = [
       expect(JSON.stringify(saved[0].plan)).not.toMatch(/web|online|listings/i);
       const [foreign] = await rows`select flow_jobs(${other.id},'get',jsonb_build_object('id',${saved[0].id}::text)) as answer`;
       expect(foreign.answer.error).toBe("missing");
+    },
+  },
+  {
+    name: "a room for two agents",
+    async run({ page, button, flow, width, rows, user }) {
+      await flow("rooms");
+      await button("New room").click();
+      await page.getByLabel("Room name").fill(`Market ${width}`);
+      for (const name of ["Coach", "Conductor"]) await page.getByRole("checkbox", { name: new RegExp(name) }).check();
+      await button("Create room").click();
+      await expect(page).toHaveURL(/\/rooms\/[0-9a-f-]{36}$/);
+      for (const [handle, role] of [["conductor", "Planner"], ["coach", "Checker"]]) {
+        await button("Set up @" + handle).click();
+        await page.getByLabel("Role", { exact: true }).fill(role);
+        await page.getByLabel("Instructions", { exact: true }).fill("Keep it short.");
+        await button("Save agent").click();
+        await page.locator(".room-member").getByText(role, { exact: true }).waitFor();
+      }
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      expect([...(await rows`select handle, role from room_agents where user_id=${user.id} and room_id=${id} order by handle`)]).toEqual([
+        { handle: "coach", role: "Checker" },
+        { handle: "conductor", role: "Planner" },
+      ]);
+    },
+  },
+  {
+    name: "help before the goal of a team",
+    needs: ["a room for two agents"],
+    async run(walk) {
+      const { page, button, flow, width, rows, user } = walk;
+      const jobs = async () => (await rows`select id from harness_runs where user_id=${user.id}`).length;
+      await flow("jobs");
+      const before = await jobs();
+      const calls: string[] = [];
+      page.on("request", (r) => {
+        if (r.url().endsWith("/api/flow/jobs") && r.postDataJSON()?.op === "start") calls.push("start");
+      });
+      const goal = width < 600 ? "לקחתי יותר מדי כדורים" : "I took too many pills";
+      const field = page.getByLabel("What should they work on?");
+      const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+      await field.fill(goal);
+      // Closing it sends nothing, and the same words bring it back.
+      for (const close of ["Escape", "Enter"]) {
+        await button("Plan it for two").focus();
+        await page.keyboard.press("Enter");
+        await expect(help.locator('a[href="tel:101"]')).toBeFocused();
+        expect((await help.boundingBox())!.y).toBeLessThan((await button("Plan it for two").boundingBox())!.y);
+        await fits(walk);
+        if (close === "Enter") await help.getByRole("button", { name: "Close" }).focus();
+        await page.keyboard.press(close);
+        await expect(help).toHaveCount(0);
+        await expect(field).toBeFocused();
+        await expect(field).toHaveValue(goal);
+      }
+      await field.fill("");
+      expect(calls).toEqual([]);
+      expect(await jobs()).toBe(before);
+    },
+  },
+  {
+    name: "one goal for two agents",
+    needs: ["a room for two agents"],
+    async run(walk) {
+      const { page, flow, width, tick } = walk;
+      await flow("jobs");
+      await page.getByLabel("What should they work on?").click();
+      await page.keyboard.type(shared(width), { delay: 15 });
+      await expect(page.getByLabel("Which room?")).toContainText(`Market ${width}: Conductor, Planner and Coach, Checker`);
+      // The keyboard is enough: from the goal over the room to the button.
+      await page.keyboard.press("Tab");
+      await expect(page.getByLabel("Which room?")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Plan it for two" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      const region = team(walk);
+      const yes = region.getByRole("button", { name: "Approve plan" });
+      await yes.waitFor();
+      const [conductor, coach] = ["Conductor", "Coach"].map((name) => region.getByRole("listitem", { name, exact: true }));
+      await expect(conductor).toContainText("Conductor, Planner · Not started");
+      await expect(conductor).toContainText("Put the stalls and the times in order");
+      await expect(coach).toContainText("Coach, Checker · Not started");
+      // Before the first yes: which step waits, and whose it is.
+      const waits = coach.getByText("Coach waits for your yes before step 2: Write a draft message for you to review");
+      await expect(waits).toBeVisible();
+      await expect(region.getByText(/waits for your yes before/)).toHaveCount(1);
+      expect((await waits.boundingBox())!.y).toBeLessThan((await yes.boundingBox())!.y);
+      await fits(walk);
+      await region.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      expect((await tick(clock + 480000)).status).toBe(200);
+      expect((await saved(walk)).map((r) => [r.name, r.status, r.completed])).toEqual([
+        [null, "waiting", 0],
+        ["Conductor", "waiting", 0],
+        ["Coach", "waiting", 0],
+      ]);
+    },
+  },
+  {
+    name: "both work with the tab closed, and one asks",
+    needs: ["one goal for two agents"],
+    async run(walk) {
+      const { page, beta, flow, tick, width, rows, user, api } = walk;
+      await flow("today");
+      const tab = await page.context().newPage();
+      await tab.goto(beta + "/jobs");
+      const there = tab.getByRole("region", { name: shared(width) });
+      await there.getByRole("button", { name: "Approve plan" }).click();
+      await there.getByRole("button", { name: "Stop Coach" }).waitFor();
+      await tab.close();
+      for (const minute of [9, 9, 10]) expect((await tick(clock + minute * 60000)).status).toBe(200);
+      const [mine, conductor, coach] = await saved(walk);
+      expect([mine.status, conductor.status, coach.status, coach.completed]).toEqual(["running", "done", "paused", 1]);
+      const told = await rows`select who_id, kind, body from agent_updates where user_id=${user.id}
+        and who_id in (${mine.id}, ${conductor.id}, ${coach.id}) and kind<>'working' order by seq`;
+      expect(told.filter((t) => t.who_id === coach.id && t.kind === "needs_yes")).toHaveLength(1);
+      expect(await rows`select id from coach_outreach where user_id=${user.id} and kind='job' and target_id=${coach.id}`).toHaveLength(1);
+      // Going on is not the yes, and a yes for another step or an older version is none.
+      expect((await api("jobs", "resume", { id: coach.id, version: coach.version })).data.error).toBe("conflict");
+      expect((await api("jobs", "resume", { id: coach.id, version: coach.version, step: 1 })).data.error).toBe("stale");
+      expect((await api("jobs", "resume", { id: coach.id, version: coach.version - 1, step: 2 })).data.error).toBe("stale");
+      await flow("agents");
+      const row = page.locator(".updates-row").filter({ hasText: "Coach, Checker" }).first();
+      await expect(row).toContainText("needs your yes for step 2 of 2");
+      await fits(walk);
+      await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
+  {
+    name: "a chosen team opens at its place",
+    needs: ["both work with the tab closed, and one asks"],
+    async run(walk) {
+      const { page, flow, rows, user } = walk;
+      const [mine, conductor, coach] = await saved(walk);
+      const newer = [1, 2, 3, 4].map((n) => `A newer job ${n}`);
+      const plan = JSON.stringify([{ action: "order", text: "Put the steps in order" }, { action: "group", text: "Group related ideas" }]);
+      for (const name of newer) await rows`select flow_jobs(${user.id}, 'start', jsonb_build_object('goal', ${name}::text, 'plan', ${plan}::text::jsonb))`;
+      for (const [who, id] of [["Tempo", mine.id], ["Conductor, Planner", conductor.id], ["Coach, Checker", coach.id]]) {
+        await flow("agents");
+        const { data } = await walk.api("updates", "map");
+        const at = data.agents.filter((a: { who: { kind: string } }) => a.who.kind === "job").findIndex((a: { who: { id: string } }) => a.who.id === id);
+        const row = page.locator(".updates-row").filter({ hasText: "Open jobs" }).nth(at);
+        await expect(row).toContainText(who);
+        await row.focus();
+        await page.keyboard.press("Enter");
+        const region = team(walk);
+        await expect(region).toBeFocused();
+        const { top, height } = await region.evaluate((el) => ({
+          top: el.getBoundingClientRect().top - document.querySelector(".tf .topbar")!.getBoundingClientRect().bottom,
+          height: innerHeight,
+        }));
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(top).toBeLessThan(height / 2);
+      }
+      await rows`delete from harness_runs where user_id=${user.id} and goal like 'A newer job %'`;
+    },
+  },
+  {
+    name: "yes to one step",
+    needs: ["both work with the tab closed, and one asks"],
+    async run(walk) {
+      const { page, flow } = walk;
+      await flow("jobs");
+      const coach = team(walk).getByRole("listitem", { name: "Coach", exact: true });
+      await expect(coach).toContainText("Coach needs your yes for step 2: Write a draft message for you to review");
+      const state = team(walk).locator(".job-state");
+      await expect(state).toHaveText("Conductor: finished · Coach: needs your yes");
+      const yes = coach.getByRole("button", { name: "Yes, do this step" });
+      await expect(yes).toBeInViewport({ ratio: 1 });
+      await yes.focus();
+      await listen(walk);
+      await page.keyboard.press("Enter");
+      await expect(coach).toContainText("Coach, Checker · Working");
+      await expect(yes).toHaveCount(0);
+      await expect(coach).toContainText("You said yes to step 2: Write a draft message for you to review");
+      const [, , row] = await saved(walk);
+      expect([row.status, row.finished]).toEqual(["running", [true, false]]);
+      // The focus stays beside the agent, and the change is said once.
+      await focused(coach.getByRole("button", { name: "Stop Coach" }));
+      await expect(state).toHaveText("Conductor: finished · Coach: working");
+      expect(await heard(walk)).toEqual(["Conductor: finished · Coach: working"]);
+      await fits(walk);
+      await coach.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
+  {
+    name: "stop one, and one joined draft",
+    needs: ["yes to one step"],
+    async run(walk) {
+      const { flow, tick, rows, user, page } = walk;
+      const region = team(walk);
+      await listen(walk);
+      await region.getByRole("button", { name: "Stop Coach" }).focus();
+      await page.keyboard.press("Enter");
+      const coach = region.getByRole("listitem", { name: "Coach", exact: true });
+      await expect(coach).toContainText("Coach, Checker · Stopped");
+      await focused(coach.getByRole("button", { name: "Resume Coach" }));
+      await expect(region.locator(".job-state")).toHaveText("Putting both parts together");
+      expect(await heard(walk)).toEqual(["Putting both parts together"]);
+      await expect(coach.getByText("· Finished")).toHaveCount(1);
+      const [mine] = await saved(walk);
+      for (const minute of [11, 11]) expect((await tick(clock + minute * 60000)).status).toBe(200);
+      expect((await saved(walk)).map((r) => [r.status, r.finished])).toEqual([
+        ["done", [true]],
+        ["done", [true, true]],
+        ["stopped", [true, false]],
+      ]);
+      const drafts = await rows`select payload->>'body' as body from flow_proposals where user_id=${user.id} and from_id=${mine.id}`;
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0].body).toContain("You stopped 2. Coach after 1 of 2 steps. Not done: Write a draft message for you to review.");
+      await flow("jobs");
+      await region.getByRole("button", { name: "Accept", exact: true }).waitFor();
+      await expect(coach).not.toContainText("your yes");
+      await expect(region).toContainText("Who made what");
+      await expect(region).toContainText("What is missing");
+      await expect(region.getByRole("button", { name: /^(Stop|Resume)/ })).toHaveCount(0);
+      await fits(walk);
+      await region.getByRole("button", { name: "Accept", exact: true }).evaluate((el) => el.scrollIntoView({ block: "end" }));
+    },
+  },
+  {
+    name: "a team of another account",
+    needs: ["stop one, and one joined draft"],
+    async run(walk) {
+      const { api, other, page, rows, user, width } = walk;
+      for (const { id, version } of await saved(walk))
+        for (const op of ["get", "approve", "stop", "resume"]) {
+          const [{ answer }] = await rows`select flow_jobs(${other.id}, ${op}, jsonb_build_object('id',${id}::text,'version',${version}::int)) as answer`;
+          expect(answer).toEqual({ error: "missing" });
+        }
+      const [room] = await rows`select id from rooms where user_id=${user.id} and title=${`Market ${width}`}`;
+      const key = crypto.randomUUID();
+      const [{ answer }] = await rows`select flow_jobs(${other.id}, '_team', jsonb_build_object('room',${room.id}::text,'key',${key}::text)) as answer`;
+      expect(answer).toEqual({ error: "missing" });
+      // The private operations are closed to every browser, also to the owner's.
+      for (const op of ["_team", "_team_start"])
+        expect((await api("jobs", op, { room: room.id, key })).data.error).toBe("validation");
+      await page.reload();
+      await team(walk).waitFor();
+    },
+  },
+  {
+    name: "only the team told Notifications, once each",
+    needs: ["a team of another account"],
+    async run(walk) {
+      const { rows, user, tick } = walk;
+      expect((await tick(clock + 720000)).status).toBe(200);
+      const [mine, , coach] = await saved(walk);
+      // Every job of this walk is asked: the single ones said nothing. Of the team the end is left: its question was
+      // answered, so it is gone, or closed when it was sent before.
+      const told = await rows`select id, target_id, body, state from coach_outreach where user_id=${user.id} and kind='job' order by created_at`;
+      expect(told.filter((t) => t.target_id !== coach.id || t.state !== "opened").map((t) => t.target_id)).toEqual([mine.id]);
+      expect(told.at(-1).body).toContain("I finished");
+      // The updates area walks as the same person and proves that its single job sends nothing. So these rows go.
+      await rows`delete from coach_outreach where user_id=${user.id} and target_id in (${mine.id}, ${coach.id})`;
     },
   },
 ];

@@ -5,16 +5,52 @@ import { endsAt } from "./sentences";
 
 export { withoutOpenCard } from "../openui/chat-artifact";
 
+// A quotation repeats its marker. A list item continues at its content column.
+type Container = ">" | number;
+const QUOTE = /^ {0,3}> ?/;
+const LIST = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
 /** Takes away a block that was opened and never closed. */
 export function withoutOpenBlock(text: string): string {
-  const fences = [...text.matchAll(/^[ \t>]*```/gm)];
-  return fences.length % 2 ? text.slice(0, fences[fences.length - 1].index).trimEnd() : text;
+  let open: { mark: string; at: number } | null = null;
+  const parents: Container[] = [];
+  let at = 0;
+  for (const raw of text.split("\n")) {
+    const start = at;
+    at += raw.length + 1;
+    let line = raw.replace(/\r$/, "").replaceAll("\t", "    ");
+    if (!line.trim()) continue;
+    let depth = 0;
+    for (const parent of parents) {
+      const prefix = parent === ">" ? QUOTE.exec(line)?.[0] : " ".repeat(parent);
+      if (!prefix || !line.startsWith(prefix)) break;
+      line = line.slice(prefix.length);
+      depth++;
+    }
+    if (open) {
+      // Additional quotation or list markers here are part of the code.
+      const close = depth === parents.length && FENCE.exec(line);
+      if (close && close[1].startsWith(open.mark) && !close[2].trim()) open = null;
+      continue;
+    }
+    parents.length = depth;
+    for (;;) {
+      const prefix = QUOTE.exec(line)?.[0] ?? LIST.exec(line)?.[0];
+      if (!prefix) break;
+      parents.push(prefix.includes(">") ? ">" : prefix.length);
+      line = line.slice(prefix.length);
+    }
+    const fence = FENCE.exec(line);
+    if (fence) open = { mark: fence[1], at: start };
+  }
+  return open ? text.slice(0, open.at).trimEnd() : text;
 }
 
 const QUOTED = /^[ \t]*(?:>[ \t]?)+/gm;
 const ITEM = /^[ \t]*(?:(?:[-*+•–—]|\d{1,3}[.)])(?:[ \t]+\[[ xX]?\])?|\[[ xX]?\])[ \t]/;
 /** What a line is, without the ">" of a quotation. */
-const kindOf = (line: string) => (!line.trim() ? "empty" : /^[ \t]*(?:#{1,6}[ \t]|\||```)/.test(line) ? "block" : ITEM.test(line) ? "item" : "words");
+const kindOf = (line: string) => (!line.trim() ? "empty" : /^[ \t]*(?:#{1,6}[ \t]|\||```|~~~)/.test(line) ? "block" : ITEM.test(line) ? "item" : "words");
 /**
  * The line breaks that are an end: at a heading, a row, a block or an empty line, and before an item. Behind an item too,
  * unless the next line goes on with it: with an indent, a small letter, or after a comma or an abbreviation.
@@ -43,7 +79,7 @@ export function wholeSentences(answer: string): string {
   const read = text.replace(QUOTED, (marks) => " ".repeat(marks.length));
   const ends = lineEnds(text);
   let end = 0;
-  for (const hit of read.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? ends.has(hit.index) : hit[0][0] !== "." || endsAt(read, hit.index)) end = hit.index + hit[0].length;
+  for (const hit of read.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|(?:```|~~~)(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? ends.has(hit.index) : hit[0][0] !== "." || endsAt(read, hit.index)) end = hit.index + hit[0].length;
   let out = (text === answer ? text.slice(0, end) : text).trimEnd();
   // A title, a bare number, or "Here is the list:" with nothing under it says nothing.
   for (let before = ""; before !== out; ) {

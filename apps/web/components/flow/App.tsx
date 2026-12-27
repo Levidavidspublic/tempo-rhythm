@@ -20,6 +20,8 @@ import {
   type Session,
   type Tables,
 } from "@/lib/insforge/flow/contract";
+import { displayPreferences, readDisplay, saveDisplay } from "@/lib/device-display";
+import { applyTextSize } from "@/lib/settings/textSize";
 import { plannedTasks } from "@/lib/projects/store";
 import { calendar } from "@/lib/insforge/flow/dates";
 import { watchTyped } from "@/lib/self/draft";
@@ -49,12 +51,6 @@ type Props = {
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
-const initialDevice = {
-  largeText: false,
-  readingMode: false,
-  reducedMotion: false,
-  plainMode: false,
-};
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
   if (drafts.focus || drafts.capture) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
@@ -73,6 +69,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     if (hasUnsavedChanges(drafts) &&
       !window.confirm("Leave and discard your unsaved changes?")) return;
     stopRef.current?.();
+    // Keep the first account’s theme for the next sign-in if this device had no choice.
+    if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
     drafts.clear();
     letGo();
     exit();
@@ -105,7 +103,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   };
   const [memoryReview, setMemoryReview] = useState<View["memoryReview"]>([]);
   const [draft, setDraft] = useState("");
-  const [device, setDevice] = useState<Device>(initialDevice);
+  const [choices, setChoices] = useState(() => mock ? {} : readDisplay());
+  const [plainMode, setPlainMode] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [now, setNow] = useState(Date.now);
   // Only the coach can use the previous snapshot, and only for display.
@@ -326,7 +325,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   }, [focusDraft, full, data, busy]);
   const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const theme = useZenTheme(pref?.theme);
+  const display = displayPreferences(choices, pref);
+  const theme = useZenTheme(display.theme);
+  const { largeText, readingMode, reducedMotion } = display;
+  const device: Device = { largeText, readingMode, reducedMotion, plainMode };
   const ops = operations(client, uid, (item) => {
     if (active.current)
       setUndo((prev) => [
@@ -393,7 +395,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     exit: leave,
     client,
     readPlannedTasks,
-    prefs: pref ?? {},
+    prefs: { ...pref, theme: display.theme },
     focus,
     setFocus,
     memoryReview,
@@ -402,11 +404,32 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     setDraft,
     answers,
     device,
-    toggle: (key) => setDevice((prev) => ({ ...prev, [key]: !prev[key] })),
+    toggle: (key) => {
+      if (key === "plainMode") return setPlainMode(!plainMode);
+      const change = { [key]: !device[key] };
+      setChoices((prev) => ({ ...prev, ...change }));
+      if (mock) return;
+      saveDisplay(change);
+      // Keep inherited document styles in sync when turning a choice off after reload.
+      const root = document.documentElement;
+      if (key === "largeText") applyTextSize(root, largeText ? "m" : "l");
+      if (key === "readingMode") {
+        if (readingMode) root.removeAttribute("data-dyslexia");
+        else root.setAttribute("data-dyslexia", "on");
+      }
+      if (key === "reducedMotion") {
+        if (reducedMotion) root.removeAttribute("data-still");
+        else root.setAttribute("data-still", "true");
+      }
+    },
     answer: (id, a) => setAnswers((prev) => ({ ...prev, [id]: a })),
     preferences: async (patch) => {
       if (pref) await ops.update("user_preferences", pref._id, patch);
       else await ops.create("user_preferences", patch);
+      if (patch.theme) {
+        setChoices((prev) => ({ ...prev, theme: patch.theme }));
+        if (!mock) saveDisplay({ theme: patch.theme });
+      }
     },
     refreshAccount: async () => {
       const fresh = await client.account();

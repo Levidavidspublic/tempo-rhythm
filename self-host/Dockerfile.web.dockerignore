@@ -1,0 +1,17 @@
+*
+!package.json
+!bun.lock
+!turbo.json
+!apps/web
+!apps/desktop/package.json
+!apps/mobile/package.json
+!apps/mobile/scripts
+!packages
+!convex
+!tests
+**/node_modules
+**/.env*
+**/.next
+**/.turbo
+**/*.pem
+**/*.tsbuildinfo

@@ -378,7 +378,7 @@ These are dated targets. They are not delivered work and not a promise that all 
 
 ### 13.4 Unresolved gates and decisions
 
-- **G-1. Provider privacy verification.** Check EU hosting and no-training terms in writing for each model service before any sensitive data is sent to it. A gate, not an implementation claim. Status: **OPEN, not passed** (26 December). No training and no storage stand in [DeepInfra's terms](https://deepinfra.com/terms), sections 5 and 7(b). EU hosting does not: its own blog speaks of data centres in the United States. Amit decides, see §16.7.
+- **G-1. Provider privacy verification.** Check EU hosting and no-training terms in writing for each model service before any sensitive data is sent to it. A gate, not an implementation claim. Status: **OPEN, not passed** (26 December). No training and no storage stand in [DeepInfra's terms](https://deepinfra.com/terms), sections 5 and 7(b). EU hosting does not: its own blog speaks of data centres in the United States. **Decided by Amit, 27 December, 14:32: closed for the beta.** Every beta tester is in Israel, so the European standard is not needed for now. Invited testers in Israel may use their own words with DeepInfra in the United States. A page before the first use says where the words go and that it is an AI; only invited people in Israel are let in; the gate comes back before anybody in Europe is let in. The decision is about DeepInfra only; Deepgram (voice) stays closed for private words.
 - **G-2. Voice evidence.** Tested browser and capture source, plus English and Hebrew results. Status: **UNKNOWN**.
 - **G-3. Integration access.** For each of Slack, Gmail, Outlook and WhatsApp: a supported API, an access route and secret setup. Status: **UNKNOWN**.
 - **G-4. Inbox source access.** Which links, PDFs, transcripts and social references Tempo may lawfully and technically read. Status: **UNKNOWN**.
@@ -491,8 +491,8 @@ Source: `docs/contracts/tempo-status.md`, 26 December, 18:59 UTC. The goals were
 | The Coach knows the task list | On the link since 18:54 UTC. Every answer in the try had the right tasks. Three of 14 began with another task than number 1 of Today, and said why |
 | 3 The coach speaks first | Built. Nobody has seen a message arrive yet |
 | 11 Your own AI key | A false key is refused with a clear sentence. A true key was never tried |
-| 12 The guide that sees your shared screen | Built and reviewed. In the merge check. Never tried with a real model |
-| Two agents on one job | Built and reviewed. In the same merge check |
+| 12 The guide that sees your shared screen | Its base is in the work branch since 27 December, 10:09 UTC. Never tried with a real model, and not on the test link yet |
+| Two agents on one job | In the work branch since 27 December, 10:09 UTC. Not on the test link yet |
 | "Good morning" in the evening, and medicine answers to harmless sentences | Being repaired |
 | Missing | "Plan my week", the phone app, self-hosting, prices and payment, a user guide |
 
@@ -555,4 +555,4 @@ None of the three pages names a coach that plans the week with you. That does no
 2. What the first testers see on day one, and what he wants to ask them.
 3. Which of his agents Tempo directs first.
 4. What the $50 plan gives before live voice works, and whether the $1 trial stays.
-5. Gate G-1 (§13.4) is not passed. DeepInfra's published terms (sections 5 and 7(b)) do promise not to train on the data and not to keep it. EU hosting is not established. The written DeepInfra agreement (§7) is still UNKNOWN. Real testers and his own import both meet them.
+5. Gate G-1 (§13.4) is not passed. DeepInfra's published terms (sections 5 and 7(b)) do promise not to train on the data and not to keep it. EU hosting is not established. The written DeepInfra agreement (§7) is still UNKNOWN. Real testers and his own import both meet them. **Closed for the beta by Amit, 27 December, see G-1 in §13.4.** The written agreement for paid plans stays open.

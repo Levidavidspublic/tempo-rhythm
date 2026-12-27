@@ -14,6 +14,8 @@ import { TEXT_SIZE_STORAGE_KEY } from "./settings/textSize";
 export const THEME_STORAGE_KEY = "tempo-theme";
 export const DYSLEXIA_STORAGE_KEY = "tempo-dyslexia";
 
+export const MOTION_STORAGE_KEY = "tempo-reduced-motion";
+
 export type ThemePreference = "light" | "dark" | "system";
 
 export function themeInitScript(): string {
@@ -27,6 +29,7 @@ export function themeInitScript(): string {
     else{root.removeAttribute('data-theme');}
     var d=localStorage.getItem('${DYSLEXIA_STORAGE_KEY}');
     if(d==='on'){root.setAttribute('data-dyslexia','on');}
+    if(localStorage.getItem('${MOTION_STORAGE_KEY}')==='on'){root.setAttribute('data-still','true');}
     var s=localStorage.getItem('${TEXT_SIZE_STORAGE_KEY}');
     if(s==='s'||s==='l'){root.setAttribute('data-text-size',s);}
     if(q.get('glass')==='off'){root.setAttribute('data-glass','off');}
