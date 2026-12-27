@@ -259,6 +259,11 @@ function Cards({
         {pending.length > 0 && (
           <Button
             disabled={!save.length}
+            disabledReason={
+              editing.some((id) => ticks[id])
+                ? "Save or cancel the open edit first."
+                : "Select a card to accept it."
+            }
             aria-describedby={hasBefore ? "capture-bulk-scope" : undefined}
             onClick={() => accept(save)}
           >

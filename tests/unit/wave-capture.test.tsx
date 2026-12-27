@@ -1087,6 +1087,14 @@ for (const width of [390, 1280]) {
       const cards = page.locator(".capture-cards");
       await see(cards.getByRole("checkbox", { name: "Save this" }).first()).toHaveAttribute("data-slot", "checkbox");
       await see(cards.getByRole("button", { name: "Accept 2" })).toHaveAttribute("data-variant", "outline");
+      const ticks = cards.getByRole("checkbox");
+      await ticks.last().uncheck();
+      await cards.getByRole("button", { name: "Edit", exact: true }).first().click();
+      const none = cards.getByRole("button", { name: "Accept 0" });
+      await see(none).toHaveAccessibleDescription("Save or cancel the open edit first.");
+      await cards.getByRole("button", { name: "Cancel" }).click();
+      await ticks.first().uncheck();
+      await see(none).toHaveAccessibleDescription("Select a card to accept it.");
     } finally {
       await page.close();
     }
