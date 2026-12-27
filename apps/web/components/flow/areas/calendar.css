@@ -40,7 +40,7 @@
 .tf .cal-tools button,
 .tf .cal-head button {
   padding: 5px 6px;
-  font-size: 15px;
+  font-size: 16px;
 }
 .tf .cal-tools button svg {
   width: 18px;
@@ -261,7 +261,7 @@
   padding: 0 4px;
   align-items: start;
   justify-content: start;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 400;
   color: var(--tp-ink-muted);
 }
@@ -418,19 +418,19 @@
     gap: 2px;
   }
   .tf .cal-tools .cal-views {
-    grid-area: 2 / 1 / 3 / 5;
+    grid-area: 2 / 1 / 3 / 6;
     width: 100%;
     margin: 0;
   }
   .tf .cal-tools .cal-views button {
     flex: 1;
     padding-inline: 2px;
-    font-size: 14px;
+    font-size: 16px;
   }
   .tf .cal-tools .cal-unplanned {
-    grid-area: 2 / 5;
+    grid-area: 3 / 4 / 4 / 6;
     padding-inline: 2px;
-    font-size: 13px;
+    font-size: 16px;
   }
   .tf .cal-preview {
     left: 10%;
@@ -473,10 +473,10 @@
   }
   /* "Not planned yet" is wider than the plus sign, so it stands under Today and New together. */
   .tf .cal-tools .cal-views {
-    grid-area: 2 / 1 / 3 / 4;
+    grid-area: 2 / 1 / 3 / 6;
   }
   .tf .cal-tools .cal-unplanned {
-    grid-area: 2 / 4 / 3 / 6;
+    grid-area: 3 / 1 / 4 / 6;
   }
   .tf .cal .cal-month {
     margin-inline: 0;
