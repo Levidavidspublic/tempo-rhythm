@@ -16,7 +16,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "week" as const])];
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -69,7 +69,7 @@ const ports = {
 const wanted = (process.env.TEMPO_WALK_AREAS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const unknown = wanted.filter((name) => !walkAreas.some((area) => area === name));
 if (unknown.length) throw Error("requires known areas in TEMPO_WALK_AREAS, not " + unknown.join(", "));
-const areaSteps: { area: WalkArea; label: string; step: AreaStep }[] = [];
+const areaSteps: { area: (typeof walkAreas)[number]; label: string; step: AreaStep }[] = [];
 for (const area of walkAreas) {
 	if (wanted.length && !wanted.includes(area)) continue;
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
