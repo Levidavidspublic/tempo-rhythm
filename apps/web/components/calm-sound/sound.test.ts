@@ -160,6 +160,24 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
         await ctx.resume();
         const pcm = (await rendered).getChannelData(0);
         sound.dispose();
+        const replacement = new OfflineAudioContext(1, rate * 2, rate);
+        const previous = new OfflineAudioContext(1, rate, rate);
+        let opened = 0;
+        const restart = createCalmSound(() => opened++ ? replacement : previous);
+        restart.play();
+        const oldHold = restart.beforeSpeech();
+        restart.stop();
+        restart.play();
+        const newHold = restart.beforeSpeech();
+        const released = await bounded(oldHold.ready);
+        oldHold.finish();
+        const middle = replacement.suspend(1);
+        const nextRun = replacement.startRendering();
+        await middle;
+        newHold.finish();
+        await replacement.resume();
+        const next = (await nextRun).getChannelData(0);
+        restart.dispose();
         const stopped = new OfflineAudioContext(1, rate * 3, rate);
         const old = createCalmSound(() => stopped);
         old.play();
@@ -174,6 +192,9 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
         const afterStop = rms((await ending).getChannelData(0), 1.1, 1.9);
         old.dispose();
         return {
+          released,
+          restartMuted: rms(next, 0, 1),
+          restartReturned: rms(next, 1.4),
           clocks,
           boundedStall,
           thawed: rms(recovered, 1.014, 0.96),
@@ -196,6 +217,9 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
       `data:text/javascript;base64,${Buffer.from(await bundle.outputs[0].text()).toString("base64")}`
     );
     process.stdout.write(`${JSON.stringify(results)}\n`);
+    expect(results.released).toBe(true);
+    expect(results.restartMuted).toBe(0);
+    expect(results.restartReturned).toBeGreaterThan(0);
     for (const clock of results.clocks) {
       expect(clock.ok).toBe(true);
       expect(clock.playing).toBe(true);
