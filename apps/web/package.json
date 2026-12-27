@@ -58,6 +58,7 @@
     "styled-jsx": "^5.1.7",
     "tailwind-merge": "^3.4.0",
     "tailwind-variants": "3.3.1",
+    "unpdf": "3.1.0",
     "vaul": "1.1.2",
     "web-push": "4.0.0"
   },
