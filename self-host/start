@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# One command. Makes secrets on first start. Never prints them. Never writes them into the image.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+ENV_FILE="$HERE/.env"
+CERT_DIR="$HERE/certs"
+
+rand() { openssl rand -hex 32; }
+rand_key() { openssl rand -hex 20; }
+
+set_env() {
+  local key=$1
+  local value=$2
+  umask 077
+  if [ -f "$ENV_FILE" ] && grep -q "^${key}=" "$ENV_FILE"; then
+    grep -v "^${key}=" "$ENV_FILE" > "$ENV_FILE.tmp"
+    printf "%s=%s\n" "$key" "$value" >> "$ENV_FILE.tmp"
+    mv "$ENV_FILE.tmp" "$ENV_FILE"
+  else
+    printf "%s=%s\n" "$key" "$value" >> "$ENV_FILE"
+  fi
+}
+
+if [ ! -f "$ENV_FILE" ]; then
+  umask 077
+  cat > "$ENV_FILE" <<EOF
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=$(rand)
+POSTGRES_DB=insforge
+JWT_SECRET=$(rand)
+ENCRYPTION_KEY=$(rand)
+ROOT_ADMIN_USERNAME=owner
+ROOT_ADMIN_PASSWORD=$(rand)
+TEMPO_CRON_SECRET=$(rand)
+SMTP_PASSWORD=$(rand)
+ACCESS_API_KEY=ik_$(rand_key)
+ACCESS_ANON_KEY=anon_$(rand_key)
+NEXT_PUBLIC_INSFORGE_URL=https://localhost:8444
+EOF
+fi
+
+# shellcheck disable=SC1090
+set -a
+. "$ENV_FILE"
+set +a
+
+[ -n "${SMTP_PASSWORD:-}" ] || set_env SMTP_PASSWORD "$(rand)"
+[ -n "${ACCESS_API_KEY:-}" ] || set_env ACCESS_API_KEY "ik_$(rand_key)"
+[ -n "${ACCESS_ANON_KEY:-}" ] || set_env ACCESS_ANON_KEY "anon_$(rand_key)"
+
+# shellcheck disable=SC1090
+set -a
+. "$ENV_FILE"
+set +a
+
+mkdir -p "$CERT_DIR"
+if [ ! -f "$CERT_DIR/ca.pem" ]; then
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+    -keyout "$CERT_DIR/ca-key.pem" -out "$CERT_DIR/ca.pem" \
+    -subj "/CN=Tempo self-host local CA" >/dev/null 2>&1
+  openssl req -newkey rsa:2048 -nodes -keyout "$CERT_DIR/key.pem" -out "$CERT_DIR/req.pem" \
+    -subj "/CN=localhost" >/dev/null 2>&1
+  printf "subjectAltName=DNS:localhost,IP:127.0.0.1\n" > "$CERT_DIR/ext.cnf"
+  openssl x509 -req -in "$CERT_DIR/req.pem" -CA "$CERT_DIR/ca.pem" -CAkey "$CERT_DIR/ca-key.pem" \
+    -CAcreateserial -out "$CERT_DIR/cert.pem" -days 825 -sha256 -extfile "$CERT_DIR/ext.cnf" >/dev/null 2>&1
+  rm -f "$CERT_DIR/req.pem" "$CERT_DIR/ext.cnf" "$CERT_DIR/ca.srl"
+fi
+
+compose() {
+  if docker info >/dev/null 2>&1; then
+    docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" "$@"
+  else
+    sudo docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" "$@"
+  fi
+}
+
+echo "Starting the database and InsForge."
+compose up -d postgres postgrest mail insforge deno caddy
+
+echo "Waiting for InsForge."
+ok=0
+for _ in $(seq 1 60); do
+  if compose exec -T insforge wget -q --spider http://127.0.0.1:7130/api/health; then
+    ok=1
+    break
+  fi
+  sleep 2
+done
+[ "$ok" = 1 ] || { echo "InsForge did not become ready."; exit 1; }
+
+echo "Applying the same database steps as the live product."
+compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
+  "create schema if not exists self_host; create table if not exists self_host.migrations (filename text primary key, applied_at timestamptz not null default now());" >/dev/null
+for file in "$ROOT"/insforge/migrations/*.sql; do
+  name=$(basename "$file")
+  already=$(compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAqc \
+    "select 1 from self_host.migrations where filename='${name}'" || true)
+  if [ "$already" = "1" ]; then
+    continue
+  fi
+  {
+    echo "set role project_admin;"
+    cat "$file"
+  } | compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f - >/dev/null
+  compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
+    "insert into self_host.migrations (filename) values ('${name}');" >/dev/null
+done
+
+if [ -z "${ACCESS_ANON_KEY:-}" ] || [ -z "${ACCESS_API_KEY:-}" ]; then
+  token=$(compose exec -T insforge wget -qO- --header="content-type: application/json" \
+    --post-data="{\"username\":\"${ROOT_ADMIN_USERNAME}\",\"password\":\"${ROOT_ADMIN_PASSWORD}\"}" \
+    http://127.0.0.1:7130/api/auth/admin/sessions | sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p')
+  anon=$(compose exec -T insforge wget -qO- --header="authorization: Bearer ${token}" \
+    http://127.0.0.1:7130/api/metadata/anon-key | sed -n 's/.*"anonKey":"\([^"]*\)".*/\1/p')
+  api=$(compose exec -T insforge wget -qO- --header="authorization: Bearer ${token}" \
+    http://127.0.0.1:7130/api/metadata/api-key | sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p')
+  if [ -z "$anon" ] || [ -z "$api" ]; then
+    echo "Could not read the InsForge keys after first start."
+    exit 1
+  fi
+  set_env ACCESS_API_KEY "$api"
+  set_env ACCESS_ANON_KEY "$anon"
+  ACCESS_API_KEY=$api
+  ACCESS_ANON_KEY=$anon
+fi
+
+echo "Pointing sign-in mail at this server's own log."
+enc=$(compose exec -T insforge node -e '
+const crypto = require("crypto");
+const key = crypto.createHash("sha256").update(process.env.ENCRYPTION_KEY).digest();
+const iv = crypto.randomBytes(16);
+const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+let encrypted = cipher.update(process.env.SMTP_PASSWORD, "utf8", "hex");
+encrypted += cipher.final("hex");
+process.stdout.write(iv.toString("hex") + ":" + cipher.getAuthTag().toString("hex") + ":" + encrypted);
+')
+compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
+  "insert into email.config (enabled, host, port, username, password_encrypted, sender_email, sender_name, min_interval_seconds)
+   select true, 'mail', 2525, 'tempo', '$enc', 'noreply@localhost', 'Tempo', 0
+   where not exists (select 1 from email.config);
+   update email.config set enabled=true, host='mail', port=2525, username='tempo', password_encrypted='$enc', sender_email='noreply@localhost', sender_name='Tempo', min_interval_seconds=0;" >/dev/null
+
+echo "Building and starting the web app and jobs."
+compose up -d --build web jobs caddy
+
+echo "Open https://localhost:8443"
+echo "The sign-in code is in: docker compose -f self-host/compose.yml logs -f mail"
