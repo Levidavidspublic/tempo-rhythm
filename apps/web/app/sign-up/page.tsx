@@ -5,6 +5,7 @@ import { useConvexAuth } from "convex/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { getPostAuthDestination } from "@/components/auth/SignInForm";
+import { AccessLoading } from "@/components/auth/AccessSheet";
 import { SignUpForm } from "@/components/auth/SignUpForm";
 
 export default function SignUpPage() {
@@ -19,16 +20,7 @@ export default function SignUpPage() {
     }
   }, [isAuthenticated, isLoading, nextPath, router]);
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center">
-        <div
-          className="h-10 w-10 animate-spin rounded-full border-2 border-primary border-t-transparent"
-          aria-hidden
-        />
-      </div>
-    );
-  }
+  if (isLoading) return <AccessLoading />;
 
   if (isAuthenticated) {
     return null;
