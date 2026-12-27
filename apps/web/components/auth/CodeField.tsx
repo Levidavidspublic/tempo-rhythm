@@ -1,0 +1,44 @@
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+// A native maxLength clips the clipboard before spaces can be removed.
+export function codeDigits(value: string) {
+  return value.replace(/\D/g, "").slice(0, 6);
+}
+
+export function CodeField({
+  code,
+  setCode,
+  busy,
+  error,
+}: {
+  code: string;
+  setCode: (code: string) => void;
+  busy: boolean;
+  error: boolean;
+}) {
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="otp-code">Sign-in code</Label>
+      <Input
+        id="otp-code"
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        dir="ltr"
+        pattern="[0-9]{6}"
+        required
+        disabled={busy}
+        aria-describedby={error ? "otp-error" : undefined}
+        value={code}
+        onPaste={(event) => {
+          const pasted = codeDigits(event.clipboardData.getData("text"));
+          if (pasted.length !== 6) return;
+          event.preventDefault();
+          setCode(pasted);
+        }}
+        onChange={(event) => setCode(codeDigits(event.currentTarget.value))}
+      />
+    </div>
+  );
+}
