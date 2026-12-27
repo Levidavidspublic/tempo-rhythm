@@ -24,6 +24,15 @@ async function launchFixture() {
     import React from "${web}/node_modules/react";
     import {createRoot} from "${web}/node_modules/react-dom/client";
     import {Context} from "${web}/components/flow/ui";
+    import {NoticeOwner} from "${web}/lib/first-words-client";
+    const original = window.fetch;
+    window.fetch = (url, init) => {
+      if (url === "/api/flow/coach") {
+        const {op,owner,version} = JSON.parse(init.body);
+        if (op === "first_words") return Promise.resolve(Response.json({ owner, version, allowed: true }));
+      }
+      return original(url, init);
+    };
     import {Coach, Chat} from "${web}/components/flow/Coach";
     import { Drafts, openDrafts } from "${web}/components/flow/Pages";
     import {ProposalCard} from "${web}/components/flow/ProposalCard";
@@ -41,7 +50,7 @@ async function launchFixture() {
     const Screen=({"/proposal":()=> <ProposalCard area="capture" proposal={window.proposal}/>,"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
     view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
-    createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><Screen/></Drafts.Provider></Context.Provider>);
+    createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><NoticeOwner.Provider value={view.uid}><Screen/></NoticeOwner.Provider></Drafts.Provider></Context.Provider>);
   `,
   );
   const bundle = Bun.spawnSync([
