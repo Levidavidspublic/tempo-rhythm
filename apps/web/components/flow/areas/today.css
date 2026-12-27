@@ -975,7 +975,7 @@
   }
   .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .page-head {
     grid-row: 1;
-    padding-block-start: var(--inner);
+    padding-block-start: calc(var(--inner) - var(--tp-space-2));
   }
   .tf[data-tempo-flow][data-screen="today"]:not(:has(.today-small)) .today-main {
     padding-block: 10px 20px;
