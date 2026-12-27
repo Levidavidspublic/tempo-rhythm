@@ -25,7 +25,7 @@ test("each prompt asks only one question and the sequence ends", () => {
 import { listen } from "./listen";
 
 test("stop cancels the shared Talk immediately and drops late transcripts", () => {
-  const events: string[] = [];
+  const events: (string | null)[] = [];
   let late = (_text: string) => {};
   const stop = listen({
     tap(receive) { late = receive; },
