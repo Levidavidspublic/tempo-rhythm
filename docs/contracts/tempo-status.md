@@ -3,7 +3,7 @@
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
 ```
-UPDATED 2026-12-27 09:45 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 09:49 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -41,6 +41,11 @@ NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.m
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+09:49 (27 Dec) THREE CREWS HAVE THEIR FIRST ORDERS (sent 09:48). A: part 1's repairs, "Plan my day with me", the shared style (23), first five minutes (6); then packages, 35, 36, 3, 8, 2. B: 24, 25, 26, 28, 34. C: 37, 14, 9, 39, and the drawn characters of 38. Each head writes its state in ~/w/crew.md on its machine.
+  Machines B and C are ready: Bun 1.3.9, dependencies, Chromium, PostgreSQL 16, the helper scripts. No key was copied. Reviewers there are Opus.
+  TRAIN 107 runs on the desktop since 09:47: agents-b-keep, guide-base, elsewhere, coach-other-day.
+  Astra: 3 percent of the week used at 09:46. The test link is on at 7bae554. tempo-keepgoing is on again.
+  Boat hours: about 161 at 11:22 Israel time, 6 an hour, so they end on Monday around 14:00, before machines B and C stop by themselves at 17:39. So their stop time is not moved now.
 09:45 (27 Dec) RUNNING AGAIN on Amit's go of 11:37 Israel time, handed over by the planning chat. One lead, three crews on three Boat machines (A, B, C), builders Astra, reviewers of another company. The plan crews-27-dec.md is merged into the wave.
 23:25 (26 Dec) PAUSED at 23:22 UTC (Sunday 27 Dec, 01:22 in Israel) on Amit's order, through the planning chat. All builders, reviews, checks and queues are stopped, every branch is saved, nothing was merged or deleted. Train 106 was stopped before its end: no result. The private test link stays on at 7bae554. The state of each branch is in ~/w/PAUSE-27-DEC.md on the machine. A new plan follows; nothing starts before his go.
 23:21 (26 Dec) TRAIN 106 runs since 22:58 on the desktop, slowly: another program of Amit's works there and goes first. One step timed out once ("habits: amounts, timer, three views", 1280). None of the four branches touches Habits; in the runs kept on that machine it fell 8 times and passed 76 times. It gets its second try.
