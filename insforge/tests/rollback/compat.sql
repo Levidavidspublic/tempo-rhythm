@@ -67,3 +67,26 @@ do $$ begin
   assert exists(select from public.tasks where title='Read' and due_at is not null and due_on is null), 'revived cleared day';
 end $$;
 rollback;
+
+-- A delayed tick carries the generation it saw before the team resumed.
+begin;
+set local role project_admin;
+do $$
+declare
+  u uuid := (select id from auth.users where email='keeper@example.invalid');
+  job uuid;
+begin
+  insert into public.harness_runs(user_id,goal,plan,status,team_key,version,created_at,updated_at)
+    values(u,'Read','[{"action":"join","text":"Put both parts together"}]','running',gen_random_uuid(),2,1,1)
+    returning id into job;
+  for generation in 1..3 loop
+    if generation=2 then
+      update public.harness_runs set status='stopped',version=3 where id=job;
+    end if;
+    insert into public.agent_updates(user_id,who_kind,who_id,who_key,name,kind,run,body,at,once_key,created_at,updated_at)
+      values(u,'job',job,'job:'||job,'Team','done',generation::text,'Stopped',1,'stop-'||generation,1,1);
+    assert (select count(*) from public.coach_outreach where target_id=job)
+      = case when generation=3 then 1 else 0 end, 'wrong team completion';
+  end loop;
+end $$;
+rollback;
