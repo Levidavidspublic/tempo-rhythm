@@ -57,6 +57,10 @@ test("the dock reserves a row and keeps tap targets clear on a phone", async () 
       for (const element of await targets.all()) {
         const clear = await element.evaluate((el) => {
           el.scrollIntoView({ block: "nearest", behavior: "instant" });
+          const timeline = el.closest(".cal-scroll");
+          if (timeline && el.getBoundingClientRect().height > timeline.clientHeight) {
+            el.scrollIntoView({ block: "center", behavior: "instant" });
+          }
           const box = el.getBoundingClientRect();
           const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
           return el.contains(hit) && parseFloat(getComputedStyle(el).fontSize) >= 16;
