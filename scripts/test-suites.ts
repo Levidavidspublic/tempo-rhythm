@@ -31,6 +31,7 @@ const COMPONENT_BROWSER_SUITES = [
   "./apps/web/components/flow/drafts.browser.ts",
   "./apps/web/components/flow/planner-forms.browser.ts",
   "./apps/web/components/flow/reload.browser.ts",
+  "./apps/web/components/tap-talk/voice.browser.ts",
 ];
 // Browser files that no command runs, each with its reason. A new one that is neither registered above
 // nor named here stops the run, so that it cannot be forgotten.
