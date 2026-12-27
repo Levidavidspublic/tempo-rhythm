@@ -9,6 +9,7 @@ import { letGo } from "@/lib/self/morning";
 import { discardWork } from "@/lib/self/discard";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
+import { FirstWords } from "./FirstWords";
 import { Workspace } from "./App";
 import { AccountDeleted } from "./DeleteAccount";
 import { openDrafts } from "./Pages";
@@ -233,6 +234,7 @@ export function LiveFlow({ path }: { path: string }) {
   if (!session || leaving) return <AccessLoading leaving={leaving} />;
   return (
     <div hidden={checking}>
+      <FirstWords key={session.account.user.id} owner={session.account.user.id}>
       <Workspace
         key={session.account.user.id}
         session={session}
@@ -244,6 +246,7 @@ export function LiveFlow({ path }: { path: string }) {
           retry();
         }}
       />
+      </FirstWords>
     </div>
   );
 }
