@@ -37,7 +37,7 @@ const request = (path: string, method = "GET", headers: Record<string, string> =
 const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
 
 const OPEN_POSTS = [
-  ...["today", "capture", "pages", "coach", "reach", "jobs"].map((a) => `/api/flow/${a}`),
+  ...["today", "capture", "pages", "coach", "reach", "jobs", "week"].map((a) => `/api/flow/${a}`),
   "/api/chat",
   "/api/sources/upload",
   "/api/sources/link",
