@@ -93,7 +93,8 @@ export function createHandsFree(p: HandsFreePorts) {
       turn.abort();
       try { player?.stop(); } catch { /* Continue microphone cleanup. */ }
     };
-    bound(30000);
+    // The sample cap is 30 s. Allow a final frame and delivery before declaring a stalled producer.
+    bound(35000);
     show("listening");
     return async pcm => {
       if (finished || current.aborted) return discard(pcm);
