@@ -91,6 +91,7 @@ export function createVoice(ports: VoicePorts) {
       let expiry = () => {};
       let refresh = () => {};
       let limited = false;
+      let finished = false;
       const timeout = after(usage.kind === "model" ? 600000 : 60000, () => controller.abort());
       // A check only observes renewals from the browser. Keep the current
       // deadline armed until a fresh grant for this exact owner arrives.
@@ -106,11 +107,11 @@ export function createVoice(ports: VoicePorts) {
         if (current.limitReachedAtExpiry || left < 2000) return;
         refresh = after(Math.min(15000, left / 2), async () => {
           const fresh = await identity();
-          if (signal.aborted) return;
+          if (finished || signal.aborted) return;
           if (fresh?.owner !== session?.owner) return controller.abort();
           const start = now();
           const next = await request("check", thread, lease, fresh);
-          if (signal.aborted) return;
+          if (finished || signal.aborted) return;
           if (next.status !== "active") return controller.abort();
           watch(next, start);
         });
@@ -146,6 +147,7 @@ export function createVoice(ports: VoicePorts) {
         if (!cancel?.aborted) await end(thread, lease, session);
         return limited ? exhausted : closed;
       } finally {
+        finished = true;
         expiry();
         refresh();
         timeout();
