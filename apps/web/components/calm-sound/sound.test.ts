@@ -22,6 +22,51 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
           for (let i = first; i < first + length; i++) sum += pcm[i] ** 2;
           return Math.sqrt(sum / length);
         }
+        async function bounded(promise: Promise<void>) {
+          let timer: number | undefined;
+          try {
+            return await Promise.race([
+              promise.then(() => true),
+              new Promise<boolean>((resolve) => {
+                timer = window.setTimeout(() => resolve(false), 800);
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        const clocks = [];
+        for (const state of ["interrupted", "running", "suspended"]) {
+          const live = new AudioContext();
+          const owner = createCalmSound(() => live);
+          owner.setVolume(45);
+          owner.play();
+          await live.suspend();
+          Object.defineProperty(live, "state", { value: state, configurable: true });
+          const hold = owner.beforeSpeech();
+          const ok = await bounded(hold.ready);
+          Reflect.deleteProperty(live, "state");
+          hold.finish();
+          clocks.push({ state, ok, volume: owner.getSnapshot().volume, playing: owner.getSnapshot().playing });
+          owner.dispose();
+        }
+
+        // Hold the render clock still past the watchdog. It must restart in silence.
+        const frozen = new OfflineAudioContext(1, rate * 3, rate);
+        const frozenSound = createCalmSound(() => frozen);
+        frozenSound.play();
+        const freeze = frozen.suspend(1);
+        const thaw = frozen.suspend(2);
+        const recording = frozen.startRendering();
+        await freeze;
+        const stalled = frozenSound.beforeSpeech();
+        const boundedStall = await bounded(stalled.ready);
+        await frozen.resume();
+        await thaw;
+        stalled.finish();
+        await frozen.resume();
+        const recovered = (await recording).getChannelData(0);
+        frozenSound.dispose();
         const runs = [];
         for (const kind of ["brown", "pink", "rain"] as const) {
           const ctx = new OfflineAudioContext(1, rate * 1501, rate);
@@ -32,6 +77,14 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
           sound.play();
           const pcm = (await ctx.startRendering()).getChannelData(0);
           let minimum = Infinity;
+          let steady = Infinity;
+          let zeros = 0;
+          let longest = 0;
+          for (let i = 1; i < 1498 * rate; i++) {
+            zeros = pcm[i] === 0 ? zeros + 1 : 0;
+            longest = Math.max(longest, zeros);
+            if (i % 600 === 0) steady = Math.min(steady, rms(pcm, i / rate));
+          }
           let delta = 0;
           for (let i = 0; i < 1500 * 20; i++) minimum = Math.min(minimum, rms(pcm, i / 20));
           for (let i = 1; i < rate * 10; i++) delta += (pcm[i] - pcm[i - 1]) ** 2;
@@ -39,6 +92,8 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
           runs.push({
             kind,
             minimum,
+            steady,
+            longest,
             level,
             roughness: Math.sqrt(delta / (10 * rate)) / level,
             fading: rms(pcm, 1499.9),
@@ -119,6 +174,10 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
         const afterStop = rms((await ending).getChannelData(0), 1.1, 1.9);
         old.dispose();
         return {
+          clocks,
+          boundedStall,
+          thawed: rms(recovered, 1.014, 0.96),
+          returned: rms(recovered, 2.4),
           runs,
           afterStop,
           readyAt,
@@ -137,7 +196,17 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
       `data:text/javascript;base64,${Buffer.from(await bundle.outputs[0].text()).toString("base64")}`
     );
     process.stdout.write(`${JSON.stringify(results)}\n`);
+    for (const clock of results.clocks) {
+      expect(clock.ok).toBe(true);
+      expect(clock.playing).toBe(true);
+      expect(clock.volume).toBe(45);
+    }
+    expect(results.boundedStall).toBe(true);
+    expect(results.thawed).toBe(0);
+    expect(results.returned).toBeGreaterThan(0);
     for (const run of results.runs) {
+      expect(run.steady).toBeGreaterThan(0.01);
+      expect(run.longest).toBeLessThan(3);
       expect(run.minimum).toBeGreaterThan(0);
       expect(run.fading).toBeLessThan(run.level / 4);
       expect(run.after).toBe(0);
