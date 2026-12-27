@@ -5,6 +5,7 @@ export type PlayerOptions = {
   output?: () => Output;
   fallback?: (sentence: string, signal: AbortSignal) => Promise<void>;
   onState?: (state: "playing" | "idle" | "unavailable") => void;
+  onGap?: (ms:number)=>void;
   onTiming?: (event: "sentence" | "firstByte" | "scheduled", now: number) => void;
 };
 
@@ -87,7 +88,8 @@ async function playStream(
   body: ReadableStream<Uint8Array>,
   output: Output,
   signal: AbortSignal,
-  options: PlayerOptions
+  options: PlayerOptions,
+  previousEnd?:number
 ) {
   const reader = body.getReader();
   const cancel = () => {
@@ -118,7 +120,11 @@ async function playStream(
         if (pending.length === 2) await pending.shift();
         signal.throwIfAborted();
         pending.push(output.play(data.subarray(i, Math.min(length, i + 1920))));
-        if (!scheduled) options.onTiming?.("scheduled", performance.now());
+        if (!scheduled) {
+          const now=performance.now();
+          if(previousEnd!==undefined) options.onGap?.(now-previousEnd);
+          options.onTiming?.("scheduled",now);
+        }
         scheduled = true;
       }
     }
@@ -145,6 +151,7 @@ export function createSpeechPlayer(options: PlayerOptions) {
   }
   async function pump(run: AbortController) {
     const { signal } = run;
+    let previousEnd:number|undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function fail() {
       if (current !== run) return;
@@ -169,11 +176,12 @@ export function createSpeechPlayer(options: PlayerOptions) {
           response.body &&
           output
         )
-          await playStream(response.body, output, signal, options);
+          await playStream(response.body, output, signal, options, previousEnd);
         else {
           await response.body?.cancel();
           throw new Error("Unavailable");
         }
+        previousEnd=response.status===200?performance.now():undefined;
         clearTimeout(timer);
       }
       if (current === run) stop();

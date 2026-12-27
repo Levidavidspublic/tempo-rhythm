@@ -56,7 +56,7 @@ export function createReader(ports: Ports) {
         .replace(/\bfile:\s+/gi,"file, ")
         .replace(/([a-z0-9])\/(?=[a-z0-9])/gi,"$1 slash ")
         .replace(/€/g," euros ").replace(/°/g," degrees").replace(/#/g,"number ")
-        .replace(/[\r\n\t]+/g," ").replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]/gu,"");
+        .replace(/[\r\n\t]+/g," ").replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f)/gu,"");
       input = parseInput({ voice, text });
     } catch {
       return empty(403);
