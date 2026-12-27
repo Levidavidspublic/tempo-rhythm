@@ -36,7 +36,7 @@ export function FirstWords({ owner, children }: { owner: string; children: React
         try { sessionStorage.setItem(key, "1"); } catch { /* This visit only. */ }
         set("manual");
         setReview(false);
-      } else if (location.hash === "#first-words" && state === "manual") {
+      } else if (location.hash === "#first-words" && (state === "manual" || state === "open")) {
         setReview(true);
         set("ask");
       } else return;
