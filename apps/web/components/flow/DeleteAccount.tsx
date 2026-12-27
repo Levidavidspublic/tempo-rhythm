@@ -147,6 +147,7 @@ export function DeleteAccount() {
           It can’t be brought back.
         </p>
         <p>To keep a copy of your memories, go to Settings, then Memory, and press Export Markdown first.</p>
+        <p>Your email address can stay on the list of people who asked to join. Write to us to remove it.</p>
       </Question>
     </section>
   );
