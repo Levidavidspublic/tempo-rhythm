@@ -10,7 +10,7 @@ import { discardWork } from "@/lib/self/discard";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
-import { Workspace } from "./App";
+import { EntryFrame } from "@/components/auth/EntryFrame";
 import { AccountDeleted } from "./DeleteAccount";
 import { openDrafts } from "./Pages";
 import { Field, Form, useFlow } from "./ui";
@@ -76,6 +76,7 @@ function temporary(error: unknown) {
 
 export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
+  const [Workspace, setWorkspace] = useState<typeof import("./App").Workspace>();
   const [session, setSession] = useState<Approved>();
   const owner = useRef<string | null>(null);
   // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
@@ -204,14 +205,26 @@ export function LiveFlow({ path }: { path: string }) {
     const messages = channel();
     if (messages) messages.onmessage = (event) => signedOut(event.data);
     else window.addEventListener("storage", storage);
-    void check();
-    const off = live.subscribe(check);
-    function foreground() {
-      if (!document.hidden) check();
+    // Only the code loads in parallel. The screen starts its reads after approval.
+    void import("./App").then(
+      (app) => { if (active) setWorkspace(() => app.Workspace); },
+      () => { if (active) setFailed(true); }
+    );
+    check();
+    let turn: number | undefined;
+    function foreground(event?: Event) {
+      if (event?.type === "visibilitychange" && document.hidden) return;
+      if (event && ["visibilitychange", "focus", "pageshow"].includes(event.type)) {
+        if (turn !== undefined) return;
+        turn = window.setTimeout(() => { turn = undefined; }, 0);
+      }
+      check();
     }
+    const off = live.subscribe(foreground);
     document.addEventListener("visibilitychange", foreground);
     return () => {
       stop.current();
+      window.clearTimeout(turn);
       messages?.close();
       window.removeEventListener("storage", storage);
       off?.();
@@ -259,7 +272,8 @@ export function LiveFlow({ path }: { path: string }) {
         </AccessSheet>
       </main>
     );
-  if (!session || leaving) return <AccessLoading leaving={leaving} />;
+  if (leaving) return <AccessLoading leaving />;
+  if (!session || !Workspace) return <EntryFrame path={path} />;
   return (
     <div>
       <FirstWords key={session.account.user.id} owner={session.account.user.id}>
