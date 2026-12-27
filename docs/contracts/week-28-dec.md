@@ -348,4 +348,6 @@ All limits of [tempo-run.md](tempo-run.md), section 5, stay. In short: no change
 
 ## 10. Later
 
-Live voice, email and other apps through Executor, agents outside Tempo, widgets, help with the tone of a text, body doubling, study tools, a larger plan.
+Email and other apps through Executor (beyond the calendar of row 65), agents outside Tempo, widgets, help with the tone of a text, body doubling, a larger plan.
+
+Voice, study tools, games and the helper that looks ahead are not "later" any more: approved on 27 December, 15:46, in [features-27-dec.md](./features-27-dec.md). They start when gate S there is green.
