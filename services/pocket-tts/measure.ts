@@ -12,6 +12,7 @@ export function measure(open: ReturnType<typeof connectPrivate>, count: 1 | 2 | 
   return Promise.all(
     Array.from({ length: count }, async (_, i) => {
       const start = performance.now();
+      try {
       const stream = await open(
         { voice: i % 2 ? "two" : "one", text: "Take a moment to choose the next step." },
         AbortSignal.timeout(35000)
@@ -27,7 +28,10 @@ export function measure(open: ReturnType<typeof connectPrivate>, count: 1 | 2 | 
         bytes += next.value.length;
       }
       if (!bytes) throw new Error("No sound");
-      return { firstByteMs, totalMs: performance.now() - start, audioMs: bytes / 48 };
+      return {caller:i+1,status:"ok", firstByteMs, totalMs: performance.now() - start, audioMs: bytes / 48 };
+      } catch(error) {
+        return {caller:i+1,status:error instanceof Error && error.message==="Speech rejected"?"refused":"unavailable", totalMs:performance.now()-start, firstByteMs:-1, audioMs:0};
+      }
     })
   );
 }
@@ -35,12 +39,9 @@ export function measure(open: ReturnType<typeof connectPrivate>, count: 1 | 2 | 
 if (import.meta.main) {
   const open = connectPrivate(process.argv[2]);
   for (const n of [1, 2, 3] as const) {
-    try {
-      console.log(n, await measure(open, n));
-    } catch {
-      console.log(n, "Unavailable or capacity exceeded");
-      process.exitCode = 1;
-    }
+    const rows=await measure(open,n);
+    console.log(rows);
+    if(rows.some(row=>row.status!=="ok")) process.exitCode=1;
   }
 }
 
