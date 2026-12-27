@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Contract P05: model picker and intensity switch (Tempo Flow TRD §4.1, §5).
 import { describe, expect, test } from "bun:test";
 import {

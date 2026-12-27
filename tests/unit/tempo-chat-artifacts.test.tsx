@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Contract P11: OpenUI saved with the chat, and Tempo's seed knowledge.
 // The fake `chat_extras` below follows insforge/migrations/20261221070000_tempo-chat-extras.sql;
 // the real SQL is proved separately on local PGlite (see docs/status/tempo-prototype-20261221.md).

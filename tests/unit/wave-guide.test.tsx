@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Tests of the guide area. Its wave 3 branch adds to this file.
 import { expect, test } from "bun:test";
 import { crc32, deflateSync } from "node:zlib";
@@ -1994,3 +1996,6 @@ test("B3 B4 sample marks and medicine use the same path", async () => {
     expect(result).toEqual(ownReply(markedAnswer(code, ask)));
   }
 });
+
+import { counts, owner as firstOwner } from "./first-words-fixture";
+counts("guide", () => ask(blank, ok, firstOwner));

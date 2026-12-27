@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Tests of the keys area. Its wave 3 branch adds to this file.
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -599,6 +601,9 @@ describe("the connection to a custom address", () => {
       join(dir, "entry.ts"),
       `export { chat, INTENSITY_SETTINGS } from ${JSON.stringify(join(web, "ai/provider"))};
 export { chatWithBudget } from ${JSON.stringify(join(web, "ai/budget"))};
+import { firstWordsStore } from ${JSON.stringify(join(web, "server/first-words"))};
+import { VERSION } from ${JSON.stringify(join(web, "first-words"))};
+firstWordsStore.read = async (owner) => ({ owner, version: VERSION, accepted: 1 });
 export { sendTo, testEndpoint, seal, serverKey, userEndpointResolver } from ${JSON.stringify(join(web, "ai/byok"))};`
     );
     const built = await Bun.build({ entrypoints: [join(dir, "entry.ts")], outdir: dir, target: "node", format: "cjs", naming: "app.cjs" });

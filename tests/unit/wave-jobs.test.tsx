@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Tests of the jobs area. Its wave 1 branch adds to this file.
 import { expect, test } from "bun:test";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";

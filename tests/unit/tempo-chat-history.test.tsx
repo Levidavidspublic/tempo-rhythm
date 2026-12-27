@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Contract P06: chat history (list, search, reopen, continue, archive; never delete).
 // The fake `chat_thread` below follows insforge/migrations/20261221035000_tempo-chat-history.sql;
 // the real SQL is proved separately on local PGlite (see docs/status/tempo-prototype-20261221.md).
