@@ -1,4 +1,4 @@
-import { test, expect, mock } from "bun:test";
+import { beforeAll, test, expect, mock } from "bun:test";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,13 @@ const dir = mkdtempSync(join(root, "shell-"));
 writeStore(dir, { ...readStore(dir), serverUrl: server });
 const noop = () => {};
 const windows: Win[] = [];
+let actions: ShellActions;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+let signedIn = true;
+let healthChecks = 0;
+const answers: number[] = [];
+let display: (input: object, reply: (streams: unknown) => void) => void;
+const sources = [{ name: "Screen A" }, { name: "Window B" }];
 const outside: string[] = [];
 const connection: boolean[] = [];
 class Win extends EventEmitter {
@@ -45,7 +52,10 @@ class Win extends EventEmitter {
   focus = noop;
   hide = noop;
   close = noop;
-  destroy = noop;
+  destroyed = false;
+  destroy = () => {
+    this.destroyed = true;
+  };
 }
 let menu: { label: string; click: () => void }[] = [];
 const handlers = new Map();
@@ -60,7 +70,12 @@ const app = Object.assign(new EventEmitter(), {
 let online = true,
   cleared = "";
 const ticks: Array<() => void> = [];
-type Completed = (request: { url: string; method: string; statusCode: number }) => void;
+type Completed = (request: {
+  url: string;
+  method: string;
+  webContentsId?: number;
+  statusCode: number;
+}) => void;
 type Permission = (
   contents: Win["webContents"],
   kind: string,
@@ -81,13 +96,22 @@ const ses = {
     request = fn;
   },
   setPermissionCheckHandler: noop,
-  setDisplayMediaRequestHandler: noop,
+  setDisplayMediaRequestHandler: (fn: typeof display) => {
+    display = fn;
+  },
   clearStorageData: async ({ origin }: { origin: string }) => {
     cleared = origin;
   },
   clearCache: async () => {},
-  fetch: async () =>
-    Response.json({ ok: true, user: { id: "one" } }, { status: online ? 200 : 503 }),
+  fetch: async (url: string) => {
+    if (url.endsWith("/health")) healthChecks++;
+    if (!signedIn && url.endsWith("/refresh")) {
+      await Promise.resolve();
+      completed({ url, method: "POST", statusCode: 401 });
+      return Response.json({ user: null }, { status: 401 });
+    }
+    return Response.json({ ok: true, user: { id: "one" } }, { status: online ? 200 : 503 });
+  },
 };
 mock.module("electron", () => ({
   app,
@@ -108,14 +132,14 @@ mock.module("electron", () => ({
   protocol: { registerSchemesAsPrivileged: noop, handle: noop },
   session: { defaultSession: ses },
   globalShortcut: { register: () => true, unregisterAll: noop },
-  dialog: { showMessageBox: async () => ({ response: 0 }) },
+  dialog: { showMessageBox: async () => ({ response: answers.shift() ?? 0 }) },
   Notification: class {},
   shell: {
     openExternal: async (url: string) => {
       outside.push(url);
     },
   },
-  desktopCapturer: {},
+  desktopCapturer: { getSources: async () => sources },
   safeStorage: {
     isEncryptionAvailable: () => true,
     getSelectedStorageBackend: () => "gnome_libsecret",
@@ -124,9 +148,9 @@ mock.module("electron", () => ({
   },
 }));
 mock.module("electron-updater", () => ({ autoUpdater: {} }));
-test("reopening offline capture preserves the editor", async () => {
+beforeAll(async () => {
   const { startShell } = await import("../core/runtime");
-  let actions!: ShellActions;
+
   const timer = globalThis.setInterval;
   globalThis.setInterval = ((fn: () => void) => {
     ticks.push(fn);
@@ -145,6 +169,10 @@ test("reopening offline capture preserves the editor", async () => {
     globalThis.setInterval = timer;
   }
   await new Promise((resolve) => setImmediate(resolve));
+  windows[0]!.webContents.emit("did-finish-load");
+  await settle();
+});
+test("reopening offline capture preserves the editor", async () => {
   actions.quickCapture();
   const capture = windows[1]!;
   let words = "local draft";
@@ -172,6 +200,9 @@ test("reopening offline capture preserves the editor", async () => {
     );
   expect(await permit(["video"])).toBe(false);
   expect(await permit(["audio"])).toBe(false);
+  answers.push(1);
+  expect(await permit(["audio"])).toBe(true);
+  expect(await permit(["audio", "video"])).toBe(false);
   main.webContents.emit("did-finish-load");
   online = false;
   await ticks[0]!();
@@ -184,6 +215,10 @@ test("reopening offline capture preserves the editor", async () => {
   menu.find((item) => item.label === "Quick capture shortcut")!.click();
   expect(local(event(main), "shortcut", "")).toBe(true);
   expect(readStore(dir).shortcut).toBeNull();
+  actions.changeServer();
+  expect(readStore(dir).serverUrl).toBe(server);
+  expect(local(event(main), "cancel", "")).toBe(true);
+  expect(main.url).toBe(`${server}/`);
   actions.changeServer();
   const next = "http://localhost:3171";
   expect(local(event(main), "choose", next)).toBe(true);
@@ -217,4 +252,103 @@ test("reopening offline capture preserves the editor", async () => {
   completed({ url: `${next}/api/auth/insforge/sign-out`, method: "POST", statusCode: 204 });
   expect(cleared).toBe(next);
   main.webContents.emit("did-finish-load");
+});
+
+test("one unavailable feature checks health and leaves the main page mounted", async () => {
+  const main = windows[0]!;
+  const before = main.url,
+    checks = healthChecks;
+  completed({
+    webContentsId: main.webContents.id,
+    url: new URL("/api/flow/guide", before).href,
+    method: "POST",
+    statusCode: 503,
+  });
+  await settle();
+  const after = main.url;
+
+  expect(after).toBe(before);
+  expect(healthChecks).toBeGreaterThan(checks);
+});
+test("signed-out capture stays visible on refresh refusal", async () => {
+  signedIn = false;
+  await settle();
+  actions.quickCapture();
+  const window = windows.at(-1)!;
+  await settle();
+  signedIn = true;
+  expect(window.destroyed).toBe(false);
+  expect(
+    handlers.get("tempo:local")(
+      { sender: window.webContents, senderFrame: window.webContents.mainFrame },
+      "read",
+      ""
+    ).message
+  ).toContain("Sign in");
+});
+test("same-user renewal preserves the capture window and draft", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  actions.quickCapture();
+  await settle();
+  const window = windows.at(-1)!;
+  const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+  expect(handlers.get("tempo:edit")(event, "still typing")).toContain("saved");
+  ses.cookies.emit(
+    "changed",
+    {},
+    { name: "insforge_access_token", domain: new URL(main.url).hostname }
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await settle();
+  expect(window.destroyed).toBe(false);
+  expect(handlers.get("tempo:local")(event, "read", "").text).toBe("still typing");
+});
+test("Guide requires a selected source, confirmation and the requesting main frame", async () => {
+  const web = windows[0]!.webContents;
+  const origin = new URL(web.getURL()).origin;
+  const permit = (...choices: number[]) => {
+    answers.splice(0, answers.length, ...choices);
+    return new Promise((resolve) =>
+      request(web, "display-capture", resolve, {
+        isMainFrame: true,
+        securityOrigin: origin,
+        requestingUrl: web.getURL(),
+        mediaTypes: ["video"],
+      })
+    );
+  };
+  const share = (frame: object, userGesture = true) =>
+    new Promise((resolve) =>
+      display(
+        {
+          frame,
+          securityOrigin: origin,
+          videoRequested: true,
+          audioRequested: false,
+          userGesture,
+        },
+        resolve
+      )
+    );
+  expect(await permit(0)).toBe(false);
+  expect(await permit(2, 0)).toBe(false);
+  expect(await permit(2, 1)).toBe(true);
+  expect(await share(web.mainFrame)).toEqual({ video: sources[1] });
+  expect(await share(web.mainFrame)).toBeNull();
+  expect(await permit(1, 1)).toBe(true);
+  expect(await share({ url: origin })).toBeNull();
+  expect(await permit(2, 1)).toBe(true);
+  expect(await share(web.mainFrame, false)).toBeNull();
+});
+test("confirmed sign-out closes capture and clears the selected origin", async () => {
+  const main = windows[0]!;
+  actions.quickCapture();
+  const capture = windows.at(-1)!;
+  expect(capture.destroyed).toBe(false);
+  const origin = new URL(main.url).origin;
+  completed({ url: `${origin}/api/auth/insforge/sign-out`, method: "POST", statusCode: 204 });
+  expect(capture.destroyed).toBe(true);
+  expect(cleared).toBe(origin);
 });
