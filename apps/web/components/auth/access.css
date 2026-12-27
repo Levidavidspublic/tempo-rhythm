@@ -176,3 +176,12 @@
 [data-dyslexia="on"] .access .access-sheet :is(p, ol, output) {
   line-height: var(--tp-leading-body);
 }
+
+[data-theme="dark"] .access [data-variant="outline"] {
+  background: var(--tp-accent-wash);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .access [data-variant="outline"] {
+    background: var(--tp-accent-wash);
+  }
+}
