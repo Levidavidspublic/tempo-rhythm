@@ -134,8 +134,9 @@ function Agents() {
             }}
           />
           <p className="quiet">
-            You always hear when they start, when they need your yes and when they are done. It all
-            stays on this page.
+            You always hear when they start, when they need your yes and when they are done. It stays
+            on this page. When two agents share a goal, a needed yes and the end also come to
+            Notifications.
           </p>
         </section>
       )}

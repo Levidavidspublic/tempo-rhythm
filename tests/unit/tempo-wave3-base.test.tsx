@@ -83,7 +83,7 @@ describe("the wave 3 screens", () => {
   test.each([
     ["agentMap", "No agents are working"],
     ["aiKeys", 'data-testid="aik-form"'],
-    ["guide", "The guide isn’t here yet"],
+    ["guide", 'class="guide"'],
     ["needsYou", 'data-component="NeedsYou"'],
     ["room", "<output"],
   ] as [Screen, string][])("%s draws its own screen", (key, words) => {
@@ -221,7 +221,12 @@ describe("one set of files per area", () => {
     expect(sql).toContain(`create function public.flow_${area}(u uuid, op text, a jsonb) returns jsonb`);
     expect(undo).toContain(`drop function public.flow_${area}(uuid,text,jsonb);`);
     expect(read("apps/web/components/flow/registry.tsx")).toContain(`import "./areas/${area}.css";`);
-    expect(read(`apps/web/lib/server/ops/flow/${area}.ts`)).toContain(`import "../../../ai/fakes/${area}";`);
+    // The guide uses two names of its pretend model; the others import it bare, so its replies are always registered.
+    expect(read(`apps/web/lib/server/ops/flow/${area}.ts`)).toContain(
+      area === "guide"
+        ? 'import { fakeReading, guideSample } from "../../../ai/fakes/guide";'
+        : `import "../../../ai/fakes/${area}";`
+    );
   });
   test.each([...wave3Areas])("POST /api/flow/%s refuses an unknown op, never with a 500", async (area) => {
     // The real route: no session, so it refuses before it reads anything.
@@ -239,6 +244,11 @@ describe("one set of files per area", () => {
       const r = await flowRoute(post(JSON.stringify({ op, u: "someone else" })), handlers[area], db, async () => A);
       expect(r.status).toBe(400);
       expect(await r.json()).toEqual({ error: "validation" });
+      if (area === "guide") {
+        // The guide refuses before the database: a body with a picture never gets that far.
+        expect(calls).toEqual([]);
+        continue;
+      }
       expect(calls.at(-1)?.[0]).toBe(`flow_${area}`);
       expect(calls.at(-1)?.[1].u).toBe(A);
     }
