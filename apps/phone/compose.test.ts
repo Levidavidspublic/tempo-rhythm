@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { createFlow, type Proposal, type Send } from "../../packages/core";
 import { createSession } from "./session";
 import { LINES } from "../web/lib/ai/dose-lines";
@@ -396,5 +396,51 @@ for (const words of [
     await session.send("capture");
     expect(calls).toEqual([["split",words]]);
     expect(session.state().cards.map(c => [c.status,c.payload.body])).toEqual([["pending",words]]);
+  });
+}
+
+for (const zone of ["Pacific/Kiritimati","America/Los_Angeles","Asia/Kathmandu"]) {
+  test("Reload and delayed Accept across local midnight in " + zone, async () => {
+    const previous = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      const midnight = new Date(2028,0,1).getTime();
+      setSystemTime(midnight - 1000);
+      const proposal = (id:string, payload:Proposal["payload"], kind:Proposal["kind"]="block"):Proposal =>
+        ({...card,id,title:id,kind,payload,from:{area:"coach",id:"chat"}});
+      const proposals = [
+        proposal("past",{startsAtMs:midnight-1001}),
+        proposal("old day",{startDate:"2027-12-30",endDate:"2027-12-31"},"event"),
+        proposal("today",{startDate:"2027-12-31",endDate:"2028-01-01"},"event"),
+        proposal("now",{startsAtMs:midnight-1000}),
+        proposal("soon",{startsAtMs:midnight},"event"),
+        proposal("future",{startsAtMs:midnight+60000}),
+        proposal("remember",{content:"Quiet mornings"},"memory"),
+      ];
+      const accepted:string[] = [];
+      const session = createSession({
+        async request(){},async verify(){return true;},async start(){},async today(){return [];},
+        async tick(){},async signOut(){},async resume(){return true;},
+        async coachWaiting(){return {proposals:[...proposals,proposals[5]]};},
+        flow:createFlow(async (_,init) => {
+          const {id} = JSON.parse(init.body);
+          accepted.push(id);
+          return {ok:true,json:async () => ({proposal:{...proposals.find(p => p.id === id),status:"accepted"}})};
+        },zone),
+      });
+      await session.resume();
+      await session.refresh();
+      const offered = session.state().cards.map(c => c.id);
+      setSystemTime(midnight+1);
+      session.edit("soon","Changed");
+      for (const id of ["today","soon","future"]) await session.decide(id,"accept");
+      expect(accepted).toEqual(["future"]);
+      expect(offered).toEqual(["today","now","soon","future","remember"]);
+      expect(session.state().cards.some(c => c.id === "soon")).toBe(false);
+    } finally {
+      setSystemTime();
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 }

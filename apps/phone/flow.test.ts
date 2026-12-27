@@ -60,3 +60,18 @@ test("Coach waiting asks for pending Coach proposals under the current session o
     expect(request).toEqual({op:"proposals.list",status:"pending",from:{area:"coach"}});
   } finally {server.stop(true);}
 });
+
+test("Coach waiting leaves web day plans to Today, even with a mismatched future start", async () => {
+  const session = {status:"approved",account:{user:{id:"first"},profile:{onboardedAt:1}}} as Session;
+  const bearer = "Bearer " + crypto.randomUUID();
+  const server = Bun.serve({hostname:"127.0.0.1",port:0,fetch() {
+    const proposals = ["today:2024-02-29","today:2026-12-31","today:2034-01-01","chat"].map(id => ({
+      id,kind:"block",from:{area:"coach",id},status:"pending",payload:{startsAtMs:Date.now()+60000},
+    }));
+    return Response.json({proposals});
+  }});
+  try {
+    const flow = phoneFlow(() => session, () => bearer, true, server.url.origin);
+    expect((await flow.coachWaiting()).proposals.map(c => c.id)).toEqual(["chat"]);
+  } finally {server.stop(true);}
+});
