@@ -43,3 +43,13 @@ export function reconcile(p: Pause, data: Source) {
   const order = p.order.filter(id => available.delete(id)).concat([...available]);
   return { ...p, order, cursor: order.filter(id => seen.has(id)).length, draft: { ...p.draft, keep, drop, moves } };
 }
+
+// Postgres may reorder object keys. Compare the decisions, not their serialized key order.
+export function sameChanges(a: NonNullable<Source["saved"]>["plan"], b: typeof a) {
+  const changes = (plan: typeof a) => JSON.stringify([
+    plan.blocks.map(t => [t.id, t.start, t.end, t.title]),
+    plan.extra.map(t => [t.title, t.start, t.end]),
+    plan.priorities.map(t => t.id), plan.later, plan.released,
+  ]);
+  return changes(a) === changes(b);
+}

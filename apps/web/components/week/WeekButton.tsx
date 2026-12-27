@@ -1,7 +1,7 @@
 "use client";
 
-import { useContext, useEffect, useState } from "react";
-import { emptyTime, readPause, reconcile, type FormTime, type Pause } from "@/lib/week/draft";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { emptyTime, readPause, reconcile, sameChanges, type FormTime, type Pause } from "@/lib/week/draft";
 import { calendar, shift } from "@/lib/insforge/flow/dates";
 import { reason } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
@@ -29,6 +29,28 @@ function callWeek<T = Record<string, unknown>>(op: string, input: Record<string,
   return callFlow<T>("week", op, input, Object.assign(send, { preconnect: fetch.preconnect }));
 }
 
+// Keep the scrolling region, including its hit targets, above the workspace dock.
+// A bottom spacer alone would still let buttons pass behind it while scrolling.
+function WeekBody({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [bottom, reserve] = useState(0);
+  useLayoutEffect(() => {
+    const dock = ref.current?.closest(".tf")?.querySelector<HTMLElement>(".dock");
+    if (!dock) return;
+    const measure = () => reserve(dock.offsetHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} data-week-scroll="" className="min-h-0 overflow-y-auto overscroll-contain"
+      style={{ marginBlockEnd: bottom }}>
+      {children}
+    </div>
+  );
+}
+
 export function WeekButton() {
   const { uid, reload } = useFlow();
   const session = useContext(Drafts);
@@ -45,16 +67,19 @@ export function WeekButton() {
   const [pending, wait] = useState(false);
   const [error, warn] = useState("");
   const saved = source?.saved;
+  const [elsewhere, markElsewhere] = useState(false);
+  const conflict = source && draft.extra.some(item => source.busy.some(b => clashes(b, item)));
 
   // The shared tab store handles owner changes, expiry, sign-out and unload warnings.
   useEffect(() => {
-    if (!session || !source) return;
+    // A competing save must not overwrite this tab's earlier decisions.
+    if (!session || !source || elsewhere) return;
     if (!saved && (step > 0 || draft.extra.length || form.adding)) {
       const pause: Pause = { first: source.first, zone: source.zone, previous, step, draft, cursor, editing, form, order };
       session.pages.set(key, { title: "", body: JSON.stringify(pause), inline: "", base: { title: "", body: "" } });
     } else session.pages.delete(key);
     session.flush();
-  }, [session, key, source, saved, previous, step, draft, cursor, editing, form, order]);
+  }, [session, key, source, saved, elsewhere, previous, step, draft, cursor, editing, form, order]);
 
   async function run(action: () => Promise<void>) {
     wait(true);
@@ -69,22 +94,24 @@ export function WeekButton() {
     }
   }
 
-  async function refresh(fresh = false) {
-    const pause = fresh ? undefined : readPause(session?.pages.get(key)?.body);
+  async function refresh(fresh = false, attempted?: NonNullable<Source["saved"]>["plan"]) {
+    const pause = readPause(session?.pages.get(key)?.body);
     const data = await callWeek<Source>("week.open", { first: pause?.first });
     const accepted = !fresh && data.saved && data.saved.id !== pause?.previous;
+    const matched = attempted && data.saved && sameChanges(attempted, data.saved.plan);
+    const other = !!(accepted && pause && !matched);
     const resume = pause && !accepted ? reconcile(pause, data) : undefined;
+    markElsewhere(other);
     remember(data.saved?.id);
     setSource(accepted ? data : { ...data, saved: null });
     setDraft(resume?.draft ?? initial);
     fill(resume?.form ?? emptyTime);
     setCursor(resume?.cursor ?? 0);
     sort(resume?.order ?? data.tasks.map(t => t.id));
-    edit(resume?.editing ?? false);
-    const conflict = resume?.draft.extra.some(item => data.busy.some(b => clashes(b, item)));
-    go(accepted ? 5 : conflict ? 2 : resume?.step ?? 0);
-    if (conflict) warn("A fixed time now overlaps. Remove it or choose another time.");
-    return !!accepted;
+    edit(!fresh && !!resume?.editing);
+    const overlap = resume?.draft.extra.some(item => data.busy.some(b => clashes(b, item)));
+    go(accepted ? 5 : overlap || (fresh && resume) ? 2 : resume?.step ?? 0);
+    return accepted ? "saved" : overlap ? "overlap" : "draft";
   }
   function load(fresh = false) {
     void run(async () => { await refresh(fresh); });
@@ -96,12 +123,27 @@ export function WeekButton() {
       go(5);
     } catch (error) {
       // A response can go missing after the transaction commits. Read before offering a retry.
-      if (!(await refresh().catch(() => false))) {
+      const result = await refresh(false, reason(error) === "stale" ? undefined : shown).catch(() => "offline");
+      if (result === "overlap") return;
+      if (result !== "saved") {
         warn(reason(error) === "stale" ? "The week changed. Check the times before accepting again." :
           "We couldn’t confirm the save. Your choices are here. Try Accept again.");
         return;
       }
     }
+    reload?.();
+  }
+  async function undo(id: string) {
+    try {
+      await callWeek("week.undo", { id });
+    } catch (error) {
+      // If the reply was lost, verify the state before describing a later edit.
+      const current = await callWeek<Source>("week.open", { first: source?.first });
+      if (current.saved) throw error;
+    }
+    if (elsewhere) {
+      await refresh(true);
+    } else reject();
     reload?.();
   }
   function reject() {
@@ -140,6 +182,7 @@ export function WeekButton() {
       <Button onClick={() => { show(true); if ((!source || saved) && !pending) load(); }}>Plan my week</Button>
       {open && (
         <Sheet close={() => show(false)} label="Plan my week">
+          <WeekBody key={pending ? "waiting" : step}>
           {pending ? <output>Checking your week…</output> : error && !source ? (
             <div role="alert">
               <p>{error}</p>
@@ -147,7 +190,9 @@ export function WeekButton() {
             </div>
           ) : source && (
             <div className="stack" key={step}>
-              {error && <p role="alert">{error}</p>}
+              {step === 2 && conflict ? (
+                <p role="alert">A fixed time now overlaps. Remove it or choose another time.</p>
+              ) : error && <p role="alert">{error}</p>}
               <h2 aria-live="polite">{questions[step]}</h2>
               {step === 0 && (
                 <>
@@ -174,7 +219,7 @@ export function WeekButton() {
               ) : <Empty action={{ label: "See my calendar", onClick: () => go(2) }}>No open tasks to sort.</Empty>)}
               {step === 2 && (
                 <>
-                  <Fixed form={form} fill={fill} source={source} draft={draft} change={setDraft} next={() => go(3)} />
+                  <Fixed form={form} fill={fill} source={source} draft={draft} change={setDraft} next={conflict ? undefined : () => go(3)} />
 
                 </>
               )}
@@ -190,15 +235,12 @@ export function WeekButton() {
               )}
               {step === 5 && saved && (
                 <>
+                  {elsewhere && <output>This week was accepted in another tab. Choose Start a new plan to return to your draft.</output>}
                   <p>{first ? `Tomorrow, spend five minutes getting ready for “${first.title}”.` :
                     "Tomorrow, take a moment to check your calendar."}</p>
                   <div className="line">
                     <Button onClick={() => show(false)}>Done</Button>
-                    <Button onClick={() => void run(async () => {
-                      await callWeek("week.undo", { id: saved.id });
-                      reject();
-                      reload?.();
-                    })}>Undo</Button>
+                    <Button onClick={() => void run(() => undo(saved.id))}>Undo</Button>
                     <Button onClick={() => load(true)}>Start a new plan</Button>
                   </div>
                 </>
@@ -244,6 +286,7 @@ export function WeekButton() {
               {step > 0 && step < 4 && <Button onClick={() => go(0)}>Start again</Button>}
             </div>
           )}
+          </WeekBody>
         </Sheet>
       )}
     </>
@@ -251,7 +294,7 @@ export function WeekButton() {
 }
 
 function Fixed({ source, draft, change, next, form, fill }: {
-  next: () => void; source: Source; draft: Draft; change: (draft: Draft) => void;
+  next?: () => void; source: Source; draft: Draft; change: (draft: Draft) => void;
   form: FormTime; fill: (form: FormTime) => void;
 }) {
   const { adding, title, from, to } = form;
@@ -306,7 +349,7 @@ function Fixed({ source, draft, change, next, form, fill }: {
       ) : (
         <div className="line">
           <Button onClick={() => fill({ ...form, adding: true })}>Add a fixed time</Button>
-          <Button onClick={next}>See priorities</Button>
+          {next && <Button onClick={next}>See priorities</Button>}
         </div>
       )}
     </>
