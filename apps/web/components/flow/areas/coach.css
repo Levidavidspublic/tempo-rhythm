@@ -200,6 +200,7 @@
   color: var(--tp-ink-muted);
 }
 .tf[data-tempo-flow] .coach-row > :is([type="submit"], [aria-label="Stop"]) {
+  align-self: center;
   margin-inline-start: auto;
   width: 60px;
   min-height: 60px;

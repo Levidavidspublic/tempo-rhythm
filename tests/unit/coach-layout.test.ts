@@ -1,6 +1,9 @@
+import * as Bun from "bun";
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import { createElement } from "../../apps/web/node_modules/react";
+import { cloneElement, createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { CoachThread } from "../../apps/web/components/chat/CoachThread";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
@@ -100,6 +103,49 @@ test("Coach gives the conversation room and keeps its controls reachable", async
           const help = row.getByRole("button", { name: "Help is available" });
           expect((await help.innerText()).replace(/\s+/g, " ")).toBe("Help is available");
           expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+      }
+    }
+    // The primary button's self-start utility only takes effect with compiled Tailwind.
+    const web = join(flow, "../..");
+    const load = createRequire(join(web, "package.json"));
+    const from = join(web, "app/globals.css");
+    const globals = await load("postcss")([load("@tailwindcss/postcss")({ base: web })])
+      .process(await Bun.file(from).text(), { from });
+    const tokens = await Bun.file(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")).text();
+    const waiting = renderToStaticMarkup(createElement(LocaleProvider, {
+      children: cloneElement(thread, { busy: true, phase: "Waiting" }),
+    }));
+    const compiled = globals.css.replace(
+      /url\(["']?\.\.\/fonts\/([^"')]+)["']?\)/g,
+      (_url: string, path: string) =>
+        `url(data:font/woff2;base64,${readFileSync(join(web, "fonts", path)).toString("base64")})`,
+    );
+    for (const [action, html] of [["Send", markup], ["Stop", waiting]] as const) {
+      await page.setContent(`<!doctype html><style>${compiled}${tokens}${css}${shared}</style>
+        <div class="tf" data-tempo-flow style="display:block;height:100dvh">
+          <main><div class="topbar"></div><div class="content">
+            <fieldset><div><div>${html}</div></div></fieldset>
+          </div></main>
+        </div>`);
+      await page.evaluate(async () => { await document.fonts.ready; });
+      const row = page.locator(".coach-row");
+      await row.getByRole("button", { name: action, exact: true }).waitFor();
+      for (const width of [320, 328, 348, 349, 350, 351, 352, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const night of [false, true]) {
+          const centers = await row.evaluate((el, night) => {
+            const root = el.closest<HTMLElement>(".tf")!;
+            root.dataset.large = root.dataset.reading = "true";
+            root.dataset.zenTheme = night ? "dark" : "light";
+            const buttons = Array.from(el.querySelectorAll("button"));
+            return buttons.map(button => {
+              const rect = button.getBoundingClientRect();
+              return rect.y + rect.height / 2;
+            });
+          }, night);
+          expect(centers).toHaveLength(4);
+          for (const center of centers) expect(center).toBeCloseTo(centers[0], 0);
         }
       }
     }
