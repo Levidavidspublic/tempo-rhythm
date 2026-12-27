@@ -29,7 +29,9 @@ test("shared controls work by keyboard with reduced motion and a fresh owner", a
       await press("Tab");
       expect(await kind.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
       await press("Enter");
+      await page.locator('[role="option"]:focus').waitFor();
       await press("End");
+      await page.waitForFunction('document.activeElement?.textContent === "Rain"');
       await press("Enter");
       expect(await kind.getAttribute("data-value")).toBe("rain");
       await press("Tab");
@@ -37,9 +39,12 @@ test("shared controls work by keyboard with reduced motion and a fresh owner", a
       expect(await volume.getAttribute("aria-valuenow")).toBe("26");
       await press("Tab");
       await press("Enter");
+      await page.locator('[role="option"]:focus').waitFor();
       await press("Home");
+      await page.waitForFunction('document.activeElement?.textContent === "No timer"');
       await press("Enter");
       expect(await timer.getAttribute("data-value")).toBe("0");
+      await page.locator('[role="combobox"]:focus').waitFor();
       await press("Tab");
       expect(await states()).toEqual([]);
       await press("Space");
@@ -48,7 +53,9 @@ test("shared controls work by keyboard with reduced motion and a fresh owner", a
       await page.waitForFunction('window.states()[0] === "running"');
       await kind.focus();
       await press("Enter");
+      await page.locator('[role="option"]:focus').waitFor();
       await press("ArrowUp");
+      await page.waitForFunction('document.activeElement?.textContent === "Pink noise"');
       await press("Enter");
       expect(await kind.getAttribute("data-value")).toBe("pink");
       await page.evaluate("window.switchOwner()");
