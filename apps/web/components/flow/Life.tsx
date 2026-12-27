@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import type { Fields } from "@/lib/insforge/flow/contract";
-import { Area, Button, Empty, Field, Form, Links, Missing, Select, To, useFlow, value } from "./ui";
+import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, useFlow, value } from "./ui";
 
 import { usePlannerText } from "./Pages";
+import { Item, ItemGroup } from "@/components/ui/item";
+import { Card } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Progress } from "@/components/ui/progress";
+import { ChevronRight, ListChecks } from "lucide-react";
+import { DayRing, dayWords } from "../habits/DayRing";
 import { Mascot } from "./Zen";
 
 import { Habits } from "../habits/Habits";
@@ -26,94 +32,99 @@ function Routines() {
   if (draft.review) return draft.review;
   const steps = routine?.body.split("\n").filter((s) => s.trim()) ?? [];
   return (
-    <>
-      {routine && (
-        <section className="hero">
-          <h2 dir="auto">{routine.title}</h2>
-          <progress
-            aria-label={routine.title}
-            className="progress"
-            value={step}
-            max={steps.length || 1}
-          />
-          <p dir="auto">{steps[step] ?? "All done"}</p>
-          <div className="line">
-            <Button
-              className="primary"
-              disabled={step === steps.length}
-              onClick={() => move(step + 1)}
-            >
-              Next
-            </Button>
-            <Button onClick={() => move(0)}>Restart</Button>
+    <div className="habit-layout">
+      <div>
+        {routine ? (
+          <div className="stack">
+            <h2 dir="auto">{routine.title}</h2>
+            <Progress aria-label={routine.title} value={step} max={steps.length || 1} />
+            <span className="quiet">{step} of {steps.length} done</span>
+            <h2 aria-live="polite" dir="auto">{steps[step] ?? "All done"}</h2>
+            <div className="line">
+              <Button className="primary" disabled={step === steps.length} onClick={() => move(step + 1)}>
+                Next
+              </Button>
+              <Button onClick={() => move(0)}>Restart</Button>
+            </div>
           </div>
-        </section>
-      )}
-      <Form
-        primary={!routine}
-        after={() => {
-          draft.clear();
-          move(0);
-        }}
-        label={routine ? "Save" : "Add routine"}
-        submit={(d) => {
-          const fields = {
-            title: value(d, "title"),
-            body: value(d, "body")
-              .split("\n")
-              .map((s) => s.trim())
-              .filter(Boolean)
-              .join("\n"),
-          };
-          return routine
-            ? update("flow_items", id, fields)
-            : create("flow_items", { ...fields, enabled: true, kind: "routine" });
-        }}
-      >
-        {draft.notice}
-        <Field
-          name="title"
-          required
-          maxLength={200}
-          label="Name"
-          {...draft.title}
-        />
-        <Area
-          name="body"
-          required
-          maxLength={20000}
-          label="One step per line"
-          {...draft.description}
-        />
-      </Form>
-      {routine ? (
-        <Button
-          className="remove"
-          onClick={() =>
-            run(
-              () => remove("flow_items", id),
-              () => go("routines")
-            )
-          }
-        >
-          Remove
-        </Button>
-      ) : rows.flow_items.length ? (
-        <div className="collection">
-          {rows.flow_items.map((r) => (
-            <To key={r._id} id={r._id} screen="routine" className="tile">
-              <bdi className="tile-title">{r.title}</bdi>
-              <small>
-                Steps · {r.body.split("\n").filter((s) => s.trim()).length}
-              </small>
-              <bdi>{r.body.split("\n")[0]}</bdi>
-            </To>
-          ))}
-        </div>
-      ) : (
-        <Empty />
-      )}
-    </>
+        ) : rows.flow_items.length ? (
+          <ItemGroup>
+            {rows.flow_items.map((r) => {
+              const lines = r.body.split("\n").filter((line) => line.trim());
+              return (
+                <Item role="listitem" key={r._id}>
+                  <ListChecks aria-hidden="true" />
+                  <To id={r._id} screen="routine" className="text grow">
+                    <span className="habit-name grow">
+                      <strong><bdi>{r.title}</bdi></strong>
+                      <small>{lines.length} {lines.length === 1 ? "step" : "steps"}. First: <bdi>{lines[0]}</bdi></small>
+                    </span>
+                    <ChevronRight aria-hidden="true" />
+                  </To>
+                </Item>
+              );
+            })}
+          </ItemGroup>
+        ) : (
+          <Empty>What you add will show up here. Name a routine and write one step per line.</Empty>
+        )}
+      </div>
+      <aside>
+        <Card className="habit-peek">
+          <h2>{routine ? "Edit" : "New routine"}</h2>
+          <Form
+            primary={!routine}
+            after={() => {
+              draft.clear();
+              move(0);
+            }}
+            label={routine ? "Save" : "Add routine"}
+            submit={(d) => {
+              const fields = {
+                title: value(d, "title"),
+                body: value(d, "body")
+                  .split("\n")
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .join("\n"),
+              };
+              return routine
+                ? update("flow_items", id, fields)
+                : create("flow_items", { ...fields, enabled: true, kind: "routine" });
+            }}
+          >
+            {draft.notice}
+            <Field
+              name="title"
+              required
+              maxLength={200}
+              label="Name"
+              {...draft.title}
+            />
+            <Area
+              name="body"
+              required
+              maxLength={20000}
+              label="One step per line"
+              {...draft.description}
+            />
+          </Form>
+          {routine && (
+            <Button
+              className="remove"
+              onClick={() =>
+                run(
+                  () => remove("flow_items", id),
+                  () => go("routines")
+                )
+              }
+            >
+              Remove
+            </Button>
+          )}
+        </Card>
+      </aside>
+    </div>
   );
 }
 function Goals() {
@@ -128,111 +139,118 @@ function Goals() {
   if (draft.review) return draft.review;
   const progress = screen === "progress";
   return (
-    <>
-      {progress ? (
-        <section className="hero">
-          <h2>
-            {rows.goals.filter((g) => g.status === "completed").length} / {rows.goals.length}{" "}
-            completed
-          </h2>
-        </section>
-      ) : (
-        <>
-          <Form
-            className={goal ? undefined : "line"}
-            after={draft.clear}
-            label={goal ? "Save" : "Add goal"}
-            submit={(d) => {
-              const title = value(d, "title"),
-                date = value(d, "date");
-              if (!goal) return create("goals", { title, progressPercent: 0, status: "active" });
-              return update("goals", id, {
-                title,
-                description: value(d, "description"),
-                targetDate: date ? cal.at(date) : null,
-                progressPercent: Number(value(d, "progress")),
-                status: value(d, "status") as Fields["goals"]["status"],
-              });
-            }}
-          >
-            {draft.notice}
-            <Field label="Goal" name="title" required {...draft.title} />
-            {goal && (
-              <>
-                <Area
-                  name="description"
-                  label="Description"
-                  {...draft.description}
-                />
-                <Field
-                  type="date"
-                  name="date"
-                  label="Target"
-                  {...draft.field("date")}
-                />
-                <Field
-                  type="number"
-                  name="progress"
-                  min={0}
-                  max={100}
-                  required
-                  label="Progress (%)"
-                  {...draft.field("progress")}
-                />
-                <Select
-                  name="status"
-                  label="Status"
-                  {...draft.field("status")}
-                  items={{
-                    active: "Active",
-                    completed: "Completed",
-                    archived: "Archived",
-                  }}
-                />
-              </>
-            )}
-          </Form>
-          <To screen="progress" />
-        </>
-      )}
-      {goal ? (
-        <Button
-          className="remove"
-          onClick={() =>
-            run(
-              () => remove("goals", id),
-              () => go("goals")
-            )
-          }
-        >
-          Remove
-        </Button>
-      ) : rows.goals.length ? (
-        <div className={progress ? "stack" : "collection"}>
-          {rows.goals.map((g) => (
-            <To screen="goal" id={g._id} key={g._id} className="tile">
-              <span className="line">
-                <bdi className="tile-title grow">{g.title}</bdi>
-                <small>{g.progressPercent ?? 0}%</small>
-              </span>
-              <progress
-                aria-label={g.title}
-                className="progress"
-                value={g.progressPercent ?? 0}
-                max={100}
-              />
-              {g.targetDate != null && (
-                <small>
-                  <bdi>{cal.date(g.targetDate)}</bdi>
-                </small>
+    <div className="habit-layout">
+      <div className="stack">
+        {progress ? (
+          <h2>{rows.goals.filter((g) => g.status === "completed").length} / {rows.goals.length} completed</h2>
+        ) : <To className="link" screen="progress" />}
+        {!rows.goals.length && (
+          <Empty>What you add will show up here. {progress ? "Open Goals to add one." : "Give your first goal a name."}</Empty>
+        )}
+        {(["active", "completed", "archived"] as const).map(status => {
+          const group = rows.goals.filter(g => (g.status ?? "active") === status);
+          return group.length > 0 && (
+            <div className="habit-group" key={status}>
+              <h2>{{active:"Active", completed:"Completed", archived:"Archived"}[status]}</h2>
+              <ItemGroup>
+                {group.map(g => {
+                  const percent = g.progressPercent ?? 0;
+                  return (
+                    <Item key={g._id} role="listitem" aria-current={id === g._id}>
+                      {!progress && <DayRing fraction={percent / 100} done={status === "completed"} />}
+                      <To screen="goal" id={g._id} className="text grow">
+                        <span className="habit-name grow">
+                          <strong><bdi>{g.title}</bdi></strong>
+                          <small>{percent}% · {g.targetDate == null ? "No target day" : "By " + dayWords(cal.date(g.targetDate))}</small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </To>
+                      <Progress aria-label={g.title} value={percent} />
+                    </Item>
+                  );
+                })}
+              </ItemGroup>
+            </div>
+          );
+        })}
+      </div>
+      {!progress && (
+        <aside>
+          <Card className="habit-peek">
+            <h2>{goal ? "Edit" : "New goal"}</h2>
+            <Form
+              className="habit-form"
+              after={draft.clear}
+              label={goal ? "Save" : "Add goal"}
+              submit={(d) => {
+                const title = value(d, "title"),
+                  date = value(d, "date");
+                if (!goal) return create("goals", { title, progressPercent: 0, status: "active" });
+                return update("goals", id, {
+                  title,
+                  description: value(d, "description"),
+                  targetDate: date ? cal.at(date) : null,
+                  progressPercent: Number(value(d, "progress")),
+                  status: value(d, "status") as Fields["goals"]["status"],
+                });
+              }}
+            >
+              {draft.notice}
+              <Field label="Goal" name="title" required {...draft.title} />
+              {goal && (
+                <>
+                  <Area
+                    name="description"
+                    label="Description"
+                    {...draft.description}
+                  />
+                  <div className="stack">
+                    <span>Target</span>
+                    <DatePicker label="Target" name="date" value={draft.fields.date}
+                      onValueChange={(date) => draft.change({date})} />
+                    {draft.fields.date && (
+                      <Button className="link" onClick={() => draft.change({date:""})}>Clear target</Button>
+                    )}
+                  </div>
+                  <Field
+                    type="number"
+                    name="progress"
+                    min={0}
+                    max={100}
+                    required
+                    label="Progress (%)"
+                    {...draft.field("progress")}
+                  />
+                  <Select
+                    name="status"
+                    label="Status"
+                    {...draft.field("status")}
+                    items={{
+                      active: "Active",
+                      completed: "Completed",
+                      archived: "Archived",
+                    }}
+                  />
+                </>
               )}
-            </To>
-          ))}
-        </div>
-      ) : (
-        <Empty />
+            </Form>
+            {goal && (
+              <Button
+                className="remove"
+                onClick={() =>
+                  run(
+                    () => remove("goals", id),
+                    () => go("goals")
+                  )
+                }
+              >
+                Remove
+              </Button>
+            )}
+          </Card>
+        </aside>
       )}
-    </>
+    </div>
   );
 }
 export type Timer = {
@@ -261,6 +279,7 @@ const display = (ms: number) =>
 function Tracking() {
   const { rows, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
   const now = useClock(!!timer && !timer.pausedAt);
+  const [discarding, confirmDiscard] = useState(false);
   const duration = timer ? elapsed(timer, now) : 0;
   const missingTask = timer?.taskId && !rows.tasks.some((task) => task._id === timer.taskId);
   const draft = usePlannerText("focus", "", "", { taskId: "", minutes: "" });
@@ -274,8 +293,8 @@ function Tracking() {
     if (!timer || !draft.fields.minutes) draft.clear();
   };
   return (
-    <>
-      <section className="hero">
+    <div className="habit-layout focus-layout">
+      <div className="stack">
         {timer ? (
           <>
             <h2 dir="auto">{timer.label ?? "Focus"}</h2>
@@ -330,13 +349,16 @@ function Tracking() {
                   </Button>
                 </>
               )}
-              <Button
-                onClick={() => {
-                  if (confirm("Discard this session?")) reset();
-                }}
-              >
-                Discard
-              </Button>
+              <Button className="link" onClick={() => confirmDiscard(true)}>Discard</Button>
+              {discarding && (
+                <Sheet label="Discard this session?" close={() => confirmDiscard(false)}>
+                  <p>This time will not be saved.</p>
+                  <div className="line">
+                    <Button onClick={() => confirmDiscard(false)}>Keep session</Button>
+                    <Button onClick={() => { confirmDiscard(false); reset(); }}>Discard session</Button>
+                  </div>
+                </Sheet>
+              )}
             </div>
           </>
         ) : (
@@ -386,22 +408,26 @@ function Tracking() {
             </Form>
           </>
         )}
-      </section>
-      <Links to={["movement", "breathwork"]} />
-      <h2>
-        {Math.round(history.reduce((sum, b) => sum + b.durationMs, 0) / 60000)}{" "}
-        minutes total
-      </h2>
-      {!history.length && <Empty />}
-      {history.map((b) => (
-        <div className="row" aria-current={b._id === id ? "true" : undefined} key={b._id}>
-          <bdi>{b.label ?? "Focus"}</bdi>
-          <small dir="ltr">
-            {cal.date(b.startedAtMs)} · {display(b.durationMs)}
-          </small>
-        </div>
-      ))}
-    </>
+        <Links to={["movement", "breathwork"]} />
+      </div>
+      <aside>
+        <h2>
+          {Math.round(history.reduce((sum, b) => sum + b.durationMs, 0) / 60000)}{" "}
+          minutes total
+        </h2>
+        {!history.length && <Empty>What you add will show up here. Start the timer or enter your minutes.</Empty>}
+        {history.length > 0 && <ItemGroup>
+          {history.map((b) => (
+            <Item role="listitem" aria-current={b._id === id ? "true" : undefined} key={b._id}>
+              <bdi className="grow">{b.label ?? "Focus"}</bdi>
+              <span className="quiet" dir="ltr">
+                {dayWords(cal.date(b.startedAtMs))} · {display(b.durationMs)}
+              </span>
+            </Item>
+          ))}
+        </ItemGroup>}
+      </aside>
+    </div>
   );
 }
 function Exercise({ breath }: { breath: boolean }) {
@@ -436,7 +462,7 @@ function Exercise({ breath }: { breath: boolean }) {
     });
   }
   return (
-    <section className="hero">
+    <div className="stack items-center text-center">
       <Mascot pose={timer && !done ? "steady" : "resting"} />
       {!timer || done ? (
         <>
@@ -456,7 +482,7 @@ function Exercise({ breath }: { breath: boolean }) {
       ) : (
         <>
           <h2 aria-live="polite">{steps[step % steps.length]}</h2>
-          <strong dir="ltr">{length - (seconds % length)}</strong>
+          <strong className="feature" dir="ltr">{length - (seconds % length)}</strong>
           <Button
             className="primary"
             onClick={() =>
@@ -479,6 +505,6 @@ function Exercise({ breath }: { breath: boolean }) {
         </>
       )}
       <Button onClick={() => go("tracking")}>Stop and exit</Button>
-    </section>
+    </div>
   );
 }
