@@ -60,14 +60,6 @@ export type ParsedGuide = {
   parts: GuidePart[];
 };
 
-const PARTS = [
-  "What this is for",
-  "Do this first",
-  "You should now see",
-  "If it looks different",
-  "Good to know",
-] as const;
-
 export function parseGuide(text: string): ParsedGuide {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const title = (lines.find((line) => line.startsWith("# ")) ?? "# Guide").slice(2).trim();
@@ -89,9 +81,6 @@ export function parseGuide(text: string): ParsedGuide {
   for (const part of parts) {
     if (!part.body) part.body = [...part.steps, ...part.items].join(" ");
   }
-  if (parts.map((part) => part.heading).join("|") !== PARTS.join("|")) {
-    // Keep the parsed parts even when a draft is short; tests check the five names.
-  }
   return { title, parts };
 }
 
@@ -105,5 +94,6 @@ export function spokenGuide(name: GuideName): string {
     ]),
   ]
     .filter(Boolean)
-    .join(". ");
+    .map(line => /[.!?]$/.test(line) ? line : line + ".")
+    .join(" ");
 }

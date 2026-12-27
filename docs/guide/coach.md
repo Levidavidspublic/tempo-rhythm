@@ -1,21 +1,18 @@
 # Coach
 
 ## What this is for
-Coach is where you talk with Tempo about your day.
+Ask the coach for help with a choice about your day.
 
 ## Do this first
-1. Write a short message and press "Send".
-2. Press "Accept" if a card asks for your yes.
-3. Press "Reject" if you do not want that card.
+1. Type a question, like “What can I do in ten minutes?” Press "Send", the up arrow.
 
 ## You should now see
-Your message and the answer sit on this screen.
+The answer appears below your question.
 
 ## If it looks different
-- If "Send" is off, write a message first.
-- If a card is open, press "Accept" or "Reject" before you send again.
+- If the arrow is off, type a few words first.
+- If a card is waiting, decide whether to keep it before asking again.
 
 ## Good to know
-- The coach can suggest a task, a page, or a plan.
-- It never saves that suggestion until you press "Accept".
-- You can press "Reject" and nothing changes.
+- The coach can suggest a task, a page or a plan.
+- It never saves a suggestion without your yes.

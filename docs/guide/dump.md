@@ -1,23 +1,21 @@
 # Brain dump
 
 ## What this is for
-Brain dump holds everything in your head, in any order.
+Brain dump gives you a place to write things down in any order.
 
 ## Do this first
-1. Write in the box, then press "Sort it for me".
-2. Press "Accept" on a card you want.
-3. Press "Reject" on a card you do not want.
-4. Or press "Review tasks" to split the box yourself.
-5. Press "Drop" on a line, then "Add to plan (1)".
+1. Write two tasks on separate lines and press "Sort it for me".
+2. Press "Accept" on a task you want to keep.
+3. Press "Reject" on one you want to leave out.
 
 ## You should now see
-Cards wait for your yes, and nothing is saved before that.
+One card says Saved and the other says Not saved.
 
 ## If it looks different
-- If the button says "Sorting…", wait. Your words stay in the box.
-- If a card says you already have this, press "Accept" or "Reject".
+- If you see Sorting, wait for the cards to appear.
+- If you see just one card, decide about that one.
 
 ## Good to know
-- The coach can sort your words into cards.
-- It never saves a card until you press "Accept".
-- Press "Reject" and that card is not saved.
+- The coach sorts your words into suggestions.
+- It never adds a suggested task without your yes.
+- To sort the lines yourself, use Review tasks instead.

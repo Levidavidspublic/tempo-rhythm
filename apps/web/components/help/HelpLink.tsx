@@ -1,6 +1,6 @@
 "use client";
 
-import { ReadAloudButton } from "@/components/chat/ReadAloudButton";
+import { currentlyReading, ReadAloudButton, stopSpeaking } from "@/components/chat/ReadAloudButton";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -8,7 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { GuideBody } from "./GuideBody";
 import { GUIDE_TITLE, type GuideName, spokenGuide } from "./text";
@@ -16,52 +16,37 @@ import "./help.css";
 
 const HELP_STATE = "tempo-help";
 
-function headIsHidden(head: Element | null) {
-  if (!(head instanceof HTMLElement)) return true;
-  const style = getComputedStyle(head);
-  if (style.display === "none" || style.visibility === "hidden") return true;
-  if (style.clipPath && style.clipPath !== "none") return true;
-  return false;
-}
-
-/** Coach and Calendar hide the page title. Put the small link on the heading those screens do show. */
-function visibleHost() {
-  const head = document.querySelector(".tf .content > .page-head");
-  if (!headIsHidden(head)) return null;
-  return (
-    document.querySelector(".coach-space:not([hidden]) .coach-head") ??
-    document.querySelector(".tf .cal-tools") ??
-    document.querySelector(".tf .content")
-  );
-}
-
 export function HelpLink({ name, children }: { name: GuideName; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [host, setHost] = useState<Element | null>(null);
   const link = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
   const pushed = useRef(false);
   const place = children == null;
 
   useLayoutEffect(() => {
-    if (!place) return;
-    const sync = () => setHost(visibleHost());
+    // These screens hide PageTitle once their own toolbar mounts.
+    const selector = name === "coach" ? ".coach-space .coach-head" : ".cal-tools";
+    const content = link.current?.closest(".content");
+    if (!place || !content || (name !== "coach" && name !== "calendar")) return;
+    const sync = () => setHost(content.querySelector(selector));
     sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(document.body, { childList: true, subtree: true });
-    return () => obs.disconnect();
-  }, [place]);
+    const observer = new MutationObserver(sync);
+    observer.observe(content, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [name, place]);
 
   useEffect(() => {
     if (!open) return;
     const onPop = () => {
       pushed.current = false;
       setOpen(false);
-      queueMicrotask(() => link.current?.focus());
     };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [open]);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (currentlyReading() === `help-${name}`) stopSpeaking();
+    };
+  }, [open, name]);
 
   function show() {
     if (!pushed.current) {
@@ -77,13 +62,12 @@ export function HelpLink({ name, children }: { name: GuideName; children?: React
       pushed.current = false;
       history.back();
     }
-    queueMicrotask(() => link.current?.focus());
   }
 
   const trigger = (
-    <button ref={link} type="button" className="help-link" onClick={show}>
+    <Button variant="link" size="touch" aria-haspopup="dialog" aria-expanded={open} ref={link} type="button" className="help-link" onClick={show}>
       {children ?? "How this works"}
-    </button>
+    </Button>
   );
 
   return (
@@ -99,20 +83,20 @@ export function HelpLink({ name, children }: { name: GuideName; children?: React
           side="right"
           className="help-sheet"
           showCloseButton={false}
-          aria-labelledby={titleId}
+          aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            link.current?.focus();
+            link.current?.focus({ preventScroll: true });
           }}
         >
-          <SheetHeader>
-            <SheetTitle id={titleId}>{GUIDE_TITLE[name]}</SheetTitle>
+          <SheetHeader className="p-0">
+            <SheetTitle>{GUIDE_TITLE[name]}</SheetTitle>
+            <Button type="button" variant="outline" size="touch" onClick={hide}>
+              Close
+            </Button>
           </SheetHeader>
           <ReadAloudButton id={`help-${name}`} text={spokenGuide(name)} />
           <GuideBody name={name} />
-          <Button type="button" onClick={hide}>
-            Close
-          </Button>
         </SheetContent>
       </Sheet>
     </>

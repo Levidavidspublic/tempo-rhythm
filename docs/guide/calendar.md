@@ -1,22 +1,20 @@
 # Calendar
 
 ## What this is for
-Calendar shows the hours of your day and the days around it.
+Calendar shows where you have time in your day.
 
 ## Do this first
-1. Press "Day" to see one day.
-2. Press "New".
-3. Press "Block" to set time aside, or "Event" for something that happens.
-4. Press "Today" to come back to this day.
+1. Press "3 days" to see nearby days together.
+2. Press "Day" to look at one day.
+3. Press "Today" to return to the current date.
 
 ## You should now see
-The new block or event sits on the day you chose.
+Today’s date appears above a single column of hours.
 
 ## If it looks different
-- On a phone, "Week" is hidden. Use "Day" or "3 days".
-- If a time is taken, pick another hour. Nothing moves by itself.
+- On a phone, use 3 days for a wider view. Week is hidden.
+- If you see Free, you have time open there.
 
 ## Good to know
-- The coach can suggest a time for a task.
-- It never places a block until you say yes.
-- You can drag a block to a new time. That change is yours.
+- The coach can suggest time for a task.
+- It never puts that suggestion on your calendar without your yes.

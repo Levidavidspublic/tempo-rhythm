@@ -1,16 +1,16 @@
 # Habits
 
 ## What this is for
-Habits keeps one small thing you want to do today.
+Use Habits to mark something you want to do each day.
 
 ## Do this first
 1. Press "New habit".
-2. Type a name and press "Add habit".
+2. Type a name, keep the daily settings and press "Add habit".
 3. Press "Did it" when you have done it.
-4. Press "Today", "Week", or "Progress" to change the view.
+4. Press "Week", then "Progress" to look back. Press "Today" to return.
 
 ## You should now see
-The habit is on the list, with a button for today.
+Your habit says Done and has an Undo button.
 
 ## If it looks different
 - If you already have habits, press "+ New" in place of "New habit".
