@@ -47,7 +47,12 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
           const ok = await bounded(hold.ready);
           Reflect.deleteProperty(live, "state");
           hold.finish();
-          clocks.push({ state, ok, volume: owner.getSnapshot().volume, playing: owner.getSnapshot().playing });
+          clocks.push({
+            state,
+            ok,
+            volume: owner.getSnapshot().volume,
+            playing: owner.getSnapshot().playing,
+          });
           owner.dispose();
         }
 
@@ -163,7 +168,7 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
         const replacement = new OfflineAudioContext(1, rate * 2, rate);
         const previous = new OfflineAudioContext(1, rate, rate);
         let opened = 0;
-        const restart = createCalmSound(() => opened++ ? replacement : previous);
+        const restart = createCalmSound(() => (opened++ ? replacement : previous));
         restart.play();
         const oldHold = restart.beforeSpeech();
         restart.stop();

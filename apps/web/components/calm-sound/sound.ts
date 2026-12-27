@@ -3,12 +3,12 @@ import { type Noise, noise } from "./noise";
 function ramp(node: GainNode, target: number, duration: number) {
   const now = node.context.currentTime;
   const gain = node.gain;
+  const current = gain.value;
   if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now);
-  else {
-    const current = gain.value;
-    gain.cancelScheduledValues(now);
-    gain.setValueAtTime(current, now);
-  }
+  else gain.cancelScheduledValues(now);
+  // A ramp without a start event can interpolate from the preceding event,
+  // even when that event was many seconds ago.
+  gain.setValueAtTime(current, now);
   gain.linearRampToValueAtTime(target, now + duration);
 }
 
