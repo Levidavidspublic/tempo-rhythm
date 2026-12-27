@@ -22,6 +22,10 @@ begin
     (tablename,indexname) in (('sources','sources_user_created_idx'),('sources','sources_conversation_idx'),
       ('source_chunks','source_chunks_tsv_idx'),('source_chunks','source_chunks_user_idx'),
       ('source_links','source_links_user_created_idx'),('source_links','source_links_source_idx')));
+  assert (select count(*)=2 from pg_index
+    where indrelid='public.harness_runs'::regclass and indisvalid and indisunique
+      and indexrelid in (to_regclass('public.jobs_team_once'),to_regclass('public.jobs_team_agent'))),
+    'expected valid unique jobs_team_once and jobs_team_agent indexes on public.harness_runs';
   update public.tasks set title='Reread' where user_id=u and title='Read';
   assert exists(select from public.notes where user_id=u and body like '%Reread%'), 'broken page trigger';
 end $$;
