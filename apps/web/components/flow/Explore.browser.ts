@@ -40,6 +40,15 @@ test("Find from Study opens a page or task and recovers from no matches", async 
       await check(page.getByRole("option", { name: /Two/ })).toBeVisible();
       await input.press("Enter");
       expect(new URL(page.url()).pathname).toBe("/tasks");
+      await page.evaluate(() => window.reviewFixture.open("/search"));
+      const field = page.locator(".content input[type=search]");
+      await field.fill("zzzzz");
+      await page.getByRole("button", { name: "Clear search" }).click();
+      await check(field).toBeFocused();
+      await field.fill("Before");
+      await check(page.locator(".content .result")).toHaveCount(1);
+      await page.locator(".content .result").click();
+      await check(page).toHaveURL(/\/notes\//);
       await page.close();
     }
   } finally {
