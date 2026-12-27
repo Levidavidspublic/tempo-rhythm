@@ -148,10 +148,10 @@ describe("the beta proxy", () => {
       expect((await betaProxy(request(path, "POST", { "next-action": "x" }), session("approved"))).status).toBe(404);
     }
   });
-  test("the exact list includes habits and week alongside the original areas", () => {
+  test("the whole list is the nine from wave 0 and these six", () => {
     expect([...BETA_API_POSTS].sort()).toEqual(
       [
-        ...["today", "capture", "pages", "coach", "reach", "jobs", "habits", "week"].map((a) => `/api/flow/${a}`),
+        ...["today", "capture", "pages", "coach", "reach", "jobs", "habits"].map((a) => `/api/flow/${a}`),
         "/api/chat",
         "/api/sources/upload",
         "/api/sources/link",
