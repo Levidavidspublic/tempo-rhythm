@@ -69,12 +69,7 @@ export function updates(
       updater.allowPrerelease = false;
       updater.allowDowngrade = false;
       updater.logger = null;
-      updater.setFeedURL({
-        provider: "github",
-        owner: "Levidavidspublic",
-        repo: "tempo-rhythm",
-        releaseType: "release",
-      });
+      updater.setFeedURL(updateFeed());
       const run = async () => {
         const result = await updater.checkForUpdates();
         if (!result) throw new Error();
@@ -149,4 +144,35 @@ export function updates(
     }, delay).unref();
   }
   return { check, schedule };
+}
+
+export function updateFeed():
+  | { provider: "generic"; url: string }
+  | {
+      provider: "github";
+      owner: string;
+      repo: string;
+      releaseType: "release";
+    } {
+  const local = loopbackFeed(process.env.TEMPO_UPDATE_FEED);
+  if (local) return { provider: "generic", url: local };
+  return {
+    provider: "github",
+    owner: "Levidavidspublic",
+    repo: "tempo-rhythm",
+    releaseType: "release",
+  };
+}
+
+function loopbackFeed(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:") return null;
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") return null;
+    if (url.username || url.password) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
 }

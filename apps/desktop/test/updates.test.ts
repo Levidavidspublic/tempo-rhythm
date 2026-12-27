@@ -92,6 +92,30 @@ test("manual-only release check distinguishes current, offline and available", a
   }
 });
 
+test("a loopback feed is used only for this computer", async () => {
+  const { updateFeed } = await import("../core/updates");
+  const previous = process.env.TEMPO_UPDATE_FEED;
+  try {
+    delete process.env.TEMPO_UPDATE_FEED;
+    expect(updateFeed()).toEqual({
+      provider: "github",
+      owner: "Levidavidspublic",
+      repo: "tempo-rhythm",
+      releaseType: "release",
+    });
+    process.env.TEMPO_UPDATE_FEED = "http://127.0.0.1:8765/updates/";
+    expect(updateFeed()).toEqual({
+      provider: "generic",
+      url: "http://127.0.0.1:8765/updates/",
+    });
+    process.env.TEMPO_UPDATE_FEED = "https://example.com/updates/";
+    expect(updateFeed().provider).toBe("github");
+  } finally {
+    if (previous === undefined) delete process.env.TEMPO_UPDATE_FEED;
+    else process.env.TEMPO_UPDATE_FEED = previous;
+  }
+});
+
 test("manual checks repeat Later and report the scheduled version", async () => {
   const { updates } = await import("../core/updates");
   const store = {} as ShellStore;
