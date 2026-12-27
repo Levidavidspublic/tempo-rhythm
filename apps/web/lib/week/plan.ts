@@ -31,7 +31,7 @@ export type Plan = {
   released: string[];
 };
 
-export function preview(source: Source, draft: Draft): Plan {
+export function preview(source: Source, draft: Draft, now = -Infinity): Plan {
   const { tasks, first, zone, lightFrom } = source;
   const cal = calendar(zone);
   const fixed = [...source.busy, ...draft.extra];
@@ -54,6 +54,7 @@ export function preview(source: Source, draft: Draft): Plan {
       const duration = Math.max(5, Math.min(120, task.minutes || 30));
       for (let m = 540; m + duration <= 1020; m += 15) {
         const start = cal.at(slot.day, clock(m));
+        if (start < now) continue;
         const end = start + duration * 60000;
         const block = { title: task.title, id: task.id, day: slot.day, start, end };
         if (slot.busy.some(b => clashes(block, b))) continue;

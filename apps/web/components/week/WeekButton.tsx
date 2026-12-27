@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { calendar, shift } from "@/lib/insforge/flow/dates";
 import { reason } from "@/lib/insforge/flow/contract";
 import { words } from "@/lib/time/words";
 import { clashes, days, helpFor, preview, type Busy, type Draft, type Source } from "@/lib/week/plan";
+import { Drafts, type SessionDrafts } from "../flow/Pages";
 import { callToday } from "../flow/Plan";
 import { Button, Empty, Field, Select, Sheet, useFlow } from "../flow/ui";
 
@@ -19,17 +20,35 @@ const questions = [
   "A small start for tomorrow",
 ];
 
+// The workspace holds this object through navigation and releases it on sign-out.
+// Keep the choices out of its serialized pages and out of the database.
+type Pause = { uid: string; source: Source; step: number; draft: Draft; cursor: number; editing: boolean };
+const paused = new WeakMap<SessionDrafts, Pause>();
+
 export function WeekButton() {
-  const { reload } = useFlow();
+  const { uid, reload } = useFlow();
+  const session = useContext(Drafts);
+  const held = session && paused.get(session);
+  const resume = held && held.uid === uid &&
+    shift(held.source.first, 6) >= shift(calendar(held.source.zone).date(), 1) ? held : undefined;
   const [open, show] = useState(false);
-  const [source, setSource] = useState<Source>();
-  const [step, go] = useState(0);
-  const [draft, setDraft] = useState(initial);
-  const [cursor, setCursor] = useState(0);
-  const [editing, edit] = useState(false);
+  const [source, setSource] = useState<Source>(resume?.source);
+  const [step, go] = useState(resume?.step ?? 0);
+  const [draft, setDraft] = useState(resume?.draft ?? initial);
+  const [cursor, setCursor] = useState(resume?.cursor ?? 0);
+  const [editing, edit] = useState(resume?.editing ?? false);
   const [pending, wait] = useState(false);
   const [error, warn] = useState("");
   const saved = source?.saved;
+
+  useEffect(() => {
+    if (!session) return;
+    if (source && !source.saved && step > 0) {
+      paused.set(session, { uid, source, step, draft, cursor, editing });
+    } else {
+      paused.delete(session);
+    }
+  }, [session, uid, source, step, draft, cursor, editing]);
 
   async function run(action: () => Promise<void>) {
     wait(true);
@@ -71,14 +90,14 @@ export function WeekButton() {
     else setCursor(cursor + 1);
   }
   const task = source?.tasks[cursor];
-  const plan = saved?.plan ?? (source && step >= 3 ? preview(source, draft) : null);
+  const plan = saved?.plan ?? (source && step >= 3 ? preview(source, draft, Date.now()) : null);
   const w = words(source?.zone ?? "UTC");
   const dates = source ? days(source.first) : [];
   const tomorrow = shift(calendar(source?.zone ?? "UTC").date(), 1);
   const first = plan?.blocks.find(b => b.day === tomorrow);
   return (
     <>
-      <Button onClick={() => { show(true); if (!source && !pending) load(); }}>Plan my week</Button>
+      <Button onClick={() => { show(true); if ((!source || saved) && !pending) load(); }}>Plan my week</Button>
       {open && (
         <Sheet close={() => show(false)} label="Plan my week">
           {pending ? <output>Checking your week…</output> : error ? (
@@ -173,7 +192,8 @@ export function WeekButton() {
                         ) : (
                           <>
                             <Button className="primary" onClick={() => void run(async () => {
-                              const result = await callToday<NonNullable<Source["saved"]>>("week.accept", { draft, shown: plan });
+                              const result = await callToday<NonNullable<Source["saved"]>>("week.accept", { draft, first: source.first, shown: plan });
+                              if (session) paused.delete(session);
                               setSource({ ...source, saved: result });
                               go(5);
                               reload?.();
