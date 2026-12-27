@@ -12,6 +12,7 @@
 /* Quick add and task rows also appear on Today. Only lay out the task views here. */
 .tf[data-tempo-flow]:is([data-screen="tasks"], [data-screen="priority"], [data-screen="energy"],
   [data-screen="checklists"], [data-screen="projects"], [data-screen="project"], [data-screen="board"]) {
+  --task-gap: var(--tp-space-1, 4px);
   --task-label: max(17px, 1.0625rem * var(--tf-scale, 1));
   --task-reading: max(19px, 1.1875rem * var(--tf-scale, 1));
 
@@ -36,6 +37,16 @@
     outline-offset: -4px;
   }
 
+  /* Only the edge with more views beyond it shows a scroll shadow. */
+  & fieldset > .segmented {
+    background:
+      linear-gradient(var(--tp-well), var(--tp-well)) left / 18px 100% no-repeat local,
+      linear-gradient(var(--tp-well), var(--tp-well)) right / 18px 100% no-repeat local,
+      linear-gradient(to right, var(--tp-line-control), transparent) left / 12px 100% no-repeat scroll,
+      linear-gradient(to left, var(--tp-line-control), transparent) right / 12px 100% no-repeat scroll,
+      var(--tp-well);
+  }
+
   & .quick-add {
     align-items: end;
     gap: var(--tp-space-2);
@@ -50,20 +61,23 @@
   }
 
   & .row[data-task] {
+    container-type: inline-size;
     display: grid;
     grid-template-columns: 48px minmax(0, 1fr) auto;
-    gap: 0 var(--tp-space-2);
+    gap: 0 var(--task-gap);
     align-items: start;
   }
 
   & .row[data-task] > .check {
     width: 48px;
     height: 48px;
-    justify-items: center;
+    justify-content: center;
   }
 
   & .row[data-task] > button.text {
     max-inline-size: min(100%, 60ch);
+    padding-inline: 0;
+    border-inline-width: 0;
     min-height: 48px;
     min-width: min(48px, 100%);
     font-size: var(--task-reading);
@@ -74,6 +88,17 @@
 
   & .row[data-task] > .remove {
     grid-area: 1 / 3;
+  }
+
+  /* Give long titles the whole line when Remove would crowd the words. */
+  @container (max-width: 18em) {
+    & .row[data-task] > button.text {
+      grid-column: 2 / -1;
+    }
+    & .row[data-task] > .remove {
+      grid-row: auto;
+      justify-self: end;
+    }
   }
 
   & .row[data-task] > small {
@@ -139,6 +164,22 @@
 }
 
 .tf[data-tempo-flow]:is([data-screen="project"], [data-screen="board"]) {
+  /* List dates are siblings of the task. Keep the divider below both. */
+  & [data-slot="tabs-content"] > div:has(> .row[data-task] + small) {
+    border-block-end: 1px solid var(--tp-line);
+
+    & > .row[data-task] {
+      border: 0;
+    }
+
+    & > small:not(:empty) {
+      display: block;
+      margin-inline-start: calc(48px + var(--task-gap));
+      padding-block-end: var(--tp-space-2);
+      color: var(--tp-ink-muted);
+    }
+  }
+
   & fieldset > .eyebrow, & [data-slot="tabs-content"] .row[data-task] + small {
     font-size: var(--task-label);
   }
@@ -199,10 +240,21 @@
     padding-inline: var(--tp-space-2);
   }
 
+  & [data-slot="tabs-content"]:has(> .projects-board) {
+    container-type: inline-size;
+  }
+
   & .projects-board {
     display: grid;
     gap: var(--tp-space-3);
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  }
+
+  /* Keep the four lanes in pairs when only three would fit. */
+  @container (39rem <= width < 52.25rem) {
+    & .projects-board {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   & .projects-board > section {
