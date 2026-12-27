@@ -1585,6 +1585,63 @@ describe("the rule at its edges", () => {
     return lost.length ? [`${el.textContent}: ${lost.join("")}`] : [];
   }));
 
+  for (const theme of ["light", "dark"]) for (const width of [390, 1280])
+    test(`future free time after overlapping blocks at ${width} in ${theme}`, async () => {
+      const { page, ready, close } = await show({
+        theme, locale: "en-US", letters: "own", height: width === 390 ? 844 : 900,
+        more: [["Read", "14:30", 60], ["Notes", "14:45", 20]],
+      }, width);
+      try {
+        await ready();
+        await block(page, "Read").waitFor();
+        const labels = page.locator(".rule-free");
+        const afternoon = page.locator(".rule-part").filter({ hasText: "Afternoon" });
+        const boxes = await page.locator(".rule-item, .rule-more, .rule-free").evaluateAll(all =>
+          all.map(el => ({ free: el.matches(".rule-free"), ...el.getBoundingClientRect().toJSON() })));
+        for (const a of boxes) if (a.free) for (const b of boxes) if (a !== b)
+          expect(a.bottom <= b.top + 1 || b.bottom <= a.top + 1).toBe(true);
+        expect(await cut(page, ".rule-free")).toEqual([]);
+        if (width === 390) {
+          expect(await afternoon.locator(".rule-free").allTextContents()).toEqual([
+            "Free 30 min", "Free 30 min", "Free from 3:30 to 6:00 PM",
+          ]);
+        } else {
+          expect(await labels.allTextContents()).toContain("Free 2 hours 30 min");
+        }
+      } finally {
+        await close();
+      }
+    }, 30000);
+
+  test("free time uses the local clock, including noon, hidden blocks and the end of today", async () => {
+    const { page, ready, close } = await show({
+      locale: "en-US", more: [["Read", "14:30", 45], ["Notes", "14:45", 65], ["Tea", "19:00", 15]],
+    }, 390);
+    try {
+      await ready();
+      await block(page, "Tea").waitFor();
+      expect(await page.locator(".rule-empty").allTextContents()).toEqual([
+        "Free from 11:00 AM to 12:00 PM", "Free from 3:50 to 6:00 PM",
+        "Free from 6:00 to 7:00 PM", "Free from 7:15 PM to the end of the day",
+      ]);
+    } finally {
+      await close();
+    }
+  }, 30000);
+
+  test("free now keeps until and a future gap uses the 24-hour clock", async () => {
+    const { page, ready, close } = await show({ now: "2026-12-27T11:10:00+02:00" }, 390);
+    try {
+      await ready();
+      await block(page, "Lunch").waitFor();
+      expect(await page.locator(".rule-empty").allTextContents()).toEqual([
+        "Free until 12:00", "Free from 15:00 to 18:00", "Free from 18:00 to the end of the day",
+      ]);
+    } finally {
+      await close();
+    }
+  }, 30000);
+
   for (const twice of [false, true]) for (const letters of [...families, "own"])
     test(`names, times, free time and a lifted range are read in full at ${twice ? 200 : 100} percent in ${letters ?? "the page's letters"}`, async () => {
       await Promise.all([320, 360, 390, 1280].map(async (width) => {

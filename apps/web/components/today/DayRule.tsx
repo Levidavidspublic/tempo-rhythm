@@ -686,23 +686,34 @@ function Hour({ name }: { name: string }) {
   return <b>{hour}<span>{rest}</span></b>;
 }
 
-function RulePart({ part, cal, live, item, more }: {
+function RulePart({ part, cal, live, now, item, more }: {
   part: Part;
   cal: Cal;
   live: boolean;
+  now: number;
   item: (placed: Part["placed"][number]) => ReactNode;
   more: (row: Part["more"][number]) => ReactNode;
 }) {
   const dates = words(cal.timeZone);
-  const freeUntil = (ms: number) => (
-    <div className="rule-free rule-empty">
-      Free until {part.name === "Evening" && ms === part.end ? "the end of the day" : dates.time(ms)}
-    </div>
+  const free = (start: number, end: number) => {
+    const until = cal.date(end) !== cal.date(start) ? "the end of the day" : dates.time(end);
+    const from = dates.time(start);
+    const period = from.match(/ [AP]M$/i)?.[0];
+    const short = period && until.endsWith(period) ? from.slice(0, -period.length) : from;
+    return (
+      <div className="rule-free rule-empty">
+        {start > now ? `Free from ${short} to ${until}` : `Free until ${until}`}
+      </div>
+    );
+  };
+  if (part.name && !part.placed.length) return live ? free(part.start, part.end) : <div className="rule-free rule-empty">Free</div>;
+  // The ruler rounds up to the hour. Include overlaps behind "+ more" in the actual finish.
+  const finish = part.freeAfter === undefined ? undefined : Math.max(
+    ...part.placed.map(p => p.end), ...part.more.flatMap(row => row.items.map(p => p.end)),
   );
-  if (part.name && !part.placed.length) return live ? freeUntil(part.end) : <div className="rule-free rule-empty">Free</div>;
   return (
     <>
-    {part.freeBefore !== undefined && freeUntil(part.freeBefore)}
+    {part.freeBefore !== undefined && part.whole && free(part.whole[0], part.freeBefore)}
     <div className="rule" data-rule data-long={part.height} data-hour={part.scale} data-start={part.start} data-end={part.end}
       data-whole={part.whole?.join(" ")} style={{ height: long(part.height) }}>
       <div aria-hidden="true">
@@ -716,7 +727,7 @@ function RulePart({ part, cal, live, item, more }: {
           <span key={p.id} className="rule-inlay" data-strip={p.strip} style={{ top: long(p.from), height: long(Math.max(2, p.long)) }} />
         ))}
       </div>
-      {part.free.map((f) => (
+      {part.free.map((f) => part.freeAfter !== undefined && f.end === part.end ? null : (
         <div key={f.start} className="rule-free" style={{ top: long(f.top), height: long(f.height) }}>
           Free <small>{lasts(f.end - f.start)}</small>
         </div>
@@ -730,8 +741,7 @@ function RulePart({ part, cal, live, item, more }: {
         </div>
       )}
     </div>
-    {part.freeAfter !== undefined &&
-      (part.name === "Evening" ? <div className="rule-free rule-empty">Free until the end of the day</div> : freeUntil(part.freeAfter))}
+    {part.freeAfter !== undefined && finish !== undefined && free(finish, part.freeAfter)}
     </>
   );
 }
@@ -818,6 +828,7 @@ export function DayRule({ day, cal, items, open, move, inParts }: {
               part={part}
               cal={cal}
               live={live}
+              now={now}
               more={(row) => <More key={row.items[0].id} row={row} {...shared} />}
               item={(p) => (
                 <Item
