@@ -4,7 +4,7 @@ import { chromium, expect, type Page } from "@playwright/test";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
-const pictures = "playwright-report/habits";
+const pictures = process.env.TEMPO_HABIT_PICTURES || "playwright-report/habits";
 mkdirSync(pictures,{recursive:true});
 
 /** Puts the earlier habits away and starts with these, in a zone where the date is not about to change. */
@@ -310,6 +310,14 @@ export const steps: AreaStep[] = [{
       await rows`update user_preferences set theme=${theme} where user_id=${user.id}`;
       const [stored] = await rows`select theme from user_preferences where user_id=${user.id}`;
       assert.equal(stored.theme,theme);
+      if (process.env.TEMPO_HABIT_PICTURES) {
+        for (const [path, name] of [["goals","Add goal"],["routines","Add routine"],["tracking","Start focus"]]) {
+          await flow(path);
+          await named(page,name).waitFor();
+          await fits(page);
+          await page.screenshot({path:`${pictures}/${path}-${theme}-${width}.png`,fullPage:true});
+        }
+      }
       await flow("habits");
       await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme",theme);
       for (const view of ["Today","Week","Progress"]) {
@@ -845,7 +853,19 @@ export const steps: AreaStep[] = [{
     const day = shift(cal.date(),40);
     await page.getByLabel("Goal",{exact:true}).fill("Give the short talk");
     await page.getByRole("textbox",{name:"Description",exact:true}).fill("Twenty minutes.\nSmall plans.");
-    await page.getByLabel("Target",{exact:true}).fill(day);
+    await named(page,"Target: Choose a day").click();
+    const picker = page.locator("[data-slot=calendar]");
+    await picker.waitFor();
+    const target = await page.evaluate(d=>new Date(d+"T12:00:00").toLocaleDateString(),day);
+    const choice = picker.locator(`button[data-day="${target}"]`);
+    for (let month=0; month<3 && !(await choice.count()); month++) {
+      const anchor = picker.locator("button[data-day]").nth(10);
+      const before = await anchor.getAttribute("data-day");
+      await picker.getByRole("button",{name:/next month/i}).click();
+      await expect(anchor).not.toHaveAttribute("data-day",before!);
+    }
+    await choice.click();
+    await expect(named(page,/^Target:/)).toContainText(dated(day));
     await page.getByLabel("Progress (%)",{exact:true}).fill("40");
     await save(page);
     const all = [{id,title:"Give the short talk",description:"Twenty minutes.\nSmall plans.",target:cal.at(day),progress:40,status:"active"}];
@@ -853,7 +873,8 @@ export const steps: AreaStep[] = [{
     await page.reload();
     await expect(page.getByLabel("Goal",{exact:true})).toHaveValue("Give the short talk");
     await expect(page.getByRole("textbox",{name:"Description",exact:true})).toHaveValue("Twenty minutes.\nSmall plans.");
-    await expect(page.getByLabel("Target",{exact:true})).toHaveValue(day);
+    await expect(page.locator('input[name=date]')).toHaveValue(day);
+    await expect(named(page,/^Target:/)).toContainText(dated(day));
     await expect(page.getByLabel("Progress (%)",{exact:true})).toHaveValue("40");
     await chosen(page,"Status","Active");
     await fits(page);
@@ -869,6 +890,8 @@ export const steps: AreaStep[] = [{
       const seen = page.getByRole("button",{name:/Give the short talk/});
       await expect(seen).toContainText(whole("40%"),{useInnerText:true});
       await expect(seen).toContainText(dated(day),{useInnerText:true});
+      await expect(seen).not.toContainText(day);
+      await expect(seen.locator("xpath=ancestor::*[@data-slot='item']")).toBeVisible();
       assert.equal(await bar(page,"Give the short talk"),40);
       await fits(page);
     }
@@ -892,12 +915,13 @@ export const steps: AreaStep[] = [{
     await page.getByRole("button",{name:/Bake bread/}).click();
     await choose(page,"Status","Completed");
     await page.getByLabel("Progress (%)",{exact:true}).fill("80");
-    await page.getByLabel("Target",{exact:true}).fill("");
+    await named(page,"Clear target").click();
     await save(page);
     assert.deepEqual(await saved(),{status:"completed",progress:80,target:null,gone:false});
     await page.reload();
     await chosen(page,"Status","Completed");
-    await expect(page.getByLabel("Target",{exact:true})).toHaveValue("");
+    await expect(page.locator('input[name=date]')).toHaveValue("");
+    await expect(named(page,"Target: Choose a day")).toBeVisible();
     await flow("goals/progress");
     await expect(page.getByRole("heading",{name:"1 / 2 completed",exact:true})).toBeVisible();
     assert.equal(await bar(page,"Bake bread"),80);
@@ -939,6 +963,7 @@ export const steps: AreaStep[] = [{
     // It says how many steps and which one is first, in any form. Empty lines are no steps.
     await expect(row).toContainText(whole("3"),{useInnerText:true});
     await expect(row).toContainText("Keys, wallet, phone",{useInnerText:true});
+    await expect(row.locator("xpath=ancestor::*[@data-slot='item']")).toBeVisible();
     await expect(page.getByLabel("Name",{exact:true})).toHaveValue("");
     await expect(page.getByRole("textbox",{name:"One step per line",exact:true})).toHaveValue("");
     const [made] = await rows`select id,body,enabled from flow_items where user_id=${user.id} and kind='routine' and title='Leave the house' and deleted_at is null`;
@@ -1186,13 +1211,11 @@ export const steps: AreaStep[] = [{
       await expect(page.getByRole("heading",{name:"Focus",exact:true})).toBeVisible();
       await pass(5);
       const answer = async (yes:boolean) => {
-        let asked = "";
-        page.once("dialog",async question=>{
-          asked = question.message();
-          await (yes ? question.accept() : question.dismiss());
-        });
         await named(page,"Discard").click();
-        assert.equal(asked,"Discard this session?");
+        const dialog = page.getByRole("dialog",{name:"Discard this session?",exact:true});
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole("button",{name:yes?"Discard session":"Keep session",exact:true}).click();
+        await expect(dialog).toHaveCount(0);
       };
       await answer(false);
       await reads(page,"0:05");
