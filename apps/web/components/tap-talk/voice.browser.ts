@@ -22,6 +22,7 @@ test("listening, keyboard stop and return to typing", async () => {
       await page.addScriptTag({ content: bundle.stdout.toString() });
       const stop = page.getByRole("button", { name: "Stop", exact: true });
       await stop.waitFor({ timeout: 4000 });
+      expect(await page.locator(".voice-meter").getAttribute("data-mood")).toBe("listening");
       await page.evaluate(() => document.fonts.ready);
       expect(await page.locator("h1").evaluate(h => getComputedStyle(h).fontStyle)).toBe("normal");
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);

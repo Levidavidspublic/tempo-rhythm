@@ -100,3 +100,28 @@ test("typed crisis panel and medicine decision precede model output", async () =
   expect(medicine.talk.getSnapshot().reply).toBe(conversationRoute(text, []).own!);
   expect(medicine.spoken.join(" ")).toBeTruthy();
 });
+
+test("mood follows permission, mic, processing and real player signals only", async () => {
+  const { ports, talk } = setup();
+  const moods: string[] = [];
+  talk.subscribe(() => moods.push(talk.getSnapshot().mood));
+  ports.capture = async (_, ready) => { ready(); return new Uint8Array([0,1]); };
+  await talk.tap();
+  expect(moods).toContain("listening");
+  expect(moods).toContain("thinking");
+  expect(moods).not.toContain("happy");
+  expect(moods).not.toContain("talking");
+  talk.playback("playing");
+  expect(talk.getSnapshot().mood).toBe("talking");
+  talk.playback("idle");
+  expect(talk.getSnapshot().mood).toBe("idle");
+  talk.confirmedDone();
+  expect(talk.getSnapshot().mood).toBe("happy");
+  talk.stop();
+  talk.playback("playing");
+  expect(talk.getSnapshot().mood).toBe("resting");
+  await talk.tap();
+  talk.playback("unavailable");
+  expect(talk.getSnapshot().mood).toBe("resting");
+  expect(talk.getSnapshot().reply).toBeTruthy();
+});
