@@ -4,10 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type Browser, chromium, expect as browserExpect, type Page } from "@playwright/test";
 import { spawnSync } from "bun";
-import { Area, Empty, Field, Select } from "../../apps/web/components/flow/ui";
+import { Area, Empty, Field, Loading, Problem, Select } from "../../apps/web/components/flow/ui";
 import { createElement as h } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { launchChrome } from "./launch-chrome";
@@ -166,7 +166,9 @@ let browser: Browser;
 let js = "";
 let valuesJs = "";
 let slowJs = "";
+let pageJs = "";
 let css = "";
+let lookCss = "";
 beforeAll(async () => {
   // Bundled in its own process, so it shares nothing with the other tests of this run.
   const folder = mkdtempSync(join(tmpdir(), "wave-parts-"));
@@ -183,6 +185,7 @@ beforeAll(async () => {
     js = bundle(fixture);
     valuesJs = bundle(values);
     slowJs = bundle(slow);
+    pageJs = bundle(`import "${flow}/parts.fixture";`);
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -193,6 +196,19 @@ beforeAll(async () => {
     made.css,
     read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
     read(join(flow, "flow.css")).replaceAll(/@import .*;/g, ""),
+  ].join("\n");
+  // The same with the texture and the letters of the app, for what is measured on a picture.
+  const uri = (file: string, type: string) => `url("data:${type};base64,${readFileSync(file).toString("base64")}")`;
+  const inline = (file: string): string =>
+    read(file)
+      .replace(/@import "(\.[^"]+)";/g, (_, path) => inline(join(dirname(file), path)))
+      .replace(/url\("(\.[^"]+\.svg)"\)/g, (_, path) => uri(join(dirname(file), path), "image/svg+xml"));
+  lookCss = [
+    `@font-face { font-family: Newsreader; src: ${uri(join(web, "fonts/newsreader/Newsreader-latin.woff2"), "font/woff2")}; font-weight: 200 800 }
+     :root { --font-newsreader: Newsreader; --font-ibm-mono: monospace }`,
+    made.css.replace(/url\("?\.\.\/(fonts\/source-sans-3\/[^")]+)"?\)/g, (_: string, path: string) => uri(join(web, path), "font/woff2")),
+    read(join(web, "../../packages/ui/src/theme/tempo-flow-tokens.css")),
+    inline(join(flow, "flow.css")),
   ].join("\n");
   browser = await launchChrome({
     executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome", Bun.which("chromium") ?? ""].find(existsSync),
@@ -887,3 +903,425 @@ for (const theme of ["light", "dark"])
     expect((await t.page.evaluate(faint)).low).toEqual([]);
     await t.close();
   }, 60000);
+
+/* ---- The page with every shared part (components/flow/parts.fixture.tsx) ----------------------- */
+
+const floats = ["menu", "dialog", "ask", "sheet", "popover", "tooltip", "list", "toast"] as const;
+const floating =
+  "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-slot=popover-content], [data-slot=tooltip-content], [data-sonner-toast]";
+type Theme = "light" | "dark";
+async function openPage(width: number, theme: Theme, clock = false) {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+  page.setDefaultTimeout(15000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  if (clock) await page.clock.install();
+  await page.route("**/*", (route) =>
+    route.fulfill({ contentType: "text/html", body: '<!doctype html><html><body style="margin:0"></body></html>' })
+  );
+  await page.goto("http://127.0.0.1/");
+  await page.addStyleTag({ content: lookCss });
+  await page.addScriptTag({ content: pageJs, type: "module" });
+  await page.locator("[data-parts]").waitFor();
+  await page.evaluate((theme) => window.partsFixture.setTheme(theme), theme);
+  await page.locator(`.tf[data-zen-theme=${theme}]`).waitFor();
+  await page.evaluate(async () => void (await document.fonts.ready));
+  const settle = () =>
+    page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
+  return {
+    page,
+    settle,
+    show: async (name?: (typeof floats)[number]) => {
+      await page.evaluate((name) => window.partsFixture.show(name), name);
+      if (name === "list") await page.keyboard.press("Enter");
+      if (name) await page.locator(floating).first().waitFor();
+      else await seen(page.locator(floating)).toHaveCount(0);
+      await settle();
+    },
+    /** Closes what is open, the way that thing closes. */
+    hide: async (name: (typeof floats)[number]) => {
+      if (name === "list") await page.keyboard.press("Escape");
+      await page.evaluate(() => window.partsFixture.show());
+      await seen(page.locator(floating)).toHaveCount(0);
+      await settle();
+    },
+    close: async () => {
+      expect(errors).toEqual([]);
+      await page.close();
+    },
+  };
+}
+/** Pixels of a picture of the window, read back in the page itself. */
+const picture = async (page: Page) => (await page.screenshot({ animations: "disabled", scale: "css" })).toString("base64");
+
+/** What still looks like a plain web page, of what can be counted. Section 3 of the build plan names the marks. */
+function plain() {
+  const root = document.querySelector(".tf")!;
+  const drawn = (el: Element) => el.checkVisibility() && el.getClientRects().length > 0;
+  const all = [...root.querySelectorAll<HTMLElement>("*")].filter((el) => drawn(el) && !el.closest("[aria-hidden=true]"));
+  const name = (el: Element) => `${el.tagName.toLowerCase()} ${el.getAttribute("data-slot") ?? el.className} ${el.textContent?.trim().slice(0, 30)}`;
+  const sides = (el: Element) => {
+    const s = getComputedStyle(el);
+    return (["Top", "Right", "Bottom", "Left"] as const).map((side) =>
+      Number.parseFloat(s[`border${side}Width`]) > 0 && s[`border${side}Style`] !== "none" && !/, 0\)$/.test(s[`border${side}Color`]) ? s[`border${side}Color`] : ""
+    );
+  };
+  const control = "button, input, textarea, a, [role=combobox], [role=slider], [role=switch], [role=checkbox], [data-slot=badge], [data-slot=switch-thumb]";
+  // The sheet is what everything stands on. Its own edge is no box round a box.
+  const boxes = all.filter((el) => !el.matches(".content") && !el.matches(control) && !el.closest(control) && sides(el).every(Boolean));
+  const mono = (el: Element) => /^(var|monospace|ui-monospace|"?IBM Plex Mono)/i.test(getComputedStyle(el).fontFamily);
+  const words = (el: Element) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+  // The filled ones: the accent or the seal behind the words. The bar at the foot of a phone is the shell's.
+  const probe = root.appendChild(document.createElement("i"));
+  const tone = (value: string) => { probe.style.backgroundColor = value; return getComputedStyle(probe).backgroundColor; };
+  const fills = [tone("var(--tp-accent)"), tone("var(--tp-seal)")];
+  probe.remove();
+  const filled = [...root.querySelectorAll<HTMLButtonElement>(".content button[data-slot=button], .content button[data-slot^=alert-dialog]")].filter(
+    (el) => drawn(el) && !el.disabled && fills.includes(getComputedStyle(el).backgroundColor)
+  );
+  const layer = (el: Element) => el.closest("[role=dialog], [role=alertdialog]");
+  const perLayer = new Map<Element | null, string[]>();
+  for (const el of filled) perLayer.set(layer(el), [...(perLayer.get(layer(el)) ?? []), name(el)]);
+  return {
+    "a plain browser control": all
+      .filter((el) => el.matches("select, progress, details, dialog, input[type=date], input[type=time], :is(button, input, textarea):not([data-slot]):not([data-button])"))
+      .map(name),
+    "a box in a box": boxes.filter((el) => boxes.some((other) => other !== el && other.contains(el))).map(name),
+    "the same outline all round": boxes.filter((el) => new Set(sides(el)).size === 1).map(name),
+    "small text in a code font": all.filter((el) => words(el) && mono(el) && !el.closest("kbd, pre, code")).map(name),
+    "a date for machines": all.filter((el) => words(el) && /\d{4}-\d\d-\d\d/.test(el.innerText)).map(name),
+    "an empty place with no next step": all.filter((el) => el.dataset.slot === "empty" && el.dataset.state !== "loading" && !el.querySelector("button")).map(name),
+    "two filled buttons": [...perLayer.values()].filter((names) => names.length > 1).flat(),
+    "a menu of words without icons": all.filter((el) => el.matches("[role=menuitem], .rail nav button") && !el.querySelector("svg")).map(name),
+  };
+}
+
+for (const width of [390, 1280] as const)
+  for (const theme of ["light", "dark"] as const) {
+    test(`every shared part at ${width}, ${theme}: nothing looks like a plain web page, nothing scrolls sideways, nothing repeats`, async () => {
+      const t = await openPage(width, theme);
+      const parts = await t.page.locator("[data-part]").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.part));
+      expect(parts).toEqual(["buttons", "fields", "tabs", "list", "group", "card", "floating", "message", "proposal", "empty", "loading", "error"]);
+      const none = Object.fromEntries(Object.keys(await t.page.evaluate(plain)).map((mark) => [mark, []]));
+      const check = async (where: string) => {
+        expect({ where, ...(await t.page.evaluate(plain)) }).toEqual({ where, ...none });
+        const wide = await t.page.evaluate(() => [document.documentElement, document.querySelector(".content")!].some((el) => el.scrollWidth > el.clientWidth));
+        expect({ where, wide }).toEqual({ where, wide: false });
+        const moving = await t.page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).length);
+        expect({ where, moving }).toEqual({ where, moving: 0 });
+      };
+      await check("page");
+      expect(await t.page.locator(".content .primary").first().evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+      for (const name of floats) {
+        await t.show(name);
+        await check(name);
+        const box = (await t.page.locator(floating).first().boundingBox())!;
+        expect({ name, inside: box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 844 }).toEqual({ name, inside: true });
+        await t.hide(name);
+      }
+      await t.close();
+    }, 60000);
+
+    test(`shared interactions at ${width}, ${theme}: visible controls, target size and reduced motion`, async () => {
+      const t = await openPage(width, theme);
+      const { page } = t;
+      const issues: string[] = [];
+      // A modal turns off pointer events on the dock. Include it in hit testing to check paint order.
+      const checkDock = async (target: ReturnType<Page["locator"]>, name: string) => {
+        const covered = await target.evaluate((el) => {
+          const dock = document.querySelector<HTMLElement>(".dock")!;
+          const { left, right, bottom } = el.getBoundingClientRect();
+          const previous = dock.style.pointerEvents;
+          dock.style.pointerEvents = "auto";
+          const top = document.elementFromPoint((left + right) / 2, bottom - 5);
+          dock.style.pointerEvents = previous;
+          return !top || dock.contains(top);
+        });
+        if (covered) issues.push(name + " behind dock");
+      };
+      await t.show("dialog");
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      for (let i = 0; i < 5 && !(await save.evaluate((el) => el === document.activeElement)); i++)
+        await page.keyboard.press("Tab");
+      await seen(save).toBeFocused();
+      await checkDock(save, "Save");
+      await t.hide("dialog");
+      await t.show("sheet");
+      await checkDock(page.locator("[data-slot=sheet-content]"), "Sheet");
+      await t.hide("sheet");
+      await t.show("list");
+      await checkDock(option(page, "High"), "High");
+      await t.hide("list");
+
+      const day = page.locator("[data-slot=date-picker-trigger]").first();
+      await day.press("Enter");
+      const calendar = page.locator("[data-slot=calendar]");
+      await calendar.waitFor();
+      await t.settle();
+      const arrows = calendar.locator("nav button");
+      await seen(arrows).toHaveCount(2);
+      const overlap = await arrows.evaluateAll((buttons) => {
+        const [prev, next] = buttons.map((el) => el.getBoundingClientRect());
+        const month = document.querySelector(".rdp-caption_label")!.getBoundingClientRect();
+        const grid = document.querySelector(".rdp-weekday")!.getBoundingClientRect();
+        return prev.right > month.left || next.left < month.right || Math.max(prev.bottom, next.bottom) > grid.top;
+      });
+      if (overlap) issues.push("calendar arrows overlap month or grid");
+      await arrows.last().press("Enter");
+      await seen(calendar.locator(".rdp-caption_label")).toHaveText("January 2027");
+      await arrows.first().press("Enter");
+      await seen(calendar.locator(".rdp-caption_label")).toHaveText("December 2026");
+      await page.keyboard.press("Escape");
+      await seen(day).toBeFocused();
+
+      const tabs = page.getByRole("tab");
+      await seen(tabs).toHaveCount(3);
+      if (width === 390 && await tabs.evaluateAll((all) => all.some((tab) => tab.getBoundingClientRect().height < 44)))
+        issues.push("short phone tab");
+
+      await page.evaluate(() => window.partsFixture.setStill(true));
+      await page.locator(".tf[data-still=true]").waitFor();
+      const box = page.getByRole("checkbox", { name: "Send Maya the invoice" });
+      const title = page.locator("[data-slot=item-title]").filter({ hasText: "Send Maya the invoice" }).first();
+      await box.focus();
+      for (const checked of [true, false]) {
+        await page.keyboard.press("Space");
+        await seen(box).toHaveAttribute("aria-checked", String(checked));
+        await seen(box).toBeFocused();
+        const duration = await title.evaluate((el) => getComputedStyle(el, "::after").transitionDuration);
+        if (duration !== "0s") issues.push(`checked=${checked} moved for ${duration}`);
+      }
+      await t.close();
+      expect(issues).toEqual([]);
+    }, 60000);
+
+    test(`every shared part at ${width}, ${theme}: words are 4.5 to 1 on the paper as it is drawn`, async () => {
+      const t = await openPage(width, theme);
+      // One picture without the words, then each word against the darkest and the lightest point really behind it.
+      const measure = async (where: string) => {
+        const texts = await t.page.evaluate((floating) => {
+          const over = [...document.querySelectorAll(floating)].filter((el) => el.checkVisibility());
+          const modal = document.querySelector("[data-slot$=overlay]");
+          const found: { words: string; color: string; x: number; y: number; w: number; h: number }[] = [];
+          const walker = document.createTreeWalker(document.querySelector(".tf")!, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const el = node.parentElement!;
+            const on = over.find((layer) => layer.contains(el));
+            // Under an open dialog the page is behind a shade, and not there to be read.
+            if (!node.textContent?.trim() || (modal && !on) || el.closest(":disabled, [aria-hidden=true], .skip") || !el.checkVisibility()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const { x, y, width: w, height: h } of range.getClientRects()) {
+              if (w < 4 || y < 0 || x < 0 || y + h > innerHeight || x + w > innerWidth) continue;
+              const top = document.elementFromPoint(x + w / 2, y + h / 2);
+              if (!top || !(el === top || el.contains(top) || top.contains(el))) continue;
+              if (!on && over.some((layer) => layer.contains(top))) continue;
+              found.push({ words: node.textContent!.trim().slice(0, 40), color: getComputedStyle(el).color, x, y, w, h });
+            }
+          }
+          return found;
+        }, floating);
+        if (where === "focused Delete") expect(texts.some((text) => text.words === "Delete")).toBe(true);
+        const off = await t.page.addStyleTag({
+          content: "*, *::before, *::after { color: transparent !important; caret-color: transparent !important; transition: none !important } *::placeholder { color: transparent !important }" +
+            // The ink stroke through what is done lies over the words, not behind them.
+            "[data-slot=item-title]::after { visibility: hidden }",
+        });
+        const image = await picture(t.page);
+        await off.evaluate((el) => (el as Element).remove());
+        return t.page.evaluate(async ({ image, texts, where }) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${image}`;
+          await img.decode();
+          const canvas = new OffscreenCanvas(img.width, img.height).getContext("2d", { willReadFrequently: true })!;
+          const light = ([r, g, b]: ArrayLike<number>) => {
+            const [x, y, z] = [r, g, b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+            return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+          };
+          const low: string[] = [];
+          let least = 99;
+          for (const text of texts) {
+            canvas.fillStyle = text.color;
+            canvas.fillRect(0, 0, 1, 1);
+            const ink = light(canvas.getImageData(0, 0, 1, 1).data);
+            canvas.drawImage(img, 0, 0);
+            const { data } = canvas.getImageData(Math.floor(text.x), Math.floor(text.y), Math.max(1, Math.floor(text.w)), Math.max(1, Math.floor(text.h)));
+            // The middle tone of the worst tenth: one grain is no background, a tenth of the letters is.
+            const tones: number[] = [];
+            for (let i = 0; i < data.length; i += 4) tones.push(light(data.subarray(i, i + 3)));
+            const ratios = tones.map((v) => (Math.max(v, ink) + 0.05) / (Math.min(v, ink) + 0.05)).sort((a, b) => a - b);
+            const ratio = ratios[Math.floor(ratios.length / 10)];
+            least = Math.min(least, ratio);
+            if (ratio < 4.5) low.push(`${where}: ${text.words} ${ratio.toFixed(2)}`);
+          }
+          return { count: texts.length, least, low };
+        }, { image, texts, where });
+      };
+      const low: string[] = [];
+      let count = 0;
+      let least = 99;
+      const add = (got: Awaited<ReturnType<typeof measure>>) => {
+        low.push(...got.low);
+        count += got.count;
+        least = Math.min(least, got.least);
+      };
+      const content = t.page.locator(".content");
+      const high = await content.evaluate((el) => el.scrollHeight);
+      // The whole sheet in one window, then the layers above it.
+      await t.page.setViewportSize({ width, height: high + 200 });
+      add(await measure("page"));
+      await t.page.setViewportSize({ width, height: 844 });
+      for (const name of floats) {
+        await t.show(name);
+        const got = await measure(name);
+        expect({ name, some: got.count > 0 }).toEqual({ name, some: true });
+        add(got);
+        if (name === "menu") {
+          await t.page.keyboard.press("End");
+          const remove = t.page.getByRole("menuitem", { name: "Delete" });
+          await seen(remove).toBeFocused();
+          await t.settle();
+          const focused = await measure("focused Delete");
+          expect(focused.count).toBeGreaterThan(0);
+          add(focused);
+        }
+        await t.hide(name);
+      }
+      console.log(`contrast ${width} ${theme}: ${count} texts, lowest ${least.toFixed(2)}`);
+      expect(low).toEqual([]);
+      expect(count).toBeGreaterThan(70);
+      await t.close();
+    }, 60000);
+  }
+
+for (const theme of ["light", "dark"] as const)
+  test(`four layers, ${theme}: each can be told from the one below it`, async () => {
+    const t = await openPage(1280, theme);
+    const at = async (selector: string) => {
+      const el = t.page.locator(selector).first();
+      await el.scrollIntoViewIfNeeded();
+      return { image: await picture(t.page), box: (await el.boundingBox())! };
+    };
+    /** Lightness (L*, 0 to 100) inside a layer, on the one below it, and the darkest line at its foot. */
+    const measure = ({ image, box }: Awaited<ReturnType<typeof at>>) =>
+      t.page.evaluate(async ({ image, box }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${image}`;
+        await img.decode();
+        const canvas = new OffscreenCanvas(img.width, img.height).getContext("2d")!;
+        canvas.drawImage(img, 0, 0);
+        const tone = (x: number, y: number, w: number, h: number) => {
+          const { data } = canvas.getImageData(Math.round(x), Math.round(y), w, h);
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const [r, g, b] = [0, 1, 2].map((k) => { const s = data[i + k] / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+            const y1 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            sum += y1 > 0.008856 ? 116 * Math.cbrt(y1) - 16 : 903.3 * y1;
+          }
+          return sum / (data.length / 4);
+        };
+        const middle = box.x + box.width / 2 - 20;
+        const foot = box.y + box.height;
+        const lines = Array.from({ length: 8 }, (_, i) => tone(middle, foot - 3 + i, 40, 1));
+        return { inside: tone(middle, foot - 9, 40, 3), foot: Math.min(...lines) };
+      }, { image, box });
+    await t.page.setViewportSize({ width: 1280, height: 900 });
+    // The sheet reaches the foot of the window with 18 px of desk under it: read the desk in the menu.
+    const desk = await measure({ image: await picture(t.page), box: { x: 60, y: 560, width: 100, height: 40 } });
+    const main = (await t.page.locator(".content").boundingBox())!;
+    const sheet = await measure({ image: await picture(t.page), box: { ...main, x: main.x + main.width - 34, width: 24, height: main.height } });
+    const card = await measure(await at("[data-part=card] [data-slot=card]"));
+    await t.page.locator(".content").evaluate((el) => el.scrollTo(0, 0));
+    await t.show("menu");
+    const menu = await measure(await at("[role=menu]"));
+    const tones = { desk: desk.inside, sheet: sheet.inside, card: card.inside, floating: menu.inside };
+    console.log(`layers ${theme}: ${JSON.stringify({ ...tones, sheetFoot: sheet.foot, cardFoot: card.foot, floatingFoot: menu.foot }, (_, v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v))}`);
+    expect(tones.sheet - tones.desk).toBeGreaterThan(theme === "dark" ? 4 : 6);
+    if (theme === "dark") {
+      // Higher is lighter.
+      expect(tones.card - tones.sheet).toBeGreaterThan(4);
+      expect(tones.floating - tones.card).toBeGreaterThan(4);
+    } else {
+      // By day a sheet is nearly white already: a card is a shade lighter, and its foot and shadow carry the rest.
+      expect(tones.card - tones.sheet).toBeGreaterThan(0.8);
+      expect(tones.floating).toBeGreaterThanOrEqual(tones.card - 0.1);
+    }
+    for (const [name, layer, base] of [["sheet", sheet, tones.desk], ["card", card, tones.sheet], ["floating", menu, tones.sheet]] as const)
+      expect({ name, edge: Math.min(layer.inside, base) - layer.foot > (theme === "dark" ? 2 : 6) }).toEqual({ name, edge: true });
+    await t.close();
+  }, 60000);
+
+for (const theme of ["light", "dark"] as const)
+  test(`the focus is seen on every part and every layer, ${theme}`, async () => {
+    const t = await openPage(1280, theme);
+    const now = () =>
+      t.page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        const s = getComputedStyle(el);
+        return { slot: el.dataset.slot ?? el.tagName.toLowerCase(), ring: s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) >= 2 };
+      });
+    const slots = new Set<string>();
+    await t.page.locator(".content").focus();
+    for (let i = 0; i < 60; i++) {
+      await t.page.keyboard.press("Tab");
+      const at = await now();
+      if (at.slot === "body") break;
+      slots.add(at.slot);
+      expect(at).toMatchObject({ ring: true });
+    }
+    for (const slot of ["button", "input", "textarea", "select-trigger", "date-picker-trigger", "checkbox", "switch", "slider-thumb", "tabs-trigger"])
+      expect([...slots]).toContain(slot);
+    for (const [name, slot] of [["menu", "dropdown-menu-item"], ["dialog", "button"], ["ask", "alert-dialog-cancel"], ["sheet", "sheet-close"], ["list", "select-item"]] as const) {
+      await t.show(name);
+      if (name === "menu") await t.page.keyboard.press("ArrowDown");
+      await seen.poll(now).toEqual({ slot, ring: true });
+      await t.hide(name);
+    }
+    await t.close();
+  }, 60000);
+
+test("movements are short, and there are none when a person asked for none", async () => {
+  const t = await openPage(1280, "light");
+  const moves = () => t.page.evaluate(() => document.getAnimations().map((a) => Number(a.effect?.getTiming().duration)));
+  await t.page.evaluate(() => window.partsFixture.show("dialog"));
+  await t.page.getByRole("dialog").waitFor();
+  expect((await moves()).every((ms) => ms <= 300)).toBe(true);
+  await t.hide("dialog");
+  const box = t.page.getByRole("checkbox", { name: "Send Maya the invoice" });
+  await box.click();
+  expect((await moves()).every((ms) => ms <= 300)).toBe(true);
+  await t.page.evaluate(() => window.partsFixture.setStill(true));
+  await t.page.locator(".tf[data-still=true]").waitFor();
+  await box.click();
+  await t.page.evaluate(() => window.partsFixture.show("menu"));
+  await t.page.getByRole("menu").waitFor();
+  expect(await moves()).toEqual([]);
+  await t.close();
+}, 60000);
+
+test("loading, empty and error have one form, and each has one next step", async () => {
+  const draw = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
+  const action = { label: "Try again", onClick: () => {} };
+  expect(draw(h(Problem, { action }))).toContain('role="alert"');
+  expect(draw(h(Problem, { action }, "Your pages did not load."))).toContain("Your pages did not load.");
+  expect(draw(h(Loading))).toContain('role="status"');
+  for (const [html, state] of [[draw(h(Loading)), "loading"], [draw(h(Problem, { action })), "error"], [draw(h(Empty, { action })), ""]]) {
+    expect(html).toContain('data-slot="empty"');
+    if (state) expect(html).toContain(`data-state="${state}"`);
+  }
+  for (const html of [draw(h(Problem, { action })), draw(h(Empty, { action }))]) expect(html.match(/<button/g)).toHaveLength(1);
+  const t = await openPage(390, "light", true);
+  const loading = t.page.locator("[data-part=loading]");
+  expect(await loading.getByRole("button").count()).toBe(0);
+  await t.page.clock.fastForward(8100);
+  await seen(loading.getByRole("status")).toContainText("This takes longer than usual.");
+  await seen(loading.getByRole("button", { name: "Try again" })).toBeVisible();
+  await t.close();
+}, 60000);
+
+test("no page or part of the app opens the page of parts", () => {
+  const files = [...new Bun.Glob("{app,components,lib}/**/*.{ts,tsx}").scanSync({ cwd: web })];
+  expect(files.length).toBeGreaterThan(300);
+  expect(files.filter((file) => !file.endsWith("parts.fixture.tsx") && read(join(web, file)).includes("parts.fixture"))).toEqual([]);
+});

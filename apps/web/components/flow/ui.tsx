@@ -29,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -277,6 +278,63 @@ export function Empty({
           <Button onClick={action.onClick}>{action.label}</Button>
         </EmptyContent>
       )}
+    </EmptyPart>
+  );
+}
+/**
+ * Something is on its way: say what, with a few still lines where it will stand. After eight seconds
+ * it says that it takes longer, and offers `retry` if the screen gave one.
+ */
+export function Loading({
+  children,
+  rows = 3,
+  retry,
+}: {
+  children?: ReactNode;
+  rows?: number;
+  retry?: () => void;
+}) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <EmptyPart data-state="loading">
+      <EmptyHeader role="status">
+        <EmptyDescription>{children ?? "Loading…"}</EmptyDescription>
+        {slow && <EmptyDescription>This takes longer than usual.</EmptyDescription>}
+      </EmptyHeader>
+      {slow && retry ? (
+        <EmptyContent>
+          <Button onClick={retry}>Try again</Button>
+        </EmptyContent>
+      ) : (
+        <EmptyContent aria-hidden="true" className="flex-col items-stretch">
+          {Array.from({ length: rows }, (_, i) => (
+            <Skeleton key={i} className={cn("h-4", i % 2 ? "w-2/5" : "w-3/5")} />
+          ))}
+        </EmptyContent>
+      )}
+    </EmptyPart>
+  );
+}
+/** It went wrong: one sentence without blame, and the one thing to do next. */
+export function Problem({
+  children,
+  action,
+}: {
+  children?: ReactNode;
+  action: { label: string; onClick: () => void };
+}) {
+  return (
+    <EmptyPart data-state="error">
+      <EmptyHeader role="alert" data-slot="empty-header">
+        <EmptyDescription>{children ?? "This did not load."}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={action.onClick}>{action.label}</Button>
+      </EmptyContent>
     </EmptyPart>
   );
 }
