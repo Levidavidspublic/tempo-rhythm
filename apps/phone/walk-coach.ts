@@ -76,7 +76,9 @@ export async function walkCoach({page, width, beta, user, other, rows, flow}: Fi
       await phone.emulateMedia({colorScheme});
       await phone.evaluate(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); });
       assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await phone.screenshot({path:output + "/" + step + "-" + width + "-" + colorScheme + ".png",fullPage:true});
+      // Keep exercising both themes while design evidence is paused.
+      if (process.env.PHONE_CAPTURE_PICTURES === "1")
+        await phone.screenshot({path:output + "/" + step + "-" + width + "-" + colorScheme + ".png",fullPage:true});
     }
   }
   const tasks = async (person: Person) => (await rows`select title from tasks where user_id=${person.id} and deleted_at is null order by title`).map((row:{title:string}) => row.title);
