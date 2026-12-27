@@ -18,8 +18,11 @@ class Fake:
         self.result = self
         self.text = str(self.count)
 serve(Fake,sys.stdin.buffer,sys.stdout.buffer)`;
+  const turns: string[] = [];
   const pool = createPool("python3", ["-B", "-c", script,
-    resolve(import.meta.dir, "../../../../../../services/parakeet-stt")]);
+    resolve(import.meta.dir, "../../../../../../services/parakeet-stt")], (mode, start, finish) => {
+      if (finish >= start && performance.now() >= finish) turns.push(mode);
+    });
   const turn = new AbortController();
   const data = new Uint8Array([0, 64]);
   try {
@@ -30,6 +33,8 @@ serve(Fake,sys.stdin.buffer,sys.stdout.buffer)`;
     const full = pool.decode(data, turn.signal);
     turn.abort();
     expect((await Promise.allSettled([a,b,full])).map(x => x.status)).toEqual(["rejected","rejected","rejected"]);
+    expect(await pool.decode(data, new AbortController().signal)).toBe("1");
+    expect(turns).toEqual(["cold", "warm", "cold"]);
   } finally {
     pool.close();
   }

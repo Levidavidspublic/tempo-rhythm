@@ -57,9 +57,11 @@ for (const sound of ["continuous", "quiet", "pause"]) {
         deadline = elapsed + ms;
         return 0;
       }) as unknown as typeof setTimeout;
+      const start = performance.now();
+      let lastSound = 0;
       const result = capture(new AbortController().signal, () => {},
         async () => ({ getTracks: () => [] }) as unknown as MediaStream,
-        () => graph as unknown as AudioContext).catch(() => null);
+        () => graph as unknown as AudioContext, time => { lastSound = time; }).catch(() => null);
       await Promise.resolve();
       await Promise.resolve();
       for (elapsed = 64; elapsed < deadline && elapsed <= 30000; elapsed += 64) {
@@ -72,6 +74,8 @@ for (const sound of ["continuous", "quiet", "pause"]) {
       if (sound === "quiet") expect(clip).toBeNull();
       else expect(clip?.length).toBe(468 * 2048);
       expect(node.onaudioprocess).toBeNull();
+      if (sound === "quiet") expect(lastSound).toBe(0);
+      else expect(lastSound >= start && lastSound <= performance.now()).toBe(true);
     } finally {
       globalThis.setTimeout = original;
     }
