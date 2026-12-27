@@ -18,6 +18,10 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
   let reads = 0;
   let questions = 0;
   let cleared = false;
+  let reviews = 0;
+  let attempts = 0;
+  const proposal = {id:crypto.randomUUID(),title:"Buy tape",payload:{title:"Buy tape"},
+    status:"pending",kind:"task",from:{area:"capture",id:null}};
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
@@ -32,6 +36,18 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
         refresh = crypto.randomUUID();
         access = crypto.randomUUID();
         return Response.json({user, accessToken:access, refreshToken:refresh});
+      }
+      if (pathname === "/api/flow/capture") {
+        const {op} = await req.json();
+        if (op === "split") reviews++;
+        if (req.headers.get("cookie") !== "insforge_access_token=" + access)
+          return Response.json({error:"session"},{status:401});
+        if (op === "waiting") return Response.json({proposals:[]});
+        if (op === "proposals.accept") {
+          attempts++;
+          return Response.json({error:"unavailable"},{status:503});
+        }
+        return Response.json({proposals:[proposal],later:[]});
       }
       if (pathname === "/api/chat") {
         questions++;
@@ -72,6 +88,20 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
     session.write("coach","What is on my list?");
     await session.send("coach");
     expect(session.state().answer).toBe("Your own list.");
+    access = crypto.randomUUID();
+    session.write("capture","buy tape");
+    await session.send("capture");
+    expect(rotations).toBe(2);
+    expect(reviews).toBe(2);
+    expect(session.state().cards[0]?.id).toBe(proposal.id);
+    await session.decide(proposal.id,"accept");
+    expect(attempts).toBe(1);
+    expect(rotations).toBe(2);
+    access = crypto.randomUUID();
+    await session.refresh();
+    expect(session.state().screen).toBe("today");
+    expect(rotations).toBe(3);
+    expect(session.state().capture).toBe("buy tape");
     const before = reads;
     approved = false;
     const pending = reopen();

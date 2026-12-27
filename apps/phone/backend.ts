@@ -54,25 +54,59 @@ export function connect(baseUrl: string, store: Vault | undefined = vault, web =
     const profile = active.account.profile;
     return profile?.onboardedAt ? true : { name: profile?.name ?? "" };
   }
+  async function resume() {
+    const refreshToken = await store?.read();
+    if (!store || !refreshToken) return null;
+    const { data, error } = await sdk.auth.refreshSession({ refreshToken });
+    if (error && [400, 401, 403].includes(error.statusCode)) {
+      await store.clear();
+      return null;
+    }
+    if (!data?.accessToken || error) throw Error();
+    if (data.refreshToken) await store.write(data.refreshToken);
+    sdk.setAccessToken(data.accessToken);
+    return open();
+  }
+  const owner = () => active.status === "approved" ? active.account.user.id : undefined;
+  async function renew() {
+    const id = owner();
+    if (!store || !id) return false;
+    const result = await resume();
+    if (result === false) return false;
+    if (result !== true || owner() !== id) {
+      active = {status:"signedOut"};
+      shown = [];
+      await store.clear();
+      return false;
+    }
+    return true;
+  }
+  const flow = phoneFlow(() => active, () => sdk.getHttpClient().getHeaders().Authorization, !!store, web, renew);
+  async function today() {
+    if (active.status !== "approved" || !active.account.profile?.onboardedAt) throw Error();
+    const { client, account: { user: { id } } } = active;
+    const [prefs, plans, tasks] = await Promise.all([
+      client.list(id, "user_preferences"), client.list(id, "day_plans"), tasksFor(active).list(),
+    ]);
+    const formatter = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: prefs[0]?.timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    });
+    const date = (ms: number) => formatter.format(ms);
+    const day = date(Date.now());
+    const plan = plans.find((item) => item.localDate === day);
+    shown = todayThree({ tasks, day, date, top: plan?.topTaskIds ?? [],
+      kept: day === previousDay ? shown.map((item) => item._id) : [] });
+    previousDay = day;
+    return shown.map(({ _id, title, status }) => ({ id: _id, title, done: status === "done" }));
+  }
   return {
-    flow: phoneFlow(() => active, () => sdk.getHttpClient().getHeaders().Authorization, !!store, web),
-    async resume() {
-      const refreshToken = await store?.read();
-      if (!store || !refreshToken) return null;
-      const { data, error } = await sdk.auth.refreshSession({ refreshToken });
-      if (error && [400, 401, 403].includes(error.statusCode)) {
-        await store.clear();
-        return null;
-      }
-      if (!data?.accessToken || error) throw Error();
-      if (data.refreshToken) await store.write(data.refreshToken);
-      sdk.setAccessToken(data.accessToken);
-      return open();
-    },
+    owner, flow, resume,
+    waiting: () => flow.waiting(),
     async request(email) {
       await auth.requestCode(email);
     },
     async verify(email, code) {
+      shown = [];
       pending = undefined;
       await auth.verifyCode(email, code);
       if (store) {
@@ -92,21 +126,15 @@ export function connect(baseUrl: string, store: Vault | undefined = vault, web =
       active = { ...active, account: { ...account, profile } };
     },
     async today() {
-      if (active.status !== "approved" || !active.account.profile?.onboardedAt) throw Error();
-      const { client, account: { user: { id } } } = active;
-      const [prefs, plans, tasks] = await Promise.all([
-        client.list(id, "user_preferences"), client.list(id, "day_plans"), tasksFor(active).list(),
-      ]);
-      const formatter = new Intl.DateTimeFormat("sv-SE", {
-        timeZone: prefs[0]?.timeZone, year: "numeric", month: "2-digit", day: "2-digit",
-      });
-      const date = (ms: number) => formatter.format(ms);
-      const day = date(Date.now());
-      const plan = plans.find((item) => item.localDate === day);
-      shown = todayThree({ tasks, day, date, top: plan?.topTaskIds ?? [],
-        kept: day === previousDay ? shown.map((item) => item._id) : [] });
-      previousDay = day;
-      return shown.map(({ _id, title, status }) => ({ id: _id, title, done: status === "done" }));
+      try {
+        return await today();
+      } catch (error) {
+        if (!error || typeof error !== "object" || !("code" in error) ||
+          (error.code !== "session" && error.code !== "expired")) throw error;
+        if (await renew()) return today();
+        if (active.status === "restricted") throw {code:"approval"};
+        throw error;
+      }
     },
     async tick(id, done) {
       const row = shown.find((task) => task._id === id);
