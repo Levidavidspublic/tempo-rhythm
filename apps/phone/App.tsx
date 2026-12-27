@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -13,6 +13,7 @@ const endpoint = process.env.EXPO_PUBLIC_INSFORGE_URL ??
 export default function App() {
   const [session] = useState(() => createSession(connect(endpoint)));
   const { screen, email, name, busy, error, tasks } = useSyncExternalStore(session.subscribe, session.state);
+  useEffect(() => { if (Platform.OS !== "web") void session.resume(); }, [session]);
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const c = usePaper();
@@ -21,7 +22,7 @@ export default function App() {
   const firstTime = screen === "name";
   const waiting = screen === "waiting";
   const label = enteringCode ? "Six-digit code" : "Email address";
-  const title = signingIn ? enteringCode ? "Check your email" : "Sign in"
+  const title = screen === "offline" ? "Open Tempo" : signingIn ? enteringCode ? "Check your email" : "Sign in"
     : firstTime ? "Welcome" : waiting ? "Waiting for approval" : "Today";
   const submit = async () => {
     if (enteringCode) {
@@ -41,7 +42,7 @@ export default function App() {
           <Text style={{ ...body, color: c.accent, fontWeight: "700" }}>Tempo</Text>
           <View style={{ backgroundColor: c.paper, padding: 24, borderRadius: 16, gap: 18 }}>
             <Text accessibilityRole="header" style={{ fontFamily: Platform.OS === "web" ? "Newsreader, serif" : "serif", fontSize: 36, color: c.ink }}>{title}</Text>
-            {signingIn ? <>
+            {screen === "offline" ? <Action label="Try again" disabled={busy} press={session.resume} /> : signingIn ? <>
               <Text style={hint}>{enteringCode ? "Enter the code we sent to " + email + "." :
                 "We’ll send you a code to open your day."}</Text>
               <View style={{ gap: 8 }}>

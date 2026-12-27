@@ -1,7 +1,8 @@
 export type Task = { id: string; title: string; done: boolean };
-type Screen = "email" | "code" | "name" | "waiting" | "today" | "retry";
+type Screen = "offline" | "email" | "code" | "name" | "waiting" | "today" | "retry";
 type State = { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
 export type Phone = {
+  resume?(): Promise<boolean | { name: string } | null>;
   request(email: string): Promise<void>;
   verify(email: string, code: string): Promise<boolean | { name: string }>;
   start(name: string): Promise<void>;
@@ -45,7 +46,21 @@ export function createSession(phone: Phone) {
       handleFailure(error, "We couldn’t open Today. Try again.");
     }
   }
+  async function enter(result: boolean | { name: string }) {
+    if (result === true) await load();
+    else if (result === false) update({ ...initial, screen: "waiting" });
+    else update({ screen: "name", name: result.name });
+  }
   return {
+    resume() {
+      if (state.screen !== "email" && state.screen !== "offline") return;
+      return run(async () => {
+        update({ screen: "offline" });
+        const result = await phone.resume?.();
+        if (result == null) update(initial);
+        else await enter(result);
+      }, "We couldn’t reconnect. Check your connection and try again.");
+    },
     state: () => state,
     subscribe(notify: () => void) {
       listeners.add(notify);
@@ -65,9 +80,7 @@ export function createSession(phone: Phone) {
       if (state.screen !== "code") return;
       return run(async () => {
         const result = await phone.verify(state.email, code.trim());
-        if (result === true) await load();
-        else if (result === false) update({ ...initial, screen: "waiting" });
-        else update({ screen: "name", name: result.name });
+        await enter(result);
       }, "We couldn’t sign you in. Check your connection and try again.");
     },
     rename(name: string) {

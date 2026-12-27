@@ -1,18 +1,39 @@
 import { createClient } from "@insforge/sdk";
 import { signIn, tasksFor, todayThree, type Task } from "../../packages/core";
 import { createTempoBackend, type Session } from "../../packages/utils/src/tempo-backend";
+import { vault, type Vault } from "./vault";
 import type { Phone } from "./session";
 
 // The device supplies a local address, never an account ID or a service credential.
-export function connect(baseUrl: string): Phone {
+export function connect(baseUrl: string, store: Vault | undefined = vault): Phone {
   const sdk = createClient({
-    // Server mode skips the SDK’s in-memory user, so restore would lose a valid login.
+    isServerMode: !!store,
     baseUrl, retryCount: 0,
     auth: { detectOAuthCallback: false },
     fetch: Object.assign((url: Parameters<typeof fetch>[0], init?: RequestInit) =>
-      fetch(url, { ...init, credentials: "omit" }), fetch),
+      fetch(url, { ...init, credentials: "omit", redirect: "error" }), fetch),
   });
-  const backend = createTempoBackend(sdk);
+  // SDK 1.5.2 mobile responses need an explicit access token for getCurrentUser.
+  // Persist only after the backend has verified the address and current user.
+  let pending: string | undefined;
+  const backend = createTempoBackend(!store ? sdk : {
+    database: sdk.database,
+    getHttpClient: () => sdk.getHttpClient(),
+    clearSession: () => store.clear(),
+    auth: {
+      signInWithOtp: input => sdk.auth.signInWithOtp(input),
+      getCurrentUser: () => sdk.auth.getCurrentUser(),
+      signOut: () => sdk.auth.signOut(),
+      async verifyOtp(input) {
+        const result = await sdk.auth.verifyOtp(input);
+        if (result.data?.accessToken) {
+          sdk.setAccessToken(result.data.accessToken);
+          pending = result.data.refreshToken;
+        }
+        return result;
+      },
+    },
+  });
   const auth = signIn({
     async requestInsforgeOtp(email) {
       await backend.requestCode(email);
@@ -26,17 +47,39 @@ export function connect(baseUrl: string): Phone {
   let active: Session = { status: "signedOut" };
   let shown: Task[] = [];
   let previousDay = "";
+  async function open() {
+    active = await backend.restore();
+    if (active.status === "signedOut") throw Error();
+    if (active.status === "restricted") return false;
+    const profile = active.account.profile;
+    return profile?.onboardedAt ? true : { name: profile?.name ?? "" };
+  }
   return {
+    async resume() {
+      const refreshToken = await store?.read();
+      if (!store || !refreshToken) return null;
+      const { data, error } = await sdk.auth.refreshSession({ refreshToken });
+      if (error && [400, 401, 403].includes(error.statusCode)) {
+        await store.clear();
+        return null;
+      }
+      if (!data?.accessToken || error) throw Error();
+      if (data.refreshToken) await store.write(data.refreshToken);
+      sdk.setAccessToken(data.accessToken);
+      return open();
+    },
     async request(email) {
       await auth.requestCode(email);
     },
     async verify(email, code) {
+      pending = undefined;
       await auth.verifyCode(email, code);
-      active = await backend.restore();
-      if (active.status === "signedOut") throw Error();
-      if (active.status === "restricted") return false;
-      const profile = active.account.profile;
-      return profile?.onboardedAt ? true : { name: profile?.name ?? "" };
+      if (store) {
+        if (!pending) throw Error();
+        await store.write(pending);
+        pending = undefined;
+      }
+      return open();
     },
     async start(name) {
       if (active.status !== "approved" || !name.trim()) throw Error();

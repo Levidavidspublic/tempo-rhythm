@@ -151,6 +151,7 @@ function sdkFailure(error: unknown, status?: number, fallback: ErrorCode = "unav
     .safeParse(error);
   const details = info.success ? info.data : undefined;
   const http = details?.statusCode ?? details?.status ?? status;
+  if (http === 0) fail("unavailable");
   switch (details?.code) {
     case "40001":
       return fail("stale");
