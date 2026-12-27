@@ -43,6 +43,10 @@
   line-height: calc(30 / 19);
   overflow-wrap: anywhere;
 }
+.tf[data-tempo-flow][data-screen="run"] .prose p {
+  line-height: inherit;
+}
+.tf[data-tempo-flow][data-screen="run"][data-reading="true"] .prose,
 .tf[data-tempo-flow][data-reading="true"] :is(.page-paper .ProseMirror, .page-preview .prose,
   .editor-head ~ .stack .prose, .builder .prose, .builder textarea, .page-source textarea) {
   line-height: 1.9;

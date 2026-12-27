@@ -24,8 +24,15 @@ test("the writing column reflows without separating handles from their blocks", 
             import {Context} from "${flow}/ui";
             import {Pages} from "${flow}/Pages";
             const note = {_id:"a", title:"River walk", body:"First paragraph\\n\\n- [ ] Pack a pencil\\n\\n" + "word".repeat(55)};
-            const view = {mock:true, screen:"page", id:"a", rows:{notes:[note],tasks:[]}};
-            createRoot(document.querySelector("fieldset")).render(h(Context.Provider,{value:view},h(Pages)));
+            const root = createRoot(document.querySelector("fieldset"));
+            function render(screen) {
+              document.querySelector(".tf").dataset.screen = screen;
+              const view = {mock:true, screen, id:screen==="run"?"daily":"a", day:"2026-12-28",
+                rows:{notes:[note],tasks:[],flow_items:[],templates:[]}};
+              root.render(h(Context.Provider,{value:view},h(Pages,{key:screen})));
+            }
+            window.addEventListener("fixture-screen", event => render(event.detail));
+            render("page");
           `,
         }));
       },
@@ -77,6 +84,23 @@ test("the writing column reflows without separating handles from their blocks", 
     await page.keyboard.press("ArrowDown");
     expect(await page.locator(".page-sheet > output").textContent()).toContain("position 2");
     expect(await page.locator(".page-grip").nth(1).evaluate(el => el === document.activeElement)).toBe(true);
+    const openScreen = (screen: string) => page.evaluate(detail => {
+      window.dispatchEvent(new CustomEvent("fixture-screen", { detail }));
+    }, screen);
+    await openScreen("run");
+    const run = page.locator('[data-screen="run"] .prose');
+    await run.locator("p").waitFor();
+    for (const large of [false, true]) {
+      for (const reading of [false, true, false]) {
+        await page.locator(".tf").evaluate((root, flags) => Object.assign(root.dataset, flags),
+          { large: String(large), reading: String(reading) });
+        const rhythm = await run.evaluate(prose => [prose, prose.querySelector("p")!].map(el => {
+          const style = getComputedStyle(el);
+          return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+        }));
+        for (const ratio of rhythm) expect(ratio).toBeCloseTo(reading ? 1.9 : 30 / 19, 5);
+      }
+    }
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
