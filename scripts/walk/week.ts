@@ -51,7 +51,7 @@ export const steps: AreaStep[] = [{
     await click("Normal");
     await expect(dialog.getByText("What is left over?")).toBeVisible();
     await assertSurface(page, dialog);
-    const open = await api("week", "week.open");
+    const open = await api("today", "week.open");
     expect(open.status).toBe(200);
     for (const item of open.data.tasks) await click(item.id === task.id ? "This week" : "Later");
     await click("Add a fixed time");
@@ -72,15 +72,15 @@ export const steps: AreaStep[] = [{
     await assertSurface(page, dialog);
     await click("See the week");
     await expect(dialog.getByText(title, { exact: true })).toBeVisible();
-    expect((await api("week", "week.open")).data.saved).toBeNull();
+    expect((await api("today", "week.open")).data.saved).toBeNull();
     await clearOfDock("Accept");
     await assertSurface(page, dialog);
     await assertTodayTap(page, readPlan);
-    expect((await api("week", "week.open")).data.saved).toBeNull();
+    expect((await api("today", "week.open")).data.saved).toBeNull();
     await click("Accept");
     await expect(dialog.getByText("Your accepted week")).toBeVisible();
     await assertSurface(page, dialog);
-    const saved = (await api("week", "week.open")).data.saved;
+    const saved = (await api("today", "week.open")).data.saved;
     expect(saved.plan.blocks.map((b: { id: string }) => b.id)).toEqual([task.id]);
     const [foreign] = await rows`select public.flow_week(${other.id},'open','{}') result`;
     expect(foreign.result.saved?.id).not.toBe(saved.id);
@@ -91,7 +91,7 @@ export const steps: AreaStep[] = [{
     await assertSurface(page, dialog);
     await click("Undo");
     await expect(dialog).toHaveCount(0);
-    expect((await api("week", "week.open")).data.saved).toBeNull();
+    expect((await api("today", "week.open")).data.saved).toBeNull();
     const [after] = await rows`select do_on from tasks where user_id=${user.id} and id=${task.id}`;
     expect(after.do_on).toBeNull();
   },
