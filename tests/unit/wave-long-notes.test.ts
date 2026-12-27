@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
+import { selfHarm } from "../../apps/web/lib/ai/self-harm";
 import { timing } from "./word-timing";
 
 const chat = await timing("server/ops/chat", `
@@ -76,3 +77,14 @@ const longNotes = await timing("server/ops/flow/capture", `
   const items = [s, s.slice(0, -6) + "later."].map(quote => ({ kind: "note", quote }));
 ` + split, true, " with long notes");
 longNotes(journal, 20_000);
+
+test("references keep their distance in Unicode characters", () => {
+  const opening = " walked past the old garden 🌱 ";
+  const gap = opening + "along the path ".repeat(18);
+  expect([...gap]).toHaveLength(300);
+  expect(selfHarm("I" + gap + "death")).toBe("maybe");
+  expect(selfHarm("I" + gap.replace("old", "wide") + "death")).toBeNull();
+  const hebrewGap = gap.trimEnd() + "s";
+  expect(selfHarm("אני" + hebrewGap + " מוות")).toBe("maybe");
+  expect(selfHarm("אני" + hebrewGap.replace("old", "wide") + " מוות")).toBeNull();
+});

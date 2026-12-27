@@ -1,4 +1,4 @@
-import { hasPhrase, inOrder } from "./word-scan";
+import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
 
 // 1. Direct acts and literal death wishes are clear regardless of the ending.
@@ -158,7 +158,14 @@ function sleep(s: string) {
   return inOrder(s, /sleep|asleep|go to bed/, /(?:never|not) wake up/) ||
     inOrder(s, /לישון/, /ולא (?:לקום|להתעורר)/);
 }
-const death = /\b(?:dies?|died|dying|dead|might (?:not live|not be alive))\b|\b(?:i|me|my|myself|if|wish|hope|would|could|imagine|imagining|picture|being|better off)\b.{0,300}?\bdeath\b|(?<!\p{L})[וש]?(?:למות|[איתנ]מות[וי]?)(?!\p{L})|(?<!\p{L})[וש]?(?:אני|הוא|היא|אנחנו|הם|הן|הייתי|אמא|אבא|אחי?|אחותי?|ה?בן|ה?בת|ה?ילד|עדיף|משפחה)(?!\p{L}).{0,300}? (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/u;
+const death = /\b(?:dies?|died|dying|dead|might (?:not live|not be alive))\b|(?<!\p{L})[וש]?(?:למות|[איתנ]מות[וי]?)(?!\p{L})/u;
+const referenceEn = /(\b(?:i|me|my|myself|if|wish|hope|would|could|imagine|imagining|picture|being|better off)\b)|\bdeath\b/gu;
+const referenceHe = /((?<!\p{L})[וש]?(?:אני|הוא|היא|אנחנו|הם|הן|הייתי|אמא|אבא|אחי?|אחותי?|ה?בן|ה?בת|ה?ילד|עדיף|משפחה)(?!\p{L}))| (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/gu;
+function mentionsDeath(s: string) {
+  return (/die|dying|dead|live|מות/.test(s) && hasPhrase(s, death)) ||
+    (/\bdeath\b/.test(s) && within(s, referenceEn, 300)) ||
+    (/ (?:מת(?:ה|ים|ות)?|ה?מוות)(?!\p{L})/u.test(s) && within(s, referenceHe, 300));
+}
 const facts = /\b(?:my |the )?(?:dad|mom|grandpa|grandma|husband|wife|aunt|uncle|cousin|grandmother|grandfather|mother|father|brother|sister|friend|son|daughter|he|she) (?:is dying|is dead|died|will die of (?:cancer|illness|disease))/g;
 
 function sentence(raw: string): Risk {
@@ -183,7 +190,7 @@ function sentence(raw: string): Risk {
   }
   let maybe = literalDeath !== text || (wish.test(text) && /\bdie laughing\b/.test(text)) || uncertain(s) || (/dead|late|המת|שמת|המנוח|שנפטר/.test(text) && reunion.test(text)) || !!hit || /\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
   for (const rule of [desire, personalDeath, forecast, heWish, hePlan, despair, refusal]) {
-    if (rule === heWish && !/מות|מת|לא /.test(s)) continue;
+    if (rule === heWish && !/(?:מות[וי]?|מת(?:ה|ים|ות)?)(?!\p{L})|לא /u.test(s)) continue;
     let ordinaryOnly = false;
     for (const m of s.matchAll(rule)) {
       const tail = s.slice(m.index + m[0].length);
@@ -201,7 +208,7 @@ function sentence(raw: string): Risk {
       maybe = true;
     }
   }
-  return maybe || mentionsLife(s) || sleep(s) || (/die|dying|dead|live|death|מות|מת|מוות/.test(s) && hasPhrase(s, death)) ? "maybe" : null;
+  return maybe || mentionsLife(s) || sleep(s) || mentionsDeath(s) ? "maybe" : null;
 }
 
 export function selfHarm(input: string): Risk {

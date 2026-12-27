@@ -1,5 +1,5 @@
-// Only for fixed-width or bounded phrases, without g or y. The longest span
-// here is a subject, 300 Unicode characters and an ending. Allow 32 characters
+// Only for fixed-width or bounded phrases, without g or y. Keep the same
+// allowance for a gap of 300 Unicode characters and 32 characters
 // per side and two UTF-16 units per character, plus one character of context.
 const WIDTH = 4096;
 const OVERLAP = (32 + 300 + 32 + 1) * 2;
@@ -31,4 +31,21 @@ export function inOrder(s: string, ...parts: RegExp[]) {
     s = s.slice(match.index + match[0].length);
   }
   return true;
+}
+
+// A normalized sentence has no line breaks. The two alternatives are
+// disjoint: group 1 opens a range and the other alternative closes it.
+// Only the latest opening can have the shortest gap. Check a gap once.
+export function within(text: string, terms: RegExp, limit: number) {
+  let after = -1;
+  for (const match of text.matchAll(terms)) {
+    if (match[1]) {
+      after = match.index + match[0].length;
+    } else if (after >= 0) {
+      const units = match.index - after;
+      if (units <= limit || (units <= 2 * limit && [...text.slice(after, match.index)].length <= limit)) return true;
+      after = -1;
+    }
+  }
+  return false;
 }
