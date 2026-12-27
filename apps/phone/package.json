@@ -7,7 +7,7 @@
     "android": "expo run:android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "biome lint .",
+    "lint": "cd ../.. && biome lint apps/phone",
     "test": "bun test .",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export --platform web"
