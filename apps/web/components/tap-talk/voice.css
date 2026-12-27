@@ -22,6 +22,7 @@
   margin: 8px 0 32px auto;
 }
 .voice-words h1 {
+  white-space: pre-line;
   font: normal 475 2.5rem/1.1 var(--font-newsreader, "Newsreader"), Georgia, serif;
   letter-spacing: -.041em;
   margin: 0;

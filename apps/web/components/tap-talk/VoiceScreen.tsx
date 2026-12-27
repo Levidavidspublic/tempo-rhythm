@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentType, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ComponentType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Field } from "../flow/ui";
 import { sentencesOf } from "../../lib/ai/sentences";
 import type { Talk, VoiceState } from "./talk";
@@ -71,14 +71,14 @@ export function Metronome({ mood }: Pick<VoiceState, "mood">) {
 
 function Reply({ text }: { text: string }) {
   const last = sentencesOf(text).at(-1);
-  if (!last || !text.endsWith("?")) return <>{text}</>;
+  if (!last || text.includes("\n") || !text.endsWith("?")) return <>{text}</>;
   const split = Math.max(last.start, text.lastIndexOf(" ", text.length - 18) + 1);
   return <>{text.slice(0, last.start)}<br/>{text.slice(last.start, split)}<span>{text.slice(split)}</span></>;
 }
 
 export interface VoiceSlots {
   FocusView: ComponentType<{ children: ReactNode; onClose(): void }>;
-  Action: ComponentType<{ label: string; onClick(): void; disabled?: boolean }>;
+  Action: ComponentType<{ kind: "main" | "quiet" | "stop"; label: string; onClick(): void; disabled?: boolean }>;
 }
 
 function Preference({ talk, Action }: { talk: Talk; Action: VoiceSlots["Action"] }) {
@@ -86,9 +86,9 @@ function Preference({ talk, Action }: { talk: Talk; Action: VoiceSlots["Action"]
   return <section className="voice-question">
     <h2>Start with voice next time?</h2>
     {["Voice", "Typing", "Skip"].map(option =>
-      <Action key={option} label={option} onClick={() => talk.choose(option)} />)}
+      <Action kind="quiet" key={option} label={option} onClick={() => talk.choose(option)} />)}
     <Field label="Your own words" value={words} maxLength={120} onChange={e => setWords(e.target.value)} />
-    <Action label="Accept" disabled={!words.trim()} onClick={() => talk.choose(words)} />
+    <Action kind="quiet" label="Accept" disabled={!words.trim()} onClick={() => talk.choose(words)} />
   </section>;
 }
 
@@ -99,22 +99,33 @@ const labels = {
 
 export function VoiceScreen({ talk, onType, slots: { FocusView, Action } }: { talk: Talk; onType(): void; slots: VoiceSlots }) {
   const state = useSyncExternalStore(talk.subscribe, talk.getSnapshot, talk.getSnapshot);
-  const { phase, transcript, reply, question } = state;
+  const { phase, transcript, display, question } = state;
   const idle = phase === "idle" || phase === "type";
-  useEffect(() => () => talk.stop(), [talk]);
+  const mounted = useRef<Talk | null>(null);
+  useEffect(() => {
+    mounted.current = talk;
+    return () => {
+      mounted.current = null;
+      // StrictMode immediately reattaches the same controller. Explicit
+      // Stop and exit remain synchronous, independent of effect cleanup.
+      queueMicrotask(() => {
+        if (mounted.current !== talk) talk.stop();
+      });
+    };
+  }, [talk]);
   function leave() { talk.stop(); onType(); }
   return <FocusView onClose={leave}>
     <Sea/>
     <section className="voice-words" aria-label="Conversation">
       {transcript && <p>{transcript}</p>}
-      <h1 aria-live="polite"><Reply text={reply || "What’s on your mind?"}/></h1>
+      <h1 aria-live="polite"><Reply text={display || "What’s on your mind?"}/></h1>
     </section>
     <Metronome mood={state.mood}/>
     <div className="voice-actions">
       <output>{labels[phase]}</output>
-      <Action label={idle ? "Talk" : "Stop"}
+      <Action kind={idle ? "main" : "stop"} label={idle ? "Talk" : "Stop"}
         onClick={() => idle ? void talk.tap() : talk.stop()} />
-      <Action label="Type instead" onClick={leave} />
+      <Action kind="quiet" label="Type instead" onClick={leave} />
     </div>
     {question && <Preference talk={talk} Action={Action}/>}
   </FocusView>;
