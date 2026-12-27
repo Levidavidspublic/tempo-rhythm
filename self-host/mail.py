@@ -1,11 +1,55 @@
 #!/usr/bin/env python3
-"""Local mail sink. Accepts SMTP on 2525 and prints each sign-in code."""
-import base64
+"""Local mail sink. Keep the latest owner message in memory for the local operator."""
+from email import policy
+from email.parser import BytesParser
+from html.parser import HTMLParser
+import os
+import socket
+import sys
+import threading
+import time
 import re
 import socketserver
 
-CODE = re.compile(r"\b(\d{6})\b")
+CODE = re.compile(r"(?<![#\w])([0-9]{6})\b")
 RCPT = re.compile(r"<([^>]+)>")
+
+
+class Text(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def message_text(raw):
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    body = message.get_body(preferencelist=("plain", "html"))
+    if not body:
+        return ""
+    text = body.get_content()
+    if body.get_content_subtype() == "html":
+        parser = Text()
+        parser.feed(text)
+        return " ".join(parser.parts)
+    return text
+
+
+owner = os.getenv("TEMPO_OWNER_EMAIL", "").lower()
+latest = None
+lock = threading.Lock()
+address = b"\0tempo-mail"
+
+
+class Reader(socketserver.BaseRequestHandler):
+    def handle(self):
+        global latest
+        with lock:
+            if latest and time.monotonic() < latest[0]:
+                self.request.sendall(latest[1])
+            latest = None
 
 
 class Handler(socketserver.StreamRequestHandler):
@@ -22,15 +66,18 @@ class Handler(socketserver.StreamRequestHandler):
             text = line.decode("utf-8", "replace")
             if in_data:
                 if text == ".\r\n":
-                    body = "".join(data)
-                    found = CODE.search(body)
-                    if found:
-                        print(f"sign-in code: {rcpt} {found.group(1)}", flush=True)
+                    global latest
+                    if owner and rcpt.lower() == owner:
+                        found = CODE.search(message_text(b"".join(data)))
+                        if found:
+                            with lock:
+                                latest = (time.monotonic() + 300, found[1].encode())
+                    rcpt = ""
                     self.wfile.write(b"250 ok\r\n")
                     in_data = False
                     data = []
                 else:
-                    data.append(text)
+                    data.append(line)
                 continue
             if auth_step == 1:
                 auth_step = 2
@@ -76,4 +123,13 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 if __name__ == "__main__":
-    Server(("0.0.0.0", 2525), Handler).serve_forever()
+    if sys.argv[1:] == ["read"]:
+        if not sys.stdout.isatty():
+            sys.exit("Run this in a private terminal.")
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(address)
+            print(client.recv(64).decode() or "No recent owner mail. Request a new code.")
+    else:
+        reader = socketserver.UnixStreamServer(address, Reader)
+        threading.Thread(target=reader.serve_forever, daemon=True).start()
+        Server(("0.0.0.0", 2525), Handler).serve_forever()
