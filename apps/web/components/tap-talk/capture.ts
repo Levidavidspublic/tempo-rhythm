@@ -4,6 +4,7 @@ export async function capture(
   listening: () => void,
   request = () => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } }),
   context = () => new AudioContext({ sampleRate: 16000 }),
+  onLastVoice?: (time: number) => void,
 ): Promise<Uint8Array> {
   signal.throwIfAborted();
   const stream = await request();
@@ -16,6 +17,7 @@ export async function capture(
   const view = new DataView(bytes.buffer);
   let length = 0;
   let voicedSamples = 0;
+  let lastVoice = 0;
   let silence = 0;
   let cancel: () => void = () => {};
   function close() {
@@ -51,6 +53,7 @@ export async function capture(
         if (!voicedSamples) return cancel();
         resolve(bytes.slice(0, length));
         close();
+        onLastVoice?.(lastVoice);
       }
       timer = setTimeout(finish, 30000);
       processor!.onaudioprocess = event => {
@@ -64,6 +67,7 @@ export async function capture(
           length += 2;
         }
         if (energy > frame.length * 0.0004) {
+          lastVoice = performance.now();
           voicedSamples += frame.length;
           silence = 0;
         } else silence += frame.length;
