@@ -82,7 +82,39 @@ test("manual-only release check distinguishes current, offline and available", a
     version = "0.0.2";
     await check(false);
     expect(messages.at(-1)).toContain("new version");
+    const count = messages.length;
+    await check(false);
+    expect(messages.length).toBe(count);
+    await check();
+    expect(messages.length).toBe(count + 1);
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("manual checks repeat Later and report the scheduled version", async () => {
+  const { updates } = await import("../core/updates");
+  const store = {} as ShellStore;
+  const fake = Object.assign(new EventEmitter(), {
+    setFeedURL: () => {},
+    checkForUpdates: async () => ({ isUpdateAvailable: true, updateInfo: { version: "0.0.2" } }),
+    downloadUpdate: async () => fake.emit("update-downloaded", { version: "0.0.2" }),
+  });
+  const { check } = updates(
+    fake as never,
+    { canAutoUpdate: () => true } as ShellPlatform,
+    store,
+    () => {}
+  );
+  choice = 0;
+  await check();
+  const count = messages.length;
+  await check(false);
+  expect(messages.length).toBe(count);
+  choice = 1;
+  await check();
+  expect(messages.length).toBe(count + 1);
+  expect(store.installVersion).toBe("0.0.2");
+  await check();
+  expect(messages.at(-1)).toContain("next start");
 });

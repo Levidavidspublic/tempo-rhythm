@@ -12,7 +12,7 @@ export function updates(
   save: () => void
 ) {
   let checking = false;
-  let prompted = "";
+
   async function tell(message: string) {
     await dialog.showMessageBox({ message, buttons: ["OK"] });
   }
@@ -33,6 +33,9 @@ export function updates(
       if (asked) await tell("Tempo is up to date.");
       return;
     }
+    if (!asked && store.announcedVersion === version) return;
+    store.announcedVersion = version;
+    save();
     const answer = await dialog.showMessageBox({
       message: "A new version is here",
       buttons: ["Later", "Open download page"],
@@ -42,7 +45,15 @@ export function updates(
     if (answer.response === 1) await shell.openExternal(`https://github.com/${repo}/releases`);
   }
   async function check(asked = true, startup = false) {
-    if (!app.isPackaged || checking) return;
+    if (!app.isPackaged || checking) {
+      if (asked)
+        await tell(
+          checking
+            ? "Tempo is already checking for updates."
+            : "Updates are available in installed builds."
+        );
+      return;
+    }
     checking = true;
     const approved = startup ? store.installVersion : undefined;
     let starting = startup;
@@ -76,7 +87,12 @@ export function updates(
         const version = result.updateInfo.version;
         if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error();
         if (!starting && approved) return;
-        if (approved && approved !== version) {
+        if (!startup && store.installVersion === version) {
+          if (asked) await tell("This update installs at the next start.");
+          return;
+        }
+        if (!approved && !asked && store.announcedVersion === version) return;
+        if (store.installVersion && store.installVersion !== version) {
           store.installVersion = undefined;
           save();
         }
@@ -100,8 +116,8 @@ export function updates(
           }
           return;
         }
-        if (prompted === version || store.installVersion === version) return;
-        prompted = version;
+        store.announcedVersion = version;
+        save();
         const choice = await dialog.showMessageBox({
           message: "A new version is ready",
           buttons: ["Later", "Install at next start"],

@@ -14,6 +14,7 @@ export type ShellStore = {
   window: WindowPlace;
   shortcut: string | null;
   installVersion?: string;
+  announcedVersion?: string;
   lastUpdateCheck: number;
 };
 
