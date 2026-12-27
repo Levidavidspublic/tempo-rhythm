@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import Link from "next/link";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { CodeField } from "@/components/auth/CodeField";
@@ -20,7 +22,7 @@ export default function VerifyPage() {
   if (DATA_BACKEND !== "insforge") redirect("/sign-in");
 
   return (
-    <main className="tp-auth" id="main" dir="ltr" lang="en">
+    <main className={`tp-auth ${styles.entry}`} id="main" dir="ltr" lang="en">
       <Suspense fallback={<AccessLoading />}>
         <VerifyCode />
       </Suspense>

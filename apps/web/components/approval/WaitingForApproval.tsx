@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/components/auth/entry-display.module.css";
+
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
@@ -38,7 +40,7 @@ export function WaitingForApproval({
   const { t } = useLocale();
 
   return (
-    <main className="tp-auth" data-testid="approval-waiting">
+    <main className={`tp-auth ${styles.entry}`} data-testid="approval-waiting">
       <AccessSheet
         title={revoked ? t("approval.pausedTitle") : t("approval.waitingTitle")}
         guidance={revoked ? t("approval.paused") : t("approval.waitingLede")}
