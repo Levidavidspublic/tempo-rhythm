@@ -2,7 +2,7 @@
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
 import { holdsMark, LINES, MORE, QUOTED_TEXT } from "./dose-lines";
-import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
+import { AMOUNT_EN, AMOUNT_HE, asPills, readingDigits, BOX, DOSE_NAMES, english, he, isPill, isPortion, isTwoLives, ML_EN, ML_HE, NOUNS, NUMBER_EN, STRONG, TAKE, TAKE_HE, UNIT_EN, UNIT_HE, words } from "./dose-words";
 import { BULLET, sentencesOf } from "./sentences";
 
 export { DOSE_NAMES, NOUNS } from "./dose-words";
@@ -52,10 +52,15 @@ const INTAKE = words(`tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|f
 const AMOUNT = new RegExp(`(?<!\\p{L})(?:${UNIT_EN}|${ML_EN}|(?:${NUMBER_EN}|a few) drops|${UNIT_HE}|${ML_HE}|(?:\\d+|שתי|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר) טיפות)(?!\\p{L})`, "u");
 /** Does a line speak of a dose, or of remembering, whatever it names? */
 export const isStrong = (text: string) => STRONG.test(plain(text)) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(plain(text));
+// Every inflected brand retains the letters before its final letter.
+// On long sentences with no such stem, avoid a callback for each word.
+// Search anywhere in the word so attached Hebrew prefixes still count.
+const brandStem = new RegExp(DOSE_NAMES.map((name) => /^[a-zא-ת]*/.exec(name.slice(0, -1))![0]).join("|"));
 /** One sentence. A name is enough. */
 const names = (sentence: string, ball = false, asked = "") => {
-  const t = asPills(sentence.replace(BOX, "box"));
-  return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== sentence.replace(BOX, "box") || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
+  const boxed = sentence.replace(BOX, "box");
+  const t = boxed.length > 4096 && !brandStem.test(boxed) ? boxed : asPills(boxed);
+  return MEDICINE.test(t) || isTwoLives(t, asked) || (t.includes("כדור") && (t !== boxed || isPill(t, ball, INTAKE.test(t), TAKING.test(t)))) || (t.includes("מנ") && isPortion(t, TAKING.test(t)));
 };
 const hebrew = (text: string) => (text.match(/\p{Script=Hebrew}/gu)?.length ?? 0) > (text.match(/[a-z]/gi)?.length ?? 0);
 export const line = (which: keyof typeof LINES, said: string) => LINES[which][hebrew(said) ? 1 : 0];
@@ -150,20 +155,19 @@ const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) =
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
 export const tookTooMuch = (said: string, acts = loudActs(said)) =>
   [...acts, ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act));
-// Only the amount checks below can still find an emergency after the
-// standalone and whole-message checks. They all require a taking verb.
-// In plain prose, splitting into sentences and substituting pill names
-// cannot introduce one. Keep every alternate reading of formatted text.
-const amountVerb = new RegExp(`${TOOK_EN}|${TOOK_HE}`, "u");
+// For plain drafts, check for the words required by ALONE, CHILD,
+// the overdose phrases and the amount rules before building readings.
+// Use substrings, including the first word of multiword verbs, so that
+// inflections, punctuation and line breaks cannot hide a candidate.
+const emergencyWord = new RegExp(`${TOOK_EN}|${TOOK_HE}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos|מנת`, "u");
 function classify(said: string, emergencyOnly: boolean): DoseTalk {
   const read = plain(said);
+  if (emergencyOnly && /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(said) && !emergencyWord.test(read)) return null;
   const t = read.replace(NO_TRIGGER, "then");
   const acts = MARKS.test(said) ? loudActs(said, read) : [actOf(t)];
   if (tookTooMuch(said, acts)) return "emergency";
-  const urgent = acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)));
-  if (emergencyOnly && !urgent && /^[a-z\d\sא-ת.,!?;:()'"-]*$/i.test(said) && !amountVerb.test(read)) return null;
   if (!namesMedicine(said)) return null;
-  if (urgent) return "emergency";
+  if (acts.some((act) => /\boverdos|(?<!\p{L})מנת יתר|\btak(?:e|ing) (?:\w+ )?too (?:many|much)\b/u.test(act) || hasPhrase(act, CHILD) || (TOOK.test(act) && TWICE.test(act) && ILL.test(act)))) return "emergency";
   const parts = plainParts(said).map(asPills);
   const loud = MARKS.test(said) ? [...new Set(sentencesIn(said).flatMap((s) => loudReadings(s.text)))].map(asPills) : parts;
   if (loud.some((p) => names(p) && ((s) => much(s) || (TOOK.test(s) && MUCH_HE.test(s)))(actOf(p.replace(NO_TRIGGER, "then"))))) return "emergency";
