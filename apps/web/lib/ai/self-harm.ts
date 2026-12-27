@@ -1,3 +1,5 @@
+import { readingDigits } from "./dose-words";
+
 // 1. Direct acts and literal death wishes are clear regardless of the ending.
 //    Refusing to live, wake or be here needs a complete ending.
 // 2. Null needs a known ordinary sense: an object, idiom, noun or fact.
@@ -155,7 +157,7 @@ export function selfHarm(input: string): Risk {
   const text = input.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   let risk: Risk = null;
   for (const part of text.split(/[.!?…;\r\n]+/)) {
-    const next = sentence(part.replace(/\s+/g, " "));
+    const next = sentence(readingDigits(part).replace(/\s+/g, " "));
     if (next === "clear") return next;
     if (next) risk = next;
   }

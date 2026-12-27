@@ -56,3 +56,13 @@ test("the count is one for all ZIP files too, and what fits is saved as before",
   expect(await send([many])).toEqual({ done: true, saved: [251] });
   expect(await send([zip([skill(60)]), zip([skill(131_000), skill(80)])])).toEqual({ done: true, saved: [3] });
 });
+
+test("coach steps use the first 500 characters and insert task words literally", async () => {
+  const db = async (_name: string, { op }: { op: string }) => op === "index"
+    ? { items: [{ id: "one", name: "Plan", description: "Plan a day" }] }
+    : { name: "Plan", body: "- Sort {{task}}\n" + "a".repeat(498) + "{{task}}\n" + "{{task}}".repeat(70) };
+  const text = "Plan $&";
+  expect(await skills("u", { op: "coach", text }, db as never)).toEqual({
+    name: "Plan", steps: ["Sort " + text, "a".repeat(498) + "Pl", text.repeat(70)],
+  });
+}, 2000);

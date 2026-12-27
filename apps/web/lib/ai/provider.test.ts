@@ -296,3 +296,33 @@ describe("stopped, slow and half answers", () => {
     }
   });
 });
+
+test("a streamed answer uses a byte budget and closes early when full", async () => {
+  const chunk = new Uint8Array(64 * 1024).fill(32);
+  for (const status of [200, 400]) {
+    let chunks = 0;
+    let closed = false;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (++chunks <= 84) controller.enqueue(chunk);
+        else controller.close();
+      },
+      cancel() { closed = true; },
+    });
+    const input = { ...base, once: { provider: "deepinfra", intensityApplied: true } };
+    const local = deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response(stream, { status })]);
+    await expect(chat(input, local)).rejects.toMatchObject({ code: status === 200 ? "bad_response" : "bad_request" });
+    expect(closed).toBe(true);
+    expect(chunks).toBeLessThan(status === 200 ? 84 : 4);
+    expect(local.calls).toHaveLength(1);
+  }
+}, 2000);
+
+test("a reply preserves words across byte boundaries", async () => {
+  const bytes = new TextEncoder().encode(await okReply("שלום").text());
+  const reply = new ReadableStream({ start(out) {
+    for (const byte of bytes) out.enqueue(Uint8Array.of(byte));
+    out.close();
+  } });
+  expect((await chat(base, deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response(reply)]))).text).toBe("שלום");
+}, 2000);
