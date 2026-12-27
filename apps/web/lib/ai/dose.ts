@@ -145,7 +145,7 @@ function readTalk(said: string): DoseTalk {
 }
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   const own = readTalk(said);
-  if (own) return own;
+  if (own || earlier.length === 0) return own;
   const t = plain(said);
   const [short, ill, last] = [length(t) <= 12, loudReadings(said, t).some((one) => ILL.test(one)), earlier.slice(-3)];
   if (!short && !ill) return null;
