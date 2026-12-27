@@ -6,6 +6,7 @@ import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { letGo } from "@/lib/self/morning";
+import { discardWork } from "@/lib/self/discard";
 import { Workspace } from "./App";
 import { AccountDeleted } from "./DeleteAccount";
 import { openDrafts } from "./Pages";
@@ -114,7 +115,9 @@ export function LiveFlow({ path }: { path: string }) {
     function signedOut(id: unknown) {
       if (!owner.current || id !== owner.current) return;
       epoch++;
-      forgetCoach();
+      discardWork(owner.current);
+      letGo();
+      owner.current = null;
       setSession(undefined);
       setChecking(false);
       setFailed(true);
@@ -189,6 +192,7 @@ export function LiveFlow({ path }: { path: string }) {
     setSession(undefined);
     setFailed(false);
     const id = owner.current;
+    if (id) discardWork(id);
     void live.signOut().then(
       () => {
         if (id) announceSignOut(id);
