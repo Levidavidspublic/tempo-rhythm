@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createVoice, type VoicePorts } from "../../apps/web/lib/server/ops/voice";
 
-const session = { owner: "one", zone: "UTC", approved: true, live: true, consent: true };
+const session = { owner: "one", zone: "UTC", approved: true, live: true, consent: true, budget: "available" as const };
 const active = { status: "active", id: "call", ttlMs: 45000 } as const;
 
 function setup(overrides: Partial<VoicePorts> = {}) {
@@ -214,4 +214,35 @@ test("cancel while reserving releases a later hold once, never dispatches", asyn
   await released.promise;
   expect(settled).toEqual([false]);
   expect(events).toEqual(["one/check/thread/call"]);
+});
+
+test("budget exhaustion differs from entitlement or missing approval at every entry", async () => {
+  const { voice, events } = setup({ session: async () => ({ ...session, budget: "exhausted" }) });
+  expect(await voice.available("thread")).toEqual({ status: "exhausted" });
+  expect(await voice.start("thread", true)).toEqual({ status: "exhausted" });
+  expect(await voice.renew("thread", "call")).toEqual({ status: "exhausted" });
+  const result = await voice.run("thread", "call", { kind: "audio", ms: 30000 }, async () => "unused");
+  expect(result.status).toBe("exhausted");
+  expect(events).toEqual(["one/end/thread/call", "one/end/thread/call"]);
+  for (const key of ["approved", "live", "consent"]) {
+    const denied = setup({ session: async () => ({ ...session, [key]: false, budget: "exhausted" }) });
+    expect((await denied.voice.start("thread", true)).status).toBe("closed");
+  }
+});
+
+test("in-flight budget withdrawal stops the turn with the minutes status", async () => {
+  let available = true;
+  const timers = new Map<number, () => void>();
+  const { voice, events } = setup({
+    session: async () => ({ ...session, budget: available ? "available" : "exhausted" }),
+    now: () => 0,
+    after: (ms, fn) => { timers.set(ms, fn); return () => { timers.delete(ms); }; },
+  });
+  const result = await voice.run("thread", "call", { kind: "model" }, async () => {
+    available = false;
+    await timers.get(15000)!();
+  });
+  expect(result.status).toBe("exhausted");
+  expect(events.slice(-2)).toEqual(["released", "one/end/thread/call"]);
+  expect(timers.size).toBe(0);
 });
