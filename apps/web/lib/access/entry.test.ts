@@ -15,7 +15,7 @@ const request = () => new NextRequest(origin + "/api/connect/agents", { method: 
 test("connector checks the current approval", async () => {
   for (const identity of [null, { user, gate: { ...gate, approval_status: "revoked" } }]) {
     const response = await connect(request(), "agents", undefined, (r) =>
-      owner(r, async () => identity)
+      owner(r, false, async () => identity)
     );
     expect(response.status).toBe(403);
   }
