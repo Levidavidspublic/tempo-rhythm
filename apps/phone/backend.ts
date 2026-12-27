@@ -6,7 +6,8 @@ import type { Phone } from "./session";
 // The device supplies a local address, never an account ID or a service credential.
 export function connect(baseUrl: string): Phone {
   const sdk = createClient({
-    baseUrl, isServerMode: true, retryCount: 0,
+    // Server mode skips the SDK’s in-memory user, so restore would lose a valid login.
+    baseUrl, retryCount: 0,
     auth: { detectOAuthCallback: false },
     fetch: Object.assign((url: Parameters<typeof fetch>[0], init?: RequestInit) =>
       fetch(url, { ...init, credentials: "omit" }), fetch),
