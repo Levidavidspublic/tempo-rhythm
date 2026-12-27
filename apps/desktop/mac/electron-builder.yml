@@ -1,0 +1,40 @@
+appId: dev.tempoflow.desktop
+productName: Tempo Flow
+copyright: Tempo Flow
+directories:
+  output: mac/dist
+  buildResources: mac
+files:
+  - dist/**/*
+  - mac/icons/**/*
+  - package.json
+asar: true
+mac:
+  category: public.app-category.productivity
+  icon: mac/icons/icon.icns
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  entitlements: mac/entitlements.mac.plist
+  entitlementsInherit: mac/entitlements.mac.inherit.plist
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  extendInfo:
+    NSMicrophoneUsageDescription: Tempo asks for the microphone only when a page needs it.
+    NSCameraUsageDescription: Tempo asks for the camera only when a page needs it.
+protocols:
+  - name: Tempo
+    schemes:
+      - tempo
+publish:
+  provider: github
+  owner: Levidavidspublic
+  repo: tempo-rhythm
+  releaseType: release
