@@ -1,7 +1,10 @@
 {
   "expo": {
     "name": "Tempo",
-    "slug": "tempo-phone",
+    "slug": "tempo-flow",
+    "owner": "amitlevin",
+    "extra": { "eas": { "projectId": "c8536a48-b07a-46f5-ad99-900d635ddb56" } },
+    "ios": { "bundleIdentifier": "dev.tempoflow.phone" },
     "version": "0.1.0",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
