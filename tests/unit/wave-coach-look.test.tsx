@@ -60,6 +60,7 @@ async function launchFixture() {
     "--target",
     "browser",
     "--minify",
+    "--loader", ".css:text",
     "--define",
     'process.env={"NODE_ENV":"production"}',
   ]);
