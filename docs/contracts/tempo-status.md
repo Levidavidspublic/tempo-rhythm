@@ -24,13 +24,13 @@ Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-r
 The DNS of tempoflow.dev at Vercel stays untouched until you move it.
 
 ```
-UPDATED 2026-12-27 12:35 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 12:42 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 COLOURS 12:35: decided by Amit, 14:32: white and indigo blue, day and night, no cream and no orange. The exact values come from the planning chat. Told to all crews. Crew B prepares one branch with values only (crew-b/colours) with a provisional set and pictures; it goes on no train before the exact values are in.
 FIRST WORDS 12:35: the Europe rule is closed for the beta (testers in Israel only). Crew C builds the page before the first use, and the server keeps every word from the model until the person has said yes. Needed before the first tester.
-PART 1 12:25: CodeRabbit's third read of a5e04664 asks for changes: one open repair and four points in its summary, all about ending or renewing an Executor connection, plus one question (answered). Crew C repairs them in one piece (fix/cr3-executor), in front of its other rows. A fourth read is needed after that.
+PART 1 12:42: the Executor points of CodeRabbit's third read are repaired and passed their second look (Opus). One small line of the lead on top is with Grok. d9e7aceb waits for the desktop. All 63 database steps ran, were undone and ran again on fresh copies of the preview and the live database, nothing lost. Then: one push, the fourth read.
 SHELLS 12:24: the five shell branches join without a conflict (shell-join 36e6b27e). Handed out: crew A row self-host-entry IN FRONT (new value TEMPO_SURFACE=self-host, the InsForge door only); crew B row headless (review, repairs, a real run in Docker); crew C row desktop (review, repairs, a lost typed note first). None of them is in the wave yet.
-TRAIN 112 12:24: every line true so far (5,925 tests, 96 steps, 47 fixtures, build), the walk runs.
+TRAIN 112 12:42: five steps of the page 'bring yourself in' fail at both sizes; the part runs again alone at the end. Crew B looks for the cause. Train 113 waits with seven finished branches and join/a-112.
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
   wave1/tempo-capture merged 8425d47 (merge 260f620; Astra re-review PASS after fix round 2)
