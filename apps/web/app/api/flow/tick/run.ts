@@ -1,7 +1,7 @@
 import { rpc, type Rpc } from "@/lib/server/ops/connect";
-import { executor } from "@/lib/server/ops/executor";
+import { cleanExecutor } from "@/lib/server/ops/executor";
 import { jobsTick } from "@/lib/server/ops/flow/jobs";
-import { reachTick, SERVER } from "@/lib/server/ops/flow/reach";
+import { reachTick } from "@/lib/server/ops/flow/reach";
 import { updatesTick } from "@/lib/server/ops/flow/updates";
 
 type Work = (now: number) => Promise<unknown>;
@@ -15,7 +15,7 @@ export async function runTick(
   db: Rpc = rpc
 ) {
   // Retire connections even when nobody uses Executor. Keep the public tick reply unchanged.
-  const cleanup = executor(SERVER, db).cleanup();
+  const cleanup = cleanExecutor(db).catch(() => undefined);
   const [reach, jobs, updates] = await Promise.all(
     [work.reach, work.jobs, work.updates].map((step) =>
       step(now).then(
