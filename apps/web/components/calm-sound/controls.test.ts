@@ -1,8 +1,9 @@
+import { build } from "bun";
 import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
 
 test("shared controls work by keyboard with reduced motion and a fresh owner", async () => {
-  const bundle = await Bun.build({
+  const bundle = await build({
     entrypoints: [`${import.meta.dir}/controls.fixture.tsx`],
     target: "browser",
     define: { "process.env.NODE_ENV": '"production"' },

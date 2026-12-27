@@ -12,7 +12,7 @@ type Props = {
 
 export function CalmControls({ sound, Action }: Props) {
   const state = useSyncExternalStore(sound.subscribe, sound.getSnapshot, sound.getSnapshot);
-  if (state.unavailable) return <p role="status">This browser can’t play calm sounds.</p>;
+  if (state.unavailable) return <output>This browser can’t play calm sounds.</output>;
   return (
     <>
       <Select

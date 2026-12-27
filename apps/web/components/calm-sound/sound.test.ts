@@ -1,8 +1,9 @@
+import { build } from "bun";
 import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
 
 test("renders 25 minutes of each noise and coordinates overlapping speech holds", async () => {
-  const bundle = await Bun.build({
+  const bundle = await build({
     entrypoints: [`${import.meta.dir}/sound.ts`],
     target: "browser",
   });
@@ -101,8 +102,8 @@ test("renders 25 minutes of each noise and coordinates overlapping speech holds"
         muted: rms(pcm, 1.15, 0.84), resumed: rms(pcm, 2.4, 0.5),
         cancelled: rms(pcm, 3.2, 0.7), restored: rms(pcm, 4.4, 0.5),
         half: rms(pcm, 5.4, 0.5), expired: rms(pcm, 59.2, 2.8) };
-    }, "data:text/javascript;base64," + Buffer.from(await bundle.outputs[0].text()).toString("base64"));
-    console.log(JSON.stringify(results));
+    }, `data:text/javascript;base64,${Buffer.from(await bundle.outputs[0].text()).toString("base64")}`);
+    process.stdout.write(`${JSON.stringify(results)}\n`);
     for (const run of results.runs) {
       expect(run.minimum).toBeGreaterThan(0);
       expect(run.fading).toBeLessThan(run.level / 4);
