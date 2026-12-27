@@ -82,19 +82,18 @@ async function manualDay(page: Page, beta: string, db: SQL, id: string) {
   await button("Plant basil").waitFor();
 }
 
-// The previous area may have left any screen open. Use the same tab and a fresh account.
+// Keep the previous area's tab and its unsaved text untouched.
 export const steps: AreaStep[] = [{
   name: "without AI, a saved task and day, then a choice in Privacy",
-  async run({ page, flow, beta, rows, signInManual, signBackIn }) {
-    const leave = async () => {
-      await page.locator("header .exit").click();
-      await page.waitForURL(/\/sign-in/);
-    };
-    await flow("settings");
-    await leave();
-    const id = await signInManual();
-    await manualDay(page, beta, rows, id);
-    await leave();
-    await signBackIn();
+  async run({ page, beta, rows, signInManual }) {
+    const drafts = () => page.locator("textarea").evaluateAll(nodes => nodes.map(node => node.value));
+    const before = await drafts();
+    const { tab, id } = await signInManual();
+    try {
+      await manualDay(tab, beta, rows, id);
+    } finally {
+      await tab.context().close();
+    }
+    expect(await drafts()).toEqual(before);
   },
 }];
