@@ -197,7 +197,7 @@ function JobList() {
     <>
       {gone && (
         <section className="job" ref={target} tabIndex={-1} aria-label="The job you chose">
-          <p>This job no longer exists.</p>
+          <p>This job no longer exists..</p>
         </section>
       )}
       {offline && (
@@ -245,6 +245,7 @@ function JobList() {
                   key={id}
                   id={`plan-${id}`}
                   aria-label={job.goal}
+                  data-chosen={id === chosen || undefined}
                   ref={id === chosen ? target : undefined}
                   tabIndex={-1}
                 >

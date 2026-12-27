@@ -79,3 +79,7 @@
     display: none;
   }
 }
+/* Leave enough scroll room for the last selected job to open in the upper half. */
+.tf[data-tempo-flow] .jobs-layout .job[data-chosen]:last-child {
+  min-block-size: 55dvh;
+}

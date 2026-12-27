@@ -11,7 +11,7 @@ function Finished({ steps }: { steps: PlanStep[] }) {
   return (
     <>
       <Button className="link" aria-expanded={shown} onClick={() => show(!shown)}>
-        Finished · {steps.length}
+        {steps.length} · Finished
       </Button>
       {shown && <ol>{steps.map((step, i) => <li key={i}><bdi>{words(step)}</bdi></li>)}</ol>}
     </>
