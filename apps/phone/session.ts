@@ -21,13 +21,23 @@ export function duplicate(card: Draft, cards: Draft[]) {
   return cards.find(other => other.id !== card.id && other.kind === card.kind &&
     other.status === "accepted" && normalized(other.title) === title)?.title;
 }
+function expired(card: Proposal) {
+  if (card.status !== "pending" || (card.kind !== "block" && card.kind !== "event")) return false;
+  const { startsAtMs, startDate } = card.payload;
+  if (typeof startsAtMs === "number") return startsAtMs < Date.now();
+  // All-day dates have no UTC offset. They remain current through local midnight.
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return typeof startDate !== "string" || !(new Date(startDate + "T00:00") >= today);
+}
+
 function mergeCards(cards: Draft[], incoming: Waiting) {
   const all = new Map(cards.map(card => [card.id,card]));
   for (const card of incoming.proposals) {
     const match = incoming.already?.find(item => item.id === card.id);
     all.set(card.id, {...card, edit:all.get(card.id)?.edit, duplicate:match?.title, twice:match?.twice});
   }
-  return [...all.values()];
+  return [...all.values()].filter(card => !expired(card));
 }
 
 // The server names the earlier title, not its ID. Release only the first
@@ -226,6 +236,10 @@ export function createSession(phone: Phone) {
         card.status !== (action === "undo" ? "accepted" : "pending")) return;
       const area = card.from.area;
       if (area !== "capture" && area !== "coach") return;
+      if (action === "accept" && expired(card)) {
+        update({cards:state.cards.filter(item => !expired(item)), error:"That time has passed. Choose another time."});
+        return;
+      }
       const title = card.edit?.trim();
       if (action === "accept" && ((title !== undefined && !title) || duplicate(card,state.cards))) return;
       return run(async () => {
