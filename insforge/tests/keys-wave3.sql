@@ -246,4 +246,99 @@ begin
     perform pg_temp.ok(false, 'the agent account adds no key');
   exception when insufficient_privilege then null; end;
 end $$;
+
+-- A late refusal of an older Executor grant leaves the newer saved one connected. A refusal of the saved one asks to connect again.
+reset role;
+update auth.users set email_verified=true where id in (:'owner_id',:'other_id');
+update public.account_gate set approval_status='approved' where user_id=:'owner_id';
+set local role project_admin;
+do $$
+declare a uuid := current_setting('test.a')::uuid; client uuid; kept uuid;
+begin
+  insert into public.oauth_clients(issuer,redirect_uri,client_id,key_version,token_endpoint_auth_method,authorization_endpoint,
+      token_endpoint,code_challenge_s256,created_at,updated_at)
+    values('https://grant.example.invalid','https://tempo.example.invalid/grant','grant-client',1,'none',
+      'https://grant.example.invalid/authorize','https://grant.example.invalid/token',true,1,1) returning id into client;
+  insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+    values(a,'executor','connected','https://grant.example.invalid/mcp','https://grant.example.invalid',client,1,1,1) returning id into kept;
+  insert into public.connection_secrets(user_id,connection_id,access_token_cipher,key_version,created_at,updated_at)
+    values(a,kept,'grant-1',1,1,1);
+  perform public.connect_executor(a,'refresh',jsonb_build_object('id',kept,'before','grant-1','sealed','grant-2'));
+  perform public.connect_executor(a,'reauth',jsonb_build_object('id',kept,'before','grant-1'));
+  perform pg_temp.ok((select status='connected' from public.connections where id=kept), 'an older grant changes nothing');
+  perform public.connect_executor(a,'reauth',jsonb_build_object('id',kept,'before','grant-2'));
+  perform pg_temp.ok((select status='needs_reauth' from public.connections where id=kept), 'the saved grant was refused');
+  perform public.connect_executor(a,'refresh',jsonb_build_object('id',kept,'before','grant-2','sealed','grant-3'));
+  assert (select status='connected' from public.connections where id=kept), 'winning refresh';
+  perform public.connect_executor(a,'reauth',jsonb_build_object('id',kept));
+  perform pg_temp.ok((select status='needs_reauth' from public.connections where id=kept), 'an unauthorized answer still asks');
+end $$;
+
+do $$
+declare
+  a uuid := current_setting('test.a')::uuid;
+  b uuid := current_setting('test.b')::uuid;
+  fresh uuid := gen_random_uuid();
+  retired uuid;
+  batch jsonb;
+begin
+  assert (select relrowsecurity from pg_class where oid='public.executor_retired'::regclass);
+  assert not has_table_privilege('authenticated','public.executor_retired','select')
+    and not has_table_privilege('anon','public.executor_retired','select');
+  assert not has_function_privilege('authenticated','public.executor_cleanup(text,jsonb)','execute');
+  insert into public.oauth_pending(user_id,provider,state_hash,key_version,issuer,resource,redirect_uri,client_row_id,
+    return_to,expires_at,used_at,created_at,updated_at)
+    select a,provider,repeat('a',64),1,issuer,mcp_url,'https://tempo.example.invalid/grant',client_row_id,
+      'settings',9000000000000,1,1,1 from public.connections where user_id=a and deleted_at is null;
+  retired := (public.connect_executor(a,'commit',jsonb_build_object('hash',repeat('a',64),'id',fresh,'sealed','grant-4'))->>'retired')::uuid;
+  assert (select sealed='grant-3' and user_id=a from public.executor_retired where id=retired);
+  assert public.connect_executor(a,'read','{}')->>'sealed'='grant-4';
+  update public.account_gate set approval_status='pending',legacy_convex_id='agent:'||b where user_id=b;
+  begin
+    perform public.connect_executor(b,'disconnect','{}');
+    raise exception 'agent exception';
+  exception when insufficient_privilege then null; end;
+  update public.account_gate set approval_status='approved' where user_id=b;
+  assert public.connect_executor(b,'disconnect','{}')->>'retired' is null;
+  assert public.connect_executor(a,'read','{}')->>'sealed'='grant-4';
+  batch := public.executor_cleanup('claim',jsonb_build_object('first',retired));
+  assert batch#>>'{rows,0,sealed}'='grant-3' and batch#>>'{rows,0,current}'='grant-4';
+  assert (select tries=1 and next_try>now() from public.executor_retired where id=retired);
+  perform public.executor_cleanup('finish',jsonb_build_object('ids',jsonb_build_array(retired)));
+  assert not exists(select from public.executor_retired where id=retired);
+  update public.account_gate set approval_status='revoked' where user_id=a;
+  begin
+    perform public.connect_executor(a,'read','{}');
+    raise exception 'unexpected read';
+  exception when insufficient_privilege then null; end;
+  retired := (public.connect_executor(a,'disconnect','{}')->>'retired')::uuid;
+  assert (select sealed='grant-4' from public.executor_retired where id=retired);
+  update public.account_gate set approval_status='pending' where user_id=a;
+  assert public.connect_executor(a,'disconnect','{}')->>'retired' is null;
+  update public.account_gate set approval_status='approved' where user_id=a;
+  begin
+    perform public.connect_executor(a,'refresh',jsonb_build_object('id',fresh,'before','grant-4','sealed','later'));
+    raise exception 'disconnected refresh';
+  exception when no_data_found then null; end;
+  assert public.connect_executor(a,'read','{"confirm":true}')->>'sealed' is null;
+  update public.executor_retired set created_at=clock_timestamp()-interval '24 hours' where id=retired;
+  insert into public.executor_retired(user_id,sealed) select a,'demo' from generate_series(1,5);
+  assert jsonb_array_length(public.executor_cleanup('claim','{}')->'rows')=3;
+  assert not exists(select from public.executor_retired where id=retired);
+end $$;
+
+reset role;
+do $$
+declare person uuid; link uuid;
+begin
+  insert into auth.users(email) values('removed-executor@example.invalid') returning id into person;
+  insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
+    select person,'executor','connected','https://grant.example.invalid/mcp',issuer,id,1,1,1
+    from public.oauth_clients where client_id='grant-client' returning id into link;
+  insert into public.connection_secrets(user_id,connection_id,access_token_cipher,key_version,created_at,updated_at)
+    values(person,link,'removed',1,1,1);
+  delete from auth.users where id=person;
+  assert not exists(select from auth.users where id=person);
+  assert (select count(*)=1 from public.executor_retired where user_id=person and sealed='removed');
+end $$;
 rollback;

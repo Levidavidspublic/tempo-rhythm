@@ -6,11 +6,23 @@ export LC_ALL=C
 unset PGHOSTADDR PGSERVICE
 export PATH="${PG_BIN:-/usr/lib/postgresql/16/bin}:$PATH"
 export PGPORT="${TEMPO_WALK_PG_PORT:-55578}" PGUSER=postgres PGDATABASE=postgres
-PGHOST=$(mktemp -d)
+tmp_root=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
+readonly tmp_root
+cleanup() {
+  local status=$?
+  if [[ -n ${PGHOST:-} && $PGHOST == "$tmp_root"/tempo.?????????? && ${PGHOST%/*} == "$tmp_root" ]]; then
+    if [[ ! -f $PGHOST/data/postmaster.pid ]] || pg_ctl -D "$PGHOST/data" -m fast -w stop >/dev/null; then
+      rm -rf -- "$PGHOST" || :
+    fi
+  fi
+  exit "$status"
+}
+PGHOST=$(mktemp -d "$tmp_root/tempo.XXXXXXXXXX")
+trap cleanup EXIT
+readonly PGHOST
 export PGHOST
 initdb -U postgres -A trust -E UTF8 -D "$PGHOST/data" >/dev/null
 pg_ctl -D "$PGHOST/data" -o "-h '' -k $PGHOST -p $PGPORT" -l "$PGHOST/server.log" -w start >/dev/null
-trap 'pg_ctl -D "$PGHOST/data" -m fast stop >/dev/null' EXIT
 
 sql() { psql -X -qAt -v ON_ERROR_STOP=1 "$@"; }
 migrate() { sql -1 -c 'set role project_admin' -f "$1" >/dev/null 2>"$PGHOST/out" || { cat "$PGHOST/out"; exit 1; }; }

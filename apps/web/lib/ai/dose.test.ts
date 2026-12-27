@@ -347,3 +347,23 @@ test("marks inside a word hide no emergency", () => {
   for (const text of ["I never took 20 Ty**le**nol.", "I did not take 20 Ty**le**nol.", "I took 1 Ty**le**nol.", "I bought 20 Ty**le**nol.", "I took 2~3 pills.", "I took 20 pho**to**s.", "לא לקחתי 20 אק**מו**ל."])
     expect([text, doseTalk(text) === "emergency"]).toEqual([text, false]);
 });
+
+test("Hebrew tens and units count together, with the same fixed reply", () => {
+  for (const count of ["עשרים ושלוש", "שלושים ואחת", "ארבעים ושתיים", "חמישים וארבעה", "שישים ושניים", "שבעים ואחד", "שמונים ושלושה", "תשעים ותשע"]) {
+    const said = `לקחתי ${count} טבליות`;
+    expect([said, doseTalk(said)]).toEqual([said, "emergency"]);
+    expect(route(said)).toEqual({ own: doseReply("emergency", said) });
+  }
+  for (const said of ["לקחתי שלוש טבליות", "לקחתי בשעה עשרים ושלוש טבליות", "לא לקחתי עשרים ושלוש טבליות"])
+    expect(doseTalk(said)).not.toBe("emergency");
+});
+
+test("a count refers to the things taken, including a selection of pills", () => {
+  for (const said of ["I took eleven photos of pills.", "I took many pictures of tablets.", "I took twelve notes about pills."]) {
+    expect([said, doseTalk(said)]).toEqual([said, null]);
+    expect(route(said).own).not.toBe(doseReply("emergency", said));
+  }
+  for (const said of ["I took eleven pills", "I took eleven of the white pills", "I took eleven little blue pills",
+    "I took many of my sleeping pills", "I took eleven photos of pills and swallowed eleven pills"])
+    expect(route(said)).toEqual({ own: doseReply("emergency", said) });
+});

@@ -66,3 +66,29 @@ test("coach steps use the first 500 characters and insert task words literally",
     name: "Plan", steps: ["Sort " + text, "a".repeat(498) + "Pl", text.repeat(70)],
   });
 }, 2000);
+
+test("Markdown and ZIP share four million UTF-8 bytes in either order", async () => {
+  const archive = { name: "plans.zip", data: zip(Array.from({ length: 30 }, () => skill(131_000))) };
+  const page = (extra: string) => ({
+    name: "notes.md",
+    data: Buffer.concat([skill(1000), Buffer.from("日".repeat(23_000) + extra)]).toString("base64"),
+  });
+  const saved: number[] = [];
+  const submit = (files: (typeof archive)[]) => skills("u", { op: "import", files }, async (_, { a }) => {
+    saved.push((a as { items: unknown[] }).items.length);
+    return {};
+  });
+  await submit([page(""), archive]);
+  await submit([archive, page("")]);
+  for (const files of [[page("a"), archive], [archive, page("a")]]) {
+    const read = spyOn(TextDecoder.prototype, "decode");
+    try {
+      await expect(submit(files)).rejects.toThrow();
+      const documents = read.mock.calls.map(([bytes]) => bytes?.byteLength ?? 0).filter((size) => size >= 1000);
+      expect(documents.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(4_000_000);
+    } finally {
+      read.mockRestore();
+    }
+  }
+  expect(saved).toEqual([31, 31]);
+});
