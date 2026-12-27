@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "bun run build && electron .",
-    "test": "bun test test",
+    "test": "bun test test/capture.test.ts && bun test test/contract.test.ts && bun test test/delivery.test.ts && bun test test/packaging.test.ts && bun test test/restart.test.ts && bun test test/shell.test.ts && bun test test/updates.test.ts && bun test test/urls.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
     "dist:win": "bun run build && electron-builder --win nsis --x64 --arm64 --config win/electron-builder.yml --publish never",
