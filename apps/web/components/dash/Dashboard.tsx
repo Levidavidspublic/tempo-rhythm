@@ -125,7 +125,7 @@ function Board() {
   const view = useFlow();
   const { mock, uid } = view;
   const [opened] = useState(Date.now);
-  const [layout, set] = useState(initial);
+  const [layout, set] = useState<typeof initial | null>(null);
   const [phase, change] = useState<
     "opening" | "ready" | "saving" | "saved" | "error" | "retrying" | "closed"
   >("opening");
@@ -146,7 +146,7 @@ function Board() {
     return true;
   }, []);
   const jobs = useJobs(
-    layout.cards.some((id) => id === "jobs" || id === "review"),
+    layout?.cards.some((id) => id === "jobs" || id === "review") ?? false,
     refused
   );
   useEffect(() => {
@@ -191,6 +191,7 @@ function Board() {
     }
   }
   function shift(index: number, step: 1 | -1) {
+    if (!layout) return;
     const id = layout.cards[index];
     const next = index + step;
     focus.current =
@@ -205,25 +206,33 @@ function Board() {
   if (phase === "closed") return <output>Sign in again to open your dashboard.</output>;
   if (phase === "opening") return <output>Opening your dashboard…</output>;
   const blocked = phase === "error" || phase === "retrying";
-  return (
-    <>
-      {blocked && (
-        <div role="alert">
+  const feedback = blocked && (
+    <div role="alert">
+      {layout ? (
+        <>
           <p>Your last change may not have been saved.</p>
           <p>Check the saved layout before trying again.</p>
-          <Button
-            id="dash-reload"
-            aria-disabled={phase === "retrying"}
-            onClick={() => {
-              if (phase === "retrying") return;
-              change("retrying");
-              retry((n) => n + 1);
-            }}
-          >
-            {phase === "retrying" ? "Loading…" : "Reload layout"}
-          </Button>
-        </div>
+        </>
+      ) : (
+        <p>We couldn’t open your dashboard.</p>
       )}
+      <Button
+        id="dash-reload"
+        aria-disabled={phase === "retrying"}
+        onClick={() => {
+          if (phase === "retrying") return;
+          change("retrying");
+          retry((n) => n + 1);
+        }}
+      >
+        {phase === "retrying" ? "Loading…" : "Reload layout"}
+      </Button>
+    </div>
+  );
+  if (!layout) return feedback;
+  return (
+    <>
+      {feedback}
       <fieldset disabled={phase === "saving" || blocked} aria-label="Dashboard layout">
         <div className="grid items-end gap-3 md:grid-cols-2">
           <Select
