@@ -30,7 +30,7 @@ test("Listen tap, replay, stop, revision switch and removal",async()=>{
  window.addEventListener("remove",()=>show(null));
  show("1");
  `);
- const bundle=await build({entrypoints:[entry],target:"browser",define:{"process.env.NODE_ENV":'"production"'}});
+ const bundle=await build({entrypoints:[entry],format:"iife",target:"browser",define:{"process.env.NODE_ENV":'"production"'}});
  expect(bundle.success).toBe(true);
  const browser=await launchChrome({headless:true});
  try{
