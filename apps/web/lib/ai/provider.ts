@@ -166,6 +166,31 @@ function retryable(e: ProviderError): boolean {
 
 type Sent = { ok: true; json: unknown } | { ok: false; error: ProviderError; detail: string };
 
+// Count bytes as they arrive, including for responses without a length header.
+const MAX_REPLY_BYTES = 5 * 1024 * 1024;
+async function readReply(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let left = response.ok ? MAX_REPLY_BYTES : 2048;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      if (value.byteLength > left || (!response.ok && value.byteLength === left)) {
+        void reader.cancel().catch(() => {});
+        if (response.ok) throw new ProviderError("bad_response");
+        return text + decoder.decode(value.subarray(0, left));
+      }
+      left -= value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function postOnce(
   deps: ProviderDeps,
   ep: Endpoint,
@@ -196,11 +221,11 @@ async function postOnce(
       cache: "no-store",
     });
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
+      const detail = await readReply(res).catch(() => "");
       return { ok: false, error: errorFor(res.status), detail: detail.slice(0, 500) };
     }
     try {
-      return { ok: true, json: await res.json() };
+      return { ok: true, json: JSON.parse(await readReply(res)) };
     } catch (e) {
       // Stopped, or too slow, in the middle of the answer.
       if (ctrl.signal.aborted) throw e;

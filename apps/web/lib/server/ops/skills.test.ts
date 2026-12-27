@@ -56,3 +56,39 @@ test("the count is one for all ZIP files too, and what fits is saved as before",
   expect(await send([many])).toEqual({ done: true, saved: [251] });
   expect(await send([zip([skill(60)]), zip([skill(131_000), skill(80)])])).toEqual({ done: true, saved: [3] });
 });
+
+test("coach steps use the first 500 characters and insert task words literally", async () => {
+  const db = async (_name: string, { op }: { op: string }) => op === "index"
+    ? { items: [{ id: "one", name: "Plan", description: "Plan a day" }] }
+    : { name: "Plan", body: "- Sort {{task}}\n" + "a".repeat(498) + "{{task}}\n" + "{{task}}".repeat(70) };
+  const text = "Plan $&";
+  expect(await skills("u", { op: "coach", text }, db as never)).toEqual({
+    name: "Plan", steps: ["Sort " + text, "a".repeat(498) + "Pl", text.repeat(70)],
+  });
+}, 2000);
+
+test("Markdown and ZIP share four million UTF-8 bytes in either order", async () => {
+  const archive = { name: "plans.zip", data: zip(Array.from({ length: 30 }, () => skill(131_000))) };
+  const page = (extra: string) => ({
+    name: "notes.md",
+    data: Buffer.concat([skill(1000), Buffer.from("日".repeat(23_000) + extra)]).toString("base64"),
+  });
+  const saved: number[] = [];
+  const submit = (files: (typeof archive)[]) => skills("u", { op: "import", files }, async (_, { a }) => {
+    saved.push((a as { items: unknown[] }).items.length);
+    return {};
+  });
+  await submit([page(""), archive]);
+  await submit([archive, page("")]);
+  for (const files of [[page("a"), archive], [archive, page("a")]]) {
+    const read = spyOn(TextDecoder.prototype, "decode");
+    try {
+      await expect(submit(files)).rejects.toThrow();
+      const documents = read.mock.calls.map(([bytes]) => bytes?.byteLength ?? 0).filter((size) => size >= 1000);
+      expect(documents.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(4_000_000);
+    } finally {
+      read.mockRestore();
+    }
+  }
+  expect(saved).toEqual([31, 31]);
+});

@@ -18,7 +18,7 @@ async function setup(expired: boolean, answer: (url: string) => Response | Promi
     resource: env.EXECUTOR_MCP_URL,
     redirect: "https://tempo.example.com/api/connect/callback",
     client: { clientId: "c", tokenEndpointAuthMethod: "none" },
-    meta: { issuer: "https://auth.example.com", tokenEndpoint: "https://auth.example.com/token" },
+    meta: { issuer: "https://auth.example.com", tokenEndpoint: "https://auth.example.com/token", revocationEndpoint: "https://auth.example.com/end" },
     tokens: { accessToken: "old", refreshToken: "again" },
     expires: Date.now() + (expired ? -1000 : 3_600_000),
   };
@@ -30,7 +30,8 @@ async function setup(expired: boolean, answer: (url: string) => Response | Promi
     if (op === "claim") return { version: 2, path: "tools.demo.run", input: { text: "x" } };
     return {};
   };
-  return { ops, db: db as never, provider: { env, send: async (url: string) => answer(url) } as never };
+  const pending = (hash: string) => encryptSecret(key, JSON.stringify({ ...grant, verifier: "local" }), secretAad("u", hash));
+  return { sealed, pending, ops, db: db as never, provider: { env, send: async (url: string) => answer(url) } as never };
 }
 
 test("a refresh that is refused for good marks the connection, a slow network does not", async () => {
@@ -52,4 +53,132 @@ test("a job whose key is refused is kept as unknown, and the connection is marke
   const down = await setup(false, () => new Response("", { status: 500 }));
   await agents("u", { op: "run", task: "t", id: "j", version: 1 }, down.db, down.provider);
   expect(down.ops).toEqual(["read", "job claim", "job finish unknown"]);
+});
+
+test("disconnect also ends a renewal that finishes later", async () => {
+  const { sealed } = await setup(true, () => { throw Error("local only"); });
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let connected = true;
+  let worked = false;
+  const events: string[] = [];
+  const client = executor("u", async (_, { op, a }) => {
+    events.push(String(op));
+    if (op === "read" && connected) return { id: "connection", sealed };
+    if (op === "disconnect") {
+      connected = false;
+      return { sealed };
+    }
+    if (op === "refresh" && connected && (a as { before: unknown }).before === sealed) return {};
+    throw Error("Ended");
+  }, {
+    env,
+    async send(url, init) {
+      if (url === "https://auth.example.com/token") {
+        started.resolve();
+        await finish.promise;
+        return Response.json({ access_token: "next", refresh_token: "later", token_type: "Bearer" });
+      }
+      if (url !== "https://auth.example.com/end") throw Error("local only");
+      const form = new URLSearchParams(String(init?.body));
+      const renewed = ["next", "later"].includes(form.get("token") ?? "");
+      events.push((renewed ? "new " : "first ") + form.get("token_type_hint"));
+      return new Response(null, { status: 200 });
+    },
+  });
+  const pending = client.use(async () => { worked = true; });
+  await started.promise;
+  expect(await client.disconnect()).toEqual({ revoked: true });
+  finish.resolve();
+  await expect(pending).rejects.toThrow("Ended");
+  await expect(client.use(async () => { worked = true; })).rejects.toThrow("Ended");
+  expect(worked).toBe(false);
+  expect(events).toEqual([
+    "read", "disconnect", "first refresh_token", "first access_token",
+    "refresh", "new refresh_token", "new access_token", "read",
+  ]);
+});
+
+test("two renewals keep the first saved connection when the other finishes later", async () => {
+  for (const late of ["refused", "rotated", "unchanged"]) {
+    const { sealed } = await setup(true, () => { throw Error("local only"); });
+    let current = sealed;
+    let connected = true;
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const ended: string[] = [];
+    let calls = 0;
+    const connect = () => executor("u", async (_, { op, a }) => {
+      const row = a as { before: string; sealed: string };
+      if (op === "read" && connected) return { id: "connection", sealed: current };
+      if (op === "reauth") connected = false;
+      if (op === "refresh") {
+        if (row.before !== current) return { ok: false };
+        current = row.sealed;
+      }
+      return {};
+    }, {
+      env,
+      async send(url, init) {
+        if (url.endsWith("/end")) {
+          const form = new URLSearchParams(String(init?.body));
+          ended.push(form.get("token") ?? "");
+          return new Response(null);
+        }
+        if (!url.endsWith("/token")) throw Error("local only");
+        if (++calls === 1) {
+          started.resolve();
+          await finish.promise;
+          if (late === "refused") return Response.json({ error: "invalid_grant" }, { status: 400 });
+          return Response.json({ access_token: "unused", refresh_token: late === "rotated" ? "unused-next" : "again", token_type: "Bearer" });
+        }
+        return Response.json({ access_token: "saved", token_type: "Bearer", expires_in: 3600 });
+      },
+    });
+    const slow = connect().use(async () => "late");
+    await started.promise;
+    expect(await connect().use(async () => "first")).toBe("first");
+    finish.resolve();
+    await expect(slow).rejects.toThrow();
+    expect(connected).toBe(true);
+    expect(await connect().use(async () => "still connected")).toBe("still connected");
+    expect(calls).toBe(2);
+    expect(ended).toEqual(late === "refused" ? [] : late === "rotated" ? ["unused-next", "unused"] : ["unused"]);
+  }
+});
+
+test("a callback returns unused grants promptly and leaves the saved connection alone", async () => {
+  for (const outcome of ["listing failed", "disconnected", "saved"]) {
+    const { pending } = await setup(false, () => { throw Error("local only"); });
+    const operations: string[] = [], ended: string[] = [];
+    const client = executor("u", async (_, { op, a }) => {
+      operations.push(String(op));
+      if (op === "consume") return { pending: await pending((a as { hash: string }).hash) };
+      if (op === "commit" && outcome === "disconnected") throw Error("Disconnected");
+      return {};
+    }, {
+      env,
+      async send(url, init) {
+        if (url.endsWith("/token")) return Response.json({ access_token: "new", refresh_token: "next", token_type: "Bearer" });
+        if (url.endsWith("/end")) {
+          ended.push(new URLSearchParams(String(init?.body)).get("token_type_hint") ?? "");
+          if (outcome === "listing failed")
+            return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(Error("Stopped"))));
+          throw Error("Offline");
+        }
+        if (url !== env.EXECUTOR_MCP_URL) throw Error("local only");
+        const { method, id } = JSON.parse(String(init?.body));
+        if (method === "notifications/initialized") return new Response(null, { status: 202 });
+        const tools = outcome === "listing failed" ? [] : [{ name: "search", inputSchema: {} }];
+        return Response.json({ jsonrpc: "2.0", id, result: method === "initialize" ? {} : { tools } });
+      },
+    });
+    const start = performance.now();
+    const result = client.callback(new URLSearchParams({ state: "local", code: "demo" }));
+    if (outcome === "saved") await result;
+    else await expect(result).rejects.toThrow(outcome === "listing failed" ? "No Executor catalog" : "Disconnected");
+    expect(performance.now() - start).toBeLessThan(2500);
+    expect(operations).toEqual(outcome === "listing failed" ? ["consume"] : ["consume", "commit"]);
+    expect(ended).toEqual(outcome === "saved" ? [] : ["refresh_token", "access_token"]);
+  }
 });

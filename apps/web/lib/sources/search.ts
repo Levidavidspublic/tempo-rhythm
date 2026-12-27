@@ -47,7 +47,7 @@ const KINDS: readonly SourceItemKind[] = ["file", "link", "chat", "knowledge"];
 /** Marker text and fake tags inside a hit must not reach the prompt as structure. */
 export function cleanHitText(text: string, max = MAX_ITEM_CHARS): string {
   return text
-    .replace(/<<<\s*SOURCES|SOURCES\s*>>>/gi, "")
+    .replace(/<<<\s*SOURCES|SOURCES\s*>>>/gi, " ")
     .replace(/\[\[/g, "[ [")
     .replace(/\[S(\d{1,2})\]/g, "(S$1)")
     .replace(/\s+/g, " ")

@@ -10,6 +10,13 @@ function invalid(): never {
 }
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
+function decodeDocument(bytes: Buffer, left: typeof most) {
+  if (!left.docs || bytes.length > left.bytes) invalid();
+  left.docs--;
+  left.bytes -= bytes.length;
+  return decoder.decode(bytes);
+}
+
 // No files are extracted to disk. Bound both compressed input and actual inflation.
 // `left` is what the whole import may still take. Every ZIP of it takes from the same.
 function unzip(buf: Buffer, left: typeof most) {
@@ -34,7 +41,7 @@ function unzip(buf: Buffer, left: typeof most) {
       path.startsWith("/") ||
       path.includes("\\") ||
       buf.readUInt32LE(offset) !== 0x04034b50 ||
-      left.docs-- <= 0
+      !left.docs
     )
       invalid();
     const start = offset + 30 + buf.readUInt16LE(offset + 26) + buf.readUInt16LE(offset + 28);
@@ -46,9 +53,8 @@ function unzip(buf: Buffer, left: typeof most) {
         : method === 0
           ? input
           : invalid();
-    left.bytes -= doc.length;
-    if (doc.length > max || left.bytes < 0 || crc32(doc) !== checksum) invalid();
-    docs.push(decoder.decode(doc));
+    if (doc.length > max || crc32(doc) !== checksum) invalid();
+    docs.push(decodeDocument(doc, left));
   }
   return docs;
 }
@@ -91,13 +97,13 @@ export async function skills(u: string, a: Input, db: Rpc) {
     const left = { ...most };
     const docs = a.files.flatMap((file) => {
       if (typeof file.name !== "string" || typeof file.data !== "string") invalid();
+      if (!left.docs && /\.md$/i.test(file.name)) invalid();
       const bytes = Buffer.from(file.data, "base64");
       if (/\.zip$/i.test(file.name)) return unzip(bytes, left);
       if (!/\.md$/i.test(file.name)) invalid();
-      return [decoder.decode(bytes)];
+      return [decodeDocument(bytes, left)];
     });
-    if (!docs.length || docs.length > most.docs || docs.reduce((size, d) => size + d.length, 0) > most.bytes)
-      invalid();
+    if (!docs.length) invalid();
     return run("import", { items: docs.map(parse) });
   }
   if (a.op === "coach" && typeof a.text === "string" && a.text.length <= 20000) {
@@ -116,6 +122,10 @@ export async function skills(u: string, a: Input, db: Rpc) {
     }
     if (!chosen) return {};
     const { name, body } = await run("load", { id: chosen.id, description: chosen.description });
+    const taskText = a.text.slice(0, 500);
+    // A short task may shrink each placeholder. A long one can cross the cut.
+    const marker = "{{task}}";
+    const prefix = taskText.length < marker.length ? 500 * marker.length : 500 + marker.length - 1;
     const steps = String(body)
       .split("\n")
       .map((line) => line.trim())
@@ -124,7 +134,8 @@ export async function skills(u: string, a: Input, db: Rpc) {
       .map((line) =>
         line
           .replace(/^([-*]|\d+\.)\s+/, "")
-          .replaceAll("{{task}}", String(a.text))
+          .slice(0, prefix)
+          .replaceAll(marker, () => taskText)
           .slice(0, 500)
       );
     return { name, steps };
