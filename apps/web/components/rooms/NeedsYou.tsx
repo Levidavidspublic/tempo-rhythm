@@ -2,10 +2,18 @@
 // Needs-you list (contract P15): every card that waits for a yes, across rooms, plus Executor jobs
 // (PR #2331 connect_jobs) in "needs you". Oldest first. A decided card stays with its outcome word
 // until the page is opened again, so the person sees what happened.
+import { Loading, Empty, Problem } from "@/components/flow/ui";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { NeedsYouItem } from "@/lib/rooms/needs-you";
-import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
+import {
+  ApprovalCard,
+  isSettled,
+  type CardOutcome,
+  type Decision,
+  useDecisions,
+} from "./ApprovalCard";
 import { roomsApi } from "./api";
 
 export type NeedsYouViewProps = {
@@ -21,6 +29,7 @@ export type NeedsYouViewProps = {
 export function NeedsYouView(props: NeedsYouViewProps) {
   const { t } = useLocale();
   const { items, state } = props;
+  const first = items.find((item) => !isSettled(props.outcomeOf?.(item)));
   return (
     <div
       data-component="NeedsYou"
@@ -35,18 +44,11 @@ export function NeedsYouView(props: NeedsYouViewProps) {
         </div>
       </header>
       {state === "loading" ? (
-        <output className="tp-small tp-muted" style={{ display: "block" }}>
-          {t("needs.loading")}
-        </output>
+        <Loading>{t("needs.loading")}</Loading>
       ) : state === "error" ? (
-        <div style={{ display: "grid", gap: 8, justifyItems: "start" }}>
-          <p className="tp-small" role="alert" style={{ margin: 0 }}>
-            {t("needs.loadError")}
-          </p>
-          <button type="button" className="tp-btn tp-btn--sm" onClick={props.onRetry}>
-            {t("needs.retry")}
-          </button>
-        </div>
+        <Problem action={{ label: t("needs.retry"), onClick: props.onRetry }}>
+          {t("needs.loadError")}
+        </Problem>
       ) : (
         <>
           {props.jobsError ? (
@@ -55,15 +57,16 @@ export function NeedsYouView(props: NeedsYouViewProps) {
             </output>
           ) : null}
           {items.length === 0 ? (
-            <p className="tp-small tp-muted" style={{ margin: 0 }}>
-              {t("needs.empty")}
-            </p>
+            <Empty>
+              {t("needs.empty")} <Link href="/rooms">All rooms</Link>
+            </Empty>
           ) : (
             <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
               {items.map((item) => (
                 <li key={`${item.kind}:${item.id}`} style={{ minWidth: 0 }}>
                   <ApprovalCard
                     item={item}
+                    primary={item === first}
                     showWhere
                     busy={props.busyOf?.(item) ?? null}
                     outcome={props.outcomeOf?.(item) ?? null}

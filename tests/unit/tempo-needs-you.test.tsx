@@ -501,7 +501,9 @@ describe("P15 cards on screen", () => {
     expect(out).toContain("@coach send the email");
     expect(out).toContain('data-action="approve"');
     expect(out).toContain('data-action="decline"');
-    expect(count(out, "disabled")).toBe(0);
+    // Tailwind includes disabled: variants even on enabled buttons.
+    expect(count(out, 'data-slot="button"')).toBe(2);
+    expect(count(out.replaceAll("disabled:", ""), "disabled")).toBe(0);
   });
 
   test("the buttons wait while the card's own request runs", () => {
@@ -575,6 +577,8 @@ describe("P15 cards on screen", () => {
       })
     );
     expect(count(out, 'data-component="ApprovalCard"')).toBe(2);
+    expect(count(out, 'data-slot="card"')).toBe(1);
+    expect(count(out, 'data-variant="default"')).toBe(1);
     expect(out).toContain('data-kind="job"');
     expect(out).toContain("Task: Pay the rent");
     expect(out).toContain(`href="/rooms/${ROOM}"`);

@@ -1,8 +1,10 @@
 "use client";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useEffect, useState } from "react";
 import { roomsApi } from "./api";
 import { handleFromPath } from "./mention";
-import { Area, Button, Field } from "@/components/flow/ui";
+import { Area, Button, Field, Loading } from "@/components/flow/ui";
 import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { AgentSetup, RoomApp } from "@/lib/rooms/apps";
@@ -108,27 +110,25 @@ export function AgentEditor({
               return (
                 <div key={path} className="line">
                   <strong>{name}</strong>
-                  <label>
-                    <input
-                      type="checkbox"
+                  <Label>
+                    <Checkbox
                       aria-label={`Read ${name}`}
                       checked={!!grant?.read}
                       disabled={!canRead}
-                      onChange={(e) => change(e.target.checked, false)}
+                      onCheckedChange={(on) => change(on === true, false)}
                     />
                     Read
-                  </label>
+                  </Label>
                   {canWrite ? (
-                    <label>
-                      <input
-                        type="checkbox"
+                    <Label>
+                      <Checkbox
                         aria-label={`Write ${name}`}
                         disabled={!grant?.read}
                         checked={!!grant?.write}
-                        onChange={(e) => change(true, e.target.checked)}
+                        onCheckedChange={(on) => change(true, on === true)}
                       />
                       Write
-                    </label>
+                    </Label>
                   ) : (
                     <span>Read only</span>
                   )}
@@ -142,7 +142,7 @@ export function AgentEditor({
           </p>
         </>
       ) : (
-        !error && <output>Loading settings…</output>
+        !error && <Loading rows={2}>Loading settings…</Loading>
       )}
       {error && <p role="alert">{error}</p>}
       <div className="line">

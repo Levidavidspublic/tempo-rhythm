@@ -2,6 +2,9 @@
 // Room brief panel (contract P16, TRD §6.3): the top of a room. Purpose, who does what, decisions,
 // open questions. Tempo fills it after each round; lines Tempo added say so. The person can edit
 // it any time, and their edits always stay.
+import { Button } from "@/components/flow/ui";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { type ReactNode, useId, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -30,18 +33,18 @@ export type RoomBriefViewProps = {
 function FromTempo({ by }: { by: BriefItem["by"] }) {
   const { t } = useLocale();
   if (by !== "auto") return null;
-  return <span className="tp-xs tp-muted">{` · ${t("brief.fromTempo")}`}</span>;
+  return <span className="quiet text-sm">{` · ${t("brief.fromTempo")}`}</span>;
 }
 
 function Block({ title, empty, children }: { title: string; empty: boolean; children: ReactNode }) {
   const { t } = useLocale();
   return (
     <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
-      <h3 className="tp-xs tp-muted" style={{ margin: 0, fontWeight: 600 }}>
+      <h3 className="quiet text-sm" style={{ margin: 0, fontWeight: 600 }}>
         {title}
       </h3>
       {empty ? (
-        <p className="tp-small tp-muted" style={{ margin: 0 }}>
+        <p className="quiet text-sm" style={{ margin: 0 }}>
           {t("brief.empty")}
         </p>
       ) : (
@@ -69,12 +72,11 @@ export function RoomBriefView(props: RoomBriefViewProps) {
   const { brief, draft } = props;
   const field = (key: keyof BriefDraft, label: string, hint: string | null, rows: number) => (
     <div className="tp-field">
-      <label className="tp-label" htmlFor={`${id}-${key}`}>
+      <Label className="tp-label" htmlFor={`${id}-${key}`}>
         {label}
-      </label>
-      <textarea
+      </Label>
+      <Textarea
         id={`${id}-${key}`}
-        className="tp-textarea"
         dir="auto"
         rows={rowsFor(draft?.[key] ?? "", rows)}
         maxLength={key === "purpose" ? 2000 : 8000}
@@ -110,12 +112,10 @@ export function RoomBriefView(props: RoomBriefViewProps) {
     <section
       aria-labelledby={`${id}-title`}
       data-component="RoomBrief"
-      className="tp-card"
       style={{
         display: "grid",
         gap: "var(--tp-space-3, 12px)",
         minWidth: 0,
-        padding: "var(--tp-space-3, 12px)",
       }}
     >
       <div
@@ -128,17 +128,17 @@ export function RoomBriefView(props: RoomBriefViewProps) {
         }}
       >
         <div style={{ display: "grid", gap: 2, minWidth: 0, flex: "1 1 200px" }}>
-          <h2 id={`${id}-title`} className="tp-small" style={{ margin: 0, fontWeight: 600 }}>
+          <h2 id={`${id}-title`} className="sr-only">
             {t("brief.title")}
           </h2>
-          <p className="tp-xs tp-muted" style={{ margin: 0 }}>
+          <p className="quiet text-sm" style={{ margin: 0 }}>
             {t("brief.sub")}
           </p>
         </div>
         {!draft && props.onEdit ? (
-          <button type="button" className="tp-btn tp-btn--sm" onClick={props.onEdit}>
+          <Button type="button" className="text" onClick={props.onEdit}>
             {t("brief.edit")}
-          </button>
+          </Button>
         ) : null}
       </div>
 
@@ -160,21 +160,12 @@ export function RoomBriefView(props: RoomBriefViewProps) {
             </p>
           ) : null}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button
-              type="submit"
-              className="tp-btn tp-btn--primary tp-btn--sm"
-              disabled={props.saving}
-            >
+            <Button type="submit" disabled={props.saving}>
               {props.saving ? t("brief.saving") : t("brief.save")}
-            </button>
-            <button
-              type="button"
-              className="tp-btn tp-btn--ghost tp-btn--sm"
-              onClick={props.onCancel}
-              disabled={props.saving}
-            >
+            </Button>
+            <Button type="button" className="text" onClick={props.onCancel} disabled={props.saving}>
               {t("brief.cancel")}
-            </button>
+            </Button>
           </div>
         </form>
       ) : (

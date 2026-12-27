@@ -594,3 +594,14 @@ test("Saved now survives a change to another field and clears when the texts mat
   const same = briefToDraft(latest);
   expect(rebaseBrief(same, same, latest, again.conflicts).conflicts).toEqual({});
 });
+
+test("multi-field requests read as fields and keep the original input behind the fold", () => {
+  const after = JSON.stringify({ line: "A  B", count: 2, tags: ["spring", "peas"] });
+  const html = renderToStaticMarkup(createElement(ChangePreview, { change: { ...change, after } }));
+  const [preview, exact] = html.split("<details");
+  expect(preview).not.toContain("{");
+  expect(preview).toContain("<strong>line</strong>");
+  expect(preview).toContain("<strong>count</strong>");
+  for (const word of ["line", "A  B", "count", "2", "spring", "peas"]) expect(preview).toContain(word);
+  expect(exact).toContain(after.replaceAll('"', "&quot;"));
+});
