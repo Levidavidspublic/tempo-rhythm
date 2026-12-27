@@ -2,7 +2,7 @@
 
 Approved by the owner: the whole list and its order. This file is the contract. The facts about outside tools come from a study by reading only; nothing was tried. Each is marked CHECK FIRST where a crew must prove it before building on it.
 
-**Read against the code by the lead, 27 December, 16:00.** What the code says otherwise is corrected in section 6, and section 6 wins over the tables. Row numbers 46 to 68 were free and stay.
+**Read against the code by the lead, 27 December. Where the code says otherwise, section 8 corrects it and wins over the tables. Section 8 also says who builds what and the database-step numbers.**
 
 ## 1. The order
 
@@ -111,12 +111,71 @@ How 58 stays right: code works out numbers, order and groups; the model's own an
 
 One small branch, another reviewer, the hourly train, the desktop tester, then preview. The live site only under the six conditions that already stand. After every group the lead writes for the owner, in plain sentences: what he can try, where, and what is not done.
 
+## 6. Added 27 December 16:17, approved by the owner
 
-## 6. What the code says, and who may not run beside whom
+The same rules and the same gate S. Rows 69 to 72 belong to group 1, rows 73 to 76 to group 2, row 77 to group 4. If time is short before 8 January, rows 73 to 76 wait, not the ones above them.
 
-Read at the work branch of 27 December (train 113).
+| Nr | What a person can do afterwards | Smallest version | Done check | Size |
+|---|---|---|---|---|
+| 69 | See the one fact that matters first, and whether Tempo kept to their limits (crew A) | Each job result opens with one line, then each limit the person gave, kept or not kept, in words and a sign. A limit Tempo is unsure about says so | Limit 100, result 130: "over your limit" stands before "finished". A limit said unclearly: Tempo asks, it does not tick it | S |
+| 70 | Say "less", "more" or "quiet until Monday" (crew A) | Off, few, normal, and a quiet-until date, by words or in Settings. The person can name things that always come through | Set "off", start three messages: none comes, all three wait in the app. The named one still comes. Monday: back to normal | S |
+| 71 | Clear an old thing with "Already done" or "Not mine any more" (crew A) | Two buttons on each message, with Undo | Tap one: its follow-ups and repeats stop. Undo: they are back | S |
+| 72 | Park a side thought and stay where they were (crew A) | One button during a task. The evening mode shows what was parked, with keep or drop | Park one in the middle of a task: the same step and timer are there. In the evening it shows | S |
+| 73 | Get one small step when a job is stuck (crew A) | A "Your turn" card for each blocked job: one step, with the link, words and details ready. "Done" and "Still stuck" | Block a test job: one step shows. "Done": the job goes on. "Still stuck": a smaller step, not the same one again | M |
+| 74 | Be ready before an appointment (crew A) | A card one hour before: why, what to bring, what to ask, when to leave. Only from the event and the person's own Tempo data. An unknown thing stays empty | A test event: the card comes in time and each fact names its source. No address: Tempo asks for the travel time | M |
+| 75 | Send a link, a text or a picture to Tempo and get a short task (crew B) | Paste on the web first, the phone's share menu with row 66. One task, one first step, waits for a yes | A picture of a made-up letter gives the right date and one step. An unclear date: Tempo asks | M |
+| 76 | Answer the morning message, and the plan changes (crew A) | Email answers, three actions only: done, move, smaller step | Each answer changes the right task once and sends one line back, with a way to undo it. A forged sender, a second copy and an old message change nothing. Nothing private is in the mail | M |
+| 77 | Let a trusted person see only what they choose | Later, and only after its own security look. One task or goal, view only, an end date, a stop button. Never mood, health or missed things | A second account sees that one thing and nothing else. Stop: access ends at once | L |
 
-### Corrections
+Row 76 opens a new door into Tempo, so its security look comes before preview, not after.
+
+## 7. What Muse, Perplexity and Headspace teach us (27 December, 16:40)
+
+Seen as pictures on Mobbin: all Muse flows there, and a selection of Perplexity and Headspace. Ideas only: no words, art, characters, layout or colours of theirs. The look stays white and indigo. **Never a model, by the owner's decision: Slack, Pipedrive, Toggl Track.** Slack above all: many channels, counters and unread marks are the opposite of what Tempo wants.
+
+### 7a. Four new rows
+
+| Nr | What a person can do afterwards | Smallest version | Done check | Size |
+|---|---|---|---|---|
+| 78 | Get the whole day on one page, to read, hear or print (group 2, crew A) | Made from Tempo's own data: the first step, fixed times, near deadlines, one thing that can wait. Off until wanted. If the day changes later, one message, not many | A test day: one printed A4 page, nothing cut off. Read aloud works. Move an event after it was made: one message says what changed. A day with nothing in it says so kindly | M |
+| 79 | Take a pause of one to three minutes, or say "something is on my mind" (group 2, crew C) | A breathing pause that also works with sound off and with motion off, and a talk with one question at a time, by voice or typing. Ends with "back to where I was" | Start it during a task: the same step waits afterwards. A crisis sentence takes the crisis path at once. Nothing from the talk goes into Memory without a yes. No score, no name for a feeling the person did not give, never called therapy | M |
+| 80 | Work with a calm sound (group 3, crew C) | Three sounds made by code in the browser (brown, pink, rain-like), a volume, an end time | Plays 25 minutes without a gap, fades out, stops when the voice talks and comes back. No file from outside, no claim that it helps attention | S |
+| 81 | Tell Tempo how to work in one project (group 3, crew B) | A project has its own short instructions, files and links. The coach uses them there and nowhere else | Project A says "explain in simple steps". Ask the same in A and in B: only A follows it. A file in A is never quoted in B. An instruction hidden in a file is not obeyed | M |
+
+### 7b. Better versions of rows we already have
+
+| Row | Add this | Seen in |
+|---|---|---|
+| 6, first five minutes | Tempo speaks first and asks one short thing at a time. Before it starts it says in three lines what it can do, that it can be wrong, and that the person decides. Connecting an app is an offer for later, never a gate | [Muse, first words](https://mobbin.com/flows/521dff1d-eb2c-4671-93c6-0783820a43b0), [what to know](https://mobbin.com/screens/6f49da05-5008-414f-9614-29f5486eb7ae) |
+| 7 and 29, memory | After bringing things in, Tempo says what it kept and what it left out. Two clear parts: how Tempo behaves, and what it knows | [Muse, import](https://mobbin.com/flows/4303b196-3410-46b5-b190-4eedf85fa738) |
+| 18, Today | A short path of at most three things, each with a rough length. The present one is big, the rest are thin lines, the done ones fold away. No numbers of other people, no counter | [Headspace, today](https://mobbin.com/screens/7353d7b5-887e-40a3-8cd5-f04fd2ebc28c) |
+| 47 and 48, voice | One "Talk" button, always in the same place beside the message box. After the first talk one question: "start with voice next time?" | [Headspace, voice](https://mobbin.com/flows/9ea260a2-ba34-410f-82f8-1bd547c60379) |
+| 54, goals | After saving: one small first step, then "remind you, or will you tell me?". A new goal close to an old one: "new, or part of that one?". Each goal has a plain history. No reminder is a good answer, not a gap | [Muse, goal](https://mobbin.com/flows/5aaa272c-b4a4-4337-a378-ba9e9e551158), [goal page](https://mobbin.com/flows/9bc25b7f-6192-426c-8e45-84300a832d86) |
+| 56, what Tempo did | Working, waiting for you, done, not done. A job that failed says first what did NOT happen, then what is still the same, then one next step | [Muse, not done](https://mobbin.com/screens/f9bbaa38-6d3e-41ae-ae2a-3c24df226aa4) |
+| 58, lessons | "Teach me this step by step" also works on a picture of any screen or page | [Perplexity](https://mobbin.com/screens/c66ae9b6-3348-48a6-a712-69020c975f9a) |
+| 64, repeating jobs and ideas | Each job has one page: what it does, what it never does, the next time, the last results, off. Each idea shows what it would switch on before the yes | [Muse, idea](https://mobbin.com/flows/6ad9da4f-d13f-4a28-9fc4-5b78cfb4ad93), [runs](https://mobbin.com/screens/e48840d2-37e8-47da-94f2-eb02cac09652) |
+| 66, phone | Widgets: talk, empty your head, the one next step. After the main screens | [Muse, widgets](https://mobbin.com/screens/ed8c24d9-3738-432e-9d7f-6b778bba6aeb) |
+| 72, side thought | A side talk is kept apart from the main talk and is easy to throw away | [Muse, side chat](https://mobbin.com/flows/5fa848bb-b2f2-4910-af81-0e88fd497c4c) |
+| all questions from Tempo | A few things to tap, always "Skip" and always room for own words. Perplexity asks two at once; Tempo asks one | [Perplexity, question](https://mobbin.com/screens/f721480e-fc00-48b9-b7c8-230aa6a526a2) |
+| all finished jobs | One quiet line above the message box that opens the result. No red dot | [Perplexity, done](https://mobbin.com/screens/cd6ffcf2-6ec4-4954-92f5-ee98ea1e3a16) |
+
+### 7c. What not to take
+
+- **Machine words.** Muse shows file names, codes and search terms to the person. In Tempo no screen shows a file path, a code or a tool name. The technical steps are one press deeper, for those who want them.
+- **Long grey answers in the chat.** Tempo opens with the one fact that matters (row 69) and folds the rest.
+- **A feed to scroll, streaks, a stress score, "407 people are doing this", red dots, a bar that shows how much of the plan is used up.**
+- Buying, a wallet, and keeping passwords for other sites.
+
+### 7d. If time is short
+
+Row 78 and the additions to rows 6, 18, 54 and 56 come first: they change what a person feels on day one. Additions to a row that is nearly finished become a small follow-up; nobody starts a finished screen again for them. Rows 79 to 81 may wait for the second stage.
+
+
+## 8. What the code says, and who builds what (the lead's operational layer)
+
+Read at the work branch of 27 December. This section is the lead's, not the contract's; it never changes a done check, only how the work is run.
+
+### Corrections (unchanged from the first read)
 
 | Row | The contract said | The code says, so this counts |
 |---|---|---|
@@ -124,12 +183,17 @@ Read at the work branch of 27 December (train 113).
 | 47 | Turn speech into text on DeepInfra | No code for this exists yet. It needs its own kind of cost in the AI budget (per minute of sound), before the first real call. The sound itself is private: the page that says where words go must name it too |
 | 48 | The old call moved off Convex | The call lives in `components/coach/voice/**` and `lib/voice-*.ts`, but only the old Coach screen opens it (`components/coach/CoachChat.tsx`), and its server half is in `convex/voice.ts`, which is read-only. So: new server parts on InsForge, the present browser parts kept, and a door from the present Coach. The table of voice leases exists already |
 | 51 | The cards that exist today, moved out of `Explore.tsx` | True (`Study`, `components/flow/Explore.tsx`), but a rating is only kept until the page closes, and all cards stand on one page. Ratings and dates need a table of their own |
-| 52 | PDF and Word | `lib/sources/extract.ts` refuses both on purpose: no reader has passed the licence rule. The licence check is therefore the first step. Text over 2,000 pieces is cut without a word, as the contract says (`lib/sources/chunk.ts`). Uploads stop at 10 MB |
+| 52 | PDF and Word | `lib/sources/extract.ts` refuses both on purpose: no reader has passed the licence rule. The licence check is therefore the first step. Text over 2,000 pieces is cut without a word (`lib/sources/chunk.ts`). Uploads stop at 10 MB |
 | 54 | Three active goals at most | Nothing limits goals today. Goals somebody already has stay as they are; the limit counts only for goals with a next step |
 | 56 | Joins on Activity | The present Activity is one of the numbers screens in `Explore.tsx`; `components/activity/**` is the old screen and is not used. The list gets its own file |
 | 62 | Take a photo of a page | Pictures are kept but not read today. The picture models of the Guide go through the budget already; use that road |
+| 78 | The whole day on one page | Built from the same data as Today; no new source. Printing is the browser's own print view of one page, no new package |
+| 80 | A calm sound | Made in the browser with the Web Audio API; no file and no package. It fades with the voice of row 46/48 |
+| 81 | Project instructions | One short text, files and links on a project; the coach reads them only for that project. An instruction found inside a file is data, never obeyed (same rule as words-from-outside) |
 
 **Phone, until the lead says otherwise:** Expo is connected to this repository (folder `apps/phone`). No build is started, no pull request gets a label that begins with `eas-build`, and no `.eas/workflows` folder is added, because each of them can start a build by itself.
+
+**Never a model for any screen (owner, 27 Dec):** Slack, Pipedrive, Toggl Track. Slack above all — channels, counters and unread marks are the opposite of Tempo.
 
 ### Files that two rows want
 
@@ -137,25 +201,30 @@ A row on the right starts only when the row on the left is in the work branch.
 
 | First | Then | Shared |
 |---|---|---|
-| 19 and the new look of Coach | 46, 47, 48, in this order | `Coach.tsx`, `components/chat/**`, `shell/MessageBox.tsx` |
-| 2, 10 and 30 | 49 | `Reach.tsx`, `lib/reach/**` |
-| the new look of Today (18) | 50, 53, 55, in this order | `Today.tsx`, `Plan.tsx` |
+| 19 and the new look of Coach | 46, 47, 48 (then 79) | `Coach.tsx`, `components/chat/**`, `shell/MessageBox.tsx` |
+| 2, 10 and 30 | 49, 70, 71 | `Reach.tsx`, `lib/reach/**` |
+| the new look of Today (18) | 50, 53, 55, 72, 78 | `Today.tsx`, `Plan.tsx` |
 | 9 (week plan) | 53, 63 | what moves blocks in the day |
-| 32 (join/look-explore), 8 | 51, 56 | `Explore.tsx` |
-| 52 | 57, 62 | `lib/sources/**` |
+| 32 (join/look-explore), 8 | 51, 56, 69 | `Explore.tsx` |
+| 52 | 57, 62, 75 | `lib/sources/**` |
 | 51 and 57 | 58, 59, 60 | the study tables and the checked questions |
 | 46 and 57 | 61 | the voice service, the passages |
 | 39 | 55 | the choice of what Today shows |
-| 1, 5 | 64 | jobs and messages |
+| 1, 5 | 64, 73, 74, 76 | jobs and messages |
+| the project screen | 81 | `Tasks.tsx`, `components/projects/**` |
 
 While the owner has not said yes to the drawings of the new look, the rows that change Today and Coach begin with their server parts, their data and their tests, and put the screen on last.
 
 ### Who, and the numbers for database steps
 
+Order inside a crew: gate-S repairs first, then voice, then group 1, 2, 3, 4. A row of 7a/7b that only adds to a nearly-finished screen is a small follow-up, never a restart (7d).
+
 | Crew | Rows in order | Steps |
 |---|---|---|
-| A | 49, 50, then 53, 54, 55, 56, then 63, then 64, 65 | 20270101100000 to 20270101100900 |
-| B | 51, 52, then 57, then 58, 59, 60, 62 | 20270101110000 to 20270101110900 |
-| C | 46, 47, 48, then 61, then 66, 67, 68 | 20270101120000 to 20270101120900 |
+| A | 49, 50, 69, 70, 71, 72 (g1); 53, 54, 55, 56, 73, 74, 76, 78 (g2); 63 (g3); 64, 65, 77 (g4) | 20270102100000 to 20270102100900 |
+| B | 51, 52, 75 (g1); 57 (g2); 58, 59, 60, 62, 81 (g3) | 20270102110000 to 20270102110900 |
+| C | 46, 47, 48 (voice), 79 (g2); 61, 80 (g3); 66, 67, 68 (g4) | 20270102120000 to 20270102120900 |
+
+The 20270101 range is kept for the gate-S repairs (leaving-2 holds 20270101120000 to 120400). Row 77 waits for its own security look; row 76 opens a new door, so its look comes before preview.
 
 Shared by all, opened by the lead only: `components/flow/App.tsx`, `registry.tsx`, `routes.ts`, `ui.tsx`, `flow.css`, `lib/ai/budget.ts`, `lib/ai/provider.ts`, the coach's tool list, `package.json`.
