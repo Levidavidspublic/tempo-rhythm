@@ -1,0 +1,37 @@
+begin;
+do $$
+declare
+  a uuid;
+  b uuid;
+  ta uuid;
+  tb uuid;
+  la uuid;
+  lb uuid;
+begin
+  select user_id into strict a from public.account_gate order by user_id limit 1;
+  select user_id into strict b from public.account_gate where user_id<>a limit 1;
+  update public.account_gate set approval_status='approved', is_active=true where user_id in (a,b);
+  insert into public.conversations(user_id,created_at,updated_at) values(a,0,0) returning id into ta;
+  insert into public.conversations(user_id,created_at,updated_at) values(b,0,0) returning id into tb;
+  assert not has_function_privilege('authenticated','public.hands_free(uuid,text,uuid,uuid,text)','execute');
+  set local role project_admin;
+  assert public.hands_free(b,'start',ta,null,'UTC') = '{"status":"closed"}';
+  la := (public.hands_free(a,'start',ta,null,'UTC')->>'id')::uuid;
+  lb := (public.hands_free(b,'start',tb,null,'UTC')->>'id')::uuid;
+  assert la is not null and lb is not null and la<>lb;
+  assert public.hands_free(a,'start',ta,null,'UTC') = '{"status":"closed"}';
+  assert public.hands_free(b,'renew',tb,la,'UTC') = '{"status":"closed"}';
+  assert public.hands_free(b,'check',ta,la,'UTC') = '{"status":"closed"}';
+  assert public.hands_free(b,'end',ta,la,'UTC') = '{"status":"closed"}';
+  assert public.hands_free(a,'renew',ta,la,'UTC')->>'id'=la::text;
+  perform public.hands_free(a,'end',ta,la,'UTC');
+  assert public.hands_free(a,'check',ta,la,'UTC') = '{"status":"closed"}';
+  assert public.hands_free(b,'renew',tb,lb,'UTC')->>'id'=lb::text;
+  update public.voice_leases set started_at=0,last_renewal_at=0 where id=lb;
+  assert public.hands_free(b,'renew',tb,lb,'UTC') = '{"status":"closed"}';
+  assert (select duration_ms=45000 from public.voice_leases where id=lb);
+  reset role;
+  update public.account_gate set approval_status='revoked' where user_id=a;
+  assert public.hands_free(a,'start',ta,null,'UTC') = '{"status":"closed"}';
+end $$;
+rollback;
