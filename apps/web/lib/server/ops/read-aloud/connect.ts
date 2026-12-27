@@ -46,6 +46,7 @@ export function connectPrivate(socketPath: string) {
           if (res.statusCode === 200 && res.headers["content-type"] === "audio/pcm")
             return resolve(Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>);
           res.resume();
+          if(res.statusCode===429) return reject(new Error("Speech capacity"));
           if (res.statusCode === 503) resolve(null);
           else reject(new Error("Speech rejected"));
         }

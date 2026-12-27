@@ -39,7 +39,7 @@ export function measure(open: ReturnType<typeof connectPrivate>, count: 1 | 2 | 
         return {
           caller: i + 1,
           status:
-            error instanceof Error && error.message === "Speech rejected"
+            error instanceof Error && error.message === "Speech capacity"
               ? "refused"
               : "unavailable",
           totalMs: performance.now() - start,
@@ -56,7 +56,7 @@ if (import.meta.main) {
   for (const n of [1, 2, 3] as const) {
     const rows = await measure(open, n);
     console.log(rows);
-    if (rows.some((row) => row.status !== "ok")) process.exitCode = 1;
+    if (!expectedCapacity(rows.map(row=>row.status))) process.exitCode = 1;
   }
 }
 
@@ -69,4 +69,8 @@ export function turnSummary(turns: readonly { end: number; sentence: number; spo
     sentenceMs: summary(turns.map((t) => t.sentence - t.end)),
     firstWordMs: summary(turns.map((t) => t.spoken - t.end)),
   };
+}
+
+export function expectedCapacity(statuses:string[]){
+ return statuses.every(s=>s==="ok") || (statuses.length===3 && statuses.filter(s=>s==="ok").length===2 && statuses.includes("refused"));
 }
