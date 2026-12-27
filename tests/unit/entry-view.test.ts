@@ -87,12 +87,18 @@ async function paint(page: Page) {
   await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-async function open(width: number) {
+async function start(width: number) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(3000);
   await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
   await page.goto("http://127.0.0.1/");
   await page.addScriptTag({ content: script, type: "module" });
+  await page.waitForFunction("window.answers?.length === 1");
+  return page;
+}
+
+async function open(width: number) {
+  const page = await start(width);
   await answer(page, 0, "Cedar");
   await page.locator("input").fill("Read tomorrow");
   return page;
@@ -163,6 +169,28 @@ test("closing the view cancels scheduled work", async () => {
   await page.evaluate("gone('Cedar')");
   await page.getByText("Closed").waitFor();
   await page.waitForTimeout(650);
+  expect(await page.evaluate("answers.length")).toBe(2);
+  await page.close();
+});
+
+test("the first frame names the destination without offering controls", async () => {
+  const page = await start(390);
+  const frame = page.locator("[data-entry-frame]");
+  expect(await frame.locator("nav").isVisible()).toBe(true);
+  expect(await frame.locator("h1").textContent()).toBe("Today");
+  expect(await frame.locator("a, button, input, [tabindex]").count()).toBe(0);
+  expect(await frame.innerText()).not.toContain("Cedar");
+  await page.close();
+});
+
+test("one browser return starts one refresh", async () => {
+  const page = await open(1280);
+  await page.evaluate(`
+    document.dispatchEvent(new Event('visibilitychange'));
+    refresh(new Event('focus'));
+    refresh(new Event('pageshow'));
+  `);
+  await paint(page);
   expect(await page.evaluate("answers.length")).toBe(2);
   await page.close();
 });
