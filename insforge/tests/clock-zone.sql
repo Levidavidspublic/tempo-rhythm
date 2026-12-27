@@ -34,7 +34,7 @@ begin
   job := public.flow_jobs(b, 'start', jsonb_build_object('goal', 'Trip notes', 'plan', jsonb_build_array(step)))->'run';
   perform public.flow_jobs(b, 'approve', jsonb_build_object('id', job->>'id', 'version', job->'version'));
   reply := public.flow_jobs(server, '_claim', '{"now":1800000000000}')->'work';
-  if jsonb_array_length(reply) <> 2
+  if jsonb_array_length(reply) is distinct from 2
     or not exists (select from jsonb_array_elements(reply) w where w->>'owner' = a::text and w->>'timeZone' = 'Asia/Kathmandu' and (w->>'zoneKnown')::boolean)
     or not exists (select from jsonb_array_elements(reply) w where w->>'owner' = b::text and w->>'timeZone' = 'UTC' and not (w->>'zoneKnown')::boolean)
     then raise exception 'the claim reads another zone: %', reply; end if;
@@ -97,8 +97,8 @@ begin
   -- Leases end after a while. The same jobs are claimed again.
   update public.harness_runs set lease_until = clock_timestamp() - interval '1 minute' where user_id in (a, b);
   reply := public.flow_jobs('00000000-0000-0000-0000-000000000000', '_claim', '{"now":1800009000000}')->'work';
-  if jsonb_array_length(reply) <> 2 or exists (select from jsonb_array_elements(reply) w
-      where w->>'timeZone' <> 'UTC' or not (w->>'zoneKnown')::boolean) then
+  if jsonb_array_length(reply) is distinct from 2 or exists (select from jsonb_array_elements(reply) w
+      where w->>'timeZone' is distinct from 'UTC' or (w->>'zoneKnown')::boolean is not true) then
     raise exception 'a chosen UTC lost to the browser: %', reply; end if;
 
   if not (select relrowsecurity from pg_class where oid = 'public.zone_seen'::regclass)

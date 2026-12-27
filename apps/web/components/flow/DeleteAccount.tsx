@@ -125,6 +125,8 @@ function Question({
   );
 }
 
+const executorNotice = "If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too.";
+
 /** On Settings, Privacy. Practice has no account of its own. */
 export function DeleteAccount() {
   const { mock, uid } = useFlow();
@@ -132,7 +134,7 @@ export function DeleteAccount() {
   return (
     <section aria-labelledby="delete-account">
       <h2 id="delete-account">Delete my account</h2>
-      <p>This removes your account and everything in it, for good.</p>
+      <p>Everything in Tempo is deleted now. {executorNotice}</p>
       <Question
         opener={<Button>Delete my account</Button>}
         title="Delete your account?"
@@ -144,7 +146,7 @@ export function DeleteAccount() {
       >
         <p>
           Everything you have in Tempo goes: your tasks, habits, pages, chats, files, reminders, memories and settings.
-          It can’t be brought back.
+          It can’t be brought back. {executorNotice}
         </p>
         <p>To keep a copy of your memories, go to Settings, then Memory, and press Export Markdown first.</p>
       </Question>

@@ -2,8 +2,29 @@
 
 Kept by the orchestrator on the VPS. Format: section 6 of [tempo-run.md](tempo-run.md). Times are UTC.
 
+## FOR AMIT · 27 December, 14:00
+
+- **Done:** train 107 is in the work branch (guide, "Plan my day" base, agents side by side). Seven screens in the new style, the first phone app and the web app's package updates have passed their second look. All six areas of the security look are read.
+- **Being done:** train 110 is next on the desktop (repairs, the drawn helpers, "Plan my day with me"). Train 111 waits behind it with the new style and those screens. Eleven other rows are being built.
+- **Next:** part 1 for the live site: 11 open points from CodeRabbit's second read are repaired and in review. Then one push, one question, and the merge into preview. Parts 2 and 3 follow.
+- **Late:** train 109 was stopped for a wrong test (repaired, about 40 minutes lost). Part 1 needs a third read by CodeRabbit.
+- **Live now:** tempoflow.dev is unchanged (f5070d0) and answers. The December build is not live yet.
+- **Needs you:** see NEEDS AMIT below. First: the Boat hours end about Monday 14:00.
+
+**Between today's version and the first testers:** parts 1, 2 and 3 on the live site; the repair so a person stays signed in; the open security repairs (number in the LOG); the walk of a brand-new person on the preview; your answer on the Europe rule before their real words go to the AI model. My estimate: not today on the live site, tomorrow at the earliest.
+
+**Packages:** the web app's updates are done and passed their second look. They are not on the live site yet. The rest sits in the old phone app (apps/mobile), which is closed to us.
+
+**Old Convex and Vercel things, for your yes.** Nothing required for integration or release waits for them, and neither the live site nor the Hostinger preview uses them. What should go:
+1. Workflows with nothing to talk to: `convex-deploy-test.yml` (starts by itself when `convex/` changes on integration, and would now fail), `convex-test-admin.yml`, `preview-acceptance.yml`, `deploy-live.yml` (starts by itself on a push to master), `release-go.yml` (already off).
+2. The branch rule on `master` that still demands a check named "Vercel". No pull request into master can pass until it goes.
+3. Secret names: CONVEX_DEPLOY_KEY_TEST, CONVEX_DEPLOY_KEY_LIVE, VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID, VERCEL_AUTOMATION_BYPASS_SECRET. Variables: VERCEL_ORG_ID, VERCEL_PROJECT_ID.
+4. Old words about Convex and Vercel in the ticket forms, the factory prompts and the "legacy flow" part of AGENTS.md.
+5. The folder `convex/` itself, last, after the old screens are out of the web app (crew A has that row now).
+The DNS of tempoflow.dev at Vercel stays untouched until you move it.
+
 ```
-UPDATED 2026-12-27 10:42 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
+UPDATED 2026-12-27 11:45 UTC  WAVE 1-4  STATE RUNNING AGAIN since 09:45 UTC, 27 Dec (three crews, crews-27-dec.md)
 SPEND TODAY $0 of $5 (25 Dec)
 BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
   wave1/tempo-today merged 211784e (merge 13bff8f; Opus re-review PASS after fix round 2)
@@ -37,10 +58,23 @@ BRANCHES wave0/tempo-base merged b577606 (merge 8182f8c, GO b472e7f)
 GOALS (walked on the link at 25a8d99, 26 Dec 15:30, one new invented person, real model, 10 answers; details in the LOG) 1 pass, 2 pass, 3 not tested (its messages come at their hours only), 4 pass, 5 pass, 6 pass, 7 pass, 8 pass, 9 pass, 10 pass (progress in the app), 11 part (a false key is refused with a clear sentence; a true key is not tried), 12 not on the link, 13 pass, 14 pass
 TEST LINK at 7bae554 since 18:54 on 26 Dec (the Coach knows the list, bring yourself in, train 97; guide not on it). Before that at 25a8d99 since 12:51 (the merged wave, the testers' version; private; same address and data, same mailbox key; app stopped, copy of the data first), with Capture on it: the new Coach screen and the new Habits on top of the coach clock. The real model answers in the new Coach at 390 and 1280: "It's Friday, 25 December 2026, 11:32 for you", right to the minute. Tried at 390 and 1280: sign-up, waiting screen, approvals, Today, Coach all pass. Habits tried there at 09:55 at 390 and 1280: new habit, count, reload, undo and the week all pass. The machine's restart had taken the link down from 06:13 to 06:24. "Who is doing what" tried there too, at both widths. Before that. Tried on it with invented people: sign-up, waiting screen, approvals, Today and Coach at 390 and 1280; a page with text and a checklist, one box ticked, saved and reloaded, all still there at both widths. The screens still have the old look; the new one comes with wave4/tempo-craft-base
 NEEDS AMIT nothing for part 1: his yes of 27 Dec, 11:37, covers the hosted preview database, and releases by the lead alone when the six conditions of crews-27-dec.md section 5 are true (handed over word for word by the planning chat)
+NEEDS AMIT Boat hours: under 24 hours left, they end about Monday 28 Dec, 14:00 Israel time (three machines, 6 an hour). Without an answer: at 6 hours left everything is saved, machines B and C stop, A goes on
+NEEDS AMIT yes or no: may the list "Old Convex and Vercel things" above go (points 1 to 4)? They are in .github and in the GitHub settings, which are closed to us
+NEEDS AMIT #2339 needs the `config` label; part 3 will need it too
+NEEDS AMIT small: a Hebrew speaker should read the Hebrew medicine sentences once
 NEEDS AMIT open: the Europe rule for real testers' private words (crews-27-dec.md, section 10)
 NEEDS AMIT apps/mobile origin: its first files came in one bulk commit (8f3c08b, 20 Dec) with no licence, author or template name. The scripts belong to an unnamed "Mobile Template" (Expo + Convex: scripts/init-template.ts, check-deps.ts, Cursor debug scripts), and a Cursor plan says features were taken from a Lovable app, "Council AI Assistant". Whether that template allows MIT is UNKNOWN. Where did the template come from? Nothing changed
 UNKNOWN none
 LOG
+11:45 (27 Dec) TRAIN 109 stopped at 11:19: one unit test compared a copy with the database after later steps had changed it. Order repaired (89a9a33a, Grok PASS). TRAIN 110 has the same three branches and one more, and is next on the desktop.
+  TRAIN 111 is ready but for one join: style 647a95b, long inputs, leaving, phone app with packages, sign-in, front page, Habits, Rooms, Jobs, guide.
+  PART 1 at e1092496: all five required checks pass. CodeRabbit's second read has 11 open points; both repair branches are in review.
+  The old Convex and Vercel projects are gone at Amit's word. Checked: the required checks, the live site and the Hostinger preview do not use them. Crew A takes the old Convex screens and packages out of the web app (row packages-2).
+  Tester, round 1: Larger text and Reading mode are lost after signing out. First on crew B's list (row reading-stays).
+10:57 (27 Dec) PART 1 (#2341) is pushed at e1092496 and CodeRabbit is asked once (10:52). On the desktop: 5,704 tests, 94 database steps, 63 of them undone and applied again, 45 checks between two accounts, build and scans pass. NOT RUN: the long browser walk; its script comes with parts 2 and 3. All 12 threads are answered with the repairing commit.
+  security look done at d34969ba (all six areas), open serious findings: 9. Repairs are being built.
+  FOUND before testers: a person has to sign in again after 15 minutes, because the sign-in is not renewed. Crew C repairs it now, before its other rows.
+  TRAIN 109 runs on the desktop (crew-c/art, the repairs of part 1 for the work branch, plan-room). Next train: crew-b/look-signup e866487 (Opus PASS).
 10:42 (27 Dec) PART 1 (#2341): both repair branches passed their second look (cr1-data by Grok, cr1-words by Astra and Grok) and are joined, with the database step for a team of two agents in its place. A full step back of all December database steps and forward again passes with the saved data. The whole check on the desktop waits in line; then one push and one question to CodeRabbit.
   "Plan my day with me" (fix/tempo-plan-room 2282971) PASS by Astra: 13 own cases and 84 walk steps.
   TRAIN 108 waits: crew-c/art, the repairs of part 1 for the work branch, plan-room.

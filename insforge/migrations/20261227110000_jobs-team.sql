@@ -6,7 +6,14 @@
 -- The order of the locks, here, in the undo and in every function: the jobs, the settings of the updates, the plans,
 -- the updates. The tick of the updates goes this way.
 lock table public.harness_runs, public.update_settings, public.agent_updates in access exclusive mode;
-drop trigger if exists jobs_team_guard on public.harness_runs;
+-- The guard of the undo. After older undos it can also sit on a table that was put aside.
+do $$
+declare t record;
+begin
+  for t in select tgrelid::regclass as kept from pg_trigger where tgname='jobs_team_guard' and not tgisinternal loop
+    execute format('drop trigger jobs_team_guard on %s',t.kept);
+  end loop;
+end $$;
 drop function if exists public.jobs_team_guard();
 alter table public.harness_runs
   add column if not exists parent uuid,
@@ -358,7 +365,8 @@ begin
     from public.harness_runs j where j.user_id=new.user_id and j.id=new.who_id) for key share;
   if exists(select from public.harness_runs j where j.user_id=new.user_id and j.id=new.who_id
     and ((new.kind='needs_yes' and j.status='paused' and (j.parent is not null or j.team_key is not null))
-      or (new.kind='done' and j.team_key is not null and not j.deferred and new.run not like '%-undone'))) then
+      or (new.kind='done' and j.team_key is not null and not j.deferred
+        and j.status in ('stopped','done') and new.run=(j.version-j.completed)::text))) then
     perform public.flow_reach('00000000-0000-0000-0000-000000000000'::uuid,'job',jsonb_build_object(
       'userId',new.user_id,'key',new.once_key,'body',new.body,'targetId',new.who_id));
   end if;

@@ -630,7 +630,10 @@ describe("memory in the prompt and out of the answer", () => {
 
   const block = (value: unknown) => "Sure.\n```tempo-memory\n" + JSON.stringify(value) + "\n```";
   test("a new fact becomes a proposal, and the block never shows", () => {
-    const out = splitMemory(block({ remember: [{ content: "I work from home", confidence: 0.9 }] }), memories, "hi");
+    const answer = block({ remember: [{ content: "I work from home", confidence: 0.9 }] });
+    const suggestion = splitMemory(answer, memories, "hi");
+    const out = splitMemory(answer, memories, "I work from home");
+    expect(suggestion).toEqual({ ...out, items: [{ ...out.items[0], why: "The coach suggested this." }] });
     expect(out.text).toBe("Sure.");
     expect(out.items).toEqual([
       {

@@ -21,3 +21,14 @@ alter index if exists public.rooms_by_user rename to _to_delete_rooms_by_user;
 alter index if exists public.rooms_user_id_key rename to _to_delete_rooms_user_id_key;
 alter index if exists public.rooms_pkey rename to _to_delete_rooms_pkey;
 alter table if exists public.rooms rename to _to_delete_rooms;
+
+-- These retained tables no longer receive person-gone on reapply.
+-- Keep their deletion path tied to the account, even without the room RPC.
+do $$
+declare child text;
+begin
+  foreach child in array array['rooms','room_agents','room_messages','room_rules','room_briefs','room_approvals'] loop
+    execute format('alter table if exists public.%I add constraint room_archive_owner_fk
+      foreign key(user_id) references auth.users(id) on delete cascade not valid','_to_delete_'||child);
+  end loop;
+end $$;

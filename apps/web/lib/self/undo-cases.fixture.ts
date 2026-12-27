@@ -76,17 +76,22 @@ export async function onPostgres<T>(locale: (typeof LOCALES)[number], use: (db: 
         JSON.stringify(await db`select oid::regprocedure::text as name, pg_get_functiondef(oid) as body, proacl::text as open from pg_proc
           where pronamespace='public'::regnamespace and (proname ~ '^(self_|coach_)' or proname='flow_self') order by 1`);
       const check = "20261225170700_self-check.sql";
-      let before = "";
+      let undone = false;
       for (const name of readdirSync(join(top, "insforge/migrations")).filter((n) => n.endsWith(".sql")).sort()) {
-        if (name === check) before = await functions();
+        const before = name === check ? await functions() : "";
         await db.unsafe(sqlFile(`insforge/migrations/${name}`)).simple();
+        if (name !== check) continue;
+        // Right after this step, before later ones change the same functions: its undo puts every
+        // function back as it was, and it can run again.
+        const after = await functions();
+        assert.notEqual(after, before);
+        await db.unsafe(sqlFile("insforge/undo/self_3-check.sql")).simple();
+        assert.equal(await functions(), before);
+        await db.unsafe(sqlFile(`insforge/migrations/${check}`)).simple();
+        assert.equal(await functions(), after);
+        undone = true;
       }
-      // The undo of the newest one puts every function back as it was, and it can run again.
-      const after = await functions();
-      await db.unsafe(sqlFile("insforge/undo/self_3-check.sql")).simple();
-      assert.equal(await functions(), before);
-      await db.unsafe(sqlFile(`insforge/migrations/${check}`)).simple();
-      assert.equal(await functions(), after);
+      assert.ok(undone);
     } finally {
       await db.close();
     }

@@ -36,6 +36,7 @@ export function shownVersion(shown: number, _cached?: number) {
 export type NoteSave = { restingAt?: number | null };
 
 type TaskHold = Extra & {
+  completedAt?: number | null;
   title: string;
   status: Task["status"];
   dueAt: number | null;
@@ -112,7 +113,7 @@ function memoryLive(uid: string) {
         ...patch,
         dueOn: keptDay(row, patch),
         updatedAt: version + 1,
-        completedAt: patch.status === "done" ? (patch.completedAt ?? Date.now()) : patch.status ? null : undefined,
+        completedAt: patch.status === "done" ? (patch.completedAt ?? Date.now()) : patch.status ? null : row.completedAt,
       };
       tasks.set(id, next);
       return next;
@@ -244,7 +245,9 @@ export function liveStore(uid: string, mock: boolean): Live {
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) {
         const again = await db.from("tasks").select("id").eq("id", id).eq("user_id", uid).is("deleted_at", null);
-        fail(again.data && (again.data as unknown[]).length ? "stale" : "missing");
+        checkTaskResponse(again.status);
+        if (again.status !== 200 || again.error || !Array.isArray(again.data)) fail("unavailable");
+        fail(again.data.length ? "stale" : "missing");
       }
       const row = rows[0];
       return {
@@ -274,7 +277,9 @@ export function liveStore(uid: string, mock: boolean): Live {
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) {
         const again = await db.from("notes").select("id").eq("id", id).eq("user_id", uid).is("deleted_at", null);
-        fail(again.data && (again.data as unknown[]).length ? "stale" : "missing");
+        checkTaskResponse(again.status);
+        if (again.status !== 200 || again.error || !Array.isArray(again.data)) fail("unavailable");
+        fail(again.data.length ? "stale" : "missing");
       }
       return {
         restingAt: rows[0].resting_at == null ? null : Number(rows[0].resting_at),
