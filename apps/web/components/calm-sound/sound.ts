@@ -12,7 +12,7 @@ function ramp(node: GainNode, target: number, duration: number) {
   gain.linearRampToValueAtTime(target, now + duration);
 }
 
-function playback(ctx: BaseAudioContext, muted: boolean, expire: () => void) {
+function playback(ctx: AudioContext | OfflineAudioContext, muted: boolean, expire: () => void) {
   const volume = ctx.createGain();
   const speech = ctx.createGain();
   const timer = ctx.createGain();
@@ -73,8 +73,8 @@ function playback(ctx: BaseAudioContext, muted: boolean, expire: () => void) {
     },
     quiet() {
       ramp(speech, 0, 0.08);
-      const latency = "baseLatency" in ctx ? ctx.baseLatency as number : 0;
-      const output = "outputLatency" in ctx ? ctx.outputLatency as number : 0;
+      const latency = "baseLatency" in ctx ? ctx.baseLatency : 0;
+      const output = "outputLatency" in ctx ? ctx.outputLatency : 0;
       const until = ctx.currentTime + 0.08 + latency + output;
       return new Promise<void>((resolve) => {
         release = resolve;
@@ -109,9 +109,9 @@ function playback(ctx: BaseAudioContext, muted: boolean, expire: () => void) {
 
 const initial = { kind: "brown" as Noise, volume: 25, minutes: 25, playing: false, unavailable: false };
 
-export function createCalmSound(open: () => BaseAudioContext = () => new AudioContext()) {
+export function createCalmSound(open: () => AudioContext | OfflineAudioContext = () => new AudioContext()) {
   let state = initial;
-  let context: BaseAudioContext | undefined;
+  let context: AudioContext | OfflineAudioContext | undefined;
   let audio: ReturnType<typeof playback> | undefined;
   let disposed = false;
   const listeners = new Set<() => void>();
@@ -125,7 +125,7 @@ export function createCalmSound(open: () => BaseAudioContext = () => new AudioCo
   function stop() {
     audio?.close();
     audio = undefined;
-    if (context instanceof AudioContext) void context.close().catch(() => {});
+    if (context && "close" in context) void context.close().catch(() => {});
     context = undefined;
     update(initial);
   }
@@ -138,7 +138,7 @@ export function createCalmSound(open: () => BaseAudioContext = () => new AudioCo
     try {
       const ctx = open();
       context = ctx;
-      if (ctx instanceof AudioContext) {
+      if ("close" in ctx) {
         void ctx.resume().catch(() => {
           if (context === ctx) failed();
         });
@@ -182,12 +182,24 @@ export function createCalmSound(open: () => BaseAudioContext = () => new AudioCo
         holds.add(key);
         if (holds.size === 1) ready = audio?.quiet() ?? Promise.resolve();
       }
+      let producing = true;
+      let playing = false;
+      function finish() {
+        if (!holds.delete(key) || holds.size) return;
+        if (audio?.expired()) stop();
+        else audio?.restore();
+      }
       return {
         ready,
-        finish() {
-          if (!holds.delete(key) || holds.size) return;
-          if (audio?.expired()) stop();
-          else audio?.restore();
+        finish,
+        // A queue can empty while the next checked sentence is still arriving.
+        complete() {
+          producing = false;
+          if (!playing) finish();
+        },
+        state(event: "playing" | "idle" | "unavailable") {
+          playing = event === "playing";
+          if (event === "unavailable" || (!playing && !producing)) finish();
         },
       };
     },
