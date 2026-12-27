@@ -1,3 +1,4 @@
+import { firstUse } from "../walk/first-words";
 // `--check`, at 390 and 1280: a new person signs up with a code from the inbox page and waits, the admin approves them
 // and they get in; an agent account signs in with its password; account A signs in and opens the Workspace.
 // The browser may use the link's own origin and nothing else.
@@ -89,6 +90,7 @@ export async function check({ origin, inboxUrl, email, admin, gate, shots, real 
 		}
 		/** The first sign-in asks for a name. A kept account goes straight to its day. */
 		async function reachesToday(page: Page) {
+			await firstUse(page);
 			const name = page.locator(".tf input[name=name]");
 			const today = page.locator(".tf[data-screen=today]");
 			await name.or(today).first().waitFor();
