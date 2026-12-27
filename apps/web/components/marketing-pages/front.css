@@ -469,7 +469,6 @@
 /* Only the home page uses the full-width print. Keep the header in the same sky. */
 .front-home {
   --front-head-height: 96px;
-  --front-glow: var(--tp-paper);
   --text-small: 17px;
   font-size: 19px;
   line-height: 1.58;
@@ -556,7 +555,7 @@
   pointer-events: none;
   z-index: -1;
   background:
-    radial-gradient(ellipse 75% 100% at 12% -12%, var(--front-glow), transparent),
+    radial-gradient(ellipse 75% 100% at 12% -12%, var(--front-glow, var(--tp-paper)), transparent),
     linear-gradient(170deg, var(--tp-ground) 10%, var(--tp-sunken) 94%);
 }
 .front-scene .front-hills {
@@ -565,10 +564,10 @@
   height: auto;
   right: -18%;
   bottom: 20%;
-  opacity: 0.28;
+  opacity: var(--front-hill-opacity, 0.28);
   background: none;
   @variant night {
-    opacity: 0.22;
+    --front-hill-opacity: 0.22;
   }
 }
 .front-scene .front-hills svg {
