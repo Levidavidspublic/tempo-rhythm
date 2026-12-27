@@ -170,6 +170,30 @@ describe("POST /api/flow/tick", () => {
     }
     expect(calls).toEqual(["executor_cleanup:claim", "executor_cleanup:claim"]);
   });
+  test("one minute tick drains multiple retirement batches without an Executor request", async () => {
+    const calls: string[] = [];
+    const idle = async () => {};
+    const out = await runTick(1234, { reach: idle, jobs: idle, updates: idle }, async (name, args) => {
+      calls.push(name + ":" + args.op);
+      return { rows: calls.length < 3 ? [{ id: String(calls.length), user: A, sealed: "invented" }] : [] };
+    });
+    expect(calls).toEqual(Array(3).fill("executor_cleanup:claim"));
+    expect(out).toEqual({ ok: true, reach: "ok", jobs: "ok", updates: "ok" });
+  });
+  test("offline and stalled cleanup never block the other scheduled work", async () => {
+    for (const stalled of [false, true]) {
+      const seen: string[] = [];
+      const step = (name: string) => async () => { seen.push(name); };
+      const tick = runTick(1234, { reach: step("reach"), jobs: step("jobs"), updates: step("updates") }, async () => {
+        seen.push("cleanup");
+        if (stalled) return new Promise<Input>(() => {});
+        throw Error("offline");
+      });
+      await Promise.resolve();
+      expect(seen.sort()).toEqual(["cleanup", "jobs", "reach", "updates"]);
+      expect(await tick).toEqual({ ok: true, reach: "ok", jobs: "ok", updates: "ok" });
+    }
+  }, 4000);
   test("takes a clock from the body only with the fake AI", async () => {
     const { tickClock } = await import("../../apps/web/app/api/flow/tick/run");
     expect(tickClock('{"now":5}', { AI_PROVIDER: "fake" }, 9)).toBe(5);
