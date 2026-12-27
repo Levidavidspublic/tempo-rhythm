@@ -124,6 +124,8 @@
   flex-direction: column;
   gap: var(--gap);
 }
+/* Keep the month arrows on opposite sides of the caption. */
+.tf [data-slot="calendar"] nav { flex-direction: row; }
 .tf fieldset {
   border: 0;
   padding: 0;
@@ -1674,6 +1676,10 @@
     top: calc(50% - 32px);
   }
   .tf[data-panel="open"] #workspace-coach { flex: 1 1 100% !important; }
+  /* Portals stay in the saving fieldset. Lift its grid item above the sticky dock. */
+  .tf .workspace-panes:has([role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper], [role="listbox"]) {
+    z-index: 6;
+  }
   .tf .dock { grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--tp-paper); }
   .tf .dock button:nth-child(3) {
     place-self: center;
@@ -1709,6 +1715,9 @@
   position: relative;
   width: fit-content;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .tf:not([data-still="true"]) { --check-motion: transform 230ms var(--ease); }
+}
 .tf .row button.text::after {
   content: "";
   position: absolute;
@@ -1723,7 +1732,7 @@
 .tf .row:has(input:checked) button.text { flex: 0 1 auto; margin-inline-end: auto; }
 .tf .row:has(input:checked) button.text::after {
   transform: scaleX(1);
-  transition: transform 230ms var(--ease);
+  transition: var(--check-motion, none);
 }
 .tf form.message-box {
   padding: 8px 12px;
@@ -1905,7 +1914,7 @@
 }
 .tf [data-slot="item"]:has([data-slot="checkbox"][data-state="checked"]) [data-slot="item-title"]::after {
   transform: scaleX(1);
-  transition: transform 230ms var(--ease);
+  transition: var(--check-motion, none);
 }
 
 /* Views of one thing. The Links of ui.tsx with "segmented" look the same. */
@@ -1915,6 +1924,9 @@
   box-shadow: var(--tp-shadow-well);
 }
 .tf [data-slot="tabs-trigger"] { min-height: 38px; font-weight: 400; }
+@media (max-width: 920px) {
+  .tf [data-slot="tabs-trigger"] { min-height: 44px; }
+}
 .tf [data-slot="tabs-trigger"][data-state="active"] { color: var(--tp-ink); font-weight: 600; }
 
 /* A small word about something. Small corners, and never a second filled button. */
@@ -1976,6 +1988,7 @@
   color: var(--tp-ink-subtle);
 }
 .tf [role="menu"] { --color-destructive: color-mix(in srgb, var(--tp-seal) 78%, var(--tp-ink)); }
+.tf[data-zen-theme="dark"] [role="menu"] { --color-destructive: color-mix(in srgb, var(--tp-seal) 60%, var(--tp-ink)); }
 .tf [data-slot="popover-title"] { font: 500 1.25rem / 1.2 var(--tp-font-serif); }
 .tf [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   padding: 8px 8px 8px 16px;

@@ -190,3 +190,14 @@ test("what was just touched lasts for this person, this day and until another ch
   expect(recall(store, "owner", now)).toBeNull();
   expect(recall(null, "owner", now)).toBeNull();
 });
+
+import { DayRing, dayWords } from "../../apps/web/components/habits/DayRing";
+
+test("the day stays in the person's calendar and partial rings stay open", () => {
+  expect(dayWords("2028-02-29")).toBe("29 February 2028");
+  const ring = (done: boolean) => renderToStaticMarkup(h(DayRing, { fraction: 0.5, done }));
+  expect(ring(false)).toContain('stroke-dasharray="0.5 1"');
+  expect(ring(false)).toContain("var(--tp-info)");
+  expect(ring(false)).not.toContain("<path");
+  expect(ring(true)).toContain("<path");
+});

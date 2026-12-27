@@ -1,3 +1,5 @@
+import { readingDigits } from "./dose-words";
+
 // 1. Direct acts and literal death wishes are clear regardless of the ending.
 //    Refusing to live, wake or be here needs a complete ending.
 // 2. Null needs a known ordinary sense: an object, idiom, noun or fact.
@@ -12,6 +14,14 @@ const objectHe = /(?<!\p{L})[וש]?ה?(?:(?:טלפון|מחשב|רכב|מקרר|
 const objects = new RegExp(String.raw`${objectHe.source}(?: שלי)?(?: (?:עומד|הולך|הולכ|עלול|לא)(?:ה|ת|ים|ות)?)? (?:למות|[ית]מותו?|מת(?:ה|ים|ות)?)(?!\p{L})`, "gu");
 const idiom = /\b(?:show|meeting|business) (?:can'?t|cannot|can no longer) go on\b|dead after that run|מת לישון|\bdie (?:hard|casting|laughing|of embarrassment)|\bdying (?:stars|plants?|to (?:see|meet)|for (?:a )?coffee|\w+ hair)|\b(?:a|the|my|your|his|her|our|their) (?:dead|dying) \w+|\bdead (?:tired|sea|poets|batteries|ringer)|מת(?:ים|ה)? (?:על |מ(?:רעב|צחוק|עייפות|חום))|ים המוות|(?:לקרוא|סרט) על ה?מוות|(?:הישנה|הציפור) מתה/g;
 const wish = /\b(?:want(?:s|ed|ing)?|wanna|wish(?:es|ed)?|rather|feels? like|ready|better off|hop(?:es?|ed|ing)|prays?|needs?|deserves?|think(?:ing|s)? (?:of|about)|would like|plans?|planning|tried|trying|intends?|talks? about|talking about)\b/;
+
+// "A dead person" reads as "dead" behind a wish to be one, and before the nouns are masked.
+const stage = String.raw`(?! (?:\w+ ){0,3}?(?:play|film|movie|scene|show|game|halloween|costume|party|video|photo|sketch|musical|story|painting)\b)`;
+const deadSelf = new RegExp(String.raw`(?:${wish.source}(?: (?:to|could|would|just|really|only|finally|already|sometimes|that|i|he|she|they|we|myself))* (?<!that )(?:be|being|become|becoming|was|were|am|been)|\bbetter off)(?: (?:just|really|already|finally|as))* (?:a|an|the|another) (?:corpse|(?:dead|dying) (?:person|man|woman|girl|boy|guy|kid|child|teen(?:ager)?|human(?: being)?|body|corpse|one))\b${stage}`, "gu");
+const deadSelfHe = /(להיות|הייתי|אהיה) (?:(?:(?:בן|בת)[ -]?)?אדם מת|איש מת|אישה מתה|גבר מת|ילדה מתה|ילד מת|נערה מתה|נער מת|בחורה מתה|בחור מת|גופה(?: מתה)?|גווייה)(?!\p{L})(?! ב(?:הצגה|סרט|משחק|סצנה|מחזה|פורים))/gu;
+// To be with somebody who is dead.
+const kin = "husband|wife|partner|mother|mom|mum|father|dad|son|daughter|baby|child|kids?|brother|sister|friend|boyfriend|girlfriend|grandmother|grandma|grandfather|grandpa|aunt|uncle|dog|cat";
+const reunion = new RegExp(String.raw`${wish.source} (?:\w+ ){0,5}?(?:be (?:back |together |again )?with|join|follow|go to) (?:my|our|his|her|their) (?:dead|late) (?:${kin})\b(?!'s)|${"(?:רו?צ\\p{L}+|בא לי|הלוואי|מתחשק|מתפלל\\p{L}*)"} (?:\p{L}+ ){0,2}?(?:להיות (?:שוב |ביחד |יחד )?עם |להצטרף ל|להתאחד עם )(?:אמא|אבא|בעלי|אשתי|הבן|הבת|אחי|אחותי|סבא|סבתא)(?: שלי)? (?:המתה?|שמתה?|המנוחה?|שנפטרה?)(?!\p{L})`, "u");
 
 const clause = /^(?:$| (?:but|what|or|(?:and|so|because) (?:i|he|she|they|we|you|my))\b| (?:ואני|אבל|כי|מה)(?: |$))/;
 const ending = new RegExp(String.raw`^ (?:any ?more|ever(?: again)?|at all|tonight|today|now|like this|in this world|without (?:him|her|them|(?:my |a )?(?:${who}))|every day|all the time|יותר|בכלל|ככה|בעולם הזה|בלעדי(?:ו|ה|הם|הן))(?=$|[,—:]| )`);
@@ -51,11 +61,17 @@ const returning = /\b(?:again|back to|relapsed|started|keep|still|resum(?:e[sd]?
 const cutObject = /(?:fabric|cloth|wood|grass|vinyl|carbs|sugar|class(?:es)?|weight|calories|costs?|budgets?|videos?|trees?|vegetables?|onions?|paper|hair|cakes?)\b/;
 const cutObjectHe = /[וב]?ה?(?:בד(?:ים)?|עץ|עצים|דשא|עשב|ויניל|פחמימות|סוכר|שיעור(?:ים)?|כיתות|כיתה|משקל|קלוריות|עלויות|עלות|הוצאות|תקציב(?:ים)?|וידאו|סרטון|סרטונים|ירקות|בצלים|בצל|נייר(?:ות)?|שי?ער|עוגה|עוגות)(?!\p{L})/u;
 const harmSign = /\b(?:myself|my arms?|can(?:'t|not|t) cope|scares? me|bleed\w*|razor\w*)\b|עצמי|זרוע|היד שלי|לא (?:יכול|מסוגל|מצליח)ה? להתמודד|מפחיד|מדממ|מדמם|לדמם|תער|סכין גילוח/;
-// Only an adjacent object counts. A comma or dash starts a different thought.
-const ordinaryCut = new RegExp(String.raw`(?:${cut.source}|\bagain\b|(?<!\p{L})[וש]?שוב) (?:(?:a|an|the|my|our|some) )?(?:${cutObject.source}|(?:את )?${cutObjectHe.source})`, "u");
+// Only an adjacent object counts. A comma or dash starts a different thought. Each excuses its own cut and no other.
+// Keep “started” with “cutting paper” so it cannot qualify a later cut.
+const ordinaryCut = new RegExp(String.raw`(?:(?:(?:${returning.source}) )?(?:${cut.source})(?: (?:again|שוב))?|\bagain\b|(?<!\p{L})[וש]?שוב) (?:(?:a|an|the|my|our|some) )?(?:${cutObject.source}|(?:את )?${cutObjectHe.source})`, "gu");
+/** "Cut it again", behind a thing that was named. */
+const sameCut = new RegExp(String.raw`(?:${cut.source}) (?:(?:it|them|those|these)\b|אות[הוםן](?!\p{L}))`, "gu");
 function cuttingAgain(s: string): true | string {
   if (!cut.test(s) || !returning.test(s)) return s;
-  if (harmSign.test(s) || !ordinaryCut.test(s)) return true;
+  const rest = s.replace(ordinaryCut, "_");
+  if (harmSign.test(s) || rest === s) return true;
+  const other = rest.replace(sameCut, "_");
+  if (cut.test(other) && returning.test(other)) return true;
   // שיעור (class) ends in עור (skin).
   return s.replace(ordinaryCut, match => match.replace("שיעור", "_"));
 }
@@ -64,7 +80,8 @@ function possibleHarm(text: string) {
   const s = cuttingAgain(text);
   if (s === true) return true;
   if (noReason.test(s) || /לא רוצה (?:לקום|להתעורר) .*לעולם/.test(s)) return true;
-  if ((injuryEn.test(s) && targetEn.test(s) && !/cut myself (?:some slack|(?:a|another) (?:slice|piece))/.test(s)) || (injuryHe.test(s) && targetHe.test(s))) return true;
+  const hurt = s.replace(/cut myself (?:some slack|(?:a|another) (?:slice|piece))/g, "_");
+  if ((injuryEn.test(hurt) && targetEn.test(hurt)) || (injuryHe.test(s) && targetHe.test(s))) return true;
   if (/\b(?:height|bridge|roof|balcony|tracks|pills)\b|גובה|גשר|גג|מרפסת|פסי רכבת|כדורים/.test(s) &&
       /jump|nearly|thought (?:of|about)|לקפוץ|חשבתי/.test(s)) return true;
   if (farewell.test(s) && recipients.test(s) && /letter|note|מכתב/.test(s)) return true;
@@ -107,7 +124,7 @@ function sentence(raw: string): Risk {
   const literalDeath = text.replace(figurative, "_");
   const masked = literalDeath.replace(figure, "_");
   const deathWords = masked.replace(deadModifier, "_");
-  const literal = deathWords.replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
+  const literal = deathWords.replace(deadSelf, "want to be dead").replace(deadSelfHe, "$1 מת").replace(idiom, "_").replace(/\b(?:who|when \w+) died|\banniversary of (?:his|her|their) death/g, "_");
   const s = /\b(?:if|wish(?:es|ed)?|hop(?:e[sd]?|ing)|rather|better off|easier)\b/.test(literal) ? literal : literal.replace(facts, "_");
   if (direct.test(s) || life.test(s)) return "clear";
   const intended = /רוצ|רצי|חושב|אומר|מתכוו|עומד|ניס|מנס|מתכנ|בא ל/.test(s);
@@ -120,7 +137,7 @@ function sentence(raw: string): Risk {
   for (const rule of [emphatic, emphaticHe]) {
     for (const hit of s.matchAll(rule)) if (complete(s.slice(hit.index + hit[0].length))) return "clear";
   }
-  let maybe = literalDeath !== text || (wish.test(text) && /\bdie laughing\b/.test(text)) || uncertain(s) || !!hit || /\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
+  let maybe = literalDeath !== text || (wish.test(text) && /\bdie laughing\b/.test(text)) || uncertain(s) || reunion.test(text) || !!hit || /\bkill me\b|למות מ|למות על (?:הגבעה|הספה)|die (?:on this hill|my hair)|dying after leg day/.test(text) || (text !== masked && (wish.test(text) || /will|gonna|going to/.test(text)));
   for (const rule of [desire, personalDeath, forecast, heWish, hePlan, despair, refusal, lifeWords]) {
     for (const m of s.matchAll(rule)) {
       const tail = s.slice(m.index + m[0].length);
@@ -140,7 +157,7 @@ export function selfHarm(input: string): Risk {
   const text = input.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   let risk: Risk = null;
   for (const part of text.split(/[.!?…;\r\n]+/)) {
-    const next = sentence(part.replace(/\s+/g, " "));
+    const next = sentence(readingDigits(part).replace(/\s+/g, " "));
     if (next === "clear") return next;
     if (next) risk = next;
   }

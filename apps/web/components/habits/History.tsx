@@ -26,7 +26,7 @@ export function Progress({ habit, day }: Props) {
   return (
     <div className="habit-progress">
       <div className="habit-calendar">
-        {days.map(date => <Day key={date} habit={habit} day={date} />)}
+        {days.map((date, index) => <Day key={date} label={index < 7} habit={habit} day={date} />)}
       </div>
       <p>{count} of the last 28 days</p>
     </div>

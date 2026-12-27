@@ -29,10 +29,8 @@ export function Problem({ launchOnly }: { launchOnly: boolean }) {
         </svg>
         <p
           style={{
-            fontFamily: "'IBM Plex Mono',monospace",
-            fontSize: "13px",
-            letterSpacing: ".08em",
-            textTransform: "uppercase",
+            fontWeight: "600",
+            fontSize: "15px",
             color: "var(--tp-accent)",
             margin: "0",
           }}
@@ -70,11 +68,11 @@ export function Problem({ launchOnly }: { launchOnly: boolean }) {
           style={
             {
               "--i": "0",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "16px",
               padding: "24px",
             } as CSSProperties
@@ -109,11 +107,11 @@ export function Problem({ launchOnly }: { launchOnly: boolean }) {
           style={
             {
               "--i": "1",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "16px",
               padding: "24px",
             } as CSSProperties
@@ -150,11 +148,11 @@ export function Problem({ launchOnly }: { launchOnly: boolean }) {
           style={
             {
               "--i": "2",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "16px",
               padding: "24px",
             } as CSSProperties
@@ -189,11 +187,11 @@ export function Problem({ launchOnly }: { launchOnly: boolean }) {
           style={
             {
               "--i": "3",
-              background: "rgba(251,249,244,.66)",
+              background: "var(--tf-glass-low)",
               WebkitBackdropFilter: "blur(14px) saturate(140%)",
               backdropFilter: "blur(14px) saturate(140%)",
-              border: "1px solid rgba(255,255,255,.7)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,.8),0 14px 30px -18px rgba(31,58,95,.32)",
+              border: "1px solid var(--tf-rim)",
+              boxShadow: "inset 0 1px 0 var(--tf-gleam),0 14px 30px -18px var(--tf-cast)",
               borderRadius: "16px",
               padding: "24px",
             } as CSSProperties

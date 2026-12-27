@@ -23,24 +23,29 @@ const live: Provider = {
   send: (url, init) => fetch(url, { ...init, cache: "no-store", redirect: "error" }),
 };
 
+// Different requests can renew the same stored grant. Keep their result only
+// until the last overlapping request has finished.
+type Renewal = { pending: number; refused: boolean; saved?: oauth.TokenSet };
+const renewals = new Map<string, Renewal>();
+
 export function executor(u: string, db: Rpc, provider = live) {
   const { env, send } = provider;
   const resource = publicHttpsUrl(env.EXECUTOR_MCP_URL);
   const site = siteOrigin(env.SITE_URL);
   const redirect = site + "/api/connect/callback";
   const store = (op: string, a: Input = {}) => db("connect_executor", { u, op, a });
-  async function key() {
+  async function key(retiring = false) {
     const k = await loadConnectionsKey(env);
-    if (!k || !resource || !site || env.TEMPO_EXECUTOR_ENABLED !== "true")
+    if (!k || (!retiring && (!resource || !site || env.TEMPO_EXECUTOR_ENABLED !== "true")))
       throw Error("Unavailable");
     return k;
   }
   async function seal(value: unknown, field: string, user = u) {
     return encryptSecret(await key(), JSON.stringify(value), secretAad(user, field));
   }
-  async function open<T>(cipher: unknown, field: string, user = u): Promise<T> {
+  async function open<T>(cipher: unknown, field: string, user = u, retiring = false): Promise<T> {
     if (typeof cipher !== "string") throw Error("Unavailable");
-    return JSON.parse(await decryptSecret(await key(), cipher, secretAad(user, field)));
+    return JSON.parse(await decryptSecret(await key(retiring), cipher, secretAad(user, field)));
   }
   async function encode(grant: Grant, tokens: oauth.TokenSet) {
     const expires =
@@ -60,6 +65,7 @@ export function executor(u: string, db: Rpc, provider = live) {
   async function start() {
     if (!resource || !site) throw Error("Unavailable");
     await key();
+    await cleanup();
     const discovery = await oauth.discoverProtectedResource(send, resource);
     const meta = await oauth.fetchAuthServerMetadata(send, discovery.issuer);
     const { issuer, tokenEndpoint: endpoint, authorizationEndpoint: authorize } = meta;
@@ -118,57 +124,139 @@ export function executor(u: string, db: Rpc, provider = live) {
       code,
       codeVerifier: grant.verifier,
     });
-    const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
-      if (!(await session.listTools()).some((t) => t.name === "search"))
-        throw Error("No Executor catalog");
-    } finally {
-      session.close();
+      const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
+      try {
+        if (!(await session.listTools()).some((t) => t.name === "search"))
+          throw Error("No Executor catalog");
+      } finally {
+        session.close();
+      }
+    } catch (error) {
+      await endGrant(grant, tokens);
+      throw error;
     }
-    await store("commit", { hash, id: crypto.randomUUID(), sealed: await encode(grant, tokens) });
+    const saved = await save("commit", { hash, id: crypto.randomUUID() }, grant, tokens, tokens);
+    await cleanup(saved.retired);
+  }
+
+  async function save(op: "commit" | "refresh", args: Input, grant: Grant,
+    tokens: oauth.TokenSet, issued: oauth.TokenSet): Promise<Input> {
+    const sealed = await encode(grant, tokens).catch(async (error) => {
+      await endGrant(grant, issued);
+      throw error;
+    });
+    try {
+      const result = await store(op, { ...args, sealed });
+      if (result.error || result.ok === false) throw Error("Reconnect");
+      return result;
+    } catch (error) {
+      // If confirmation also fails, leave possibly live tokens alone and let the person retry.
+      const current = await store("read", { confirm: true }).catch(() => { throw error; });
+      if (current.sealed === sealed) return {};
+      if (current.sealed === null || typeof current.sealed === "string") {
+        const keep = current.sealed ? (await open<Stored>(current.sealed, "grant")).tokens : undefined;
+        await endGrant(grant, issued, keep);
+      }
+      throw error;
+    }
+  }
+
+  async function endGrant({ meta, client }: Grant, tokens: oauth.TokenSet, keep?: oauth.TokenSet) {
+    const { revocationEndpoint } = meta;
+    if (!revocationEndpoint) return { revoked: false };
+    const controller = new AbortController();
+    const bounded: oauth.FetchLike = (url, init) => send(url, { ...init, signal: controller.signal });
+    const revoke = (token: string | undefined, tokenTypeHint: "refresh_token" | "access_token") =>
+      !token || token === keep?.refreshToken || token === keep?.accessToken ||
+      oauth.revokeToken(bounded, { token, tokenTypeHint, client, revocationEndpoint });
+    // Both requests share one deadline, even when the provider ignores cancellation.
+    const deadline = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => {
+      controller.abort();
+      deadline.resolve(false);
+    }, 1000);
+    try {
+      const ended = Promise.all([
+        revoke(tokens.refreshToken, "refresh_token"),
+        revoke(tokens.accessToken, "access_token"),
+      ]).then((results) => results.every(Boolean));
+      return { revoked: await Promise.race([ended, deadline.promise]) };
+    } catch {
+      return { revoked: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function cleanup(first?: unknown) {
+    const work = async () => {
+      const { rows } = await db("executor_cleanup", { op: "claim", a: { first } });
+      if (!Array.isArray(rows)) return false;
+      const done = await Promise.all(rows.slice(0, 3).map(async (row) => {
+        try {
+          const old = await open<Stored>(row.sealed, "grant", row.user, true);
+          const keep = row.current ? (await open<Stored>(row.current, "grant", row.user, true)).tokens : undefined;
+          return (await endGrant(old, old.tokens, keep)).revoked ? row.id : null;
+        } catch {
+          return null;
+        }
+      }));
+      const ids = done.filter(Boolean);
+      if (ids.length) await db("executor_cleanup", { op: "finish", a: { ids } });
+      return ids.includes(first);
+    };
+    const timeout = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => timeout.resolve(false), 1500);
+    try {
+      return await Promise.race([work().catch(() => false), timeout.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function disconnect() {
-    const { sealed } = await store("disconnect");
-    try {
-      const { meta, client, tokens } = await open<Stored>(sealed, "grant");
-      if (meta.revocationEndpoint) {
-        const revoke = (token: string, tokenTypeHint: "refresh_token" | "access_token") =>
-          oauth.revokeToken(send, {
-            token,
-            tokenTypeHint,
-            client,
-            revocationEndpoint: String(meta.revocationEndpoint),
-          });
-        const refresh =
-          !tokens.refreshToken || (await revoke(tokens.refreshToken, "refresh_token"));
-        return { revoked: (await revoke(tokens.accessToken, "access_token")) && refresh };
-      }
-    } catch {
-      /* Local wipe has committed even if the provider is offline. */
-    }
-    return { revoked: false };
+    const { retired } = await store("disconnect");
+    return { revoked: await cleanup(retired) };
   }
-  async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
-    const { id, sealed } = await store("read");
-    const grant = await open<Stored>(sealed, "grant");
-    if (!resource || grant.resource !== resource || typeof id !== "string")
-      throw Error("Reconnect");
-    let { tokens } = grant;
-    if (grant.expires !== undefined && grant.expires < Date.now() + 30000) {
-      const refreshToken = tokens.refreshToken;
+  async function renew(grant: Stored, id: string, sealed: string) {
+    const round: Renewal = renewals.get(sealed) ?? { pending: 0, refused: false };
+    renewals.set(sealed, round);
+    round.pending++;
+    try {
+      const { refreshToken } = grant.tokens;
       if (!refreshToken) {
-        await store("reauth", { id });
+        round.refused = true;
         throw Error("Reconnect");
       }
-      tokens = await oauth.refreshTokens(send, {
+      const issued = await oauth.refreshTokens(send, {
         refreshToken,
         client: grant.client,
         tokenEndpoint: grant.meta.tokenEndpoint,
-        resource,
+        resource: grant.resource,
+      }).catch((error) => {
+        if (error instanceof oauth.OAuthFlowError && (error.kind === "invalid_grant" || error.kind === "invalid_client"))
+          round.refused = true;
+        throw error;
       });
-      tokens.refreshToken ??= refreshToken;
-      await store("refresh", { id, before: sealed, sealed: await encode(grant, tokens) });
+      const tokens = { ...issued, refreshToken: issued.refreshToken ?? refreshToken };
+      await save("refresh", { id, before: sealed }, grant, tokens, issued);
+      round.saved = tokens;
+      return tokens;
+    } finally {
+      if (--round.pending === 0) {
+        renewals.delete(sealed);
+        if (round.refused && !round.saved) await store("reauth", { id, before: sealed });
+      }
     }
+  }
+  async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
+    await cleanup();
+    const { id, sealed } = await store("read");
+    const grant = await open<Stored>(sealed, "grant");
+    if (!resource || grant.resource !== resource || typeof id !== "string" || typeof sealed !== "string")
+      throw Error("Reconnect");
+    const tokens = grant.expires !== undefined && grant.expires < Date.now() + 30000
+      ? await renew(grant, id, sealed)
+      : grant.tokens;
     const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
       return await work(session, id);
@@ -179,5 +267,5 @@ export function executor(u: string, db: Rpc, provider = live) {
       session.close();
     }
   }
-  return { start, callback, disconnect, use };
+  return { start, callback, disconnect, use, cleanup };
 }

@@ -15,6 +15,7 @@ import { type AreaCall, type AreaHandler, flowSql } from "./proposals";
 const fields: Record<string, readonly string[]> = {
   me: [],
   admin_list: ["limit"],
+  remove_address: ["email", "confirmed"],
   approve: ["id", "email"],
   decline: ["id", "email"],
   preapprove_email: ["email"],

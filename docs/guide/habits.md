@@ -1,22 +1,23 @@
 # Habits
 
 ## What this is for
-Use Habits to mark something you want to do each day.
+Mark a daily habit or count things like glasses of water.
 
 ## Do this first
-1. Press "New habit".
-2. Type a name, keep the daily settings and press "Add habit".
-3. Press "Did it" when you have done it.
-4. Press "Week", then "Progress" to look back. Press "Today" to return.
+1. Open Habits from Today. Tap "New habit".
+2. Type “Drink water” in "Habit".
+3. Set "Amount" to 4. Under "Unit", pick "Glasses".
+4. Tap "Add habit", then "+ 1" twice. Reload.
+5. Tap "Week", then "Progress". Tap "Today" to return.
 
 ## You should now see
-Your habit says Done and has an Undo button.
+Drink water shows 2 of 4 glasses and a half-filled circle.
 
 ## If it looks different
-- If you already have habits, press "+ New" in place of "New habit".
-- A habit that counts glasses shows "+ 1" in place of "Did it".
+- Already have habits? Tap "+ New".
+- For a habit without a count, tap "Did it" to see Done. Tap "Undo" to correct either habit.
 
 ## Good to know
-- The coach does not tick a habit for you.
-- You press "Did it" yourself.
-- Nothing starts again from zero if you miss a day.
+- Two glasses count today even if "Week" shows zero full days.
+- Missing a day never resets your progress.
+- No AI is needed. Coach never ticks a habit for you.

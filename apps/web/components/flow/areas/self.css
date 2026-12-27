@@ -73,3 +73,14 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 3rem;
 }
+
+.tf[data-tempo-flow] :is(.self-tools, .self-boxes) {
+  display: grid;
+  gap: var(--tp-space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: end;
+}
+.tf[data-tempo-flow] .self-boxes {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+}

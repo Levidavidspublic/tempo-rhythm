@@ -439,3 +439,10 @@ describe("seed knowledge", () => {
     expect(out).toContain("Tempo guide");
   });
 });
+
+test("a card after a long paragraph keeps the words and the complete fence", () => {
+  const words = "A short note. ".repeat(100) + "Next";
+  const out = splitArtifact(words + " ~~~~openui\n" + CHECKLIST + "\n~~~~");
+  expect(out.text).toBe(words);
+  expect(out.artifact?.program).toBe(CHECKLIST.trim());
+}, 2000);

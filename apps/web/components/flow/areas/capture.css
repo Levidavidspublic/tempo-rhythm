@@ -1,14 +1,46 @@
 /* Styles of the capture area only. flow.css loads after this file, so start each selector with
    .tf[data-tempo-flow] to win. Use the --tp-* tokens. */
-.tf[data-tempo-flow] .capture-lines {
+/* Split only when the sheet has room beside the writing area, including with Coach open. */
+.tf[data-tempo-flow] .capture-layout {
   display: grid;
-  gap: var(--tp-space-3);
-  justify-items: start;
-  padding-top: var(--tp-space-4);
-  border-top: 1px solid var(--tp-line);
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--tp-space-6);
+  overflow-wrap: anywhere;
 }
-.tf[data-tempo-flow] .capture-lines p {
-  margin: 0;
+.tf[data-tempo-flow] .capture-results:empty {
+  display: none;
+}
+.tf[data-tempo-flow] :is(.capture-actions, .capture-heading, .capture-meta) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tp-space-3);
+}
+.tf[data-tempo-flow] .capture-actions {
+  justify-content: flex-end;
+}
+.tf[data-tempo-flow] .capture-actions > label {
+  margin-inline-end: auto;
+  min-height: 44px;
+}
+.tf[data-tempo-flow] :is(.capture-heading, .capture-meta) {
+  justify-content: space-between;
+}
+.tf[data-tempo-flow] .capture-meta:has(label) {
+  min-height: 44px;
+}
+.tf[data-tempo-flow] .capture-actions > small {
+  flex-basis: 100%;
+}
+.tf[data-tempo-flow] .capture {
+  container-type: inline-size;
+}
+@container (max-width: 34rem) {
+  .tf[data-tempo-flow] .capture-actions > label {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 .tf[data-tempo-flow] :is(.capture, .capture-cards, .break-down) > output {
   display: block;
@@ -49,21 +81,9 @@
   display: grid;
   gap: var(--tp-space-3);
 }
-.tf[data-tempo-flow] .capture-cards li > small,
 .tf[data-tempo-flow] .capture-from-before li > small {
   display: block;
   margin-block-end: var(--tp-space-2);
-}
-.tf[data-tempo-flow] .capture-cards li > label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tp-space-3);
-}
-.tf[data-tempo-flow] .capture-sort {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--tp-space-3);
 }
 .tf[data-tempo-flow] .capture-from-before > ul {
   margin: var(--tp-space-4) 0 0;

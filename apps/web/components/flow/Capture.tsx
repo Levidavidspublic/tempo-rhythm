@@ -1,11 +1,14 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
-import { shift } from "@/lib/insforge/flow/dates";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
+import { Label } from "@/components/ui/label";
+import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
-import { Area, Button, Field, To, useFlow } from "./ui";
+import { Area, Button, Field, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 
 export type CaptureDraft = {
@@ -25,13 +28,15 @@ function keepDraft(drafts: SessionDrafts, draft: CaptureDraft) {
   drafts.flush();
 }
 
+const longDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+
 /** The day a task is for, in words. The card itself does not show it. */
 export function dayWords({ kind, payload }: Proposal, today: string) {
   if (kind !== "task" || payload.taskId) return null;
   const { doOn } = payload;
-  if (typeof doOn !== "string") return "No day yet";
+  if (typeof doOn !== "string" || !validDay(doOn)) return "No day yet";
   if (doOn === today) return "For today";
-  return doOn === shift(today, 1) ? "For tomorrow" : `For ${doOn}`;
+  return doOn === shift(today, 1) ? "For tomorrow" : `For ${longDate.format(new Date(doOn))}`;
 }
 
 /** Cards that are already here keep their place and their newest state. New ones go under them. */
@@ -250,43 +255,47 @@ function Cards({
   const { ticks, save } = selectedCards(pending, notes, choices, editing);
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
-      <h2 id="capture-cards">Your cards</h2>
+      <div className="capture-heading">
+        <h2 id="capture-cards">Your cards</h2>
+        {pending.length > 0 && (
+          <Button
+            disabled={!save.length}
+            disabledReason={
+              editing.some((id) => ticks[id])
+                ? "Save or cancel the open edit first."
+                : "Select a card to accept it."
+            }
+            aria-describedby={hasBefore ? "capture-bulk-scope" : undefined}
+            onClick={() => accept(save)}
+          >
+            Accept {save.length}
+          </Button>
+        )}
+      </div>
       <output className="quiet">
         {pending.length
           ? `Waiting for your yes: ${pending.length}. Only what you accept is saved.`
           : !hasBefore && "Nothing is waiting. You went through all of them."}
       </output>
-      {pending.length > 0 && (
-        <Button
-          className="primary"
-          disabled={!save.length}
-          aria-describedby={hasBefore ? "capture-bulk-scope" : undefined}
-          onClick={() => accept(save)}
-        >
-          Accept {save.length}
-        </Button>
-      )}
       {hasBefore && pending.length > 0 && (
         <p id="capture-bulk-scope" className="quiet">Cards under “From before” stay there.</p>
       )}
       <ul>
         {cards.map((p) => (
           <li key={p.id} data-id={p.id}>
-            {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+            <div className="capture-meta">
+              {p.status === "pending" && (
+                <Label>
+                  <Checkbox
+                    checked={ticks[p.id]}
+                    onCheckedChange={(checked) => choose((was) => ({ ...was, [p.id]: checked === true }))}
+                  />
+                  Save this
+                </Label>
+              )}
+              {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
+            </div>
             {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
-            {p.status === "pending" && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={ticks[p.id]}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    choose((was) => ({ ...was, [p.id]: checked }));
-                  }}
-                />
-                Save this
-              </label>
-            )}
             <ProposalCard proposal={p} area="capture" onChange={change} />
             <ReplyHelp text={p.why} quoted />
           </li>
@@ -508,20 +517,61 @@ export function Capture() {
     set(next);
     setSorted(undefined);
   }
+  const showHelp = worried && help !== "closed";
   if (!rows.length)
     return (
-      <>
-        <section className="capture">
-          <p className="quiet">Everything. Any order. Fragments are fine.</p>
+      <div className="capture-layout">
+        <div className="capture stack">
           <Area
             ref={box}
             label="What’s on your mind?"
-            rows={8}
+            rows={cards.length || showHelp ? 5 : 12}
+            placeholder="Everything. Any order. Fragments are fine."
             value={text}
             readOnly={sorting}
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
+          <div className="capture-actions">
+            {screen === "dump" && (
+              <Label>
+                <Checkbox checked={keep} onCheckedChange={(checked) => toggle(checked === true)} />
+                Also keep the original as a note
+              </Label>
+            )}
+            <Button
+              className={mock ? "primary" : "text"}
+              disabledReason={sorting ? "" : "Write something first."}
+              disabled={!text.trim() || sorting}
+              onClick={() => {
+                if (stopForOpenCard()) return;
+                propose(
+                  text
+                    .split(/\r?\n/)
+                    .filter((s) => s.trim())
+                    .map((sourceLine) => ({
+                      id: uuid(),
+                      sourceLine,
+                      title: sourceLine.trim(),
+                      decision: "keep",
+                    }))
+                );
+              }}
+            >
+              Review tasks
+            </Button>
+            {!mock && !showHelp && (
+              <Button
+                className={Object.keys(pins).length ? undefined : "primary"}
+                disabled={!text.trim() || tooLong || sorting || !!sorted}
+                disabledReason={!text.trim() ? "Write something first." : ""}
+                onClick={trySort}
+              >
+                {sorting ? "Sorting…" : "Sort it for me"}
+              </Button>
+            )}
+          </div>
+          <p className="quiet">Review tasks makes one task per line for today.</p>
           {tooLong && (
             <p id="capture-long">
               This is a lot at once. Sort the first part, then the rest. {MAX_TEXT} characters fit.
@@ -529,30 +579,16 @@ export function Capture() {
           )}
           <ReplyHelp text={reply} />
           {modelFailed && <HelpDoor failure />}
-          {worried && help !== "closed" ? (
+          {showHelp && (
             <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
             </Help>
-          ) : (
-            !mock && (
-              <div className="capture-sort">
-                <Button
-                  className="primary"
-                  disabled={!text.trim() || tooLong || sorting || !!sorted}
-                  onClick={trySort}
-                >
-                  {sorting ? "Sorting…" : "Sort it for me"}
-                </Button>
-                {hold && <output>{holdSort}</output>}
-                {staleNote && <output>{staleSort}</output>}
-              </div>
-            )
           )}
-          <output>
-            {sorting && "Reading your words. This can take a minute."}
-            {sorted && sortedWords(sorted.ids, cards)}
-          </output>
+          {!showHelp && hold && <output>{holdSort}</output>}
+          {!showHelp && staleNote && <output>{staleSort}</output>}
+          {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
+          <output>{sorted && sortedWords(sorted.ids, cards)}</output>
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>
@@ -572,74 +608,51 @@ export function Capture() {
           {!!sorted?.ids.length && !sorted.later.length && (
             <Button onClick={() => edit("")}>Clear the box</Button>
           )}
-          <div className="capture-lines">
-            <p className="quiet">Or split it yourself: one line, one task for today.</p>
-            {screen === "dump" && (
-              <label>
-                <input type="checkbox" checked={keep} onChange={(e) => toggle(e.target.checked)} />
-                Also keep the original as a note
-              </label>
-            )}
-            <Button
-              className={mock ? "primary" : undefined}
-              disabled={!text.trim() || sorting}
-              onClick={() => {
-                if (stopForOpenCard()) return;
-                propose(
-                  text
-                    .split(/\r?\n/)
-                    .filter((s) => s.trim())
-                    .map((sourceLine) => ({
-                      id: uuid(),
-                      sourceLine,
-                      title: sourceLine.trim(),
-                      decision: "keep",
-                    }))
-                );
-              }}
-            >
-              Review tasks
-            </Button>
-          </div>
-        </section>
-        {failed && (
-          <p className="line">
-            Couldn’t load the cards that wait for you. They are safe.
-            <Button onClick={() => load()}>Try again</Button>
-          </p>
-        )}
-        {!!fresh.length && (
-          <Cards
-            cards={fresh}
-            change={change}
-            notes={notes}
-            hasBefore={!!before.length}
-            accept={acceptAll}
-            editing={Object.keys(pins).filter((id) => pins[id] === "fresh")}
-          />
-        )}
+        </div>
         <output className="sr-only" aria-live="polite" aria-atomic="true">
           {before.length > 0 && `Cards in From before: ${beforeCount}.`}
         </output>
-        {full && <p className="quiet">Older cards may appear as you answer these and reload.</p>}
-        <FromBefore cards={before} change={change} notes={notes} count={beforeCount} />
-        {!!decided.length && (
-          <section>
-            <h2>Earlier decisions</h2>
-            {decided.map((p) => (
-              <div key={p.id}>
-                <ProposalCard proposal={p} area="capture" onChange={change} />
-                <ReplyHelp text={p.why} quoted />
-              </div>
-            ))}
-            {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
-          </section>
-        )}
-      </>
+        <div className="capture-results stack">
+          {failed && (
+            <Empty data-state="error">
+              <EmptyHeader role="status">
+                <EmptyDescription>Couldn’t load the cards that wait for you. They are safe.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button onClick={() => load()}>Try again</Button>
+              </EmptyContent>
+            </Empty>
+          )}
+          {!!fresh.length && (
+            <Cards
+              cards={fresh}
+              change={change}
+              notes={notes}
+              hasBefore={!!before.length}
+              accept={acceptAll}
+              editing={Object.keys(pins).filter((id) => pins[id] === "fresh")}
+            />
+          )}
+          {full && <p className="quiet">Older cards may appear as you answer these and reload.</p>}
+          <FromBefore cards={before} change={change} notes={notes} count={beforeCount} />
+          {!!decided.length && (
+            <section>
+              <h2>Earlier decisions</h2>
+              {decided.map((p) => (
+                <div key={p.id}>
+                  <ProposalCard proposal={p} area="capture" onChange={change} />
+                  <ReplyHelp text={p.why} quoted />
+                </div>
+              ))}
+              {decided.some((p) => p.status === "accepted") && <To screen="today">Go to Today</To>}
+            </section>
+          )}
+        </div>
+      </div>
     );
   return (
     <section>
-      <h2>{planDay === day ? "Review for today" : `Review for ${planDay}`}</h2>
+      <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>
       {rows.map((r, i) => (
         <div className="row proposal" key={r.id}>
           <Field

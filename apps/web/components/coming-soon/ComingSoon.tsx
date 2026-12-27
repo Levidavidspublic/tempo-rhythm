@@ -2,17 +2,20 @@ import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./coming-soon.css";
 import "./export.generated.css";
 import "./sections/launch.css";
+import "../marketing-pages/night.css";
+import "./look.css";
 import { headers } from "next/headers";
+import { Button } from "@/components/ui/button";
 import { requestSurface, type Surface } from "@/lib/surface";
 import { ComingSoonEffects } from "./ComingSoonEffects";
 import { Closing } from "./sections/Closing";
-import { Compare } from "./sections/Compare";
 import { Defs } from "./sections/Defs";
 import { Demo } from "./sections/Demo";
 import { Fibre } from "./sections/Fibre";
 import { Footer } from "./sections/Footer";
 import { Header } from "./sections/Header";
 import { Hero } from "./sections/Hero";
+import { Inside } from "./sections/Inside";
 import { Keynote } from "./sections/Keynote";
 import { LaunchPage } from "./sections/LaunchPage";
 import { Metronome } from "./sections/Metronome";
@@ -23,7 +26,7 @@ import { WaitlistForm } from "./WaitlistForm";
 const TRIAL_LABEL = "Start your $1 trial";
 const TRIAL_TERMS = "$1 today, a 21-day trial, then $10 a month.";
 
-function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLink?: boolean }) {
+function BetaSignIn({ enabled, byCode = false }: { enabled: boolean; byCode?: boolean }) {
   if (enabled) {
     return (
       <a
@@ -36,13 +39,14 @@ function BetaSignIn({ enabled, magicLink = false }: { enabled: boolean; magicLin
     );
   }
   return (
-    <button type="button" className="tf-beta" disabled>
-      {magicLink ? "Beta tester? Sign in with a magic link" : "Beta tester? Sign in"}
-    </button>
+    <Button type="button" className="tf-beta" disabled>
+      {byCode ? "Beta tester? Sign in with a code by email" : "Beta tester? Sign in"}
+    </Button>
   );
 }
 
 export function ComingSoon({ trialHref }: { trialHref: string | null }) {
+  if (process.env.TEMPO_SURFACE?.trim() === "self-host") return <RequestLanding trialHref={null} />;
   const surface = requestSurface(new Headers());
   if (surface === "launch-only" || surface === "invite-beta") {
     return <Landing surface={surface} trialHref={null} />;
@@ -80,8 +84,9 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
           display: "inline-flex",
           alignItems: "center",
           minHeight: "44px",
-          padding: "0 16px",
-          borderRadius: "999px",
+          boxSizing: "border-box",
+          padding: "8px 16px",
+          borderRadius: "22px",
           background: "var(--tp-ink)",
           color: "var(--tp-ground)",
           textDecoration: "none",
@@ -95,7 +100,7 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
 
   const note = launch ? (
     <>
-      <BetaSignIn enabled={beta} magicLink /> · No spam, ever.
+      <BetaSignIn enabled={beta} byCode /> · No spam, ever.
     </>
   ) : trialHref ? (
     <>
@@ -119,10 +124,11 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
         display: "inline-flex",
         alignItems: "center",
         minHeight: "48px",
-        padding: "0 22px",
-        borderRadius: "999px",
-        border: "1.5px solid var(--tp-ground)",
-        color: "var(--tp-ground)",
+        boxSizing: "border-box",
+        padding: "8px 22px",
+        borderRadius: "24px",
+        border: "1.5px solid var(--tf-on-band)",
+        color: "var(--tf-on-band)",
         fontWeight: "600",
         textDecoration: "none",
       }}
@@ -153,7 +159,7 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
         <Metronome />
         <Demo />
         <Pledge launchOnly={launch} />
-        <Compare />
+        <Inside />
         <Closing trial={closingAction} />
         <Footer>
           {launch && (

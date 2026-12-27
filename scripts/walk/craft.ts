@@ -47,6 +47,77 @@ async function holdReply(tab: Page, saving: boolean) {
 }
 
 export const steps: AreaStep[] = [
+  {
+    name: "device reading choices survive sign out",
+    async run({ signedInTab, beta, width }) {
+      for (const scheme of ["light", "dark"] as const) {
+        const tab = await signedInTab();
+        try {
+          await tab.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
+          const switches = ["Larger text", "Reading mode", "Reduce motion"].map((name) =>
+            tab.getByRole("checkbox", { name, exact: true }));
+          const picture = async (label: string) => {
+            const folder = process.env.TEMPO_READING_PICTURES;
+            if (folder) await tab.screenshot({
+              path: `${folder}/${width}-${scheme}-${label}.png`,
+              fullPage: true, mask: [tab.locator("input[type=email], #otp-code")],
+            });
+          };
+          const workspace = tab.locator(".tf");
+          const checkWorkspace = async (on: boolean) => {
+            await expect(workspace).toHaveAttribute("data-zen-theme", scheme);
+            for (const attr of ["large", "reading", "still"])
+              await expect(workspace).toHaveAttribute("data-" + attr, String(on));
+          };
+          const checkForm = async (on: boolean) => {
+            const email = tab.locator("input[type=email]");
+            await expect(email).toBeEditable();
+            await expect(email).toHaveValue("");
+            await expect(tab.locator("html")).toHaveAttribute("data-theme", scheme);
+            await expect(email).toHaveCSS("font-size", on ? "20px" : "17px");
+            await expect(tab.locator(".tp-auth")).toHaveCSS("word-spacing", on ? /[1-9]/ : "0px");
+            if (on) await expect(email).toHaveCSS("transition-duration", "0s");
+            expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          };
+          const settings = async () => {
+            await tab.goto(beta + "/settings/preferences");
+            await switches[0].waitFor();
+          };
+          const choose = async (name: string) => {
+            await tab.getByRole("combobox", { name: "Theme" }).click();
+            await tab.getByRole("option", { name, exact: true }).click();
+            await tab.getByRole("button", { name: "Save", exact: true }).click();
+            await expect(tab.locator(".saved")).toHaveText("Saved");
+          };
+          await settings();
+          const original = await tab.getByRole("combobox", { name: "Theme" }).innerText();
+          await choose(scheme === "light" ? "Light" : "Dark");
+          // The explicit choice must beat the browser's opposite colour scheme.
+          await tab.emulateMedia({ colorScheme: scheme === "light" ? "dark" : "light" });
+          for (const on of [true, false]) {
+            for (const box of switches) await box.setChecked(on);
+            await checkWorkspace(on);
+            await tab.locator(".topbar .exit").click();
+            await checkForm(on);
+            await picture(on ? "sign-in" : "ordinary");
+            await tab.getByRole("link", { name: "Create one" }).click();
+            await tab.getByRole("heading", { name: "Create your account" }).waitFor();
+            await checkForm(on);
+            await picture(on ? "sign-up" : "ordinary-sign-up");
+            await signedInTab(tab);
+            await checkWorkspace(on);
+            await settings();
+            await tab.reload();
+            await checkWorkspace(on);
+            for (const box of switches) await expect(box).toBeChecked({ checked: on });
+          }
+          await choose(original.trim());
+        } finally {
+          await tab.context().close();
+        }
+      }
+    },
+  },
   ...(["insforge", "account_gate", "expired"] as const).map((fault): AreaStep => ({
     name: "Coach draft survives proxy refusal during " + fault,
     async run({ page, width, beta, signedInTab, failInsforge, user }) {

@@ -30,7 +30,8 @@ begin
       assert (result->'later' @> jsonb_build_array(jsonb_build_object('title',r.title))) = (r.bucket='left'), z||' left '||r.title;
     end loop;
     assert result#>>'{tasks,-1,title}'='9/9';
-    assert public.flow_today(b,'open_day',jsonb_build_object('date',d,'browserZone',z)) @> '{"tasks":[],"later":[]}';
+    result := public.flow_today(b,'open_day',jsonb_build_object('date',d,'browserZone',z));
+    assert result->'tasks'='[]'::jsonb and result->'later'='[]'::jsonb;
     -- A saved block clock must not override the local dates of tasks.
     insert into public.day_plans(user_id,local_date,timezone,status,mode,mood,top_task_ids,created_at,updated_at)
       select a,d,'America/Los_Angeles','draft','small',1,array[id],1,1

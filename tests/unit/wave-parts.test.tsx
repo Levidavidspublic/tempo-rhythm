@@ -1023,6 +1023,79 @@ for (const width of [390, 1280] as const)
       await t.close();
     }, 60000);
 
+    test(`shared interactions at ${width}, ${theme}: visible controls, target size and reduced motion`, async () => {
+      const t = await openPage(width, theme);
+      const { page } = t;
+      const issues: string[] = [];
+      // A modal turns off pointer events on the dock. Include it in hit testing to check paint order.
+      const checkDock = async (target: ReturnType<Page["locator"]>, name: string) => {
+        const covered = await target.evaluate((el) => {
+          const dock = document.querySelector<HTMLElement>(".dock")!;
+          const { left, right, bottom } = el.getBoundingClientRect();
+          const previous = dock.style.pointerEvents;
+          dock.style.pointerEvents = "auto";
+          const top = document.elementFromPoint((left + right) / 2, bottom - 5);
+          dock.style.pointerEvents = previous;
+          return !top || dock.contains(top);
+        });
+        if (covered) issues.push(name + " behind dock");
+      };
+      await t.show("dialog");
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      for (let i = 0; i < 5 && !(await save.evaluate((el) => el === document.activeElement)); i++)
+        await page.keyboard.press("Tab");
+      await seen(save).toBeFocused();
+      await checkDock(save, "Save");
+      await t.hide("dialog");
+      await t.show("sheet");
+      await checkDock(page.locator("[data-slot=sheet-content]"), "Sheet");
+      await t.hide("sheet");
+      await t.show("list");
+      await checkDock(option(page, "High"), "High");
+      await t.hide("list");
+
+      const day = page.locator("[data-slot=date-picker-trigger]").first();
+      await day.press("Enter");
+      const calendar = page.locator("[data-slot=calendar]");
+      await calendar.waitFor();
+      await t.settle();
+      const arrows = calendar.locator("nav button");
+      await seen(arrows).toHaveCount(2);
+      const overlap = await arrows.evaluateAll((buttons) => {
+        const [prev, next] = buttons.map((el) => el.getBoundingClientRect());
+        const month = document.querySelector(".rdp-caption_label")!.getBoundingClientRect();
+        const grid = document.querySelector(".rdp-weekday")!.getBoundingClientRect();
+        return prev.right > month.left || next.left < month.right || Math.max(prev.bottom, next.bottom) > grid.top;
+      });
+      if (overlap) issues.push("calendar arrows overlap month or grid");
+      await arrows.last().press("Enter");
+      await seen(calendar.locator(".rdp-caption_label")).toHaveText("January 2027");
+      await arrows.first().press("Enter");
+      await seen(calendar.locator(".rdp-caption_label")).toHaveText("December 2026");
+      await page.keyboard.press("Escape");
+      await seen(day).toBeFocused();
+
+      const tabs = page.getByRole("tab");
+      await seen(tabs).toHaveCount(3);
+      if (width === 390 && await tabs.evaluateAll((all) => all.some((tab) => tab.getBoundingClientRect().height < 44)))
+        issues.push("short phone tab");
+
+      await page.evaluate(() => window.partsFixture.setStill(true));
+      await page.locator(".tf[data-still=true]").waitFor();
+      const box = page.getByRole("checkbox", { name: "Send Maya the invoice" });
+      const title = page.locator("[data-slot=item-title]").filter({ hasText: "Send Maya the invoice" }).first();
+      await box.focus();
+      for (const checked of [true, false]) {
+        await page.keyboard.press("Space");
+        await seen(box).toHaveAttribute("aria-checked", String(checked));
+        await seen(box).toBeFocused();
+        const duration = await title.evaluate((el) => getComputedStyle(el, "::after").transitionDuration);
+        if (duration !== "0s") issues.push(`checked=${checked} moved for ${duration}`);
+      }
+      await t.close();
+      expect(issues).toEqual([]);
+    }, 60000);
+
     test(`every shared part at ${width}, ${theme}: words are 4.5 to 1 on the paper as it is drawn`, async () => {
       const t = await openPage(width, theme);
       // One picture without the words, then each word against the darkest and the lightest point really behind it.
@@ -1049,6 +1122,7 @@ for (const width of [390, 1280] as const)
           }
           return found;
         }, floating);
+        if (where === "focused Delete") expect(texts.some((text) => text.words === "Delete")).toBe(true);
         const off = await t.page.addStyleTag({
           content: "*, *::before, *::after { color: transparent !important; caret-color: transparent !important; transition: none !important } *::placeholder { color: transparent !important }" +
             // The ink stroke through what is done lies over the words, not behind them.
@@ -1103,6 +1177,15 @@ for (const width of [390, 1280] as const)
         const got = await measure(name);
         expect({ name, some: got.count > 0 }).toEqual({ name, some: true });
         add(got);
+        if (name === "menu") {
+          await t.page.keyboard.press("End");
+          const remove = t.page.getByRole("menuitem", { name: "Delete" });
+          await seen(remove).toBeFocused();
+          await t.settle();
+          const focused = await measure("focused Delete");
+          expect(focused.count).toBeGreaterThan(0);
+          add(focused);
+        }
         await t.hide(name);
       }
       console.log(`contrast ${width} ${theme}: ${count} texts, lowest ${least.toFixed(2)}`);

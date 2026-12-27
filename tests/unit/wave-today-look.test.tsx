@@ -349,7 +349,7 @@ const fixture = `
   import { Workspace } from "${flow}/App";
   import { memoryStore } from "${web}/lib/projects/store";
   import { createTempoBackend } from "${web}/../../packages/utils/src/tempo-backend";
-  window.start = async ({ theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, stepReply, refusal, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
+  window.start = async ({ undoUntil = null, theme = "light", mock = false, mood = 3, empty = false, planZone, path = "/today", message, late, about, hold = false, more = [], reach, only, habits, stepReply, refusal, matrix, bankDay, loseTick, picks, zone = "Asia/Jerusalem" }) => {
     const { client: c, account, signOut } = practice();
     const uid = account.user.id, cal = calendar(zone), day = cal.date(), at = (t) => cal.at(day, t);
     account.profile = await c.updateProfile(uid, { onboardedAt: 1, name: "Dana" });
@@ -421,8 +421,13 @@ const fixture = `
         if (b.op === "open_day") {
           if (window.state.hold) await new Promise((go) => waiting.push(go));
           const tasks = await c.list(uid, "tasks");
-          return J({ plan: { date: b.date, timezone: planZone ?? zone, doneKeys: window.state.done ?? [], mood: window.state.mood, mode: window.state.mood && window.state.mood <= 2 ? "small" : "normal", undoUntil: null },
+          return J({ plan: { date: b.date, timezone: planZone ?? zone, doneKeys: window.state.done ?? [], mood: window.state.mood, mode: window.state.mood && window.state.mood <= 2 ? "small" : "normal", undoUntil },
             blocks: planZone ? [] : blocks, tasks: ids.flatMap((id) => tasks.filter((t) => t._id === id && t.status === "todo")).map((t) => ({ id: t._id, title: t.title })), load: { minutes: 90, limit: small ? 15 : 240 } });
+        }
+        if (b.op === "start_fresh" && undoUntil != null) {
+          window.restoreRequest = b;
+          undoUntil = null;
+          return J({ moved: 1, skipped: 2 });
         }
         if (b.op === "range") return J({ blocks, events: [] });
         if (refusal && b.op === "proposals.accept") {
@@ -529,6 +534,17 @@ async function show(options: Record<string, unknown> = {}, width = 1366, reduced
 }
 
 describe("Today on the screen", () => {
+  test("Undo start fresh returns the exact deadline received on open and reports skipped tasks", async () => {
+    const undoUntil = Date.parse("2026-12-27T10:16:37.123+02:00");
+    const { page, button, close } = await show({ undoUntil });
+    await button("Undo start fresh").click();
+    await page.getByText("Couldn’t restore 2 tasks because they changed.", { exact: true }).waitFor();
+    expect(await page.evaluate(() => (window as Win).restoreRequest)).toEqual({
+      op: "start_fresh", date: "2026-12-27", undo: undoUntil,
+    });
+    await close();
+  }, 30000);
+
   test("at 1366 by 768 the three things and the day are both in view, with one filled button", async () => {
     const { page, button, close } = await show();
     await seen(page.locator(".today-three > .today-list > li")).toHaveCount(3);
@@ -1584,6 +1600,63 @@ describe("the rule at its edges", () => {
     }
     return lost.length ? [`${el.textContent}: ${lost.join("")}`] : [];
   }));
+
+  for (const theme of ["light", "dark"]) for (const width of [390, 1280])
+    test(`future free time after overlapping blocks at ${width} in ${theme}`, async () => {
+      const { page, ready, close } = await show({
+        theme, locale: "en-US", letters: "own", height: width === 390 ? 844 : 900,
+        more: [["Read", "14:30", 60], ["Notes", "14:45", 20]],
+      }, width);
+      try {
+        await ready();
+        await block(page, "Read").waitFor();
+        const labels = page.locator(".rule-free");
+        const afternoon = page.locator(".rule-part").filter({ hasText: "Afternoon" });
+        const boxes = await page.locator(".rule-item, .rule-more, .rule-free").evaluateAll(all =>
+          all.map(el => ({ free: el.matches(".rule-free"), ...el.getBoundingClientRect().toJSON() })));
+        for (const a of boxes) if (a.free) for (const b of boxes) if (a !== b)
+          expect(a.bottom <= b.top + 1 || b.bottom <= a.top + 1).toBe(true);
+        expect(await cut(page, ".rule-free")).toEqual([]);
+        if (width === 390) {
+          expect(await afternoon.locator(".rule-free").allTextContents()).toEqual([
+            "Free 30 min", "Free 30 min", "Free from 3:30 to 6:00 PM",
+          ]);
+        } else {
+          expect(await labels.allTextContents()).toContain("Free 2 hours 30 min");
+        }
+      } finally {
+        await close();
+      }
+    }, 30000);
+
+  test("free time uses the local clock, including noon, hidden blocks and the end of today", async () => {
+    const { page, ready, close } = await show({
+      locale: "en-US", more: [["Read", "14:30", 45], ["Notes", "14:45", 65], ["Tea", "19:00", 15]],
+    }, 390);
+    try {
+      await ready();
+      await block(page, "Tea").waitFor();
+      expect(await page.locator(".rule-empty").allTextContents()).toEqual([
+        "Free from 11:00 AM to 12:00 PM", "Free from 3:50 to 6:00 PM",
+        "Free from 6:00 to 7:00 PM", "Free from 7:15 PM to the end of the day",
+      ]);
+    } finally {
+      await close();
+    }
+  }, 30000);
+
+  test("free now keeps until and a future gap uses the 24-hour clock", async () => {
+    const { page, ready, close } = await show({ now: "2026-12-27T11:10:00+02:00" }, 390);
+    try {
+      await ready();
+      await block(page, "Lunch").waitFor();
+      expect(await page.locator(".rule-empty").allTextContents()).toEqual([
+        "Free until 12:00", "Free from 15:00 to 18:00", "Free from 18:00 to the end of the day",
+      ]);
+    } finally {
+      await close();
+    }
+  }, 30000);
 
   for (const twice of [false, true]) for (const letters of [...families, "own"])
     test(`names, times, free time and a lifted range are read in full at ${twice ? 200 : 100} percent in ${letters ?? "the page's letters"}`, async () => {

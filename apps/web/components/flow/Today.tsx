@@ -11,22 +11,40 @@ import { useMessage } from "@/components/today/use-message";
 import { Card } from "@/components/ui/card";
 import { reason, type Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
-import { callFlow } from "@/lib/insforge/flow/operations";
+import { createFlow, fail, type StuckStep } from "../../../../packages/core";
 import { PlanWithMe } from "@/lib/self/PlanWithMe";
 import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
 import { ADDED, open, todayLists } from "@/lib/today/order";
 import { HabitStrip } from "./Life";
-import { BlockEditor, callToday, DayShape, savedStep, useDay } from "./Plan";
+import { BlockEditor, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
 import { QuickAdd } from "./Tasks";
 import { Button, Links, levels, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
-type Step = { firstStep: string; minutes: number };
+type Step = Pick<StuckStep, "firstStep" | "minutes">;
+
+function todayApi(send = fetch) {
+  return createFlow(send, Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+export async function moveTodayItem(
+  api: Pick<ReturnType<typeof createFlow>, "move">,
+  rows: { _id: string; updatedAt: number }[],
+  item: RuleItem,
+  startsAtMs: number
+) {
+  const row = rows.find(r => r._id === item.id);
+  if (!row) return fail("stale");
+  return api.move({
+    kind: item.kind, id: item.id, version: row.updatedAt,
+    startsAtMs, endsAtMs: startsAtMs + item.end - item.start,
+  });
+}
 
 export async function askForStep(taskId: string, send = fetch): Promise<Step> {
-  const { firstStep, minutes } = await callFlow<Step>("coach", "stuck", { taskId }, send);
+  const { firstStep, minutes } = await todayApi(send).stuck({ taskId });
   if (typeof firstStep !== "string" || !firstStep.trim() || ![1, 2].includes(minutes))
     throw new Error("Missing step");
   return { firstStep, minutes };
@@ -325,7 +343,7 @@ export function Today() {
                 {!mock && !undo && earlier.some((task) => task.doOn) && (
                   <>
                     <p className="quiet">Start fresh clears past planned days. Deadlines stay. You can undo for five minutes.</p>
-                    <Button onClick={() => run(() => callToday("start_fresh", { date: day }), () => setSkipped(0))}>
+                    <Button onClick={() => run(() => todayApi().startFresh(day), () => setSkipped(0))}>
                       Start fresh
                     </Button>
                   </>
@@ -354,7 +372,7 @@ export function Today() {
           <Button
             onClick={() =>
               run(async () => {
-                const result = await callToday<{ skipped: number }>("start_fresh", { date: day, undo });
+                const result = await todayApi().undoFresh(day, undo);
                 setSkipped(result.skipped);
               })
             }
@@ -383,13 +401,8 @@ export function Today() {
           items={items}
           open={(item) =>
             item.kind === "event" ? go("calendar") : edit(rows.time_blocks.find((b) => b._id === item.id) ?? null)}
-          move={mock ? undefined : (item, startsAtMs) => {
-            const row = [...rows.time_blocks, ...rows.calendar_events].find((r) => r._id === item.id);
-            return callToday("move", {
-              kind: item.kind, id: item.id, version: row?.updatedAt,
-              startsAtMs, endsAtMs: startsAtMs + item.end - item.start,
-            });
-          }}
+          move={mock ? undefined : (item, startsAtMs) =>
+            moveTodayItem(todayApi(), [...rows.time_blocks, ...rows.calendar_events], item, startsAtMs)}
         />
         <Links to={column ? ["dump", "tracking", "calendar", "daily", "weekly"] : ["calendar", "daily", "weekly"]} />
       </section>

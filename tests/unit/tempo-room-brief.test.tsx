@@ -39,12 +39,26 @@ function world(start: Partial<Row> = {}) {
   const agents: RoomAgent[] = ["conductor", "coach"].map((h) => ({ id: id(), room_id: ROOM, handle: h, display_name: h, kind: "builtin", connection_ref: null, model_label: null, status: "idle", timeout_s: 120 }));
   const messages: Row[] = [];
   const puts: Row[] = [];
+  const cards: Row[] = [];
   let clashes = 0;
   const db = async (name: string, args: Input): Promise<Input> => {
     expect(name).toBe("room");
     expect(args.u).toBe(U);
     const a = args.a as Row;
     switch (args.op) {
+      case "approval_add": {
+        const approval = { id: id(), room_id: a.room, reason: a.reason, payload: a.payload, status: "pending" };
+        cards.push(approval);
+        return { approval };
+      }
+      case "approvals":
+        return { approvals: cards.filter((card) => card.status === "pending") };
+      case "decide": {
+        const approval = cards.find((card) => card.id === a.id && card.status === "pending");
+        if (!approval) return { ok: false };
+        approval.status = a.decision;
+        return { ok: true, approval };
+      }
       case "get":
         return { room, agents, rules: [], brief: structuredClone(brief), messages: [...messages] };
       case "brief_get":
@@ -82,6 +96,9 @@ function world(start: Partial<Row> = {}) {
   return {
     db,
     puts,
+    cards,
+    decide: (decision: "approved" | "declined", index = 0) =>
+      roomsOp(U, { op: "decide", id: cards[index].id, decision }, { db, adapters: {} }),
     brief: () => normalizeBrief(brief) as Brief,
     clashOnce: () => {
       clashes = 1;
@@ -96,15 +113,79 @@ const ROUND = [
 ];
 
 describe("P16 auto patch", () => {
-  test("a valid fake patch adds one decision", async () => {
+  test("accepting a suggestion adds one decision", async () => {
     const w = world();
     const out = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
     expect(out.changed).toBe(true);
+    expect(w.brief().decisions).toEqual([]);
+    expect(w.brief().roles).toEqual([]);
+    expect(w.brief().open_questions).toEqual([{ text: "Who tests it on a phone?", by: "auto" }]);
+    expect(w.cards).toHaveLength(1);
+    expect(w.cards[0].payload).toMatchObject({
+      text: "Update the room brief?\nDecision: Ship the beta on Friday\nDuty: @conductor — Keeps the group on track",
+    });
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(await w.decide("approved")).toMatchObject({ ok: false });
     const b = w.brief();
     expect(b.decisions).toHaveLength(1);
     expect(b.decisions[0]).toEqual({ text: "Ship the beta on Friday", by: "auto" });
-    expect(b.version).toBe(2);
-    expect(w.puts).toHaveLength(1);
+    expect(b.roles).toEqual([{ handle: "conductor", duty: "Keeps the group on track", by: "auto" }]);
+    expect(b.version).toBe(3);
+    expect(w.puts).toHaveLength(2);
+  });
+
+  test("declining a suggestion keeps every saved line and its version", async () => {
+    const w = world({ decisions: ["Start here"], roles: [{ handle: "coach", duty: "Guide" }] });
+    const before = w.brief();
+    const patch = { decisions_add: ["Bring tea"], roles: { coach: "Greet", host: "Set tables" } };
+    const out = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: chatSaying(JSON.stringify(patch)) });
+    expect(out).toMatchObject({ changed: false, brief: before });
+    expect(w.cards).toHaveLength(1);
+    expect(JSON.stringify(w.cards)).not.toContain("Greet");
+    expect(await w.decide("declined")).toMatchObject({ ok: true });
+    expect(await w.decide("approved")).toMatchObject({ ok: false });
+    expect(w.brief()).toEqual(before);
+    expect(w.puts).toHaveLength(0);
+  });
+
+  test("one pending suggestion per new duty, with the original visible until approval", async () => {
+    const w = world({ roles: [{ handle: "host", duty: "Welcome visitors", by: "auto" }] });
+    const chat = chatSaying(JSON.stringify({ roles: { host: "Open doors" } }));
+    await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat });
+    await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat });
+    expect(w.puts).toHaveLength(0);
+    expect(w.cards).toHaveLength(1);
+    expect(w.cards[0].payload).toMatchObject({
+      text: "Update the room brief?\nDuty: @host — Welcome visitors → Open doors",
+    });
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.brief().roles).toEqual([{ handle: "host", duty: "Open doors", by: "auto" }]);
+  });
+
+  test("acceptance keeps the latest edit and retries a concurrent save", async () => {
+    const w = world({ decisions: ["Keep this"] });
+    const patch = { decisions_add: ["Bring tea"], roles: { host: "Set tables" } };
+    await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: chatSaying(JSON.stringify(patch)) });
+    await saveUserBrief(U, ROOM, { roles: [{ handle: "host", duty: "Open doors" }] }, w.db);
+    w.clashOnce();
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.brief().decisions.map((d) => d.text)).toEqual(["Keep this", "Other writer", "Bring tea"]);
+    expect(w.brief().roles).toEqual([{ handle: "host", duty: "Open doors", by: "user" }]);
+  });
+
+  test("the prompt quotes room text and the preview shows the person's words", async () => {
+    const w = world({ purpose: "Tea & <coffee>" });
+    const messages = [{ from: 'Team "A"', text: "Choose <tea> & cake" }];
+    const prompt = briefPrompt(w.brief(), messages)[1].content;
+    expect(prompt).toContain("Tea &amp; &lt;coffee&gt;");
+    expect(prompt).toContain('from="@Team &quot;A&quot;">Choose &lt;tea&gt; &amp; cake</room>');
+    const items = Array.from({ length: 10 }, (_, i) => i + " Tea & <coffee> " + "a".repeat(240));
+    await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: chatSaying(JSON.stringify({ decisions_add: items })) });
+    expect(w.cards.length).toBeGreaterThan(1);
+    const previews = w.cards.map((card) => String((card.payload as Row).text));
+    for (const preview of previews) expect(preview.length).toBeLessThanOrEqual(2000);
+    for (const item of items) expect(previews.join("\n")).toContain(item);
+    expect(w.puts).toHaveLength(0);
   });
 
   test("the brief prompt carries the fake tag, the brief and the messages as data", () => {
@@ -157,17 +238,21 @@ describe("P16 auto patch", () => {
     w.clashOnce();
     const out = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
     expect(out.changed).toBe(true);
-    expect(w.brief().decisions.map((d) => d.text)).toEqual(["Other writer", "Ship the beta on Friday"]);
     expect(w.puts).toHaveLength(2);
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.brief().decisions.map((d) => d.text)).toEqual(["Other writer", "Ship the beta on Friday"]);
+    expect(w.puts).toHaveLength(3);
   });
 
   test("the same patch twice adds nothing the second time", async () => {
     const w = world();
     await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
     const again = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
     expect(again.changed).toBe(false);
     expect(w.brief().decisions).toHaveLength(1);
-    expect(w.puts).toHaveLength(1);
+    expect(w.cards).toHaveLength(1);
+    expect(w.puts).toHaveLength(2);
   });
 });
 
@@ -182,7 +267,9 @@ describe("P16 user edits win", () => {
       questions_done: ["Who tests it on a phone?"],
     });
     const out = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: chatSaying(patch) });
-    expect(out.changed).toBe(true);
+    expect(out.changed).toBe(false);
+    expect(w.brief().roles).toHaveLength(1);
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
     const b = w.brief();
     expect(b.purpose).toBe("Ship the beta");
     expect(b.roles).toEqual([
@@ -274,9 +361,11 @@ describe("P16 envelopes and the rooms op", () => {
     const out = await roomsOp(U, { op: "post", room: ROOM, body: "Let's ship the beta on Friday." }, deps);
     expect(out.ok).toBe(true);
     const brief = out.brief as Brief;
-    expect(brief.decisions).toEqual([{ text: "Ship the beta on Friday", by: "auto" }]);
+    expect(brief.decisions).toEqual([]);
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.brief().decisions).toEqual([{ text: "Ship the beta on Friday", by: "auto" }]);
     // The model saw the person's message and the Conductor's reply.
-    expect(w.brief().version).toBe(2);
+    expect(w.brief().version).toBe(3);
   });
 
   test("post with no brief model still works and leaves the brief alone", async () => {
