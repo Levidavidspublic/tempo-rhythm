@@ -1,5 +1,5 @@
 // UTF-16 units. Leave room for a full page, title, prompt and formatting.
-const MAX_TEXT = 262_144;
+export const MAX_TEXT = 262_144;
 const SECTION = 4096;
 class TextLimit extends Error {}
 

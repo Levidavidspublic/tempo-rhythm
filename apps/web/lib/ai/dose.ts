@@ -1,4 +1,4 @@
-import { checkSize, normalizeText, onTextLimit } from "./text-normalization";
+import { checkSize, MAX_TEXT, normalizeText, onTextLimit } from "./text-normalization";
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
@@ -303,11 +303,19 @@ export const medicineFree = <T>(things: readonly T[]): T[] => things.filter((thi
 
 const JSON_LINE = /[{[]\s*"/;
 /** Every line of a sentence with a medicine goes. A time in it stays. In JSON each text is read alone. */
-function wall(text: string): string {
+function wall(text: string, pageDraft = false): string {
   const lines = text.split("\n").map((line) => {
     if (!JSON_LINE.test(line)) return line;
     return line.replace(QUOTED_TEXT, (quoted, closed) => {
       if (!closed) return quoted;
+      // A full page can grow past the reading limit only in transit. Screen
+      // the decoded field and keep its exact wire spelling if it is allowed.
+      if (pageDraft && quoted.length > MAX_TEXT + 2) {
+        if (quoted.length > 6 * MAX_TEXT + 2) return '""';
+        let decoded: unknown;
+        try { decoded = JSON.parse(quoted); } catch { return '""'; }
+        return typeof decoded === "string" && !namesMedicine(decoded) ? quoted : '""';
+      }
       const value = quoted.slice(1, -1).replace(/\\[nr]/g, "\n");
       return namesMedicine(value) ? '""' : quoted;
     });
@@ -331,7 +339,9 @@ export const withoutMedicineIn = (messages: readonly ChatMessage[]): ChatMessage
     const { role, content } = message;
     const early = !own && role !== "system" && i < messages.length - 1 && !content.startsWith("<room-brief>");
     if (early) return namesMedicine(content) ? [] : [message];
-    return [{ ...message, content: own ? content.split(own).map(wall).join(own) : wall(content) }];
+    const draft = role === "user" && content.length > MAX_TEXT &&
+      messages.some(m => m.role === "system" && m.content.startsWith("[[tool:pages-draft]]"));
+    return [{ ...message, content: own ? content.split(own).map(part => wall(part)).join(own) : wall(content, draft) }];
   });
 
 // Each reading is one sentence with normalized spaces. The first occurrence
