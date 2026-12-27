@@ -46,7 +46,7 @@ test("a full day, an existing task and a missing appointment all take space", ()
 test("approved session owns the read, unsafe tasks get fixed help and invalid writes stop", async () => {
   const owner = crypto.randomUUID();
   const calls: [unknown, unknown][] = [];
-  const send = (op: string, user: string | null) => flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
+  const send = (op: string, user: string | null) => flowRoute(new NextRequest("https://example.invalid/api/flow/week", {
     method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
     body: JSON.stringify({ op, u: "someone else", browserZone: zone }),
   }), week, async (_, { u, op }) => {
@@ -63,11 +63,11 @@ test("approved session owns the read, unsafe tasks get fixed help and invalid wr
   expect(calls.every(([, op]) => op === "open")).toBe(true);
 });
 
-test("the Today door rejects pending and revoked sessions for week operations", async () => {
+test("the week door rejects pending and revoked sessions for week operations", async () => {
   const { betaProxy } = await import("../../apps/web/proxy");
   const user = { id: crypto.randomUUID(), email: "tester@example.invalid", emailVerified: true };
   for (const approval_status of ["pending", "revoked", "approved"]) {
-    const response = await betaProxy(new NextRequest("https://example.invalid/api/flow/today", {
+    const response = await betaProxy(new NextRequest("https://example.invalid/api/flow/week", {
       method: "POST", body: JSON.stringify({ op: "week.open" }),
     }), async () => ({
       user, gate: { user_id: user.id, approval_status, is_active: true, deleted_at: null },
@@ -75,4 +75,12 @@ test("the Today door rejects pending and revoked sessions for week operations", 
     if (approval_status === "approved") expect(response.headers.get("x-middleware-next")).toBe("1");
     else expect(response.status).toBe(403);
   }
+});
+
+test("the week SQL contract protects account boundaries, stale saves and edited rows", async () => {
+  const sql = await Bun.file(import.meta.dir + "/../../insforge/migrations/20261230110000_week.sql").text();
+  expect(sql).toContain("from public.week_acceptances where user_id=u and undone_at is null");
+  expect(sql).toContain("a->'plan' is distinct from a->'shown'");
+  expect(sql.match(/updated_at=accepted.stamp and deleted_at is null/g)).toHaveLength(2);
+  expect(sql).toContain("updated_at=(item->>'version')::bigint");
 });

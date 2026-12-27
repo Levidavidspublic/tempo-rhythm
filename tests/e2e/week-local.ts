@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
-import { today } from "../../apps/web/lib/server/ops/flow/today";
+import { week } from "../../apps/web/lib/server/ops/flow/week";
 import { preview, type Draft, type Source } from "../../apps/web/lib/week/plan";
 import { calendar, shift } from "../../apps/web/lib/insforge/flow/dates";
 
@@ -21,10 +21,10 @@ pg("pg_ctl", "-l", root + "/pg.log", "-o", `-k '${root}' -h '' -p ${port}`, "-w"
 const db = new SQL({ adapter: "postgres", path: root + "/.s.PGSQL." + port, username: "postgres", database: "postgres", max: 1 });
 const a = crypto.randomUUID(), b = crypto.randomUUID();
 async function request(user: string, body: Record<string, unknown>) {
-  return flowRoute(new NextRequest("https://example.invalid/api/flow/today", {
-    method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" },
-    body: JSON.stringify({ ...body, browserZone: "UTC", u: a }),
-  }), today, async (name, args) => {
+  return flowRoute(new NextRequest("https://example.invalid/api/flow/week", {
+    method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1", "x-tempo-zone": "UTC" },
+    body: JSON.stringify({ ...body, browserZone: "Asia/Tokyo", u: a }),
+  }), week, async (name, args) => {
     assert.equal(name, "flow_week");
     const [row] = await db`select public.flow_week(${args.u}::uuid,${args.op},${JSON.stringify(args.a)}::text::jsonb) result`;
     return row.result;
@@ -49,6 +49,7 @@ try {
       values(${a},${title},${cal.at(day,"09:00")},${cal.at(day,"11:00")},1,1)`;
   }
   const source = await open();
+  assert.equal(source.zone, "UTC");
   assert.equal(source.tasks.length, 12);
   assert.equal(source.busy.length, 4);
   const draft: Draft = { pace: "normal", keep: source.tasks.map(t => t.id), drop: [], moves: {}, extra: [] };
@@ -83,6 +84,16 @@ try {
   assert.equal(updated.tasks.length, 1);
   assert.equal(updated.tasks[0].id, draft.keep[1]);
   assert.equal(updated.busy.length, 15);
+  for (const table of ["calendar_events", "time_blocks", "tasks"]) {
+    const where = table === "calendar_events" ? "title='Lunch outside'" :
+      table === "tasks" ? "status='cancelled'" : "deleted_at is null";
+    const [changed] = await db.unsafe(`update ${table} set updated_at=updated_at+1 where user_id=$1 and ${where} returning id`, [a]);
+    assert(changed);
+    assert.equal((await request(a, { op: "week.undo", id: updated.saved?.id })).status, 409);
+    assert.deepEqual(await open(), updated);
+    await db.unsafe(`update ${table} set updated_at=updated_at-1 where user_id=$1 and ${where}`, [a]);
+  }
+  console.log("Undo refuses later edits to blocks, events and tasks without partial restoration");
   assert.equal((await request(a, { op: "week.undo", id: updated.saved?.id })).status, 200);
   assert.deepEqual(await open(), source);
   const pinned = shift(first, -1);
