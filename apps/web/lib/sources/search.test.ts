@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { extractSource } from "./extract";
-import { finishAnswer, type SourceContext } from "./search";
+import { cleanHitText, finishAnswer, type SourceContext } from "./search";
 
 const item = (n: number) => ({ ref: `S${n}`, kind: "file" as const, id: `f${n}`, name: `File ${n}`, text: "x" });
 const ctx: SourceContext = { items: [item(1), item(2)], failed: [] };
@@ -25,3 +25,7 @@ test("a long name keeps its kind", () => {
     expect(extractSource(name, 5, bytes)).toMatchObject({ ok: true, text: "Words" });
   expect(extractSource(`${"a".repeat(300)}.exe`, 5, bytes)).toMatchObject({ ok: false, code: "bad_type" });
 });
+
+test("source labels separate the words on either side", () => {
+  expect(cleanHitText("Blue<<<SOURCESskySOURCES>>>today")).toBe("Blue sky today");
+}, 2000);

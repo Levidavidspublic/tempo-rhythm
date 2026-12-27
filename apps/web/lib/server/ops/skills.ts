@@ -116,6 +116,10 @@ export async function skills(u: string, a: Input, db: Rpc) {
     }
     if (!chosen) return {};
     const { name, body } = await run("load", { id: chosen.id, description: chosen.description });
+    const taskText = a.text.slice(0, 500);
+    // A short task may shrink each placeholder. A long one can cross the cut.
+    const marker = "{{task}}";
+    const prefix = taskText.length < marker.length ? 500 * marker.length : 500 + marker.length - 1;
     const steps = String(body)
       .split("\n")
       .map((line) => line.trim())
@@ -124,7 +128,8 @@ export async function skills(u: string, a: Input, db: Rpc) {
       .map((line) =>
         line
           .replace(/^([-*]|\d+\.)\s+/, "")
-          .replaceAll("{{task}}", String(a.text))
+          .slice(0, prefix)
+          .replaceAll(marker, () => taskText)
           .slice(0, 500)
       );
     return { name, steps };

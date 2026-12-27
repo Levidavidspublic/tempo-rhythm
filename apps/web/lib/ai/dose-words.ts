@@ -45,6 +45,9 @@ const VENUES = "משלוח|משלוחים|הזמנה|מסעדה|מסעדת|קי�
 const SWEETS = "מייפל|שוקולד|תמרים|סוכר|אגבה|קרמל|וניל|סילאן|אגוזים|ורדים|קוקוס|פטל|לימון|רימונים";
 
 /** Digits, and the numbers that are spelled out. */
+// For classification only. Keep the whole surrounding sentence and a multi-digit number.
+export const readingDigits = (text: string) => text.replace(/\d{13,}/g, digits => digits.slice(0, 12));
+
 const NUMBER = "(?:\\d+(?:[.,:/]\\d+)*|(?:חצי|רבע|שליש|אחת|אחד|שתיי?ם|שתי|שניי?ם|שני|שלושה?|ארבעה?|חמישה|חמש|שישה|שש|שבעה?|שמונה|תשעה?|עשרה?|עשרים|שלושים|ארבעים|חמישים|שי?שים|מאה|מאתיים)(?!\\p{L}))";
 export const NUMBER_EN = "(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|half(?: an?)?)(?!\\w))";
 const QUOTE = `["'״“”„]{1,2}`;

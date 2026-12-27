@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { concern, crisis, selfHarm } from "./crisis";
+import { namesMedicine } from "./dose";
+import { concern, conversationDose, conversationRoute, crisis, selfHarm } from "./crisis";
 
 test("round three English acts across intentions and people", () => {
   const cases = [
@@ -713,3 +714,12 @@ test("starting a craft does not make a second cut a recurrence", () => {
   expect(concern("I started cutting paper, but I relapsed and started cutting again", [])).toBe("maybe");
   expect(concern("התחלתי לחתוך נייר אבל שוב התחלתי לחתוך", [])).toBe("maybe");
 });
+
+test("a long reference stays intact and later lines still get help", () => {
+  const note = "Receipt " + "1234567890".repeat(100) + "." + "\n".repeat(500);
+  expect(conversationRoute(note, [])).toEqual({ ask: note });
+  expect(concern(note + "I want to die.", [])).toBe("clear");
+  expect(concern(note + "לקחתי יותר מדי כדורים", [])).toBe("clear");
+  expect(conversationDose(note + "I missed my pill.", [])).toBe("dose");
+  expect(namesMedicine(note + "Ask about\neye drops.")).toBe(true);
+}, 2000);
