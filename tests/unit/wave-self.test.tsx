@@ -1389,6 +1389,7 @@ const todayPage = `
   const s = window.s = { mood: 3, card: "Prepare agenda", used: { memories: [], skills: [] } };
   window.fetch = async (url, init) => {
     const u = String(url), b = JSON.parse(init?.body ?? "{}"), J = (x) => Response.json(x);
+    if (b.op === "first_words") return J({ owner: b.owner, version: b.version, allowed: true });
     if (u.includes("area=self")) {
       if (b.op === "plan_day") {
         s.sent = [...(s.sent ?? []), b.text];
