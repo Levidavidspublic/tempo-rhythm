@@ -67,26 +67,45 @@ function announceSignOut(id: string) {
   sender?.close();
 }
 
+function temporary(error: unknown) {
+  if (error instanceof DOMException) return error.name === "TimeoutError";
+  if (error && typeof error === "object" && "code" in error) return error.code === "unavailable";
+  return error instanceof TypeError && !("status" in error);
+}
+
 export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   const [session, setSession] = useState<Approved>();
   const owner = useRef<string | null>(null);
   // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
   const person = useRef<string | null>(null);
+  const stop = useRef(() => {});
   const [gone, setGone] = useState<string>();
   useEffect(() => watchGone((id) => {
     if (id !== person.current) return;
+    stop.current();
+    setSession(undefined);
     letGo();
     setGone(id);
   }), []);
   const retry = () => setLive(browserAdapter(createTempoBackend));
-  const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (leaving || gone) return;
     let epoch = 0;
+    let active = true;
+    let displayed = false;
+    let retryTimer: number | undefined;
+    function cancel() {
+      epoch++;
+      window.clearTimeout(retryTimer);
+    }
+    stop.current = () => {
+      active = false;
+      cancel();
+    };
     // A discarded tab can wake with storage but no mounted workspace. Use its
     // owner only for cleanup, never to authorize access or display the draft.
     if (!owner.current) {
@@ -118,19 +137,21 @@ export function LiveFlow({ path }: { path: string }) {
     }
     function signedOut(id: unknown) {
       if (!owner.current || id !== owner.current) return;
-      epoch++;
+      cancel();
+      displayed = false;
       discardWork(owner.current);
       letGo();
       owner.current = null;
       setSession(undefined);
-      setChecking(false);
       setFailed(true);
     }
     function storage(event: StorageEvent) {
       if (owner.current && event.key === signOutKey(owner.current) && event.newValue)
         signedOut(owner.current);
     }
-    async function check() {
+    function check() {
+      if (!active) return;
+      cancel();
       const id = owner.current;
       if (id) {
         try {
@@ -139,9 +160,10 @@ export function LiveFlow({ path }: { path: string }) {
           // A storage failure says nothing about access.
         }
       }
-      const token = ++epoch;
-      setChecking(true);
       setFailed(false);
+      void restore(epoch, displayed);
+    }
+    async function restore(token: number, canRetry: boolean) {
       try {
         const next = await live.restore();
         if (token !== epoch) return;
@@ -154,23 +176,28 @@ export function LiveFlow({ path }: { path: string }) {
           } catch {
             // Access has already been checked independently.
           }
+          displayed = true;
           setSession(next);
           void keepTicket(next.account.user.id);
         } else {
-          // First the stronger reason: a deleted account loses every word here, a signed-out one only the live draft.
-          if (await wasDeleted(token)) return;
-          if (token !== epoch) return;
-          forgetCoach();
+          displayed = false;
           setSession(undefined);
+          if (await wasDeleted(token) || token !== epoch) return;
+          forgetCoach();
           location.replace("/sign-in");
         }
-      } catch {
-        if (token !== epoch || (await wasDeleted(token)) || token !== epoch) return;
-        // A proxy 403 can also mean the upstream check failed. Keep the draft.
+      } catch (error) {
+        if (token !== epoch) return;
+        if (canRetry && temporary(error)) {
+          retryTimer = window.setTimeout(() => {
+            if (token === epoch) void restore(token, false);
+          }, 500);
+          return;
+        }
+        displayed = false;
         setSession(undefined);
         setFailed(true);
-      } finally {
-        if (token === epoch) setChecking(false);
+        await wasDeleted(token);
       }
     }
     const messages = channel();
@@ -179,11 +206,11 @@ export function LiveFlow({ path }: { path: string }) {
     void check();
     const off = live.subscribe(check);
     function foreground() {
-      if (!document.hidden) void check();
+      if (!document.hidden) check();
     }
     document.addEventListener("visibilitychange", foreground);
     return () => {
-      epoch++;
+      stop.current();
       messages?.close();
       window.removeEventListener("storage", storage);
       off?.();
@@ -192,6 +219,7 @@ export function LiveFlow({ path }: { path: string }) {
   }, [live, leaving, gone]);
 
   function leave() {
+    stop.current();
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
@@ -232,7 +260,7 @@ export function LiveFlow({ path }: { path: string }) {
     );
   if (!session || leaving) return <AccessLoading leaving={leaving} />;
   return (
-    <div hidden={checking}>
+    <div>
       <Workspace
         key={session.account.user.id}
         session={session}
@@ -240,6 +268,7 @@ export function LiveFlow({ path }: { path: string }) {
         mock={false}
         exit={leave}
         invalidate={() => {
+          stop.current();
           setSession(undefined);
           retry();
         }}
