@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { statSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { once } from "node:events";
-import { createService, type Engine } from "./service";
+import { Busy, createService, type Engine } from "./service";
 
 function cpus(list: string) {
   const ids = new Set<number>();
@@ -73,7 +73,7 @@ export async function listenPrivate(path: string, engine?: Engine) {
       }
       if (running.has(id)) return res.writeHead(409).end();
       running.set(id, run);
-      const stream = service.open(JSON.parse(body), run.signal);
+      const stream = await service.admit(JSON.parse(body), run.signal);
       if (!stream) return res.writeHead(503).end();
       res.setHeader("Content-Type", "audio/pcm");
       const reader = stream.getReader();
@@ -87,10 +87,10 @@ export async function listenPrivate(path: string, engine?: Engine) {
       } finally {
         reader.releaseLock();
       }
-    } catch {
+    } catch (error) {
       run.abort();
       if (res.headersSent) res.destroy();
-      else res.writeHead(400).end();
+      else res.writeHead(error instanceof Busy?429:400).end();
     } finally {
       if (running.get(id) === run) running.delete(id);
     }
