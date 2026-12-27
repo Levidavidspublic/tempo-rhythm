@@ -8,7 +8,7 @@ import { conversationDose, conversationRoute } from "../../../ai/crisis";
 import { markedAnswer, medicineFree } from "../../../ai/dose";
 import { MarkError } from "../../../ai/dose-lines";
 import { withFakePlan, withFakeStep } from "../../../ai/fakes/self";
-import { type ChatMessage, isFakeMode } from "../../../ai/provider";
+import { type ChatMessage, isFakeMode, ProviderError } from "../../../ai/provider";
 import { type Retired, fold, retiredGuard, tellsRetired, textWithoutRetired, wordingsAgainst, withoutRetired } from "../../../ai/retired-guard";
 import { fail, reason, validId } from "../../../insforge/flow/contract";
 import { validDay } from "../../../insforge/flow/dates";
@@ -18,8 +18,17 @@ import { liveProvider } from "../chat";
 import type { Input, Rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 
-/** The whole wait for the AI. After that "Suggest my day" is the quicker way. */
-const PATIENCE_MS = 60_000;
+/** The whole request, saving too. A save that is not back by then may still have made its cards: the screen reads them again. */
+const REQUEST_MS = 59_500;
+/** The wait for the AI. After that "Suggest my day" is the quicker way. */
+const PATIENCE_MS = 58_000;
+/** The first answer has to be there by then, so that the second one has at least twenty seconds. */
+const FIRST_MS = 37_000;
+/**
+ * The room for one answer, and the thinking counts in it. With 2,000 half the plans were cut there, and the longest whole
+ * one took 1,909. Twice the longest seen is 4,000. This is also about what the model writes in FIRST_MS.
+ */
+const PLAN_TOKENS = 5_000;
 type Row = { id: string; content: string };
 const rows = <T>(value: unknown) => (Array.isArray(value) ? (value as T[]) : []);
 const id = (input: Input) => (typeof input.id === "string" && validId(input.id) ? input.id : fail("validation"));
@@ -68,7 +77,46 @@ async function held(db: Rpc, u: string): Promise<{ held: Held[]; unknown: boolea
   };
 }
 
-async function planDay(db: Rpc, u: string, input: Input) {
+/** Not started when no time is left, and not waited for after that. */
+async function within<T>(left: number, work: () => Promise<T>): Promise<T> {
+  if (left <= 0) throw new ProviderError("timeout");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new ProviderError("timeout")), left); });
+  try {
+    return await Promise.race([late, work()]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One answer for the plan, or null when no whole one came in time. A cut JSON is thrown away in chatWithBudget, after the
+ * help and medicine marks in it were read. A mark counts from the moment the model gave it, so no clock can take it away.
+ */
+async function askPlan(db: Rpc, userId: string, messages: ChatMessage[], brief: boolean, until: number): Promise<string | null> {
+  const left = until - Date.now();
+  if (left <= 0) return null;
+  const signal = AbortSignal.timeout(brief ? left : Math.min(FIRST_MS, left));
+  let marked: (error: MarkError) => void = () => {};
+  const stop = new Promise<never>((_, no) => {
+    marked = no;
+    signal.addEventListener("abort", () => no(new ProviderError("timeout")), { once: true });
+  });
+  try {
+    const call = chatWithBudget(
+      { userId, intensity: brief ? "fast" : "think", json: true, maxTokens: PLAN_TOKENS, messages, signal },
+      { ledger: rpcLedger(db), deps: liveProvider(db, process.env), marked }
+    );
+    return (await Promise.race([stop, call])).text;
+  } catch (error) {
+    if (error instanceof ProviderError && (error.code === "bad_response" || error.code === "timeout")) return null;
+    throw error;
+  }
+}
+
+async function planDay(all: Rpc, u: string, input: Input) {
+  const start = Date.now();
+  const db: Rpc = (name, args) => within(start + REQUEST_MS - Date.now(), () => all(name, args));
   const { date, browserZone } = input;
   const written = input.text ?? "";
   if (typeof date !== "string" || !validDay(date) || typeof written !== "string" || written.length > MAX_MORNING) return fail("validation");
@@ -104,12 +152,10 @@ async function planDay(db: Rpc, u: string, input: Input) {
     // A skill that repeats an old fact or names a medicine is held back whole, like a memory.
     if (medicineFree([body]).length && !tellsRetired(`${skill.name}: ${body}`, retired.wordings)) skills.push({ id: skill.id, name: skill.name, body });
   }
-  const signal = AbortSignal.timeout(PATIENCE_MS);
   const plan = await makePlan(
     { day, tasks, memories: fitting(known, about, weekday), skills, words: own, dial: dialMessage(readDial(byDay.dial)), text, now, retired: retired.wordings },
-    (messages) => {
-      const ask = async (all: typeof messages) =>
-        (await chatWithBudget({ userId: u, intensity: "think", json: true, messages: all, signal }, { ledger: rpcLedger(db), deps: liveProvider(db, process.env) })).text;
+    (messages, brief) => {
+      const ask = (asked: ChatMessage[]) => askPlan(db, u, asked, brief, start + PATIENCE_MS);
       return isFakeMode(process.env) ? withFakePlan(messages, ask) : ask(messages);
     }
   );
