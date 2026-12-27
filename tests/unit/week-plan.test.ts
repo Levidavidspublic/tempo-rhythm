@@ -84,3 +84,19 @@ test("the week SQL contract protects account boundaries, stale saves and edited 
   expect(sql.match(/updated_at=accepted.stamp and deleted_at is null/g)).toHaveLength(2);
   expect(sql).toContain("updated_at=(item->>'version')::bigint");
 });
+
+test("a conflicting save keeps the exact choices and unfinished time in this tab", async () => {
+  const { readPause, reconcile } = await import("../../apps/web/lib/week/draft");
+  const form = { title: "Violin visit", adding: true, day: first, from: "16:10", to: "" };
+  const time = { title: "Choir", start: cal.at(first, "17:00"), end: cal.at(first, "18:00") };
+  const held = { first: shift(cal.date(), 1), zone, form, step: 2, cursor: 12, editing: false,
+    draft: { ...draft, extra: [time] }, order: draft.keep };
+  const pause = readPause(JSON.stringify(held));
+  expect(pause).toEqual(held);
+  if (!pause) throw Error("missing draft");
+  const other = { ...source, tasks: tasks.slice(1), saved: { id: crypto.randomUUID(), plan: preview(source, draft) } };
+  const next = reconcile(pause, other);
+  expect(next.draft.keep).toEqual(draft.keep.slice(1));
+  expect(next.form).toEqual(form);
+  expect(next.draft.extra).toEqual([time]);
+});
