@@ -13,6 +13,6 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["core/**/*.ts", "linux/**/*.ts"],
+  "include": ["core/**/*.ts", "linux/**/*.ts", "win/**/*.ts"],
   "exclude": ["dist", "test", "node_modules"]
 }
