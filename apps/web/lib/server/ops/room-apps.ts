@@ -5,9 +5,11 @@ import { catalog, invoke, outcome } from "./catalog";
 import type { Input, Rpc } from "./connect";
 import { executor } from "./executor";
 import { flowSql } from "./flow/proposals";
+import { roomCall } from "./rooms-db";
 
 type Environment = Record<string, string | undefined>;
-export type Reviewed = ReturnType<typeof tools>;
+// SQL uses "read" to mean a call that can run immediately with a read grant.
+export type Reviewed = (ReturnType<typeof tools>[number] & { outsideRead?: true })[];
 type AppDeps = {
   u: string;
   db: Rpc;
@@ -26,14 +28,22 @@ function localPaper(env: Environment) {
 
 export function reviewedTools(env: Environment = process.env): Reviewed {
   try {
-    const list = tools(
-      localPaper(env)
-        ? JSON.stringify([
-            { path: "tools.paper.find", field: "query", readOnly: true },
-            { path: "tools.paper.append", field: "line" },
-          ])
-        : env.TEMPO_AGENT_TOOLS
-    );
+    const entries: unknown = localPaper(env)
+      ? [
+          { path: "tools.paper.find", field: "query", readOnly: true, reachesOutside: false },
+          { path: "tools.paper.append", field: "line" },
+        ]
+      : JSON.parse(env.TEMPO_AGENT_TOOLS || "[]");
+    if (!Array.isArray(entries)) return [];
+    // Only an explicit operator review can allow an immediate lookup. Everything
+    // else follows the existing write grant, preview, digest and receipt flow.
+    const list = entries.flatMap((entry): Reviewed => {
+      const [tool] = tools(JSON.stringify([entry]));
+      if (!tool) return [];
+      return tool.read && entry.reachesOutside !== false
+        ? [{ ...tool, read: false, outsideRead: true }]
+        : [tool];
+    });
     return list.filter((t) => list.filter((x) => x.path === t.path).length === 1);
   } catch {
     return [];
@@ -98,12 +108,18 @@ export async function answerChange(deps: AppDeps, input: Input) {
     if (!tool || Object.keys(args).length !== 1 || typeof args[tool.field] !== "string")
       fail("stale");
     // A lost response must never re-send an external write. Record uncertainty separately.
-    const ok = await send(deps, path, args).then(
-      () => true,
-      () => false
-    );
+    const reply = await send(deps, path, args).catch(() => null);
+    const ok = reply !== null;
     await flowSql(deps.db, "flow_rooms", deps.u, "_receipt", { id: change.id, ok });
-    if (!ok) fail("unavailable");
+    if (reply === null) fail("unavailable");
+    if (tool.outsideRead) {
+      await roomCall(deps.u, "post", {
+        room: change.roomId,
+        sender_kind: "system",
+        verb: "report",
+        body: `From ${change.app}, as it came.\n${reply.slice(0, 8000)}`,
+      }, deps.db);
+    }
   }
   return { change };
 }
