@@ -71,9 +71,9 @@ export async function capture(
           voicedSamples += frame.length;
           silence = 0;
         } else silence += frame.length;
-        // Allow a longer mid-phrase pause after sustained speech. Provisional
+        // Allow a longer mid-phrase pause after two voiced frames. Provisional
         // thresholds until measured on devices with the full reply pipeline.
-        const pause = voicedSamples >= 3200 ? 10240 : 6400;
+        const pause = voicedSamples >= 2048 ? 10240 : 6400;
         if ((voicedSamples && silence >= pause) || length === bytes.length) finish();
       };
       void graph!.resume().then(() => { if (!ended) listening(); }).catch(cancel);
