@@ -21,15 +21,26 @@ test("switching accounts discards the previous workspace and ignores late restor
   await page.addScriptTag({
     content: "window.process={env:{}};" + bundle,
   });
-  await page.getByText("Alice@example.com").waitFor();
-  await page.evaluate("void window.switchOwner()");
-  await page.getByText("Alice@example.com").waitFor({ state: "hidden" });
-  await page.evaluate("void window.switchOwner()");
-  await page.getByText("Bea@example.com").waitFor();
-  await page.evaluate("window.late()");
-  await page.evaluate(
+  const paint = () => page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   );
+  const alice = page.getByText("Alice@example.com");
+  await alice.waitFor();
+  // The first notification starts a recheck without confirming a new owner.
+  await page.evaluate("void window.switchOwner()");
+  expect(await page.evaluate("typeof window.late")).toBe("function");
+  await paint();
+  expect(await alice.isVisible()).toBe(true);
+
+  await page.evaluate("void window.switchOwner()");
+  const firstBea = await page.waitForFunction(() => {
+    const text = document.body.innerText;
+    return text.includes("Bea@example.com") && text;
+  });
+  expect(await firstBea.jsonValue()).not.toContain("Alice");
+  await page.getByText("Bea@example.com").waitFor();
+  await page.evaluate("window.late()");
+  await paint();
   const text = await page.locator("body").innerText();
   expect(text).toContain("Bea@example.com");
   expect(text).not.toMatch(/Alice|Practice|Plan and billing|Approvals/);
