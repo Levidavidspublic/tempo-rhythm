@@ -14,6 +14,7 @@
 // page that holds it, and every fact that quotes it, except its own replacement: lib/ai/retired-guard.ts, right before the messages are built.
 // When the retired wordings cannot be read, nothing saved goes to the AI and a search shows no chats.
 import type { NextRequest } from "next/server";
+import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
 import { daySnapshot } from "../../ai/coach-day";
@@ -120,7 +121,7 @@ export type ChatReply =
       proposals?: Proposal[] | null;
       forget?: Fact[];
     }
-  | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable" };
+  | { error: string; code: "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable" };
 
 /** Built-in model first, then the models on the user's own keys. A failed key lookup keeps the built-in. */
 export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption[]> {
@@ -470,6 +471,7 @@ export async function chatOp(
     try {
       got = await send().catch(ofMark);
     } catch (e) {
+      if (e instanceof NoticeRequired) return { error: e.message, code: "first_words" };
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
     }
@@ -561,6 +563,7 @@ export async function chatOp(
 const STATUS: Record<string, number> = {
   bad_input: 400,
   bad_model: 400,
+  first_words: 409,
   budget: 429,
   provider: 502,
   unavailable: 503,
