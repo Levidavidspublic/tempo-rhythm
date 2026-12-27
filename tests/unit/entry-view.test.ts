@@ -18,7 +18,10 @@ beforeAll(async () => {
         setup(build) {
         build.onLoad({ filter: /flow\\/Auth\\.tsx$/ }, async ({path}) => ({
           loader: "tsx",
-          contents: (await Bun.file(path).text()) + \`
+          contents: (await Bun.file(path).text()).replace(
+            'void import("./App")',
+            'void (window.pauseImport ? Promise.reject(new Error("offline")) : import("./App"))'
+          ) + \`
             import {createRoot} from "react-dom/client";
 
             window.answers = [];
@@ -87,11 +90,12 @@ async function paint(page: Page) {
   await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-async function start(width: number) {
+async function start(width: number, pauseImport = false) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(3000);
   await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
   await page.goto("http://127.0.0.1/");
+  if (pauseImport) await page.evaluate("window.pauseImport = true");
   await page.addScriptTag({ content: script, type: "module" });
   await page.waitForFunction("window.answers?.length === 1");
   return page;
@@ -197,3 +201,18 @@ test("one browser return starts one refresh", async () => {
   expect(await page.evaluate("answers.length")).toBe(2);
   await page.close();
 });
+
+test("Retry remains available until the workspace module can load", async () => {
+  const page = await start(390, true);
+  await answer(page, 0, "Cedar");
+  const button = page.getByRole("button", { name: "Retry" });
+  await button.waitFor();
+  await foreground(page);
+  await answer(page, 1, "Cedar");
+  expect(await button.isVisible()).toBe(true);
+  await page.evaluate("window.pauseImport = false");
+  await button.click();
+  await answer(page, 2, "Cedar");
+  await page.locator("input").waitFor();
+  await page.close();
+}, 10000);
