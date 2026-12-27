@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Package checks for a machine with local PostgreSQL tools and the Compose images.
+set -euo pipefail
+cd "$(dirname "$0")"
+for script in start jobs.sh owner.sh mail-code archive.sh data.sh backup restore test.sh test-docker; do
+  bash -n "$script"
+done
+node --check bootstrap.mjs
+python3 -B test-mail.py
+docker compose --env-file /dev/null -p "tempo-fixture-$$" -f compose.yml config --quiet
+bash test.sh
+time bash test-docker
