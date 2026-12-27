@@ -12,6 +12,7 @@ const copy = {
     email: "Your email",
     company: "Company",
     join: "Join the waitlist",
+    sending: "Joining…",
     consent:
       "By joining, you agree that Tempo Flow can save your email and use it to send one message when your spot opens. We use a browser cookie to limit repeat submissions.",
     joined: "You're on the list. We'll send one email when your spot opens.",
@@ -55,7 +56,13 @@ export function WaitlistForm({ note }: { note: ReactNode }) {
       };
       const first = await fetch("/api/waitlist", request);
       const response = first.status === 428 ? await fetch("/api/waitlist", request) : first;
-      setStatus(waitlistResult(response));
+      // A redirect or a generic 200 page is not a receipt from the waitlist.
+      const result = waitlistResult(response);
+      if (result === "joined" && (await response.json())?.ok !== true) {
+        setStatus("error");
+        return;
+      }
+      setStatus(result);
     } catch {
       setStatus("error");
     }
@@ -97,13 +104,15 @@ export function WaitlistView({
   // On a small phone the answer stands under the first view, and the pressed button is off by then.
   // So the answer gets the focus: it is seen, and a screen reader says it. It stays until it is
   // closed or another address is sent.
+  const failed = status === "limited" || status === "error";
+  const problem = useRef<HTMLParagraphElement>(null);
   const answer = useRef<HTMLParagraphElement>(null);
   const email = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (status !== "joined") return;
-    answer.current?.focus({ preventScroll: true });
-    answer.current?.parentElement?.scrollIntoView({ block: "nearest" });
-  }, [status]);
+    const message = failed ? problem.current : status === "joined" ? answer.current : null;
+    message?.focus({ preventScroll: true });
+    message?.parentElement?.scrollIntoView({ block: "nearest" });
+  }, [failed, status]);
   return (
     <div lang="en" dir={dirFor("en")}>
       <form
@@ -146,7 +155,7 @@ export function WaitlistView({
             type="email"
             dir="ltr"
             autoComplete="email"
-            aria-describedby="tf-waitlist-consent"
+            aria-describedby={failed ? "tf-waitlist-consent tf-waitlist-error" : "tf-waitlist-consent"}
             placeholder="you@example.com"
             required
             maxLength={254}
@@ -192,7 +201,7 @@ export function WaitlistView({
             cursor: ready && status !== "sending" ? "pointer" : "wait",
           }}
         >
-          {text.join}
+          {status === "sending" ? text.sending : text.join}
         </Button>
       </form>
       <p id="tf-waitlist-consent" style={{ color: "var(--tp-ink-muted)" }}>
@@ -230,9 +239,12 @@ export function WaitlistView({
           {text.close}
         </Button>
       </div>
-      <div hidden={status !== "error" && status !== "limited"}>
+      <div hidden={!failed}>
         <p
           role="alert"
+          id="tf-waitlist-error"
+          ref={problem}
+          tabIndex={-1}
           style={{ margin: "12px 0 0", fontFamily: SANS, fontSize: "16px", color: "var(--tp-ink)" }}
         >
           {status === "limited" ? text.limited : text.error}

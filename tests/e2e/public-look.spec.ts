@@ -277,6 +277,7 @@ test("the waiting list never says yes to an address that was not saved", async (
   await email.fill("first@example.com");
   await page.getByRole("button", { name: "Join the waitlist" }).click();
   await expect(email).not.toBeEditable();
+  await expect(page.getByRole("button", { name: "Joining…" })).toHaveAttribute("aria-busy", "true");
   await email.press("End");
   await page.keyboard.type("x");
   await expect(email).toHaveValue("first@example.com");
@@ -453,4 +454,34 @@ test("a press on a demo tab before the scripts are there is not lost", async ({ 
   }
   await second.click();
   await expect(page.locator('[data-step="2"]')).toBeVisible();
+});
+
+test("the first view explains Tempo and opens sign-up in one press", async ({ page }) => {
+  for (const size of [phone, desk]) {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    const intro = page.locator(".front-hero");
+    await expect(intro.getByText(/Tempo Flow is a planner and coach/)).toBeInViewport({ ratio: 1 });
+    const join = intro.getByRole("link", { name: "Join the free beta" });
+    await expect(join).toBeInViewport({ ratio: 1 });
+    await join.click();
+    await expect(page).toHaveURL(/\/sign-up(?:\?|$)/);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  }
+});
+
+test("a missing waitlist confirmation keeps the address ready for retry", async ({ page }) => {
+  await page.setViewportSize(phone);
+  await page.route("**/api/waitlist", (route) => route.fulfill({ status: 200, json: { ok: false } }));
+  await page.goto("/coming-soon");
+  await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeEnabled();
+  const email = page.getByLabel("Your email");
+  await email.fill("dana@example.com");
+  await email.press("Enter");
+  const problem = page.locator(".tf-page").getByRole("alert");
+  await expect(problem).toBeFocused();
+  await expect(problem).toBeInViewport({ ratio: 1 });
+  await expect(email).toHaveValue("dana@example.com");
+  await expect(email).toHaveAccessibleDescription(/Try again in a moment/);
+  await expect(page.locator("[data-joined]")).toBeHidden();
 });
