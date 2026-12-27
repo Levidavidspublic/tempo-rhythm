@@ -159,7 +159,7 @@
 .tf .habit-layout .habit-name {
   min-width: 0;
 }
-.tf .habit-layout [data-slot="progress"] {
+.tf .habit-layout [data-slot="item"] > [data-slot="progress"] {
   flex-basis: 100%;
 }
 /* Give the editor and history the same room as the list. */

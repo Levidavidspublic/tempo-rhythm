@@ -140,6 +140,8 @@ const reads = (page:Page, text:string|RegExp, times=1) => expect.poll(()=>page.g
 /** How far a bar with this name stands, in percent, whatever draws it. */
 const bar = (page:Page, name:string) => page.getByRole("progressbar",{name,exact:true}).evaluate(el=>{
   const { value, max } = el as HTMLProgressElement;
+  const { width, height } = el.getBoundingClientRect();
+  if (width < 44 || height < 4) throw Error("The progress track collapsed.");
   return Math.round(100*Number(el.getAttribute("aria-valuenow") ?? value)/Number(el.getAttribute("aria-valuemax") ?? max));
 });
 /** A date on the screen: as it is saved, or in words. A year may be missing, but not be another one. */
