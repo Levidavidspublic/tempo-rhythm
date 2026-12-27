@@ -77,3 +77,14 @@ test("no work without a hold or on a wrong or expired grant", async () => {
   }
   expect(ran).toBe(false);
 });
+
+test("barge-in releases a cancelled turn without ending the next turn's lease", async () => {
+  const { voice, events } = setup();
+  const turn = new AbortController();
+  const result = await voice.run("thread", "call", { kind: "model" }, async () => {
+    turn.abort();
+    return "stale";
+  }, turn.signal);
+  expect(result.status).toBe("closed");
+  expect(events).toEqual(["one/check/thread/call", "model", "released"]);
+});
