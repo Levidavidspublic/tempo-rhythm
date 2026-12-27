@@ -1,26 +1,27 @@
 export type Task = { id: string; title: string; done: boolean };
-type Screen = "email" | "code" | "waiting" | "today" | "retry";
-type State = { screen: Screen; busy: boolean; email: string; error: string; tasks: Task[] };
+type Screen = "email" | "code" | "name" | "waiting" | "today" | "retry";
+type State = { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
 export type Phone = {
   request(email: string): Promise<void>;
-  verify(email: string, code: string): Promise<boolean>;
+  verify(email: string, code: string): Promise<boolean | { name: string }>;
+  start(name: string): Promise<void>;
   today(): Promise<Task[]>;
   tick(id: string, done: boolean): Promise<void>;
   signOut(): Promise<void>;
 };
 
-const initial: State = { screen: "email", email: "", busy: false, error: "", tasks: [] };
+const initial: State = { screen: "email", name: "", email: "", busy: false, error: "", tasks: [] };
 
 export function createSession(phone: Phone) {
   let state = initial;
   const listeners = new Set<() => void>();
   function update(patch: Partial<State>) {
     state = { ...state, ...patch };
-    listeners.forEach((notify) => notify());
+    for (const notify of listeners) notify();
   }
   function handleFailure(error: unknown, message: string) {
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
-    if (code === "approval") update({ screen: "waiting", tasks: [], error: "" });
+    if (code === "approval") update({ ...initial, screen: "waiting" });
     else if (code === "session" || code === "expired") update({ ...initial, error: "Please sign in again." });
     else update({ error: message });
   }
@@ -62,9 +63,22 @@ export function createSession(phone: Phone) {
     verify(code: string) {
       if (state.screen !== "code") return;
       return run(async () => {
-        if (await phone.verify(state.email, code.trim())) await load();
-        else update({ screen: "waiting", tasks: [] });
-      }, "We couldn’t check that code. Try again or ask for a new one.");
+        const result = await phone.verify(state.email, code.trim());
+        if (result === true) await load();
+        else if (result === false) update({ ...initial, screen: "waiting" });
+        else update({ screen: "name", name: result.name });
+      }, "We couldn’t sign you in. Check your connection and try again.");
+    },
+    rename(name: string) {
+      if (!state.busy && state.screen === "name") update({ name, error: "" });
+    },
+    start() {
+      if (state.screen !== "name" || !state.name.trim()) return;
+      return run(async () => {
+        await phone.start(state.name.trim());
+        update({ name: "" });
+        await load();
+      }, "We couldn’t confirm your name. Try again.");
     },
     refresh() {
       if (state.screen === "today" || state.screen === "retry")

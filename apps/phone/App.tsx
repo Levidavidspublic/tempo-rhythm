@@ -12,16 +12,17 @@ const endpoint = process.env.EXPO_PUBLIC_INSFORGE_URL ??
 
 export default function App() {
   const [session] = useState(() => createSession(connect(endpoint)));
-  const { screen, email, busy, error, tasks } = useSyncExternalStore(session.subscribe, session.state);
+  const { screen, email, name, busy, error, tasks } = useSyncExternalStore(session.subscribe, session.state);
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const c = usePaper();
   const enteringCode = screen === "code";
   const signingIn = screen === "email" || enteringCode;
+  const firstTime = screen === "name";
   const waiting = screen === "waiting";
   const label = enteringCode ? "Six-digit code" : "Email address";
   const title = signingIn ? enteringCode ? "Check your email" : "Sign in"
-    : waiting ? "Waiting for approval" : "Today";
+    : firstTime ? "Welcome" : waiting ? "Waiting for approval" : "Today";
   const submit = () => {
     if (enteringCode) {
       void session.verify(code);
@@ -36,7 +37,7 @@ export default function App() {
       <StatusBar style="auto" />
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ alignItems: "center", padding: 20, paddingTop: 60 }}>
-        <View style={{ width: "100%", maxWidth: signingIn || waiting ? 460 : 680, gap: 20 }}>
+        <View style={{ width: "100%", maxWidth: signingIn || firstTime || waiting ? 460 : 680, gap: 20 }}>
           <Text style={{ ...body, color: c.accent, fontWeight: "700" }}>Tempo</Text>
           <View style={{ backgroundColor: c.paper, padding: 24, borderRadius: 16, gap: 18 }}>
             <Text accessibilityRole="header" style={{ fontFamily: Platform.OS === "web" ? "Newsreader, serif" : "serif", fontSize: 36, color: c.ink }}>{title}</Text>
@@ -54,6 +55,13 @@ export default function App() {
                 <Action label="Send another code" disabled={busy} press={() => { setCode(""); void session.request(email); }} />
                 <Action label="Change email" disabled={busy} press={() => { setCode(""); session.back(); }} />
               </>}
+            </> : firstTime ? <>
+              <View style={{ gap: 8 }}>
+                <Text style={body}>What should we call you?</Text>
+                <Field label="What should we call you?" name code={false} disabled={busy} error={error}
+                  value={name} change={session.rename} submit={session.start} />
+              </View>
+              <Action primary label="Start my day" disabled={busy || !name.trim()} press={session.start} />
             </> : waiting ?
               <Text style={hint}>Your email is confirmed. Sign in again once your account is approved.</Text>
             : <>

@@ -34,10 +34,21 @@ export function connect(baseUrl: string): Phone {
       await auth.verifyCode(email, code);
       active = await backend.restore();
       if (active.status === "signedOut") throw Error();
-      return active.status === "approved";
+      if (active.status === "restricted") return false;
+      const profile = active.account.profile;
+      return profile?.onboardedAt ? true : { name: profile?.name ?? "" };
+    },
+    async start(name) {
+      if (active.status !== "approved" || !name.trim()) throw Error();
+      const { client, account } = active;
+      const profile = await client.updateProfile(account.user.id, {
+        name: name.trim(), onboardedAt: Date.now(),
+      });
+      if (!profile.onboardedAt) throw Error();
+      active = { ...active, account: { ...account, profile } };
     },
     async today() {
-      if (active.status !== "approved") throw Error();
+      if (active.status !== "approved" || !active.account.profile?.onboardedAt) throw Error();
       const { client, account: { user: { id } } } = active;
       const [prefs, plans, tasks] = await Promise.all([
         client.list(id, "user_preferences"), client.list(id, "day_plans"), tasksFor(active).list(),

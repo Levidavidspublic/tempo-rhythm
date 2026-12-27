@@ -7,7 +7,7 @@ export function usePaper() {
 }
 export type ActionProps = { label: string; press: () => void; disabled: boolean; primary?: boolean };
 export type FieldProps = {
-  label: string; code: boolean; value: string; change: (value: string) => void;
+  label: string; name?: boolean; code: boolean; value: string; change: (value: string) => void;
   disabled: boolean; submit: () => void; error: string;
 };
 export type RowProps = { task: Task; press: () => void; disabled: boolean };
@@ -23,11 +23,11 @@ export function Action({ label, press, disabled, primary }: ActionProps) {
   </Pressable>;
 }
 
-export function Field({ label, code, value, change, disabled, submit, error }: FieldProps) {
+export function Field({ label, name, code, value, change, disabled, submit, error }: FieldProps) {
   const c = usePaper();
   return <TextInput accessibilityLabel={label} accessibilityHint={error} value={value}
-    autoCapitalize="none" autoCorrect={false} keyboardType={code ? "number-pad" : "email-address"}
-    autoComplete={code ? "one-time-code" : "email"} editable={!disabled}
+    autoCapitalize={name ? "words" : "none"} autoCorrect={false} keyboardType={name ? "default" : code ? "number-pad" : "email-address"}
+    autoComplete={name ? "name" : code ? "one-time-code" : "email"} editable={!disabled}
     onChangeText={change} onSubmitEditing={submit}
     style={{ fontSize: 18, color: c.ink, minHeight: 52, borderWidth: 1, borderColor: c.lineControl,
       borderRadius: 10, paddingHorizontal: 14 }} />;

@@ -5,6 +5,9 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
   const user = { id: crypto.randomUUID(), email: "river@example.test", emailVerified: true };
   const id = crypto.randomUUID();
   let approved = false;
+  let first = false;
+  let profileWrites = 0;
+  const profile = { user_id: user.id, name: "River", full_name: null, onboarded_at: 1 };
   let reads = 0;
   let writes = 0;
   const task = { id, user_id: user.id, title: "Read a page", priority: "medium", status: "todo",
@@ -23,9 +26,18 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
         user_id: user.id, email: user.email, approval_status: approved ? "approved" : "pending",
         is_active: true, deleted_at: null, role: "user", user_type: "paid",
       }]);
-      if (pathname.endsWith("/profiles")) return Response.json([{
-        user_id: user.id, name: "River", full_name: null, onboarded_at: 1,
-      }]);
+      if (pathname.endsWith("/profiles")) {
+        if (req.method === "PATCH") {
+          const patch = await req.json();
+          if (!approved || patch.user_id || !patch.name || !patch.onboarded_at)
+            return new Response(null, {status: 403});
+          profileWrites++;
+          profile.name = patch.name;
+          profile.onboarded_at = patch.onboarded_at;
+          first = false;
+        }
+        return Response.json([first ? { ...profile, name: null, onboarded_at: null } : profile]);
+      }
       if (pathname.endsWith("/tasks")) {
         if (req.method === "PATCH") {
           if (searchParams.get("id") !== "eq." + id) return new Response(null, {status: 403});
@@ -46,6 +58,8 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
     expect(await phone.verify(user.email, code)).toBe(false);
     await expect(phone.today()).rejects.toThrow();
     expect(reads).toBe(0);
+    await expect(phone.start("Rowan")).rejects.toThrow();
+    expect(profileWrites).toBe(0);
     await phone.signOut();
     approved = true;
     await phone.request(user.email);
@@ -57,6 +71,20 @@ test("the SDK keeps verified identity for the gate, list and owner-scoped tick",
     expect((await phone.today())[0]?.done).toBe(true);
     await phone.signOut();
     await expect(phone.today()).rejects.toThrow();
+    first = true;
+    await phone.request(user.email);
+    expect(await phone.verify(user.email, code)).toEqual({ name: "" });
+    await expect(phone.start("   ")).rejects.toThrow();
+    expect(profileWrites).toBe(0);
+    const before = Date.now();
+    await phone.start("  Rowan  ");
+    expect(profileWrites).toBe(1);
+    expect(profile.name).toBe("Rowan");
+    expect(profile.onboarded_at).toBeGreaterThanOrEqual(before);
+    expect((await phone.today())[0]?.done).toBe(true);
+    await phone.signOut();
+    await phone.request(user.email);
+    expect(await phone.verify(user.email, code)).toBe(true);
   } finally {
     server.stop(true);
   }

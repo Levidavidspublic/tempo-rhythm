@@ -14,10 +14,11 @@ export function Action({ label, press, disabled, primary }: ActionProps) {
     {label}
   </Button>;
 }
-export function Field({ label, code, value, change, disabled, submit, error }: FieldProps) {
+export function Field({ label, name, code, value, change, disabled, submit, error }: FieldProps) {
   return <Input aria-label={label} aria-describedby={error ? "problem" : undefined}
-    type={code ? "text" : "email"} inputMode={code ? "numeric" : "email"}
-    autoComplete={code ? "one-time-code" : "email"} disabled={disabled} value={value}
+    required pattern={name ? ".*\\S.*" : undefined}
+    type={code || name ? "text" : "email"} inputMode={name ? "text" : code ? "numeric" : "email"}
+    autoComplete={name ? "name" : code ? "one-time-code" : "email"} disabled={disabled} value={value}
     onChange={(event) => change(event.target.value)}
     onKeyDown={(event) => { if (event.key === "Enter") submit(); }} />;
 }
