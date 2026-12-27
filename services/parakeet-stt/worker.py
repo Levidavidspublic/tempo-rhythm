@@ -1,5 +1,7 @@
-"""One private pipe, one turn. No listener, audio files or diagnostic output."""
+"""One private pipe, serial turns. No listener, audio files or diagnostic output."""
+import json
 import sys
+from struct import unpack
 from array import array
 from pathlib import Path
 
@@ -20,12 +22,12 @@ def recognizer(factory, directory):
     )
 
 
-def decode(engine, pipe):
-    raw = bytearray(960001)
+def decode(engine, pipe, expected=None):
+    raw = bytearray(expected or 960001)
     samples = array("f")
     try:
         size = pipe.readinto(raw)
-        if not size or size % 2 or sys.byteorder != "little":
+        if (expected and size != expected) or not size or size % 2 or sys.byteorder != "little":
             raise ValueError()
         samples.extend(x / 32768 for x in memoryview(raw)[:size].cast("h"))
         stream = engine.create_stream()
@@ -37,13 +39,27 @@ def decode(engine, pipe):
         samples[:] = array("f", [0]) * len(samples)
 
 
+def serve(load, pipe, output):
+    engine = load()
+    while header := pipe.read(4):
+        if len(header) != 4:
+            raise ValueError()
+        size, = unpack("<I", header)
+        if not 0 < size <= 960000 or size % 2:
+            raise ValueError()
+        text = decode(engine, pipe, size)
+        output.write(json.dumps(text if len(text) <= 8000 else "").encode() + b"\n")
+        output.flush()
+        text = None
+
+
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 3 or sys.argv[1] != "--approved":
             sys.exit(1)
         import sherpa_onnx
 
-        model = recognizer(sherpa_onnx.OfflineRecognizer.from_transducer, sys.argv[2])
-        sys.stdout.write(decode(model, sys.stdin.buffer))
+        serve(lambda: recognizer(sherpa_onnx.OfflineRecognizer.from_transducer, sys.argv[2]),
+              sys.stdin.buffer, sys.stdout.buffer)
     except Exception:
         sys.exit(1)
