@@ -1,10 +1,25 @@
-import { expect } from "@playwright/test";
+import { expect, type Dialog } from "@playwright/test";
 import { assertSurface, assertTodayTap } from "./surface";
 import type { AreaStep } from "../tempo-walk";
 
 export const steps: AreaStep[] = [{
   name: "pause, reload, accept and restore the week",
-  async run({ width, user, other, rows, page, flow, button, api }) {
+  async run({ width, user, other, rows, page, beta, flow, button, api }) {
+    // Leave the previous area before clearing this tab so its unload handler
+    // cannot write drafts back. Keep the signed-in cookies and all saved data.
+    const empty = beta + "/week-walk-empty";
+    await page.route(empty, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }), { times: 1 });
+    const leavePrevious = (d: Dialog) => d.type() === "beforeunload" ? d.accept() : d.dismiss();
+    page.once("dialog", leavePrevious);
+    try {
+      await page.goto(empty);
+    } finally {
+      page.off("dialog", leavePrevious);
+    }
+    expect(await page.evaluate(() => {
+      sessionStorage.clear();
+      return sessionStorage.length;
+    })).toBe(0);
     const title = "Draw the garden path";
     const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
       values(${user.id},${title},'todo','high',1,1) returning id`;
@@ -44,8 +59,11 @@ export const steps: AreaStep[] = [{
     await field.fill("Garden visit");
     await assertSurface(page, dialog);
     await click("Close");
-    page.once("dialog", d => d.accept());
-    await page.reload();
+    const warning = page.waitForEvent("dialog").then(async d => {
+      await d.accept();
+      expect(d.type()).toBe("beforeunload");
+    });
+    await Promise.all([warning, page.reload()]);
     await button("Plan my week").click();
     await expect(field).toHaveValue("Garden visit");
     await assertSurface(page, dialog);
