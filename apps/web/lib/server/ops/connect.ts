@@ -5,7 +5,7 @@ import { executor, type Provider } from "./executor";
 import { createAdminClient } from "@insforge/sdk";
 import type { NextRequest } from "next/server";
 import { betaAccess } from "../../insforge/beta-admission";
-import { readInsforgeEntryIdentity } from "../../insforge/server-session";
+import { readBetaIdentity } from "../../access/session";
 import { readBodyLimited } from "../read-body";
 import { generateToken, hashToken, tokenDisplayPrefix } from "@/convex/lib/mcp/token";
 
@@ -37,8 +37,8 @@ export function reply(data: unknown, status = 200, headers: Record<string, strin
     headers: { "cache-control": "private, no-store", ...headers },
   });
 }
-export async function owner(request: NextRequest) {
-  const identity = await readInsforgeEntryIdentity(request);
+export async function owner(request: NextRequest, read = readBetaIdentity) {
+  const identity = await read(request);
   return identity && betaAccess(identity) === "approved" ? identity.user.id : null;
 }
 
@@ -46,7 +46,7 @@ export async function connect(
   request: NextRequest,
   action: string,
   db = rpc,
-  identity = owner,
+  identity: (request: NextRequest) => Promise<string | null> = owner,
   provider?: Provider
 ) {
   if (
