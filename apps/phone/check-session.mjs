@@ -91,6 +91,10 @@ try {
           from:{area:"coach",id},payload:{startsAtMs}});
         const cards = [slot("today:2027-12-30",midnight+1000),slot("old",midnight-2000),
           slot("soon",midnight),slot("later",midnight+60000)];
+        const captured = ["Fair","Dentist"].map((id,i) => ({
+          id,title:id,status:"pending",kind:"event",from:{area:"capture",id:null},
+          payload:{title:id,startsAtMs:midnight-2000,endsAtMs:i ? undefined : midnight},
+        }));
         const writes = [];
         const original = window.fetch;
         const now = Date.now;
@@ -99,7 +103,7 @@ try {
           window.fetch = async (_,init) => {
             const {op,id,text} = JSON.parse(init.body);
             if (op === "proposals.list") return Response.json({proposals:cards});
-            if (op === "split") return Response.json({proposals:[{id:"note",title:text,kind:"page",
+            if (op === "split") return Response.json({proposals:[...captured,{id:"note",title:text,kind:"page",
               status:"pending",from:{area:"capture"},payload:{body:text}}],later:[]});
             writes.push([op,id]);
             return Response.json({proposal:{...cards.find(c => c.id === id),status:"accepted"}});
@@ -111,13 +115,16 @@ try {
           await session.send("capture");
           const kept = session.state().cards.at(-1)?.payload.body === words &&
             session.state().captureReply.includes(LINES.dose[0]);
+          const before = session.state().cards.filter(c => c.kind === "event").map(c => c.title);
           Date.now = () => midnight+1;
+          await session.decide("Fair","accept");
+          const after = session.state().cards.filter(c => c.kind === "event").map(c => c.title);
           await session.decide("soon","accept");
           await session.decide("later","accept");
-          return {offered,kept,writes};
+          return {offered,kept,writes,before,after};
         } finally {window.fetch = original; Date.now = now;}
       });
-      assert.deepEqual(review,{offered:["soon","later"],kept:true,writes:[["proposals.accept","later"]]});
+      assert.deepEqual(review,{before:["Fair","Dentist"],after:["Fair","Dentist"],offered:["soon","later"],kept:true,writes:[["proposals.accept","later"]]});
       console.log(width,scenario,result,review);
     }
     await page.close();
