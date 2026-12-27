@@ -158,13 +158,17 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
     });
   };
   let medicine = false;
+  /** Wrong now, and the right one is there already: the wrong one goes, with no second copy. */
+  const outdated: Fact[] = [];
   for (const row of Array.isArray(raw.remember) ? raw.remember : []) {
     if (!row || typeof row.content !== "string") continue;
     const about = saysMedicine(row.content, talk);
+    const [old, twin] = [tagged(row.replaces), memories.find((m) => wording(m.content) === wording(String(row.content)))];
+    if (!about && old && twin && twin !== old && wording(old.content) !== wording(twin.content)) outdated.push(old);
     if (!about || !medicine) keep(about ? ownMedicine(said) : row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
     medicine ||= about;
   }
-  const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined));
+  const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined).concat(outdated));
 
   // A plain request always gets its card, also from a model that forgot the block.
   const wanted = askedToRemember(said);

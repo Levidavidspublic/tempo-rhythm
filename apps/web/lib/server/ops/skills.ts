@@ -3,17 +3,19 @@ import { crc32 } from "node:zlib";
 import type { Input, Rpc } from "./connect";
 
 const max = 131072;
+/** What one import may hold, all its files together. */
+const most = { docs: 500, bytes: 4000000 };
 function invalid(): never {
   throw Error("Invalid skill");
 }
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 // No files are extracted to disk. Bound both compressed input and actual inflation.
-function unzip(buf: Buffer) {
+// `left` is what the whole import may still take. Every ZIP of it takes from the same.
+function unzip(buf: Buffer, left: typeof most) {
   const end = buf.lastIndexOf(Buffer.from([80, 75, 5, 6]));
   if (end < 0 || end + 22 > buf.length || buf.readUInt16LE(end + 8) > 4096) invalid();
   let at = buf.readUInt32LE(end + 16);
-  let total = 0;
   const docs: string[] = [];
   for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
     if (buf.readUInt32LE(at) !== 0x02014b50) invalid();
@@ -32,7 +34,7 @@ function unzip(buf: Buffer) {
       path.startsWith("/") ||
       path.includes("\\") ||
       buf.readUInt32LE(offset) !== 0x04034b50 ||
-      docs.length >= 500
+      left.docs-- <= 0
     )
       invalid();
     const start = offset + 30 + buf.readUInt16LE(offset + 26) + buf.readUInt16LE(offset + 28);
@@ -40,12 +42,12 @@ function unzip(buf: Buffer) {
     const input = buf.subarray(start, start + size);
     const doc =
       method === 8
-        ? inflateRawSync(input, { maxOutputLength: max })
+        ? inflateRawSync(input, { maxOutputLength: Math.max(1, Math.min(max, left.bytes)) })
         : method === 0
           ? input
           : invalid();
-    total += doc.length;
-    if (doc.length > max || total > 4000000 || crc32(doc) !== checksum) invalid();
+    left.bytes -= doc.length;
+    if (doc.length > max || left.bytes < 0 || crc32(doc) !== checksum) invalid();
     docs.push(decoder.decode(doc));
   }
   return docs;
@@ -86,14 +88,15 @@ export async function skills(u: string, a: Input, db: Rpc) {
     return run("toggle", { id: a.id, enabled: a.enabled });
   if (a.op === "remove") return run("remove", { id: a.id });
   if (a.op === "import" && Array.isArray(a.files)) {
+    const left = { ...most };
     const docs = a.files.flatMap((file) => {
       if (typeof file.name !== "string" || typeof file.data !== "string") invalid();
       const bytes = Buffer.from(file.data, "base64");
-      if (/\.zip$/i.test(file.name)) return unzip(bytes);
+      if (/\.zip$/i.test(file.name)) return unzip(bytes, left);
       if (!/\.md$/i.test(file.name)) invalid();
       return [decoder.decode(bytes)];
     });
-    if (!docs.length || docs.length > 500 || docs.reduce((size, d) => size + d.length, 0) > 4000000)
+    if (!docs.length || docs.length > most.docs || docs.reduce((size, d) => size + d.length, 0) > most.bytes)
       invalid();
     return run("import", { items: docs.map(parse) });
   }

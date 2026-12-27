@@ -7,14 +7,19 @@ export { withoutOpenCard } from "../openui/chat-artifact";
 
 /** Takes away a block that was opened and never closed. */
 export function withoutOpenBlock(text: string): string {
-  const fences = [...text.matchAll(/^[ \t>]*```/gm)];
-  return fences.length % 2 ? text.slice(0, fences[fences.length - 1].index).trimEnd() : text;
+  let open: { mark: string; at: number } | null = null;
+  for (const { 1: mark, 2: rest, index } of text.matchAll(/^[ \t>]*(`{3,}|~{3,})([^\n]*)$/gm)) {
+    if (!open) open = { mark, at: index };
+    // It ends at the same signs, as many or more, with nothing behind them.
+    else if (mark.startsWith(open.mark) && !rest.trim()) open = null;
+  }
+  return open ? text.slice(0, open.at).trimEnd() : text;
 }
 
 const QUOTED = /^[ \t]*(?:>[ \t]?)+/gm;
 const ITEM = /^[ \t]*(?:(?:[-*+•–—]|\d{1,3}[.)])(?:[ \t]+\[[ xX]?\])?|\[[ xX]?\])[ \t]/;
 /** What a line is, without the ">" of a quotation. */
-const kindOf = (line: string) => (!line.trim() ? "empty" : /^[ \t]*(?:#{1,6}[ \t]|\||```)/.test(line) ? "block" : ITEM.test(line) ? "item" : "words");
+const kindOf = (line: string) => (!line.trim() ? "empty" : /^[ \t]*(?:#{1,6}[ \t]|\||```|~~~)/.test(line) ? "block" : ITEM.test(line) ? "item" : "words");
 /**
  * The line breaks that are an end: at a heading, a row, a block or an empty line, and before an item. Behind an item too,
  * unless the next line goes on with it: with an indent, a small letter, or after a comma or an abbreviation.
@@ -43,7 +48,7 @@ export function wholeSentences(answer: string): string {
   const read = text.replace(QUOTED, (marks) => " ".repeat(marks.length));
   const ends = lineEnds(text);
   let end = 0;
-  for (const hit of read.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|```(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? ends.has(hit.index) : hit[0][0] !== "." || endsAt(read, hit.index)) end = hit.index + hit[0].length;
+  for (const hit of read.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|(?:```|~~~)(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? ends.has(hit.index) : hit[0][0] !== "." || endsAt(read, hit.index)) end = hit.index + hit[0].length;
   let out = (text === answer ? text.slice(0, end) : text).trimEnd();
   // A title, a bare number, or "Here is the list:" with nothing under it says nothing.
   for (let before = ""; before !== out; ) {
