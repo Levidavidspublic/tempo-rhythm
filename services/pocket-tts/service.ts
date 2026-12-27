@@ -10,7 +10,7 @@ export function validText(text: unknown): text is string {
   return (
     typeof text === "string" &&
     text.length <= 480 &&
-    /[a-z]/i.test(text) &&
+    /[a-z0-9]/i.test(text) &&
     /^[\p{Script=Latin}\p{M}0-9 .,!?'"’“”‘()[\]:;%$+&—–…-]+$/u.test(text) &&
     !/(?:\b(?:file|data|https?|blob|ftp):|\b[a-z0-9-]+\.[a-z]{2,}\b)/i.test(text)
   );

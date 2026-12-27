@@ -177,6 +177,7 @@ export function createSpeechPlayer(options: PlayerOptions) {
         }
         clearTimeout(timer);
         timer = setTimeout(fail, response.status === 204 ? 30000 : 35000);
+        if(response.status===205){clearTimeout(timer);continue}
         if (response.status === 204) await (options.fallback ?? localSpeech)(sentence, signal);
         else if (
           response.status === 200 &&

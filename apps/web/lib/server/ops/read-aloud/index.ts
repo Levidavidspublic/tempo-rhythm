@@ -1,3 +1,4 @@
+import {pronounce} from "./pronounce";
 import { LINES, holdsMark } from "../../../ai/dose-lines";
 import { parseInput, type Input } from "../../../../../../services/pocket-tts/service";
 
@@ -27,7 +28,7 @@ const empty = (status: number) => new Response(null, { status, headers });
 export function createReader(ports: Ports) {
   const calls = new Map<string, number[]>();
   const active = new Set<string>();
-  return async (owner: string, body: unknown, signal: AbortSignal): Promise<Response> => {
+  return async (owner: string, body: unknown, signal: AbortSignal, mode:"speak"|"replay"="speak"): Promise<Response> => {
     if (
       !owner ||
       !body ||
@@ -50,30 +51,13 @@ export function createReader(ports: Ports) {
       return empty(403);
     if (typeof sentence !== "string" || sentence.length > 480 || holdsMark(sentence))
       return empty(403);
-    let input: Input;
-    try {
-      // Compare the original below. Only this pronunciation goes to synthesis.
-      const text = sentence
-        .replace(/\bNode\.js\b/gi, "Node JS")
-        .replace(/\bfile:\s+/gi, "file, ")
-        .replace(/([a-z0-9])\/(?=[a-z0-9])/gi, "$1 slash ")
-        .replace(/€/g, " euros ")
-        .replace(/°/g, " degrees")
-        .replace(/#/g, "number ")
-        .replace(/[\r\n\t]+/g, " ")
-        .replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f)/gu, "");
-      input = parseInput({ voice, text });
-    } catch {
-      return empty(403);
-    }
     const doc = await ports.resolve(owner, id);
     if (
       !doc ||
       !doc.checked ||
       doc.lang !== "en" ||
       doc.owner !== owner ||
-      doc.revision !== revision ||
-      holdsMark(input.text)
+      doc.revision !== revision || (voice!=="one" && voice!=="two")
     )
       return empty(403);
     const expected =
@@ -84,8 +68,13 @@ export function createReader(ports: Ports) {
           : undefined;
     if (sentence !== expected) return empty(403);
     const useWorker = await ports.consent(owner, "private");
+    if(mode==="replay" && (!useWorker || (doc.kind!=="answer" && doc.kind!=="note"))) return empty(403);
     if (!useWorker && !(await ports.consent(owner, "browser"))) return empty(403);
 
+    const text=doc.kind==="answer" || doc.kind==="note"?pronounce(sentence):sentence;
+    let input:Input;
+    try{input=parseInput({voice,text})}
+    catch{return empty(205)}
     const now = performance.now();
     for (const [key, times] of calls) if (times[times.length - 1] <= now - 60000) calls.delete(key);
     const recent = (calls.get(owner) ?? []).filter((t) => t > now - 60000);
@@ -116,6 +105,10 @@ export function createReader(ports: Ports) {
       if (!settle || signal.aborted || run.signal.aborted) {
         await finish();
         return empty(403);
+      }
+      if(mode==="replay"){
+        await finish(true);
+        return empty(204);
       }
       const stream = useWorker ? await ports.open(input, run.signal) : null;
       if (!stream) {
