@@ -1,4 +1,5 @@
 import { chromium } from "@playwright/test";
+import * as Bun from "bun";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { calendar } from "@/lib/insforge/flow/dates";
@@ -26,16 +27,23 @@ test("the writing area keeps its measure and actions in reach as the pane narrow
     const box = page.getByLabel("What’s on your mind?");
     await page.keyboard.press("Tab");
     expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Tab");
+    const keep = page.getByRole("checkbox", { name: "Also keep the original as a note" });
+    expect(await keep.evaluate((el) => el === document.activeElement)).toBe(true);
     for (const width of [338, 266, 960]) {
       await page.locator(".tf").evaluate((el, size) => { el.style.width = size + "px"; }, width);
       const size = await box.boundingBox();
       expect(size!.height).toBeGreaterThan(300);
       expect(size!.width).toBeLessThanOrEqual(Math.min(width, 760));
+      expect(await box.evaluate((el) => getComputedStyle(el).fontSize)).toBe("19px");
       const actions = page.locator(".capture-actions");
       expect(await actions.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      for (const action of await actions.locator("label, button:not([role=checkbox])").all()) {
+      const targets = await actions.locator("label, button:not([role=checkbox])").all();
+      expect(targets).toHaveLength(3);
+      for (const action of targets) {
         const rect = await action.boundingBox();
-        expect(rect!.height).toBeGreaterThanOrEqual(await action.evaluate((el) => el.matches(".primary")) ? 60 : 48);
+        const primary = await action.evaluate((el) => el.matches(".primary"));
+        expect(rect!.height).toBeGreaterThanOrEqual(primary ? 60 : 48);
         expect(rect!.y + rect!.height).toBeLessThan(740);
       }
     }
