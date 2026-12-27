@@ -49,6 +49,13 @@
   display: flow-root;
 }
 
+.tf-launch #top .tf-beta:disabled {
+  color: var(--tp-ink);
+  @variant night {
+    color: var(--tp-accent);
+  }
+}
+
 /* The export sets muted ink inline over the painted washes. */
 .tf-page #top h1 span,
 .tf-page #top h1 + p,
