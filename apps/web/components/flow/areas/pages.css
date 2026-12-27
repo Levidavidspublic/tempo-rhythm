@@ -4,9 +4,11 @@
 .tf[data-tempo-flow] .editor-head > .line {
   margin-inline-start: auto;
 }
-.tf[data-tempo-flow] .page-sheet > small,
-.tf[data-tempo-flow] .page-source small,
-.tf[data-tempo-flow] .period-nav bdi {
+/* Keep local captions legible under the shared phone rule for small and bdi. */
+.tf[data-tempo-flow] :is(
+  .page-sheet > small, .page-source small, .line.period-nav bdi,
+  .note-row small, .template-tile .quiet
+) {
   font-size: var(--place-size, max(17px, 1em));
 }
 .tf[data-tempo-flow] .page-sheet > .line {
@@ -52,13 +54,12 @@
 }
 .tf[data-tempo-flow] .editor-head ~ .stack,
 .tf[data-tempo-flow] .builder .stack textarea {
-  min-block-size: 40svh;
+  min-block-size: 48svh;
 }
 .tf[data-tempo-flow] .page-paper .ProseMirror {
   padding: 0.5rem;
-  min-height: max(18rem, 40svh);
+  min-height: max(18rem, 48svh);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
   color: var(--tp-ink);
 }
 .tf[data-tempo-flow] .page-paper .ProseMirror :is(p, pre, li, h1, h2, h3, h4, h5, h6, ul, ol) {
@@ -178,7 +179,6 @@
 }
 .tf[data-tempo-flow] .note-row small,
 .tf[data-tempo-flow] .template-tile .quiet {
-  font-size: var(--place-size, max(17px, 1em));
   max-inline-size: 60ch;
 }
 .tf[data-tempo-flow] .template-tile .tile-title,

@@ -60,6 +60,8 @@ test("the writing column reflows without separating handles from their blocks", 
         return handles.length === 3 && Array.from(handles).every((handle, i) =>
           Math.abs(handle.getBoundingClientRect().top - blocks[i].getBoundingClientRect().top) < 1);
       }, undefined, { timeout: 5000 });
+      const help = page.locator(".page-sheet > small");
+      expect(await help.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(17);
       const paragraph = page.locator(".ProseMirror > p").first();
       const type = await paragraph.evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight]);
       if (width === 320) expect(parseFloat(type[0])).toBeGreaterThan(19);
