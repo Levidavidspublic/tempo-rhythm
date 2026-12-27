@@ -1,5 +1,6 @@
 appId: dev.tempoflow.desktop
 productName: Tempo Flow
+artifactName: Tempo-Flow-${version}.${ext}
 copyright: Tempo Flow
 directories:
   output: linux/dist
@@ -19,6 +20,7 @@ linux:
   maintainer: Tempo Flow
   icon: linux/icons
   executableName: tempo-flow
+  syncDesktopName: true
   desktop:
     entry:
       Name: Tempo Flow
