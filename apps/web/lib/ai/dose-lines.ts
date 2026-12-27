@@ -1,3 +1,4 @@
+import { checkSize, normalizeText, onTextLimit } from "./text-normalization";
 // What Tempo itself says about a medicine, word for word, and the rule that goes into every call. dose.ts says when.
 import type { ChatMessage } from "./provider";
 
@@ -42,7 +43,7 @@ export const DOSE_RULE = [
 ].join("\n");
 /** Does an answer hold the mark, anywhere, in any capitals, and with spaces, Markdown or JSON escapes in or round it? */
 const compact = (text: string) =>
-  text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16))).normalize("NFKC").replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase();
+  normalizeText(text.replace(/\\u([\da-f]{4})/gi, (_all, code: string) => String.fromCharCode(parseInt(code, 16)))).replace(/[\s\p{Cf}*_~`#>\\]/gu, "").toLowerCase();
 // Consume a final unfinished string once. Only a captured closing quote completes a token.
 export const QUOTED_TEXT = /"(?:[^"\\]|\\.)*(")?/g;
 /** JSON strings may themselves contain JSON, including inside Markdown fences.
@@ -50,6 +51,7 @@ export const QUOTED_TEXT = /"(?:[^"\\]|\\.)*(")?/g;
 export function markOf(text: string): typeof MARK | typeof HELP_MARK | null {
   let medicine = false;
   function helpIn(value: string, depth: number): boolean {
+    checkSize(value);
     const raw = compact(value);
     if (raw.includes("[tempo:help]")) return true;
     medicine ||= raw.includes("[tempo:medicine]");
@@ -70,7 +72,7 @@ export function markOf(text: string): typeof MARK | typeof HELP_MARK | null {
     }
     return false;
   }
-  return helpIn(text, 0) ? HELP_MARK : medicine ? MARK : null;
+  return onTextLimit(() => helpIn(text, 0), true) ? HELP_MARK : medicine ? MARK : null;
 }
 export const holdsMark = (text: string) => !!markOf(text);
 /** A model answered the mark. chatWithBudget throws it, so no caller ever holds such an answer. */

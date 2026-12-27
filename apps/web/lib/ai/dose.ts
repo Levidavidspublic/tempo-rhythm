@@ -1,3 +1,4 @@
+import { checkSize, normalizeText, onTextLimit } from "./text-normalization";
 // Tempo never says what to do with a medicine: docs/specs/tempo-wave/dose.md.
 import { hasPhrase, inOrder } from "./word-scan";
 import type { ChatMessage } from "./provider";
@@ -29,8 +30,7 @@ const MARKS = /[*_~#`>]/;
 const simple = /^[a-z\d\sא-ת.,!?;:()'"-]*$/i;
 function prepare(text: string) {
   if (text.includes("\\")) text = text.replace(/\\(?:u([\da-f]{4})|(.))/gi, (_all, code?: string, one = "") => (code ? String.fromCharCode(parseInt(code, 16)) : /[nrtbf]/.test(one) ? " " : one));
-  return text.replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " ")
-    .normalize("NFKC")
+  return normalizeText(text.replace(/(?![\u24b6-\u24e9])[\p{So}\p{Lm}\p{No}]/gu, " "))
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\u0591-\u05bd\u05bf-\u05c7]/g, "");
 }
 function finish(text: string, mark: string) {
@@ -42,6 +42,7 @@ function finish(text: string, mark: string) {
   return apart(t.replace(/[\s\u05be]+/g, " ").trim().toLowerCase());
 }
 const plain = (input: string) => {
+  checkSize(input);
   const text = maskIds(input);
   if (!simple.test(text)) return finish(prepare(text), " ");
   return apart((/[^\S ]|  /.test(text) ? text.replace(/\s+/g, " ") : text).trim().toLowerCase());
@@ -49,6 +50,7 @@ const plain = (input: string) => {
 // Spaced and compact readings share decoding and normalization. Joining
 // letters has to precede decoding, but only when it changes the source.
 function readings(text: string) {
+  checkSize(text);
   if (!MARKS.test(text)) return [plain(text)];
   const masked = maskIds(text);
   const base = prepare(masked);
@@ -67,13 +69,16 @@ function readings(text: string) {
 }
 const TAKING = words("tak(?:e|es|en|ing)|took|swallow\\w*", TAKE_HE);
 /** A word of taking at the end of a line. */
-export const isTaking = (word: string) => TAKING.test(plain(word));
+export const isTaking = (word: string) => onTextLimit(() => TAKING.test(plain(word)), true);
 /** Does one name stand over the end of one text and the start of the next, "eye" and "drops"? */
-export const isNameOver = (end: string, start: string) => MEDICINE.test(plain(`${end} ${start}`)) && !MEDICINE.test(plain(end)) && !MEDICINE.test(plain(start));
+export const isNameOver = (end: string, start: string) => onTextLimit(() => MEDICINE.test(plain(`${end} ${start}`)) && !MEDICINE.test(plain(end)) && !MEDICINE.test(plain(start)), true);
 const INTAKE = words(`tak(?:e|es|en|ing)|took|swallow\\w*|skip\\w*|miss(?:ed)?|forg[eo]t|halve|untouched|noon|too many|ate|dos(?:e|es|age)|${UNIT_EN}|doctor|pharmacy|prescription`, `${TAKE}|${UNIT_HE}|מינון|כמות|רופאה?|מרשם`);
 const AMOUNT = new RegExp(`(?<!\\p{L})(?:${UNIT_EN}|${ML_EN}|(?:${NUMBER_EN}|a few) drops|${UNIT_HE}|${ML_HE}|(?:\\d+|שתי|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר) טיפות)(?!\\p{L})`, "u");
 /** Does a line speak of a dose, or of remembering, whatever it names? */
-export const isStrong = (text: string) => STRONG.test(plain(text)) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(plain(text));
+export const isStrong = (text: string) => onTextLimit(() => {
+  const t = plain(text);
+  return STRONG.test(t) || /\b(?:forget|remember)\b|(?<!\p{L})(?:[אלת]?תשכח\p{L}*|לשכוח|לזכור|תזכרי?|זכרו?)(?!\p{L})/u.test(t);
+}, true);
 // Every inflected brand retains the letters before its final letter.
 // On long sentences with no such stem, avoid a callback for each word.
 // Search anywhere in the word so attached Hebrew prefixes still count.
@@ -115,8 +120,11 @@ const inOne = (text: string, test: (t: string) => boolean, candidate?: (raw: str
 // and dotted IU. Quotation marks, escapes and other scripts need full reading.
 const possibleName = (s: string) => /[a-zא-ת]{2}|b[\s-]*12|i[\s.]+u|[^a-zא-ת\d\s.,!?;:-]/i.test(s);
 /** `ball`: the person spoke of a ball, so a bare one is a ball here too. */
-export const namesMedicine = (text: string, ball?: unknown) => possibleName(text) && inOne(text, (t) => names(t, ball === true), possibleName);
-export const isMedicineTask = (title: string) => namesMedicine(title) && (!FETCHING.test(plain(title)) || VERB.test(plain(title)));
+export const namesMedicine = (text: string, ball?: unknown) => onTextLimit(() => {
+  checkSize(text);
+  return possibleName(text) && inOne(text, (t) => names(t, ball === true), possibleName);
+}, true);
+export const isMedicineTask = (title: string) => onTextLimit(() => namesMedicine(title) && (!FETCHING.test(plain(title)) || VERB.test(plain(title))), true);
 
 export type DoseTalk = "emergency" | "dose" | null;
 const [BOX_EN, BOX_HE] = ["(?:box|bottle|pack|packet|strip)", "(?:קופסה|קופסא|חפיסה|חבילה|בקבוק)"];
@@ -175,12 +183,13 @@ const actOf = (t: string) => t.replace(NOT_TAKEN, " ");
 const loudReadings = (text: string, t?: string) => (MARKS.test(text) ? readings(text.replace(/(?<=\d)[~#>](?=\d)/g, " ")) : [t ?? plain(text)]);
 const loudActs = (text: string, t?: string) => loudReadings(text, t).map((one) => actOf(one.replace(NO_TRIGGER, "then")));
 /** Too much of something without a word for a medicine. For a text that names none, `doseTalk` finds this emergency and nothing else. */
-export const tookTooMuch = (said: string, acts = loudActs(said)) =>
-  [...acts, ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act));
+export const tookTooMuch = (said: string, acts?: string[]) => onTextLimit(() =>
+  [...(acts ?? loudActs(said)), ...(said.includes("\n") ? loudActs(said.replace(/\n/g, ". ")) : [])].some((act) => ALONE.test(act)), true);
 // English action words never start inside a run of English letters.
 // Keep Hebrew prefixes and every alternate reading of marked words.
 const emergencyWord = new RegExp(`(?<![a-z])(?:${TOOK_EN}|tak(?:e|ing)|polished|knocked|went|gone|got|overdos)|${TOOK_HE}|מנת`, "u");
 function classify(said: string, emergencyOnly: boolean): DoseTalk {
+  checkSize(said);
   const variants = loudReadings(said);
   // Escapes can decode differently beside an inserted line terminator.
   if (emergencyOnly && !said.includes("\\") && !variants.some((v) => emergencyWord.test(v))) return null;
@@ -201,9 +210,12 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
   return (length(t) <= 12 ? [t] : parts.map((part) => part.replace(NO_TRIGGER, "then"))).some((part) => DO_IT.test(part) || (names(part) && OTHERWISE.test(part))) ? "dose" : null;
 }
 // A draft needs every emergency check but never uses the scheduling decision.
-export const emergencyDose = (said: string) => classify(said, true) === "emergency";
+export const emergencyDose = (said: string) => onTextLimit(() => classify(said, true) === "emergency", true);
 const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
+  return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
+}
+function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const own = readTalk(said);
   if (own || earlier.length === 0) return own;
   const t = plain(said);
@@ -229,6 +241,9 @@ const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 /** `own`: Tempo answers. `ask`: a model gets it as it is. */
 export function route(said: string, earlier: readonly string[] = []): Route {
+  return onTextLimit(() => answerRoute(said, earlier), null) ?? { own: doseReply("emergency", said) };
+}
+function answerRoute(said: string, earlier: readonly string[]): Route {
   const kind = doseTalk(said, earlier);
   if (kind) return { own: doseReply(kind, said) };
   if (!namesMedicine(said)) return earlier.slice(-2).some((turn) => namesMedicine(turn)) && (OF_IT.test(plain(said)) || ILL.test(plain(said)) || (/\?\s*$/.test(said) && length(plain(said)) <= 6 && namesMedicine(earlier.at(-1) ?? ""))) ? { own: leaveMedicine(said) } : { ask: said };
@@ -309,10 +324,11 @@ export function talkOf<T>(turns: readonly T[], textOf: (turn: T) => string, isPe
   return { byTempo, words: turns.filter(isPerson).map((turn) => (help.has(turn) ? LINES.emergency[0] : byTempo.has(turn) ? `${textOf(turn)}\n\n(medicine)` : textOf(turn))) };
 }
 /** With `said` about one, in a job, "take it" and "400 mg" count too. */
-export const saysMedicine = (text: string, said = "") => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders));
+export const saysMedicine = (text: string, said = "") => onTextLimit(() => holdsMark(text) || namesMedicine(text) || (namesMedicine(said) && inOne(text, orders)), true);
 
 /** `asked`: the message that this answers. */
-export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => {
+export const withoutMedicine = (answer: string, { said = "", asked = "" }: { said?: string; asked?: string } = {}) => onTextLimit(() => {
+  checkSize(answer);
   const ordinary = asked && !namesMedicine(asked) ? plain(asked) : "";
   // A device or other ordinary meaning carries over only into a neutral sentence.
   const named = inOne(answer, t => {
@@ -323,4 +339,4 @@ export const withoutMedicine = (answer: string, { said = "", asked = "" }: { sai
     return names(t, context.includes("כדור"), context);
   });
   return holdsMark(answer) || named || (namesMedicine(said) && inOne(answer, orders)) ? "" : answer;
-};
+}, "");

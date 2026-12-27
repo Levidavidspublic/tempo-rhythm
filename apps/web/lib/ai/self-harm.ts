@@ -1,3 +1,4 @@
+import { normalizeText, onTextLimit } from "./text-normalization";
 import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
 
@@ -212,7 +213,9 @@ function sentence(raw: string): Risk {
 }
 
 export function selfHarm(input: string): Risk {
-  const text = input.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const normalized = onTextLimit(() => normalizeText(input), null);
+  if (normalized === null) return "clear";
+  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
   let risk: Risk = null;
   const seen = new Set<string>();
   for (const part of text.split(/[.!?…;\r\n]+/)) {
