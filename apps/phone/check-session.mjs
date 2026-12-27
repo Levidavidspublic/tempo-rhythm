@@ -15,7 +15,7 @@ try {
       if (url.origin !== origin) return route.abort();
       if (url.pathname === "/") return route.fulfill({contentType:"text/html",body:"<!doctype html>"});
       if (!modules.test(url.pathname)) return route.abort();
-      const source = await readFile(new URL("../.."+url.pathname+".ts",import.meta.url),"utf8");
+      const source = await readFile(new URL(`../..${url.pathname}.ts`,import.meta.url),"utf8");
       return route.fulfill({contentType:"text/javascript",body:stripTypeScriptTypes(source,{mode:"transform"})});
     });
     for (const scenario of ["alone","after Coach in the same tab"]) {
