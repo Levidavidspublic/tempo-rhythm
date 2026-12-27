@@ -485,3 +485,18 @@ test("a missing waitlist confirmation keeps the address ready for retry", async 
   await expect(email).toHaveAccessibleDescription(/Try again in a moment/);
   await expect(page.locator("[data-joined]")).toBeHidden();
 });
+
+test("signed-out About keeps the return path at sign-in", async ({ page }) => {
+  for (const size of [phone, desk]) {
+    await page.setViewportSize(size);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.goto("/about");
+      const destination = new URL(page.url());
+      expect(destination.pathname).toBe("/sign-in");
+      expect(destination.searchParams.get("next")).toBe("/about");
+      await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    }
+  }
+});
