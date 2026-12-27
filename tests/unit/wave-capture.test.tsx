@@ -957,7 +957,7 @@ type ScreenCard = {
   confidence: number;
   why: string | null;
   from: { area: "capture"; id: null };
-  status: "pending" | "accepted";
+  status: "pending" | "accepted" | "rejected";
   createdAt: number;
   undoUntil: number | null;
 };
@@ -1008,6 +1008,11 @@ async function openCaptureScreen(
       const shown = made.map((one) => ({ ...one, payload: { ...one.payload } }));
       changeSplit?.(shown);
       return route.fulfill({ json: { proposals: shown, later: [], already: [] } });
+    }
+    if (body.op === "proposals.reject") {
+      const found = pending.find((p) => p.id === body.id);
+      if (found) found.status = "rejected";
+      return route.fulfill({ json: { proposal: found } });
     }
     if (body.op === "proposals.accept") {
       const found = pending.find((p) => p.id === body.id);
@@ -1072,6 +1077,56 @@ async function typedEditSurvivesSort(page: Page, where: "fresh" | "before", fail
 }
 
 for (const width of [390, 1280]) {
+  test(`at ${width} only the first of several pending cards leads until an editor opens`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy tape", "Water plants", "Buy soap", "Buy bread");
+      const cards = page.locator(".capture-cards");
+      const primary = page.locator("button.primary");
+      const leading = cards.locator("li:has(button.primary) h3");
+      await see(primary).toHaveText("Accept");
+      await see(leading).toHaveText("Buy tape");
+      await primary.click();
+      await see(leading).toHaveText("Water plants");
+      await cards.getByRole("button", { name: "Reject" }).first().click();
+      await see(leading).toHaveText("Buy soap");
+      await cards.getByRole("button", { name: "Edit", exact: true }).last().click();
+      await typeInto(page, page.getByLabel("What’s on your mind?"), "Call Dana");
+      await see(primary).toHaveText("Save and accept");
+      await cards.getByRole("button", { name: "Cancel" }).click();
+      await see(primary).toHaveText("Accept");
+      await see(leading).toHaveText("Buy soap");
+      await primary.click();
+      await see(primary).toHaveText("Sort it for me");
+      await see(cards.getByRole("button", { name: "Accept", exact: true })).toHaveAttribute("data-variant", "outline");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  test(`at ${width} a folded edit keeps its words and gives emphasis back to the list`, async () => {
+    const page = await openCaptureScreen(width);
+    try {
+      await sortLinesOn(page, "Buy tape");
+      await sortLinesOn(page, "Water plants", "Buy bread");
+      const before = page.locator(".capture-from-before");
+      const fold = before.locator("summary");
+      await fold.click();
+      await before.getByRole("button", { name: "Edit", exact: true }).click();
+      const title = before.locator('input[name="title"]');
+      await typeInto(page, title, "Buy blue tape");
+      const primary = page.locator("button.primary:visible");
+      await see(primary).toHaveText(["Save and accept"]);
+      await fold.click();
+      await see(primary).toHaveText(["Accept"]);
+      await fold.click();
+      await see(primary).toHaveText(["Save and accept"]);
+      await see(title).toHaveValue("Buy blue tape");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
   test(`at ${width} the box groups both actions and uses shared ticks for notes and cards`, async () => {
     const page = await openCaptureScreen(width);
     try {

@@ -7,7 +7,7 @@ import { shift, validDay } from "@/lib/insforge/flow/dates";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { Drafts, type SessionDrafts } from "./Pages";
 import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
-import { ProposalCard } from "./ProposalCard";
+import { PrimaryAcceptId, ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 
@@ -243,15 +243,15 @@ export function useCards(off: boolean, id: string | null = null, onLoaded?: (fou
 }
 
 function Cards({
-  cards, change, notes, hasBefore, accept, editing,
+  cards, change, notes, hasBefore, accept, editing, pending,
 }: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & {
+  pending: string[];
   hasBefore: boolean;
   editing: string[];
   accept: (ids: string[]) => void;
 }) {
   const { day } = useFlow();
   const [choices, choose] = useState<Record<string, boolean>>({});
-  const pending = cards.filter((p) => p.status === "pending").map((p) => p.id);
   const { ticks, save } = selectedCards(pending, notes, choices, editing);
   return (
     <section className="capture-cards" aria-labelledby="capture-cards">
@@ -314,11 +314,12 @@ function FromBefore({
   change,
   notes,
   count,
-}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & { count: string }) {
+  onOpenChange,
+}: Pick<ReturnType<typeof useCards>, "cards" | "change" | "notes"> & { count: string; onOpenChange: (open: boolean) => void }) {
   const { day } = useFlow();
   if (!cards.length) return null;
   return (
-    <details className="capture-from-before">
+    <details className="capture-from-before" onToggle={(event) => onOpenChange(event.currentTarget.open)}>
       <summary>{`From before (${count})`}</summary>
       <ul>
         {cards.map((p) => (
@@ -382,6 +383,7 @@ export function Capture() {
   const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
   const [result, setResult] = useState<string[] | null>(null);
   const [hold, setHold] = useState(false);
+  const [beforeOpen, setBeforeOpen] = useState(false);
   const [pins, setPins] = useState<Record<string, CardPlace>>({});
   const [staleNote, setStaleNote] = useState(false);
   const staleIds = useRef(new Set<string>());
@@ -396,6 +398,11 @@ export function Capture() {
   const [entryStart] = useState(() => cal.startOfDay(day));
   const grouped = groupCards(cards, result, entryStart);
   const { before, fresh, decided } = holdPlaces(grouped, cards, pins);
+  const pending = fresh.filter((p) => p.status === "pending").map((p) => p.id);
+  const editing = Object.keys(pins).filter((id) => pins[id] === "fresh");
+  const editingVisible = editing.length > 0 || (beforeOpen && before.some((p) => pins[p.id] === "before"));
+  const primaryAccept = !editingVisible && pending.length > 1 ? pending[0] : null;
+  const sortDisabled = !text.trim() || tooLong || sorting || !!sorted;
   const beforeCount = `${before.length}${full ? " or more" : ""}`;
   useLayoutEffect(() => {
     let previous: Record<string, CardPlace> = {};
@@ -562,8 +569,8 @@ export function Capture() {
             </Button>
             {!mock && !showHelp && (
               <Button
-                className={Object.keys(pins).length ? undefined : "primary"}
-                disabled={!text.trim() || tooLong || sorting || !!sorted}
+                className={editingVisible || primaryAccept || sortDisabled ? undefined : "primary"}
+                disabled={sortDisabled}
                 disabledReason={!text.trim() ? "Write something first." : ""}
                 onClick={trySort}
               >
@@ -624,17 +631,20 @@ export function Capture() {
             </Empty>
           )}
           {!!fresh.length && (
-            <Cards
-              cards={fresh}
-              change={change}
-              notes={notes}
-              hasBefore={!!before.length}
-              accept={acceptAll}
-              editing={Object.keys(pins).filter((id) => pins[id] === "fresh")}
-            />
+            <PrimaryAcceptId.Provider value={primaryAccept}>
+              <Cards
+                cards={fresh}
+                pending={pending}
+                change={change}
+                notes={notes}
+                hasBefore={!!before.length}
+                accept={acceptAll}
+                editing={editing}
+              />
+            </PrimaryAcceptId.Provider>
           )}
           {full && <p className="quiet">Older cards may appear as you answer these and reload.</p>}
-          <FromBefore cards={before} change={change} notes={notes} count={beforeCount} />
+          <FromBefore cards={before} change={change} notes={notes} count={beforeCount} onOpenChange={setBeforeOpen} />
           {!!decided.length && (
             <section>
               <h2>Earlier decisions</h2>

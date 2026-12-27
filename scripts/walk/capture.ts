@@ -58,6 +58,16 @@ async function ask({ page, beta }: AreaWalk, op: string, input: Record<string, u
   return { status: response.status, data: await response.json() };
 }
 
+// A disabled primary can mute later buttons in the shared sheet. Check the paint, not just the variant.
+async function filledAction(page: AreaWalk["page"], fill: string, name: string) {
+  await page.mouse.move(0, 0);
+  const buttons = page.locator(".capture-layout button:visible:enabled");
+  await expect.poll(() => buttons.evaluateAll((items, color) =>
+    items.filter((item) => getComputedStyle(item).backgroundColor === color)
+      .map((item) => item.textContent?.trim()), fill
+  )).toEqual([name]);
+}
+
 export const steps: AreaStep[] = [
   {
     name: "messy text gives cards and saves nothing",
@@ -69,6 +79,7 @@ export const steps: AreaStep[] = [
       await expect(box).toBeInViewport({ ratio: 1 });
       await expect(button("Sort it for me")).toBeInViewport({ ratio: 1 });
       await type(page, box, messyText);
+      const fill = await button("Sort it for me").evaluate((el) => getComputedStyle(el).backgroundColor);
       await button("Sort it for me").click();
       await page.getByText("Waiting for your yes: 7.").waitFor();
       const writing = await box.boundingBox();
@@ -85,6 +96,11 @@ export const steps: AreaStep[] = [
       assert.deepEqual(await counts(walk), before);
       const waiting = await rows`select 1 from flow_proposals where user_id = ${user.id} and from_area = 'capture' and status = 'pending'`;
       assert.equal(waiting.length, 7);
+      await filledAction(page, fill, "Accept");
+      await act(page, "Measure the wall", "Edit");
+      await filledAction(page, fill, "Save and accept");
+      await act(page, "Measure the wall", "Cancel");
+      await filledAction(page, fill, "Accept");
       await fits(page);
       await card(page, "Buy masking tape").scrollIntoViewIfNeeded();
     },
