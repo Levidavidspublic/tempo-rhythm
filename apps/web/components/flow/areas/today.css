@@ -301,6 +301,7 @@
   padding: 0;
   font: italic 450 clamp(2.5em, 6vw, 5.5em) / 1.05 var(--tp-font-serif);
   color: var(--tp-accent);
+  max-width: 6.5em;
   text-wrap: balance;
 }
 .tf[data-tempo-flow] .today-name .struck {
@@ -362,11 +363,17 @@
   gap: 12px;
 }
 @media (max-width: 640px) {
+  .tf[data-tempo-flow][data-screen="today"] .page-head {
+    column-gap: 6px;
+  }
+  .tf[data-tempo-flow][data-screen="today"] .page-head .display {
+    font-size: 1em;
+  }
   .tf[data-tempo-flow] .today-task:has(.day-start) .today-name {
     font-size: clamp(2em, 14vw, 3.5em);
   }
   .tf[data-tempo-flow] .today-task:has(.day-start) {
-    padding-block: 6px 12px;
+    padding-block: 4px 8px;
   }
   .tf[data-tempo-flow] .today-task:has(.day-start) .today-inside,
   .tf[data-tempo-flow] .day-start.day-start {
@@ -679,7 +686,7 @@
   overflow-wrap: anywhere;
 }
 .tf[data-tempo-flow] .rule-told {
-  font-size: 1em;
+  font: 400 max(17px, 0.9em) / 1.4 var(--tp-font-sans);
 }
 .tf[data-tempo-flow] .rule-parts {
   container: rule-width / inline-size;
@@ -830,7 +837,7 @@
   min-width: 0;
   min-height: 0;
   display: block;
-  padding: 7px 4px 5px 12px;
+  padding: 3px 4px 2px 12px;
   overflow: hidden;
   border: 0;
   border-radius: inherit;
@@ -986,7 +993,7 @@
     position: sticky;
     top: 0;
     max-height: calc(100dvh - 74px);
-    padding: 16px 8px 8px 20px;
+    padding: 16px 8px 8px 16px;
     border-radius: 32px;
     background: var(--tp-paper);
     box-shadow: var(--sheet);
@@ -1007,10 +1014,10 @@
   }
   /* The day comes soon after the three things. How to move something is said under it. */
   .tf[data-tempo-flow] .today-main {
-    gap: 4px;
+    gap: 0;
   }
   .tf[data-tempo-flow] :is(.today-day, .rule-part) {
-    gap: 8px;
+    gap: 4px;
   }
 }
 @media (max-width: 640px) {
