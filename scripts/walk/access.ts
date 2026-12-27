@@ -388,6 +388,29 @@ async function main() {
 			await button(admin, `Approve ${mail("listed")}`).click();
 			await expect(line(mail("listed"))).toContainText("Gets in at sign-up");
 		});
+		await step("keep or remove a waiting address", admin, async () => {
+			const email = mail("flowers");
+			await db`insert into waitlist_signups(email,source) values(${email},'coming-soon')`;
+			await approvals();
+			await button(admin, `Approve ${email}`).click();
+			await expect(line(email)).toContainText("Gets in at sign-up");
+			const lists = async () => {
+				const [row] = await db`select exists(select from waitlist_signups where email=${email}) as joined,
+					exists(select from access_emails where email=${email}) as decided`;
+				return [row.joined, row.decided];
+			};
+			const remove = button(admin, `Remove address ${email}`);
+			await remove.click();
+			await expect(button(admin, "Keep address")).toBeFocused();
+			await button(admin, "Keep address").click();
+			await expect(remove).toBeVisible();
+			assert.deepEqual(await lists(), [true, true]);
+			await remove.click();
+			await button(admin, "Remove address").click();
+			await expect(line(email)).toHaveCount(0);
+			assert.deepEqual(await lists(), [false, false]);
+			assert.equal(await gate(mail("stranger")), "approved");
+		});
 		await step("stranger gets in by itself", stranger, async () => {
 			// The waiting screen looks when the person comes back to it.
 			await stranger.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
