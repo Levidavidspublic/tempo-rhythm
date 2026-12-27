@@ -92,7 +92,7 @@
   touch-action: none;
 }
 @media (any-pointer: coarse) {
-  .tf .cal-grip {
+  .tf .cal .cal-item .cal-grip {
     display: flex;
     padding: 0;
     min-width: 0;
@@ -187,6 +187,9 @@
     linear-gradient(to right, var(--tp-wood-dark), var(--tp-wood) 22% 78%, var(--tp-wood-dark));
 }
 }
+.tf[data-reading="true"] .cal-timeline {
+  --rule: 76px;
+}
 /* The two banks meet at each hour. The shorter marks stay a quarter hour apart. */
 .tf .cal-column:first-child {
   border-inline-start-color: transparent;
@@ -269,7 +272,7 @@
 .tf .cal[data-view="Day"] .cal-column {
   --cal-more-width: 68px;
 }
-.tf .cal .cal-more {
+.tf .cal .cal-column .cal-more {
   position: absolute;
   right: 0;
   width: var(--cal-more-width);
@@ -281,11 +284,10 @@
   font-size: 15px;
   background: var(--tp-paper);
 }
-.tf .cal-gap,
-.tf .cal-free {
+.tf .cal .cal-column .cal-gap,
+.tf .cal .cal-column .cal-free {
   position: absolute;
   inset-inline: 3px;
-
   min-height: 0;
   min-width: 0;
   padding: 0 4px;
@@ -328,7 +330,7 @@
   color: var(--tp-ink-muted);
 }
 .tf .cal-piece .cal-item[data-compact="false"] .cal-move {
-  justify-content: center;
+  justify-content: safe center;
   padding-inline: 12px 2px;
   font-size: max(19px, 1em);
   line-height: 1.35;
@@ -347,7 +349,7 @@
   cursor: ns-resize;
   touch-action: none;
 }
-.tf .cal-piece .cal-pull {
+.tf .cal .cal-piece .cal-pull {
   align-self: end;
   width: 24px;
   min-width: 0;
@@ -570,7 +572,7 @@
 }
 .tf .cal .cal-tools .cal-unplanned {
   padding: 0 4px;
-  line-height: 1.2;
+  line-height: 22px;
   white-space: normal;
 }
 .tf .cal .cal-side p {
@@ -585,15 +587,17 @@
   .tf .cal .cal-tools h2 {
     font-size: 1.125rem;
   }
-  .tf .cal .cal-tools > .primary {
+  .tf[data-screen="calendar"] .cal .cal-tools > button.primary {
     padding-inline: 4px;
+    gap: 4px;
   }
   .tf .cal .cal-views button {
     padding-inline: 0;
   }
 }
 @media (max-width: 370px) {
-  .tf .cal .cal-tools > .primary {
+  .tf[data-screen="calendar"] .cal .cal-tools > button.primary {
+    width: 48px;
     font-size: 0;
     padding: 0;
   }
@@ -608,9 +612,12 @@
 }
 @media (min-width: 390px) and (max-width: 760px) {
   .tf .cal .cal-tools:not(:has(.help-link)) .cal-views {
-    grid-column: 1 / 4;
+    grid-column: 1 / -1;
+    width: calc(100% - 122px);
   }
   .tf .cal .cal-tools:not(:has(.help-link)) .cal-unplanned {
-    grid-area: 2 / 4 / 3 / -1;
+    grid-area: 2 / 1 / 3 / -1;
+    width: 120px;
+    justify-self: end;
   }
 }
