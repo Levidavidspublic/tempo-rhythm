@@ -68,7 +68,7 @@ test("two owners have independent audio and stops, unused time is released",asyn
  const first=await read("A",{...query,sentence:"A."},a.signal);
  const second=await read("B",{...query,sentence:"B."},signal);
  a.abort();
- await expect(first.arrayBuffer()).rejects.toThrow();
+ await expect((async()=>first.arrayBuffer())()).rejects.toThrow("Stopped");
  expect(new Uint8Array(await second.arrayBuffer())[0]).toBe(66);
  expect(spent.sort()).toEqual(["A0","B1"]);
 });

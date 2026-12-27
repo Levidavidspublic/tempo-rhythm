@@ -1,6 +1,7 @@
 export type Voice = "one" | "two";
 export type Input = { voice: Voice; text: string };
-export type Engine = (input: Input, signal: AbortSignal) => AsyncGenerator<Uint8Array>;
+const presets={one:"caro_davy",two:"peter_yearsley"} as const;
+export type Engine = (input: Input & {preset: (typeof presets)[Voice]}, signal: AbortSignal) => AsyncGenerator<Uint8Array>;
 
 export function validText(text: unknown): text is string {
   return typeof text === "string" && text.length <= 480 && /[a-z]/i.test(text)
@@ -26,7 +27,7 @@ export function createService(engine?: Engine) {
       if (!engine) return null;
       if (active >= 2) throw new Error("Busy");
       const run = new AbortController();
-      const iterator = frames(engine(input, run.signal));
+      const iterator = frames(engine({...input,preset:presets[input.voice]}, run.signal));
       active++;
       let closed = false;
       const timer = setTimeout(abort, 35000);

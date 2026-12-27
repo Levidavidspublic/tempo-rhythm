@@ -32,3 +32,13 @@ if(import.meta.main) {
     catch {console.log(n,"Unavailable or capacity exceeded");process.exitCode=1}
   }
 }
+
+// Timestamps must share a monotonic clock. "spoken" is an observed first word,
+// never a first network byte or a scheduled Web Audio node.
+export function turnSummary(turns:readonly {end:number;sentence:number;spoken:number}[]) {
+  if(turns.some(t=>t.sentence<t.end || t.spoken<t.sentence)) throw new Error("Unordered observations");
+  return {
+    sentenceMs:summary(turns.map(t=>t.sentence-t.end)),
+    firstWordMs:summary(turns.map(t=>t.spoken-t.end)),
+  };
+}
