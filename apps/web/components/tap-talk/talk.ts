@@ -1,5 +1,5 @@
 import { conversationRoute, crisis } from "../../lib/ai/crisis";
-import { endsAt, sentencesOf } from "../../lib/ai/sentences";
+import { BULLET, endsAt, sentencesOf } from "../../lib/ai/sentences";
 
 type Emit = (text: string, boundary?: "unit" | "fragment") => void;
 export interface Ports {
@@ -20,11 +20,12 @@ export interface VoiceState {
   phase: "idle" | "permission" | "listening" | "thinking" | "reply" | "type";
   transcript: string;
   reply: string;
+  display: string;
   question: boolean;
   preference?: string;
 }
 
-const initial: VoiceState = { mood: "idle", phase: "idle", transcript: "", reply: "", question: false };
+const initial: VoiceState = { mood: "idle", phase: "idle", transcript: "", reply: "", display: "", question: false };
 export type Talk = ReturnType<typeof createTalk>;
 
 /** One instance shared by both modes for this owner only. No persistent drafts. */
@@ -91,7 +92,7 @@ export function createTalk(ports: Ports) {
       }
       if (!current()) return;
       if (!text || text.length > 8000) throw Error();
-      update({ transcript: text, reply: "" });
+      update({ transcript: text, reply: "", display: "" });
       const history = ports.history();
       if (crisis(text, history)) {
         stop();
@@ -100,44 +101,65 @@ export function createTalk(ports: Ports) {
       }
       const { own } = conversationRoute(text, history);
       let accepting = true;
-      function speak(sentence: string) {
+      function speak(sentence: string, newLine = false) {
         if (!accepting || !current() || !sentence.trim()) return;
         if (!state.reply) stamp("firstSentence");
         drained = false;
-        update({ phase: "reply", mood: state.mood === "thinking" ? "idle" : state.mood, reply: [state.reply, sentence].filter(Boolean).join(" ") });
+        update({
+          phase: "reply",
+          mood: state.mood === "talking" ? "talking" : "thinking",
+          reply: [state.reply, sentence].filter(Boolean).join(" "),
+          display: [state.display, sentence].filter(Boolean).join(newLine ? "\n" : " "),
+        });
         if (current()) ports.player.speak(sentence);
       }
       if (own) {
         for (const sentence of sentencesOf(own)) speak(sentence.text);
-        if (current()) update({ reply: own });
+        if (current()) update({ reply: own, display: own });
       } else {
-        let pending = "";
-        function flush() {
-          for (const part of sentencesOf(pending)) speak(part.text);
-          pending = "";
+        let line = "";
+        let sent = 0;
+        let newLine = false;
+        let total = 0;
+        // Keep the entire current line. Slicing off a spoken prefix changes
+        // whether a later number is interpreted as a leading list marker.
+        function drain(final: boolean) {
+          const parts = sentencesOf(line);
+          const list = !!BULLET.exec(line)?.[0].trim();
+          // The last part can still grow into a decimal, abbreviation, or
+          // punctuation cluster. Only commit it on a known boundary.
+          const limit = final ? parts.length : parts.length - 1;
+          while (sent < limit && current()) {
+            speak(parts[sent].text, sent === 0 && (newLine || list));
+            sent++;
+          }
+          if (final) {
+            newLine = list || line.trimEnd().endsWith(":");
+            line = "";
+            sent = 0;
+          }
         }
         stamp("modelStart");
         await ports.checkedReply(text, (chunk, boundary) => {
           if (!accepting || !current() || !chunk) return;
-          if (chunk.length + pending.length + state.reply.length > 8000) throw Error();
-          // Older emitters use leading whitespace for a continuation. New
-          // producers specify boundaries so even a split inside a word is safe.
-          if (boundary === "unit" || (!boundary && !/^\s/.test(chunk))) flush();
-          pending += chunk;
-          if (boundary === "unit") return flush();
-          const lastBreak = Math.max(pending.lastIndexOf("\n"), pending.lastIndexOf("\r"));
-          let end = lastBreak + 1;
-          for (const part of sentencesOf(pending)) {
-            if (part.end > lastBreak) {
-              if (!/[.!?]["”’)]?$/.test(part.text)) break;
-              if (part.text.endsWith(".") && !endsAt(pending, part.end - 1)) break;
+          total += chunk.length;
+          if (total > 8000) throw Error();
+          // Legacy callbacks use leading whitespace for continuations.
+          if (line && (boundary === "unit" || (!boundary && !/^\s/.test(chunk)))) drain(true);
+          const lines = chunk.split(/\r\n?|\n/);
+          for (const [index, piece] of lines.entries()) {
+            if (index) {
+              drain(true);
+              newLine = true;
             }
-            speak(part.text);
-            end = Math.max(end, part.end);
+            line += piece;
           }
-          pending = pending.slice(end);
+          if (!line) return;
+          const legacyEnd = !boundary && /[.!?]["”’)]?$/.test(line) &&
+            (!line.endsWith(".") || endsAt(line, line.length - 1));
+          drain(boundary === "unit" || legacyEnd);
         }, signal);
-        if (current()) flush();
+        if (current()) drain(true);
       }
       accepting = false;
       if (!current()) return;
@@ -155,8 +177,13 @@ export function createTalk(ports: Ports) {
   return {
     tap, stop, firstUse,
     /** Bind only the active turn's player. Scheduling audio is not playback. */
-    playback(event: "playing" | "idle" | "unavailable") {
+    playback(event: "queued" | "playing" | "idle" | "unavailable") {
       if (!active || active.signal.aborted || (!replyDone && state.phase !== "reply")) return;
+      if (event === "queued") {
+        drained = false;
+        if (state.mood !== "talking") update({ phase: "reply", mood: "thinking" });
+        return;
+      }
       if (event === "playing" && !playing) {
         playing = true;
         stamp("playing");
