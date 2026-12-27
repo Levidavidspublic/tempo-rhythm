@@ -60,7 +60,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   await app.whenReady();
   const dir = app.getPath("userData"),
     store = readStore(dir);
-  const save = () => writeStore(dir, store);
+  let previousServer: string | null = null;
+  const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
   save();
   const origin = () =>
     store.serverUrl ? (parseServerAddress(store.serverUrl)?.origin ?? null) : null;
@@ -147,6 +148,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     loading = undefined;
     if (!allowed(target) || down) return;
     down = true;
+    notes.offline();
     if (dirty) {
       win.webContents.send("tempo:connection", true);
       return;
@@ -249,8 +251,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     notes.reset();
     path = null;
     target = "";
+    previousServer = origin() ?? previousServer;
     store.serverUrl = null;
-    save();
     home();
     openWindow();
   }
@@ -310,6 +312,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     if (from(event, capture, "capture")) {
       if (action === "read") return notes.state();
       if (action === "send") return notes.submit(value);
+      if (action === "another") return notes.another();
     }
     if (action === "shortcut" && from(event, win, "shortcut")) {
       store.shortcut = value.trim() || null;
@@ -318,11 +321,23 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       home();
       return true;
     }
+    if (action === "cancel" && previousServer && from(event, win, "start") && !origin()) {
+      store.serverUrl = previousServer;
+      previousServer = null;
+      error = "";
+      save();
+      home();
+      void notes.sync();
+      return true;
+    }
     if ((action === "choose" || action === "hosted") && from(event, win, "start") && !origin()) {
       const server = parseServerAddress(action === "hosted" ? HOSTED_SERVER : value);
       error = server ? "" : "Use https, or an address on this same computer.";
       store.serverUrl = server?.origin ?? null;
-      save();
+      if (server) {
+        previousServer = null;
+        save();
+      }
       home();
       void notes.sync();
       return true;
@@ -333,7 +348,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     const url = request.url;
     const html =
       url === local("start")
-        ? firstStartPage(error)
+        ? firstStartPage(error, !!previousServer)
         : url === local("capture")
           ? capturePage()
           : url === local("offline")
@@ -403,7 +418,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       details.method === "POST" &&
       new URL(details.url).pathname === "/api/auth/insforge/sign-out"
     )
-      notes.reset();
+      notes.pause();
     callback({});
   });
   ses.webRequest.onCompleted((details) => {
@@ -420,7 +435,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       clearNotifications();
       dirty = false;
       web.send("tempo:signed-out");
-    } else if (route === "/api/auth/insforge/refresh" && details.statusCode === 401) notes.reset();
+    } else if (route === "/api/auth/insforge/refresh" && details.statusCode === 401)
+      notes.signedOut();
     else if (
       details.webContentsId === web.id &&
       details.statusCode >= 500 &&
@@ -428,12 +444,18 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     )
       void probe();
   });
+  let movement: NodeJS.Timeout | undefined;
   function persist() {
+    clearTimeout(movement);
     store.window = win.getBounds();
     save();
   }
-  win.on("move", persist);
-  win.on("resize", persist);
+  function moved() {
+    clearTimeout(movement);
+    movement = setTimeout(persist, 300);
+  }
+  win.on("move", moved);
+  win.on("resize", moved);
   win.on("close", (event) => {
     persist();
     if (!quitting) {

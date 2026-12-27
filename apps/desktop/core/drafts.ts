@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { atomicWrite } from "./store";
 
 export type Owner = { server: string; user: string };
-type Draft = Owner & { text: string; id: string; pending: boolean };
+type Draft = Owner & {
+  text: string;
+  id: string;
+  pending: boolean;
+  background?: boolean;
+  refused?: boolean;
+};
 type Codec = { encryptString(text: string): Buffer; decryptString(data: Buffer): string };
 export function same(a: Owner, b: Owner) {
   return a.server === b.server && a.user === b.user;
@@ -23,32 +29,58 @@ export class Drafts {
     if (!existsSync(this.path)) return [];
     return JSON.parse(this.codec.decryptString(readFileSync(this.path)));
   }
-  read(owner: Owner) {
-    return this.all().find((row) => same(row, owner)) ?? null;
-  }
-  private put(owner: Owner, next: Draft | null) {
-    const rows = this.all().filter((row) => !same(row, owner));
-    if (next) rows.push(next);
+  private write(rows: Draft[]) {
     atomicWrite(this.path, this.codec.encryptString(JSON.stringify(rows)));
   }
+  read(owner: Owner) {
+    return this.all().find((row) => same(row, owner) && !row.background) ?? null;
+  }
+  // Bring a refused note back only on an explicit editor transition. Ordinary
+  // typing, including clearing a field, must never overwrite a queued sibling.
+  private promote(rows: Draft[], owner: Owner) {
+    if (rows.some((row) => same(row, owner) && !row.background)) return;
+    const rejected = rows.find((row) => same(row, owner) && row.refused);
+    if (rejected) rejected.background = false;
+  }
+  pending(owner: Owner) {
+    return this.all().find((row) => same(row, owner) && row.pending);
+  }
+  setAside(owner: Owner) {
+    const rows = this.all();
+    const row = rows.find((item) => same(item, owner) && item.pending && !item.background);
+    if (!row) return;
+    row.background = true;
+    this.promote(rows, owner);
+    this.write(rows);
+  }
   edit(owner: Owner, text: string) {
-    if (this.read(owner)?.pending) throw new Error("Waiting for confirmation");
-    this.put(owner, text ? { ...owner, text, id: randomUUID(), pending: false } : null);
+    const current = this.read(owner);
+    if (current?.pending) throw new Error("Waiting for confirmation");
+    const rows = this.all().filter((row) => !same(row, owner) || row.id !== current?.id);
+    if (text) rows.push({ ...owner, text, id: randomUUID(), pending: false });
+    this.write(rows);
   }
   queue(owner: Owner) {
-    const row = this.read(owner);
+    const rows = this.all();
+    const row = rows.find((item) => same(item, owner) && !item.background);
     if (!row?.text.trim()) throw new Error("Empty note");
     if (!row.pending) {
       row.pending = true;
-      this.put(owner, row);
+      this.write(rows);
     }
     return row;
   }
+  refuse(owner: Owner, id: string) {
+    const rows = this.all();
+    const row = rows.find((item) => same(item, owner) && item.pending && item.id === id);
+    if (!row) return;
+    row.pending = false;
+    row.refused = true;
+    this.promote(rows, owner);
+    this.write(rows);
+  }
   confirm(owner: Owner, id: string, result: unknown) {
-    const row = this.read(owner);
     if (
-      !row?.pending ||
-      row.id !== id ||
       !result ||
       typeof result !== "object" ||
       !("saved" in result) ||
@@ -57,7 +89,12 @@ export class Drafts {
       result.noteId !== id
     )
       return false;
-    this.put(owner, null);
+    const rows = this.all();
+    const index = rows.findIndex((row) => same(row, owner) && row.pending && row.id === id);
+    if (index < 0) return false;
+    rows.splice(index, 1);
+    this.promote(rows, owner);
+    this.write(rows);
     return true;
   }
 }

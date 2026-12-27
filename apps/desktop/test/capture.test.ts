@@ -45,3 +45,21 @@ test("offline words survive restart, retries and only matching confirmation rele
   expect(restart().read(a)).toBeNull();
   expect(statSync(join(dir, "drafts")).mode & 0o777).toBe(0o600);
 });
+
+test("a background refusal cannot replace or be overwritten by a newer edit", () => {
+  const root = join(import.meta.dir, "../.local-tests");
+  mkdirSync(root, { recursive: true });
+  const drafts = new Drafts(mkdtempSync(join(root, "refusal-")), codec);
+  const owner = { server, user: "one" };
+  drafts.edit(owner, "first");
+  const first = drafts.queue(owner);
+  drafts.setAside(owner);
+  drafts.edit(owner, "second");
+  drafts.refuse(owner, first.id);
+  expect(drafts.read(owner)?.text).toBe("second");
+  drafts.edit(owner, "");
+  drafts.edit(owner, "third");
+  const third = drafts.queue(owner);
+  drafts.confirm(owner, third.id, { saved: true, noteId: third.id });
+  expect(drafts.read(owner)).toMatchObject({ text: "first", pending: false, refused: true });
+});

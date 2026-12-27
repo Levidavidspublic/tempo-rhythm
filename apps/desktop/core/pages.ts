@@ -28,7 +28,7 @@ function page(title: string, body: string): string {
 </html>`;
 }
 
-export function firstStartPage(error = ""): string {
+export function firstStartPage(error = "", canCancel = false): string {
   const note = error ? `<p class="note">${escapeHtml(error)}</p>` : "";
   return page(
     "Tempo Flow",
@@ -43,7 +43,7 @@ export function firstStartPage(error = ""): string {
       <label for="address">Use my own server</label>
       <input id="address" name="address" placeholder="https://example.com" autocomplete="off">
       <p class="note">The address must be https, or this same computer.</p>
-      <div class="row"><button type="submit">Use my own server</button></div>
+      <div class="row"><button type="submit">Use my own server</button>${canCancel ? '<button type="button" id="cancel">Cancel</button>' : ""}</div>
     </form>`
   );
 }
@@ -83,7 +83,7 @@ export function capturePage(): string {
     <form>
       <label for="text">Note</label>
       <textarea id="text" rows="5" autocomplete="off" spellcheck="false" disabled></textarea>
-      <div class="row"><button id="send" type="submit" disabled>Save to Pages</button></div>
+      <div class="row"><button id="send" type="submit" disabled>Save to Pages</button><button type="button" id="another" hidden>New note</button></div>
     </form>`
   );
 }

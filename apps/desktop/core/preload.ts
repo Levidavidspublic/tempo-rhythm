@@ -24,6 +24,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     const field = (id: string) => document.getElementById(id) as HTMLInputElement;
     const invoke = (action: string, value = "") => ipcRenderer.invoke("tempo:local", action, value);
     document.getElementById("hosted")?.addEventListener("click", () => void invoke("hosted"));
+    document.getElementById("cancel")?.addEventListener("click", () => void invoke("cancel"));
     document.getElementById("off")?.addEventListener("click", () => void invoke("shortcut", ""));
     form?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -34,24 +35,49 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     const note = field("text"),
       send = field("send"),
       status = field("status");
-    function update(state: { message: string; text?: string; locked: boolean }) {
-      status.textContent = state.message;
-      if (state.text !== undefined) note.value = state.text;
-      note.disabled = send.disabled = state.locked;
-      if (!state.locked) note.focus();
+    // A receipt for an earlier capture may arrive during the next keystroke.
+    // Keep active edits in the editor until the user queues this particular note.
+    let editing = false;
+    function persist() {
+      const text = note.value;
+      void ipcRenderer.invoke("tempo:edit", text).then((result) => {
+        if (editing && !note.disabled && note.value === text) status.textContent = result;
+      });
     }
+    function update(state: {
+      message: string;
+      text?: string;
+      locked: boolean;
+      canStart?: boolean;
+      privateView?: boolean;
+    }) {
+      status.textContent = state.message;
+      field("another").hidden = !state.canStart;
+      const returning = note.hidden;
+      note.hidden = !!state.privateView;
+      if (!editing && state.text !== undefined && note.value !== state.text)
+        note.value = state.text;
+      note.disabled = send.disabled = state.locked;
+      if (!state.locked) {
+        if (returning && editing && note.value !== state.text) persist();
+        note.focus();
+      }
+    }
+    field("another").addEventListener("click", () => void invoke("another").then(update));
     ipcRenderer.on("tempo:state", (_, state) => update(state));
     void invoke("read").then(update);
     note.addEventListener("input", () => {
-      void ipcRenderer.invoke("tempo:edit", note.value).then((result) => {
-        status.textContent = result;
-      });
+      editing = true;
+      persist();
     });
     form?.addEventListener("submit", (event) => {
       event.preventDefault();
       if (send.disabled) return;
       send.disabled = note.disabled = true;
-      void invoke("send", note.value).then(update);
+      void invoke("send", note.value).then((state) => {
+        if (state.canStart) editing = false;
+        update(state);
+      });
     });
   });
 } else if (process.isMainFrame) {
