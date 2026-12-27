@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Contract P04: bring-your-own AI keys (Tempo Flow TRD §4.3).
 import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "../../apps/web/node_modules/react";

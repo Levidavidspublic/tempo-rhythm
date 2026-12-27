@@ -17,7 +17,7 @@ export function acknowledgedAccounts() {
 }
 
 export const owner = "10000000-0000-4000-8000-000000000001";
-const cases = {
+export const receipts = {
   missing: async () => ({}),
   other: async () => current("20000000-0000-4000-8000-000000000002"),
   old: async () => ({ ...current(owner), version: "old" }),
@@ -26,7 +26,7 @@ const cases = {
 };
 
 export function counts(road: string, run: () => Promise<unknown>, voice?: () => number) {
-  for (const [state, read] of Object.entries(cases)) {
+  for (const [state, read] of Object.entries(receipts)) {
     test(`first words / ${road} / ${state}`, async () => {
       const prior = firstWordsStore.read;
       const model = spyOn(fake, "fakeChat");
@@ -41,6 +41,8 @@ export function counts(road: string, run: () => Promise<unknown>, voice?: () => 
         expect(checked.length).toBeGreaterThan(0);
         expect([...new Set(checked)]).toEqual([owner]);
         const sent = voice ? voice() : model.mock.calls.length;
+        if (state === "current" && road === "import into day plan")
+          expect(JSON.stringify(model.mock.calls)).toContain("garden = balcony");
         if (state === "current") expect(sent).toBeGreaterThan(0);
         else expect(sent).toBe(0);
         console.log(road, state, sent);

@@ -3,8 +3,10 @@ import { counts, current, owner as u } from "./first-words-fixture";
 import * as fake from "../../apps/web/lib/ai/fake-provider";
 import { VERSION } from "../../apps/web/lib/first-words";
 import { firstWords, firstWordsStore } from "../../apps/web/lib/server/first-words";
+import { aiKeys } from "../../apps/web/lib/server/ops/ai-keys";
+import { speak, type SpeechApi } from "../../apps/web/components/chat/ReadAloudButton";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
-import { liveChat } from "../../apps/web/lib/server/ops/rooms";
+import { liveAdapters } from "../../apps/web/lib/server/ops/rooms";
 import { capture } from "../../apps/web/lib/server/ops/flow/capture";
 import { jobs, jobsTick } from "../../apps/web/lib/server/ops/flow/jobs";
 import { self } from "../../apps/web/lib/server/ops/flow/self";
@@ -24,15 +26,34 @@ const db: Rpc = async (name, { op }) => {
 const ask = (message: string) => chatOp(u, { op: "ask", text: message }, { db, env: { AI_PROVIDER: "fake" } });
 counts("Coach", () => ask(text));
 counts("capture", () => capture({ u, op: "split", input: { text }, db }));
-counts("rooms", () => liveChat(db)({ userId: u, intensity: "fast", messages: [{ role: "user", content: text }] }));
+counts("rooms", () => liveAdapters(u, db).builtin.send({
+  contract: "tempo-room/v1", roomId: "room", to: "coach", from: { kind: "human", handle: "human" },
+  verb: "chat", text, brief: null, history: [{ from: "human", text }], hop: 0,
+}, {
+  signal: new AbortController().signal,
+  agent: { id: "agent", room_id: "room", handle: "coach", display_name: "Coach", kind: "builtin",
+    connection_ref: null, model_label: null, status: "idle", timeout_s: 30 },
+}));
 counts("jobs", () => jobs({ u, op: "start", input: { goal: text }, db }));
 counts("timer", () => jobsTick(Date.now(), db));
-counts("import into day plan", () => self({ u, op: "plan_day", input: { date, text }, db }));
+counts("import into day plan", async () => {
+  let words: unknown;
+  const store: Rpc = async (name, args) => {
+    if (args.op === "import") words = (args.a as { words: unknown }).words;
+    if (args.op === "words") return { words };
+    return db(name, args);
+  };
+  await self({ u, op: "import", input: { id: u, words: [{ word: "garden", meaning: "balcony" }] }, db: store });
+  return self({ u, op: "plan_day", input: { date, text }, db: store });
+});
 let spoken = 0;
 counts("voice", async () => {
   spoken = 0;
   const result = await firstWords(u, { owner: u, version: VERSION }, false);
-  if (result.allowed) spoken++;
+  if (result.allowed) speak("turn", text, "en", {
+    synth: { speak: () => { spoken++; }, cancel() {} },
+    Utterance: class {} as SpeechApi["Utterance"],
+  });
 }, () => spoken);
 
 test("only the shown version and matching session can record the yes", async () => {
@@ -59,3 +80,15 @@ test("import edits and fixed replies work without any proof or model", async () 
     expect(read).not.toHaveBeenCalled();
   } finally { read.mockRestore(); model.mockRestore(); }
 });
+
+let probes = 0;
+counts("own-key test", async () => {
+  probes = 0;
+  await aiKeys(u, { op: "test", provider: "deepinfra", models: "practice", key: "synthetic" }, {
+    db, env: { AI_PROVIDER: "fake" },
+    fetch: async () => {
+      probes++;
+      return Response.json({ choices: [{ message: { content: "ok" } }] });
+    },
+  });
+}, () => probes);
