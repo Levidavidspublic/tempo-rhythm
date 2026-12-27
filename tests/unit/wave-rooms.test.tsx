@@ -93,7 +93,7 @@ test("one request contains only that room and that agent even when asked for the
 
 test("only operator paths appear and the browser cannot dispatch an internal call or supply permissions", async () => {
   const tools = reviewedTools({
-    TEMPO_AGENT_TOOLS: JSON.stringify([{ ...read, readOnly: true }, write, { path: "bad" }]),
+    TEMPO_AGENT_TOOLS: JSON.stringify([{ ...read, readOnly: true, reachesOutside: false }, write, { path: "bad" }]),
   });
   expect(tools).toEqual([read, write]);
   expect(reviewedTools({})).toEqual([]);
@@ -172,6 +172,46 @@ const change = {
   status: "waiting" as const,
   createdAt: 1,
 };
+
+test("outside lookups wait for a decision on the exact words", async () => {
+  const path = "tools.atlas.lookup";
+  const value = "Community garden";
+  for (const reachesOutside of [true, undefined]) {
+    const tools = reviewedTools({
+      TEMPO_AGENT_TOOLS: JSON.stringify([{ path, field: "place", readOnly: true, reachesOutside }]),
+    });
+    const ctx = { roomId: first, handle: "scribe", version: 1, messageId: second };
+    for (const yes of [false, true]) {
+      const sent: unknown[] = [];
+      const notes: unknown[] = [];
+      const card = { ...change, app: "atlas", action: "lookup", after: JSON.stringify({ place: value }) };
+      const db: Rpc = async (_, { op, a }) => {
+        if (op === "_request") {
+          expect(a).toMatchObject({ path, value, reviewed: [{ path, read: false }] });
+          return { change: card };
+        }
+        if (op === "answer_change") {
+          expect(a).toMatchObject({ id: card.id, digest: card.digest, yes });
+          return { change: { ...card, status: yes ? "approved" : "declined" }, run: yes };
+        }
+        if (op === "post") notes.push(a);
+        return {};
+      };
+      const deps = { u, db, tools, send: async (name: string, input: Input) => {
+        sent.push([name, input]);
+        return "North gate";
+      } };
+      await expect(appCall(deps, { ...ctx, apps: [{ path, read: true, write: false }] }, { path, value }))
+        .rejects.toMatchObject({ code: "forbidden" });
+      const reply = await appCall(deps, { ...ctx, apps: [{ path, read: true, write: true }] }, { path, value });
+      expect(reply).toContain("review");
+      expect(sent).toEqual([]);
+      await answerChange(deps, { id: card.id, digest: card.digest, yes });
+      expect(sent).toEqual(yes ? [[path, { place: value }]] : []);
+      expect(notes).toEqual(yes ? [expect.objectContaining({ room: first, body: expect.stringContaining("North gate") })] : []);
+    }
+  }
+});
 
 test("a change shows the whole input, and says when before is unknown", () => {
   const html = renderToStaticMarkup(createElement(ChangePreview, { change }));

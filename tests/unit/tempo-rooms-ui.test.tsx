@@ -292,13 +292,15 @@ describe("P14 server pieces for the screens", () => {
   test("options list only reviewed Executor tools; the test agent never in production", () => {
     const TOOLS = JSON.stringify([
       { path: "tools.github.issues.create", field: "title" },
-      { path: "tools.calendar.list", field: "day", readOnly: true },
+      { path: "tools.calendar.list", field: "day", readOnly: true, reachesOutside: false },
+      { path: "tools.atlas.lookup", field: "place", readOnly: true, reachesOutside: true },
       { path: "not-a-path", field: "x" },
     ]);
     expect(roomOptions({ TEMPO_AGENT_TOOLS: TOOLS, NODE_ENV: "test" })).toEqual({
       tools: [
         { path: "tools.github.issues.create", read: false },
         { path: "tools.calendar.list", read: true },
+        { path: "tools.atlas.lookup", read: false },
       ],
       fake: false,
     });
