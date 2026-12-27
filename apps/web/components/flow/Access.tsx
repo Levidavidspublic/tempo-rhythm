@@ -134,6 +134,7 @@ export function PersonLine({
         </small>
       </div>
       <div className="line">
+        {state !== "approved" && <span>Only people you invited, in Israel.</span>}
         {state !== "approved" && (
           <Button disabled={busy} aria-label={`Approve ${email}`} onClick={() => change("approve", who, "Approved.")}>
             Approve
@@ -324,6 +325,7 @@ function AccessScreen() {
           People
         </h2>
         <p>{people.waiting === 1 ? "1 person is waiting." : `${people.waiting || "No"} people are waiting.`}</p>
+        <p>Only people you invited, in Israel.</p>
         {list.note}
         <form className="access-form" onSubmit={add}>
           <Field label="Let an email in early" name="email" type="email" maxLength={254} autoComplete="off" required />
