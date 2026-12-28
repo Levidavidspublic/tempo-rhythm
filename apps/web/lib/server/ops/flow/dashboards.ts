@@ -1,3 +1,4 @@
+import { issueDashboardToken } from "../dashboard-a2a";
 import { z } from "zod";
 import { checked } from "../../../dashboards/definition";
 import { templates } from "../../../dashboards/words";
@@ -7,6 +8,9 @@ import { type AreaHandler, flowSql } from "./proposals";
 const key = { id: z.uuid(), version: z.number().int().positive() };
 const commands = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
+  z.strictObject({ op: z.literal("access") }),
+  z.strictObject({ op: z.literal("issue"), agent: z.uuid(), board: z.uuid() }),
+  z.strictObject({ op: z.literal("revoke"), id: z.uuid() }),
   z.strictObject({
     op: z.literal("coach"),
     template: z
@@ -31,6 +35,13 @@ export const dashboards: AreaHandler = async ({ u, op, input, db }) => {
   if (!cmd) return fail("validation");
   const sql = (action: string, args: Record<string, unknown>) =>
     flowSql(db, "flow_dashboards", u, action, args);
+  if (cmd.op === "access" || cmd.op === "revoke")
+    return flowSql(db, "dashboard_access", u, cmd.op, cmd);
+  if (cmd.op === "issue") {
+    const { token, hash, prefix } = await issueDashboardToken();
+    const result = await flowSql(db, "dashboard_access", u, "issue", { ...cmd, hash, prefix });
+    return { ...result, token };
+  }
   if (cmd.op === "coach") {
     // The local coach puts decisions first and keeps the initial view short.
     const base = templates[cmd.template];

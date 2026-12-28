@@ -73,3 +73,29 @@ test("coach creates a checked proposal only and accepts no owner from the browse
   }
   expect(calls).toEqual(["suggest"]);
 });
+
+import { agentCard, message } from "../../apps/web/lib/server/ops/dashboard-a2a";
+test("A2A 1.0 discovery and synchronous read, proposal and change",async()=>{
+  const card=agentCard("https://example.invalid");
+  expect(card.skills.map(s=>s.id)).toEqual(["read","propose","change"]);
+  expect(card.supportedInterfaces[0].protocolVersion).toBe("1.0");
+  const calls:string[]=[];
+  const send=(data:unknown,version="1.0")=>message(new Request("https://example.invalid/api/a2a/message:send",{
+    method:"POST",headers:{"A2A-Version":version,"Content-Type":"application/a2a+json"},
+    body:JSON.stringify({message:{messageId:"one",role:"ROLE_USER",parts:[{data}]}}),
+  }),async(name,args)=>{
+    expect(name).toBe("dashboard_message");calls.push(String(args.op));
+    return args.op==="read"?{definition:board,version:1}:{id:"pending"};
+  },async()=>"fixture");
+  const read=await send({skill:"read"});
+  expect((await read.json()).message.parts[0].data.definition).toEqual(board);
+  expect((await (await send({skill:"propose",definition:board})).json()).message.parts[0].data.status).toBe("pending");
+  expect((await send({skill:"change",definition:board,version:1})).status).toBe(200);
+  expect((await send({skill:"save",definition:board})).status).toBe(400);
+  expect((await send({skill:"read",user:"B"})).status).toBe(400);
+  expect((await send({skill:"read"},"0.3")).status).toBe(400);
+  expect((await send({skill:"propose",definition:{...board,name:"<script>"}})).status).toBe(400);
+  expect((await send("x".repeat(17000))).status).toBe(413);
+  expect((await message(new Request("https://example.invalid"))).status).toBe(401);
+  expect(calls).toEqual(["read","propose","change"]);
+});

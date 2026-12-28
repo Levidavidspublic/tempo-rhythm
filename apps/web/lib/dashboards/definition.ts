@@ -78,6 +78,7 @@ export type Saved = { id: string; version: number; definition: Dashboard };
 export type Pending = {
   id: string;
   origin: "coach" | "rooms";
+  agent?: string;
   definition: Dashboard;
   target: string | null;
 };

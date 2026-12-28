@@ -112,6 +112,8 @@ export function decideLaunchRequest(
   // configured InsForge beta can expose the connector handlers. Each re-verifies
   // its credential (personal MCP bearer or approved InsForge session) itself.
   const connector =
+    (method === "GET" && pathname === "/.well-known/agent-card.json") ||
+    (method === "POST" && pathname === "/api/a2a/message:send") ||
     (method === "POST" && (pathname === "/api/mcp" || /^\/api\/connect\/(tokens|executor|memory|skills|agents)$/.test(pathname))) ||
     (method === "GET" && pathname === "/api/connect/callback");
   // Only betaProxy has already checked Next data and omits the fourth argument.

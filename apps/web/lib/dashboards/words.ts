@@ -164,3 +164,25 @@ export const templates = [
     ["timeline", "events"]
   ),
 ];
+
+export const accessWords = {
+  title: "Outside agents",
+  intro:
+    "Access starts off. Choose a saved dashboard and a room agent. The token can read that layout and suggest changes. Your tasks, notes and chat stay private.",
+  agent: "Room agent",
+  issue: "Allow and copy token",
+  revoke: "Revoke",
+  copy: "Copy token",
+  copied: "Token copied. Give it only to this agent.",
+  unavailable: "Clipboard unavailable. Try copying again or revoke this token.",
+  inactive: "Unavailable",
+  empty: "No dashboard tokens are active.",
+  first: "Save a copy and add an agent in Rooms to get started.",
+  create: "New dashboard",
+  change: "Change to",
+  card: "Agent card",
+  failed: "Couldn’t update access. Try again.",
+  connected: "Allowed",
+  review: "Review in Insights",
+  pending: "Dashboard proposals",
+};

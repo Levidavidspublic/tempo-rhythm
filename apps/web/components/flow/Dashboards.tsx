@@ -1,3 +1,5 @@
+import { DashboardAccess } from "./DashboardAccess";
+import { accessWords } from "../../lib/dashboards/words";
 import { Label } from "../ui/label";
 import { Progress } from "../ui/progress";
 import { type ReactNode, useId, useEffect, useState } from "react";
@@ -533,11 +535,24 @@ export function Dashboards({ children }: { children: ReactNode }) {
                   key={p.id}
                   onClick={() => set({ current: p.definition, past: [], proposal: p })}
                 >
-                  {w.review} · {p.origin === "coach" ? w.suggested : w.external} ·{" "}
-                  {p.definition.name}
+                  {w.review} · {p.origin === "coach" ? w.suggested : p.agent || w.external} ·{" "}
+                  {p.target
+                    ? accessWords.change +
+                      " " +
+                      (lib.boards.find((b) => b.id === p.target)?.definition.name ??
+                        accessWords.inactive)
+                    : accessWords.create}{" "}
+                  · {p.definition.name}
                 </Button>
               ))}
             </fieldset>
+          )}
+          {edit?.proposal?.target && (
+            <strong>
+              {accessWords.change}{" "}
+              {lib.boards.find((b) => b.id === edit.proposal?.target)?.definition.name ??
+                accessWords.inactive}
+            </strong>
           )}
           {edit && (
             <Editor
@@ -559,6 +574,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
           />
         </>
       )}
+      {!mock && !edit && <DashboardAccess key={selected} board={saved} boards={lib.boards} />}
       <details>
         <summary>{w.stats}</summary>
         {children}
