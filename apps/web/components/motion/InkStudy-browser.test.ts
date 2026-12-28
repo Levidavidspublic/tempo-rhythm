@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, test } from "bun:test";
 import assert from "node:assert/strict";
-import { type Browser, chromium } from "@playwright/test";
+import type { Browser } from "@playwright/test";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
 import { serveStudy } from "./InkStudyServer";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof serveStudy>>;
 beforeAll(async () => {
   server = await serveStudy();
-  browser = await chromium.launch();
+  browser = await launchChrome({
+    executablePath: Bun.which("chromium") ?? Bun.which("google-chrome") ?? Bun.which("google-chrome-stable") ?? undefined,
+  });
 }, 30000);
 afterAll(async () => {
   server?.stop(true);
