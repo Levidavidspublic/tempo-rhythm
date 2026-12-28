@@ -28,12 +28,12 @@ const live: Provider = {
 type Renewal = { pending: number; refused: boolean; saved?: oauth.TokenSet };
 const renewals = new Map<string, Renewal>();
 
-export function executor(u: string, db: Rpc, provider = live) {
+export function executor(u: string, db: Rpc, provider = live, accounts = false) {
   const { env, send } = provider;
-  const resource = publicHttpsUrl(env.EXECUTOR_MCP_URL);
+  const resource = publicHttpsUrl(accounts ? env.EXECUTOR_API_URL : env.EXECUTOR_MCP_URL);
   const site = siteOrigin(env.SITE_URL);
   const redirect = site + "/api/connect/callback";
-  const store = (op: string, a: Input = {}) => db("connect_executor", { u, op, a });
+  const store = (op: string, a: Input = {}) => db(accounts ? "connected_accounts" : "connect_executor", { u, op, a });
   async function key(retiring = false) {
     const k = await loadConnectionsKey(env);
     if (!k || (!retiring && (!resource || !site || env.TEMPO_EXECUTOR_ENABLED !== "true")))
@@ -64,6 +64,7 @@ export function executor(u: string, db: Rpc, provider = live) {
   }
   async function start() {
     if (!resource || !site) throw Error("Unavailable");
+    if (accounts && resource !== new URL(resource).origin + "/api") throw Error("Configuration");
     await key();
     await cleanup();
     const discovery = await oauth.discoverProtectedResource(send, resource);
@@ -74,7 +75,7 @@ export function executor(u: string, db: Rpc, provider = live) {
     const client = cached.client
       ? await open<oauth.RegisteredClient>(cached.client, "client", owner)
       : await oauth.registerClient(send, meta, { redirectUri: redirect, clientUri: site });
-    const state = oauth.createState();
+    const state = (accounts ? "accounts." : "") + oauth.createState();
     const hash = await sha256Hex(state);
     const { verifier, challenge } = await oauth.createPkce();
     const pending = await seal({ meta, client, resource, redirect, verifier }, hash);
@@ -124,19 +125,32 @@ export function executor(u: string, db: Rpc, provider = live) {
       code,
       codeVerifier: grant.verifier,
     });
+    const commit: Input = { hash, id: crypto.randomUUID() };
     try {
-      const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
-      try {
-        if (!(await session.listTools()).some((t) => t.name === "search"))
-          throw Error("No Executor catalog");
-      } finally {
-        session.close();
+      if (accounts) {
+        const response = await send(resource + "/context/identity", {
+          headers: { authorization: "Bearer " + tokens.accessToken },
+          signal: AbortSignal.timeout(10000), redirect: "error", cache: "no-store",
+        });
+        if (!response.ok) throw Error("No Executor identity");
+        const identity = await response.json();
+        if (identity.slug !== (env.EXECUTOR_ORGANIZATION || "executor") ||
+            typeof identity.userId !== "string" || !identity.userId) throw Error("Wrong identity");
+        commit.subject = await sha256Hex(JSON.stringify([resource, identity.userId]));
+      } else {
+        const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
+        try {
+          if (!(await session.listTools()).some((t) => t.name === "search"))
+            throw Error("No Executor catalog");
+        } finally {
+          session.close();
+        }
       }
     } catch (error) {
       await endGrant(grant, tokens);
       throw error;
     }
-    const saved = await save("commit", { hash, id: crypto.randomUUID() }, grant, tokens, tokens);
+    const saved = await save("commit", commit, grant, tokens, tokens);
     await cleanup(saved.retired);
   }
 
@@ -248,7 +262,7 @@ export function executor(u: string, db: Rpc, provider = live) {
       }
     }
   }
-  async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
+  async function credentials() {
     await cleanup();
     const { id, sealed } = await store("read");
     const grant = await open<Stored>(sealed, "grant");
@@ -257,6 +271,11 @@ export function executor(u: string, db: Rpc, provider = live) {
     const tokens = grant.expires !== undefined && grant.expires < Date.now() + 30000
       ? await renew(grant, id, sealed)
       : grant.tokens;
+    return { resource, id, tokens };
+  }
+  async function use<T>(work: (session: McpSession, id: string) => Promise<T>) {
+    if (accounts) throw Error("Wrong resource");
+    const { resource, tokens, id } = await credentials();
     const session = openMcpSession(send, { url: resource, accessToken: tokens.accessToken });
     try {
       return await work(session, id);
@@ -267,5 +286,21 @@ export function executor(u: string, db: Rpc, provider = live) {
       session.close();
     }
   }
-  return { start, callback, disconnect, use, cleanup };
+  async function api<T>(work: (request: (path: string, method?: string, body?: Input) => Promise<Input>, id: string) => Promise<T>) {
+    if (!accounts) throw Error("Wrong resource");
+    const { resource, id, tokens } = await credentials();
+    const org = env.EXECUTOR_ORGANIZATION || "executor";
+    if (!/^[a-z0-9-]+$/.test(org) || new URL(resource).pathname !== "/api") throw Error("Configuration");
+    return work(async (path, method = "GET", body) => {
+      if (!/^\/[a-zA-Z0-9_/-]+$/.test(path)) throw Error("Invalid path");
+      const response = await send(resource + "/organizations/" + org + path, {
+        method, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
+        headers: { authorization: "Bearer " + tokens.accessToken, ...(body ? { "content-type": "application/json" } : {}) },
+        body: body && JSON.stringify(body),
+      });
+      if (!response.ok) throw Error("Executor unavailable");
+      return response.json();
+    }, id);
+  }
+  return { start, callback, disconnect, use, cleanup, api };
 }

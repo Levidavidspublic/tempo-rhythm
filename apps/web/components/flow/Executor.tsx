@@ -1,8 +1,18 @@
+import { ConnectedAccounts } from "../settings/ConnectedAccounts";
 import { useState } from "react";
 import { requestConnection } from "./Connections";
 import { Button, useFlow } from "./ui";
 
 export function Executor() {
+  return (
+    <>
+      <ConnectedAccounts />
+      <ExecutorMcp />
+    </>
+  );
+}
+
+function ExecutorMcp() {
   const { connection } = useFlow();
   const [busy, lock] = useState(false);
   const [confirm, ask] = useState(false);

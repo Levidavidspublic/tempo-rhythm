@@ -7,7 +7,8 @@ export async function GET(request: NextRequest) {
   try {
     const id = await owner(request);
     if (id) {
-      await executor(id, rpc).callback(request.nextUrl.searchParams);
+      const accounts = request.nextUrl.searchParams.get("state")?.startsWith("accounts.");
+      await executor(id, rpc, undefined, accounts).callback(request.nextUrl.searchParams);
       result = "connected";
     }
   } catch {
