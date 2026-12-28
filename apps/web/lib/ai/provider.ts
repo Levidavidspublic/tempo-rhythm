@@ -281,6 +281,7 @@ type Completion = {
   usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
 };
 
+const MAX_ANSWER_CHARS = 40_000;
 function readCompletion(json: unknown): { text: string; tokensIn: number; tokensOut: number; cut?: boolean } {
   const c = json as Completion;
   const choice = c?.choices?.[0];
@@ -292,10 +293,10 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
   // Half a count is no count: the budget then charges all that was set aside.
   const counted = Number.isFinite(tin) && Number.isFinite(tout);
   return {
-    text: content,
+    text: content.slice(0, MAX_ANSWER_CHARS),
     tokensIn: counted ? tin : 0,
     tokensOut: counted ? tout : 0,
-    ...(cut && { cut }),
+    ...((cut || content.length > MAX_ANSWER_CHARS) && { cut: true }),
   };
 }
 

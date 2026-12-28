@@ -1,3 +1,4 @@
+import { VERSION } from "../../apps/web/lib/first-words";
 // Which model the link uses, and the proof that the daily limit holds before a real one is allowed.
 import { join } from "node:path";
 
@@ -28,6 +29,7 @@ export async function proveBudget(tree: string) {
 	let spent = started;
 	let calls = 0;
 	const ledger = {
+		readReceipt: async (owner: string) => ({ owner, version: VERSION, accepted: 1 }),
 		spentToday: async () => spent,
 		record: async (row: { costUsd: number }) => {
 			spent += row.costUsd;

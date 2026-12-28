@@ -1,3 +1,4 @@
+import { allowed } from "../first-words";
 // Settings → AI providers (TRD §4.3; docs/specs/tempo-wave/wave3.md, keys): add, list, replace, remove and test the
 // person's own AI keys. The plain key is read once from the request, sealed here, and never sent back.
 // Every request that carries a key comes here and goes nowhere else.
@@ -126,6 +127,9 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
     sealed?.sealed && a.key === undefined
       ? await open(await serverKey(env), u, sealed.id, sealed.sealed)
       : secretOf(a.key);
+  const receipt = await allowed(u).catch(() => null);
+  if (receipt === null) return { ok: false, reason: "notice_unavailable" };
+  if (!receipt) return { ok: false, reason: "first_words" };
   const endpoint = { provider, baseUrl, apiKey, byok: true };
   // With the practice model nothing goes out. Only the invented keys of the tests get an answer.
   if (!send && isFakeMode(env)) {

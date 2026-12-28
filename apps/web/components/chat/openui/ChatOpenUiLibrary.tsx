@@ -14,7 +14,7 @@ export const MAX_COLUMNS = 6;
 export const MAX_ROWS = 30;
 
 const box = {
-  border: "1px solid var(--tp-border, rgba(0,0,0,0.12))",
+  border: "1px solid var(--tp-line)",
   borderRadius: "var(--tp-radius-md, 12px)",
   padding: "var(--tp-space-3, 12px)",
   maxWidth: "100%",

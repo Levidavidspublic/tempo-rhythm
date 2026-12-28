@@ -1,17 +1,78 @@
 # Tempo Flow — Ukiyo-e Calm (design system, draft 4, 8 Nov 2026)
 
+## White and indigo · 27 December 2026
+
+Use white and indigo blue by day and night, inspired by Japanese wave and waterfall prints. Use original artwork only. No cream, parchment, orange or terracotta. Pair every state with words or a mark. Reserve red for danger. Text needs 4.5:1 contrast, large text and meaningful marks 3:1.
+
+The values in `apps/web/app/globals.css` supersede all earlier colour directions and variants below. Use `--tp-*` names. Run `bun scripts/sync-colours.ts --write` to refresh mirrors.
+
+The desk uses sunken, the sheet ground, and cards and floating surfaces paper. Shadows use day ink. Use ink or muted ink for small text on the accent wash. The mark is indigo on white.
+
+Drawing pigments only, the same by day and night. Never place small text on them.
+
+- `--tp-foam` · `#FFFFFF`
+- `--tp-mist` · `#DCEAF5`
+- `--tp-water` · `#5C97CC`
+- `--tp-wave` · `#2F6CAB`
+- `--tp-indigo` · `#1F4E8C`
+- `--tp-deep` · `#163A6B`
+
+| Token | Day | Night |
+| --- | --- | --- |
+| `--tp-ground` | `#F3F8FC` | `#0A182B` |
+| `--tp-paper` | `#FFFFFF` | `#12263F` |
+| `--tp-sunken` | `#E3EDF6` | `#071220` |
+| `--tp-hover` | `#E8F1F9` | `#1A3352` |
+| `--tp-ink` | `#10233F` | `#EAF3FB` |
+| `--tp-ink-muted` | `#3F5877` | `#A9C3DD` |
+| `--tp-ink-subtle` | `#4F6886` | `#93AEC9` |
+| `--tp-line` | `#D3E0EC` | `#27436A` |
+| `--tp-line-strong` | `#A9BFD5` | `#3F6190` |
+| `--tp-line-control` | `#6481A0` | `#6F93BC` |
+| `--tp-accent` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-on-accent` | `#FFFFFF` | `#0A182B` |
+| `--tp-accent-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-done` | `#2A6650` | `#8FD0B5` |
+| `--tp-done-wash` | `#DFEFE9` | `#12362F` |
+| `--tp-info` | `#2A5F96` | `#9CC8EE` |
+| `--tp-info-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-caution` | `#735200` | `#E3C56B` |
+| `--tp-caution-wash` | `#F5EDD2` | `#33301A` |
+| `--tp-danger` | `#A3262E` | `#F2A0A6` |
+| `--tp-danger-wash` | `#F8E1E3` | `#3E1F2B` |
+| `--tp-glass-solid` | `#FFFFFF` | `#12263F` |
+| `--tp-input` | `#FFFFFF` | `#12263F` |
+| `--tp-card` | `#FFFFFF` | `#12263F` |
+| `--tp-floating` | `#FFFFFF` | `#12263F` |
+| `--tp-edge-light` | `#FFFFFF` | `#3F6190` |
+| `--tp-edge-dark` | `#A9BFD5` | `#071220` |
+| `--tp-well` | `#E3EDF6` | `#071220` |
+| `--tp-soft` | `#E8F1F9` | `#1A3352` |
+| `--tp-seal` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-on-seal` | `#FFFFFF` | `#0A182B` |
+| `--tp-sakura` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-sakura-chip` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-on-sakura-chip` | `#10233F` | `#EAF3FB` |
+| `--tp-sakura-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-wave-wash` | `#2F6CAB` | `#5C97CC` |
+| `--tp-wave-light` | `#5C97CC` | `#27436A` |
+| `--tp-wood` | `#DCEAF5` | `#DCEAF5` |
+| `--tp-wood-dark` | `#5C97CC` | `#5C97CC` |
+| `--tp-highlight` | `#FFFFFF` | `#FFFFFF` |
+| `--tp-shade` | `#10233F` | `#10233F` |
+
 One test for every choice: **what would Iroh do?** Patient, warm, a little funny, never rushed, never shaming. If a screen hurries the reader, it fails. The look is Edo-period calm: washi paper, sumi ink, wave indigo from ukiyo-e woodblock prints, cherry blossom as the one soft touch, and a small wooden metronome that shows how the user is doing.
 
 Product: Tempo Flow, an executive-function coach and daily planner for adults with ADHD, autism or learning disabilities. A coach, not a therapist. English first, full Hebrew with right-to-left layout.
 
 Markers: (EXTRAPOLATED) = Claude's own fill, not yet confirmed by Amit.
 
-Themes: **Variant A, "Ukiyo-e glass" (blue, pink, black, white), is the default.** Variant B, "Sumi-e" (red, black, white), is a second theme that uses the same layout, copy and components (EXTRAPOLATED: Amit has not yet picked which one ships). Companion files: `RULES.md` (what may never break), `SCHEMA.md` with `tokens.json` and `screens.json`, and the reference pages in `reference/`.
+The day and night themes share one palette. Companion files: `RULES.md` (what may never break), `SCHEMA.md` with `tokens.json` and `screens.json`, and the reference pages in `reference/`.
 
 ## Visual theme and atmosphere
 
 - Feeling: a quiet morning with tea. Lots of empty space (Japanese "ma"). One idea per screen.
-- Surfaces: washi-paper ground, a slightly brighter paper for cards, sumi-ink text.
+- Surfaces: white ground, pale blue sheets and indigo text.
 - Decoration lives only on marketing pages: watercolour washes, an ink-wash mountain band, a cherry-blossom branch entering from one top corner, a few drifting petals, and the **wave family** (`WAVES.md`): the layered overwhelm set (three waves, foam fingers, spray) only for the overwhelm moment, calm ripples under steady and resting, and low swell bands at the bottom of dark bands.
 - App screens stay plain: paper, ink, one accent. No washes behind working content.
 - **Layered 2.5D, premium (round 2, 8 Nov):** the page is built in depth planes, front to back: floating liquid-glass cards → the mascot in its ensō → a frosted glass disc → soft watercolour blobs → layered ink mountains. Planes move at different speeds while scrolling. This "2.5D + liquid glass" depth is what "3D" means for Tempo; there are no true 3D renders.
@@ -21,32 +82,7 @@ Themes: **Variant A, "Ukiyo-e glass" (blue, pink, black, white), is the default.
 - References for mood, never copied: Hokusai's woodblock prints (public domain), Heritage Grove footer (motionsites.ai), Prestige UI's two-tone headlines, Brainrot's mascot-as-story, Instacook's pain-first copy, NotePlan's calm product shots.
 - Iroh is a spirit, not a character: no likeness, no name, no quotes. The resting metronome holds a cup of tea, and that is the whole nod.
 
-## Colour roles and contrast
-
-All numbers are WCAG contrast ratios, measured against washi white (light) or night ground (dark).
-
-| Role | Token | Light | Dark | Use |
-|---|---|---|---|---|
-| Ground | `--tp-ground` | `#F7F3EA` washi white | `#12161D` night | page background |
-| Paper | `--tp-paper` | `#FBF9F4` | `#1A202A` | cards, inputs, popovers |
-| Text | `--tp-ink` | `#1C1B19` sumi ink (15.5:1) | `#F2ECE2` (15.4:1) | headings, body |
-| Muted text | `--tp-ink-muted` | `#57514A` (7.1:1) | `#B5AC9F` (8.1:1) | secondary text |
-| Subtle text | `--tp-ink-subtle` | `#6B645C` (5.3:1) | `#9E9588` (6.1:1) | second line of headlines, captions ≥13 px |
-| Main action | `--tp-accent` | `#1F3A5F` wave indigo (10.4:1) | `#9DB7D8` (8.8:1) | the ONE main button per screen, links, focus ring |
-| On main action | `--tp-on-accent` | `#FFFFFF` (11.5:1) | `#12161D` (8.8:1) | button label |
-| Seal | `--tp-seal` | `#B3362B` seal red (5.5:1) | `#E8806F` (6.7:1) | logo seal, delete (always with a word) |
-| Small accent | `--tp-sakura` | `#B4436A` deep sakura (4.8:1) | `#E7A3B8` (8.9:1) | selected chip, link underline, bullet dots |
-| Sakura wash | `--tp-sakura-wash` | `#F2C6CF` | `#3A2730` | petals and washes only, never text |
-| Wave wash | `--tp-wave-wash` | `#5B7FA6` | `#2A3A50` | watercolour washes only, never small text |
-| Done | `--tp-done` | `#3B6948` (5.8:1) | `#8FC09C` (8.8:1) | done or added, always with a check mark |
-| Lines | `--tp-line` / `--tp-line-control` | `#D9D0C1` / `#877C6B` (3.7:1) | `#38332D` / `#7F7669` (4.1:1) | hairlines (decorative) / input and checkbox outlines |
-
-Rules:
-- One indigo button per screen. Everything else is an outline or a text link.
-- Red is the logo seal and "delete" only. Never use red for warnings about the user ("overdue", "late").
-- Colour is never the only signal: every state carries a word or an icon.
-- Washes sit behind headings and hero art only, never behind small text.
-- The old rust accent `#A3461F` and Claude-style clay `#D97757` are retired.
+One indigo button per screen. Everything else is an outline or a text link.
 
 ## Typography
 
@@ -74,23 +110,23 @@ Rules:
 
 ## Components and interaction states
 
-- **Primary button:** pill, 48 px tall, indigo fill, white label, 600 weight. Hover: 1 px lift. Press: 1 px down, 98% scale. Focus: 2 px indigo ring, 2 px gap.
+- **Primary button:** pill, 48 px tall, indigo fill, `--tp-on-accent` label, 600 weight. Hover: 1 px lift. Press: 1 px down, 98% scale. Focus: 2 px indigo ring, 2 px gap.
 - **Secondary button:** pill outline, 1.5 px ink border, transparent fill.
-- **Text input:** 48 px, 10 px radius, `#FFFDF8` fill, 1.5 px `--tp-line-control` border, visible label above (never placeholder-only). Email fields stay left-to-right in Hebrew.
-- **Chip:** 32 px pill. Selected = sakura tint `#F7E1E8` with `#8E2F52` text (6.3:1). Done = `#E3EBDF` with moss text and a check.
+- **Text input:** 48 px, 10 px radius, `--tp-input` fill, 1.5 px `--tp-line-control` border, visible label above (never placeholder-only). Email fields stay left-to-right in Hebrew.
+- **Chip:** 32 px pill. Selected = `--tp-sakura-chip` with `--tp-on-sakura-chip` text. Done = `--tp-done-wash` with `--tp-done` text and a check.
 - **Card:** paper fill, 1 px `--tp-line` hairline, 14 px radius, soft shadow, 24 px padding.
-- **Logo (8 Nov, Amit: "it needs to be like a T-shaped metronome"):** a seal-red rounded square (7/32 radius) holding a cream metronome. The metronome body is a trapezoid on a wide base, and the arm cut out of it is a capital T: the crossbar is the top of the arm and the stem runs down to a red pivot dot. The wordmark "Tempo Flow" follows in Newsreader 500. Files: `assets/tempo-logo-a.svg` (seal red `#B3362B` + washi `#F7F3EA`), `tempo-logo-b.svg` (vermilion `#B3261E` + rice paper `#FAF7F0`; on the page it gets the soft `tf-ink` brush edge), `tempo-logo-ink.svg` (one colour). Sizes: 22 px in notifications, 30 px in headers, 48 px on the palette sheet; at 16 px and below the mark keeps its shape. Never rotate the T or swing the arm in the logo: the logo is always still.
+- **Logo (8 Nov, Amit: "it needs to be like a T-shaped metronome"):** a indigo rounded square (7/32 radius) holding a white metronome. The metronome body is a trapezoid on a wide base, and the arm cut out of it is a capital T: the crossbar is the top of the arm and the stem runs down to a indigo pivot dot. The wordmark "Tempo Flow" follows in Newsreader 500. Use `assets/brand/logo-a.svg`. Sizes: 22 px in notifications, 30 px in headers, 48 px on the palette sheet; at 16 px and below the mark keeps its shape. Never rotate the T or swing the arm in the logo: the logo is always still.
 - **Ensō frame:** one hand-drawn ink circle around the hero mascot. Once per page.
 - **Marketing header and footer (every public page):** a sticky glass pill header with the logo plus "Tempo Flow" on one side, and Pricing · About · Contact · עברית · a dark "Beta tester? Sign in" pill on the other (the active page is underlined in deep sakura). The footer has the logo line, the crisis line, and Pricing · About · Contact · Privacy · Terms · עברית. These replace the 2 Nov header strings ("Tempo", "What it is", the EN/עב pill). The coming-soon page keeps its own approved header.
 - **Waitlist form:** label "Your email", button "Join the waitlist", success line in moss: "You're on the list. We'll send one email when your spot opens."
 - **Beta sign-in:** a quieter outline pill "Beta tester? Sign in" that sends a magic link. No passwords anywhere.
-- **Liquid glass:** `background: rgba(251,249,244,.58); backdrop-filter: blur(18px) saturate(150%); border: 1px solid rgba(255,255,255,.75); box-shadow: inset 0 1px 0 rgba(255,255,255,.85), 0 24px 48px -24px rgba(31,58,95,.38)`. A softer variant (blur 14 px, .66 fill) for pain cards and pills. Glass always sits over a watercolour blob so the blur shows. Falls back to solid paper `#FBF9F4` with no backdrop-filter support or under `prefers-reduced-transparency`.
+- **Liquid glass:** `background: var(--tp-glass); backdrop-filter: blur(18px) saturate(150%); border: 1px solid var(--tp-line); box-shadow: var(--tp-shadow-lift)`. A softer variant (blur 14 px, .66 fill) for pain cards and pills. Glass always sits over a watercolour blob so the blur shows. Falls back to solid paper `--tp-paper` with no backdrop-filter support or under `prefers-reduced-transparency`.
 - **Floating hero cards:** 2–3 small glass cards around the mascot at different depths (a "Next up" card, a nudge in the user's own words, a time chip), bobbing slowly. They show the product, not decoration.
 - **Product demo window:** a glass app window (three grey dots, mono address line, no fake status bar) with three tabs: 1 · Pour it out → 2 · Tempo finds the beat → 3 · Stay in rhythm. Auto-advances every 5.2 s until the user clicks a tab; never auto-advances under reduced motion. Rows enter with a short staggered rise.
 - **Metronome story cards:** four cards, always the same height; the overwhelm card's wave sits inside the card at the bottom edge, never hanging below it. Each card plays its own short scene **when it scrolls into view** (35% visible), never on page load: steady settles, wobbly overflows under a rising wave, leaning sags, resting puts the kettle on (details in Motion).
 - **Comparison table:** glass card, Tempo column headed in indigo with a light indigo tint down the column, short honest cells for competitors, a dated source line under the table ("checked 8 Nov 2026"). Scrolls sideways inside its own box on phones.
 - **Honesty strip:** one glass band of short serif statements ("No streaks. No red “overdue”. No 47-step setup. No guilt.").
-- **Mascot (the metronome):** pale hinoki wood `#E9D3AE`, darker base `#D2B183`, ink outline 3 px, indigo weight, seal-red pivot, sakura cheeks. States:
+- **Mascot (the metronome):** water-blue `--tp-wood`, darker base `--tp-wood-dark`, ink outline 3 px, indigo weight, indigo pivot, sakura cheeks. States:
   - `steady`: small smile, arm at rest. On arrival (and once on hover) the arm swings and settles to rest in about 3 s — it never ticks on a loop. Means: in flow.
   - `wobbly`: arm tips over with a few big swings and stays tilted, body shakes 4 times, sweat drips 3 times, stress marks flash, then everything stops. Means: too much.
   - `leaning`: body tilts −5°, arm stopped at 24°, tired eyes, flat mouth. On arrival the arm sags slowly from upright into its lean (2.8 s, one tiny overshoot) and the body slumps 5 px. Means: running low. Never a failure.
@@ -170,11 +206,11 @@ The marketing pages are the loud version. The app is the quiet one: same paper, 
 - Comparisons stay fair: say what competitors do well, date the check, and invite corrections.
 
 
-## Variant B: Sumi-e (red, black, white)
+## Historical variant B (retired)
 
 Built 8 Nov at Amit's request ("a version with the red, black, and white palette… I want to see the brush strokes"). Same layout, copy and components as Variant A; only the skin changes.
 
-- **Palette:** rice paper `#F4EFE6` (panels `#FAF7F0`, wash `#D8D1C5`, band `#ECE6DB`), sumi ink `#161412` (16.0:1), ink grey `#3A3632` (10.5:1), muted `#57524C` (6.8:1), subtle `#6A645D` (5.1:1), vermilion `#B3261E` (5.7:1 on paper; white on vermilion 6.5:1). No blue, no pink.
+- **Retired palette:** rice paper `#F4EFE6` (panels `#FAF7F0`, wash `#D8D1C5`, band `#ECE6DB`), sumi ink `#161412` (16.0:1), ink grey `#3A3632` (10.5:1), muted `#57524C` (6.8:1), subtle `#6A645D` (5.1:1), vermilion `#B3261E` (5.7:1 on paper; white on vermilion 6.5:1). No blue, no pink.
 - **Brush strokes everywhere:** dry-brush ensō, a red sun disc with a soft bleeding edge, a sparse plum branch with vermilion blossoms, ink-wash mountains fading with distance, an ink brush wave, paper-fibre grain over the whole page. All are SVG with turbulence filters (`tf-dry`, `tf-ink`, `tf-bleed`, `tf-wet`, `tf-grain`), so they stay sharp and editable.
 - **Typography texture (one style per level, everywhere):**
   - **Every header (H1, H2):** Shippori Mincho B1 800 (Frank Ruhl Libre for Hebrew), with a subtle ink-bleed filter on the letters, and every H2 has the same dry-brush swipe underneath. No exceptions.

@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // Goal 16, half B: one goal, two agents, one draft (docs/specs/tempo-wave/agents-b.md).
 // The real operations and ticks on a real local Postgres, with the fake model.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";

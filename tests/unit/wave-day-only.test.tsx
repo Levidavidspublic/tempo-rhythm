@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "./first-words-fixture";
+acknowledgedAccounts();
 // A task that was given only a day keeps that day, without an hour, in every time zone.
 // The database side is in insforge/tests/tasks-due-day.sql and .sh.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

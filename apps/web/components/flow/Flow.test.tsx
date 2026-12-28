@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { spawnSync } from "bun";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { BetaEntry } from "@/lib/insforge/beta-entry";
@@ -165,7 +166,7 @@ for (const lang of ["en", "he"] as const) {
         };
         const html = renderToStaticMarkup(
           <Context.Provider value={view}>
-            <Component />
+            <LocaleProvider><Component /></LocaleProvider>
           </Context.Provider>
         );
         expect(html.length).toBeGreaterThan(10);

@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "../../../../tests/unit/first-words-fixture";
+acknowledgedAccounts();
 // The person's own key: who gets the words when it cannot be opened. All keys and names are invented.
 import { expect, test } from "bun:test";
 import { chatWithBudget } from "./budget";

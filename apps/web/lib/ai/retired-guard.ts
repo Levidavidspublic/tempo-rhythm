@@ -3,12 +3,13 @@
 // by the locale of the database.
 
 import { cleanHitText } from "../sources/search";
+import { MAX_TEXT, normalizeText, onTextLimit } from "./text-normalization";
 
 /** One line of data as it goes into a prompt: it cannot open or close a block, and it is cut to its length. */
 export const asSent = (text: string, max = Number.POSITIVE_INFINITY) => cleanHitText(text.replace(/<<<|>>>/g, " "), max);
 
 /** Only case and runs of white space do not count. Every other character does, also the shape of a quote. */
-export const fold = (text: string) => text.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
+export const fold = (text: string) => normalizeText(text, MAX_TEXT, "NFC").toLowerCase().replace(/\s+/gu, " ").trim();
 
 /**
  * The folded wordings that are out, from the `retired` operation of our SQL: each corrected or forgotten fact,
@@ -16,6 +17,9 @@ export const fold = (text: string) => text.normalize("NFC").toLowerCase().replac
  * Null when the answer cannot be read. That never means "nothing is retired".
  */
 export function retiredWordings(raw: unknown): string[] | null {
+  return onTextLimit(() => readWordings(raw), null);
+}
+function readWordings(raw: unknown): string[] | null {
   const { gone, live } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   if (!Array.isArray(gone) || !Array.isArray(live)) return null;
   const now = new Set(live.filter((text) => typeof text === "string").map(fold));
@@ -23,8 +27,9 @@ export function retiredWordings(raw: unknown): string[] | null {
   for (const row of gone) {
     const { said, source, by } = (row ?? {}) as Record<string, unknown>;
     if (typeof said !== "string" || [source, by].some((value) => typeof value !== "string" && (value ?? null) !== null)) return null;
-    if (now.has(fold(said))) continue;
-    out.add(fold(said));
+    const wording = fold(said);
+    if (now.has(wording)) continue;
+    out.add(wording);
     if (typeof source === "string") out.add(fold(source));
   }
   out.delete("");
@@ -92,8 +97,14 @@ function endsInside(text: string, wording: string): boolean {
 export function tellsRetired(item: unknown, retired: readonly string[] | null): boolean {
   if (!retired) return true;
   if (!retired.length) return false;
-  const texts = textsOf(item).flatMap((text) => [fold(text), fold(asSent(text))]);
-  return retired.some((wording) => texts.some((text) => text.includes(wording) || endsInside(text, wording)));
+  return onTextLimit(() => {
+    const texts = textsOf(item).flatMap((text) => {
+      const first = fold(text);
+      const sent = asSent(text);
+      return sent === text ? [first] : [first, fold(sent)];
+    });
+    return retired.some((wording) => texts.some((text) => text.includes(wording) || endsInside(text, wording)));
+  }, true);
 }
 /** The items that hold no retired wording. */
 export const withoutRetired = <T>(items: readonly T[], retired: readonly string[] | null): T[] =>
@@ -103,7 +114,10 @@ export const withoutRetired = <T>(items: readonly T[], retired: readonly string[
  * A text the person brings, without the lines and sentences that hold a retired wording. The newest version of a corrected
  * fact may stand in it, also when that holds the older ones ("I am Will from Brighton" after "I am Will").
  */
-export function textWithoutRetired(text: string, { wordings, now }: Retired): string {
+export function textWithoutRetired(text: string, retired: Retired): string {
+  return onTextLimit(() => keptText(text, retired), "");
+}
+function keptText(text: string, { wordings, now }: Retired): string {
   const tells = (part: string) =>
     !wordings ||
     [fold(part), fold(asSent(part))].some((form) =>

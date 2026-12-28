@@ -516,6 +516,8 @@ export const steps: AreaStep[] = [
 				await tab.locator("select[name=theme]").selectOption("dark");
 				await save();
 				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kathmandu", zone_chosen: false, theme: "dark" }]);
+				// The device saves its choice after the database reply. Let that finish before navigating.
+				await expect.poll(() => tab.evaluate(() => localStorage.getItem("tempo-theme"))).toBe("dark");
 				await open();
 				if (await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("overflow preferences");
 				await tab.goto(beta + "/today");

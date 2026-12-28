@@ -31,7 +31,7 @@
 .tf[data-tempo-flow] .projects-wood [data-slot="progress"] {
   height: 0.7rem;
   overflow: visible;
-  background: linear-gradient(var(--tp-wood), var(--tp-wood-dark));
+  background: linear-gradient(var(--tp-sunken), var(--tp-line));
   box-shadow: inset 0 0 0 1px var(--tp-line);
 }
 .tf[data-tempo-flow] .projects-wood [data-slot="progress-indicator"] {

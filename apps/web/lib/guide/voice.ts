@@ -1,3 +1,4 @@
+import { useVoiceCheck } from "../first-words-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 interface Recognition {
@@ -17,6 +18,8 @@ function recognition() {
 }
 
 export function useVoice(onWords: (words: string) => void) {
+  const check = useVoiceCheck();
+  const attempt = useRef(0);
   const [canTalk, setCanTalk] = useState(false);
   const [canSpeak, setCanSpeak] = useState(false);
   const [enabled, setEnabled] = useState(false);
@@ -32,6 +35,7 @@ export function useVoice(onWords: (words: string) => void) {
   }, []);
 
   const quiet = useCallback(() => {
+    attempt.current++;
     if (current.current) {
       current.current = null;
       window.speechSynthesis.cancel();
@@ -46,7 +50,7 @@ export function useVoice(onWords: (words: string) => void) {
     setListening(false);
   }, [quiet]);
 
-  function talk() {
+  async function talk() {
     if (mic.current) {
       mic.current.stop();
       return;
@@ -56,6 +60,10 @@ export function useVoice(onWords: (words: string) => void) {
     quiet();
     setError(false);
     try {
+      const turn = attempt.current;
+      const yes = await check();
+      if (turn !== attempt.current) return;
+      if (!yes) return setError(true);
       const session = new Speech();
       mic.current = session;
       session.lang = navigator.language;
@@ -80,10 +88,14 @@ export function useVoice(onWords: (words: string) => void) {
   }
 
   const say = useCallback(
-    (words: string) => {
+    async (words: string) => {
       quiet();
       if (!enabled) return;
       try {
+        const turn = attempt.current;
+        const yes = await check();
+        if (turn !== attempt.current) return;
+        if (!yes) return setError(true);
         const utterance = new SpeechSynthesisUtterance(words);
         current.current = utterance;
         utterance.lang = /[\u0590-\u05ff]/.test(words) ? "he-IL" : "en-US";
@@ -100,7 +112,7 @@ export function useVoice(onWords: (words: string) => void) {
         quiet();
       }
     },
-    [enabled, quiet]
+    [enabled, quiet, check]
   );
 
   function toggle() {
