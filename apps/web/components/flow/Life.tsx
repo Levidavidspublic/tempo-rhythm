@@ -3,6 +3,7 @@ import type { Fields, Row } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, To, useFlow, value } from "./ui";
 
+import { usePlannerText } from "./Pages";
 import { Mascot } from "./Zen";
 
 function Check({
@@ -92,19 +93,27 @@ export function HabitStrip() {
   );
 }
 export function Life() {
-  const { screen, id, rows, day, go, run, update, remove, create } = useFlow();
+  const { screen } = useFlow();
   if (screen === "tracking") return <Tracking />;
   if (screen === "movement" || screen === "breathwork")
     return <Exercise breath={screen === "breathwork"} />;
   if (screen === "routine" || screen === "routines") return <Routines />;
   if (screen === "goal" || screen === "goals" || screen === "progress") return <Goals />;
+  return <Habits />;
+}
+function Habits() {
+  const { id, rows, day, go, run, update, remove, create } = useFlow();
   const habit = rows.habits.find((r) => r._id === id);
+  const draft = usePlannerText("habit:" + (id || "new"), habit?.name, "", {
+    cadence: habit?.cadence ?? "daily",
+  });
   if (id && !habit) return <Missing back="habits" />;
+  if (draft.review) return draft.review;
   return (
     <>
       <Form
         className="line"
-        clear={!habit}
+        after={draft.clear}
         label={habit ? "Save" : "Add habit"}
         submit={(d) => {
           const fields = {
@@ -114,11 +123,12 @@ export function Life() {
           return habit ? update("habits", id, fields) : create("habits", fields);
         }}
       >
-        <Field name="name" required label="Habit" defaultValue={habit?.name} />
+        {draft.notice}
+        <Field name="name" required label="Habit" {...draft.title} />
         <Select
           name="cadence"
           label="How often"
-          defaultValue={habit?.cadence}
+          {...draft.field("cadence")}
           items={{ daily: "Daily", weekly: "Weekly" }}
         />
       </Form>
@@ -152,7 +162,9 @@ function Routines() {
   const { rows, id, update, remove, create, run, go } = useFlow();
   const [step, move] = useState(0);
   const routine = rows.flow_items.find((r) => r._id === id);
+  const draft = usePlannerText("routine:" + (id || "new"), routine?.title, routine?.body);
   if (id && !routine) return <Missing back="routines" />;
+  if (draft.review) return draft.review;
   const steps = routine?.body.split("\n").filter((s) => s.trim()) ?? [];
   return (
     <>
@@ -180,8 +192,10 @@ function Routines() {
       )}
       <Form
         primary={!routine}
-        clear={!routine}
-        after={() => move(0)}
+        after={() => {
+          draft.clear();
+          move(0);
+        }}
         label={routine ? "Save" : "Add routine"}
         submit={(d) => {
           const fields = {
@@ -197,19 +211,20 @@ function Routines() {
             : create("flow_items", { ...fields, enabled: true, kind: "routine" });
         }}
       >
+        {draft.notice}
         <Field
           name="title"
           required
           maxLength={200}
           label="Name"
-          defaultValue={routine?.title}
+          {...draft.title}
         />
         <Area
           name="body"
           required
           maxLength={20000}
           label="One step per line"
-          defaultValue={routine?.body}
+          {...draft.description}
         />
       </Form>
       {routine ? (
@@ -245,7 +260,13 @@ function Routines() {
 function Goals() {
   const { rows, screen, id, cal, run, go, create, update, remove } = useFlow();
   const goal = rows.goals.find((r) => r._id === id);
+  const draft = usePlannerText("goal:" + (id || "new"), goal?.title, goal?.description ?? "", {
+    date: goal?.targetDate != null ? cal.date(goal.targetDate) : "",
+    progress: String(goal?.progressPercent ?? 0),
+    status: goal?.status ?? "active",
+  });
   if (id && !goal) return <Missing back="goals" />;
+  if (draft.review) return draft.review;
   const progress = screen === "progress";
   return (
     <>
@@ -260,7 +281,7 @@ function Goals() {
         <>
           <Form
             className={goal ? undefined : "line"}
-            clear={!goal}
+            after={draft.clear}
             label={goal ? "Save" : "Add goal"}
             submit={(d) => {
               const title = value(d, "title"),
@@ -275,19 +296,20 @@ function Goals() {
               });
             }}
           >
-            <Field label="Goal" name="title" required defaultValue={goal?.title} />
+            {draft.notice}
+            <Field label="Goal" name="title" required {...draft.title} />
             {goal && (
               <>
                 <Area
                   name="description"
                   label="Description"
-                  defaultValue={goal.description ?? ""}
+                  {...draft.description}
                 />
                 <Field
                   type="date"
                   name="date"
                   label="Target"
-                  defaultValue={goal.targetDate != null ? cal.date(goal.targetDate) : ""}
+                  {...draft.field("date")}
                 />
                 <Field
                   type="number"
@@ -296,12 +318,12 @@ function Goals() {
                   max={100}
                   required
                   label="Progress (%)"
-                  defaultValue={goal.progressPercent ?? 0}
+                  {...draft.field("progress")}
                 />
                 <Select
                   name="status"
                   label="Status"
-                  defaultValue={goal.status}
+                  {...draft.field("status")}
                   items={{
                     active: "Active",
                     completed: "Completed",
@@ -381,14 +403,16 @@ function Tracking() {
   const { rows, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
   const now = useClock(!!timer && !timer.pausedAt);
   const duration = timer ? elapsed(timer, now) : 0;
-  const [label, name] = useState("");
-  const [taskId, link] = useState("");
-  const fields = { label: label.trim() || null, taskId: taskId || null };
+  const missingTask = timer?.taskId && !rows.tasks.some((task) => task._id === timer.taskId);
+  const draft = usePlannerText("focus", "", "", { taskId: "", minutes: "" });
+  const taskId = draft.fields.taskId;
+  const linked = rows.tasks.some((task) => task._id === taskId);
+  const fields = { label: draft.title.value.trim() || null, taskId: linked ? taskId : null };
   const history = rows.focus_blocks.slice().sort((a, b) => b.startedAtMs - a.startedAtMs);
   const reset = () => {
     set(undefined);
-    name("");
-    link("");
+    // Logging minutes and timing a session are independent ways to record time.
+    if (!timer || !draft.fields.minutes) draft.clear();
   };
   return (
     <>
@@ -411,7 +435,7 @@ function Tracking() {
                     run(async () => {
                       await create("focus_blocks", {
                         startedAtMs: timer.startedAt,
-                        taskId: timer.taskId,
+                        taskId: missingTask ? null : timer.taskId,
                         label: timer.label,
                         durationMs: duration,
                       });
@@ -419,7 +443,7 @@ function Tracking() {
                     })
                   }
                 >
-                  Save elapsed time
+                  {missingTask ? "Save without the task" : "Save elapsed time"}
                 </Button>
               ) : (
                 <>
@@ -458,20 +482,17 @@ function Tracking() {
           </>
         ) : (
           <>
-            <Field
-              label="Focus on"
-              value={label}
-              maxLength={120}
-              onChange={(e) => name(e.target.value)}
-            />
+            {draft.notice}
+            <Field label="Focus on" {...draft.title} maxLength={120} />
+            {taskId && !linked && <p>The linked task is no longer available. Choose another or save without it.</p>}
             <Select
               label="Link task"
               items={{
                 "": "—",
                 ...Object.fromEntries(rows.tasks.map((task) => [task._id, task.title])),
               }}
-              value={taskId}
-              onChange={(e) => link(e.target.value)}
+              {...draft.field("taskId")}
+              value={fields.taskId ?? ""}
             />
             <Button
               className="primary"
@@ -496,6 +517,7 @@ function Tracking() {
             >
               <Field
                 name="minutes"
+                {...draft.field("minutes")}
                 label="Minutes"
                 type="number"
                 required

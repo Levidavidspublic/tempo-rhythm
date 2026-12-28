@@ -1,11 +1,14 @@
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { FileText, LayoutTemplate } from "lucide-react";
-import { useState } from "react";
+import { createContext, useContext, useLayoutEffect, useState } from "react";
+import type { Timer } from "./Life";
+import type { CaptureDraft } from "./Tasks";
 import Markdown from "react-markdown";
 import { newTaskBlock, tempoFence } from "@/lib/editor/markdown-model";
-import { fail, type Period, type Row, reason } from "@/lib/insforge/flow/contract";
-import { isoMonday, shift, week } from "@/lib/insforge/flow/dates";
+import { fail, type Period, type Row, reason, validId } from "@/lib/insforge/flow/contract";
+import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { emptyPage, independent, toggleBlock } from "@/lib/insforge/flow/markdown";
+import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
   Area,
@@ -23,6 +26,192 @@ import {
 } from "./ui";
 
 type Note = Row<"notes">;
+type PageDraft = {
+  title: string;
+  body: string;
+  inline: string;
+  base: { title: string; body: string; schedule?: string };
+  fields?: Record<string, string>;
+};
+export type SessionDrafts = {
+  flush(): void;
+  clear(): void;
+  capture?: CaptureDraft;
+  focus?: Timer;
+  pages: Map<string, PageDraft>;
+};
+const draftKey = "tempo:flow:tab:v1";
+
+function isTimer(value: Timer) {
+  if (!value || !Number.isSafeInteger(value.startedAt) || value.startedAt < 0) return false;
+  const end = value.pausedAt ?? Date.now();
+  return (
+    Number.isSafeInteger(end) && end <= Date.now() &&
+    Number.isSafeInteger(value.pausedMs) && value.pausedMs >= 0 &&
+    end - value.startedAt >= value.pausedMs &&
+    (value.stopped === undefined || (value.stopped === true && value.pausedAt != null)) &&
+    (value.label === null || (typeof value.label === "string" && value.label.length <= 120)) &&
+    (value.taskId === null || (typeof value.taskId === "string" && validId(value.taskId)))
+  );
+}
+
+function isCapture(value: CaptureDraft) {
+  return (
+    typeof value?.text === "string" &&
+    typeof value.keep === "boolean" &&
+    typeof value.saved === "boolean" &&
+    typeof value.noteId === "string" && validId(value.noteId) &&
+    typeof value.planDay === "string" && validDay(value.planDay) &&
+    Array.isArray(value.rows) &&
+    value.rows.every((row) =>
+      typeof row?.id === "string" && validId(row.id) &&
+      typeof row.title === "string" && typeof row.sourceLine === "string" &&
+      (row.decision === "drop" || row.decision === "keep")
+    )
+  );
+}
+
+// Follow the task form's two-hour tab policy. Never persist practice data.
+// Read only after the account has been verified. Store edits, never credentials.
+export function openDrafts(owner: string | null): SessionDrafts {
+  const store = owner ? tabSessionStore() : null;
+  let previous = "";
+  const drafts: SessionDrafts = {
+    pages: new Map(),
+    flush() {
+      if (!store) return;
+      try {
+        if (!drafts.focus && !drafts.capture && !drafts.pages.size) {
+          store.removeItem(draftKey);
+          previous = "";
+          return;
+        }
+        const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages: [...drafts.pages] });
+        if (previous === data) return;
+        store.setItem(draftKey, JSON.stringify({ owner, savedAt: Date.now(), data }));
+        previous = data;
+      } catch {
+        // Keep the in-memory copy and unload warning if storage is unavailable.
+      }
+    },
+    clear() {
+      drafts.focus = undefined;
+      drafts.capture = undefined;
+      drafts.pages.clear();
+      drafts.flush();
+    },
+  };
+  if (!store) return drafts;
+  try {
+    const raw = store.getItem(draftKey);
+    if (!raw) return drafts;
+    const { owner: id, savedAt, data } = JSON.parse(raw);
+    const age = Date.now() - savedAt;
+    if (owner !== id || !Number.isSafeInteger(savedAt) || age < 0 || age >= TASK_DRAFT_TTL_MS) {
+      drafts.clear();
+      return drafts;
+    }
+    const { capture, pages, focus } = JSON.parse(data);
+    if (isTimer(focus)) drafts.focus = focus;
+    if (capture && isCapture(capture)) drafts.capture = capture;
+    if (Array.isArray(pages)) {
+      for (const entry of pages) {
+        if (!Array.isArray(entry)) continue;
+        const [scope, page] = entry;
+        if (
+          typeof scope === "string" && typeof page?.title === "string" &&
+          typeof page.body === "string" && typeof page.inline === "string" &&
+          typeof page.base?.title === "string" && typeof page.base.body === "string" &&
+          (page.fields == null || (typeof page.fields === "object" &&
+            Object.values(page.fields).every((v) => typeof v === "string")))
+        ) drafts.pages.set(scope, page);
+      }
+    }
+    previous = data;
+  } catch {
+    // Invalid tab data must never prevent access to the saved page.
+    drafts.clear();
+  }
+  return drafts;
+}
+
+export const Drafts = createContext<SessionDrafts | null>(null);
+// Named scopes keep a quick task, task edit, event and block separate even
+// when the page editor is also mounted. Reuse its tab lifetime and exit guard.
+export function usePlannerText(
+  scope: string,
+  title = "",
+  body = "",
+  defaults: Record<string, string> = {}
+) {
+  const drafts = useContext(Drafts);
+  const key = "form:" + scope;
+  const [edit, set] = useState(() => drafts?.pages.get(key));
+  const [restored, show] = useState(Boolean(edit));
+  const schedule = JSON.stringify(defaults);
+  const fields = { ...defaults, ...edit?.fields };
+  const conflict = edit && (
+    edit.base.title !== title || edit.base.body !== body ||
+    (edit.base.schedule !== undefined && edit.base.schedule !== schedule)
+  );
+
+  function write(nextTitle: string, nextBody: string, nextFields = fields) {
+    const changed = Object.keys(defaults).some((key) => nextFields[key] !== defaults[key]);
+    const next = nextTitle !== title || nextBody !== body || changed
+      ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields }
+      : undefined;
+    if (next) drafts?.pages.set(key, next);
+    else drafts?.pages.delete(key);
+    drafts?.flush();
+    set(next);
+    show(false);
+  }
+
+  const clear = () => write(title, body, defaults);
+  const change = (patch: Record<string, string>) =>
+    write(edit?.title ?? title, edit?.body ?? body, { ...fields, ...patch });
+  return {
+    clear,
+    change,
+    fields,
+    field: (name: string) => ({
+      value: fields[name] ?? defaults[name],
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => change({ [name]: e.target.value }),
+    }),
+    title: {
+      value: edit?.title ?? title,
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+        write(e.target.value, edit?.body ?? body),
+    },
+    description: {
+      value: edit?.body ?? body,
+      onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) =>
+        write(edit?.title ?? title, e.target.value),
+    },
+    notice: restored && edit && (
+      <div className="line">
+        <output>Restored unsaved text. Check the other fields before saving.</output>
+        <Button onClick={clear}>Discard draft</Button>
+      </div>
+    ),
+    review: conflict && (
+      <section>
+        <h3>The saved text changed</h3>
+        <p>Saved</p>
+        <p dir="auto">{title}</p>
+        <p dir="auto">{body}</p>
+        {Object.keys(defaults).length > 0 && <p>{Object.values(defaults).join(" · ")}</p>}
+        <p>Your draft</p>
+        <p dir="auto">{edit.title}</p>
+        <p dir="auto">{edit.body}</p>
+        {edit.fields && <p>{Object.values(edit.fields).join(" · ")}</p>}
+        <Button onClick={() => write(edit.title, edit.body)}>Keep my draft</Button>
+        <Button onClick={clear}>Use saved text</Button>
+      </section>
+    ),
+  };
+}
+
 export function Prose({
   body,
   change,
@@ -101,16 +290,54 @@ export function MarkdownEditor({
   date?: string;
 }) {
   const { update, create, run, go, remove, client, uid } = useFlow();
-  const [title, name] = useState(note?.title ?? date ?? "");
-  const [body, set] = useState(() => {
+  const drafts = useContext(Drafts);
+  const scope = period ? `${period}:${date}` : `page:${note?._id}`;
+  const [initial] = useState(() => {
+    const draft = drafts?.pages.get(scope);
     const source = note?.body ?? "";
     const last = parseTempoBlocks(source).at(-1);
-    return last?.kind === "valid" ? source + "\n" : source;
+    const base = {
+      title: note?.title ?? date ?? "",
+      body: last?.kind === "valid" ? source + "\n" : source,
+    };
+    return { base, draft };
   });
-  const [savedBody, markSaved] = useState(body);
+  const [title, name] = useState(initial.draft?.title ?? initial.base.title);
+  const [body, set] = useState(initial.draft?.body ?? initial.base.body);
+  const [saved, markSaved] = useState(initial.base);
   const [preview, show] = useState(false);
-  const [inline, write] = useState("");
+  const [inline, write] = useState(initial.draft?.inline ?? "");
+  const [conflict, resolveConflict] = useState(() => {
+    const prior = initial.draft?.base;
+    return !!prior && (prior.body !== initial.base.body || prior.title !== initial.base.title);
+  });
+  useLayoutEffect(() => {
+    if (!drafts || conflict) return;
+    if (title !== saved.title || body !== saved.body || inline) {
+      drafts.pages.set(scope, { title, body, inline, base: saved });
+    } else {
+      drafts.pages.delete(scope);
+    }
+    drafts.flush();
+  }, [drafts, scope, title, body, inline, saved, conflict]);
   const [winner, found] = useState<Note>();
+  if (conflict) {
+    return (
+      <section>
+        <p>This page changed while you were away. Your draft is still here.</p>
+        <h2>{initial.base.title}</h2>
+        <Prose body={initial.base.body} />
+        <h2>{title}</h2>
+        <Prose body={body} />
+        <Button onClick={() => resolveConflict(false)}>Continue editing my draft</Button>
+        <Button onClick={() => {
+          name(initial.base.title);
+          set(initial.base.body);
+          resolveConflict(false);
+        }}>Use the saved page</Button>
+      </section>
+    );
+  }
   if (winner)
     return (
       <>
@@ -139,6 +366,7 @@ export function MarkdownEditor({
       );
       if (!other) throw e;
       found(other);
+      throw e;
     }
   }
   return (
@@ -159,7 +387,7 @@ export function MarkdownEditor({
             onClick={() =>
               run(
                 () => save(body),
-                () => markSaved(body)
+                () => markSaved({ title, body })
               )
             }
           >
@@ -167,7 +395,7 @@ export function MarkdownEditor({
           </Button>
         </div>
       </div>
-      {body !== savedBody && <output>Unsaved changes</output>}
+      {(title !== saved.title || body !== saved.body) && <output>Unsaved changes</output>}
       <Prose
         body={body}
         change={preview ? undefined : set}
@@ -175,7 +403,7 @@ export function MarkdownEditor({
           run(async () => {
             const next = toggleBlock(body, id);
             await save(next);
-            markSaved(next);
+            markSaved({ title, body: next });
             set((current) => (current === body ? next : current));
           })
         }
@@ -215,7 +443,11 @@ export function MarkdownEditor({
             onClick={() =>
               run(
                 () => remove("notes", note._id),
-                () => go("notes")
+                () => {
+                  drafts?.pages.delete(scope);
+                  drafts?.flush();
+                  go("notes");
+                }
               )
             }
           >
@@ -245,6 +477,7 @@ function PeriodPage({ period }: { period: "daily" | "weekly" }) {
 export function Pages() {
   const { screen, rows, id, remove, create, day, go, run, update } = useFlow();
   const [query, set] = useState("");
+  const reflection = usePlannerText("new-reflection");
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
     const note = rows.notes.find((n) => n._id === id);
@@ -267,6 +500,7 @@ export function Pages() {
         <Form
           className="paper"
           label="Add reflection"
+          after={reflection.clear}
           submit={async (d) =>
             go(
               "page",
@@ -279,8 +513,9 @@ export function Pages() {
             )
           }
         >
-          <Field label="Title" name="title" placeholder={day} />
-          <Area required name="body" label="Reflection" />
+          {reflection.notice}
+          <Field label="Title" name="title" placeholder={day} {...reflection.title} />
+          <Area required name="body" label="Reflection" {...reflection.description} />
         </Form>
       ) : (
         <Links primary="newPage" to={["newPage", "daily", "weekly", "journal", "templates"]} />
@@ -323,6 +558,7 @@ function Templates() {
   const { screen, rows, id, draft, setDraft, go, day, create, run } = useFlow();
   const [title, name] = useState("");
   const [text, set] = useState("");
+  const blank = usePlannerText("new-page");
   if (screen === "sketch")
     return (
       <>
@@ -416,6 +652,7 @@ function Templates() {
         <Form
           className="line"
           label="Start blank"
+          after={blank.clear}
           submit={async (d) =>
             go(
               "page",
@@ -427,7 +664,8 @@ function Templates() {
             )
           }
         >
-          <Field name="title" required label="Title" />
+          {blank.notice}
+          <Field name="title" required label="Title" {...blank.title} />
         </Form>
       ) : (
         <Links primary="builder" to={["builder", "sketch", "modules"]} />

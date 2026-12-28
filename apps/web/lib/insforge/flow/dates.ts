@@ -33,7 +33,7 @@ export function calendar(timeZone: string) {
     hourCycle: "h23",
   });
   const parts = (ms: number) => fmt.format(ms);
-  function at(day: string, time = "00:00") {
+  function wallTime(day: string, time: string) {
     if (!validDay(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return fail("validation");
     const target = Date.parse(`${day}T${time}Z`);
     let value = target;
@@ -43,17 +43,34 @@ export function calendar(timeZone: string) {
       if (local === target) return value;
       value += target - local;
     }
-    return fail("validation");
+    return undefined;
+  }
+  function at(day: string, time = "00:00") {
+    return wallTime(day, time) ?? fail("validation");
   }
   const date = (ms = Date.now()) => parts(ms).slice(0, 10);
   const time = (ms: number) => parts(ms).slice(-5);
+  function startOfDay(day: string) {
+    const midnight = wallTime(day, "00:00");
+    if (midnight !== undefined) return midnight;
+    // A clock change can skip midnight. Find the date boundary without assuming a one-hour gap.
+    const utc = Date.parse(day + "T00:00Z");
+    let low = utc - 86400000;
+    let high = utc + 86400000;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (date(middle) < day) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
   function intersects(e: Row<"calendar_events">, day: string, end = shift(day, 1)) {
     if (e.startDate && e.endDate) return e.startDate < end && e.endDate > day;
     return (
       e.startsAtMs != null &&
-      e.startsAtMs < at(end) &&
-      (e.endsAtMs != null ? e.endsAtMs > at(day) : e.startsAtMs >= at(day))
+      e.startsAtMs < startOfDay(end) &&
+      (e.endsAtMs != null ? e.endsAtMs > startOfDay(day) : e.startsAtMs >= startOfDay(day))
     );
   }
-  return { timeZone, date, time, at, intersects };
+  return { timeZone, date, time, at, startOfDay, intersects };
 }

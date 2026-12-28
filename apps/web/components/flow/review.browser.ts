@@ -155,3 +155,86 @@ scenario(
     expect(new Set(ids).size).toBe(3);
   }
 );
+
+scenario("a deleted task cannot strand a stopped session", "/tracking", async (page) => {
+  const started = Date.now();
+  await page.clock.setFixedTime(started);
+  await page.getByLabel("Link task").selectOption({ label: "One" });
+  await page.getByLabel("Focus on").fill("Reading");
+  await page.getByText("Start focus").click();
+  await page.clock.setFixedTime(started + 75432);
+  await page.getByText("Stop", { exact: true }).click();
+  await page.evaluate(() => window.reviewFixture.deleteOne());
+  await page.getByText("Save elapsed time").click();
+  await page.getByRole("alert").waitFor();
+  await page.getByText("Reload", { exact: true }).click();
+  const detached = page.getByText("Save without the task", { exact: true });
+  await detached.waitFor();
+  await page.evaluate(() => window.reviewFixture.rejectNextFocus());
+  await detached.click();
+  await page.getByRole("alert").waitFor();
+  await page.clock.setFixedTime(started + 140000);
+  expect(await page.locator(".hero .feature").innerText()).toBe("1:15");
+  expect(await page.evaluate(() => window.reviewFixture.sessions())).toHaveLength(0);
+  await detached.click();
+  await page.getByText("Start focus").waitFor();
+  const sessions = await page.evaluate(() => window.reviewFixture.sessions());
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toMatchObject({
+    startedAtMs: started,
+    durationMs: 75432,
+    label: "Reading",
+    taskId: null,
+  });
+});
+
+scenario("title edits are dirty until Save page or an inline toggle succeeds", "/note", async (page) => {
+  const title = page.getByLabel("Title", { exact: true });
+  const dirty = page.getByText("Unsaved changes");
+  await title.fill("First edit");
+  await dirty.waitFor();
+  await page.getByText("Save page").click();
+  expect(await dirty.isVisible()).toBe(true);
+  await page.evaluate(() => window.reviewFixture.release());
+  await dirty.waitFor({ state: "hidden" });
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("First edit");
+  await title.fill("Second edit");
+  await dirty.waitFor();
+  await page.getByLabel("Toggle").click();
+  await dirty.waitFor({ state: "hidden" });
+  expect((await page.evaluate(() => window.reviewFixture.notes()))[0].title).toBe("Second edit");
+});
+
+scenario("Santiago's skipped midnight keeps the month and block counts usable", "/settings/preferences", async (page) => {
+  const zone = page.locator("[name=zone]");
+  await zone.fill("America/Santiago");
+  await zone.locator("xpath=ancestor::form").getByRole("button", { name: "Save" }).click();
+  await page.locator(".saved").waitFor();
+  await page.locator("fieldset:not([disabled])").first().waitFor();
+  const date = page.locator('input[type="date"]');
+  const month = async () => {
+    await page.evaluate(() => window.reviewFixture.open("/calendar"));
+    await date.fill("2026-09-01");
+    await page.getByRole("button", { name: "Month", exact: true }).click();
+    await page.locator(".grid7 button").first().waitFor();
+    expect(await page.locator(".grid7 button").count()).toBe(42);
+  };
+  await month();
+  await page.getByRole("button", { name: /Sunday, 6 September 2026 · 0$/ }).click();
+  await page.getByText("No plans yet.").waitFor();
+
+  // The clock jumps from 23:59 to 01:00. Schedule at the first instant of the new day.
+  await page.evaluate(() => window.reviewFixture.open("/plan"));
+  await page.getByText("Schedule block").waitFor();
+  await date.fill("2026-09-06");
+  await page.getByText("Schedule block").click();
+  await page.getByLabel("Title", { exact: true }).fill("First hour");
+  await page.getByLabel("Start (America/Santiago)").fill("01:00");
+  await page.getByRole("dialog").getByText("Save", { exact: true }).click();
+  await page.getByText("First hour", { exact: true }).waitFor();
+  await month();
+  await page.getByRole("button", { name: /Saturday, 5 September 2026 · 0$/ }).click();
+  await page.getByText("No plans yet.").waitFor();
+  await page.getByRole("button", { name: /Sunday, 6 September 2026 · 1$/ }).click();
+  await page.getByText("First hour", { exact: true }).waitFor();
+});

@@ -1,0 +1,361 @@
+// Universal chat (contract P05, P06; TRD §2 "chat.ts"): the model menu, one answer, and saved chats.
+// Built-in calls go through the budget guard (P03). The user's own key answers when it lists the model (P04).
+// P06: every answer is saved with `chat_thread` (insforge/migrations/20261221035000_tempo-chat-history.sql).
+// A saved chat's history comes from the database, not the browser. Chats are archived, never deleted.
+// P09: each question searches the user's files, links and past chats (top 8). The hits go in as data,
+// not instructions, and the answer carries chips only for the sources it cites.
+// P11: an answer may end with one OpenUI block. It leaves the text and is saved, with the chips, on the
+// answer (`chat_extras`, insforge/migrations/20261221070000_tempo-chat-extras.sql); a reopened chat
+// gets both back. Tempo's own guides join the search (lib/knowledge/seed.ts).
+import type { NextRequest } from "next/server";
+import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
+import { userEndpointResolver } from "../../ai/byok";
+import {
+  type AnswerMeta,
+  DEFAULT_MODEL_ID,
+  isIntensity,
+  type ModelOption,
+  modelOptions,
+} from "../../ai/models";
+import { type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
+import { searchQueryOf } from "../../coach-threads";
+import {
+  type ChatThreadSummary,
+  chatTitleFrom,
+  isChatId,
+  parseSavedTurns,
+  parseThreadSummaries,
+  type SavedTurn,
+} from "../../conversationHistory";
+import {
+  ARTIFACT_PROMPT,
+  type ChatArtifact,
+  parseArtifact,
+  splitArtifact,
+} from "../../openui/chat-artifact";
+import {
+  contextMessage,
+  EMPTY_CONTEXT,
+  finishAnswer,
+  parseChips,
+  type SourceChip,
+  searchContext,
+} from "../../sources/search";
+import { readBodyLimited } from "../read-body";
+import { owner, type Rpc, reply, rpc } from "./connect";
+
+export const MAX_TURNS = 20;
+export const MAX_CHARS = 8000;
+
+const SYSTEM =
+  "You are Tempo's coach for adults with ADHD. Answer in short, plain sentences. Be kind and practical. Never shame the person.";
+
+export type ChatDeps = {
+  db: Rpc;
+  env: Record<string, string | undefined>;
+  ledger?: Ledger;
+  provider?: ProviderDeps;
+};
+
+/** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
+export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
+
+export type SavedChat = {
+  id: string;
+  title: string;
+  archivedAt: number | null;
+  turns: SavedChatTurn[];
+};
+
+export type ChatReply =
+  | { models: ModelOption[] }
+  | { chats: ChatThreadSummary[] }
+  | { chat: SavedChat | null }
+  | { ok: boolean }
+  | {
+      text: string;
+      meta: AnswerMeta;
+      intensityApplied: boolean;
+      chatId: string | null;
+      saved: boolean;
+      sources: SourceChip[];
+      artifact: ChatArtifact | null;
+    }
+  | { error: string; code: "bad_input" | "bad_model" | "budget" | "provider" | "unavailable" };
+
+/** Built-in model first, then the models on the user's own keys. A failed key lookup keeps the built-in. */
+export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption[]> {
+  const builtin = [deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID];
+  let keys: { label: string; models: string[] }[] = [];
+  try {
+    const out = await deps.db("ai_key", { u, op: "list", a: {} });
+    if (Array.isArray(out.keys)) {
+      keys = (out.keys as Record<string, unknown>[]).map((k) => ({
+        label: String(k.label ?? ""),
+        models: Array.isArray(k.models) ? k.models.map(String) : [],
+      }));
+    }
+  } catch {
+    keys = [];
+  }
+  return modelOptions(builtin, keys);
+}
+
+/** Past turns from the browser. Only user and assistant roles, newest 20, each cut to MAX_CHARS. */
+export function parseHistory(input: unknown): ChatMessage[] {
+  if (!Array.isArray(input)) return [];
+  const out: ChatMessage[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== "object") continue;
+    const { role, content } = item as Record<string, unknown>;
+    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim())
+      continue;
+    out.push({ role, content: content.slice(0, MAX_CHARS) });
+  }
+  return out.slice(-MAX_TURNS);
+}
+
+function liveProvider(deps: ChatDeps): ProviderDeps {
+  return {
+    env: deps.env,
+    fetch: (url, init) => fetch(url, init),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    resolveUserEndpoint: userEndpointResolver(deps.db, deps.env),
+  };
+}
+
+const UNAVAILABLE = {
+  error: "Saved chats are not ready yet. Try again later.",
+  code: "unavailable",
+} as const;
+const GONE = {
+  error: "That chat is not there anymore. Start a new one.",
+  code: "bad_input",
+} as const;
+
+/** P11: puts each answer's saved card and chips back on its turn. No extras: the text still opens. */
+async function addExtras(
+  u: string,
+  id: string,
+  turns: SavedChatTurn[],
+  deps: ChatDeps
+): Promise<void> {
+  if (!turns.some((turn) => turn.role === "assistant")) return;
+  let rows: unknown[] = [];
+  try {
+    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+    rows = Array.isArray(out.extras) ? out.extras : [];
+  } catch {
+    return;
+  }
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    if (typeof r.id === "string") byId.set(r.id, r);
+  }
+  for (const turn of turns) {
+    const extra = turn.role === "assistant" ? byId.get(turn.id) : undefined;
+    if (!extra) continue;
+    const artifact = parseArtifact(extra.artifact);
+    if (artifact) turn.artifact = artifact;
+    const sources = parseChips(extra.sources);
+    if (sources.length) turn.sources = sources;
+  }
+}
+
+/** One saved chat of this user, or null. */
+async function openChat(
+  u: string,
+  id: string,
+  deps: ChatDeps,
+  withExtras = true
+): Promise<SavedChat | null> {
+  const out = await deps.db("chat_thread", { u, op: "open", a: { id } });
+  const chat = out.chat as Record<string, unknown> | null | undefined;
+  if (!chat || typeof chat !== "object") return null;
+  const archived = chat.archived_at;
+  const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
+  if (withExtras) await addExtras(u, id, turns, deps);
+  return {
+    id,
+    title: typeof chat.title === "string" ? chat.title : "",
+    archivedAt: archived === null || archived === undefined ? null : Number(archived),
+    turns,
+  };
+}
+
+/** List, search, open, archive and unarchive saved chats. Never deletes. */
+async function historyOp(
+  u: string,
+  a: Record<string, unknown>,
+  deps: ChatDeps
+): Promise<ChatReply> {
+  try {
+    if (a.op === "threads") {
+      const q = typeof a.q === "string" ? searchQueryOf(a.q) : null;
+      const out = await deps.db("chat_thread", {
+        u,
+        op: q ? "search" : "list",
+        a: { archived: a.archived === true, q },
+      });
+      return { chats: parseThreadSummaries(out.chats) };
+    }
+    if (!isChatId(a.id)) return { error: "Pick a chat first.", code: "bad_input" };
+    if (a.op === "open") return { chat: await openChat(u, a.id, deps) };
+    const out = await deps.db("chat_thread", { u, op: a.op as string, a: { id: a.id } });
+    return { ok: out.ok === true };
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+/** One op for one signed-in user. Never returns a key value. */
+export async function chatOp(
+  u: string,
+  a: Record<string, unknown>,
+  deps: ChatDeps
+): Promise<ChatReply> {
+  if (a.op === "models") return { models: await listModels(u, deps) };
+  if (a.op === "threads" || a.op === "open" || a.op === "archive" || a.op === "unarchive")
+    return historyOp(u, a, deps);
+  if (a.op !== "ask") return { error: "Unknown request.", code: "bad_input" };
+
+  const text = typeof a.text === "string" ? a.text.trim() : "";
+  if (!text) return { error: "Write a message first.", code: "bad_input" };
+  if (text.length > MAX_CHARS)
+    return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
+  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  const models = await listModels(u, deps);
+  const pick =
+    typeof a.model === "string" && a.model ? models.find((m) => m.id === a.model) : models[0];
+  if (!pick)
+    return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
+
+  // A saved chat continues from what is stored, so the browser cannot rewrite its past.
+  let chatId: string | null = null;
+  let history = parseHistory(a.history);
+  if (a.chatId !== undefined && a.chatId !== null) {
+    if (!isChatId(a.chatId)) return GONE;
+    let saved: SavedChat | null;
+    try {
+      saved = await openChat(u, a.chatId, deps, false);
+    } catch {
+      return UNAVAILABLE;
+    }
+    if (!saved) return GONE;
+    chatId = saved.id;
+    history = parseHistory(saved.turns.map(({ role, content }) => ({ role, content })));
+  }
+
+  // P09: sources that match the question. A failed search just means no sources.
+  const found = await searchContext(u, text, chatId, { db: deps.db }).catch(() => EMPTY_CONTEXT);
+  const context = contextMessage(found);
+  const messages: ChatMessage[] = [
+    { role: "system", content: SYSTEM },
+    { role: "system", content: ARTIFACT_PROMPT },
+    ...(context ? [{ role: "system" as const, content: context }] : []),
+    ...history,
+    { role: "user", content: text },
+  ];
+  let out: Awaited<ReturnType<typeof chatWithBudget>>;
+  try {
+    out = await chatWithBudget(
+      { userId: u, model: pick.id === DEFAULT_MODEL_ID ? undefined : pick.id, intensity, messages },
+      { ledger: deps.ledger ?? rpcLedger(deps.db), deps: deps.provider ?? liveProvider(deps) }
+    );
+  } catch (e) {
+    if (e instanceof BudgetError) return { error: e.message, code: "budget" };
+    return { error: plainError(e), code: "provider" };
+  }
+  const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
+  // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
+  const split = splitArtifact(out.text);
+  const answer = finishAnswer(split.text, found);
+  const answerText = answer.text || split.artifact?.fallback.split("\n")[0] || out.text;
+
+  // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
+  let saved = false;
+  try {
+    const row = await deps.db("chat_thread", {
+      u,
+      op: "save",
+      a: {
+        id: chatId,
+        title: chatTitleFrom(text),
+        user: text,
+        assistant: answerText,
+        model,
+        intensity,
+        provider: out.provider,
+        byok: out.byok,
+      },
+    });
+    if (isChatId(row.id)) {
+      chatId = row.id;
+      saved = true;
+    }
+  } catch {
+    saved = false;
+  }
+  // P11: the card and chips go on the saved answer. If that fails, they still show now.
+  if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
+    try {
+      await deps.db("chat_extras", {
+        u,
+        op: "set",
+        a: {
+          id: chatId,
+          artifact: split.artifact,
+          sources: answer.sources.length > 0 ? answer.sources : null,
+        },
+      });
+    } catch {
+      // Not migrated yet, or the database is busy: the answer text is saved either way.
+    }
+  }
+  return {
+    text: answerText,
+    meta: { model, intensity, byok: out.byok },
+    intensityApplied: out.intensityApplied,
+    chatId,
+    saved,
+    sources: answer.sources,
+    artifact: split.artifact,
+  };
+}
+
+const STATUS: Record<string, number> = {
+  bad_input: 400,
+  bad_model: 400,
+  budget: 429,
+  provider: 502,
+  unavailable: 503,
+};
+
+/** POST /api/chat. Same guards as /api/ai-keys: Tempo session header, same site, JSON, signed in. */
+export async function chatRoute(
+  request: NextRequest,
+  db: Rpc = rpc,
+  identity = owner,
+  deps?: Partial<ChatDeps>
+) {
+  if (
+    request.headers.get("x-tempo-session") !== "1" ||
+    request.headers.get("sec-fetch-site") === "cross-site" ||
+    !request.headers.get("content-type")?.startsWith("application/json")
+  )
+    return reply({}, 403);
+  try {
+    const u = await identity(request);
+    if (!u) return reply({}, 403);
+    const raw = await readBodyLimited(request, 256 * 1024);
+    if (!raw) return reply({}, 413);
+    const a = JSON.parse(raw);
+    if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
+    const out = await chatOp(u, a, { db, env: process.env, ...deps });
+    return reply(out, "code" in out ? (STATUS[out.code] ?? 400) : 200);
+  } catch {
+    return reply({}, 503);
+  }
+}

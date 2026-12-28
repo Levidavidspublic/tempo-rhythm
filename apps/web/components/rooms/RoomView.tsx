@@ -1,0 +1,306 @@
+"use client";
+// Room screens (contract P14): one room. Messages, the agents with their status, and the message box.
+// While a message or a yes / no is out, the screen checks the room every 2 seconds so "Working" and replies show up.
+// Cards that wait for a yes (P15) show under the agents. The room brief (P16) is at the top.
+import Link from "next/link";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { type Brief, type BriefEdit, normalizeBrief } from "@/lib/rooms/brief";
+import { type ApprovalRow, itemFromApproval, type NeedsYouItem } from "@/lib/rooms/needs-you";
+import type { RoomAgent, RoomMessage } from "@/lib/server/ops/rooms-db";
+import { AgentStrip } from "./AgentStrip";
+import { ApprovalCard, type CardOutcome, type Decision, useDecisions } from "./ApprovalCard";
+import { roomsApi } from "./api";
+import { statusOf } from "./mention";
+import { RoomBrief } from "./RoomBrief";
+import { RoomComposer } from "./RoomComposer";
+
+export const POLL_MS = 2000;
+
+export type RoomInfo = {
+  id: string;
+  title: string;
+  purpose: string | null;
+  archived_at?: string | null;
+};
+
+export type RoomViewBodyProps = {
+  room: RoomInfo;
+  agents: readonly RoomAgent[];
+  messages: readonly RoomMessage[];
+  stopping?: readonly string[];
+  busy?: boolean;
+  error?: string | null;
+  initialDraft?: string;
+  onStop: (handle: string) => void;
+  onSend: (text: string) => Promise<boolean> | boolean;
+  /** Cards in this room that wait for a yes (P15). */
+  approvals?: readonly NeedsYouItem[];
+  busyOf?: (item: NeedsYouItem) => Decision | null;
+  outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
+  onDecide?: (item: NeedsYouItem, decision: Decision) => void;
+  /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
+  brief?: Brief | null;
+  onSaveBrief?: (edit: BriefEdit) => Promise<boolean>;
+};
+
+function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
+  if (m.sender_kind === "human") return you;
+  if (m.sender_kind === "system") return tempo;
+  const a = agents.find((g) => g.handle === m.sender_handle);
+  return a ? a.display_name : `@${m.sender_handle ?? "agent"}`;
+}
+
+export function RoomViewBody(props: RoomViewBodyProps) {
+  const { t } = useLocale();
+  const id = useId();
+  const { room, agents, messages } = props;
+  return (
+    <div
+      data-component="RoomView"
+      data-room-id={room.id}
+      style={{ display: "grid", gap: "var(--tp-space-4, 16px)", minWidth: 0 }}
+    >
+      <header className="tp-pagehead" data-component="PageHeader">
+        <div className="tp-pagehead__text">
+          <Link className="tp-small" href="/rooms">
+            {t("rooms.back")}
+          </Link>
+          <h1 className="tp-pagehead__title" dir="auto" style={{ overflowWrap: "anywhere" }}>
+            {room.title}
+          </h1>
+          {room.purpose ? (
+            <p
+              className="tp-pagehead__sub"
+              dir="auto"
+              style={{ margin: 0, overflowWrap: "anywhere" }}
+            >
+              {room.purpose}
+            </p>
+          ) : null}
+        </div>
+      </header>
+      {props.onSaveBrief ? (
+        <RoomBrief brief={props.brief ?? null} onSave={props.onSaveBrief} />
+      ) : null}
+      <AgentStrip agents={agents} stopping={props.stopping} onStop={props.onStop} />
+      {props.approvals && props.approvals.length > 0 && props.onDecide ? (
+        <section
+          aria-labelledby={`${id}-needs`}
+          data-component="RoomApprovals"
+          style={{ display: "grid", gap: 8, minWidth: 0 }}
+        >
+          <h2 id={`${id}-needs`} className="tp-small" style={{ margin: 0 }}>
+            {t("needs.roomCards")}
+          </h2>
+          {props.approvals.map((item) => (
+            <ApprovalCard
+              key={item.id}
+              item={item}
+              busy={props.busyOf?.(item) ?? null}
+              outcome={props.outcomeOf?.(item) ?? null}
+              onDecide={props.onDecide as (item: NeedsYouItem, decision: Decision) => void}
+            />
+          ))}
+        </section>
+      ) : null}
+      <section aria-labelledby={`${id}-msgs`} style={{ display: "grid", gap: 8, minWidth: 0 }}>
+        <h2 id={`${id}-msgs`} className="tp-small" style={{ margin: 0 }}>
+          {t("rooms.messages")}
+        </h2>
+        {messages.length === 0 ? (
+          <p className="tp-small tp-muted" style={{ margin: 0 }}>
+            {t("rooms.noMessages")}
+          </p>
+        ) : (
+          <ol
+            role="log"
+            data-component="RoomMessages"
+            style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}
+          >
+            {messages.map((m) => (
+              <li
+                key={m.id}
+                data-sender={m.sender_kind}
+                className={m.sender_kind === "human" ? "tp-card" : undefined}
+                style={{
+                  display: "grid",
+                  gap: 2,
+                  minWidth: 0,
+                  padding: "var(--tp-space-2, 8px) var(--tp-space-3, 12px)",
+                  borderInlineStart:
+                    m.sender_kind === "agent" ? "2px solid var(--tp-line)" : undefined,
+                }}
+              >
+                <span className="tp-xs tp-muted" style={{ fontWeight: 600 }}>
+                  {senderName(m, agents, t("rooms.you"), t("rooms.tempo"))}
+                  {m.sender_kind === "agent" && m.sender_handle ? (
+                    <span dir="ltr" style={{ fontWeight: 400 }}>
+                      {` · @${m.sender_handle}`}
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className="tp-small"
+                  dir="auto"
+                  style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                >
+                  {m.body}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      {room.archived_at ? (
+        <p className="tp-small tp-muted">{t("rooms.archived")}</p>
+      ) : (
+        <RoomComposer
+          agents={agents}
+          busy={props.busy}
+          error={props.error}
+          initialValue={props.initialDraft}
+          onSend={props.onSend}
+        />
+      )}
+    </div>
+  );
+}
+
+type Loaded = {
+  room: RoomInfo;
+  agents: RoomAgent[];
+  messages: RoomMessage[];
+  approvals: NeedsYouItem[];
+  brief: Brief | null;
+};
+
+export function RoomScreen({ id }: { id: string }) {
+  const { t } = useLocale();
+  const [data, setData] = useState<Loaded | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [stopping, setStopping] = useState<string[]>([]);
+  const alive = useRef(true);
+
+  const load = useCallback(async () => {
+    try {
+      const [out, aps] = await Promise.all([
+        roomsApi({ op: "get", room: id }),
+        roomsApi({ op: "approvals", room: id }).catch(() => ({ approvals: [] })),
+      ]);
+      if (!alive.current) return;
+      if (!out.room) {
+        setState("missing");
+        return;
+      }
+      const room = out.room as RoomInfo;
+      setData({
+        room,
+        agents: Array.isArray(out.agents) ? (out.agents as RoomAgent[]) : [],
+        messages: Array.isArray(out.messages) ? (out.messages as RoomMessage[]) : [],
+        brief: normalizeBrief(out.brief),
+        approvals: (Array.isArray(aps.approvals) ? (aps.approvals as ApprovalRow[]) : []).map((a) =>
+          itemFromApproval(a, room.title)
+        ),
+      });
+      setState("ready");
+    } catch {
+      if (alive.current) setState((s) => (s === "ready" ? s : "error"));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    return () => {
+      alive.current = false;
+    };
+  }, [load]);
+
+  const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
+  const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
+  useEffect(() => {
+    if (!busy && !working && !anyBusy) return;
+    const timer = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [busy, working, anyBusy, load]);
+
+  const send = async (text: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const pending = roomsApi({ op: "post", room: id, body: text });
+      setTimeout(() => void load(), 300);
+      const out = await pending;
+      if (out.ok === false) throw new Error(String(out.error ?? "not_sent"));
+      return true;
+    } catch {
+      setError(t("rooms.sendError"));
+      return false;
+    } finally {
+      setBusy(false);
+      void load();
+    }
+  };
+
+  const saveBrief = async (edit: BriefEdit) => {
+    try {
+      const out = await roomsApi({ op: "brief_save", room: id, ...edit });
+      return out.ok === true;
+    } catch {
+      return false;
+    } finally {
+      void load();
+    }
+  };
+
+  const stop = async (handle: string) => {
+    setStopping((s) => [...s, handle]);
+    try {
+      await roomsApi({ op: "stop", room: id, handle });
+    } catch {
+      // The next check shows the real status.
+    } finally {
+      setStopping((s) => s.filter((h) => h !== handle));
+      void load();
+    }
+  };
+
+  if (state === "loading")
+    return (
+      <output className="tp-small tp-muted" style={{ display: "block" }}>
+        {t("rooms.loading")}
+      </output>
+    );
+  if (state === "missing" || state === "error" || !data)
+    return (
+      <div style={{ display: "grid", gap: 8, justifyItems: "start" }}>
+        <p className="tp-small" role="alert">
+          {state === "missing" ? t("rooms.notFound") : t("rooms.roomLoadError")}
+        </p>
+        <Link className="tp-btn tp-btn--sm" href="/rooms">
+          {t("rooms.back")}
+        </Link>
+      </div>
+    );
+  return (
+    <RoomViewBody
+      room={data.room}
+      agents={data.agents}
+      messages={data.messages}
+      stopping={stopping}
+      busy={busy}
+      error={error}
+      onStop={(h) => void stop(h)}
+      onSend={send}
+      approvals={data.approvals}
+      busyOf={busyOf}
+      outcomeOf={outcomeOf}
+      onDecide={(item, decision) => void decide(item, decision)}
+      brief={data.brief}
+      onSaveBrief={saveBrief}
+    />
+  );
+}

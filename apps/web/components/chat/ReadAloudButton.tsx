@@ -1,0 +1,340 @@
+"use client";
+// Read aloud (contract P10): play / stop on an answer with the browser's own speechSynthesis.
+// The voice follows the app language (en, he); an answer written mostly in Hebrew is read in Hebrew.
+// "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
+// this device only. Nothing here calls a server or a paid voice service.
+import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { Switch } from "@/components/you/Controls";
+import { en as enCopy, he as heCopy } from "@/lib/i18n-groups/universal-chat";
+
+export type SpeechLang = "en" | "he";
+
+/** The parts of the Web Speech API this file uses, so tests can pass a fake. */
+export type SpeechApi = {
+  synth: {
+    speak: (u: SpeechSynthesisUtterance) => void;
+    cancel: () => void;
+    getVoices?: () => SpeechSynthesisVoice[];
+  };
+  Utterance: new (text: string) => SpeechSynthesisUtterance;
+};
+
+type ReadAloudKey =
+  | "uc.readAloud"
+  | "uc.stopReading"
+  | "uc.readAloudSetting"
+  | "uc.readAloudHint"
+  | "uc.readAloudNone";
+
+/** A read-aloud word in the given language. Hebrew has its own words; other keys follow the app. */
+export function readAloudWord(key: ReadAloudKey, lang: SpeechLang): string {
+  return lang === "he" ? heCopy[key] : enCopy[key];
+}
+
+/** The browser's speech API, or null when there is none (server, old browser, some webviews). */
+export function speechApi(): SpeechApi | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    speechSynthesis?: SpeechApi["synth"];
+    SpeechSynthesisUtterance?: SpeechApi["Utterance"];
+  };
+  if (!w.speechSynthesis || typeof w.SpeechSynthesisUtterance !== "function") return null;
+  return { synth: w.speechSynthesis, Utterance: w.SpeechSynthesisUtterance };
+}
+
+const BCP47: Record<SpeechLang, string> = { en: "en-US", he: "he-IL" };
+
+/** Hebrew when at least 30% of the letters are Hebrew; otherwise the app language. */
+export function speechLang(text: string, appLang: SpeechLang): SpeechLang {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const hebrew = text.match(/[\u0590-\u05FF]/g)?.length ?? 0;
+  if (letters > 0 && hebrew / letters >= 0.3) return "he";
+  return appLang;
+}
+
+/** A voice for the language, if the device has one. Old devices name Hebrew "iw". */
+export function pickVoice(
+  voices: readonly SpeechSynthesisVoice[],
+  lang: SpeechLang
+): SpeechSynthesisVoice | null {
+  const codes = lang === "he" ? ["he", "iw"] : ["en"];
+  const match = (v: SpeechSynthesisVoice) =>
+    codes.some((code) => (v.lang ?? "").toLowerCase().startsWith(code));
+  return voices.find((v) => match(v) && v.default) ?? voices.find(match) ?? null;
+}
+
+/** The text to say: no [S1] source tags, no Markdown marks, single spaces. */
+export function spokenText(text: string): string {
+  return text
+    .replace(/\[S\d+\]/g, "")
+    .replace(/[*_`#>|~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// One answer plays at a time. `playingId` is the answer being read; `token` stops an old
+// utterance's late end event from clearing a newer one.
+let playingId: string | null = null;
+let token = 0;
+const playListeners = new Set<() => void>();
+
+function setPlaying(id: string | null) {
+  playingId = id;
+  for (const listen of playListeners) listen();
+}
+
+function subscribePlaying(listen: () => void) {
+  playListeners.add(listen);
+  return () => {
+    playListeners.delete(listen);
+  };
+}
+
+/** The answer being read now, or null. */
+export function currentlyReading(): string | null {
+  return playingId;
+}
+
+/** Read one answer aloud. Stops whatever was playing first. Returns false when it cannot speak. */
+export function speak(
+  id: string,
+  text: string,
+  appLang: SpeechLang,
+  api: SpeechApi | null = speechApi()
+): boolean {
+  if (!api) return false;
+  api.synth.cancel();
+  const clean = spokenText(text);
+  if (!clean) {
+    setPlaying(null);
+    return false;
+  }
+  const lang = speechLang(clean, appLang);
+  const utterance = new api.Utterance(clean);
+  utterance.lang = BCP47[lang];
+  const voice = pickVoice(api.synth.getVoices?.() ?? [], lang);
+  if (voice) utterance.voice = voice;
+  const mine = ++token;
+  const done = () => {
+    if (mine === token) setPlaying(null);
+  };
+  utterance.onend = done;
+  utterance.onerror = done;
+  setPlaying(id);
+  api.synth.speak(utterance);
+  return true;
+}
+
+/** Stop reading. Safe to call when nothing plays or the browser has no speech. */
+export function stopSpeaking(api: SpeechApi | null = speechApi()): void {
+  token++;
+  api?.synth.cancel();
+  setPlaying(null);
+}
+
+/** Auto-read: speak a new answer only when "Read answers aloud" is on. */
+export function maybeAutoRead(
+  on: boolean,
+  id: string,
+  text: string,
+  appLang: SpeechLang,
+  api: SpeechApi | null = speechApi()
+): boolean {
+  if (!on) return false;
+  return speak(id, text, appLang, api);
+}
+
+// "Read answers aloud": kept in this browser only (a per-device convenience).
+export const READ_ALOUD_KEY = "tempo-read-aloud";
+
+type Store = Pick<Storage, "getItem" | "setItem">;
+
+function browserStore(): Store | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Off unless it was turned on. Blocked storage reads as off. */
+export function loadReadAloud(store: Store | null = browserStore()): boolean {
+  try {
+    return store?.getItem(READ_ALOUD_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+const prefListeners = new Set<() => void>();
+// The last value set on this page; null means "read it from storage".
+let memoryPref: boolean | null = null;
+
+/** Save the setting. Returns false when the browser blocks storage (the switch still works now). */
+export function saveReadAloud(on: boolean, store: Store | null = browserStore()): boolean {
+  let saved = false;
+  try {
+    store?.setItem(READ_ALOUD_KEY, on ? "on" : "off");
+    saved = Boolean(store);
+  } catch {
+    saved = false;
+  }
+  memoryPref = on;
+  for (const listen of prefListeners) listen();
+  return saved;
+}
+
+function readPref(): boolean {
+  return memoryPref ?? loadReadAloud();
+}
+
+function subscribePref(listen: () => void) {
+  prefListeners.add(listen);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === READ_ALOUD_KEY) {
+      memoryPref = null;
+      listen();
+    }
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  return () => {
+    prefListeners.delete(listen);
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+  };
+}
+
+const noSubscribe = () => () => {};
+
+/** True when this browser can speak. False on the server, so the first paint matches. */
+export function useSpeechSupported(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => speechApi() !== null,
+    () => false
+  );
+}
+
+/** The "Read answers aloud" setting and a way to change it. */
+export function useReadAloudPref(): [boolean, (on: boolean) => void] {
+  const on = useSyncExternalStore(subscribePref, readPref, () => false);
+  const set = useCallback((next: boolean) => {
+    saveReadAloud(next);
+  }, []);
+  return [on, set];
+}
+
+/** The language the reader uses for this app: the app language when it is en or he. */
+export function useSpeechLang(): SpeechLang {
+  const { lang } = useLocale();
+  return (lang as string) === "he" ? "he" : "en";
+}
+
+export type ReadAloudButtonViewProps = {
+  playing: boolean;
+  lang: SpeechLang;
+  onPlay: () => void;
+  onStop: () => void;
+};
+
+/** The play / stop button itself. Its name says what pressing it does, in the app language. */
+export function ReadAloudButtonView({ playing, lang, onPlay, onStop }: ReadAloudButtonViewProps) {
+  const name = readAloudWord(playing ? "uc.stopReading" : "uc.readAloud", lang);
+  return (
+    <button
+      type="button"
+      className="tp-btn tp-btn--ghost tp-btn--sm"
+      data-component="ReadAloudButton"
+      data-playing={playing}
+      aria-label={name}
+      title={name}
+      onClick={playing ? onStop : onPlay}
+    >
+      <span aria-hidden="true">{playing ? "■" : "▶"}</span> <span>{name}</span>
+    </button>
+  );
+}
+
+/** Play / stop for one answer. Hidden when the browser has no speech support. */
+export function ReadAloudButton({ id, text }: { id: string; text: string }) {
+  const supported = useSpeechSupported();
+  const lang = useSpeechLang();
+  const playing = useSyncExternalStore(
+    subscribePlaying,
+    () => playingId === id,
+    () => false
+  );
+  if (!supported || !spokenText(text)) return null;
+  return (
+    <ReadAloudButtonView
+      playing={playing}
+      lang={lang}
+      onPlay={() => void speak(id, text, lang)}
+      onStop={() => stopSpeaking()}
+    />
+  );
+}
+
+/** Stops reading when the chat screen closes. */
+export function useStopReadingOnLeave(): void {
+  useEffect(() => () => stopSpeaking(), []);
+}
+
+export type ReadAloudSettingViewProps = {
+  on: boolean;
+  supported: boolean;
+  lang: SpeechLang;
+  onToggle: () => void;
+};
+
+/** Settings row: "Read answers aloud" with an On / Off switch. */
+export function ReadAloudSettingView({ on, supported, lang, onToggle }: ReadAloudSettingViewProps) {
+  const id = useId();
+  return (
+    <section className="tp-section" data-component="ReadAloudSetting" aria-labelledby={`${id}-t`}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--tp-space-3)",
+        }}
+      >
+        <div style={{ minWidth: 0, flex: "1 1 200px" }}>
+          <p id={`${id}-t`} className="tp-strong" style={{ margin: 0 }}>
+            {readAloudWord("uc.readAloudSetting", lang)}
+          </p>
+          <p id={`${id}-d`} className="tp-small tp-muted" style={{ margin: 0 }}>
+            {readAloudWord(supported ? "uc.readAloudHint" : "uc.readAloudNone", lang)}
+          </p>
+        </div>
+        <Switch
+          on={on && supported}
+          onToggle={onToggle}
+          labelledBy={`${id}-t`}
+          describedBy={`${id}-d`}
+          disabled={!supported}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** The live Settings row. */
+export function ReadAloudSetting() {
+  const supported = useSpeechSupported();
+  const lang = useSpeechLang();
+  const [on, setOn] = useReadAloudPref();
+  return (
+    <ReadAloudSettingView
+      on={on}
+      supported={supported}
+      lang={lang}
+      onToggle={() => {
+        if (on) stopSpeaking();
+        setOn(!on);
+      }}
+    />
+  );
+}

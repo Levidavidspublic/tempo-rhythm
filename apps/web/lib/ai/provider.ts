@@ -1,0 +1,312 @@
+// One provider module for every Tempo model call (TRD §4.1).
+// Native fetch to OpenAI-compatible endpoints. No vendor SDK (HARD_RULES §2).
+// Order: the user's own key for the chosen model (BYOK, P04), else built-in.
+// Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
+import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
+import { costOf, priceFor } from "./prices";
+
+export type Intensity = "fast" | "think" | "super";
+export const INTENSITIES: readonly Intensity[] = ["fast", "think", "super"];
+
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+
+export type ChatInput = {
+  userId: string;
+  /** Model id. Defaults to TEMPO_DEFAULT_MODEL. */
+  model?: string;
+  intensity: Intensity;
+  messages: ChatMessage[];
+  json?: boolean;
+  maxTokens?: number;
+  signal?: AbortSignal;
+};
+
+export type ChatOutput = {
+  text: string;
+  model: string;
+  provider: string;
+  tokensIn: number;
+  tokensOut: number;
+  /** Cost to Amit in USD. Always 0 for BYOK calls. */
+  costUsd: number;
+  byok: boolean;
+  /** false when the endpoint could not take the intensity field. */
+  intensityApplied: boolean;
+  /** false when the price came from the fallback in prices.ts. */
+  priceKnown: boolean;
+};
+
+export type IntensitySettings = {
+  reasoningEffort: "low" | "medium" | "high";
+  maxTokens: number;
+  timeoutMs: number;
+};
+
+/** TRD §4.1 intensity mapping. */
+export const INTENSITY_SETTINGS: Readonly<Record<Intensity, IntensitySettings>> = {
+  fast: { reasoningEffort: "low", maxTokens: 800, timeoutMs: 60_000 },
+  think: { reasoningEffort: "medium", maxTokens: 2_000, timeoutMs: 180_000 },
+  super: { reasoningEffort: "high", maxTokens: 8_000, timeoutMs: 600_000 },
+};
+
+export type Endpoint = {
+  provider: string;
+  baseUrl: string;
+  apiKey: string;
+  byok: boolean;
+};
+
+/** Built-in providers, by env name only. The key value never leaves the server. */
+export const BUILTIN_PROVIDERS: readonly { provider: string; baseUrl: string; keyName: string }[] = [
+  { provider: "deepinfra", baseUrl: "https://api.deepinfra.com/v1/openai", keyName: "DEEPINFRA_API_KEY" },
+  { provider: "together", baseUrl: "https://api.together.xyz/v1", keyName: "TOGETHER_API_KEY" },
+];
+
+export const EMBED_MODEL = "Qwen/Qwen3-Embedding-8B";
+
+export type ProviderErrorCode =
+  | "no_provider"
+  | "rate_limited"
+  | "unavailable"
+  | "timeout"
+  | "auth"
+  | "bad_request"
+  | "bad_response";
+
+const PLAIN: Readonly<Record<ProviderErrorCode, string>> = {
+  no_provider: "No AI model is set up yet.",
+  rate_limited: "The AI service is busy. Try again in a minute.",
+  unavailable: "The AI service is not answering right now. Try again soon.",
+  timeout: "The AI took too long to answer. Try again, or pick Fast.",
+  auth: "The AI key was not accepted. Check it in Settings.",
+  bad_request: "The AI could not take this request.",
+  bad_response: "The AI sent back something we could not read. Try again.",
+};
+
+export class ProviderError extends Error {
+  readonly code: ProviderErrorCode;
+  readonly status?: number;
+  constructor(code: ProviderErrorCode, status?: number) {
+    super(PLAIN[code]);
+    this.name = "ProviderError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/** A short plain sentence for the UI. Never includes request or key details. */
+export function plainError(e: unknown): string {
+  if (e instanceof ProviderError) return e.message;
+  return PLAIN.unavailable;
+}
+
+export type ProviderDeps = {
+  env: Record<string, string | undefined>;
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  sleep: (ms: number) => Promise<void>;
+  /** BYOK lookup (P04). Returns the user's own endpoint for this model, or null. */
+  resolveUserEndpoint?: (userId: string, model: string) => Promise<Endpoint | null>;
+};
+
+const liveDeps: ProviderDeps = {
+  env: process.env,
+  fetch: (url, init) => fetch(url, init),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+export function isFakeMode(env: Record<string, string | undefined>): boolean {
+  return env.AI_PROVIDER === "fake" || env.NODE_ENV === "test";
+}
+
+export function builtinEndpoints(env: Record<string, string | undefined>): Endpoint[] {
+  const out: Endpoint[] = [];
+  for (const p of BUILTIN_PROVIDERS) {
+    const apiKey = env[p.keyName];
+    if (apiKey) out.push({ provider: p.provider, baseUrl: p.baseUrl, apiKey, byok: false });
+  }
+  return out;
+}
+
+/** The request body for one chat call. Exported for tests. */
+export function buildChatBody(
+  input: ChatInput,
+  model: string,
+  withReasoning: boolean,
+): Record<string, unknown> {
+  const s = INTENSITY_SETTINGS[input.intensity];
+  const body: Record<string, unknown> = {
+    model,
+    messages: input.messages,
+    max_tokens: input.maxTokens ?? s.maxTokens,
+  };
+  if (withReasoning) body.reasoning_effort = s.reasoningEffort;
+  if (input.json) body.response_format = { type: "json_object" };
+  return body;
+}
+
+function errorFor(status: number): ProviderError {
+  if (status === 429) return new ProviderError("rate_limited", status);
+  if (status === 401 || status === 403) return new ProviderError("auth", status);
+  if (status === 400 || status === 404 || status === 422) return new ProviderError("bad_request", status);
+  return new ProviderError("unavailable", status);
+}
+
+function retryable(e: ProviderError): boolean {
+  return e.code === "rate_limited" || e.code === "timeout" || (e.code === "unavailable" && e.status === 503);
+}
+
+type Sent = { ok: true; json: unknown } | { ok: false; error: ProviderError; detail: string };
+
+async function postOnce(
+  deps: ProviderDeps,
+  ep: Endpoint,
+  path: string,
+  body: unknown,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<Sent> {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+  const onStop = () => ctrl.abort();
+  signal?.addEventListener("abort", onStop, { once: true });
+  try {
+    const res = await deps.fetch(`${ep.baseUrl}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      return { ok: false, error: errorFor(res.status), detail: detail.slice(0, 500) };
+    }
+    try {
+      return { ok: true, json: await res.json() };
+    } catch {
+      return { ok: false, error: new ProviderError("bad_response", res.status), detail: "" };
+    }
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    if (timedOut) return { ok: false, error: new ProviderError("timeout"), detail: "" };
+    return { ok: false, error: new ProviderError("unavailable"), detail: "" };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onStop);
+  }
+}
+
+/** One call, retried once after 500 ms on 429, 503 or timeout (TRD §4.1). */
+async function postWithRetry(
+  deps: ProviderDeps,
+  ep: Endpoint,
+  path: string,
+  body: unknown,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<Sent> {
+  const first = await postOnce(deps, ep, path, body, timeoutMs, signal);
+  if (first.ok || !retryable(first.error)) return first;
+  await deps.sleep(500);
+  return postOnce(deps, ep, path, body, timeoutMs, signal);
+}
+
+type Completion = {
+  choices?: { message?: { content?: unknown } }[];
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+};
+
+function readCompletion(json: unknown): { text: string; tokensIn: number; tokensOut: number } {
+  const c = json as Completion;
+  const content = c?.choices?.[0]?.message?.content;
+  if (typeof content !== "string") throw new ProviderError("bad_response");
+  const tin = Number(c.usage?.prompt_tokens);
+  const tout = Number(c.usage?.completion_tokens);
+  return {
+    text: content,
+    tokensIn: Number.isFinite(tin) ? tin : 0,
+    tokensOut: Number.isFinite(tout) ? tout : 0,
+  };
+}
+
+async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
+  const price = priceFor(model);
+  const timeoutMs = INTENSITY_SETTINGS[input.intensity].timeoutMs;
+  let withReasoning = price.reasoning;
+  let sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, withReasoning), timeoutMs, input.signal);
+  // The endpoint refused the intensity field: drop it once and say so on the answer.
+  if (!sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
+    withReasoning = false;
+    sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, false), timeoutMs, input.signal);
+  }
+  if (!sent.ok) throw sent.error;
+  const out = readCompletion(sent.json);
+  return {
+    ...out,
+    model,
+    provider: ep.provider,
+    costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),
+    byok: ep.byok,
+    intensityApplied: withReasoning,
+    priceKnown: price.known,
+  };
+}
+
+export async function chat(input: ChatInput, deps: ProviderDeps = liveDeps): Promise<ChatOutput> {
+  if (isFakeMode(deps.env)) return fakeChat(input);
+  const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL;
+  if (!model) throw new ProviderError("no_provider");
+  const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
+  // BYOK: the user's own key only, never a silent switch to Amit's keys.
+  if (own) return chatOn(deps, own, input, model);
+  const endpoints = builtinEndpoints(deps.env);
+  if (endpoints.length === 0) throw new ProviderError("no_provider");
+  let last: unknown = null;
+  for (const ep of endpoints) {
+    try {
+      return await chatOn(deps, ep, input, model);
+    } catch (e) {
+      // Fail over to the next built-in provider only when this one is down.
+      if (e instanceof ProviderError && (retryable(e) || e.code === "unavailable")) {
+        last = e;
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw last instanceof ProviderError ? last : new ProviderError("unavailable");
+}
+
+function unitSlice(v: readonly number[]): number[] {
+  const cut = v.slice(0, EMBED_DIM);
+  const norm = Math.sqrt(cut.reduce((s, n) => s + n * n, 0));
+  return norm > 0 ? cut.map((n) => n / norm) : cut;
+}
+
+/** Embeddings cut to 1,024 numbers and re-normalised (TRD §3.6). */
+export async function embed(texts: string[], deps: ProviderDeps = liveDeps): Promise<number[][]> {
+  if (texts.length === 0) return [];
+  if (isFakeMode(deps.env)) return fakeEmbed(texts);
+  const ep = builtinEndpoints(deps.env).find((e) => e.provider === "deepinfra");
+  if (!ep) throw new ProviderError("no_provider");
+  const sent = await postWithRetry(
+    deps,
+    ep,
+    "/embeddings",
+    { model: EMBED_MODEL, input: texts, encoding_format: "float" },
+    INTENSITY_SETTINGS.fast.timeoutMs,
+  );
+  if (!sent.ok) throw sent.error;
+  const data = (sent.json as { data?: { embedding?: unknown; index?: unknown }[] })?.data;
+  if (!Array.isArray(data) || data.length !== texts.length) throw new ProviderError("bad_response");
+  const ordered = [...data].sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
+  return ordered.map((d) => {
+    if (!Array.isArray(d.embedding) || d.embedding.length < EMBED_DIM) throw new ProviderError("bad_response");
+    return unitSlice(d.embedding as number[]);
+  });
+}

@@ -1,0 +1,267 @@
+"use client";
+// Room brief panel (contract P16, TRD §6.3): the top of a room. Purpose, who does what, decisions,
+// open questions. Tempo fills it after each round; lines Tempo added say so. The person can edit
+// it any time, and their edits always stay.
+import { type ReactNode, useId, useState } from "react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  type Brief,
+  type BriefDraft,
+  type BriefEdit,
+  type BriefItem,
+  briefToDraft,
+  draftToEdit,
+} from "@/lib/rooms/brief";
+
+export type RoomBriefViewProps = {
+  brief: Brief | null;
+  /** Edit mode shows the form with this text. */
+  draft?: BriefDraft | null;
+  saving?: boolean;
+  error?: string | null;
+  onEdit?: () => void;
+  onDraft?: (d: BriefDraft) => void;
+  onCancel?: () => void;
+  onSave?: () => void;
+};
+
+function FromTempo({ by }: { by: BriefItem["by"] }) {
+  const { t } = useLocale();
+  if (by !== "auto") return null;
+  return <span className="tp-xs tp-muted">{` · ${t("brief.fromTempo")}`}</span>;
+}
+
+function Block({ title, empty, children }: { title: string; empty: boolean; children: ReactNode }) {
+  const { t } = useLocale();
+  return (
+    <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
+      <h3 className="tp-xs tp-muted" style={{ margin: 0, fontWeight: 600 }}>
+        {title}
+      </h3>
+      {empty ? (
+        <p className="tp-small tp-muted" style={{ margin: 0 }}>
+          {t("brief.empty")}
+        </p>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
+
+const listStyle = { margin: 0, paddingInlineStart: 18, display: "grid", gap: 2 } as const;
+const textStyle = { overflowWrap: "anywhere", minWidth: 0 } as const;
+/** Rows that show the whole text at phone width (about 34 characters a line), 2 to 10. */
+export const rowsFor = (text: string, min: number) =>
+  Math.min(
+    10,
+    Math.max(
+      min,
+      text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 34)), 0) + 1
+    )
+  );
+
+export function RoomBriefView(props: RoomBriefViewProps) {
+  const { t } = useLocale();
+  const id = useId();
+  const { brief, draft } = props;
+  const field = (key: keyof BriefDraft, label: string, hint: string | null, rows: number) => (
+    <div className="tp-field">
+      <label className="tp-label" htmlFor={`${id}-${key}`}>
+        {label}
+      </label>
+      <textarea
+        id={`${id}-${key}`}
+        className="tp-textarea"
+        dir="auto"
+        rows={rowsFor(draft?.[key] ?? "", rows)}
+        maxLength={key === "purpose" ? 2000 : 8000}
+        aria-describedby={hint ? `${id}-${key}-hint` : undefined}
+        value={draft?.[key] ?? ""}
+        disabled={props.saving}
+        onChange={(e) => draft && props.onDraft?.({ ...draft, [key]: e.target.value })}
+      />
+      {hint ? (
+        <span id={`${id}-${key}-hint`} className="tp-help">
+          {hint}
+        </span>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <section
+      aria-labelledby={`${id}-title`}
+      data-component="RoomBrief"
+      className="tp-card"
+      style={{
+        display: "grid",
+        gap: "var(--tp-space-3, 12px)",
+        minWidth: 0,
+        padding: "var(--tp-space-3, 12px)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          alignItems: "baseline",
+          justifyContent: "space-between",
+        }}
+      >
+        <div style={{ display: "grid", gap: 2, minWidth: 0, flex: "1 1 200px" }}>
+          <h2 id={`${id}-title`} className="tp-small" style={{ margin: 0, fontWeight: 600 }}>
+            {t("brief.title")}
+          </h2>
+          <p className="tp-xs tp-muted" style={{ margin: 0 }}>
+            {t("brief.sub")}
+          </p>
+        </div>
+        {!draft && props.onEdit ? (
+          <button type="button" className="tp-btn tp-btn--sm" onClick={props.onEdit}>
+            {t("brief.edit")}
+          </button>
+        ) : null}
+      </div>
+
+      {draft ? (
+        <form
+          style={{ display: "grid", gap: "var(--tp-space-3, 12px)", minWidth: 0 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            props.onSave?.();
+          }}
+        >
+          {field("purpose", t("brief.purpose"), null, 2)}
+          {field("roles", t("brief.roles"), t("brief.rolesHint"), 3)}
+          {field("decisions", t("brief.decisions"), t("brief.linesHint"), 3)}
+          {field("questions", t("brief.questions"), t("brief.linesHint"), 3)}
+          {props.error ? (
+            <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
+              {props.error}
+            </p>
+          ) : null}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="submit"
+              className="tp-btn tp-btn--primary tp-btn--sm"
+              disabled={props.saving}
+            >
+              {props.saving ? t("brief.saving") : t("brief.save")}
+            </button>
+            <button
+              type="button"
+              className="tp-btn tp-btn--ghost tp-btn--sm"
+              onClick={props.onCancel}
+              disabled={props.saving}
+            >
+              {t("brief.cancel")}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div style={{ display: "grid", gap: "var(--tp-space-2, 8px)", minWidth: 0 }}>
+          <Block title={t("brief.purpose")} empty={!brief?.purpose}>
+            <p className="tp-small" dir="auto" style={{ margin: 0, ...textStyle }}>
+              {brief?.purpose}
+            </p>
+          </Block>
+          <Block title={t("brief.roles")} empty={!brief?.roles.length}>
+            <ul
+              data-list="roles"
+              style={{ ...listStyle, listStyle: "none", paddingInlineStart: 0 }}
+            >
+              {brief?.roles.map((r) => (
+                <li
+                  key={r.handle}
+                  className="tp-small"
+                  style={{ display: "flex", flexWrap: "wrap", columnGap: 6, minWidth: 0 }}
+                >
+                  <span dir="ltr" style={{ fontWeight: 600, flex: "none" }}>{`@${r.handle}`}</span>
+                  <span dir="auto" style={{ ...textStyle, flex: "1 1 12ch" }}>
+                    {r.duty}
+                    <FromTempo by={r.by} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Block>
+          <Block title={t("brief.decisions")} empty={!brief?.decisions.length}>
+            <ul data-list="decisions" style={listStyle}>
+              {brief?.decisions.map((d) => (
+                <li key={d.text} className="tp-small" dir="auto" style={textStyle}>
+                  {d.text}
+                  <FromTempo by={d.by} />
+                </li>
+              ))}
+            </ul>
+          </Block>
+          <Block title={t("brief.questions")} empty={!brief?.open_questions.length}>
+            <ul data-list="questions" style={listStyle}>
+              {brief?.open_questions.map((q) => (
+                <li key={q.text} className="tp-small" dir="auto" style={textStyle}>
+                  {q.text}
+                  <FromTempo by={q.by} />
+                </li>
+              ))}
+            </ul>
+          </Block>
+        </div>
+      )}
+      {!draft && props.error ? (
+        <p className="tp-error-text" role="alert" style={{ margin: 0 }}>
+          {props.error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** The panel with its own edit state. `onSave` returns false when the save did not go through. */
+export function RoomBrief({
+  brief,
+  onSave,
+}: {
+  brief: Brief | null;
+  onSave: (edit: BriefEdit) => Promise<boolean>;
+}) {
+  const { t } = useLocale();
+  const [draft, setDraft] = useState<BriefDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    if (!draft) return;
+    const parsed = draftToEdit(draft);
+    if ("badRoleLine" in parsed) {
+      setError(t("brief.badRole").replace("{n}", String(parsed.badRoleLine)));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const ok = await onSave(parsed.edit).catch(() => false);
+    setSaving(false);
+    if (ok) setDraft(null);
+    else setError(t("brief.saveError"));
+  };
+
+  return (
+    <RoomBriefView
+      brief={brief}
+      draft={draft}
+      saving={saving}
+      error={error}
+      onEdit={() => {
+        setError(null);
+        setDraft(briefToDraft(brief));
+      }}
+      onDraft={setDraft}
+      onCancel={() => {
+        setError(null);
+        setDraft(null);
+      }}
+      onSave={() => void save()}
+    />
+  );
+}

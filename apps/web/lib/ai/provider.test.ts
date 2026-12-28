@@ -1,0 +1,198 @@
+import { describe, expect, mock, test } from "bun:test";
+import { fakeEmbed } from "./fake-provider";
+import { findFakeTag, FAKE_DEFAULT_REPLY } from "./fake-replies";
+import { costOf, FALLBACK_PER_1K, priceFor } from "./prices";
+import {
+  buildChatBody,
+  chat,
+  embed,
+  INTENSITIES,
+  plainError,
+  ProviderError,
+  type ChatInput,
+  type ProviderDeps,
+} from "./provider";
+
+const KEY = "test-only-not-a-real-key";
+
+function okReply(text = "hello", tin = 10, tout = 5): Response {
+  return new Response(
+    JSON.stringify({ choices: [{ message: { content: text } }], usage: { prompt_tokens: tin, completion_tokens: tout } }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+function deps(
+  env: Record<string, string | undefined>,
+  replies: Array<() => Response | Promise<Response>>,
+): ProviderDeps & { calls: { url: string; body: Record<string, unknown> }[]; sleeps: number[] } {
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  const sleeps: number[] = [];
+  let i = 0;
+  return {
+    env,
+    calls,
+    sleeps,
+    fetch: async (url, init) => {
+      calls.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      const next = replies[Math.min(i, replies.length - 1)];
+      i++;
+      if (!next) throw new Error("no reply set");
+      return next();
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  };
+}
+
+const base: ChatInput = {
+  userId: "user-a",
+  model: "some-model",
+  intensity: "fast",
+  messages: [{ role: "user", content: "hi" }],
+};
+
+describe("fake provider", () => {
+  test("AI_PROVIDER=fake never calls fetch", async () => {
+    const spy = mock(async () => okReply());
+    const out = await chat(base, { env: { AI_PROVIDER: "fake", DEEPINFRA_API_KEY: KEY }, fetch: spy, sleep: async () => {} });
+    expect(spy).toHaveBeenCalledTimes(0);
+    expect(out.provider).toBe("fake");
+    expect(out.costUsd).toBe(0);
+    expect(out.text).toBe(FAKE_DEFAULT_REPLY);
+  });
+
+  test("a [[tool:…]] tag picks a canned reply", async () => {
+    const out = await chat(
+      { ...base, messages: [{ role: "system", content: "Break it down [[tool:breakdown]]" }, ...base.messages] },
+      { env: { AI_PROVIDER: "fake" }, fetch: mock(async () => okReply()), sleep: async () => {} },
+    );
+    expect(JSON.parse(out.text).first_tiny_step).toBe("Open the document");
+  });
+
+  test("findFakeTag reads only system messages", () => {
+    expect(findFakeTag([{ role: "user", content: "[[skill:plan-job]]" }])).toBeNull();
+    expect(findFakeTag([{ role: "system", content: "x [[skill:plan-job]]" }])).toBe("skill:plan-job");
+  });
+
+  test("embed() in fake mode returns 1,024 numbers per text, same text same vector", async () => {
+    const spy = mock(async () => okReply());
+    const v = await embed(["one", "two", "one"], { env: { AI_PROVIDER: "fake" }, fetch: spy, sleep: async () => {} });
+    expect(spy).toHaveBeenCalledTimes(0);
+    expect(v).toHaveLength(3);
+    for (const row of v) expect(row).toHaveLength(1024);
+    expect(v[0]).toEqual(v[2] as number[]);
+    expect(v[0]).not.toEqual(v[1] as number[]);
+    const norm = Math.sqrt((v[0] as number[]).reduce((s, n) => s + n * n, 0));
+    expect(norm).toBeCloseTo(1, 6);
+    expect(fakeEmbed([])).toEqual([]);
+  });
+});
+
+describe("intensity", () => {
+  test("fast / think / super set the documented request fields", () => {
+    const expected = {
+      fast: { reasoning_effort: "low", max_tokens: 800 },
+      think: { reasoning_effort: "medium", max_tokens: 2000 },
+      super: { reasoning_effort: "high", max_tokens: 8000 },
+    } as const;
+    for (const intensity of INTENSITIES) {
+      const body = buildChatBody({ ...base, intensity }, "m", true);
+      expect(body.reasoning_effort).toBe(expected[intensity].reasoning_effort);
+      expect(body.max_tokens).toBe(expected[intensity].max_tokens);
+      expect(body.model).toBe("m");
+    }
+  });
+
+  test("the live call sends the intensity fields and reports intensityApplied", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => okReply()]);
+    const out = await chat({ ...base, intensity: "think" }, d);
+    expect(d.calls[0]?.url).toBe("https://api.deepinfra.com/v1/openai/chat/completions");
+    expect(d.calls[0]?.body.reasoning_effort).toBe("medium");
+    expect(d.calls[0]?.body.max_tokens).toBe(2000);
+    expect(out.intensityApplied).toBe(true);
+    expect(out.provider).toBe("deepinfra");
+    expect(out.byok).toBe(false);
+  });
+
+  test("an unsupported field is dropped and intensityApplied=false is returned", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [
+      () => new Response('{"error":"unknown field reasoning_effort"}', { status: 400 }),
+      () => okReply("plain answer"),
+    ]);
+    const out = await chat({ ...base, intensity: "super" }, d);
+    expect(d.calls).toHaveLength(2);
+    expect(d.calls[0]?.body.reasoning_effort).toBe("high");
+    expect("reasoning_effort" in (d.calls[1]?.body ?? {})).toBe(false);
+    expect(out.text).toBe("plain answer");
+    expect(out.intensityApplied).toBe(false);
+  });
+});
+
+describe("retry and errors", () => {
+  test("429 retries once after 500 ms, then throws a typed error", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response("busy", { status: 429 })]);
+    const err = await chat(base, d).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderError);
+    expect((err as ProviderError).code).toBe("rate_limited");
+    expect(d.calls).toHaveLength(2);
+    expect(d.sleeps).toEqual([500]);
+    expect(plainError(err)).toBe("The AI service is busy. Try again in a minute.");
+  });
+
+  test("429 then 200 succeeds on the retry", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response("busy", { status: 429 }), () => okReply("second")]);
+    const out = await chat(base, d);
+    expect(out.text).toBe("second");
+    expect(d.calls).toHaveLength(2);
+  });
+
+  test("a down built-in provider fails over to the next one", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY, TOGETHER_API_KEY: KEY }, [
+      () => new Response("down", { status: 503 }),
+      () => new Response("down", { status: 503 }),
+      () => okReply("from together"),
+    ]);
+    const out = await chat(base, d);
+    expect(out.provider).toBe("together");
+    expect(d.calls[2]?.url).toBe("https://api.together.xyz/v1/chat/completions");
+  });
+
+  test("no model or no key gives a plain no_provider error", async () => {
+    const noModel = await chat({ ...base, model: undefined }, deps({ DEEPINFRA_API_KEY: KEY }, [() => okReply()])).catch((e: unknown) => e);
+    expect((noModel as ProviderError).code).toBe("no_provider");
+    const noKey = await chat(base, deps({}, [() => okReply()])).catch((e: unknown) => e);
+    expect((noKey as ProviderError).code).toBe("no_provider");
+  });
+
+  test("errors never carry the key or the response body", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => new Response(`bad key ${KEY}`, { status: 401 })]);
+    const err = (await chat(base, d).catch((e: unknown) => e)) as ProviderError;
+    expect(err.code).toBe("auth");
+    expect(err.message.includes(KEY)).toBe(false);
+    expect(d.calls).toHaveLength(1);
+  });
+
+  test("a BYOK endpoint is used first, marked byok, and costs Amit nothing", async () => {
+    const d = deps({ DEEPINFRA_API_KEY: KEY }, [() => okReply("mine", 1000, 1000)]);
+    d.resolveUserEndpoint = async (userId, model) =>
+      userId === "user-a" && model === "some-model"
+        ? { provider: "custom", baseUrl: "https://llm.example.com/v1", apiKey: "user-key", byok: true }
+        : null;
+    const out = await chat(base, d);
+    expect(d.calls[0]?.url).toBe("https://llm.example.com/v1/chat/completions");
+    expect(out.byok).toBe(true);
+    expect(out.costUsd).toBe(0);
+  });
+});
+
+describe("prices", () => {
+  test("an unknown model uses the fallback price and is flagged", () => {
+    const p = priceFor("no-such-model");
+    expect(p.known).toBe(false);
+    expect(p.inPer1k).toBe(FALLBACK_PER_1K);
+    expect(costOf("no-such-model", 1000, 1000)).toBe(0.004);
+    expect(priceFor("fake").known).toBe(true);
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { dirFor, type Lang } from "@/lib/i18n";
 
 type Status = "idle" | "sending" | "joined" | "error" | "limited";
@@ -71,10 +71,15 @@ export function WaitlistView({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const text = copy.en;
+  // Leave the uncontrolled input editable while scripts load. A disabled
+  // default submitter also prevents implicit submission with Enter.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   return (
     <div lang="en" dir={dirFor("en")}>
       <form
         data-join=""
+        method="post"
         onSubmit={onSubmit}
         style={{
           display: "flex",
@@ -128,7 +133,8 @@ export function WaitlistView({
         <button
           type="submit"
           className="tf-shine"
-          aria-disabled={status === "sending"}
+          disabled={!ready || status === "sending"}
+          aria-busy={status === "sending"}
           style={{
             height: "48px",
             padding: "0 22px",
@@ -139,7 +145,7 @@ export function WaitlistView({
             fontFamily: SANS,
             fontSize: "17px",
             fontWeight: "600",
-            cursor: "pointer",
+            cursor: ready && status !== "sending" ? "pointer" : "wait",
           }}
         >
           {text.join}
