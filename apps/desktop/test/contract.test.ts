@@ -18,6 +18,7 @@ describe("section 3 names", () => {
 			"openWindow",
 			"quickCapture",
 			"changeServer",
+			"showAbout",
 			"checkForUpdate",
 			"quit",
 			"trayIcon",

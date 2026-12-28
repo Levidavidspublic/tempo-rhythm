@@ -30,7 +30,7 @@ export const platform: ShellPlatform = {
       {
         label: app.name,
         submenu: [
-          { label: "About Tempo Flow", click: () => actions.about() },
+          { label: "About Tempo Flow", click: () => actions.showAbout() },
           { type: "separator" },
           { role: "services" },
           { type: "separator" },

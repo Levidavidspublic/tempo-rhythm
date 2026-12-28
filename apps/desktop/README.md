@@ -32,7 +32,7 @@ The Windows, macOS and Linux packages start at the same compiled entry point.
 With Bun 1.3.9, run `bun install --frozen-lockfile` at the repository root.
 In `apps/desktop`, run `bun run test`, `bun run typecheck` and `bun run lint`.
 
-Set **TEMPO_DESKTOP_URL** in the build environment to an HTTPS origin or an HTTP
+Set **TEMPO_DESKTOP_SERVER** in the build environment to an HTTPS origin or an HTTP
 loopback origin. Leave it unset for a release (`https://www.tempoflow.dev`).
 The build writes the public origin into `dist/core/site.json`. The installed app
 does not read the environment to choose a site. Each test origin gets its own
@@ -83,7 +83,7 @@ Windows app on Windows.
 ```powershell
 $env:WALK_WSL_ROOT = '/home/tester/tempo'
 $env:WALK_WSL_BUN = (wsl.exe -- bash -lc 'command -v bun').Trim()
-$env:TEMPO_DESKTOP_URL = 'http://localhost:3691'
+$env:TEMPO_DESKTOP_SERVER = 'http://localhost:3691'
 $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 bun install --frozen-lockfile
 Set-Location apps/desktop
@@ -102,7 +102,7 @@ Expect separate x64 and arm64 NSIS installers. Keep them local.
 **Mac Cursor** (same Terminal as the web build, from the repository root).
 
 ```sh
-export TEMPO_DESKTOP_URL=http://localhost:3691
+export TEMPO_DESKTOP_SERVER=http://localhost:3691
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 cd apps/desktop
 bun run test
@@ -134,3 +134,10 @@ commit, package filenames, results and any failure. Share only inspected
 screenshots. Never share the profile or fixture data. Separately check the
 native tray, shortcut, notifications and About dialog in the local test build.
 Use the normal OS signing policy. Never publish or install an unsigned update.
+
+For a separate installer review, `mac/walk.sh "/path/to/Tempo Flow.dmg"`
+records the local package hash and quarantine status. On a dedicated disposable
+Windows test desktop only, `win/walk.ps1 -Installer <local-path>` installs the
+selected local test build and captures the primary screen. It requires
+`$env:TEMPO_WALK_ISOLATED = '1'`. Use it only with permission to install and
+an empty test desktop. Neither installer helper proves the signed-in flow.

@@ -30,7 +30,7 @@ export const platform: ShellPlatform = {
       { label: "Open", click: () => actions.openWindow() },
       { label: "Quick capture", click: () => actions.quickCapture() },
       { label: "Change server", click: () => actions.changeServer() },
-      { label: "About Tempo Flow", click: () => actions.about() },
+      { label: "About Tempo Flow", click: () => actions.showAbout() },
       { label: "Check for update", click: () => actions.checkForUpdate() },
       { type: "separator" },
       { label: "Quit", click: () => actions.quit() },

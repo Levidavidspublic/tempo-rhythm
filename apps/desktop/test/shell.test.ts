@@ -203,10 +203,10 @@ test("only one notification for a due reminder when the main window loses focus"
   main.focused = true;
 });
 test("About follows a changed web build without restarting the shell", async () => {
-  await actions.about();
+  await actions.showAbout();
   expect(about).toBe(`Desktop 0.0.1\nWeb build-one\n${server}`);
   revision = "build-two";
-  await actions.about();
+  await actions.showAbout();
   expect(about).toBe(`Desktop 0.0.1\nWeb build-two\n${server}`);
 });
 test("reopening offline capture preserves the editor", async () => {

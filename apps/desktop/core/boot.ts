@@ -1,3 +1,4 @@
+import { readBuildServer } from "./build-server";
 import { startShell } from "./index";
 import type { ShellPlatform } from "./types";
 
@@ -13,4 +14,6 @@ async function loadPlatform(): Promise<ShellPlatform> {
 	return loaded.platform;
 }
 
-void loadPlatform().then((platform) => startShell(platform, require("./site.json")));
+const site = readBuildServer(__dirname);
+if (!site) throw new Error("Missing or invalid desktop site. Rebuild Tempo Flow.");
+void loadPlatform().then((platform) => startShell(platform, site));

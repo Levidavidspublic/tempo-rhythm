@@ -16,6 +16,7 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 import { autoUpdater } from "electron-updater";
+import { aboutDetail, aboutText } from "./build-server";
 import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { permissions } from "./permissions";
@@ -540,7 +541,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     openWindow,
     quickCapture,
     changeServer,
-    async about() {
+    async showAbout() {
       const server = origin();
       let version = "unavailable";
       if (server) {
@@ -553,7 +554,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       }
       await dialog.showMessageBox(win.dialogParent, {
         message: "About Tempo Flow",
-        detail: [`Desktop ${app.getVersion()}`, `Web ${version}`, server].join("\n"),
+        detail: [
+          (platform.id === "mac" ? aboutText : aboutDetail)(app.getVersion(), version),
+          server,
+        ].join("\n"),
       });
     },
     checkForUpdate: () => void update.check(),
