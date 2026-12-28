@@ -34,3 +34,38 @@ describe("public contact setting", () => {
     }
   });
 });
+
+test("downloads only link to configured HTTPS files or a TestFlight invitation", () => {
+  const links = {
+    NEXT_PUBLIC_ANDROID_APK_URL: "https://files.example.invalid/tempo.apk",
+    NEXT_PUBLIC_TESTFLIGHT_URL: "https://testflight.apple.com/join/example",
+    NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL: "https://files.example.invalid/tempo.exe",
+    NEXT_PUBLIC_MAC_DOWNLOAD_URL: "https://files.example.invalid/tempo.dmg",
+    NEXT_PUBLIC_LINUX_DOWNLOAD_URL: "https://files.example.invalid/tempo.deb",
+  };
+  for (const setting of ["", "http://example.invalid/unsafe", "configured"]) {
+    const result = spawnSync([process.execPath, "-e", `
+      import {createElement as h} from "react";
+      import {renderToStaticMarkup} from "react-dom/server";
+      import {LocaleProvider} from "./components/providers/LocaleProvider";
+      import {ThemeProvider} from "./components/providers/ThemeProvider";
+      import Page from "./app/download/page";
+      process.stdout.write(renderToStaticMarkup(h(ThemeProvider, null, h(LocaleProvider, null, h(Page)))));
+    `], {
+      cwd: `${import.meta.dir}/..`,
+      env: {
+        ...process.env,
+        ...setting === "configured" ? links : Object.fromEntries(Object.keys(links).map(key => [key, setting])),
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    const html = result.stdout.toString().split("<dl>")[1]?.split("</dl>")[0] ?? "";
+    expect(html).toContain("TestFlight by invitation for now");
+    if (setting === "configured") {
+      for (const href of Object.values(links)) expect(html).toContain(`href="${href}"`);
+    } else {
+      expect(html).not.toContain("href=");
+      expect(html.match(/In testing/g)).toHaveLength(4);
+    }
+  }
+});
