@@ -7,7 +7,7 @@ import type { AgentNow } from "../updates/types";
 import { stateWords } from "../updates/words";
 import type { NeedsYouItem } from "../rooms/needs-you";
 import type { Source } from "./definition";
-import { words } from "./words";
+import { words, dayWords } from "./words";
 
 export type Inputs = Pick<
   Tables,
@@ -120,8 +120,8 @@ export function collect(r: Inputs, day: string, cal: ReturnType<typeof calendar>
       text: e.title,
       detail:
         e.startsAtMs != null
-          ? cal.date(e.startsAtMs) + " · " + cal.time(e.startsAtMs)
-          : e.startDate + " · " + words.allDay,
+          ? dayWords(cal.date(e.startsAtMs), day) + " " + cal.time(e.startsAtMs)
+          : dayWords(e.startDate!, day) + " · " + words.allDay,
       value: next.findIndex((d) => cal.intersects(e, d)),
     })),
     agents: r.agents.map((a) => ({

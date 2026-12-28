@@ -1,7 +1,10 @@
 import { DashboardAccess } from "./DashboardAccess";
 import { accessWords } from "../../lib/dashboards/words";
 import { Label } from "../ui/label";
-import { Progress } from "../ui/progress";
+import { ChevronLeft, ChevronRight, Copy, Sparkles, Check } from "lucide-react";
+import { useRef } from "react";
+import { dayWords, gallery } from "../../lib/dashboards/words";
+import "./areas/dashboards.css";
 import { type ReactNode, useId, useEffect, useState } from "react";
 import { callFlow } from "../../lib/insforge/flow/operations";
 import { roomsApi } from "../rooms/api";
@@ -46,14 +49,6 @@ const screens: Record<Source, Screen> = {
   cards: "study",
   launch: "projects",
 };
-function weekday(d: string) {
-  return new Date(d).toLocaleDateString("en", {
-    weekday: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 function Contents({ block, items }: { block: Block; items: Item[] }) {
   const { tick, run, day, go } = useFlow();
   const id = useId();
@@ -74,12 +69,9 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
           <span className="text-4xl">
             {done} / {items.length} {w.done}
           </span>
-          <Progress
-            className="w-full"
-            aria-label={labels[block.source]}
-            value={done}
-            max={items.length}
-          />
+          <div className="dash-meter" aria-hidden="true">
+            <div style={{ width: (100 * done) / items.length + "%" }} />
+          </div>
         </div>
       );
     case "chart": {
@@ -88,7 +80,7 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
         <ul className="grid gap-2">
           {items.map((i) => (
             <li key={i.text} className="flex items-center gap-3">
-              <span className="w-16 shrink-0">{weekday(i.text)}</span>
+              <span className="dash-date">{dayWords(i.text, day)}</span>
               <span className="grow">
                 <span
                   className="block h-3 rounded-full bg-(--tp-accent)"
@@ -103,12 +95,12 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
     }
     case "calendar":
       return (
-        <ol className="grid gap-3 md:grid-cols-7">
+        <ol className="dash-days">
           {Array.from({ length: 7 }, (_, i) => {
             const date = shift(day, i);
             return (
-              <li key={date} className="min-w-0 border-t border-(--tp-line) pt-2">
-                <strong>{weekday(date)}</strong>
+              <li key={date} className="min-w-0">
+                <strong>{dayWords(date, day)}</strong>
                 {items
                   .filter((e) => e.value === i)
                   .map((e, j) => (
@@ -128,7 +120,7 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
                 <li key={task._id}>
                   <Label
                     htmlFor={id + task._id}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 text-base"
+                    className="dash-task flex min-h-11 cursor-pointer items-center gap-3 text-base"
                   >
                     <Checkbox
                       id={id + task._id}
@@ -136,7 +128,9 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
                       onCheckedChange={() => run(() => tick(task))}
                     />
                     <span className={task.status === "done" ? "line-through" : ""}>{text}</span>
-                    {detail && <small className="ml-auto shrink-0">{weekday(detail)}</small>}
+                    {detail && (
+                      <small className="ml-auto text-right">{dayWords(detail, day)}</small>
+                    )}
                   </Label>
                 </li>
               )
@@ -211,11 +205,10 @@ export function Board({ board, data }: { board: Dashboard; data: Data }) {
   const first = board.blocks[0].source;
   const visible = board.blocks.filter((b) => data[b.source].length || b.kind === "needs");
   return (
-    <div lang="en" className="grid min-w-0 gap-5 wrap-anywhere">
-      <header>
-        <h2>{board.name}</h2>
-        <p>{board.purpose}</p>
-      </header>
+    <div lang="en" className="dash-board">
+      <h2 className="sr-only" aria-live="polite">
+        {board.name}
+      </h2>
       {!board.blocks.some((b) => data[b.source].length) ? (
         <div>
           <Button className="primary" onClick={() => go(screens[first])}>
@@ -223,20 +216,20 @@ export function Board({ board, data }: { board: Dashboard; data: Data }) {
           </Button>
         </div>
       ) : (
-        <div className={board.layout === "columns" ? "grid gap-6 md:grid-cols-2" : "grid gap-6"}>
+        <div className={"dash-layout " + board.layout}>
           {visible.map((block, i) => (
-            <div
-              key={i + block.source}
-              className={
-                "grid min-w-0 content-start justify-items-stretch gap-3 " +
-                (i === 0
-                  ? "col-span-full rounded-3xl bg-(--tp-accent-wash) p-5 md:p-8"
-                  : block.kind === "calendar"
-                    ? "col-span-full"
-                    : "")
-              }
-            >
-              <h3>{labels[block.source]}</h3>
+            <div className="dash-block" data-kind={block.kind} key={i + block.source}>
+              <h3>
+                {block.kind === "progress" && block.source === "week"
+                  ? gallery.weekProgress
+                  : block.kind === "progress" && block.source === "launch"
+                    ? gallery.launchProgress
+                    : block.kind === "checklist" && block.source === "late"
+                      ? gallery.lateTasks
+                      : block.kind === "chart" && block.source === "minutes"
+                        ? gallery.dailyFocus
+                        : labels[block.source]}
+              </h3>
               {data[block.source].length ? (
                 <Contents block={block} items={data[block.source]} />
               ) : (
@@ -420,10 +413,26 @@ export function Dashboards({ children }: { children: ReactNode }) {
   }, [uid, client, mock, rev]);
   const saved = lib.boards.find((b) => b.id === selected);
   const current = saved?.definition ?? templates[Number(selected)] ?? templates[0];
-  const options = Object.fromEntries([
-    ...templates.map((d, i) => [String(i), d.name]),
-    ...lib.boards.map((b) => [b.id, b.definition.name]),
-  ]);
+  const choices = [...templates.map((d, i) => ({ id: String(i), definition: d })), ...lib.boards];
+  const index = Math.max(
+    0,
+    choices.findIndex((b) => b.id === selected)
+  );
+  const strip = useRef<HTMLDivElement>(null);
+  const [count, resize] = useState(1);
+  useEffect(() => {
+    const node = strip.current;
+    if (!node || !extra || edit) return;
+    const observer = new ResizeObserver(([entry]) =>
+      resize(Math.min(3, Math.max(1, Math.floor(entry.contentRect.width / 270))))
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [extra, edit]);
+  const start = Math.min(Math.floor(index / count) * count, choices.length - count);
+  function turn(by: number) {
+    select(choices[(index + by + choices.length) % choices.length].id);
+  }
   async function act(work: () => Promise<void>) {
     wait(true);
     warn(false);
@@ -487,8 +496,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     });
   }
   return (
-    <div className="grid min-w-0 gap-6" lang="en">
-      <h2>{w.title}</h2>
+    <div className="dashboards" lang="en">
       {error && (
         <div role="alert">
           {w.error} <Button onClick={() => refresh((n) => n + 1)}>{w.retry}</Button>
@@ -501,18 +509,37 @@ export function Dashboards({ children }: { children: ReactNode }) {
         <>
           {!edit && (
             <fieldset disabled={busy} className="grid min-w-0 gap-3">
-              <Select
-                label={w.choose}
-                items={options}
-                value={selected}
-                onChange={(e) => select(e.target.value)}
-              />
-              <div className="flex flex-wrap gap-2">
+              <div className="dash-switch">
+                <h2>{w.title}</h2>
+                <span>
+                  {index + 1} {gallery.of} {choices.length}
+                </span>
+                <Button aria-label={gallery.previous} onClick={() => turn(-1)}>
+                  <ChevronLeft />
+                </Button>
+                <Button aria-label={gallery.next} onClick={() => turn(1)}>
+                  <ChevronRight />
+                </Button>
+              </div>
+              <div className="dash-strip" ref={strip}>
+                {choices.slice(start, start + count).map(({ id, definition: d }) => (
+                  <Button key={id} aria-pressed={selected === id} onClick={() => select(id)}>
+                    <strong>
+                      {d.name}
+                      {selected === id && <Check aria-hidden="true" />}
+                    </strong>
+                    <span>{d.purpose}</span>
+                  </Button>
+                ))}
+              </div>
+              <div className="dash-tools">
                 <Button
+                  className="primary"
                   onClick={() =>
                     set({ current: { ...current, name: w.copied(current.name) }, past: [] })
                   }
                 >
+                  <Copy />
                   {w.copy}
                 </Button>
                 {saved ? (
@@ -521,7 +548,12 @@ export function Dashboards({ children }: { children: ReactNode }) {
                     <Button onClick={() => write("delete", saved)}>{w.delete}</Button>
                   </>
                 ) : (
-                  !mock && <Button onClick={suggest}>{w.coach}</Button>
+                  !mock && (
+                    <Button onClick={suggest}>
+                      <Sparkles />
+                      {w.coach}
+                    </Button>
+                  )
                 )}
                 {undo && (
                   <Button onClick={() => write(undo.op, undo.row, true)}>

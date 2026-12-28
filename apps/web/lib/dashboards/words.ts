@@ -186,3 +186,27 @@ export const accessWords = {
   review: "Review in Insights",
   pending: "Dashboard proposals",
 };
+
+export const gallery = {
+  next: "Next dashboard",
+  previous: "Previous dashboard",
+  today: "Today",
+  tomorrow: "Tomorrow",
+  of: "of",
+  weekProgress: "Week so far",
+  launchProgress: "Launch progress",
+  lateTasks: "Tasks to revisit",
+  dailyFocus: "Minutes by day",
+};
+export function dayWords(d: string, today: string) {
+  const away = (Date.parse(d) - Date.parse(today)) / 86400000;
+  if (away === 0) return gallery.today;
+  if (away === 1) return gallery.tomorrow;
+  const date = new Date(d);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    ...(away > 1 && away < 4
+      ? { weekday: "long" }
+      : { weekday: "short", day: "numeric", month: "long" }),
+  }).format(date);
+}
