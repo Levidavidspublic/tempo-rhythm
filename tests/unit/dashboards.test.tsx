@@ -20,3 +20,40 @@ test("moving and undo preserve the original order and name", () => {
   expect(moved.current.blocks[1]).toEqual(first);
   expect(revise(revise(revise(moved,{...board,name:"Changed"})))).toEqual(start);
 });
+
+import { templates } from "../../apps/web/lib/dashboards/words";
+import { collect, type Inputs } from "../../apps/web/lib/dashboards/data";
+import { calendar } from "../../apps/web/lib/insforge/flow/dates";
+const day="2026-12-28";
+const cal=calendar("UTC");
+const empty:Inputs={tasks:[],habits:[],habit_check_ins:[],notes:[],goals:[],focus_blocks:[],calendar_events:[],flow_items:[],agents:[],approvals:[],artifacts:[]};
+const base={_id:"a",createdAt:1,updatedAt:2};
+const full:Inputs={
+  tasks:[{...base,title:"Ship",status:"todo",priority:"low",projectName:"Launch",energy:"low",doOn:day,dueOn:"2026-12-27"}],
+  habits:[{...base,name:"Swim",cadence:"daily"}],
+  habit_check_ins:[{...base,habitId:"a",localDate:day,checkedAt:1,source:"today"}],
+  notes:[{...base,title:"Launch",pageType:"project",body:"Plan"},{...base,title:"Notes",body:"Read"}],
+  goals:[{...base,title:"Learn"}],focus_blocks:[{...base,label:null,taskId:null,startedAtMs:Date.parse(day),durationMs:600000}],
+  calendar_events:[{...base,title:"Meet",startDate:day,endDate:"2026-12-29"}],
+  flow_items:[{...base,title:"Why?",body:"Because",kind:"card",enabled:true}],
+  agents:[{who:{name:"Lee",kind:"job",id:"a",handle:null},state:"working",doing:"Writing",startedAt:null,since:null,last:null}],
+  approvals:[{text:"Send?",from:"Lee"}],artifacts:[{kind:"openui",program:'root = Text("Ready")',fallback:"Ready"}],
+};
+for (const d of templates) test(d.name+" with full, half and empty sources",()=>{
+  expect(checked(d)).toEqual(d);
+  const partial={...empty,tasks:full.tasks,notes:full.notes,habits:full.habits,agents:full.agents,flow_items:full.flow_items};
+  const populated=(rows:Inputs)=>{
+    const data=collect(rows,day,cal);
+    return d.blocks.filter(b=>data[b.source].length).length;
+  };
+  expect(populated(full)).toBe(d.blocks.length);
+  expect(populated(empty)).toBe(0);
+  expect(populated(partial)).toBeGreaterThan(0);
+  expect(populated(partial)).toBeLessThanOrEqual(d.blocks.length);
+});
+test("no invented chart points or unrelated launch tasks",()=>{
+  const data=collect({...full,tasks:full.tasks.map(t=>({...t,projectName:"Garden"}))},day,cal);
+  expect(data.minutes).toEqual([{text:day,value:10}]);
+  expect(data.launch).toEqual([]);
+  expect(templates[6].blocks[0].kind).toBe("needs");
+});
