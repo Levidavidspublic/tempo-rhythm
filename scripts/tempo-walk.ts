@@ -1,3 +1,4 @@
+import { firstUse, manualAccounts } from "./walk/first-words";
 // Run from the repo root with Bun 1.3.9. No persisted browser state or external credentials.
 //   bun scripts/tempo-walk.ts                              every step, at 1280 and 390
 //   TEMPO_WALK_AREAS=today,coach bun scripts/tempo-walk.ts  sign in, then only these areas' steps
@@ -16,7 +17,8 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
+walkAreas.push("first-words" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -32,6 +34,7 @@ export type AreaWalk = {
 	/** The signed-in tester, and an approved tester who must never see their data. */
 	user: { id: string; email: string };
 	other: { id: string; email: string };
+	signInManual: () => Promise<{ tab: Page; id: string }>;
 	signBackIn: (otherAccount?: boolean) => Promise<void>;
 	/** Opens a path and waits until the screen is ready. */
 	flow: (path: string) => Promise<void>;
@@ -189,6 +192,7 @@ const serviceFunctions = new Set([
 	"connect_tokens",
 	"connect_library",
 	"connect_needs_you",
+	"first_words",
 	"ai_budget",
 	"ai_key",
 	"chat_thread",
@@ -239,7 +243,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 	const errors: string[] = [];
 	const executed = new Set<string>();
 	const run = crypto.randomUUID();
-	for (const name of ["a", "b", "pending", "admin", "target"]) {
+	for (const name of ["a", "b", "pending", "admin", "target", ...manualAccounts]) {
 		const id = crypto.randomUUID();
 		const email = name + "-" + run + "@example.invalid";
 		users.set(name, { id, email, emailVerified: true });
@@ -570,6 +574,7 @@ const steps = wanted.length ? [
 	"sign-in",
 	"verify",
 	"login",
+	"first words",
 	"onboarding",
 	...areaSteps.map((s) => s.label),
 ] : [
@@ -581,6 +586,7 @@ const steps = wanted.length ? [
 	"verify",
 	"wrong code",
 	"login",
+	"first words",
 	"used code",
 	"onboarding",
 	"add task",
@@ -762,9 +768,16 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		beta,
 		user,
 		other,
+		async signInManual() {
+			const tester = "manual" + width;
+			const tab = await context();
+			await submit(tab, await request(tab, tester));
+			return { tab, id: server.users.get(tester)!.id };
+		},
 		async signBackIn(otherAccount = false) {
 			const tester = otherAccount ? (name === "a" ? "b" : "a") : name;
 			await submit(page, await request(page, tester));
+			await firstUse(page);
 			await ready();
 		},
 		flow,
@@ -784,7 +797,16 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 	};
 	async function runAreas() {
 		for (const { area: key, label, step: item } of areaSteps)
-			await step(label, () => item.run(area), ...(item.needs ?? []).map((need) => `${key}: ${need}`));
+			await step(
+				label,
+				async () => {
+					// A theme that was chosen on this device wins over the account's. Many steps set the account's theme in the
+					// database, so no step starts with the choice of an earlier one.
+					await page.evaluate(() => localStorage.removeItem("tempo-theme")).catch(() => {});
+					await item.run(area);
+				},
+				...(item.needs ?? []).map((need) => `${key}: ${need}`),
+			);
 	}
 	async function request(p: typeof page, user: string) {
 		const email = server.users.get(user)!.email;
@@ -868,6 +890,15 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		"login",
 		async () => {
 			await submit(page, code);
+			await step("first words", async () => {
+				await firstUse(page);
+				const receipts = await server.db`select version, accepted_at from first_words where user_id=${user.id}`;
+				assert.equal(receipts.length, 1);
+				assert(receipts[0].accepted_at);
+				await page.reload();
+				await page.locator(".tf[data-screen]").waitFor();
+				await expect(button("I understand")).toHaveCount(0);
+			});
 			await page.locator(".tf input[name=name]").waitFor();
 			assert(!server.inbox.has(server.users.get(name)!.email));
 		},

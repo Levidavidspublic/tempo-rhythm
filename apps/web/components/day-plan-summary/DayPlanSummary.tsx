@@ -87,7 +87,7 @@ export function DayPlanSummary() {
 
   return (
     <section
-      className="rounded-3xl border border-border/80 bg-card/90 p-6 shadow-[0_10px_30px_rgba(26,25,23,0.08)]"
+      className="rounded-3xl border border-border/80 bg-card/90 p-6 shadow-[0_10px_30px_color-mix(in_srgb,_var(--tp-shade)_8%,_transparent)]"
       aria-labelledby="day-plan-summary-heading"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">

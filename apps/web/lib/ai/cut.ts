@@ -80,13 +80,18 @@ export function wholeSentences(answer: string): string {
   const ends = lineEnds(text);
   let end = 0;
   for (const hit of read.matchAll(/(?:(?<!^[ \t]*\d{1,3})[.!?…]["”')*\]_]*(?=\s|$)|(?:```|~~~)(?=\s*$)|\n)/gm)) if (hit[0] === "\n" ? ends.has(hit.index) : hit[0][0] !== "." || endsAt(read, hit.index)) end = hit.index + hit[0].length;
-  let out = (text === answer ? text.slice(0, end) : text).trimEnd();
-  // A title, a bare number, or "Here is the list:" with nothing under it says nothing.
-  for (let before = ""; before !== out; ) {
-    before = out;
-    out = out.replace(/(?:^|\n)[ \t>]*(?:#[^\n]*|(?:\d{1,3}[.)]|[-*+•–—])?(?:[ \t]*\[[ xX]?\])?)$/, "").replace(/(?:^|(?<=[.!?…]\s)|(?<=\n))[^\n.!?…]*:$/, "").trimEnd();
+  // Drop trailing empty items and titles, examining only the last remaining line.
+  const lines = (text === answer ? text.slice(0, end) : text).split("\n");
+  const emptyItem = /^[ \t>]*(?:#[^\n]*|(?:\d{1,3}[.)]|[-*+•–—])?(?:[ \t]*\[[ xX]?\])?)$/;
+  while (lines.length) {
+    const last = lines.pop()!.trimEnd();
+    if (emptyItem.test(last)) continue;
+    const words = last.replace(/(?:^|(?<=[.!?…]\s))[^.!?…]*:$/, "").trimEnd();
+    if (words !== last && emptyItem.test(words)) continue;
+    lines.push(words);
+    break;
   }
-  return out;
+  return lines.join("\n");
 }
 
 /** For an answer with no words at all. Nothing is remembered from it. */

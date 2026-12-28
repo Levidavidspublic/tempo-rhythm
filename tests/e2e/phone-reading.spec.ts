@@ -7,7 +7,7 @@ test("invalid email has a visible description until corrected", async ({ page })
   const email = page.getByRole("textbox", { name: "Email" });
   await email.fill("invalid");
   await email.press("Enter");
-  const hint = page.locator(".tp-auth-card [role=alert]");
+  const hint = page.locator("form").filter({ has: email }).getByRole("alert");
   await expect(hint).toBeVisible();
   await expect(hint).toContainText("email address");
   await expect(email).toHaveAccessibleDescription(await hint.innerText());

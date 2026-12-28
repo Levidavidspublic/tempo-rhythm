@@ -1,3 +1,4 @@
+import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -215,9 +216,11 @@ const root=createRoot(document.getElementById('app'));window.__kb59.unmountRoot=
     await expect(page.locator("#pref-coach-web-search")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("html")).toHaveAttribute("data-theme", options.theme ?? "light");
+    const ground = (options.theme === "dark" ? tempoWaveColorsDark : tempoWaveColors).ground;
+    const channels = [1, 3, 5].map((i) => Number.parseInt(ground.slice(i, i + 2), 16));
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
-      .toBe(options.theme === "dark" ? "rgb(22, 20, 18)" : "rgb(243, 238, 228)");
+      .toBe(`rgb(${channels.join(", ")})`);
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
