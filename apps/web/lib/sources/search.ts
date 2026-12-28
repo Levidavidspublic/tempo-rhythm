@@ -281,7 +281,7 @@ export function finishAnswer(
       const there = refs?.filter((ref) => known.has(ref));
       return !refs || there?.length === refs.length ? tag : there?.length ? `[${there.join(", ")}]` : "";
     })
-    .replace(/[ \t]+([.,!?])/g, "$1")
+    .replace(/(?<![ \t])[ \t]+([.,!?])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
   const line = unreadLine(ctx.failed);

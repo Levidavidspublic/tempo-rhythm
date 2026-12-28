@@ -21,6 +21,14 @@ const result = await build({
           import {LiveFlow} from "../../apps/web/components/flow/Auth";
           import {LocaleProvider} from "../../apps/web/components/providers/LocaleProvider";
           import {ThemeProvider} from "../../apps/web/components/providers/ThemeProvider";
+          const original = window.fetch;
+          window.fetch = (url, init) => {
+            if (url === "/api/flow/coach") {
+              const { op, owner, version } = JSON.parse(init.body);
+              if (op === "first_words") return Promise.resolve(Response.json({ owner, version, allowed: true }));
+            }
+            return original(url, init);
+          };
           createRoot(document.body).render(
             <ThemeProvider><LocaleProvider><LiveFlow path="/settings" /></LocaleProvider></ThemeProvider>
           );

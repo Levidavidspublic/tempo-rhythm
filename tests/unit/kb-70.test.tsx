@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -167,7 +168,7 @@ render();`);
       const builtCss = bundle.outputs.find((file) => file.path.endsWith(".css"));
       if (!js || !builtCss) throw new Error("KB-70 fixture requires JS and CSS");
       const base = await Promise.all(["docs/design/v3/tokens.css", "docs/design/v3/tempo.css", "apps/web/app/v3/you.css"].map((path) => Bun.file(path).text()));
-      const css = `${base.join("\n").replace(/@import url\([^;]+;/g, "")}\n${await builtCss.text()}`;
+      const css = `${waveFixtureColours(base.join("\n")).replace(/@import url\([^;]+;/g, "")}\n${await builtCss.text()}`;
       server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
         const path = new URL(req.url).pathname;
         if (path === "/fixture.js") return new Response(js, { headers: { "content-type": "text/javascript" } });

@@ -711,4 +711,59 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  {
+    name: "Find keeps screens first while tasks and pages load and after a failed read",
+    async run({ page, width, user, rows, navigate, flow }) {
+      const title = "Paper lantern " + width;
+      const task = "Pack crayons " + width;
+      const [note] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+        values(${user.id},${title},'Blue tissue',1,1) returning id`;
+      await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        values(${user.id},${task},'todo','low',1,2)`;
+      await flow("study");
+      const input = page.locator("[cmdk-input]");
+      const selected = page.locator("[cmdk-item][aria-selected=true]");
+      const notes = "**/api/database/records/notes*";
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route(notes, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        await held;
+        // An unreadable reply, confined to this tab.
+        await route.fulfill({ json: { unavailable: true } });
+      });
+      try {
+        await page.keyboard.press("Control+k");
+        await expect(input).toBeFocused();
+        await input.fill("pa");
+        await expect(selected).toHaveText("Pages");
+        await expect(page.getByText("Finding tasks and pages…")).toBeVisible();
+        release();
+        await expect(page.getByText("Tasks and pages could not load.")).toBeVisible();
+        await expect(selected).toHaveText("Pages");
+        await input.press("Enter");
+        await expect(page).toHaveURL(/\/notes$/);
+      } finally {
+        release();
+        await page.unroute(notes);
+      }
+      await page.locator(".content > fieldset").waitFor();
+      await page.keyboard.press("Control+k");
+      await expect(input).toHaveValue("");
+      await input.fill("pa");
+      await expect(page.getByRole("option", { name: title + " Page" })).toBeVisible();
+      await expect(page.getByRole("option", { name: task + " Task" })).toBeVisible();
+      await expect(page.locator("[cmdk-item]").first()).toHaveText("Pages");
+      await input.fill("blue tissue");
+      await expect(selected).toContainText(title);
+      await input.press("Enter");
+      await expect(page).toHaveURL(new RegExp("/notes/" + note.id + "$"));
+      await page.locator(".content > fieldset").waitFor();
+      for (const screen of ["command", "empty", "insights", "modules", "study", "search"] as const)
+        await navigate(screen);
+      await page.locator(".content input[type=search]").fill("Pack crayons");
+      await page.locator(".content .result").filter({ hasText: task }).click();
+      await expect(page).toHaveURL(/\/tasks$/);
+    },
+  },
 ];

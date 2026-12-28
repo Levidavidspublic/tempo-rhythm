@@ -3,6 +3,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
+import { firstUse } from "../../scripts/walk/first-words";
 import { fixture } from "./flow-insforge";
 import { exercisePlan } from "./flow-plan";
 import { checkFacade } from "./flow-facade";
@@ -67,6 +68,7 @@ async function login(name: string, lang = "en") {
 		await page.locator("input[type=email]").waitFor();
 		return;
 	}
+	await firstUse(page);
 	await page.locator(".tf input[name=name]").fill("Owner " + name);
 	await expect(page.locator(".tf :is([name=locale], [data-name=locale])")).toHaveCount(0);
 	await page.locator(".tf button[type=submit]").click();

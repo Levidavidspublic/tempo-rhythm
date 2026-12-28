@@ -1105,8 +1105,14 @@ describe("behind a private forwarder", () => {
 
   test("sign-in with the inbox code ends on Today", async () => {
     const inbox = makeInbox(four);
+    let accepted = false;
     const app = async (req: Request) => {
       const { pathname } = new URL(req.url);
+      if (pathname === "/api/flow/coach" && req.headers.get("cookie")?.includes(token)) {
+        const { op, version } = await req.json();
+        if (op === "accept_first_words") accepted = true;
+        return Response.json({ allowed: accepted, owner: user.id, version });
+      }
       if (pathname === "/_next/static/chunks/today.js") return js(bundle);
       if (pathname === "/today") return html('<div id="root"></div><script type="module" src="/_next/static/chunks/today.js"></script>');
       // The app's server does these two. The browser never sends them to InsForge.
@@ -1149,6 +1155,7 @@ describe("behind a private forwarder", () => {
       const code = await mail.locator("li").filter({ hasText: user.email }).locator("strong").innerText();
       await page.locator("[name=code]").fill(code);
       await page.getByRole("button", { name: "Verify code" }).click();
+      await page.getByRole("button", { name: "I understand", exact: true }).click();
       const today = page.locator(".tf[data-screen=today]");
       const closed = page.getByText("We couldn’t verify access.");
       await today.or(closed).first().waitFor();

@@ -380,15 +380,19 @@ test("the meter never passes what it did not measure", async ({ page }) => {
   expect(clear?.contrast).toBeGreaterThan(15);
 });
 
-test("the front page has the seal mark, an indigo button and one way to sign up", async ({ page }) => {
-  await page.goto("/");
-  const colors = await page.evaluate(() => ({
-    mark: getComputedStyle(document.querySelector("header a svg rect") as Element).fill,
-    button: getComputedStyle(document.querySelector('main a[href="/sign-up"]') as Element).backgroundColor,
-  }));
-  expect(colors).toEqual({ mark: "rgb(179, 54, 43)", button: "rgb(31, 58, 95)" });
-  await expect(page.locator('header a[href="/sign-up"]')).toHaveCount(0);
-  await expect(page.locator('header a[href="/sign-in"]')).toBeVisible();
+test("the front page has a white tile, indigo mark and one way to sign up", async ({ page }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/");
+    const mark = page.locator("header a svg").first();
+    await expect(mark.locator("rect").first()).toHaveCSS("fill", "rgb(255, 255, 255)");
+    await expect(mark.locator("path").first()).toHaveCSS("fill", "rgb(31, 78, 140)");
+    const join = page.locator('main a[href="/sign-up"]').first();
+    await expect(join).toHaveCSS("background-color", colorScheme === "light" ? "rgb(31, 78, 140)" : "rgb(156, 200, 238)");
+    await expect(join).toHaveCSS("border-top-width", "0px");
+    await expect(page.locator('header a[href="/sign-up"]')).toHaveCount(0);
+    await expect(page.locator('header a[href="/sign-in"]')).toBeVisible();
+  }
 });
 
 test("the front page's header is one row on a phone, and the page is short", async ({ page }) => {

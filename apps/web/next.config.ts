@@ -49,6 +49,11 @@ const nextConfig: NextConfig = {
   webpack(config) {
     // Allow webpack to resolve files from the workspace root (shared convex/)
     config.resolve.roots = [workspaceRoot, ...(config.resolve.roots ?? [])];
+    config.module.rules.push({
+      test: /\.md$/,
+      include: path.join(workspaceRoot, "docs/guide") + path.sep,
+      type: "asset/source",
+    });
     return config;
   },
 };

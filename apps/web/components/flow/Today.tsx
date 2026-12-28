@@ -1,3 +1,4 @@
+import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
@@ -114,7 +115,10 @@ function FirstStep({ taskId, title, saved, remember }: {
         <Button className="primary" onClick={() => {
           if (!focus) setFocus({ taskId, label: firstStep, startedAt: Date.now(), pausedAt: null, pausedMs: 0 });
           go("tracking");
-        }}>{focus ? "Open current timer" : "Start"}</Button>
+        }}>
+          {!focus && <Play aria-hidden="true" size={18} fill="currentColor" />}
+          {focus ? "Open current timer" : "Start"}
+        </Button>
         {!mock && (
           <Button ref={stuck} className="link" disabled={asking} onClick={ask}>{asking ? "Finding a step…" : "I'm stuck"}</Button>
         )}
@@ -242,6 +246,7 @@ export function Today() {
       finished={() => strike((old) => [...old, task._id])}>
       {task === next && (
         <>
+          <div className="coach-says"><p>{word}</p></div>
           {step(task)}
           {task.description && <p dir="auto" className="quiet today-facts">{task.description}</p>}
         </>
@@ -300,7 +305,7 @@ export function Today() {
     <>
       <div className="today-main">
         {mood}
-        <CoachSays resting={!next}>{word}</CoachSays>
+        {!next && <CoachSays resting>{word}</CoachSays>}
         {asked && (
           <p className="quiet">
             This is your full day.{" "}
@@ -311,7 +316,7 @@ export function Today() {
           </p>
         )}
         <section className="today-three">
-          <h2>Three things today</h2>
+          <h2 className={next ? "sr-only" : undefined}>Three things today</h2>
           {three.length > 0 && <ul className="today-list">{three.map(line)}</ul>}
           {fresh.length > 0 && (
             <ul className="today-list today-fresh">

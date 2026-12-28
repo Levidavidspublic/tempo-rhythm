@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EntryWave } from "./EntryWave";
 import "./access.css";
 
 export function AccessSheet({
@@ -18,7 +19,7 @@ export function AccessSheet({
   children: ReactNode;
 }) {
   return (
-    <div className="access flex min-h-dvh flex-col items-start gap-4 p-3 text-foreground">
+    <div className="access">
       <Button variant="ghost" size="touch" asChild>
         <a href="/">
           <span className="access-mark" aria-hidden="true" />
@@ -26,16 +27,16 @@ export function AccessSheet({
         </a>
       </Button>
       <Card
-        className="access-sheet wrap-anywhere shadow-float"
+        className="access-sheet wrap-anywhere"
         data-component="AuthCard"
         data-testid={waiting ? "approval-waiting" : undefined}
       >
-        <h1 className="font-serif text-3xl font-medium md:text-4xl">{title}</h1>
-        <div className="access-note">
-          <span className="access-mascot" aria-hidden="true" />
-          <div className="font-serif text-xl leading-snug md:text-2xl">{guidance}</div>
+        <div className="access-intro">
+          <h1>{title}</h1>
+          <div className="access-note">{guidance}</div>
+          <EntryWave />
         </div>
-        <div className="grid min-w-0 gap-4">{children}</div>
+        <div className="access-actions grid min-w-0 gap-4">{children}</div>
       </Card>
     </div>
   );

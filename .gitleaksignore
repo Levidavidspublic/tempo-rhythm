@@ -2,3 +2,12 @@
 # reference with an empty password) in the dispatch router; later commits pass the key via curl -K.
 # Exactly one fingerprint; every other finding still fails the scan.
 a4c9aea180e5eee81ab02d64fdbbe44b561140db:.github/workflows/dispatch-router.yml:curl-auth-user:147
+
+# False positive, not a secret: docs/specs/tempo-wave/access.md line 4 is a factory STATUS line of the
+# form `branch: wave2/tempo-access  head: <40-char git commit SHA> (code; the commit that updates this
+# file follows it)`. gitleaks' generic-api-key rule matches the 40-hex SHA (entropy ~3.67); it is a git
+# commit id in a tracking doc, not a credential. Three exact fingerprints only; every other finding still
+# fails the scan.
+ec9bc1badfb1cb49a1307b0f8ddb668826e4dc0e:docs/specs/tempo-wave/access.md:generic-api-key:4
+c2116a8bbacf2e7196c260901ee76b28921030b6:docs/specs/tempo-wave/access.md:generic-api-key:4
+31f6daa81c61b86bd836352b3412af5429b9477a:docs/specs/tempo-wave/access.md:generic-api-key:4

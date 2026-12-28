@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import {
 	afterAll,
 	afterEach,
@@ -93,14 +94,14 @@ beforeAll(async () => {
 		},
 	);
 	const script = await readFile(join(directory, "bundle.js"));
-	const css = (
+	const css = waveFixtureColours((
 		await Promise.all(
 			["docs/design/v3/tokens.css", "apps/web/app/tempo.css"].map((file) =>
 				readFile(join(root, file), "utf8"),
 			),
 		)
 	)
-		.join("\n")
+		.join("\n"))
 		.replace(/^@import[^\n]*\n/gm, "");
 	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>${css}

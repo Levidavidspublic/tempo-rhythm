@@ -16,8 +16,8 @@ export function RoomFace({ handle, human }: { handle?: string | null; human?: bo
         human
           ? { background: "var(--tp-sakura-chip)", color: "var(--tp-on-sakura-chip)" }
           : {
-              background: "linear-gradient(var(--tp-wood), var(--tp-wood-dark))",
-              color: "light-dark(var(--tp-ink), var(--tp-ground))",
+              background: "linear-gradient(var(--tp-hover), var(--tp-accent-wash))",
+              color: "var(--tp-ink)",
             }
       }
       className={

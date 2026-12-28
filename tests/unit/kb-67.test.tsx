@@ -1,3 +1,4 @@
+import { waveFixtureColours } from "../../scripts/sync-colours";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -137,14 +138,14 @@ async function buildFixture() {
       built.outputs.filter((file) => file.path.endsWith(".css")).map((file) => file.text())
     )
   ).join("\n");
-  const baseCss = (
+  const baseCss = waveFixtureColours((
     await Promise.all(
       ["docs/design/v3/tokens.css", "apps/web/app/tempo.css", "apps/web/app/v3/you.css"].map(
         (file) => readFile(join(root, file), "utf8")
       )
     )
   )
-    .join("\n")
+    .join("\n"))
     .replace(/@import url\([^;]+;\s*/g, "");
   const snapshot = join(root, "work/kb67-before-source.tsx");
   if (existsSync(snapshot)) {

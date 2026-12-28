@@ -22,6 +22,9 @@ export function useBetaAccess() {
   return useContext(BetaAccess);
 }
 
+import { Suspense } from "react";
+import { EntryFrame } from "@/components/auth/EntryFrame";
+
 // Load Flow only on the beta surface. Public pages retain the OTP and admission UI.
 const FlowEntry = lazy(async () => ({
   default: (await import("@/components/flow/Auth")).LiveFlow,
@@ -32,6 +35,12 @@ export function BetaEntry({ access, children }: { access: string; children: Reac
   return createElement(
     BetaAccess.Provider,
     { value: access },
-    betaRoute(path) ? createElement(FlowEntry, { path }) : children
+    betaRoute(path)
+      ? createElement(
+          Suspense,
+          { fallback: createElement(EntryFrame, { path }) },
+          createElement(FlowEntry, { path })
+        )
+      : children
   );
 }

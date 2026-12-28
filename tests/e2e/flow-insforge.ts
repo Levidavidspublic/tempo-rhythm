@@ -11,6 +11,7 @@ const serviceFunctions = new Set([
 	"connect_tokens",
 	"connect_library",
 	"connect_needs_you",
+	"first_words",
 	"ai_budget",
 	"ai_key",
 	"chat_thread",

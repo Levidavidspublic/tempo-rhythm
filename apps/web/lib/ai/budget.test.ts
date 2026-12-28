@@ -1,3 +1,5 @@
+import { acknowledgedAccounts } from "../../../../tests/unit/first-words-fixture";
+acknowledgedAccounts();
 import { describe, expect, mock, test } from "bun:test";
 import {
   BUDGET_USED_UP,

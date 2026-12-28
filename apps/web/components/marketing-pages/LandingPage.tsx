@@ -4,6 +4,7 @@ import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./front.css";
 import "./night.css";
 import {
+  ArrowRight,
   BellRing,
   Compass,
   Inbox,
@@ -22,10 +23,11 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { getLandingCopy, type SampleLine } from "@/lib/landing-copy";
 import { Mark } from "./Mark";
+import { Wave } from "./Wave";
 
 /**
  * The landing page's body (apps/web/app/page.tsx), in the approved look.
- * English text and metadata come from lib/landing-copy.ts.
+ * The invitation follows the front drawing. Shared copy and metadata live in lib/landing-copy.ts.
  */
 
 const CONTACT_EMAIL = "amit@tempoflow.app";
@@ -65,15 +67,26 @@ function Sample({ kind, text, done }: SampleLine) {
   );
 }
 
+function Hills() {
+  return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 900 226">
+      <path fill="var(--tp-water, var(--tp-wave-light))" d="M0 165Q65 159 122 149L174 129 211 122 254 108 272 108 317 77 336 71 377 45 390 48 413 25 430 21 443 7 456 11 507 37 540 48 565 43 620 59 654 54 695 25 780 24 900 106 900 197 0 197Z"/>
+      <path fill="var(--tp-wave, var(--tp-wave-wash))" d="M0 181L180 163 226 145 258 145 331 119 345 123 403 91 431 89 458 75 486 80 508 77 538 91 616 103 788 49 900 139V205H0Z"/>
+      <path fill="var(--tp-indigo, var(--tp-accent))" d="M0 190L313 167 390 150 453 144 464 135 491 137 594 113 648 115 684 89 728 84 749 66 834 91 900 97V225H0Z"/>
+      <path fill="var(--tp-mist, var(--tp-accent-wash))" d="M0 163L295 158 115 169 274 166 75 178H0ZM238 122L436 108 374 116 419 118 226 127ZM503 71L785 62 659 52 799 48 900 47 900 73ZM225 149L614 130 462 144 499 145 378 151ZM135 184L553 170 355 185Z"/>
+    </svg>
+  );
+}
+
 export function LandingPage() {
   const { lang, dir } = useLocale();
   const { nav, hero, features, coach, letter, pricing, footer } = getLandingCopy(lang);
 
   return (
-    <div className="front" data-tempo-flow="" dir={dir} lang={lang}>
+    <div className="front front-home" data-tempo-flow="" dir={dir} lang={lang}>
       <header className="front-wrap front-head">
         <Link href="/" className="front-brand" aria-label={nav.home}>
-          <Mark />
+          <Mark size={42} />
           Tempo Flow
         </Link>
         <nav className="front-links" aria-label={nav.label}>
@@ -97,22 +110,36 @@ export function LandingPage() {
       </header>
 
       <main>
-        <section className="front-wrap front-hero">
-          <div>
-            <p className="front-quiet">{hero.badge}</p>
-            <h1>
-              {hero.titleStart}
-              <em>{hero.titleEmphasis}</em>
-              {hero.titleEnd}
-            </h1>
-            <p className="front-lede">{hero.lede}</p>
-            <div className="front-try">
-              <Button asChild size="touch" className="px-6 py-3">
-                <Link href="/sign-up">{nav.join}</Link>
-              </Button>
-              <p className="front-quiet">{hero.note}</p>
+        <section className="front-hero">
+          <div className="front-scene" aria-hidden="true">
+            <div className="front-hills">
+              <Hills />
             </div>
+            <Wave className="front-print" />
           </div>
+          <div className="front-invitation">
+            <p className="front-eyebrow">{pricing.title}</p>
+            <h1>
+              Less to hold <br />
+              <em>in your head.</em>
+            </h1>
+            <p>Tempo Flow is a planner and coach for adults with ADHD, autism or learning disabilities.</p>
+            <p>
+              Type everything that’s on your mind. Tempo turns it into tasks, events and notes, and helps you start
+              with one small step.
+            </p>
+            <Button asChild size="touch">
+              <Link href="/sign-up">
+                {nav.join}
+                <ArrowRight size={23} strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+            </Button>
+            <p className="front-aside">No card and no password.</p>
+          </div>
+        </section>
+
+        <div className="front-wrap front-example">
+          <p>Nothing goes on your list until you say yes.</p>
           <div className="front-desk">
             <div className="front-sheet">
               <p className="front-quiet">{hero.dumpLabel}</p>
@@ -143,9 +170,7 @@ export function LandingPage() {
               </div>
             </div>
           </div>
-        </section>
-
-        <div className="front-hills" aria-hidden="true" />
+        </div>
 
         <section id="features" className="front-wrap front-section">
           <h2>{features.title}</h2>
@@ -221,6 +246,7 @@ export function LandingPage() {
           <div>
             <h2>{pricing.title}</h2>
             <p className="front-lede">{pricing.lede}</p>
+            <p>Use it in the browser on a laptop or a phone.</p>
             <Button asChild size="touch" className="mt-6 px-6 py-3">
               <Link href="/sign-up">{pricing.cta}</Link>
             </Button>

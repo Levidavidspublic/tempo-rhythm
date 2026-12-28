@@ -635,6 +635,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
           <Find
             key={dialog}
             list={entries(mock, !!account.access?.isAdmin)}
+            workspace={{ client, uid, go }}
             email={account.user.email}
             mailbox={dialog === "mailbox"}
             choose={choose}

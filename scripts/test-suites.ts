@@ -27,6 +27,7 @@ const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.te
 
 // Browser suites that live beside their component. Bun does not discover the .browser.ts name, so list them.
 const COMPONENT_BROWSER_SUITES = [
+  "./apps/web/components/flow/Explore.browser.ts",
   "./apps/web/components/flow/ProposalCard.browser.ts",
   "./apps/web/components/flow/drafts.browser.ts",
   "./apps/web/components/flow/planner-forms.browser.ts",

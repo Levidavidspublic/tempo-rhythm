@@ -1,5 +1,6 @@
 "use client";
 
+import { TERMS } from "@/lib/first-words";
 import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -50,6 +51,7 @@ const CHROME: Record<
 
 /** The text with the contact address as a mail link, kept left to right. */
 function withEmail(text: string): ReactNode {
+  if (text === TERMS) return <a href="https://deepinfra.com/terms" className="underline" target="_blank" rel="noopener noreferrer">{text}</a>;
   const at = text.indexOf(CONTACT_EMAIL);
   if (at < 0) return text;
   return (

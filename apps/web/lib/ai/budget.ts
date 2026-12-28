@@ -2,6 +2,7 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
+import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
 import { HELP_MARK, markOf, MarkError, stampDose } from "./dose-lines";
@@ -43,6 +44,8 @@ export type UsageRow = {
 /** `ok: false` means there is no room left today, on the site or for an agent account. `hold` is the money set aside. */
 export type Room = { ok: boolean; hold: string | null };
 export type Ledger = {
+  /** The offline budget proof has a synthetic account as well as a synthetic balance. */
+  readReceipt?: (u: string) => Promise<Record<string, unknown>>;
   spentToday(app: string): Promise<number>;
   /** `estimate` is for the fake model: check the agent account's own limit and record, in one step. */
   record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
@@ -201,7 +204,26 @@ function unmarked(out: ChatOutput): ChatOutput {
 
 /** Every prompt passes here, so here is the one wall: a model does not see a medicine (dose.ts). */
 export async function chatWithBudget(given: ChatInput, options: BudgetOptions): Promise<ChatOutput> {
-  const input: ChatInput = options.keepsMedicine ? given : { ...given, get messages() { return withoutMedicineIn(given.messages); } };
+  const receipt = await allowed(given.userId, options.ledger.readReceipt).catch(() => null);
+  if (receipt === null) throw new ProviderError("unavailable");
+  if (!receipt) throw new NoticeRequired();
+  // Read the caller's current messages each time. Reuse this call's filtered
+  // snapshot only while the messages are unchanged, including across awaits.
+  let snapshot: ChatInput["messages"] = [];
+  let filtered: ChatInput["messages"] | undefined;
+  const input: ChatInput = options.keepsMedicine ? given : {
+    ...given,
+    get messages() {
+      const current = given.messages;
+      if (!filtered || snapshot.length !== current.length || snapshot.some((m, i) =>
+        m.role !== current[i].role || m.content !== current[i].content || m.own !== current[i].own || m.picture !== current[i].picture
+      )) {
+        snapshot = current.map(m => ({ ...m }));
+        filtered = withoutMedicineIn(snapshot);
+      }
+      return filtered;
+    },
+  };
   const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";

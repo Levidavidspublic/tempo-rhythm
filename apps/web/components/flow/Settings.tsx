@@ -1,3 +1,4 @@
+import { ReturnToNotice } from "./FirstWords";
 import { DeleteAccount } from "./DeleteAccount";
 import { Skills } from "./Skills";
 import { Executor } from "./Executor";
@@ -73,6 +74,7 @@ function Preferences() {
           }}
           defaultValue={prefs.theme}
         />
+        <p className="quiet">This device keeps its own theme.</p>
         <Select
           name="week"
           label="Week starts on"
@@ -205,6 +207,7 @@ export function Settings() {
             </p>
           ) : (
             <>
+              <ReturnToNotice />
               <a href="/privacy">Privacy policy</a>
               <a href="/terms">Terms</a>
             </>

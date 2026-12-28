@@ -98,6 +98,63 @@ export const tempoV3ColorsDark = {
   glassSolid: "#24211D",
 } as const satisfies Record<keyof typeof tempoV3Colors, string>;
 
+/** Active web and phone palette from globals.css.
+ * Earlier exports remain frozen for apps/mobile. Refresh with bun scripts/sync-colours.ts --write. */
+export const tempoWaveColors = {
+  ground: "#F3F8FC",
+  paper: "#FFFFFF",
+  sunken: "#E3EDF6",
+  hover: "#E8F1F9",
+  ink: "#10233F",
+  inkMuted: "#3F5877",
+  inkSubtle: "#4F6886",
+  line: "#D3E0EC",
+  lineStrong: "#A9BFD5",
+  lineControl: "#6481A0",
+  accent: "#1F4E8C",
+  onAccent: "#FFFFFF",
+  accentWash: "#DCEAF5",
+  done: "#2A6650",
+  doneWash: "#DFEFE9",
+  info: "#2A5F96",
+  infoWash: "#DCEAF5",
+  caution: "#735200",
+  cautionWash: "#F5EDD2",
+  danger: "#A3262E",
+  dangerWash: "#F8E1E3",
+  glassSolid: "#FFFFFF",
+} as const;
+
+export const tempoWaveColorsDark = {
+  ground: "#0A182B",
+  paper: "#12263F",
+  sunken: "#071220",
+  hover: "#1A3352",
+  ink: "#EAF3FB",
+  inkMuted: "#A9C3DD",
+  inkSubtle: "#93AEC9",
+  line: "#27436A",
+  lineStrong: "#3F6190",
+  lineControl: "#6F93BC",
+  accent: "#9CC8EE",
+  onAccent: "#0A182B",
+  accentWash: "#1B3A5F",
+  done: "#8FD0B5",
+  doneWash: "#12362F",
+  info: "#9CC8EE",
+  infoWash: "#1B3A5F",
+  caution: "#E3C56B",
+  cautionWash: "#33301A",
+  danger: "#F2A0A6",
+  dangerWash: "#3E1F2B",
+  glassSolid: "#12263F",
+} as const satisfies Record<keyof typeof tempoWaveColors, string>;
+
+/** SVG colour matrix rows. The caller retains the original alpha row. */
+export function wavePigment(hex: string) {
+  return [1, 3, 5].map(i => "0 0 0 0 " + (Number.parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(5)).join("  ");
+}
+
 export const tempoFonts = {
   serif: "Newsreader",
   sans: "Inter",

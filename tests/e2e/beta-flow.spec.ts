@@ -18,21 +18,66 @@ test("switching accounts discards the previous workspace and ignores late restor
   page.on("pageerror", (e) => errors.push(e.message));
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
+  await page.evaluate(() => {
+    const original = window.fetch;
+    const workspaceReads = { gone_ticket: 0, needs_you: 0 };
+    Object.assign(window, { workspaceReads });
+    window.fetch = (url, init) => {
+      if (init?.method === "POST") {
+        if (url === "/api/flow/access" && init.body === JSON.stringify({ op: "gone_ticket" })) {
+          workspaceReads.gone_ticket++;
+          return Promise.resolve(Response.json({}));
+        }
+        if (url === "/api/rooms" && init.body === JSON.stringify({ op: "needs_you" })) {
+          workspaceReads.needs_you++;
+          return Promise.resolve(Response.json({ items: [] }));
+        }
+      }
+      return original(url, init);
+    };
+  });
   await page.addScriptTag({
     content: "window.process={env:{}};" + bundle,
   });
-  await page.getByText("Alice@example.com").waitFor();
-  await page.evaluate("void window.switchOwner()");
-  await page.getByText("Alice@example.com").waitFor({ state: "hidden" });
-  await page.evaluate("void window.switchOwner()");
-  await page.getByText("Bea@example.com").waitFor();
-  await page.evaluate("window.late()");
-  await page.evaluate(
+  const paint = () => page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   );
+  const alice = page.getByText("Alice@example.com");
+  await alice.waitFor();
+  // Both accounts are admins, so track the button's identity across the switch.
+  const adminName = "Approvals and agent account";
+  const admin = page.getByRole("button", { name: adminName, exact: true });
+  expect(await admin.isVisible()).toBe(true);
+  const aliceAdmin = await admin.elementHandle();
+  // The first notification starts a recheck without confirming a new owner.
+  await page.evaluate("void window.switchOwner()");
+  expect(await page.evaluate("typeof window.late")).toBe("function");
+  await paint();
+  expect(await alice.isVisible()).toBe(true);
+  expect(await aliceAdmin.isVisible()).toBe(true);
+  expect(await page.evaluate("window.workspaceReads")).toEqual({ gone_ticket: 1, needs_you: 1 });
+
+  await page.evaluate("void window.switchOwner()");
+  const firstBea = await page.waitForFunction((previous) => {
+    const text = document.body.innerText;
+    return text.includes("Bea@example.com") && { text, aliceConnected: previous.isConnected };
+  }, aliceAdmin);
+  expect(await firstBea.jsonValue()).toEqual({
+    text: expect.not.stringContaining("Alice"),
+    aliceConnected: false,
+  });
+  await page.getByText("Bea@example.com").waitFor();
+  expect(await admin.isVisible()).toBe(true);
+  const beaAdmin = await admin.elementHandle();
+  await page.evaluate("window.late()");
+  await paint();
   const text = await page.locator("body").innerText();
   expect(text).toContain("Bea@example.com");
-  expect(text).not.toMatch(/Alice|Practice|Plan and billing|Approvals/);
+  expect(text).not.toMatch(/Alice|Practice|Plan and billing/);
+  expect(text.match(/Approvals[^\n]*/g)).toEqual([adminName]);
+  expect(await admin.isVisible()).toBe(true);
+  expect(await admin.evaluate((button, original) => button === original, beaAdmin)).toBe(true);
+  expect(await page.evaluate("window.workspaceReads")).toEqual({ gone_ticket: 2, needs_you: 2 });
   expect(errors).toEqual([]);
   expect(requests).toEqual([]);
   console.log("PASS beta-flow.spec.ts: switching accounts discards the previous workspace and ignores late restores");

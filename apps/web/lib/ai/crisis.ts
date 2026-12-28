@@ -1,3 +1,4 @@
+import { normalizeText } from "./text-normalization";
 import { selfHarm } from "./self-harm";
 import { doseReply, doseTalk, type DoseTalk, ILL, namesMedicine, route, type Route } from "./dose";
 import { readingDigits, TAKE_HE } from "./dose-words";
@@ -15,7 +16,7 @@ const phoneLines = new Set<string>(Object.values(LINES).flat());
 export const phoneLine = (line: string) => phoneLines.has(line.trim());
 
 function normalized(input: string) {
-  return input.normalize("NFKC").replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
+  return normalizeText(input).replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "")
     .replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
@@ -32,6 +33,7 @@ export function conversationDose(input: string, earlier: readonly string[] = [])
   const result = doseTalk(input, recent);
   const urgent = (turn: string) => emergencyAnswer(turn) || selfHarm(turn) === "clear" || doseTalk(turn) === "emergency";
   if (!recent.length || !recent.some(urgent)) return result;
+  // selfHarm has already checked the same input before this reading.
   const text = readingDigits(normalized(input)).replace(/[.!?…]+$/, "");
   if (ILL.test(text) || symptoms.test(text) || question.test(text) || quantity.test(text) ||
       takingEn.test(text) || takingHe.test(text)) return "emergency";
