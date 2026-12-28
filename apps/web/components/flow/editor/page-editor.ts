@@ -528,12 +528,21 @@ export async function mountPage(body: string, root: HTMLElement, change: (value:
       // The page picker and task button append Markdown. Insert parsed nodes
       // so even an empty paragraph before a task remains available to type in.
       if (previous !== null && value.startsWith(previous + "\n")) {
-        const extra = editor.action(ctx => ctx.get(parserCtx)(value.slice(previous.length)));
+        // A continuation may change the last paragraph, list or table.
+        const parse = editor.action(ctx => ctx.get(parserCtx));
+        const before = parse(previous);
+        const after = parse(value);
+        if (after.childCount <= before.childCount ||
+            !before.content.content.every((node, i) => node.eq(after.child(i)))) {
+          editor.action(replaceAll(value, true));
+          return;
+        }
+        const extra = after.content.cut(before.content.size);
         const { tr, doc } = view.state;
         const typingArea = doc.lastChild?.type.name === "paragraph" && !doc.lastChild.content.size &&
           (doc.childCount === 1 || doc.child(doc.childCount - 2).type.name === "code_block");
         const end = doc.content.size;
-        view.dispatch(tr.replaceWith(typingArea ? end - 2 : end, end, extra.content));
+        view.dispatch(tr.replaceWith(typingArea ? end - 2 : end, end, extra));
       } else editor.action(replaceAll(value, true));
     },
     handles() {

@@ -32,15 +32,17 @@ function todayApi(send = fetch) {
 
 export async function moveTodayItem(
   api: Pick<ReturnType<typeof createFlow>, "move">,
-  rows: { _id: string; updatedAt: number }[],
+  rows: { _id: string; updatedAt: number; startsAtMs?: number | null; endsAtMs?: number | null }[],
   item: RuleItem,
   startsAtMs: number
 ) {
   const row = rows.find(r => r._id === item.id);
-  if (!row) return fail("stale");
+  if (!row || ("startsAtMs" in row && row.startsAtMs == null)) return fail("stale");
+  const duration = row.startsAtMs === undefined ? item.end - item.start
+    : row.endsAtMs == null ? 1800000 : row.endsAtMs - row.startsAtMs;
   return api.move({
     kind: item.kind, id: item.id, version: row.updatedAt,
-    startsAtMs, endsAtMs: startsAtMs + item.end - item.start,
+    startsAtMs, endsAtMs: startsAtMs + duration,
   });
 }
 

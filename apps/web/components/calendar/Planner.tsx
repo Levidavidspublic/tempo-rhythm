@@ -14,7 +14,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
-import { Drafts, type SessionDrafts } from "../flow/Pages";
+import { Drafts } from "../flow/Pages";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -156,9 +156,6 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   const [draft, edit] = useState<Draft & { key: string; restored?: Record<string, string> }>();
   const newButton = useRef<HTMLButtonElement>(null);
   const [event, setEvent] = useState<Pick<EventProps, "event" | "scope">>();
-  // An archived edit has no event button to reopen it. Offer the words
-  // through New on its day without leaving an inaccessible dirty form.
-  const removedEdits = useRef<SessionDrafts["pages"]>(new Map());
   async function openEvent(row?: EventRow | null) {
     const current = changeEditor();
     if (row === undefined) return setEvent(undefined);
@@ -166,7 +163,11 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     const scope = "event:" + (row?._id ?? day);
     const key = "form:" + scope;
     if (!row && drafts) {
-      const saved = drafts.pages.get(key) ?? removedEdits.current.get(day);
+      // Keep each removed edit in tab storage until New can take it over.
+      const removed = [...drafts.pages].find(
+        ([name, edit]) => name.startsWith("removed:event:") && edit.fields?.start === day
+      );
+      const saved = drafts.pages.get(key) ?? removed?.[1];
       if (saved) {
         try {
           row =
@@ -176,9 +177,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           return;
         }
         if (!current()) return;
-        if (!drafts.pages.has(key)) {
-          removedEdits.current.delete(day);
+        if (removed && !drafts.pages.has(key) && drafts.pages.get(removed[0]) === saved) {
+          drafts.pages.delete(removed[0]);
           drafts.pages.set(key, saved);
+          drafts.flush();
         }
       }
     }
@@ -258,7 +260,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       const row = rows.calendar_events.find((r) => r._id === (isNew ? saved.inline : scope));
       if (!isNew && !row) {
         if (saved.fields?.start && saved.title.trim())
-          removedEdits.current.set(saved.fields.start, saved);
+          drafts.pages.set("removed:event:" + scope, saved);
         drafts.pages.delete(key);
         removed = true;
       } else if (
@@ -280,7 +282,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       ) {
         drafts.pages.delete(key);
         confirmed = true;
-      } else if (!saved.title.trim() || saved.title === saved.base.title) {
+      } else if (!saved.title.trim() || (!isNew && saved.title === saved.base.title)) {
         drafts.pages.delete(key);
       }
     }
