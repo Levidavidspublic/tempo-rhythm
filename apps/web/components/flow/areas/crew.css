@@ -1,0 +1,59 @@
+.tf[data-tempo-flow] .crew {
+  min-width: 0;
+  grid-column: 1 / -1;
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  padding: clamp(12px, 2vw, 24px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .crew :is(p, button, summary, label, li, a, strong, input, textarea, select) {
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+.tf[data-tempo-flow] .crew :is(h2,h3) {
+  color: var(--tp-accent);
+  font-family: var(--tp-font-serif);
+  font-weight: 500;
+  margin: 0;
+}
+.tf[data-tempo-flow] .crew h2 { font-size: 2rem; }
+.tf[data-tempo-flow] .crew h3 { font-size: 1.625rem; }
+.tf[data-tempo-flow] .crew article { display: grid; gap: .55rem; }
+.tf[data-tempo-flow] .crew article p { margin: 0; }
+.tf[data-tempo-flow] .crew ol { list-style: decimal; padding-inline-start: 1.4em; margin: .25rem 0; }
+.tf[data-tempo-flow] .crew li::marker { color: var(--tp-accent); }
+.tf[data-tempo-flow] .crew summary {
+  border-top: 1px solid var(--tp-line);
+  padding-block: .75rem;
+  color: var(--tp-accent);
+  cursor: pointer;
+}
+.tf[data-tempo-flow] .crew .self-tools {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.tf[data-tempo-flow] .crew button {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: .4rem .8rem;
+  border: 1px solid var(--tp-line-control);
+  border-radius: .35rem;
+  background: var(--tp-paper);
+  color: var(--tp-accent);
+}
+.tf[data-tempo-flow] .crew button.primary {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+  border-color: var(--tp-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf[data-tempo-flow] .crew * { transition: none; animation: none; transform: none; }
+}
