@@ -57,3 +57,5 @@
 @media (prefers-reduced-motion: reduce) {
   .tf[data-tempo-flow] .crew * { transition: none; animation: none; transform: none; }
 }
+.tf[data-tempo-flow] .crew meter::-webkit-meter-optimum-value { background: var(--tp-accent); }
+.tf[data-tempo-flow] .crew meter::-moz-meter-bar { background: var(--tp-accent); }

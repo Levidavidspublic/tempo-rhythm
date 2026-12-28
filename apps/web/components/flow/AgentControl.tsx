@@ -75,9 +75,9 @@ const field = {
 function Draft({ answer, format }: { answer: string; format: string }) {
   const lines = answer.split("\n");
   const counts = lines.map((line) =>
-    Number(line.match(/\d+(?:\.\d+)?\s*$/)?.[0] ?? 0),
+    Number(line.trimEnd().match(/(?:^|\s)(\d+(?:\.\d+)?)$/)?.[1]),
   );
-  const max = Math.max(1, ...counts);
+  const max = Math.max(1, ...counts.filter(Number.isFinite));
   const [slide, showSlide] = useState(0);
   return (
     <>
@@ -108,7 +108,7 @@ function Draft({ answer, format }: { answer: string; format: string }) {
         lines.map((line, i) => (
           <div key={i} style={words}>
             {line}
-            {format === "chart" && (
+            {format === "chart" && Number.isFinite(counts[i]) && (
               <meter
                 style={{ width: "100%" }}
                 aria-label={line || "Value"}
@@ -200,12 +200,15 @@ export function AgentControl() {
   }, [load]);
   async function act(command: object, form?: HTMLFormElement) {
     if (busy) return;
+    // Keep edits made while the server is accepting the submitted version.
+    const snapshot = () => form && JSON.stringify(Array.from(new FormData(form)));
+    const submitted = snapshot();
     working(true);
     say("");
     try {
       const out = await request(command);
       if (out.token) show(out.token);
-      if (form) form.reset();
+      if (form && submitted === snapshot()) form.reset();
       await load();
     } catch (e) {
       say(
