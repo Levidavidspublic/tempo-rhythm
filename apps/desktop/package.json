@@ -10,10 +10,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "bun run build && electron .",
-    "test": "bun -e \"const {spawnSync}=require('child_process'); let code=0; for (const file of ['capture','contract','delivery','packaging','restart','shell','updates','urls']) { const result=spawnSync('bun',['test','test/'+file+'.test.ts'],{stdio:'inherit'}); if (result.status) code=result.status; } process.exit(code);\"",
+    "test": "bun -e \"const {spawnSync}=require('child_process'); let code=0; for (const file of ['build-server','capture','contract','delivery','packaging','restart','shell','updates','urls']) { const result=spawnSync('bun',['test','test/'+file+'.test.ts'],{stdio:'inherit'}); if (result.status) code=result.status; } process.exit(code);\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
-    "dist:win": "bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never && electron-builder --win nsis --arm64 --config win/electron-builder.yml --publish never",
+    "dist:win": "bun win/write-build-server.ts && bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never && electron-builder --win nsis --arm64 --config win/electron-builder.yml --publish never",
     "dist:mac": "bun run build && electron-builder --mac --config mac/electron-builder.yml --publish never",
     "dist:linux": "bun run build && electron-builder --linux AppImage deb --x64 --config linux/electron-builder.yml --publish never"
   },

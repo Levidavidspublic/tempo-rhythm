@@ -4,3 +4,4 @@ linux/dist/
 win/dist/
 mac/dist/
 .local-tests/
+build-server.json

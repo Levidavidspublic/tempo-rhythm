@@ -31,6 +31,7 @@ export const platform: ShellPlatform = {
       { label: "Quick capture", click: () => actions.quickCapture() },
       { label: "Change server", click: () => actions.changeServer() },
       { label: "Check for update", click: () => actions.checkForUpdate() },
+      { label: "About", click: () => actions.showAbout() },
       { type: "separator" },
       { label: "Quit", click: () => actions.quit() },
     ];

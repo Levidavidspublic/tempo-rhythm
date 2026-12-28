@@ -14,6 +14,7 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 import { autoUpdater } from "electron-updater";
+import { aboutDetail, readBuildServer } from "./build-server";
 import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { permissions } from "./permissions";
@@ -78,6 +79,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   await app.whenReady();
   const dir = app.getPath("userData"),
     store = readStore(dir);
+  const builtServer = readBuildServer();
+  if (builtServer) store.serverUrl = builtServer;
   let previousServer: string | null = null;
   const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
   save();
@@ -277,6 +280,12 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   }
   function changeServer() {
     if (!canLeave()) return;
+    if (builtServer) {
+      store.serverUrl = builtServer;
+      home();
+      openWindow();
+      return;
+    }
     generation++;
     clearNotifications();
     notes.reset();
@@ -286,6 +295,30 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     store.serverUrl = null;
     home();
     openWindow();
+  }
+  async function showAbout() {
+    const desktop = app.getVersion();
+    let web = "not read";
+    const server = origin();
+    if (server) {
+      try {
+        const response = await ses.fetch(`${server}/api/health`, {
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.timeout(6000),
+        });
+        const body = (await response.json()) as { commit?: string; revision?: string | null };
+        web = body.revision || body.commit || "not read";
+      } catch {
+        web = "not read";
+      }
+    }
+    dialog.showMessageBoxSync(win.dialogParent, {
+      title: "About Tempo Flow",
+      message: "Tempo Flow",
+      detail: aboutDetail(desktop, web),
+    });
   }
   function shortcut() {
     globalShortcut.unregisterAll();
@@ -512,6 +545,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     quickCapture,
     changeServer,
     checkForUpdate: () => void update.check(),
+    showAbout: () => void showAbout(),
     quit: () => app.quit(),
   };
   platform.buildMenu(actions);
@@ -531,6 +565,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
           }
         },
       },
+      { label: "About", click: () => actions.showAbout() },
       { label: "Quit", click: actions.quit },
     ])
   );

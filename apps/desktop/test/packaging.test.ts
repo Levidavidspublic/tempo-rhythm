@@ -15,6 +15,10 @@ for (const platform of ["linux", "mac", "win"]) {
     const config = YAML.parse(readFileSync(join(root, path), "utf8"));
     await validateConfiguration(config, { isEnabled: false });
     expect(manifest.scripts[`dist:${platform}`]).toContain(`--config ${path} --publish never`);
+    if (platform === "win") {
+      expect(manifest.scripts["dist:win"]).toContain("win/write-build-server.ts");
+      expect(config.files).toContain("build-server.json");
+    }
     expect(config.publish).toEqual({
       provider: "github",
       owner: "Levidavidspublic",

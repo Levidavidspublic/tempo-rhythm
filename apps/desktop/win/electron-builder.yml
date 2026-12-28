@@ -8,6 +8,7 @@ files:
   - dist/**/*
   - win/icons/**/*
   - package.json
+  - build-server.json
 asar: true
 win:
   target:
