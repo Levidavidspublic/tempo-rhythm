@@ -109,4 +109,38 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     banner.textContent = "No connection right now. Tempo will try again automatically.";
     document.body.append(banner);
   });
+  // The web app never calls tempoShell. Watch the reminder card and notify once, only when this window is not in front.
+  // Electron can keep document.hasFocus() true after minimize, so ask the shell whether the window is in front.
+  const seenReminders = new Set<string>();
+  const away = async () => Boolean(await ipcRenderer.invoke("tempo:window-away"));
+  const lookReminders = async () => {
+    const found: string[] = [];
+    for (const section of Array.from(document.querySelectorAll("section"))) {
+      const labels = Array.from(section.querySelectorAll("button")).map((button) => button.textContent?.trim());
+      if (!labels.includes("Do now") || !labels.includes("In 10 minutes")) continue;
+      const text = section.querySelector("p")?.textContent?.trim();
+      if (text) found.push(text);
+    }
+    if (Array.from(document.querySelectorAll("button")).some((button) => button.textContent?.trim() === "A reminder is waiting"))
+      found.push("A reminder is waiting");
+    if (!found.length || !(await away())) return;
+    for (const text of found) {
+      if (seenReminders.has(text)) continue;
+      const shown = await ipcRenderer.invoke("tempo:notify", "Tempo Flow", text);
+      if (shown) seenReminders.add(text);
+    }
+  };
+  const startReminders = () => {
+    void lookReminders();
+    new MutationObserver(() => void lookReminders()).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    document.addEventListener("visibilitychange", () => void lookReminders());
+    window.addEventListener("blur", () => void lookReminders());
+    ipcRenderer.on("tempo:window-away", () => void lookReminders());
+  };
+  if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", startReminders);
+  else startReminders();
 }

@@ -36,6 +36,16 @@ describe("section 3 names", () => {
 		expect(text).not.toContain("ipcRenderer.send");
 	});
 
+	test("preload watches reminders without a web call", () => {
+		const text = readFileSync(join(root, "core/preload.ts"), "utf8");
+		expect(text).toContain("A reminder is waiting");
+		expect(text).toContain("Do now");
+		expect(text).toContain("tempo:notify");
+		expect(text).toContain("tempo:window-away");
+		const runtime = readFileSync(join(root, "core/runtime.ts"), "utf8");
+		expect(runtime).toContain("tempo:window-away");
+	});
+
 	test("updater uses the named autoUpdater export", () => {
 		const text = readFileSync(join(root, "core/runtime.ts"), "utf8");
 		expect(text).toContain('import { autoUpdater } from "electron-updater"');

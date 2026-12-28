@@ -278,6 +278,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     const url = event.senderFrame.url;
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
+  const shownNotes = new Set<string>();
   ipcMain.handle("tempo:notify", (event, title, body) => {
     if (
       !from(event, win) ||
@@ -286,11 +287,20 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       !Notification.isSupported()
     )
       return false;
+    // A reminder is for when the window is not in front, and only once.
+    if (win.isFocused() && win.isVisible() && !win.isMinimized()) return false;
+    const key = `${title}\n${body}`;
+    if (shownNotes.has(key)) return false;
+    shownNotes.add(key);
     const notification = new Notification({ title: title.slice(0, 120), body: body.slice(0, 500) });
     notifications.add(notification);
     notification.once("close", () => notifications.delete(notification));
     notification.show();
     return true;
+  });
+  ipcMain.handle("tempo:window-away", (event) => {
+    if (!from(event, win)) return false;
+    return !win.isFocused() || !win.isVisible() || win.isMinimized();
   });
   ipcMain.handle("tempo:setBadge", (event, count) => {
     if (!from(event, win) || typeof count !== "number" || !Number.isFinite(count)) return false;
@@ -456,6 +466,12 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   }
   win.on("move", moved);
   win.on("resize", moved);
+  const tellAway = () => {
+    if (!win.isDestroyed()) win.webContents.send("tempo:window-away");
+  };
+  win.on("blur", tellAway);
+  win.on("minimize", tellAway);
+  win.on("hide", tellAway);
   win.on("close", (event) => {
     persist();
     if (!quitting) {

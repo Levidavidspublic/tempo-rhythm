@@ -4,7 +4,9 @@ The shell opens the web app. The web app does not call `window.tempoShell` yet.
 
 ## Reminder
 
-When a reminder is due, the web app should call:
+The shell watches the page for a due reminder. If this window is not in front, it shows that reminder as a desktop notification once. A normal browser does not run this watch.
+
+When a reminder is due, the web app can also call:
 
 ```js
 window.tempoShell?.notify(title, body)
