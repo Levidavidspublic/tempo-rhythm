@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // Only references to Tempo data. No expressions, URLs, markup or renderer names.
 export const sources = {
-  number: ["open", "minutes", "late", "cards"],
+  number: ["open", "minutes", "cards"],
   list: ["projects", "goals", "energy", "cards", "late"],
   checklist: ["today", "week", "launch", "late", "open"],
   progress: ["habits", "week", "launch"],

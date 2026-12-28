@@ -4,7 +4,7 @@ export const labels: Record<Source, string> = {
   open: "Open tasks",
   today: "On today’s list",
   week: "This week’s tasks",
-  late: "Past their due date",
+  late: "Tasks to revisit",
   minutes: "Focus minutes · last 7 days",
   habits: "Habits today",
   checks: "Check-ins · last 7 days",
@@ -122,8 +122,7 @@ export const templates = [
   preset(
     "What keeps getting stuck",
     "Find a task that could use a smaller first step.",
-    ["number", "late"],
-    ["checklist", "late"],
+    ["checklist", "late", 1],
     ["list", "energy"]
   ),
   preset("Habits", "See what you’ve made time for.", ["progress", "habits"], ["chart", "checks"]),
@@ -195,7 +194,7 @@ export const gallery = {
   of: "of",
   weekProgress: "Week so far",
   launchProgress: "Launch progress",
-  lateTasks: "Tasks to revisit",
+  lateTasks: "One task to revisit",
   dailyFocus: "Minutes by day",
 };
 export function dayWords(d: string, today: string) {

@@ -118,6 +118,7 @@ test("no invented chart points or unrelated launch tasks", () => {
   expect(data.minutes).toEqual([{ text: day, value: 10 }]);
   expect(data.launch).toEqual([]);
   expect(templates[6].blocks[0].kind).toBe("needs");
+  expect(checked({...board,blocks:[{...first,source:"late"}]})).toBeNull();
 });
 
 import { dashboards } from "../../apps/web/lib/server/ops/flow/dashboards";
