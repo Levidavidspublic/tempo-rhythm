@@ -3,6 +3,7 @@ export interface ShellActions {
 	quickCapture(): void;
 	changeServer(): void;
 	checkForUpdate(): void;
+	showAbout(): void;
 	quit(): void;
 }
 

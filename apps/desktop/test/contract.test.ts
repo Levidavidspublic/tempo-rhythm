@@ -19,6 +19,7 @@ describe("section 3 names", () => {
 			"quickCapture",
 			"changeServer",
 			"checkForUpdate",
+			"showAbout",
 			"quit",
 			"trayIcon",
 			"buildMenu",

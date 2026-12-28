@@ -12,7 +12,7 @@ asar: true
 mac:
   category: public.app-category.productivity
   icon: mac/icons/icon.icns
-  identity: "-"
+  identity: null
   hardenedRuntime: false
   gatekeeperAssess: false
   entitlements: mac/entitlements.mac.plist

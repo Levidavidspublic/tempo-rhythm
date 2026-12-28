@@ -27,7 +27,20 @@ export const platform: ShellPlatform = {
   trayIcon: trayIconPath(),
   buildMenu(actions: ShellActions) {
     const template: MenuItemConstructorOptions[] = [
-      { role: "appMenu" },
+      {
+        label: app.name,
+        submenu: [
+          { label: "About Tempo Flow", click: () => actions.showAbout() },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
       {
         label: "File",
         submenu: [

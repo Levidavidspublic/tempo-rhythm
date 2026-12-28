@@ -14,6 +14,7 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 import { autoUpdater } from "electron-updater";
+import { aboutText, readBuildServer, webVersionFromHealth } from "./build-server";
 import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { permissions } from "./permissions";
@@ -60,6 +61,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   await app.whenReady();
   const dir = app.getPath("userData"),
     store = readStore(dir);
+  const built = readBuildServer(join(__dirname, ".."));
+  if (!store.serverUrl && built) store.serverUrl = built;
   let previousServer: string | null = null;
   const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
   save();
@@ -469,11 +472,33 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   app.on("window-all-closed", () => {
     if (platform.id !== "mac") app.quit();
   });
+  async function showAbout() {
+    let web = "not reached";
+    const server = origin();
+    if (server) {
+      try {
+        const response = await ses.fetch(`${server}/api/health`, {
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.timeout(6000),
+        });
+        web = webVersionFromHealth(await response.json()) ?? "unknown";
+      } catch {
+        web = "no connection";
+      }
+    }
+    await dialog.showMessageBox(win, {
+      message: "Tempo Flow",
+      detail: aboutText(app.getVersion(), web),
+    });
+  }
   const actions: ShellActions = {
     openWindow,
     quickCapture,
     changeServer,
     checkForUpdate: () => void update.check(),
+    showAbout: () => void showAbout(),
     quit: () => app.quit(),
   };
   platform.buildMenu(actions);
