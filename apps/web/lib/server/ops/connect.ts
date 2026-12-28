@@ -1,3 +1,4 @@
+import { control, enabled } from "./crew";
 import { agents } from "./agents";
 import { skills } from "./skills";
 import { memory } from "./catalog";
@@ -70,6 +71,10 @@ export async function connect(
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
     u ??= await identity(request, a.op === "disconnect");
     if (!u) return reply({}, 403);
+    if (action === "agents" && a.op === "crew" && enabled()) {
+      const out = await control(u, a.command, db);
+      return reply(out, typeof out.status === "number" ? out.status : 200);
+    }
     if (action === "agents") return reply(await agents(u, a, db, provider));
     if (action === "skills") return reply(await skills(u, a, db));
     if (action === "memory") return reply(await executor(u, db, provider).use((s) => memory(s, a)));

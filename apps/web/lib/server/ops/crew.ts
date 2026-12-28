@@ -1,0 +1,222 @@
+import { z } from "zod";
+import {
+  generateToken,
+  hashToken,
+  isTokenShaped,
+  parseBearer,
+} from "@/convex/lib/mcp/token";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { doseReply } from "../../ai/dose";
+import type { Rpc, Input } from "./connect";
+
+export function enabled() {
+  return (
+    process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ||
+    (process.env.NODE_ENV === "development" &&
+      process.env.NEXT_PUBLIC_TEMPO_CREW !== "0")
+  );
+}
+
+const id = z.uuid();
+const text = z
+  .string()
+  .min(1)
+  .max(4000)
+  .refine((s) => !!s.trim());
+const offer = {
+  to: id,
+  goal: text,
+  deliverable: z.string().min(1).max(200),
+  minutes: z.number().int().min(1).max(10080),
+  cents: z.number().int().min(0).max(1000000).default(0),
+  format: z.enum(["document", "slides", "chart"]).default("document"),
+};
+const ownerCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal(["list", "stopAll"]) }),
+  z.strictObject({
+    op: z.literal(["approve", "release", "cancel", "revoke"]),
+    id,
+  }),
+  z.strictObject({
+    op: z.literal("cap"),
+    cap: z.number().int().min(0).max(1000000),
+  }),
+  z.strictObject({
+    op: z.literal("register"),
+    name: z.string().trim().min(1).max(60),
+    kind: z.enum(["outside", "agents", "rooms", "jobs", "coach"]),
+    delegate: z.boolean().default(false),
+  }),
+  z.strictObject({
+    op: z.literal("offer"),
+    ...offer,
+    project: z.string().min(1).max(100),
+    instructions: z.string().max(2000),
+    file: z.string().max(4000),
+    daily: z.boolean(),
+  }),
+]);
+const data = z.discriminatedUnion("op", [
+  z.strictObject({
+    skill: z.literal("crew"),
+    op: z.literal("offer"),
+    ...offer,
+    id: id.optional(),
+  }),
+  z.strictObject({
+    skill: z.literal("crew"),
+    op: z.literal("finish"),
+    id,
+    result: text,
+  }),
+  z.strictObject({
+    skill: z.literal("crew"),
+    op: z.literal(["get", "cancel"]),
+    id,
+  }),
+  z.strictObject({ skill: z.literal("crew"), op: z.literal("inbox") }),
+]);
+const envelope = z.object({
+  message: z.object({
+    messageId: z.string().min(1).max(128),
+    role: z.literal("ROLE_USER"),
+    parts: z.tuple([z.object({ data })]),
+    taskId: id.optional(),
+    contextId: z.string().min(1).max(128).optional(),
+  }),
+  configuration: z
+    .object({ pushNotificationConfig: z.never().optional() })
+    .optional(),
+});
+
+function help(input: Input) {
+  for (const field of [
+    "goal",
+    "result",
+    "instructions",
+    "file",
+    "deliverable",
+    "project",
+    "name",
+  ]) {
+    const s = input[field];
+    if (typeof s !== "string" || !s) continue;
+    if (conversationDose(s) === "emergency") return doseReply("emergency", s);
+    const own = conversationRoute(s, []).own;
+    if (own) return own;
+  }
+}
+const digest = (token: string) => hashToken("Tempo crew:" + token);
+export async function control(
+  u: string,
+  raw: unknown,
+  db: Rpc,
+): Promise<Input> {
+  const a = ownerCommand.safeParse(raw).data;
+  if (!a) return { status: 400 };
+  const advice = help(a);
+  if (advice) return { status: 422, help: advice };
+  const token = a.op === "register" ? generateToken() : undefined;
+  const out = await db("crew", {
+    u,
+    h: null,
+    op: a.op,
+    a: token ? { ...a, digest: await digest(token) } : a,
+  });
+  return token && out.id ? { ...out, token } : out;
+}
+const headers = {
+  "cache-control": "private, no-store",
+  "A2A-Version": "1.0",
+  "content-type": "application/a2a+json",
+};
+const json = (value: unknown) => Response.json(value, { headers });
+function error(status: number, title: string, type = "about:blank") {
+  return Response.json(
+    { type, title, status },
+    {
+      status,
+      headers: {
+        ...headers,
+        "content-type": "application/problem+json",
+        ...(status === 401 ? { "WWW-Authenticate": "Bearer" } : {}),
+      },
+    },
+  );
+}
+export async function exchange(
+  request: Request,
+  db: Rpc,
+  raw?: unknown,
+  taskId?: string,
+) {
+  if (!enabled()) return error(404, "Unavailable");
+  if (request.headers.has("origin") || request.headers.has("cookie"))
+    return error(403, "Agent connection required");
+  const token = parseBearer(request.headers.get("authorization"));
+  if (!token || !isTokenShaped(token))
+    return error(401, "Agent token required");
+  const version =
+    request.headers.get("A2A-Version") ??
+    new URL(request.url).searchParams.get("A2A-Version");
+  if (!/^1\.0(?:\.\d+)?$/.test(version ?? ""))
+    return error(
+      400,
+      "Unsupported version",
+      "https://a2a-protocol.org/errors/version-not-supported",
+    );
+  const msg = envelope.safeParse(raw).data?.message;
+  const a = taskId
+    ? data.safeParse({
+        skill: "crew",
+        op: request.method === "GET" ? "get" : "cancel",
+        id: taskId,
+      }).data
+    : msg?.parts[0].data;
+  if (!a || (msg?.taskId && (!("id" in a) || a.id !== msg.taskId)))
+    return error(400, "Invalid agent message");
+  const advice = help(a);
+  if (advice) return error(422, advice);
+  try {
+    const out = await db("crew", {
+      u: null,
+      h: await digest(token),
+      op: a.op,
+      a: { ...a, messageId: msg?.messageId, contextId: msg?.contextId },
+    });
+    if (typeof out.status === "number")
+      return error(
+        out.status,
+        "Task unavailable",
+        out.status === 404
+          ? "https://a2a-protocol.org/errors/task-not-found"
+          : "about:blank",
+      );
+    if (a.op === "inbox")
+      return json({
+        message: {
+          messageId: crypto.randomUUID(),
+          role: "ROLE_AGENT",
+          parts: [{ data: { ids: out.ids } }],
+        },
+      });
+    const state =
+      out.state === "review" || out.state === "return"
+        ? "INPUT_REQUIRED"
+        : out.state === "waiting"
+          ? "WORKING"
+          : String(out.state).toUpperCase();
+    const task = {
+      id: out.id,
+      contextId: out.contextId ?? out.id,
+      status: { state: "TASK_STATE_" + state },
+      metadata: { brief: out.brief, due: out.due, phase: out.state },
+      ...(out.answer
+        ? { artifacts: [{ artifactId: out.id, parts: [{ text: out.answer }] }] }
+        : {}),
+    };
+    return json(taskId ? task : { task });
+  } catch {
+    return error(503, "Unavailable");
+  }
+}
