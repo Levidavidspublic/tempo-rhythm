@@ -1,0 +1,78 @@
+/* Only the personal account region, including its inline approval. */
+.tf[data-tempo-flow] section.paper.stack[aria-label="Connected accounts"] {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.55;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+
+  &, & :is(section, article) {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    min-width: 0;
+  }
+
+  & :is(section, article) {
+    border-block-start: 1px solid var(--tp-line);
+    padding-block-start: 1rem;
+  }
+
+  & h2, & h3, & strong {
+    color: var(--tp-accent);
+  }
+
+  & small, & output {
+    font-size: inherit;
+    color: var(--tp-ink-muted);
+  }
+
+  & button[data-slot] {
+    min-height: 44px;
+    max-width: 100%;
+    padding: 0.5rem 1rem;
+    font: inherit;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--tp-line-control);
+    border-radius: 0.5rem;
+    box-shadow: none;
+    color: var(--tp-accent);
+    background: var(--tp-paper);
+  }
+
+  & button[data-variant="default"]:enabled {
+    color: var(--tp-on-accent);
+    background: var(--tp-accent);
+    border-color: var(--tp-accent);
+  }
+
+  & button:enabled:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  & button:disabled {
+    color: var(--tp-ink-muted);
+    background: var(--tp-sunken);
+  }
+
+  & :is(button:focus-visible, [role="alert"]:focus) {
+    outline: 3px solid var(--tp-accent);
+    outline-offset: 3px;
+  }
+
+  & [role="alert"] {
+    padding: 1rem;
+    scroll-margin-block: 6rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &, & * {
+      transition: none;
+      animation: none;
+    }
+  }
+}
