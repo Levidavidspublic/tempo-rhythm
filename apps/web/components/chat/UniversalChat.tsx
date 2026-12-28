@@ -8,8 +8,8 @@
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { talkOf } from "@/lib/ai/dose";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -71,6 +71,24 @@ export type Turn = {
   /** P11: the answer's OpenUI card. */
   artifact?: ChatArtifact;
 };
+
+/** Local display and speech only. A stopped request can leave just the user turn. */
+export function visibleTurns(turns: Turn[]): Turn[] {
+  const visible = turns.map((turn, index) => {
+    if (turn.role !== "assistant") return turn;
+    const previous = turns[index - 1];
+    const content = medicineWords(turn.content, previous?.role === "user" ? previous.content : "");
+    return content === turn.content ? turn : { ...turn, content };
+  });
+  const last = turns.at(-1);
+  if (last?.role === "user") {
+    const earlier = talkOf(turns.slice(-21, -1), turn => turn.content, turn => turn.role === "user").words;
+    if (route(last.content, earlier).own) {
+      visible.push({ id: last.id + "-medicine", role: "assistant", content: MEDICINE_LINES });
+    }
+  }
+  return visible;
+}
 
 type Translate = ReturnType<typeof useLocale>["t"];
 
@@ -481,6 +499,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [intensity, setIntensity] = useState<Intensity>("fast");
   const [turns, setTurns] = useState<Turn[]>([]);
+  const visible = useMemo(() => visibleTurns(turns), [turns]);
   const [local, setLocal] = useState("");
   const input = coach?.text ?? local;
   const setInput = coach?.write ?? setLocal;
@@ -759,8 +778,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         gate.reset();
         setInput("");
         const sources = parseChips(out.sources);
-        const words = answerWords(out.text, sources);
-        announce(words);
+        const reply = answerWords(out.text, sources);
+        const words = medicineWords(reply, text);
+        announce(reply);
         const meta = out.meta as AnswerMeta;
         const answerId = newId();
         setTurns((all) => [
@@ -856,7 +876,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         models={models}
         model={model}
         intensity={intensity}
-        turns={turns}
+        turns={visible}
         input={busy && phase ? "" : input}
         busy={busy}
         error={error}
@@ -912,7 +932,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           models={models}
           model={model}
           intensity={intensity}
-          turns={turns}
+          turns={visible}
           input={input}
           busy={busy}
           error={error}
