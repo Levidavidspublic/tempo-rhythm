@@ -9,6 +9,7 @@
     "newArchEnabled": true,
     "plugins": ["expo-secure-store"],
     "ios": {
+      "icon": "./assets/icon.png",
       "bundleIdentifier": "dev.tempoflow.phone",
       "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
     },
