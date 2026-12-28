@@ -1,5 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { safeStorage, session } from "electron";
 import { Drafts, type Owner, pageRequest, same } from "./drafts";
+import { atomicWrite } from "./store";
 
 export function captureService(
   dir: string,
@@ -17,17 +20,41 @@ export function captureService(
   let saved = false;
   let storageUnavailable = false;
   let disconnected = false;
+  let heldFor: string | null = null;
   let status = "Checking your account…";
   let controller = new AbortController();
   const drafts = new Drafts(dir, safeStorage);
+  const heldPath = join(dir, "held-for");
   const ses = session.defaultSession;
+  function readHeldFor() {
+    try {
+      if (!existsSync(heldPath)) return null;
+      const value = safeStorage.decryptString(readFileSync(heldPath)).trim();
+      return value || null;
+    } catch {
+      return null;
+    }
+  }
+  function writeHeldFor(user: string | null) {
+    heldFor = user;
+    try {
+      atomicWrite(heldPath, safeStorage.encryptString(user ?? ""));
+    } catch {
+      storageUnavailable = true;
+    }
+  }
+  heldFor = readHeldFor();
   function ready() {
     return (
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text")
     );
   }
+  function rememberHolder() {
+    if (owner && !heldFor) writeHeldFor(owner.user);
+  }
   function pause(message = "Checking your account…") {
+    rememberHolder();
     epoch++;
     controller.abort();
     controller = new AbortController();
@@ -65,9 +92,37 @@ export function captureService(
     clearTimeout(renewal);
     renewal = setTimeout(() => void sync(), 0);
   });
+  function holder(): Owner | null {
+    const server = origin();
+    return server ? { server, user: "" } : null;
+  }
+  function keeping() {
+    return !owner || paused;
+  }
   function state() {
-    if (!owner || paused)
-      return { message: status, locked: true, privateView: true, text: undefined };
+    if (keeping()) {
+      const hold = holder();
+      if (!hold) return { message: status, locked: true, privateView: true, text: undefined };
+      try {
+        storageUnavailable = !ready();
+        if (storageUnavailable)
+          return { message: "Secure storage unavailable. Check your system keyring.", locked: true };
+        const note = drafts.read(hold);
+        return {
+          message: "Kept on this Mac.",
+          locked: !!note?.pending,
+          text: note?.text ?? "",
+          canStart: !!note?.pending,
+        };
+      } catch {
+        storageUnavailable = true;
+        return {
+          message: "Stored notes could not be opened. Check your keyring and profile backup.",
+          locked: true,
+        };
+      }
+    }
+    if (!owner) return { message: status, locked: true, privateView: true, text: undefined };
     try {
       storageUnavailable = !ready();
       if (storageUnavailable)
@@ -77,9 +132,10 @@ export function captureService(
       let message = "Write a note to save to Pages.";
       if (saved) message = "Saved to Pages.";
       if (note) message = "Draft saved on this device.";
+      if (disconnected) message = "Kept on this Mac.";
       if (pending)
         message = disconnected
-          ? "Offline. Queued on this device for retry."
+          ? "Kept on this Mac."
           : "Waiting for Tempo to confirm. Retrying automatically.";
       if (note?.refused) message = "Tempo could not save this note. Edit it and try again.";
       return {
@@ -97,10 +153,11 @@ export function captureService(
     }
   }
   function edit(text: string) {
-    if (!owner || paused) return false;
+    const target = keeping() ? holder() : owner;
+    if (!target) return false;
     try {
       if (!ready()) return false;
-      drafts.edit(owner, text);
+      drafts.edit(target, text);
       saved = false;
       return true;
     } catch {
@@ -116,8 +173,27 @@ export function captureService(
     return state();
   }
   function submit(text: string) {
-    if (!owner || paused) return state();
     if (!text.trim()) return { ...state(), text: undefined, message: "Write a note first." };
+    if (keeping()) {
+      const hold = holder();
+      if (!hold) return state();
+      if (
+        text.includes("```json tempo") ||
+        new TextEncoder().encode(JSON.stringify(text)).length > 400000
+      )
+        return {
+          locked: false,
+          message: "Use plain text under 400 KB. Your draft has not been sent.",
+        };
+      try {
+        if (!edit(text)) throw new Error();
+        drafts.queue(hold);
+        return state();
+      } catch {
+        return { locked: false, message: "Could not save. Keep this window open." };
+      }
+    }
+    if (!owner || paused) return state();
     if (
       text.includes("```json tempo") ||
       new TextEncoder().encode(JSON.stringify(text)).length > 400000
@@ -136,7 +212,7 @@ export function captureService(
       return { locked: false, message: "Could not save. Keep this window open." };
     }
   }
-  async function post(server: string, path: string, body?: unknown) {
+  async function post(server: string, path: string, body?: unknown, waitForAnswer = false) {
     return ses.fetch(server + path, {
       method: "POST",
       headers: { "X-Tempo-Session": "1", "Content-Type": "application/json" },
@@ -145,13 +221,17 @@ export function captureService(
       cache: "no-store",
       bypassCustomProtocolHandlers: true,
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+      // A waiting note ends only when the server answers. A short timeout would
+      // send the same id again while the first reply is still on its way.
+      signal: waitForAnswer
+        ? controller.signal
+        : AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
     });
   }
   function offline() {
     disconnected = true;
-    if (!owner || paused) status = "No connection. Tempo will retry automatically.";
-    if (!owner || paused || waiting) refresh();
+    status = "Kept on this Mac.";
+    refresh();
   }
   async function sync(periodic = false) {
     if (
@@ -181,7 +261,10 @@ export function captureService(
       const user = ((await response.json()) as { user?: { id?: string } }).user?.id;
       if (start !== epoch || typeof user !== "string" || !user) return;
       const current = { user, server };
-      if (owner && !same(owner, current)) reset();
+      if (owner && !same(owner, current)) {
+        rememberHolder();
+        reset();
+      }
       checkedAt = Date.now();
       const restore = paused || !owner || storageUnavailable;
       owner = current;
@@ -189,11 +272,16 @@ export function captureService(
       disconnected = false;
       if (restore) refresh();
       if (!ready()) return;
+      const hold = holder();
+      if (hold && (!heldFor || heldFor === current.user)) {
+        drafts.claim(hold, current);
+        writeHeldFor(null);
+      }
       const note = drafts.pending(current);
       waiting = !!note;
       if (!note) return;
       const sent = epoch;
-      const result = await post(server, "/api/flow/pages", pageRequest(note));
+      const result = await post(server, "/api/flow/pages", pageRequest(note), true);
       if (sent !== epoch) return;
       if (result.status === 401) {
         signedOut();
@@ -219,6 +307,7 @@ export function captureService(
     }
   }
   function signOut(server: string) {
+    rememberHolder();
     blocked = true;
     reset();
     void Promise.all([ses.clearStorageData({ origin: server }), ses.clearCache()]).then(

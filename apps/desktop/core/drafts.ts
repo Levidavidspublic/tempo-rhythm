@@ -79,6 +79,33 @@ export class Drafts {
     this.promote(rows, owner);
     this.write(rows);
   }
+  // Words typed with no account yet move to the account that signs in, and keep the same note id.
+  claim(from: Owner, to: Owner) {
+    if (same(from, to)) return;
+    const rows = this.all();
+    const current = rows.find((row) => same(row, to) && !row.background);
+    const held = rows.filter((row) => same(row, from));
+    if (!held.length) return;
+    if (!current) {
+      for (const row of held) {
+        row.server = to.server;
+        row.user = to.user;
+      }
+      this.write(rows);
+      return;
+    }
+    const kept = rows.filter((row) => !same(row, from));
+    for (const row of held) {
+      if (!row.pending && !current.pending) {
+        current.text = current.text ? `${current.text}\n\n${row.text}` : row.text;
+        continue;
+      }
+      row.server = to.server;
+      row.user = to.user;
+      kept.push(row);
+    }
+    this.write(kept);
+  }
   confirm(owner: Owner, id: string, result: unknown) {
     if (
       !result ||
