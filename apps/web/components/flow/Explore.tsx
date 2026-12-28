@@ -1,3 +1,4 @@
+import { Dashboards } from "./Dashboards";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -51,7 +52,8 @@ export function Explore() {
         </div>
       </>
     );
-  if (screen === "insights" || screen === "activity")
+  if (screen === "insights") return <Dashboards><Stats period={period} choose={choose} /></Dashboards>;
+  if (screen === "activity")
     return <Stats period={period} choose={choose} />;
   const match = (s: string) => s.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const search = (

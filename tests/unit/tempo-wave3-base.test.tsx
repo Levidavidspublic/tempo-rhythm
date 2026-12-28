@@ -44,6 +44,7 @@ const NEW_POSTS = [
   "/api/flow/updates",
   "/api/flow/keys",
   "/api/flow/guide",
+  "/api/flow/dashboards",
   "/api/rooms",
   "/api/ai-keys",
 ];
@@ -135,7 +136,7 @@ describe("the wave 3 screens", () => {
 });
 
 describe("the beta proxy", () => {
-  test("passes the six new POSTs for an approved session, and no other method", async () => {
+  test("passes the seven new POSTs for an approved session, and no other method", async () => {
     for (const path of NEW_POSTS) {
       expect(passed(await betaProxy(request(path, "POST"), session("approved"))), path).toBe(true);
       for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"])
@@ -148,7 +149,7 @@ describe("the beta proxy", () => {
       expect((await betaProxy(request(path, "POST", { "next-action": "x" }), session("approved"))).status).toBe(404);
     }
   });
-  test("the whole list is the nine from wave 0 and these six", () => {
+  test("the whole list contains only the original routes and these seven", () => {
     expect([...BETA_API_POSTS].sort()).toEqual(
       [
         ...["today", "capture", "pages", "coach", "reach", "jobs", "habits"].map((a) => `/api/flow/${a}`),

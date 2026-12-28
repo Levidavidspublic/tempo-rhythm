@@ -3,6 +3,9 @@
 // (PR #2331 connect_jobs) in "needs you". Oldest first. A decided card stays with its outcome word
 // until the page is opened again, so the person sees what happened.
 import { Loading, Empty, Problem } from "@/components/flow/ui";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { accessWords } from "@/lib/dashboards/words";
+import { checked, type Library, type Pending } from "@/lib/dashboards/definition";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -20,6 +23,7 @@ export type NeedsYouViewProps = {
   items: readonly NeedsYouItem[];
   state: "loading" | "ready" | "error";
   jobsError?: boolean;
+  layouts?: Pending[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
   onDecide: (item: NeedsYouItem, decision: Decision) => void;
@@ -43,6 +47,10 @@ export function NeedsYouView(props: NeedsYouViewProps) {
           </p>
         </div>
       </header>
+      {!!props.layouts?.length && <div className="grid gap-2">
+        <h2>{accessWords.pending}</h2>
+        {props.layouts.map(p=><Link key={p.id} href="/insights">{p.agent} · {p.definition.name} · {accessWords.review}</Link>)}
+      </div>}
       {state === "loading" ? (
         <Loading>{t("needs.loading")}</Loading>
       ) : state === "error" ? (
@@ -56,7 +64,7 @@ export function NeedsYouView(props: NeedsYouViewProps) {
               {t("needs.jobsError")}
             </output>
           ) : null}
-          {items.length === 0 ? (
+          {items.length === 0 && !props.layouts?.length ? (
             <Empty>
               {t("needs.empty")} <Link href="/rooms">All rooms</Link>
             </Empty>
@@ -85,6 +93,7 @@ export function NeedsYouView(props: NeedsYouViewProps) {
 const keyOf = (i: NeedsYouItem) => `${i.kind}:${i.id}`;
 
 export function NeedsYouScreen() {
+  const [layouts,setLayouts]=useState<Pending[]>([]);
   const [items, setItems] = useState<NeedsYouItem[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [jobsError, setJobsError] = useState(false);
@@ -115,6 +124,9 @@ export function NeedsYouScreen() {
 
   useEffect(() => {
     alive.current = true;
+    void callFlow<Pick<Library,"pending">>("dashboards","pending").then(({pending})=>{
+      if(alive.current)setLayouts(pending.filter(p=>checked(p.definition)));
+    }).catch(()=>{});
     void load();
     return () => {
       alive.current = false;
@@ -124,6 +136,7 @@ export function NeedsYouScreen() {
   return (
     <NeedsYouView
       items={items}
+      layouts={layouts}
       state={state}
       jobsError={jobsError}
       busyOf={busyOf}
