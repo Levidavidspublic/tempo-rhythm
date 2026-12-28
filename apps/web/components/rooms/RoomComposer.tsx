@@ -184,6 +184,7 @@ export function RoomComposer({
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [moveCaret, setMoveCaret] = useState<number | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const revision = useRef(0);
 
   const mention = activeMention(value, caret);
   const open = mention !== null && mention.start !== dismissedAt;
@@ -202,6 +203,7 @@ export function RoomComposer({
     if (!agent || !mention) return;
     const next = insertMention(value, mention, caret, agent.handle);
     gate.reset();
+    revision.current++;
     setValue(next.text);
     setCaret(next.caret);
     setActive(0);
@@ -213,7 +215,8 @@ export function RoomComposer({
     const text = value.trim();
     if (!text || busy) return;
     if (warning) return setHelp(true);
-    if (await onSend(text)) {
+    const sent = revision.current;
+    if ((await onSend(text)) && sent === revision.current) {
       gate.reset();
       setValue("");
       setCaret(0);
@@ -247,6 +250,7 @@ export function RoomComposer({
       onChange={(v, c) => {
         gate.reset();
         setHelp(false);
+        revision.current++;
         setValue(v);
         setCaret(c);
         setActive(0);

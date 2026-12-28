@@ -1,16 +1,37 @@
+import { spawn, type Subprocess, which } from "bun";
 import { afterAll, beforeAll, test } from "bun:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { type Browser, chromium } from "@playwright/test";
-import { serveStudy } from "./InkStudyServer";
+import { launchChrome } from "../../../../tests/unit/launch-chrome";
 
 let browser: Browser;
-let server: Awaited<ReturnType<typeof serveStudy>>;
+let server: Subprocess;
+let url: string;
 beforeAll(async () => {
-  server = await serveStudy();
-  browser = await chromium.launch();
+  const executablePath = existsSync(chromium.executablePath())
+    ? chromium.executablePath()
+    : which("chromium") ?? which("google-chrome") ?? which("google-chrome-stable") ?? undefined;
+  browser = await launchChrome({ executablePath });
+  // Build in a fresh Bun process so earlier browser bundles cannot affect this one.
+  const child = spawn([process.execPath, import.meta.dir + "/InkStudyServer.ts", "--serve"], {
+    env: { ...process.env, TEMPO_WALK_WEB_PORT: "0" },
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  server = child;
+  const reader = child.stdout.getReader();
+  let line = "";
+  while (!line.includes("\n")) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error("InkStudy server exited before announcing its URL");
+    line += new TextDecoder().decode(value);
+  }
+  url = new URL(line.split(" ")[0]).href;
 }, 30000);
 afterAll(async () => {
-  server?.stop(true);
+  server?.kill();
+  await server?.exited;
   await browser?.close();
 });
 
@@ -21,7 +42,7 @@ test("paper, mountains and both typefaces load from the study server", async () 
     page.on("response", (response) =>
       responses.set(new URL(response.url()).pathname, response.status())
     );
-    await page.goto(server.url.href);
+    await page.goto(url);
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
@@ -40,7 +61,7 @@ test("paper, mountains and both typefaces load from the study server", async () 
 test("each rapid greeting updates the live reply, then both friends rest", async () => {
   const page = await browser.newPage({ hasTouch: true });
   try {
-    await page.goto(`${server.url}?still`);
+    await page.goto(`${url}?still`);
     for (const kind of ["wren", "snail"]) {
       const button = page.getByRole("button", { name: `Greet the ${kind}` });
       const reply = page.getByRole("status").filter({ hasText: kind });
@@ -73,7 +94,7 @@ for (const width of [390, 1280]) {
     try {
       for (const theme of ["day", "night"]) {
         for (const stage of ["before", "after"]) {
-          await page.goto(`${server.url}?${theme}${stage === "before" ? "&baseline" : ""}`);
+          await page.goto(`${url}?${theme}${stage === "before" ? "&baseline" : ""}`);
           await page.getByRole("button").first().waitFor();
           await page.evaluate(async () => {
             await document.fonts.ready;
@@ -137,7 +158,7 @@ for (const width of [390, 1280]) {
           assert.deepEqual(await moving(), []);
           await page.emulateMedia({ reducedMotion: "no-preference" });
         }
-        await page.goto(`${server.url}?${theme}&still`);
+        await page.goto(`${url}?${theme}&still`);
         for (const button of await page.getByRole("button").all()) await button.press("Space");
         assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
         assert.equal(await page.getByRole("status").filter({ hasText: /hello/i }).count(), 2);

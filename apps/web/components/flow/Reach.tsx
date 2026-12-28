@@ -462,15 +462,17 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
 export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
-  const [now, setNow] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  const now = Date.now();
   const { waiting, earlier } = reachFocus(reach?.items ?? [], now, cal, reach?.settings.eveningAt);
   const ends = waiting?.kind === "start" ? (waiting as ClockItem).endsAtMs : undefined;
   useEffect(() => {
-    if (typeof ends !== "number") return;
-    const wait = ends - Date.now();
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(wait, 0) + 20);
+    // Evening eligibility can change even when an inbox refresh fails.
+    const minute = 60_000 - (now % 60_000);
+    const wait = typeof ends === "number" ? Math.min(minute, ends - now) : minute;
+    const timer = setTimeout(() => tick(n => n + 1), wait + 20);
     return () => clearTimeout(timer);
-  }, [ends]);
+  }, [ends, now]);
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + words(cal.timeZone).time(ms);
   return (
     <>

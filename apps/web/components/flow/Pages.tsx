@@ -280,7 +280,7 @@ export function Prose({
                   h1: ({ children }) => <h2>{children}</h2>,
                   a: ({ href, children }) => {
                     const id = /^\/notes\/([^/#?]+)(?:#.*)?$/.exec(href ?? "")?.[1];
-                    const linked = rows.notes.find((n) => n._id === id);
+                    const linked = id && rows.notes?.find((n) => n._id === id);
                     return linked ? (
                       <To className="text" screen="page" id={linked._id}>{linked.title}</To>
                     ) : <>{children}</>;
