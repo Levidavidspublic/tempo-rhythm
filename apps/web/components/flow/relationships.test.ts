@@ -1,0 +1,84 @@
+import { expect, test } from "bun:test";
+import type { Row } from "@/lib/insforge/flow/contract";
+import { domainStep } from "./domainCoach";
+import { relationships } from "./relationships";
+
+const note = (id: string, title: string, body = ""): Row<"notes"> => ({
+  _id: id,
+  title,
+  body,
+  createdAt: 1,
+  updatedAt: 1,
+});
+const task = (id: string, description = ""): Row<"tasks"> => ({
+  _id: id,
+  title: id,
+  description,
+  status: "todo",
+  priority: "low",
+  createdAt: 1,
+  updatedAt: 1,
+});
+
+test("task wiki links resolve both ways, once, only against current unambiguous pages", () => {
+  const tasks = [task("fold", "[[Kites|pattern]] [[Kites]] `[[Wind]]`")];
+  const notes = [note("a", "Kites"), note("b", "Wind")];
+  const before = JSON.stringify({ tasks, notes });
+  const result = relationships({ tasks, notes });
+  expect(result.related("task:fold").map((x) => x.item.key)).toEqual(["note:a"]);
+  expect(result.related("note:a")[0].item.title).toBe("fold");
+  expect(JSON.stringify({ tasks, notes })).toBe(before);
+  for (const visible of [[], [...notes, note("c", "KITES")]]) {
+    expect(relationships({ tasks, notes: visible }).related("task:fold")).toEqual([]);
+  }
+});
+
+test("shared projects and notebooks explain the path without inferring identity or reviving erased rows", () => {
+  const tasks = ["a", "b"].map((id) => ({ ...task(id), projectId: "p" }));
+  const notes = [
+    { ...note("p", "Workshop", "Notebook: Paper\nPerson: Wren"), pageType: "project" as const },
+    note("n", "Silk", "Notebook: Paper"),
+    note("w", "Thread", "Person: Wren"),
+  ];
+  const result = relationships({ tasks, notes });
+  expect(result.related("task:a").map((x) => x.reason)).toEqual([
+    "Part of project",
+    "Connected through project · Workshop",
+  ]);
+  expect(result.related("note:n")[0].item.title).toBe("Workshop");
+  expect(result.related("note:w")).toEqual([]);
+  expect(relationships({ tasks, notes: notes.slice(1) }).related("task:a")).toEqual([]);
+});
+
+test("coach uses the checked local step, rejects malformed output and preserves help signals", async () => {
+  expect((await domainStep(true)).firstStep).toBe("Read the page title.");
+  expect((await domainStep(false)).firstStep).toBe("Open the task.");
+  expect((await domainStep(false, async () => "bad")).firstStep).toBe(
+    "Open what you need for this. Only open it."
+  );
+  for (const code of ["help", "medicine"]) {
+    const signal = { code };
+    await expect(
+      domainStep(false, async () => {
+        throw signal;
+      })
+    ).rejects.toBe(signal);
+  }
+});
+
+test("measured local graph and coach run", async () => {
+  const tasks = Array.from({ length: 1999 }, (_, i) => task(String(i), "[[Kites]]"));
+  const start = performance.now();
+  const result = relationships({ tasks, notes: [note("a", "Kites")] });
+  const related = result.related("task:0");
+  const elapsed = performance.now() - start;
+  expect(related).toHaveLength(1999);
+  const coach = performance.now();
+  expect((await domainStep(true)).minutes).toBe(1);
+  console.info(
+    "2,000 records, graph and one neighbourhood (ms)",
+    elapsed.toFixed(2),
+    "coach stub (ms)",
+    (performance.now() - coach).toFixed(2)
+  );
+});

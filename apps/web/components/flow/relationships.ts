@@ -1,0 +1,52 @@
+import { findWikiLinks, titleKey } from "@tempo/utils/src/wiki-links";
+import type { Tables } from "@/lib/insforge/flow/contract";
+import { graph } from "./Knowledge";
+
+// The caller supplies only the rows visible in Search, after domain filtering.
+// Nothing derived from a title, label or description goes into saved choices.
+export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">) {
+  const { things, links } = graph({ tasks, notes });
+  const targets = new Map<string, string | null>();
+  for (const note of notes) {
+    const name = titleKey(note.title);
+    targets.set(name, targets.has(name) ? null : "note:" + note._id);
+  }
+  for (const task of tasks) {
+    const from = "task:" + task._id;
+    const seen = new Set(links.get(from)?.map((edge) => edge.key));
+    for (const ref of findWikiLinks(task.description ?? "")) {
+      const key = targets.get(titleKey(ref.title));
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const forward = links.get(from) ?? [];
+      forward.push({ key, why: "References page" });
+      links.set(from, forward);
+      const reverse = links.get(key) ?? [];
+      reverse.push({ key: from, why: "Referenced by task" });
+      links.set(key, reverse);
+    }
+  }
+
+  // Expand one neighbourhood on demand. A popular page never creates a
+  // quadratic table of record pairs. Direct links take precedence.
+  function related(key: string) {
+    const result = new Map<string, string>();
+    const direct = links.get(key) ?? [];
+    for (const edge of direct) {
+      if (records.has(edge.key)) result.set(edge.key, edge.why);
+    }
+    for (const edge of direct) {
+      const via = things.get(edge.key);
+      if (!via || !["note", "project", "notebook", "source", "task"].includes(via.kind)) continue;
+      for (const other of links.get(edge.key) ?? []) {
+        if (other.key === key || result.has(other.key) || !records.has(other.key)) continue;
+        result.set(other.key, "Connected through " + via.kind + " · " + via.title);
+      }
+    }
+    return Array.from(result, ([id, reason]) => ({ item: records.get(id)!, reason }));
+  }
+  const records = new Map(
+    Array.from(things).filter(([, item]) => ["task", "note", "project"].includes(item.kind))
+  );
+  return { records, related };
+}
