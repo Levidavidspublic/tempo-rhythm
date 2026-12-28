@@ -6,14 +6,18 @@ import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import type React from "react";
 import { useState } from "react";
 import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-actions";
-import { TpIcon, TpIconSprite } from "@/components/tempo/TpIcon";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AccessSheet } from "./AccessSheet";
+import { AgentSignIn } from "./AgentSignIn";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
 import { normalizeSignInEmail } from "@/lib/email-link-sign-in";
 import { attachPreviewSignInHost, previewSignInHintForPage } from "@/lib/preview-sign-in-origin";
 
 export type SignInFormProps = {
-  /** Page layout uses Soft Editorial; modal keeps compact dark styling */
+  children?: React.ReactNode;
   variant?: "page" | "modal";
   nextPath?: string;
   disabled?: boolean;
@@ -71,12 +75,14 @@ export function SignInErrorMessage({ message }: { message: string }) {
   return (
     <>
       {message}{" "}
-      <button className="tp-btn" type="button" onClick={() => window.location.reload()}>
+      <Button variant="link" size="touch" type="button" onClick={() => window.location.reload()}>
         Reload page
-      </button>
+      </Button>
     </>
   );
 }
+
+const TOO_MANY_TRIES = "That was a lot of tries in a short time. Wait an hour, then try again.";
 
 export async function requestInsforgeCode(email: string): Promise<string | null> {
   let status: Awaited<ReturnType<typeof requestInsforgeOtp>>["status"];
@@ -88,6 +94,7 @@ export async function requestInsforgeCode(email: string): Promise<string | null>
   }
   if (status === "requested") return null;
   if (status === "invalid-email") return "Enter a valid email address.";
+  if (status === "limited") return TOO_MANY_TRIES;
   return "We couldn't request a code right now. Try again in a moment.";
 }
 
@@ -132,6 +139,7 @@ export async function finishInsforgeSignIn(
 
   if (status === "invalid-code") return "That code didn't work. Try again or request a new one.";
   if (status === "invalid-email") return "Request a new code to continue.";
+  if (status === "limited") return TOO_MANY_TRIES;
   if (status === "unavailable")
     return "We couldn't verify your code right now. Try again in a moment.";
 
@@ -200,6 +208,7 @@ type EmailSignInFormProps = SignInFormProps & {
 };
 
 function EmailSignInForm({
+  children,
   variant = "modal",
   nextPath,
   disabled = false,
@@ -221,7 +230,7 @@ function EmailSignInForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (disabled) return;
+    if (disabled || isLoading) return;
     setIsLoading(true);
     setError("");
     try {
@@ -249,237 +258,135 @@ function EmailSignInForm({
   const otherHref = (pathname: string) =>
     nextPath ? { pathname, query: { next: nextPath } } : pathname;
 
-  if (variant === "page") {
-    return (
-      <PageCard
-        flow={flow}
-        fieldId={fieldId}
-        email={email}
-        setEmail={setEmail}
-        isLoading={isLoading || disabled}
-        error={error}
-        sent={magicLinkSent}
-        otp={otp}
-        submitText={isLoading ? pendingLabel : submitLabel}
-        onSubmit={handleSubmit}
-        onReset={() => {
-          setMagicLinkSent(false);
-          setError("");
-        }}
-        otherHref={otherHref(isSignUp ? "/sign-in" : "/sign-up")}
-      />
-    );
+  const beta = useBetaAccess() !== null;
+  const [agent, setAgent] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const busy = disabled || isLoading;
+  const page = variant === "page";
+  const switchLabel = isSignUp ? "Sign in" : "Create one";
+  const title = isSignUp ? "Create your account" : "Sign in";
+  let guidance = "We’ll email you a link to sign in. No password needed.";
+  if (otp) {
+    guidance =
+      isSignUp && beta
+        ? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
+        : "We’ll email you a six-digit code. No password needed.";
+  } else if (isSignUp) {
+    guidance = "We’ll email you a link to create your account. Amit approves each account by hand.";
+  }
+
+  if (agent) {
+    return <AgentSignIn disabled={disabled} onBack={() => setAgent(false)} />;
   }
 
   if (magicLinkSent) {
-    return (
-      <div className="text-center">
-        <p className="mb-6 text-gray-400">
-          We sent a sign-in link to <strong>{email}</strong>. Open it on any device to continue.
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            setMagicLinkSent(false);
-            setError("");
-          }}
-          className="text-sm text-orange-500 hover:text-orange-400 transition"
-        >
-          Use a different email
-        </button>
+    const message = (
+      <p>
+        We sent a sign-in link to <strong>{email}</strong>. Open it on any device to continue.
+      </p>
+    );
+    const reset = (
+      <Button
+        type="button"
+        variant="outline"
+        size="touch"
+        onClick={() => {
+          setMagicLinkSent(false);
+          setError("");
+        }}
+      >
+        Use a different email
+      </Button>
+    );
+    return page ? (
+      <AccessSheet title="Check your email" guidance={message}>
+        {isSignUp && <p>After you open the link, you’ll wait for Amit to approve your account.</p>}
+        {reset}
+        {children}
+      </AccessSheet>
+    ) : (
+      <div className="grid gap-4 bg-card p-4 text-card-foreground">
+        {message}
+        {reset}
+        {children}
       </div>
     );
   }
 
-  return (
-    <div>
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div>
-          <label htmlFor={fieldId} className="block text-sm font-medium text-gray-300 mb-2">
-            Email
-          </label>
-          <input
+  const fields = (
+    <>
+      <form className="grid gap-4" onSubmit={handleSubmit}>
+        <div className="grid gap-2">
+          <Label htmlFor={fieldId}>Email</Label>
+          <Input
             id={fieldId}
             type="email"
+            inputMode="email"
+            dir="ltr"
+            spellCheck={false}
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-4 py-3 bg-gray-900/50 border border-gray-600 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition"
+            onChange={(event) => {
+              setEmail(event.currentTarget.value);
+              if (event.currentTarget.validity.valid) setInvalid(false);
+            }}
+            onInvalid={(event) => {
+              event.preventDefault();
+              setInvalid(true);
+              event.currentTarget.focus();
+            }}
+            aria-invalid={invalid || undefined}
             placeholder="you@example.com"
-            required={true}
-            disabled={isLoading || disabled}
+            required
+            disabled={busy}
             autoComplete="email"
-            aria-describedby={error ? `${fieldId}-error` : undefined}
+            aria-describedby={invalid || error ? `${fieldId}-error` : undefined}
           />
+          {(invalid || error) && (
+            <p id={`${fieldId}-error`} role="alert">
+              {invalid ? (
+                "Enter an email address like name@example.com."
+              ) : (
+                <SignInErrorMessage message={error} />
+              )}
+            </p>
+          )}
         </div>
-
-        {error && (
-          <div
-            id={`${fieldId}-error`}
-            className="bg-red-500/10 border border-red-500/50 text-red-400 px-4 py-3 rounded-lg text-sm"
-            role="alert"
-          >
-            <SignInErrorMessage message={error} />
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isLoading || disabled}
-          className="w-full bg-linear-to-r from-orange-500 to-red-600 text-white py-3 px-4 rounded-lg font-semibold hover:from-orange-600 hover:to-red-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 focus:ring-offset-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-        >
-          {isLoading ? (
-            <span className="flex items-center justify-center gap-2">
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-              {pendingLabel}
-            </span>
-          ) : (
-            submitLabel
-          )}
-        </button>
+        <Button type="submit" size="touch" disabled={busy}>
+          {isLoading ? pendingLabel : submitLabel}
+        </Button>
       </form>
-
-      <p className="mt-6 text-center text-sm text-gray-400">
-        {isSignUp ? "Already have an account? " : "Don't have an account? "}
-        <button
-          type="button"
-          onClick={onSwitch}
-          className="font-semibold text-orange-500 transition hover:text-orange-400"
-        >
-          {isSignUp ? "Sign in" : "Create one"}
-        </button>
+      <p>
+        {isSignUp ? "Have an account? " : "No account yet? "}
+        {page ? (
+          <Button variant="link" size="touch" asChild>
+            <Link href={otherHref(isSignUp ? "/sign-in" : "/sign-up")}>{switchLabel}</Link>
+          </Button>
+        ) : (
+          <Button variant="link" size="touch" type="button" onClick={onSwitch}>
+            {switchLabel}
+          </Button>
+        )}
       </p>
-    </div>
-  );
-}
-
-type PageCardProps = {
-  flow: "sign-in" | "sign-up";
-  fieldId: string;
-  email: string;
-  setEmail: (email: string) => void;
-  isLoading: boolean;
-  error: string;
-  sent: boolean;
-  otp: boolean;
-  submitText: string;
-  onSubmit: (e: React.FormEvent) => void;
-  onReset: () => void;
-  otherHref: string | { pathname: string; query: { next: string } };
-};
-
-/**
- * The v3 auth card (docs/design/v3/screens/web/sign-in.html, sign-up.html): one field, one
- * primary action, no password anywhere.
- */
-function PageCard({
-  flow,
-  fieldId,
-  email,
-  setEmail,
-  isLoading,
-  error,
-  sent,
-  otp,
-  submitText,
-  onSubmit,
-  onReset,
-  otherHref,
-}: PageCardProps) {
-  const beta = useBetaAccess() !== null;
-  const isSignUp = flow === "sign-up";
-  let description = "No password. We'll email you a link that signs you in.";
-  if (otp) {
-    description = "No password. Request a six-digit code to continue.";
-  } else if (isSignUp) {
-    description =
-      "No password. We'll email you a link that makes your account, and Amit approves it by hand.";
-  }
-  return (
-    <div className="tp-auth-card" data-component="AuthCard">
-      {/* Outside the app shell, so the page brings the icon sprite itself. */}
-      <TpIconSprite />
-      <Link className="tp-auth-card__brand" href="/">
-        Tempo
-      </Link>
-      {sent ? (
-        <>
-          <div>
-            <h1 className="tp-auth-card__title">Check your email</h1>
-            <p className="tp-auth-card__lede">
-              We sent a sign-in link to <strong>{email}</strong>. Open it on any device to continue.
-            </p>
-            {isSignUp ? (
-              <p className="tp-auth-card__lede">
-                The first time, the link opens a short &ldquo;waiting for approval&rdquo; page: Amit
-                approves each new account by hand.
-              </p>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            className="tp-btn tp-btn--secondary tp-btn--block"
-            onClick={onReset}
-          >
-            Use a different email
-          </button>
-        </>
-      ) : (
-        <>
-          <div>
-            <h1 className="tp-auth-card__title">{isSignUp ? "Create your account" : "Sign in"}</h1>
-            <p className="tp-auth-card__lede">{description}</p>
-          </div>
-          {error ? (
-            <div id={`${fieldId}-error`} className="tp-notice" data-tone="danger" role="alert">
-              <span className="tp-notice__icon">
-                <TpIcon name="alert" size="sm" />
-              </span>
-              <span className="tp-notice__text"><SignInErrorMessage message={error} /></span>
-            </div>
-          ) : null}
-          <form className="tp-form" onSubmit={onSubmit}>
-            <div className="tp-field">
-              <label className="tp-label" htmlFor={fieldId}>
-                Email
-              </label>
-              <input
-                className="tp-input"
-                id={fieldId}
-                type="email"
-                inputMode="email"
-                dir="ltr"
-                spellCheck={false}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                required={true}
-                disabled={isLoading}
-                autoComplete="email"
-                aria-describedby={error ? `${fieldId}-error` : undefined}
-              />
-            </div>
-            <button
-              type="submit"
-              className="tp-btn tp-btn--primary tp-btn--block"
-              disabled={isLoading}
-            >
-              <TpIcon name="mail" size="sm" />
-              <span>{submitText}</span>
-            </button>
-          </form>
-          {!beta && (
-            <p className="tp-auth-card__foot">
-              {isSignUp ? "Already have an account? " : "Don't have an account? "}
-              <Link
-                href={otherHref}
-                className="font-semibold text-foreground underline underline-offset-2"
-              >
-                {isSignUp ? "Sign in" : "Create one"}
-              </Link>
-            </p>
-          )}
-        </>
+      {children}
+      {page && beta && !isSignUp && (
+        <Button
+          variant="ghost"
+          size="touch"
+          type="button"
+          disabled={busy}
+          onClick={() => setAgent(true)}
+        >
+          Sign in as an agent
+        </Button>
       )}
-    </div>
+    </>
+  );
+
+  return page ? (
+    <AccessSheet title={title} guidance={guidance}>
+      {fields}
+    </AccessSheet>
+  ) : (
+    <div className="grid gap-4 bg-card p-4 text-card-foreground">{fields}</div>
   );
 }

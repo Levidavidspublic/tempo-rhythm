@@ -105,7 +105,10 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   process.env.INSFORGE_API_KEY = env.INSFORGE_API_KEY;
   const { NextRequest } = await import("next/server");
   const session = new NextRequest("https://tempoflow.dev/today");
-  mock.module("next/headers", () => ({ cookies: async () => session.cookies }));
+  mock.module("next/headers", () => ({
+    cookies: async () => session.cookies,
+    headers: async () => session.headers,
+  }));
   const { verifyInsforgeOtp } = await import("../../app/sign-in/insforge-actions");
   const { betaProxy } = await import("../../proxy");
   let status = "pending";
@@ -129,6 +132,9 @@ test("only a successful beta OTP can change the newly verified owner's pending g
       status = JSON.parse(String(init.body)).approval_status;
       return new Response(null, { status: 204 });
     }
+    // The server counts the try before it checks a code. Without that answer no code is checked.
+    if (path.endsWith("/rpc/flow_access") && authorization === `Bearer ${env.INSFORGE_API_KEY}`)
+      return Response.json({ ok: true });
     if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
     if (path === "/api/auth/sessions/current") return Response.json({ user: verified });
     if (path.endsWith("/account_gate")) return Response.json({ ...gate, approval_status: status });

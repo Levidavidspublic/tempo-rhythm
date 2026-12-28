@@ -2943,8 +2943,8 @@ Feature gating is enforced server-side via Convex auth middleware that reads `su
 ### 16.1 GetTerms.io Integration
 
 Privacy policy and terms of service are generated and maintained via GetTerms.io. The generated documents are hosted at:
-- `tempoflow.app/privacy`
-- `tempoflow.app/terms`
+- `tempo.example/privacy`
+- `tempo.example/terms`
 
 Both URLs are linked in the app footer (web), Settings → About (mobile), and the paywall screen.
 
@@ -3007,7 +3007,7 @@ Self-hosting PostHog avoids third-party data sharing, aligns with the privacy-fi
 
 ### 18.1 Web PWA (Vercel)
 
-- Domain: `tempoflow.app`
+- Domain: `tempo.example`
 - Hosting: Vercel (hobby tier initially, scaling to Pro)
 - PWA: Next.js 15 App Router with `next-pwa` or equivalent service worker setup
 - "Add to Home Screen" prompt on mobile browsers
@@ -3296,7 +3296,7 @@ Users of open-source tools develop trust when they can see the founder is active
 
 ### 3.2 Public Ask-the-Founder Transcripts (Opt-In Per User)
 
-When Amit responds to an Ask-the-Founder message, the response panel includes an "Make this transcript public?" checkbox. If the user previously opted in (Profile → "Allow my Ask-the-Founder exchanges to be shared publicly") and Amit marks the response as public-approved, the exchange is visible at `tempoflow.app/founder/conversations/{id}` — a public read-only page.
+When Amit responds to an Ask-the-Founder message, the response panel includes an "Make this transcript public?" checkbox. If the user previously opted in (Profile → "Allow my Ask-the-Founder exchanges to be shared publicly") and Amit marks the response as public-approved, the exchange is visible at `tempo.example/founder/conversations/{id}` — a public read-only page.
 
 **Privacy defaults:**
 - `isPublicTranscript` defaults to `false` on every `askFounderQueue` record
@@ -4047,7 +4047,7 @@ The plugin SDK skeleton committed in 1.1 becomes a public, stable, versioned API
 
 Published to npm as `@tempoflow/plugin-sdk`. Version follows Tempo Flow's release version (1.5.0).
 
-**Full API documentation** is published at `tempoflow.app/docs/plugins`.
+**Full API documentation** is published at `tempo.example/docs/plugins`.
 
 **What is stable in 1.5:**
 - Manifest format (backward-compatible versioning committed to)
@@ -4149,7 +4149,7 @@ Manifest:
 
 #### Developer Documentation
 
-Published at `tempoflow.app/docs/plugins`:
+Published at `tempo.example/docs/plugins`:
 - Getting started guide (scaffold a plugin in 5 minutes)
 - Manifest format reference
 - Permission scopes reference
@@ -4713,7 +4713,7 @@ Claude Code: [calls add_task with title="Fix login bug discovered 2025-04-17", p
 
 ```bash
 # macOS / Linux
-curl -fsSL https://tempoflow.app/install.sh | sh
+curl -fsSL https://tempo.example/install.sh | sh
 
 # npm (alternative)
 npm install -g @tempoflow/cli
@@ -4752,7 +4752,7 @@ When run without arguments, `tempo` launches an interactive TUI (terminal user i
 
 #### Authentication
 
-On first run, `tempo auth login` opens a browser to `tempoflow.app/cli-auth` which generates a device token. The token is stored in `~/.config/tempo/credentials.json` (or `%APPDATA%\tempo\credentials.json` on Windows).
+On first run, `tempo auth login` opens a browser to `tempo.example/cli-auth` which generates a device token. The token is stored in `~/.config/tempo/credentials.json` (or `%APPDATA%\tempo\credentials.json` on Windows).
 
 #### Implementation
 
@@ -4799,7 +4799,7 @@ A button in the sidebar that sends the user's last 30 minutes of activity (tab t
 
 #### Installation
 
-Published to the Chrome Web Store and Firefox Add-ons (Firefox MV3 support permitting). Also installable directly from `tempoflow.app/extension` via Developer Mode for users who prefer not to use the Web Store.
+Published to the Chrome Web Store and Firefox Add-ons (Firefox MV3 support permitting). Also installable directly from `tempo.example/extension` via Developer Mode for users who prefer not to use the Web Store.
 
 ---
 
@@ -4807,7 +4807,7 @@ Published to the Chrome Web Store and Firefox Add-ons (Firefox MV3 support permi
 
 #### Overview
 
-A public HTTP API hosted at `api.tempoflow.app`. This is the same data surface as Convex but exposed over HTTP for external integrations, the CLI, and webhook consumers.
+A public HTTP API hosted at `api.tempo.example`. This is the same data surface as Convex but exposed over HTTP for external integrations, the CLI, and webhook consumers.
 
 #### Authentication
 
@@ -5605,7 +5605,7 @@ The Phase 1.5 public plugin SDK gave developers the tools to build plugins. Phas
 
 #### Registry Architecture
 
-The plugin marketplace is a public directory hosted at `tempoflow.app/marketplace`. It is separate from the in-app plugin installer (which accepts direct manifest URLs) but linked from it.
+The plugin marketplace is a public directory hosted at `tempo.example/marketplace`. It is separate from the in-app plugin installer (which accepts direct manifest URLs) but linked from it.
 
 **Registry data** is stored in a combination of:
 - The `plugins` Convex table (already exists from Phase 1.5) — source of truth for plugin metadata
@@ -5613,7 +5613,7 @@ The plugin marketplace is a public directory hosted at `tempoflow.app/marketplac
 
 #### Plugin Submission
 
-Plugin authors submit via a web form at `tempoflow.app/marketplace/submit`:
+Plugin authors submit via a web form at `tempo.example/marketplace/submit`:
 1. Enter npm package name (`@author/tempo-plugin-name`)
 2. Tempo fetches the package's `plugin.manifest.json` from npm
 3. Automated validation: manifest schema check, permission scope validation, no forbidden domains
@@ -6686,7 +6686,7 @@ Before writing code:
 | T-0712 | Run store-reviewable smoke test; fix issues | cursor-cloud-3 | T-0710 | todo |
 | T-0713 | Submit for App Store review | twin + human-amit | T-0712 | todo |
 | T-0714 | Submit for Play Store review | twin + human-amit | T-0712 | todo |
-| T-0715 | Buy tempoflow.app domain + bind to Vercel | human-amit + twin | — | todo |
+| T-0715 | Buy tempo.example domain + bind to Vercel | human-amit + twin | — | todo |
 | T-0716 | Configure DNS + SSL | twin | T-0715 | todo |
 | T-0717 | Deploy PWA as internal tool for authorized users (SEO builds during review wait) | cursor-cloud-3 | T-0716 | todo |
 
@@ -8293,7 +8293,7 @@ Step 2 — Tweet thread:
 3. Write a tweet thread:
    - Tweet 1: Hook (max 240 chars). Must not start with "I". Start with the most surprising or emotionally resonant point.
    - Tweets 2–N: One idea per tweet, max 240 chars each.
-   - Final tweet: CTA — "Full vlog: {{YOUTUBE_URL}} | Try Tempo Flow free: https://tempoflow.app"
+   - Final tweet: CTA — "Full vlog: {{YOUTUBE_URL}} | Try Tempo Flow free: https://tempo.example"
 4. Save to /tempo-flow/transcripts/processed/{{SLUG}}_thread.txt
 
 Step 3 — Newsletter draft:
@@ -8764,14 +8764,14 @@ For each dashboard in Section 3, follow the **first-time auth flow** described t
 
 **URL**: `https://vercel.com/dashboard`
 
-**Why**: Domain binding for `tempoflow.app`, environment variable management, deployment protection, and build configuration.
+**Why**: Domain binding for `tempo.example`, environment variable management, deployment protection, and build configuration.
 
 **First-time auth flow**:
 - Amit logs in to Vercel (GitHub OAuth).
 - Twin captures the session.
 
 **What Twin automates**:
-- Adding and verifying custom domain `tempoflow.app` (if not already done via CLI).
+- Adding and verifying custom domain `tempo.example` (if not already done via CLI).
 - Setting and updating environment variables for Production, Preview, and Development environments.
 - Enabling/disabling Deployment Protection for preview URLs.
 - Checking deployment status and reading build logs for failed deployments.
@@ -8825,7 +8825,7 @@ For each dashboard in Section 3, follow the **first-time auth flow** described t
 
 ### 3.13 PostHog Self-Hosted Admin
 
-**URL**: `https://posthog.tempoflow.app` (or wherever self-hosted PostHog is deployed)
+**URL**: `https://posthog.tempo.example` (or wherever self-hosted PostHog is deployed)
 
 **Why**: First-run admin setup, project creation, and API key extraction for the Tempo Flow analytics pipeline.
 
@@ -9436,14 +9436,14 @@ Steps:
 
    {{if breaking_changes}}Breaking change: {{breaking_changes}}{{end}}
 
-   Try it free for 7 days: https://tempoflow.app
+   Try it free for 7 days: https://tempo.example
    Release notes: {{release_url}}"
    Attach the 1200x630 social card.
 
    X / Twitter thread (first tweet max 240 chars):
    Tweet 1: "Tempo Flow {{tag_name}} is live. {{top_feature_one_sentence}} 🧵"
    Tweet 2–4: One feature per tweet, max 240 chars each.
-   Final tweet: "Free 7-day trial: https://tempoflow.app | Full notes: {{release_url}}"
+   Final tweet: "Free 7-day trial: https://tempo.example | Full notes: {{release_url}}"
 
    Instagram caption (max 2200 chars):
    "Tempo Flow {{tag_name}} is here. [Feature highlights]. Link in bio for a free 7-day trial."

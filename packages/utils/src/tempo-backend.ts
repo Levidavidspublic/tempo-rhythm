@@ -355,31 +355,40 @@ export function createTempoBackend(client: TempoClient) {
   }
   async function account(): Promise<Account> {
     const ticket = epoch;
-    const user = await current();
+    return accountFor(await current(), ticket);
+  }
+  async function accountFor(user: User, ticket: number): Promise<Account> {
+    if (ticket !== epoch) fail("session");
     const access = await accessFor(user);
     if (access?.status !== "approved") {
       await check(user.id, ticket);
       return { user, access, profile: null, premium: false };
     }
-    const own = await profileFor(user.id, ticket);
-    const premium =
-      access.paid ||
-      parse(z.boolean(), await (await transport(user.id, ticket))("has_complimentary_premium", {}));
+    const [own, premium] = await Promise.all([
+      profileFor(user.id, ticket),
+      access.paid || transport(user.id, ticket)
+        .then((invoke) => invoke("has_complimentary_premium", {}))
+        .then((value) => parse(z.boolean(), value)),
+    ]);
     const finalAccess = await accessFor(await check(user.id, ticket));
     if (!same(access, finalAccess)) fail("approval");
     await check(user.id, ticket);
     return { user, access, premium, profile: own };
   }
-  async function restore(): Promise<Session> {
+  async function restore(expectedId?: string): Promise<Session> {
     const ticket = epoch;
     try {
+      let user: User;
       if (client.restoreSession) {
         const restored = verified(await request(() => client.restoreSession!()));
         if (ticket !== epoch) fail("session");
         signedOut = false;
-        await check(restored.id, ticket);
+        user = await check(restored.id, ticket);
+      } else {
+        user = await current();
       }
-      const value = await account();
+      if (expectedId !== undefined && expectedId !== user.id) fail("session");
+      const value = await accountFor(user, ticket);
       if (value.access?.status !== "approved") return { status: "restricted", account: value };
       return { status: "approved", account: value, client: scoped(value.user.id, ticket) };
     } catch (error) {
@@ -589,7 +598,9 @@ export function createTempoBackend(client: TempoClient) {
     parse(rowMeta, row);
     decode(schema, row);
     // Compare only the supplied fields. Optional omissions have database defaults.
-    if (!Object.entries(fields).every(([name, value]) => same(row[name], value))) fail("conflict");
+    // With a day the database works out due_at itself.
+    const given = Object.entries(fields).filter(([name]) => !(name === "due_at" && fields.due_on != null));
+    if (!given.every(([name, value]) => same(row[name], value))) fail("conflict");
     return key;
   }
   async function save(uid: string, table: Writable, input: unknown, key?: string) {

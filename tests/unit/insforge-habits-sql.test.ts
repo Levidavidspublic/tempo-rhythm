@@ -25,3 +25,34 @@ describe("canonical InsForge habits migration", () => {
     );
   });
 });
+
+describe("a ticked day stays ticked while its count goes up", () => {
+  const read = (path: string) => readFileSync(new URL("../../insforge/" + path, import.meta.url), "utf8");
+  const body = (sql: string) => {
+    const [text, ...others] = [...sql.matchAll(/^create (?:or replace )?function public\.flow_habits\([\s\S]*?^end \$\$;$/gm)]
+      .map(([found]) => found.replace("create or replace function", "create function").split("\n"));
+    expect(others).toEqual([]);
+    return text ?? [];
+  };
+  const amounts = body(read("migrations/20261226100000_habits-amounts.sql"));
+  const keep = read("migrations/20261227120000_habits-keep-tick.sql");
+  const undo = read("undo/habits_keep-tick.sql");
+
+  test("the migration changes two lines of flow_habits, and its undo none", () => {
+    const next = body(keep);
+    expect(next).toHaveLength(amounts.length);
+    expect(next.flatMap((line, i) => (line === amounts[i] ? [] : [[amounts[i]?.trim(), line.trim()]]))).toEqual([
+      ["before_count := coalesce(prev.total,case when tick.id is null then 0 else target end);",
+        "before_count := coalesce(prev.total,case when tick.id is null then 0 else 1 end);"],
+      ["done_after := coalesce(done_after,n>=target);",
+        "done_after := coalesce(done_after,n>=target or (tick.id is not null and n>=greatest(prev.total,1)));"],
+    ]);
+    expect(body(undo)).toEqual(amounts);
+  });
+
+  test("both hold only that function, so its rights stay", () => {
+    for (const sql of [keep, undo]) {
+      expect(sql).toMatch(/^(?:--[^\n]*\n)+create or replace function public\.flow_habits\([\s\S]*\nend \$\$;\n$/);
+    }
+  });
+});

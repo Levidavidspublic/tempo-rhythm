@@ -1,11 +1,19 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
-import { Workspace } from "./App";
-import { Button, Field, Form, useFlow } from "./ui";
+import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
+import { letGo } from "@/lib/self/morning";
+import { discardWork } from "@/lib/self/discard";
+import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
+import { Button } from "@/components/ui/button";
+import { FirstWords } from "./FirstWords";
+import { EntryFrame } from "@/components/auth/EntryFrame";
+import { AccountDeleted } from "./DeleteAccount";
+import { openDrafts } from "./Pages";
+import { Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
 
@@ -22,9 +30,11 @@ export function Onboarding() {
         await refreshAccount();
       }}
     >
+      <p>You’re in. Choose a first name or a nickname.</p>
       <Field
         label="What should we call you?"
         name="name"
+        autoComplete="given-name"
         defaultValue={account.profile?.name ?? ""}
         required
         pattern={".*\\S.*"}
@@ -35,73 +45,245 @@ export function Onboarding() {
 
 type Approved = Extract<Session, { status: "approved" }>;
 
+const signOutChannel = "tempo:flow:sign-out";
+const signOutKey = (id: string) => signOutChannel + ":" + id;
+
+function channel() {
+  try {
+    return new BroadcastChannel(signOutChannel);
+  } catch {
+    return null;
+  }
+}
+
+function announceSignOut(id: string) {
+  // A suspended tab may miss the message. Keep only the account ID and time.
+  try {
+    localStorage.setItem(signOutKey(id), String(Date.now()));
+  } catch {
+    // The channel still works when storage is blocked.
+  }
+  const sender = channel();
+  sender?.postMessage(id);
+  sender?.close();
+}
+
+function temporary(error: unknown) {
+  if (error instanceof DOMException) return error.name === "TimeoutError";
+  if (error && typeof error === "object" && "code" in error) return error.code === "unavailable";
+  return error instanceof TypeError && !("status" in error);
+}
+
 export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
+  // Undefined while loading, null if the code needs a manual retry.
+  const [Workspace, setWorkspace] = useState<typeof import("./App").Workspace | null>();
   const [session, setSession] = useState<Approved>();
-  const retry = () => setLive(browserAdapter(createTempoBackend));
-  const [checking, setChecking] = useState(true);
+  const owner = useRef<string | null>(null);
+  // The last person of this tab. A sign-out empties `owner`; whether that account was deleted can still be told after it.
+  const person = useRef<string | null>(null);
+  const stop = useRef(() => {});
+  const [gone, setGone] = useState<string>();
+  useEffect(() => watchGone((id) => {
+    if (id !== person.current) return;
+    stop.current();
+    setSession(undefined);
+    letGo();
+    setGone(id);
+  }), []);
+  function retry() {
+    if (Workspace === null) {
+      setSession(undefined);
+      setWorkspace(undefined);
+    }
+    setLive(browserAdapter(createTempoBackend));
+  }
   const [failed, setFailed] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    if (leaving) return;
+    if (leaving || gone) return;
     let epoch = 0;
-    async function check() {
-      const token = ++epoch;
-      setChecking(true);
+    let active = true;
+    let displayed = false;
+    let retryTimer: number | undefined;
+    function cancel() {
+      epoch++;
+      window.clearTimeout(retryTimer);
+    }
+    stop.current = () => {
+      active = false;
+      cancel();
+    };
+    // A discarded tab can wake with storage but no mounted workspace. Use its
+    // owner only for cleanup, never to authorize access or display the draft.
+    if (!owner.current) {
+      try {
+        const saved = sessionStorage.getItem("tempo:flow:tab:v1");
+        const id = saved && JSON.parse(saved)?.owner;
+        if (typeof id === "string" && id) owner.current = id;
+      } catch {
+        // Storage is optional.
+      }
+    }
+    person.current ??= owner.current;
+    /** The session is over. When that is because the account is gone, this tab clears up like the one that deleted it. */
+    async function wasDeleted(token: number) {
+      const id = person.current;
+      if (!id || !(await isGone(id)) || token !== epoch) return false;
+      announceGone(id);
+      return true;
+    }
+    function forgetCoach() {
+      letGo();
+      const id = owner.current;
+      if (!id) return;
+      const drafts = openDrafts(id);
+      // Also what was typed or pasted into "Bring yourself in".
+      const gone = [`tempo:coach:live:${id}`, "tempo:coach:self-import"].filter((key) => drafts.pages.delete(key));
+      if (gone.length) drafts.flush();
+      owner.current = null;
+    }
+    function signedOut(id: unknown) {
+      if (!owner.current || id !== owner.current) return;
+      cancel();
+      displayed = false;
+      discardWork(owner.current);
+      letGo();
+      owner.current = null;
+      setSession(undefined);
+      setFailed(true);
+    }
+    function storage(event: StorageEvent) {
+      if (owner.current && event.key === signOutKey(owner.current) && event.newValue)
+        signedOut(owner.current);
+    }
+    function check() {
+      if (!active) return;
+      cancel();
+      const id = owner.current;
+      if (id) {
+        try {
+          if (localStorage.getItem(signOutKey(id))) signedOut(id);
+        } catch {
+          // A storage failure says nothing about access.
+        }
+      }
       setFailed(false);
+      void restore(epoch, displayed);
+    }
+    async function restore(token: number, canRetry: boolean) {
       try {
         const next = await live.restore();
         if (token !== epoch) return;
-        if (next.status === "approved") setSession(next);
-        else {
+        if (next.status === "approved") {
+          // openDrafts also rejects a different owner on the next mount.
+          owner.current = next.account.user.id;
+          person.current = next.account.user.id;
+          try {
+            localStorage.removeItem(signOutKey(next.account.user.id));
+          } catch {
+            // Access has already been checked independently.
+          }
+          displayed = true;
+          setSession(next);
+          void keepTicket(next.account.user.id);
+        } else {
+          displayed = false;
           setSession(undefined);
+          if (await wasDeleted(token) || token !== epoch) return;
+          forgetCoach();
           location.replace("/sign-in");
         }
-      } catch {
+      } catch (error) {
         if (token !== epoch) return;
+        if (canRetry && temporary(error)) {
+          retryTimer = window.setTimeout(() => {
+            if (token === epoch) void restore(token, false);
+          }, 500);
+          return;
+        }
+        displayed = false;
         setSession(undefined);
         setFailed(true);
-      } finally {
-        if (token === epoch) setChecking(false);
+        await wasDeleted(token);
       }
     }
-    void check();
-    const off = live.subscribe(check);
-    function foreground() {
-      if (!document.hidden) void check();
+    const messages = channel();
+    if (messages) messages.onmessage = (event) => signedOut(event.data);
+    else window.addEventListener("storage", storage);
+    // Only the code loads in parallel. The screen starts its reads after approval.
+    void import("./App").then(
+      (app) => { if (active) setWorkspace(() => app.Workspace); },
+      () => { if (active) setWorkspace(null); }
+    );
+    check();
+    let turn: number | undefined;
+    function foreground(event?: Event) {
+      if (event?.type === "visibilitychange" && document.hidden) return;
+      if (event && ["visibilitychange", "focus", "pageshow"].includes(event.type)) {
+        if (turn !== undefined) return;
+        turn = window.setTimeout(() => { turn = undefined; }, 0);
+      }
+      check();
     }
+    const off = live.subscribe(foreground);
     document.addEventListener("visibilitychange", foreground);
     return () => {
-      epoch++;
+      stop.current();
+      window.clearTimeout(turn);
+      messages?.close();
+      window.removeEventListener("storage", storage);
       off?.();
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [live, leaving]);
+  }, [live, leaving, gone]);
 
   function leave() {
+    stop.current();
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
+    const id = owner.current;
+    if (id) discardWork(id);
     void live.signOut().then(
-      () => location.replace("/sign-in"),
+      () => {
+        if (id) announceSignOut(id);
+        location.replace("/sign-in");
+      },
       () => setFailed(true)
     );
   }
 
-  if (failed)
+  // Before everything else, also when a sign-out came first: that says less than what happened.
+  if (gone) return <AccountDeleted id={gone} />;
+  if (failed || Workspace === null)
     return (
       <main className="tp-auth">
-        <p role="alert">
-          {leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}
-        </p>
-        <Button onClick={leaving ? leave : retry}>Retry</Button>
-        {!leaving && <a href="/sign-in">Sign in</a>}
+        <AccessSheet
+          title={leaving ? "Sign-out paused" : "Check your sign-in"}
+          guidance={
+            <p role="alert">
+              {leaving ? "Sign-out could not be confirmed." : "We couldn’t verify access."}
+            </p>
+          }
+        >
+          <Button size="touch" onClick={leaving ? leave : retry}>
+            Retry
+          </Button>
+          {!leaving && (
+            <Button asChild size="touch" variant="link">
+              <a href="/sign-in">Sign in</a>
+            </Button>
+          )}
+        </AccessSheet>
       </main>
     );
-  if (!session || leaving) return <output>One moment…</output>;
+  if (leaving) return <AccessLoading leaving />;
+  if (!session || !Workspace) return <EntryFrame path={path} />;
   return (
-    <div hidden={checking}>
+    <div>
+      <FirstWords key={session.account.user.id} owner={session.account.user.id}>
       <Workspace
         key={session.account.user.id}
         session={session}
@@ -109,10 +291,12 @@ export function LiveFlow({ path }: { path: string }) {
         mock={false}
         exit={leave}
         invalidate={() => {
+          stop.current();
           setSession(undefined);
           retry();
         }}
       />
+      </FirstWords>
     </div>
   );
 }

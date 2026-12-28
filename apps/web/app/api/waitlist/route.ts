@@ -68,7 +68,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const env = {
     url: process.env.NEXT_PUBLIC_INSFORGE_URL,
-    anonKey: process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY,
+    apiKey: process.env.INSFORGE_API_KEY,
   };
   const missing = missingWaitlistEnv(env);
   if (missing.length > 0) {

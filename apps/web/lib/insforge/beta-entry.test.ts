@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { type NextFetchEvent, NextRequest } from "next/server";
 import { GET as checkout } from "../../app/checkout/route";
+import { BETA_SITE_GET_PATHS } from "../rootEntry";
 import proxy, { betaProxy } from "../../proxy";
 
 const user = { id: "tester", email: "tester@example.com", emailVerified: true };
@@ -153,6 +154,18 @@ describe("invite-beta proxy", () => {
       process.env.NEXT_PUBLIC_DATA_BACKEND = "convex";
       expect((await proxy(request("/sign-in"), event)).status).toBe(404);
       process.env.NEXT_PUBLIC_DATA_BACKEND = "insforge";
+      for (const path of BETA_SITE_GET_PATHS) {
+        const response = await proxy(request(path), event);
+        expect(response.headers.get("x-middleware-next")).toBe("1");
+        expect(response.headers.has("x-middleware-rewrite")).toBe(false);
+        for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+          expect((await proxy(request(path, method), event)).ok).toBe(false);
+        }
+        for (const header of ["next-action", "x-nextjs-data"]) {
+          expect((await proxy(request(path, "GET", { [header]: "1" }), event)).status).toBe(404);
+        }
+        expect((await proxy(request(path + "/private"), event)).ok).toBe(false);
+      }
       expect((await proxy(request("/sign-in"), event)).status).toBe(200);
       expect((await proxy(request("/today"), event)).status).toBe(307);
       expect((await checkout(request("/checkout"))).status).toBe(404);

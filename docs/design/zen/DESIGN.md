@@ -1,5 +1,89 @@
 # Tempo Flow - design system and screen handout
 
+## White and indigo · 27 December 2026
+
+Use white and indigo blue by day and night, inspired by Japanese wave and waterfall prints. Use original artwork only. No cream, parchment, orange or terracotta. Pair every state with words or a mark. Reserve red for danger. Text needs 4.5:1 contrast, large text and meaningful marks 3:1.
+
+The values in `apps/web/app/globals.css` supersede all earlier colour directions and variants below. Use `--tp-*` names. Run `bun scripts/sync-colours.ts --write` to refresh mirrors.
+
+The desk uses sunken, the sheet ground, and cards and floating surfaces paper. Shadows use day ink. Use ink or muted ink for small text on the accent wash. The mark is indigo on white.
+
+Drawing pigments only, the same by day and night. Never place small text on them.
+
+- `--tp-foam` · `#FFFFFF`
+- `--tp-mist` · `#DCEAF5`
+- `--tp-water` · `#5C97CC`
+- `--tp-wave` · `#2F6CAB`
+- `--tp-indigo` · `#1F4E8C`
+- `--tp-deep` · `#163A6B`
+
+| Token | Day | Night |
+| --- | --- | --- |
+| `--tp-ground` | `#F3F8FC` | `#0A182B` |
+| `--tp-paper` | `#FFFFFF` | `#12263F` |
+| `--tp-sunken` | `#E3EDF6` | `#071220` |
+| `--tp-hover` | `#E8F1F9` | `#1A3352` |
+| `--tp-ink` | `#10233F` | `#EAF3FB` |
+| `--tp-ink-muted` | `#3F5877` | `#A9C3DD` |
+| `--tp-ink-subtle` | `#4F6886` | `#93AEC9` |
+| `--tp-line` | `#D3E0EC` | `#27436A` |
+| `--tp-line-strong` | `#A9BFD5` | `#3F6190` |
+| `--tp-line-control` | `#6481A0` | `#6F93BC` |
+| `--tp-accent` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-on-accent` | `#FFFFFF` | `#0A182B` |
+| `--tp-accent-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-done` | `#2A6650` | `#8FD0B5` |
+| `--tp-done-wash` | `#DFEFE9` | `#12362F` |
+| `--tp-info` | `#2A5F96` | `#9CC8EE` |
+| `--tp-info-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-caution` | `#735200` | `#E3C56B` |
+| `--tp-caution-wash` | `#F5EDD2` | `#33301A` |
+| `--tp-danger` | `#A3262E` | `#F2A0A6` |
+| `--tp-danger-wash` | `#F8E1E3` | `#3E1F2B` |
+| `--tp-glass-solid` | `#FFFFFF` | `#12263F` |
+| `--tp-input` | `#FFFFFF` | `#12263F` |
+| `--tp-card` | `#FFFFFF` | `#12263F` |
+| `--tp-floating` | `#FFFFFF` | `#12263F` |
+| `--tp-edge-light` | `#FFFFFF` | `#3F6190` |
+| `--tp-edge-dark` | `#A9BFD5` | `#071220` |
+| `--tp-well` | `#E3EDF6` | `#071220` |
+| `--tp-soft` | `#E8F1F9` | `#1A3352` |
+| `--tp-seal` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-on-seal` | `#FFFFFF` | `#0A182B` |
+| `--tp-sakura` | `#1F4E8C` | `#9CC8EE` |
+| `--tp-sakura-chip` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-on-sakura-chip` | `#10233F` | `#EAF3FB` |
+| `--tp-sakura-wash` | `#DCEAF5` | `#1B3A5F` |
+| `--tp-wave-wash` | `#2F6CAB` | `#5C97CC` |
+| `--tp-wave-light` | `#5C97CC` | `#27436A` |
+| `--tp-wood` | `#DCEAF5` | `#DCEAF5` |
+| `--tp-wood-dark` | `#5C97CC` | `#5C97CC` |
+| `--tp-highlight` | `#FFFFFF` | `#FFFFFF` |
+| `--tp-shade` | `#10233F` | `#10233F` |
+
+> **This is the design document that counts (26 December 2026).** The Workspace uses its colours. `docs/design/v3/DESIGN.md` is replaced.
+> The drawing Amit approved on 24 December, [`docs/contracts/look/tempo.html`](../../contracts/look/tempo.html), is newer. Where it differs from this file, the drawing wins (EXTRAPOLATED). Section 0 says how.
+
+## 0. What changed since this file was written
+
+| Subject | Now | Replaced below |
+|---|---|---|
+| Language | English only | every Hebrew and right-to-left line: sections 3, 5, 7, 10, 12 |
+| Sign-in | A code by email | rule 2 in section 4, "magic link only" |
+| Components | shadcn/ui parts, in our look. A part that still looks like the shadcn default is not finished | section 8 as a list of hand-made parts |
+| Material | Four layers and no more: desk, sheet, card, what floats. One light from above left. Every shadow has two parts, in warm ink. Fine paper grain that never moves. Most sections have no box. No card inside a card | "one soft shadow" in section 3 |
+| Ground colours | See the provisional palette above | Section 3 |
+| The day | A wooden rule with quarter hours. The indigo weight on it is now. A block is as long as its time. Free time is drawn | not here before |
+| Today | The coach speaks first, in one or two sentences. Three things as rows. Only the first one opens | the Today screen in section 11 |
+| Coach | One message box. The answer is plain text on the sheet. Only the person's own message has a soft background | the chat screens in section 11 |
+| Menu | Six places, agent rooms, what needs a yes, and More | the rail and the tab bar in section 5 |
+| Text size | Body 17, small 15, never under 13 | not here before |
+| Movement | Nothing repeats in a rhythm. A finished task gets one ink stroke, once | "slow breath" in section 2, inside the app |
+
+How a screen gets its polish, and what counts as "still looks like HTML", is in [`week-28-dec.md`](../../contracts/week-28-dec.md), section 3.
+
+Everything else in this file still holds: ink, the one indigo action on each screen, the seal used like a stamp, the words we never use, and the accessibility rules. The full polish rules are in [`tempo-wave.md`](../../contracts/tempo-wave.md), sections 8 and 8b.
+
 Zen-calme interface for a planning app that paces work to a person's energy.
 This file is the single design reference for the built screens: tokens, rules,
 both editions, and the full inventory with file paths.
@@ -32,8 +116,8 @@ Tempo, not productivity. The interface behaves like a metronome set by the perso
 a calm ground, one action allowed to pull forward, and everything else quiet.
 Three materials carry the whole system:
 
-- **Paper** - warm off-white sheets, hairline rules, soft top-left light.
-- **Ink** - near-black serif type for anything spoken; sans for anything operated.
+- **Paper** - cool white and water-blue sheets, hairline rules, soft top-left light.
+- **Ink** - indigo serif type for anything spoken; sans for anything operated.
 - **Seal** - one vermilion accent, used like a stamp: never for buttons.
 
 Motion is the third material: a slow breath (4-8 px drift) on decorative washes,
@@ -41,18 +125,7 @@ never on text, and always still under `prefers-reduced-motion`.
 
 ## 3. Tokens
 
-Full definitions: `assets/tokens.css` and `assets/tokens.json`.
-
-| Role | Value | Use |
-| --- | --- | --- |
-| ground | `#F7F3EA` | page field |
-| paper | `#FBF9F4` | cards, sheets, bars |
-| ink | `#1C1B19` | primary type, icons |
-| muted | `#57514A` | secondary type, meta |
-| indigo | `#1F3A5F` | the single action per screen, focus, links |
-| seal | `#B3362B` | brand mark, stamps, one emphasis |
-| done | `#3B6948` | completed, settled, on-time |
-| line | `rgba(28,27,25,.12)` | hairline rules |
+Use the day and night values above.
 
 Type: **Newsreader** (display and quotes), **Source Sans 3** (interface),
 **IBM Plex Mono** (ids, times, counts). Hebrew: **Frank Ruhl Libre** for display,
@@ -64,7 +137,7 @@ Spacing runs on a 4 px base (`--tp-space-1..8`); radii are 4/8/12/16 with sheets
 ## 4. Rules that shaped these screens
 
 1. **One indigo action per screen.** Secondary actions are quiet outlines; destructive
-   actions never use seal red as a fill.
+   actions never use the seal as a fill.
 2. **Magic link only.** No passwords, no social sign-in, no password field anywhere.
 3. **Banned words.** failed, overdue, lost streak, hustle, crush it, proven, must -
    none appear in UI copy. See `#copy` for what replaced them.
@@ -98,8 +171,8 @@ Spacing runs on a 4 px base (`--tp-space-1..8`); radii are 4/8/12/16 with sheets
 ## 6. Colour and emphasis discipline
 
 Indigo is the only interactive colour: primary buttons, selected chips, focus rings,
-links. Seal red is a brand stamp (logo, seal marks, one headline emphasis) and never
-a status. Green (`done`) is the only "positive state" colour and is always paired
+links. The indigo seal is a brand stamp (logo, seal marks, one headline emphasis) and never
+a status. Blue (`done`) is the only "positive state" colour and is always paired
 with a word, never colour alone. Muted is for meta; if something matters, it is ink.
 
 ## 7. Copy rules {#copy}

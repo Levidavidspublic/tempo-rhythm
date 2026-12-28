@@ -1,5 +1,7 @@
+import { BETA_SITE_GET_PATHS } from "./rootEntry";
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
+import { flowAreas } from "./insforge/flow/contract";
 
 /**
  * Which surface this deployment serves.
@@ -55,6 +57,10 @@ export function getSurface(env: SurfaceEnv = process.env, host = ""): Surface {
     ...(env.TEMPO_PRODUCTION_HOSTS ?? "").split(",").map(hostname).filter(Boolean),
   ];
   if (host.split(",").some((value) => production.includes(hostname(value)))) return "launch-only";
+  // Self-host uses the same account gate as invite beta, without requiring an email list.
+  if (explicit === "self-host") {
+    return env.NEXT_PUBLIC_DATA_BACKEND?.trim() === "insforge" ? "invite-beta" : "launch-only";
+  }
   return env.VERCEL_ENV === "production" ? "coming-soon" : "app";
 }
 
@@ -100,9 +106,35 @@ export function decideLaunchRequest(
   pathname: string,
   method: string,
   hasServerAction: boolean,
-  hasNextDataHeader = false
+  hasNextDataHeader?: boolean
 ): ComingSoonDecision {
   if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
+  // betaProxy omits the fourth argument after rejecting data requests. Launch-only
+  // always passes a boolean. Keep self-host and every other surface unchanged.
+  if (
+    hasNextDataHeader === undefined &&
+    process.env.TEMPO_SURFACE?.trim() === "invite-beta" &&
+    BETA_SITE_GET_PATHS.some(path => path === pathname) &&
+    requestSurface(new Headers()) === "invite-beta"
+  ) {
+    return method === "GET" ? { action: "next" } : { action: "not-found" };
+  }
+  // The proxy shares these exact-path decisions with invite beta. Only an explicit,
+  // configured InsForge beta can expose the connector handlers. Each re-verifies
+  // its credential (personal MCP bearer or approved InsForge session) itself.
+  const connector =
+    (method === "GET" && pathname === "/.well-known/agent-card.json") ||
+    (method === "POST" && pathname === "/api/a2a/message:send") ||
+    (method === "POST" && (pathname === "/api/mcp" || /^\/api\/connect\/(tokens|executor|memory|skills|agents)$/.test(pathname))) ||
+    (method === "GET" && pathname === "/api/connect/callback");
+  // Only betaProxy has already checked Next data and omits the fourth argument.
+  // Never reselect self-host without the production host after the proxy chose launch-only.
+  if (connector) {
+    if (process.env.TEMPO_SURFACE?.trim() === "self-host" && hasNextDataHeader !== undefined) {
+      return { action: "not-found" };
+    }
+    if (requestSurface(new Headers()) === "invite-beta") return { action: "next" };
+  }
   if (pathname === "/api/waitlist" && method === "POST") return { action: "next" };
   if (pathname === PAYMENT_WEBHOOK_PATH && method === "POST") return { action: "next" };
   if (method !== "GET" && method !== "HEAD") return { action: "not-found" };
@@ -171,4 +203,58 @@ export function sameOriginSignOut(request: Request) {
     request.headers.get(SESSION_REQUEST_HEADER) === "1" &&
     request.headers.get("sec-fetch-site") !== "cross-site" &&
     !request.headers.has("next-action");
+}
+
+/** The wave 3 areas, each with its own POST /api/flow/<area> (docs/specs/tempo-wave/wave3.md). */
+export const wave3Areas = ["rooms", "updates", "keys", "guide"] as const;
+
+/**
+ * The API paths an approved beta session may POST to. Exact paths only. Each route checks the
+ * session again itself. Everything else stays closed (docs/contracts/tempo-wave.md section 3).
+ */
+export const BETA_API_POSTS: ReadonlySet<string> = new Set([
+  ...flowAreas.map((area) => `/api/flow/${area}`),
+  "/api/chat",
+  "/api/sources/upload",
+  "/api/sources/link",
+  ...wave3Areas.map((area) => `/api/flow/${area}`),
+  "/api/rooms",
+  "/api/ai-keys",
+]);
+
+/** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */
+export const HIDDEN_FROM_PENDING: ReadonlySet<string> = new Set([
+  "/chat",
+  "/jobs",
+  "/rooms",
+  "/needs-you",
+  "/agents",
+  "/settings/ai-keys",
+  "/guide",
+]);
+
+/** One room's address, an id and nothing else. Hidden in the same way. */
+export const ROOM_PATH = /^\/rooms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/**
+ * The access area. Its handler lives beside the sign-in pages, so the proxy sends this address there.
+ * A person who waits may ask here too, and the route tells them only that they wait.
+ */
+export const ACCESS_PATH = "/api/flow/access";
+export const ACCESS_ROUTE = "/sign-in/access";
+/** The admin's one screen. The proxy opens it for a proven admin only, and 404s it for everyone else. */
+export const ACCESS_ADMIN_PATH = "/admin/approvals";
+
+/** The wake-up address. A scheduler calls it, so it has a secret header and no session. */
+export const TICK_PATH = "/api/flow/tick";
+export const CRON_HEADER = "x-tempo-cron-secret";
+
+/** True only when a secret is set and the header matches it. Compares every character. */
+export function cronAllowed(given: string | null, secret = process.env.TEMPO_CRON_SECRET) {
+  const expected = secret?.trim();
+  if (!expected || !given || given.length !== expected.length) return false;
+  let different = 0;
+  for (let i = 0; i < expected.length; i++)
+    different |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  return different === 0;
 }

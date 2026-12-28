@@ -119,29 +119,29 @@ export default function PaywallModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
 
       <DialogContent
-        className="sm:max-w-3xl bg-linear-to-br from-gray-900 via-gray-800 to-black border-gray-700 p-0"
+        className="sm:max-w-3xl bg-linear-to-br from-background via-paper to-background border-input p-0"
         hideCloseButton={!isPreviewMode}
       >
-        <div className="rounded-2xl bg-gray-900/40 backdrop-blur-sm p-6" dir="ltr">
+        <div className="rounded-2xl bg-background/40 backdrop-blur-sm p-6" dir="ltr">
           <DialogHeader className="mb-6">
             <div className="flex items-center justify-between">
 
               <button
                 type="button"
                 onClick={handleBack}
-                className="flex items-center gap-1 text-gray-400 hover:text-gray-200 transition"
+                className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition"
                 aria-label="Back"
               >
                 <ChevronRight className="h-5 w-5" />
                 <span className="text-sm">Back</span>
               </button>
-              <DialogTitle className="text-3xl font-bold text-white text-center flex-1">
+              <DialogTitle className="text-3xl font-bold text-foreground text-center flex-1">
                 Choose a plan for your team
               </DialogTitle>
 
               <div className="w-16" />
             </div>
-            <p className="text-gray-400 text-center mt-2">Upgrade or cancel at any time.</p>
+            <p className="text-muted-foreground text-center mt-2">Upgrade or cancel at any time.</p>
           </DialogHeader>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -178,13 +178,13 @@ export default function PaywallModal({
           </div>
 
           {isPreviewMode && (
-            <div className="mt-5 rounded-lg border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+            <div className="mt-5 rounded-lg border border-caution/40 bg-caution/10 px-4 py-3 text-sm text-caution">
               Purchases are disabled in preview mode.
             </div>
           )}
 
           {error && (
-            <div className="mt-4 rounded-lg border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-sm text-orange-100">
+            <div className="mt-4 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm text-primary">
               {error}
             </div>
           )}
@@ -193,12 +193,12 @@ export default function PaywallModal({
             <button
               type="button"
               onClick={handleContinue}
-              className="w-full rounded-xl bg-linear-to-r from-orange-500 to-red-600 px-6 py-4 font-bold text-white shadow-md transition-all hover:from-orange-600 hover:to-red-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 focus:ring-offset-gray-900"
+              className="w-full rounded-xl bg-linear-to-r from-primary to-[var(--tp-seal)] px-6 py-4 font-bold text-primary-foreground shadow-md transition-all hover:from-[var(--tp-seal)] hover:to-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
             >
               {continueLabel}
             </button>
 
-            <p className="mt-3 text-center text-xs text-gray-500">
+            <p className="mt-3 text-center text-xs text-muted-foreground">
               Example money-back guarantee. You can customize this text.
             </p>
           </div>
@@ -208,16 +208,16 @@ export default function PaywallModal({
               href={TERMS_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-gray-500 hover:text-gray-300 transition-colors"
+              className="text-muted-foreground hover:text-foreground transition-colors"
             >
               Terms of use
             </Link>
-            <span className="text-gray-600">•</span>
+            <span className="text-muted-foreground">•</span>
             <Link
               href={PRIVACY_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-gray-500 hover:text-gray-300 transition-colors"
+              className="text-muted-foreground hover:text-foreground transition-colors"
             >
               Privacy
             </Link>
@@ -256,13 +256,13 @@ function PlanCard({
       type="button"
       onClick={() => onSelect(planId)}
       className={cn(
-        "relative rounded-2xl border bg-gray-900/40 p-5 text-right transition",
-        "hover:bg-gray-900/55",
-        isSelected ? "border-orange-500/80 ring-1 ring-orange-500/30" : "border-gray-700"
+        "relative rounded-2xl border bg-background/40 p-5 text-right transition",
+        "hover:bg-background/55",
+        isSelected ? "border-primary/80 ring-1 ring-primary/30" : "border-input"
       )}
     >
       {isRecommended && (
-        <div className="absolute -top-3 right-4 rounded-full bg-orange-500 px-3 py-1 text-xs font-bold text-white">
+        <div className="absolute -top-3 right-4 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
           Recommended
         </div>
       )}
@@ -270,27 +270,27 @@ function PlanCard({
       <div
         className={cn(
           "absolute left-4 top-4 flex h-6 w-6 items-center justify-center rounded-full border",
-          isSelected ? "border-orange-500 bg-orange-500" : "border-gray-600"
+          isSelected ? "border-primary bg-primary" : "border-input"
         )}
         aria-hidden="true"
       >
-        {isSelected ? <Check className="h-4 w-4 text-black" /> : null}
+        {isSelected ? <Check className="h-4 w-4 text-primary-foreground" /> : null}
       </div>
 
       <div className="mb-3">
-        <div className="text-lg font-bold text-white">{title}</div>
-        <div className="mt-1 text-sm text-gray-400">{subtitle}</div>
+        <div className="text-lg font-bold text-foreground">{title}</div>
+        <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>
 
         {priceLine ? (
-          <div className="mt-3 text-3xl font-extrabold text-white">{priceLine}</div>
+          <div className="mt-3 text-3xl font-extrabold text-foreground">{priceLine}</div>
         ) : null}
       </div>
 
       <div className="mt-4 space-y-3">
         {features.map((feature) => (
           <div key={feature} className="flex items-center gap-3">
-            <Check className="h-4 w-4 text-orange-400" />
-            <div className="text-sm text-gray-200">{feature}</div>
+            <Check className="h-4 w-4 text-primary" />
+            <div className="text-sm text-foreground">{feature}</div>
           </div>
         ))}
       </div>

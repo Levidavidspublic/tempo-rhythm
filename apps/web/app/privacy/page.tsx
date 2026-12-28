@@ -1,4 +1,7 @@
+import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
+import { TERMS } from "@/lib/first-words";
 import type { Metadata } from "next";
+import { DATA_BACKEND } from "@/lib/backend-flag";
 import { type LegalDoc, LegalDraft } from "./LegalDraft";
 
 /**
@@ -15,18 +18,33 @@ export const metadata: Metadata = {
     "A plain first draft of what Tempo Flow stores, why, and which services handle it. To be reviewed.",
 };
 
-const EMAIL = "amit@tempoflow.app";
+/**
+ * What deleting an account really does. On InsForge the account's row goes, and every row that hangs on it
+ * (insforge/migrations/20261227130000_person-gone.sql). On the old backend it is still only hidden.
+ */
+const deleting: readonly string[] =
+  DATA_BACKEND === "insforge"
+    ? [
+        "To delete your account, go to Settings → Privacy → Delete my account. Tempo asks you once. Everything in Tempo is deleted now. If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too. You are signed out everywhere. It can’t be undone.",
+        "What can stay after that: your email address, if it is on the list of people who asked to join or were let in; what a coach reply cost, without your name; and the record of a payment, if you made one. An app you connected keeps what it already received.",
+        "The company that runs our database may keep backups for a while. We have not checked for how long yet. We will add it here after review.",
+        EMAIL ? `While you wait for approval you have no settings screen yet. Write to ${EMAIL} and we delete the account for you.` : "While you wait for approval you have no settings screen yet. Email contact is currently unavailable.",
+      ]
+    : [
+        "To delete your account, go to Settings → Privacy → Delete my account. Your pages, tasks, habits, chats, memories and settings leave the app at once, and the coach can no longer read them. If you sign in again within 30 days, the account opens again, empty.",
+        "Today, deleting your account hides your data and marks it deleted. It is not yet erased from the database: the job that erases it for good isn't built yet. We will update this section when it is.",
+      ];
 
 const en: LegalDoc = {
   title: "Privacy",
-  updated: "Draft of 16 October 2026",
+  updated: "Draft of 25 December 2026",
   lede: "What Tempo Flow keeps about you, why, and who else handles it. This page describes the app as it is built today.",
   sections: [
     {
       id: "who",
       heading: "Who runs Tempo",
       blocks: [
-        `Tempo Flow is built and run by one person, Amit. For anything on this page, write to ${EMAIL}.`,
+        EMAIL ? `Tempo Flow is built and run by one person, Amit. For anything on this page, write to ${EMAIL}.` : "Tempo Flow is built and run by one person, Amit.",
       ],
     },
     {
@@ -68,6 +86,7 @@ const en: LegalDoc = {
           "Vercel hosts the website. Like any web host, it receives your requests, including your IP address.",
           "Resend sends the sign-in email. It receives your email address and the sign-in link.",
           "DeepInfra runs the AI model. For a coach reply it receives your message, the recent messages in that chat, today's open tasks and the page you have open beside the coach. It also receives a brain dump's text when you sort one, and a reminder's words when you ask for suggestions.",
+          TERMS,
           "Voice, only when it is switched on: your microphone audio goes straight from your browser to Deepgram, which turns it into text, and DeepInfra reads the coach's replies aloud.",
           "An app you connect yourself: if you give a personal key (Settings → Integrations) to another AI app, that app can read and change your tasks, pages and calendar in Tempo. You can revoke the key at any time.",
         ],
@@ -88,9 +107,8 @@ const en: LegalDoc = {
         [
           "Deleting a task or a page shows Undo for 5 minutes, and so does a coach change you accepted. Deleted tasks and pages are hidden and kept, so they can come back. Deleting a goal or a habit erases it at once.",
           "Settings → Memory shows everything Tempo remembers. You can forget any of it, or download it all as a Markdown file.",
-          `A download of all your data isn't built yet. Until it is, write to ${EMAIL} to ask for a copy.`,
-          "To delete your account, go to Settings → Privacy → Delete my account. Your pages, tasks, habits, chats, memories and settings leave the app at once, and the coach can no longer read them. If you sign in again within 30 days, the account opens again, empty.",
-          "Today, deleting your account hides your data and marks it deleted. It is not yet erased from the database: the job that erases it for good isn't built yet. We will update this section when it is.",
+          EMAIL ? `A download of all your data isn't built yet. Until it is, write to ${EMAIL} to ask for a copy.` : "A download of all your data isn’t available.",
+          ...deleting,
         ],
       ],
     },
@@ -122,7 +140,7 @@ const en: LegalDoc = {
     {
       id: "contact",
       heading: "Contact",
-      blocks: [`Questions, a request for your data, or something here that looks wrong: ${EMAIL}.`],
+      blocks: [EMAIL ? `Questions, a request for your data, or something here that looks wrong: ${EMAIL}.` : "Email contact is currently unavailable."],
     },
   ],
 };

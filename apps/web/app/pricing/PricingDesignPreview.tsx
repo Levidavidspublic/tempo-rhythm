@@ -1,6 +1,7 @@
 "use client";
+import { tempoWaveColors, wavePigment } from "@tempo/ui/theme";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import "./pricing-design.css";
 function ArtworkDefinitions() {
   return (
@@ -60,7 +61,7 @@ function ArtworkDefinitions() {
             />
             <feColorMatrix
               type="matrix"
-              values="0 0 0 0 0.36  0 0 0 0 0.32  0 0 0 0 0.27  0 0 0 0.075 0"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.075 0`}
             />
           </filter>
           <filter id="tf-char" x="-6%" y="-6%" width="112%" height="112%">
@@ -74,7 +75,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="g"
               type="matrix"
-              values="0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 0 0.14  0 0 0 0.32 0"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.32 0`}
               result="g2"
             />
             <feComposite in="g2" in2="SourceAlpha" operator="in" result="grain" />
@@ -88,7 +89,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="w"
               type="matrix"
-              values="0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.25  0 0 0 0.5 -0.12"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.5 -0.12`}
               result="w2"
             />
             <feComposite in="w2" in2="SourceAlpha" operator="in" result="wash" />
@@ -117,7 +118,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="g"
               type="matrix"
-              values="0 0 0 0 0.1  0 0 0 0 0.09  0 0 0 0 0.08  0 0 0 0.38 0"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.38 0`}
               result="g2"
             />
             <feComposite in="g2" in2="SourceAlpha" operator="in" result="grain" />
@@ -131,7 +132,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="w"
               type="matrix"
-              values="0 0 0 0 0.3  0 0 0 0 0.28  0 0 0 0 0.26  0 0 0 0.55 -0.12"
+              values={`${wavePigment(tempoWaveColors.ink)}  0 0 0 0.55 -0.12`}
               result="w2"
             />
             <feComposite in="w2" in2="SourceAlpha" operator="in" result="wash" />
@@ -160,7 +161,7 @@ function ArtworkDefinitions() {
             <feColorMatrix
               in="g"
               type="matrix"
-              values="0 0 0 0 0.97  0 0 0 0 0.95  0 0 0 0 0.91  0 0 0 0.55 -0.3"
+              values={`${wavePigment(tempoWaveColors.ground)}  0 0 0 0.55 -0.3`}
               result="g2"
             />
             <feComposite in="g2" in2="SourceAlpha" operator="in" result="speck" />
@@ -191,11 +192,11 @@ function PricingNavigation() {
       <div className="tf-glass pricingRule3">
         <a className="pricingRule4" href="/">
           <svg className="pricingRule5" role="img" aria-label="Tempo Flow" viewBox="0 0 32 32">
-            <rect width="32" height="32" rx="7" fill="var(--tp-seal)" />
-            <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-ground)" />
-            <rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="var(--tp-ground)" />
-            <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-seal)" />
-            <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
+            <rect width="32" height="32" rx="7" fill="var(--tp-foam)" />
+            <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-indigo)" />
+            <rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="var(--tp-indigo)" />
+            <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-foam)" />
+            <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-foam)" />
           </svg>
           <span className="pricingRule6">{"Tempo Flow"}</span>
         </a>
@@ -967,6 +968,26 @@ function PricingHero() {
     </section>
   );
 }
+function PricingAnswer({ className, children }: { className: string; children: ReactNode }) {
+  const id = useId();
+  // Native disclosures work before scripts load. Keep the reader's choice during hydration.
+  const [open, setOpen] = useState(() => {
+    const current = typeof document === "undefined" ? null : document.getElementById(id);
+    return current?.hasAttribute("open") ?? false;
+  });
+  return (
+    <details
+      id={id}
+      className={className}
+      data-component="FaqItem"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      {children}
+    </details>
+  );
+}
+
 function PricingQuestions() {
   return (
     <section className="pricingRule84" id="pricing-questions">
@@ -988,7 +1009,7 @@ function PricingQuestions() {
         <h2 className="tf-tex pricingRule74">{"Questions"}</h2>
       </div>
       <div className="pricingRule85">
-        <details className="tf-glass tp-faq tf-stag pricingRule48" data-component="FaqItem">
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule48">
           <summary>
             {"Who can sign in?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1005,8 +1026,8 @@ function PricingQuestions() {
           <div className="tp-a">
             {"Only invited testers with approved accounts have access."}
           </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule60" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule60">
           <summary>
             {"Is there a password?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1023,8 +1044,8 @@ function PricingQuestions() {
           <div className="tp-a">
             {"Enter your approved email and follow the sign-in instructions in your inbox."}
           </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule62" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule62">
           <summary>
             {"Is there a trial timer?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1039,8 +1060,8 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">{"The invited beta has no billing timer or checkout."}</div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule86" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule86">
           <summary>
             {"Do I need to install an app?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1055,8 +1076,8 @@ function PricingQuestions() {
             </span>
           </summary>
           <div className="tp-a">{"Tempo runs in your browser."}</div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule87" data-component="FaqItem">
+        </PricingAnswer>
+        <PricingAnswer className="tf-glass tp-faq tf-stag pricingRule87">
           <summary>
             {"Is Tempo therapy?"}
             <span className="tp-plus" aria-hidden="true">
@@ -1073,7 +1094,7 @@ function PricingQuestions() {
           <div className="tp-a">
             {"No. Tempo is a coach for planning and doing. It is not a therapist or counselor."}
           </div>
-        </details>
+        </PricingAnswer>
       </div>
     </section>
   );
@@ -1367,11 +1388,11 @@ function PricingFooter() {
     <footer className="tf-reveal pricingRule104" data-component="SiteFooter">
       <div className="pricingRule105">
         <svg className="pricingRule5" role="img" aria-label="Tempo Flow" viewBox="0 0 32 32">
-          <rect width="32" height="32" rx="7" fill="var(--tp-seal)" />
-          <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-ground)" />
-          <rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="var(--tp-ground)" />
-          <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-seal)" />
-          <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
+          <rect width="32" height="32" rx="7" fill="var(--tp-foam)" />
+          <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-indigo)" />
+          <rect x="5.8" y="25" width="20.4" height="2.6" rx="1.2" fill="var(--tp-indigo)" />
+          <path d="M11.1 9.4h9.8v3.3h-3.3v9.2h-3.2v-9.2h-3.3z" fill="var(--tp-foam)" />
+          <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-foam)" />
         </svg>
         <span>{"Tempo Flow · Find your rhythm."}</span>
       </div>
