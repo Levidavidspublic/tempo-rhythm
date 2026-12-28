@@ -385,6 +385,7 @@ function PageCard({
   onReset,
   otherHref,
 }: PageCardProps) {
+  const [invalid, setInvalid] = useState(false);
   const beta = useBetaAccess() !== null;
   const isSignUp = flow === "sign-up";
   let description = "No password. We'll email you a link that signs you in.";
@@ -429,7 +430,7 @@ function PageCard({
             <h1 className="tp-auth-card__title">{isSignUp ? "Create your account" : "Sign in"}</h1>
             <p className="tp-auth-card__lede">{description}</p>
           </div>
-          {error ? (
+          {error && !invalid ? (
             <div id={`${fieldId}-error`} className="tp-notice" data-tone="danger" role="alert">
               <span className="tp-notice__icon">
                 <TpIcon name="alert" size="sm" />
@@ -450,13 +451,27 @@ function PageCard({
                 dir="ltr"
                 spellCheck={false}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (e.target.validity.valid) setInvalid(false);
+                }}
+                onInvalid={(e) => {
+                  e.preventDefault();
+                  setInvalid(true);
+                  e.currentTarget.focus();
+                }}
+                aria-invalid={invalid || undefined}
                 placeholder="you@example.com"
                 required={true}
                 disabled={isLoading}
                 autoComplete="email"
-                aria-describedby={error ? `${fieldId}-error` : undefined}
+                aria-describedby={invalid || error ? `${fieldId}-error` : undefined}
               />
+              {invalid && (
+                <p id={`${fieldId}-error`} className="tp-error-text" role="alert">
+                  Enter an email address like name@example.com.
+                </p>
+              )}
             </div>
             <button
               type="submit"

@@ -103,6 +103,13 @@ export function decideLaunchRequest(
   hasNextDataHeader = false
 ): ComingSoonDecision {
   if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
+  // The proxy shares these exact-path decisions with invite beta. Only an explicit,
+  // configured InsForge beta can expose the connector handlers. Each re-verifies
+  // its credential (personal MCP bearer or approved InsForge session) itself.
+  const connector =
+    (method === "POST" && (pathname === "/api/mcp" || /^\/api\/connect\/(tokens|executor|memory|skills|agents)$/.test(pathname))) ||
+    (method === "GET" && pathname === "/api/connect/callback");
+  if (connector && requestSurface(new Headers()) === "invite-beta") return { action: "next" };
   if (pathname === "/api/waitlist" && method === "POST") return { action: "next" };
   if (pathname === PAYMENT_WEBHOOK_PATH && method === "POST") return { action: "next" };
   if (method !== "GET" && method !== "HEAD") return { action: "not-found" };

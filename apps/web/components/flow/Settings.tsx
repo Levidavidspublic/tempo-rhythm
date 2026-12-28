@@ -1,3 +1,6 @@
+import { Skills } from "./Skills";
+import { Executor } from "./Executor";
+import { TokensCard } from "./Connections";
 import { useState } from "react";
 import { type Fields, fail } from "@/lib/insforge/flow/contract";
 import { routes, type Screen } from "./routes";
@@ -140,6 +143,7 @@ function Notifications() {
   );
 }
 export function Settings() {
+  const [showSkills, openSkills] = useState(false);
   const {
     screen,
     account,
@@ -150,8 +154,6 @@ export function Settings() {
     exit,
     mock,
     refreshAccount,
-    connection,
-
   } = useFlow();
   switch (screen) {
     case "preferences":
@@ -179,20 +181,14 @@ export function Settings() {
     case "notifications":
       return <Notifications />;
     case "integrations":
-      return (
-        <section>
-          <h2>Executor</h2>
-          {mock
-            ? "Connections are off in practice."
-            : {
-                pending_confirm: "Waiting for confirmation",
-                connected: "Connected",
-                needs_reauth: "Sign in again",
-                unavailable: "Unavailable",
-                revoking: "Disconnecting",
-                disconnected: "Disconnected",
-              }[connection ?? "disconnected"]}
-        </section>
+      return mock ? (
+        <section>Connections are off in practice.</section>
+      ) : (
+        <>
+          <Executor />
+          <Skills />
+          <TokensCard />
+        </>
       );
     case "privacy":
       return (
@@ -299,12 +295,22 @@ export function Settings() {
             <bdi dir="ltr">{account.user.email}</bdi>
           </section>
           <div className="tiles settings-list">
+            {!mock && (
+              <Button
+                aria-label="Skills"
+                aria-expanded={showSkills}
+                onClick={() => openSkills(!showSkills)}
+              >
+                Skills
+              </Button>
+            )}
             {links.map((s) => (
               <To key={s} screen={s}>
                 {routes[s].en}
               </To>
             ))}
           </div>
+          {!mock && showSkills && <Skills />}
           <Button onClick={exit}>
             {mock ? "Exit practice" : "Sign out"}
           </Button>
