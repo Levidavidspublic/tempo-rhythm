@@ -9,7 +9,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { tempoV3Colors, tempoV3ColorsDark } from "@tempo/ui/theme";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { getLocales } from "expo-localization";
 import {
   createContext,
   type ReactNode,
@@ -69,12 +68,9 @@ type Prefs = {
 
 const PrefsContext = createContext<Prefs | null>(null);
 
+// English only for now (Amit, 2026-12-17); the phone language must not turn Hebrew on.
 function deviceLang(): Lang {
-  try {
-    return getLocales()[0]?.languageCode === "he" ? "he" : "en";
-  } catch {
-    return "en";
-  }
+  return "en";
 }
 
 async function readLocal(key: string): Promise<string | null> {
