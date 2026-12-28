@@ -2,10 +2,13 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type ToastState, UNDO_WINDOW_MS, UndoToast } from "@/components/goals/shared";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TaskRowEditor, type TaskEditorUpdate } from "@/components/tasks/TaskRowEditor";
+import { useShellSlots } from "@/components/tempo/ShellSlots";
 import { TpIcon } from "@/components/tempo/TpIcon";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -15,6 +18,7 @@ import {
   toggleChecklistItem,
 } from "@/convex/lib/taskChecklists";
 import type { MessageKey } from "@/lib/i18n";
+import { projectNameFor, summarizeProjects } from "@/lib/goals-projects";
 import { useCreateTask } from "@/lib/data/tasks/use-create-task";
 import {
   clearTaskDraft,
@@ -68,7 +72,7 @@ type Translate = (key: MessageKey) => string;
 const viewLinks: readonly { href: string; label: MessageKey }[] = [
   { href: "/today", label: "nav.today" },
   { href: "/tasks", label: "tasks.inbox" },
-  { href: "/projects/home-reset", label: "tasks.project" },
+  { href: "/projects", label: "tasks.project" },
   { href: "/tasks/priority", label: "tasks.priority" },
   { href: "/tasks/energy", label: "tasks.energy" },
   { href: "/tasks/checklists", label: "tasks.checklists" },
@@ -149,6 +153,7 @@ function isLocalTaskRecord(value: unknown): value is LocalTaskRecord {
   return (
     typeof row.id === "string" &&
     typeof row.title === "string" &&
+    (row.projectId === undefined || typeof row.projectId === "string") &&
     isTaskStatus(row.status) &&
     isTaskLevel(row.priority) &&
     isTaskLevel(row.energy) &&
@@ -262,8 +267,14 @@ function toViewRecord(task: ConvexTaskRecord): TaskViewRecord {
   };
 }
 
-export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
+function projectHref(id?: string) {
+  return id && id !== "." && id !== ".." ? `/projects/${encodeURIComponent(id)}` : "/projects";
+}
+
+export function TaskViewsScreen({ view, projectSlug: slug }: TaskViewsScreenProps) {
   const { t } = useLocale();
+  const pathname = usePathname();
+  const shell = useShellSlots()?.asideHost?.parentElement;
   const bounds = useLocalDayBounds();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const convexTasks = useQuery(api.tasks.list, isAuthenticated ? {} : "skip");
@@ -275,10 +286,11 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
   const restoreTask = useMutation(api.tasks.restore);
   const toggleCompletion = useMutation(api.tasks.toggleCompletion);
   const [localTasks, setLocalTasks] = useState<LocalTaskRecord[]>([]);
+  const [localReady, setLocalReady] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => ({
     ...defaultDraft,
     dueToday: view === "today",
-    projectName: view === "project" ? getViewTitle(view, t, projectSlug) : defaultDraft.projectName,
+    projectName: defaultDraft.projectName,
   }));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -287,20 +299,15 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
   useEffect(() => {
     if (allowLocalTaskViews) {
       setLocalTasks(loadLocalTasks());
+      setLocalReady(true);
     }
   }, []);
 
-  // Normalize URL slug the same way create does, so mixed-case / irregular
-  // slugs still match newly created tasks in this project view.
-  const projectId =
-    view === "project"
-      ? slugifyProjectName(projectSlug ?? "home-reset") || "home-reset"
-      : undefined;
-  const projectName = view === "project" ? getViewTitle(view, t, projectSlug) : undefined;
   const usesConvex = isAuthenticated && convexTasks !== undefined;
   const usesLocalStore = !usesConvex && allowLocalTaskViews;
-  const taskStoreReady = usesConvex || usesLocalStore;
-  const isTaskStoreLoading = isAuthLoading || (isAuthenticated && convexTasks === undefined);
+  const taskStoreReady = usesConvex || (usesLocalStore && localReady);
+  const isTaskStoreLoading = isAuthLoading || (isAuthenticated && convexTasks === undefined) ||
+    (usesLocalStore && !localReady);
 
   const allTasks = useMemo<TaskViewRecord[]>(() => {
     if (usesConvex) {
@@ -308,6 +315,16 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
     }
     return usesLocalStore ? localTasks : [];
   }, [convexTasks, localTasks, usesConvex, usesLocalStore]);
+
+  // The local /projects entry uses this screen without a selected project.
+  // Only open a project directly when there is exactly one choice.
+  const localIndex = usesLocalStore && view === "project" && pathname === "/projects";
+  const projects = useMemo(
+    () => localIndex ? summarizeProjects(allTasks).filter((p) => p.total > 0) : [],
+    [allTasks, localIndex]
+  );
+  const projectSlug = localIndex ? (projects.length === 1 ? projects[0].id : undefined) : slug;
+  const projectId = view === "project" && projectSlug ? slugifyProjectName(projectSlug) : undefined;
 
   const visibleTasks = useMemo(() => {
     if (view === "today") {
@@ -319,16 +336,14 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
     }
 
     if (view === "project") {
-      return filterTasksForView(allTasks, {
-        view: "project",
-        projectId: projectId ?? "home-reset",
-      });
+      return projectId ? filterTasksForView(allTasks, { view: "project", projectId }) : [];
     }
 
     return filterTasksForView(allTasks, { view });
   }, [allTasks, bounds.endMs, bounds.startMs, projectId, view]);
 
-  const heading = getViewTitle(view, t, projectSlug);
+  const projectName = projectId ? projectNameFor(visibleTasks, projectId) : undefined;
+  const heading = projectName ?? getViewTitle(view, t, projectSlug);
   const summary = isTaskStoreLoading
     ? t("tasks.loading")
     : visibleTasks.length === 0
@@ -542,9 +557,32 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
     );
   };
 
-  // Any project is "Project": the switcher's one Project link stands for every project slug.
+  const notice = toast ? <UndoToast key={toast.id} toast={toast} onClose={closeToast} /> : null;
+  // Keep the five-minute Undo available even when deleting the last task
+  // returns the local project view to the empty list.
+  const undo = shell && notice ? createPortal(<div className="tk-undo">{notice}</div>, shell) : notice;
+  if (view === "project" && !projectId) {
+    return (
+      <div className="tp-page tp-page--wide tk-screen">
+        <h1 className="tp-pagehead__title">{t("pj.title")}</h1>
+        {projects.length === 0 && <p>{isTaskStoreLoading ? t("tasks.loading") : t("pj.empty.title")}</p>}
+        {projects.map((project) => (
+          <Link className="tp-card" href={projectHref(project.id)} key={project.id} dir="auto">
+            {project.name}
+          </Link>
+        ))}
+        <Link className="tp-btn tp-btn--secondary" href="/tasks">{t("tasks.inbox")}</Link>
+        {undo}
+      </div>
+    );
+  }
+
+  // A mixed view has no selected task. Don't silently pick the first row's project.
+  const firstId = visibleTasks[0]?.projectId;
+  const sharedId = firstId && visibleTasks.every((task) => task.projectId === firstId);
+  const projectLink = projectHref(projectId ?? (sharedId ? firstId : undefined));
   const isCurrent = (href: string) =>
-    view === "project" ? href.startsWith("/projects/") : href === viewHrefs[view];
+    view === "project" ? href === "/projects" : href === viewHrefs[view];
 
   const titleHintShown = showTitleHint && !draft.title.trim();
 
@@ -565,7 +603,7 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
           {viewLinks.map((link) => (
             <li key={link.href}>
               <Link
-                href={link.href}
+                href={link.href === "/projects" ? projectLink : link.href}
                 className="tp-seg__opt"
                 aria-current={isCurrent(link.href) ? "page" : undefined}
               >
@@ -573,9 +611,9 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
               </Link>
             </li>
           ))}
-          {view === "project" && projectSlug ? (
+          {view === "project" && projectId && !usesLocalStore ? (
             <li>
-              <Link href={`/projects/${projectSlug}/kanban`} className="tp-seg__opt">
+              <Link href={`${projectLink}/kanban`} className="tp-seg__opt">
                 {t("tasks.board")}
               </Link>
             </li>
@@ -615,7 +653,7 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
               placeholder={t("tasks.titlePh")}
             />
             {titleHintShown ? (
-              <output id="tk-title-hint" className="text-sm text-muted-foreground">
+              <output id="tk-title-hint" className="tp-label text-muted-foreground">
                 {t("tasks.titleNeeded")}
               </output>
             ) : null}
@@ -809,7 +847,7 @@ export function TaskViewsScreen({ view, projectSlug }: TaskViewsScreenProps) {
         />
       )}
 
-      {toast ? <UndoToast key={toast.id} toast={toast} onClose={closeToast} /> : null}
+      {undo}
     </div>
   );
 }
@@ -993,7 +1031,13 @@ function TaskRow({
         <span className="tp-task-row__meta">
           <span className="tp-chip">
             <TpIcon name="folder" size="sm" />
-            <span dir="auto">{task.projectName ?? t("tasks.inbox")}</span>
+            {task.projectId ? (
+              <Link href={projectHref(task.projectId)} dir="auto">
+                {task.projectName || titleFromProjectSlug(task.projectId)}
+              </Link>
+            ) : (
+              <span dir="auto">{task.projectName ?? t("tasks.inbox")}</span>
+            )}
           </span>
           <span className="tp-chip">
             <TpIcon name="flag" size="sm" />
