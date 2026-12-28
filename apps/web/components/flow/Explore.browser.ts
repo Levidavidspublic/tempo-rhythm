@@ -1,4 +1,5 @@
 import { spawnSync } from "bun";
+import { existsSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { chromium, expect as check } from "@playwright/test";
 
@@ -9,7 +10,9 @@ test("Find from Study opens a page or task and recovers from no matches", async 
     "--loader", ".css:text",
   ]);
   if (!bundle.success) throw Error(bundle.stderr.toString());
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    executablePath: [chromium.executablePath(), "/usr/bin/chromium"].find(existsSync),
+  });
   try {
     for (const width of [390, 1280]) {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
