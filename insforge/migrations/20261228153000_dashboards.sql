@@ -36,7 +36,7 @@ begin
       'id',id,'version',version,'definition',definition) order by updated_at desc,id)
       from public.saved_dashboards where user_id=u and deleted_at is null),'[]'),
       'pending',coalesce((select jsonb_agg(jsonb_build_object('id',id,'definition',payload->'dashboard',
-        'origin',from_area,'target',payload->'target') order by created_at)
+        'origin',from_area,'agent',payload->'agent','target',payload->'target') order by created_at)
         from public.flow_proposals where user_id=u and from_id='dashboard' and status='pending'),'[]'),
       'artifacts',coalesce((select jsonb_agg(x.artifact order by x.created_at desc) from (
         select m.artifact,m.created_at from public.messages m join public.conversations c on c.id=m.conversation_id
@@ -85,3 +85,83 @@ begin
   return jsonb_build_object('id',d.id,'version',d.version,'definition',d.definition);
 end $$;
 revoke all on function public.flow_dashboards(uuid,text,jsonb) from public,anon,authenticated;
+
+-- Only the account session may issue/revoke. The credential is hashed with
+-- a separate domain so it cannot be used as an MCP planner credential.
+create function public.dashboard_access(u uuid, op text, a jsonb) returns jsonb
+language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
+declare
+  label text := 'A2A:'||(a->>'agent')||':'||(a->>'board');
+  result jsonb;
+begin
+  perform from public.account_gate where user_id=u for update;
+  if not public.connect_allowed(u) or public.access_is_agent(u) then return '{"error":"approval"}'; end if;
+  if op='issue' then
+    perform from public.room_agents ra join public.rooms r on r.id=ra.room_id and r.user_id=u
+      join public.saved_dashboards d on d.user_id=u and d.id=(a->>'board')::uuid and d.deleted_at is null
+      where ra.user_id=u and ra.id=(a->>'agent')::uuid and ra.deleted_at is null and r.archived_at is null for share;
+    if not found then return '{"error":"missing"}'; end if;
+    if exists(select from public.mcp_tokens where user_id=u and name=label and revoked_at is null and deleted_at is null)
+      then return '{"error":"conflict"}'; end if;
+    result:=public.connect_tokens(u,'create',a||jsonb_build_object('name',label));
+    if result ? 'full' then return '{"error":"rate-limit"}'; end if;
+  elsif op='revoke' then
+    if not exists(select from public.mcp_tokens where user_id=u and name like 'A2A:%' and id=(a->>'id')::uuid)
+      then return '{"error":"missing"}'; end if;
+    perform public.connect_tokens(u,'revoke',a);
+  elsif op<>'access' then return '{"error":"validation"}'; end if;
+  return jsonb_build_object('agents',coalesce((select jsonb_agg(jsonb_build_object('id',ra.id,
+      'name',ra.display_name||' · '||r.title) order by ra.display_name)
+    from public.room_agents ra join public.rooms r on r.id=ra.room_id and r.user_id=u
+    where ra.user_id=u and ra.deleted_at is null and r.archived_at is null),'[]'),
+    'grants',coalesce((select jsonb_agg(jsonb_build_object('id',t.id,'agent',split_part(t.name,':',2),
+      'board',split_part(t.name,':',3),'lastUsed',t.last_used_at))
+    from public.mcp_tokens t where t.user_id=u and t.name like 'A2A:%' and t.deleted_at is null and t.revoked_at is null),'[]'));
+end $$;
+revoke all on function public.dashboard_access(uuid,text,jsonb) from public,anon,authenticated;
+
+-- The bearer has no save or decision operation. Lock the same row as revocation.
+create function public.dashboard_message(h text, op text, a jsonb) returns jsonb
+language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
+declare
+  t public.mcp_tokens;
+  d public.saved_dashboards;
+  agent_name text;
+  stamp bigint:=public.access_ms();
+  result jsonb;
+  duplicate_id uuid;
+begin
+  select * into t from public.mcp_tokens where token_hash=h and name like 'A2A:%'
+    and deleted_at is null and revoked_at is null for update;
+  if not found or not public.connect_allowed(t.user_id) or public.access_is_agent(t.user_id)
+    then return '{"status":401}'; end if;
+  if t.window_start_ms is null or stamp-t.window_start_ms>=60000 then
+    t.window_count:=0; t.window_start_ms:=stamp;
+  elsif t.window_count>=20 then return '{"status":429}'; end if;
+  update public.mcp_tokens set window_count=t.window_count+1,window_start_ms=t.window_start_ms,
+    last_used_at=stamp,updated_at=stamp where id=t.id;
+  select ra.display_name into agent_name from public.room_agents ra
+    join public.rooms r on r.id=ra.room_id and r.user_id=t.user_id
+    where ra.user_id=t.user_id and ra.id::text=split_part(t.name,':',2) and ra.deleted_at is null
+      and r.archived_at is null for share;
+  if not found then return '{"status":403}'; end if;
+  select * into d from public.saved_dashboards where user_id=t.user_id and deleted_at is null
+    and id::text=split_part(t.name,':',3) for share;
+  if not found then return '{"status":403}'; end if;
+  if op='read' then return jsonb_build_object('definition',d.definition,'version',d.version); end if;
+  if op not in ('propose','change') or op is null then return '{"status":400}'; end if;
+  select id into duplicate_id from public.flow_proposals where user_id=t.user_id and from_id='dashboard'
+    and payload->>'tokenId'=t.id::text and payload->>'messageId'=a->>'messageId' limit 1;
+  if found then return jsonb_build_object('id',duplicate_id); end if;
+  if op='change' and (a->>'version')::int is distinct from d.version then return '{"status":409}'; end if;
+  if (select count(*) from public.flow_proposals where user_id=t.user_id and from_id='dashboard'
+    and status='pending')>=50 then return '{"status":429}'; end if;
+  result:=public.flow_dashboards(t.user_id,'suggest',jsonb_build_object('origin','rooms',
+    'definition',a->'definition','id',case when op='change' then d.id end,
+    'version',case when op='change' then d.version end));
+  if result ? 'error' then return '{"status":403}'; end if;
+  update public.flow_proposals set payload=payload||jsonb_build_object('agent',agent_name,
+    'tokenId',t.id,'messageId',a->>'messageId') where user_id=t.user_id and id=(result->>'id')::uuid;
+  return result;
+end $$;
+revoke all on function public.dashboard_message(text,text,jsonb) from public,anon,authenticated;

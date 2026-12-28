@@ -36,3 +36,43 @@ begin
   raise notice 'B reads 0, cannot change, accept, delete or restore A. Undo, stale and inactive checks passed.';
 end $$;
 rollback;
+
+begin;
+select set_config('test.a', :'owner_id', true), set_config('test.b', :'other_id', true) \gset
+update auth.users set email_verified=true where id in (:'owner_id',:'other_id');
+update public.account_gate set approval_status='approved',is_active=true where user_id in (:'owner_id',:'other_id');
+set local role project_admin;
+do $$
+declare
+  a uuid:=current_setting('test.a')::uuid; b uuid:=current_setting('test.b')::uuid;
+  room uuid; agent uuid; token_id uuid; h text:=repeat('b',64);
+  x jsonb:='{"definition":{"name":"Layout","purpose":"Plan.","layout":"stack","blocks":[{"kind":"number","source":"open","settings":{"limit":5}}]}}';
+  r jsonb; s jsonb; args jsonb;
+begin
+  insert into public.rooms(user_id,title) values(a,'Studio') returning id into room;
+  insert into public.room_agents(user_id,room_id,handle,display_name,kind) values(a,room,'reed','Reed','mcp') returning id into agent;
+  r:=public.flow_dashboards(a,'save',x);
+  args:=jsonb_build_object('agent',agent,'board',r->>'id','hash',h,'prefix','tmcp_abc');
+  if public.dashboard_message(h,'read','{}')->>'status' is distinct from '401' then raise exception 'default'; end if;
+  if public.dashboard_access(b,'issue',args)->>'error' is distinct from 'missing' then raise exception 'cross grant'; end if;
+  token_id:=(public.dashboard_access(a,'issue',args)#>>'{grants,0,id}')::uuid;
+  if public.dashboard_message(h,'read','{}')->'definition' is distinct from x->'definition' then raise exception 'read'; end if;
+  if public.dashboard_message(h,'save',x)->>'status' is distinct from '400' then raise exception 'save'; end if;
+  args:=jsonb_set(x,'{definition,name}','"Suggestion"')||'{"messageId":"m","version":1}';
+  s:=public.dashboard_message(h,'change',args);
+  if s->>'id' is null or public.dashboard_message(h,'change',args) is distinct from s then raise exception 'retry'; end if;
+  if public.dashboard_message(h,'read','{}')->'definition' is distinct from x->'definition' then raise exception 'silent change'; end if;
+  if public.flow_dashboards(b,'list','{}')->'pending' is distinct from '[]'::jsonb then raise exception 'cross proposal'; end if;
+  r:=public.flow_dashboards(a,'accept',args||jsonb_build_object('proposal',s->'id'));
+  if r->>'version' is distinct from '2' then raise exception 'accept change'; end if;
+  if public.flow_dashboards(a,'undo',r)->'definition' is distinct from x->'definition' then raise exception 'undo change'; end if;
+  update public.rooms set archived_at=now() where id=room;
+  if public.dashboard_message(h,'read','{}')->>'status' is distinct from '403' then raise exception 'room'; end if;
+  update public.rooms set archived_at=null where id=room;
+  for i in 1..20 loop s:=public.dashboard_message(h,'read','{}'); end loop;
+  if s->>'status' is distinct from '429' then raise exception 'limit'; end if;
+  perform public.dashboard_access(a,'revoke',jsonb_build_object('id',token_id));
+  if public.dashboard_message(h,'read','{}')->>'status' is distinct from '401' then raise exception 'revoke'; end if;
+  raise notice 'A2A disabled, scoped, idempotent, pending, approved, undone, room-gated, rate limited and revoked.';
+end $$;
+rollback;
