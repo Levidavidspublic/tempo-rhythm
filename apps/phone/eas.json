@@ -20,5 +20,10 @@
       "android": { "image": "ubuntu-24.04-jdk-17-ndk-r27b" },
       "ios": { "image": "macos-sequoia-15.6-xcode-26.0" }
     }
+  },
+  "submit": {
+    "production": {
+      "ios": { "ascAppId": "6853061693" }
+    }
   }
 }
