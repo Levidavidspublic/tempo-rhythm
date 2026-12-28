@@ -37,7 +37,7 @@ export async function moveTodayItem(
   startsAtMs: number
 ) {
   const row = rows.find(r => r._id === item.id);
-  if (!row || ("startsAtMs" in row && row.startsAtMs == null)) return fail("stale");
+  if (!row || row.startsAtMs === null || (item.kind === "event" && row.startsAtMs === undefined)) return fail("stale");
   const duration = row.startsAtMs === undefined ? item.end - item.start
     : row.endsAtMs == null ? 1800000 : row.endsAtMs - row.startsAtMs;
   return api.move({

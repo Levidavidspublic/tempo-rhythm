@@ -255,9 +255,11 @@ export function RoomScreen({ id }: { id: string }) {
   const [stopping, setStopping] = useState<string[]>([]);
   const alive = useRef(true);
   const generation = useRef(0);
+  const loading = useRef(false);
 
   const load = useCallback(async () => {
     const request = ++generation.current;
+    loading.current = true;
     try {
       const [out, aps] = await Promise.all([
         roomsApi({ op: "get", room: id }),
@@ -285,6 +287,8 @@ export function RoomScreen({ id }: { id: string }) {
     } catch {
       if (alive.current && generation.current === request)
         setState((s) => (s === "ready" ? s : "error"));
+    } finally {
+      if (generation.current === request) loading.current = false;
     }
   }, [id]);
 
@@ -309,7 +313,7 @@ export function RoomScreen({ id }: { id: string }) {
     if (!busy && !working && !anyBusy && !waiting) return;
     const timer = setInterval(() => {
       if (waiting) setNow(performance.now());
-      void load();
+      if (!loading.current) void load();
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [busy, working, anyBusy, waiting, load]);
