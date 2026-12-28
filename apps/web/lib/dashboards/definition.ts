@@ -44,7 +44,7 @@ export const views = {
   compare: ["Before and after", "chart", "minutes"],
   decide: ["Decision helper", "checklist", "open"],
   breathe: ["Breathing pace", "number", "minutes"],
-  streak: ["Best run this week", "chart", "checks"],
+  bestRun: ["Best run this week", "chart", "checks"],
 } as const satisfies Record<
   string,
   { [K in Kind]: readonly [string, K, (typeof sources)[K][number]] }[Kind]

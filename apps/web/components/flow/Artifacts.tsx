@@ -249,7 +249,7 @@ function Week({ view, items, day }: { view: View; items: Item[]; day: string }) 
         ))}
       </div>
     );
-  if (view === "streak") {
+  if (view === "bestRun") {
     let best = 0,
       run = 0;
     for (const n of values) {
@@ -486,7 +486,7 @@ export function Artifact({
       case "bar":
       case "habits":
       case "heat":
-      case "streak":
+      case "bestRun":
       case "compare":
         return <Week {...{ view, items, day }} />;
       case "ring":
