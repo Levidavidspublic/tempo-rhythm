@@ -78,7 +78,7 @@ export function readInsforgeEntryIdentity(
       if (user.emailVerified !== true) return { user, gate: null };
       const { data: gate, error } = await client.database
         .from("account_gate")
-        .select("user_id,email,legacy_convex_id,approval_status,is_active,deleted_at")
+        .select("user_id,email,role,legacy_convex_id,approval_status,is_active,deleted_at")
         .eq("user_id", user.id)
         .single();
       return { user, gate: error ? null : gate };

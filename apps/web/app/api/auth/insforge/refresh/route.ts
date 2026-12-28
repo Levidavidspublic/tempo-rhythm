@@ -1,5 +1,7 @@
-import { createServerClient, getRefreshTokenCookieName, refreshAuth } from "@insforge/sdk/ssr";
-import type { NextRequest } from "next/server";
+import { createServerClient, getAccessTokenCookieName, getRefreshTokenCookieName, refreshAuth } from "@insforge/sdk/ssr";
+import { betaAccess, inviteRequired } from "@/lib/insforge/beta-admission";
+import { readInsforgeEntryIdentity } from "@/lib/insforge/server-session";
+import { NextRequest } from "next/server";
 import { parseDataBackend } from "@/lib/backend-flag";
 import { readInsforgeConfig, SESSION_REQUEST_HEADER } from "@/lib/insforge/client";
 
@@ -42,16 +44,28 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
     const options = { ...config, cookies: request.cookies, retryCount: 0, fetch: fetchUpstream };
     const { data, error } = await createServerClient(options).auth.getCurrentUser();
+    if (inviteRequired() && data?.user) {
+      const current = await readInsforgeEntryIdentity(request);
+      if (current?.user.id !== data.user.id || betaAccess(current) !== "approved") return sessionResponse(403);
+    }
     if (!error && data?.user) return sessionResponse(200, data.user);
     if (error && error.statusCode !== 401) return sessionResponse(503);
     if (!request.cookies.has(getRefreshTokenCookieName())) return sessionResponse(401);
 
     const result = await refreshAuth({
       ...options,
-      options: { accessToken: { secure: true }, refreshToken: { secure: true } },
+      options: { accessToken: { secure: true, httpOnly: !!process.env.NEXT_PUBLIC_TEST_SITE }, refreshToken: { secure: true } },
     });
     if (result.error) return sessionResponse(result.error.statusCode === 401 ? 401 : 503);
     if (!result.data?.user?.id) return sessionResponse(503);
+    if (inviteRequired()) {
+      if (!result.accessToken) return sessionResponse(403);
+      const renewed = new NextRequest(request.url);
+      renewed.cookies.set(getAccessTokenCookieName(), result.accessToken);
+      const identity = await readInsforgeEntryIdentity(renewed);
+      if (betaAccess(identity) !== "approved" || identity?.user.id !== result.data.user.id)
+        return sessionResponse(403);
+    }
     return sessionResponse(200, result.data.user, result.response.headers);
   } catch {
     return sessionResponse(503);

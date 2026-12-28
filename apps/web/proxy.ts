@@ -1,4 +1,6 @@
+import { getRefreshTokenCookieName } from "@insforge/sdk/ssr";
 import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
+import { testLock, testSite, TEST_HOST } from "./lib/test-site";
 import { betaRoute } from "./components/flow/routes";
 import { DATA_BACKEND } from "./lib/backend-flag";
 import { E2E_WIRING_ROUTES } from "./lib/e2eWiringRoutes";
@@ -180,11 +182,16 @@ export async function betaProxy(
     if (method !== "POST") return closed();
     return sameOriginSignOut(request) ? NextResponse.next() : new NextResponse(null, { status: 403 });
   }
+  // An expired access token cannot prove admission. Only the refresh handler can
+  // exchange its cookie and it checks the returned identity before sending cookies.
+  if (access === "signed-out" && testSite(headers) &&
+      isInsforgeRefreshRequest(pathname, method, "insforge") &&
+      request.cookies.has(getRefreshTokenCookieName())) return NextResponse.next();
   if (access !== "approved") {
     const response =
       reading && !apiRequest
         ? NextResponse.redirect(
-            new URL(`/sign-in?${new URLSearchParams({ next: pathname + search })}`, request.url)
+            new URL(`/sign-in?${new URLSearchParams({ next: pathname + search })}`, testSite(headers) ? "https://" + TEST_HOST : request.url)
           )
         : new NextResponse("Forbidden", { status: 403 });
     response.headers.set("cache-control", "no-store");
@@ -194,6 +201,7 @@ export async function betaProxy(
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && betaRoute(pathname)) ||
+    (testSite(headers) && method === "POST" && (pathname === "/api/beta/coach" || pathname === "/api/beta/data")) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next();
@@ -210,6 +218,14 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (testSite(request.headers)) {
+    const locked = await testLock(request);
+    if (locked) return locked;
+    if (["/api/waitlist", "/api/whop/webhook"].includes(request.nextUrl.pathname))
+      return publicSurfaceResponse(request, { action: "not-found" });
+    if (requestSurface(request.headers) !== "invite-beta") return new NextResponse(null, { status: 503 });
+    return betaProxy(request);
+  }
   const surface = requestSurface(request.headers, request.nextUrl.hostname);
   if (surface === "invite-beta") return betaProxy(request);
   const pathname = request.nextUrl.pathname;

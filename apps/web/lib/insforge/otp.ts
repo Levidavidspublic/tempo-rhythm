@@ -1,3 +1,4 @@
+import { invited, inviteRequired } from "./beta-admission";
 import type { InsForgeError } from "@insforge/sdk";
 import { type CookieStore, createAuthActions } from "@insforge/sdk/ssr";
 import type { DataBackend } from "../backend-flag";
@@ -30,8 +31,10 @@ export function makeInsforgeOtpActions(
         anonKey,
         cookies: await getCookies(),
         retryCount: 0,
+        fetch: Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+          fetch(input, { ...init, redirect: "error", cache: "no-store" }), { preconnect: fetch.preconnect }),
         options: {
-          accessToken: { secure: true },
+          accessToken: { secure: true, httpOnly: !!process.env.NEXT_PUBLIC_TEST_SITE },
           refreshToken: { secure: true },
         },
       });
@@ -45,6 +48,7 @@ export function makeInsforgeOtpActions(
       const email = typeof rawEmail === "string" ? normalizeSignInEmail(rawEmail) : null;
       if (!email) return { status: "invalid-email" } as const;
 
+      if (inviteRequired() && !invited(email)) return { status: "unavailable" } as const;
       const auth = await getAuth();
       if (!auth) return { status: "unavailable" } as const;
 
@@ -64,6 +68,7 @@ export function makeInsforgeOtpActions(
       const otp = typeof rawCode === "string" ? rawCode.trim() : "";
       if (!/^\d{6}$/.test(otp)) return { status: "invalid-code" } as const;
 
+      if (inviteRequired() && !invited(email)) return { status: "unavailable" } as const;
       const auth = await getAuth();
       if (!auth) return { status: "unavailable" } as const;
 

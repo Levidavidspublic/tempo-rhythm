@@ -4,7 +4,7 @@ import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
-import { approveBetaTester } from "../../lib/insforge/beta-admission";
+import { approveBetaTester, betaAccess } from "../../lib/insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "../../lib/insforge/server-session";
 import { getSurface } from "../../lib/surface";
 import { makeInsforgeOtpActions } from "../../lib/insforge/otp";
@@ -38,7 +38,19 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
     if (token) {
       const session = new NextRequest(process.env.NEXT_PUBLIC_INSFORGE_URL!);
       session.cookies.set(token);
-      await approveBetaTester(await readInsforgeEntryIdentity(session));
+      const identity = await readInsforgeEntryIdentity(session);
+      if (!process.env.NEXT_PUBLIC_TEST_SITE) {
+        await approveBetaTester(identity);
+        return result;
+      }
+      if (typeof email === "string" && identity?.user.email.trim().toLowerCase() === email.trim().toLowerCase()) {
+        await approveBetaTester(identity);
+        if (betaAccess(await readInsforgeEntryIdentity(session)) === "approved") return result;
+      }
+    }
+    if (process.env.NEXT_PUBLIC_TEST_SITE) {
+      clearAuthCookies(await cookies(), { options: sessionCookieOptions });
+      return { status: "unavailable" } as const;
     }
   }
   return result;
