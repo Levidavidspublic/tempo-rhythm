@@ -116,6 +116,11 @@ const ses = {
 mock.module("electron", () => ({
   app,
   BrowserWindow: Win,
+  BaseWindow: Win,
+  WebContentsView: class {
+    webContents = { loadURL: async () => {}, on: noop };
+    setBounds = noop;
+  },
   Menu: {
     buildFromTemplate: (entries: typeof menu) => {
       menu = entries;

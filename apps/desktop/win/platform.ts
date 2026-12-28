@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Menu, app } from "electron";
+import { Menu, app, type BaseWindow, type MenuItemConstructorOptions } from "electron";
 import type { ShellActions, ShellPlatform } from "../core/types";
+
+let menu: Menu | null = null;
+
+export function popupWinMenu(window: BaseWindow, x: number, y: number) {
+  menu?.popup({ window, x, y });
+}
 
 function winCanAutoUpdate(): boolean {
   if (!app.isPackaged) return false;
@@ -18,21 +24,18 @@ export const platform: ShellPlatform = {
   id: "win",
   trayIcon: join(__dirname, "..", "..", "win", "icons", "tray.ico"),
   buildMenu(actions: ShellActions) {
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        {
-          label: "Tempo",
-          submenu: [
-            { label: "Open", click: () => actions.openWindow() },
-            { label: "Quick capture", click: () => actions.quickCapture() },
-            { label: "Change server", click: () => actions.changeServer() },
-            { label: "Check for update", click: () => actions.checkForUpdate() },
-            { type: "separator" },
-            { label: "Quit", click: () => actions.quit() },
-          ],
-        },
-      ])
-    );
+    // The native menu bar paints the open Tempo label as a blank box in high contrast.
+    // The window draws its own Tempo button and opens this same menu.
+    const template: MenuItemConstructorOptions[] = [
+      { label: "Open", click: () => actions.openWindow() },
+      { label: "Quick capture", click: () => actions.quickCapture() },
+      { label: "Change server", click: () => actions.changeServer() },
+      { label: "Check for update", click: () => actions.checkForUpdate() },
+      { type: "separator" },
+      { label: "Quit", click: () => actions.quit() },
+    ];
+    menu = Menu.buildFromTemplate(template);
+    Menu.setApplicationMenu(null);
   },
   canAutoUpdate: winCanAutoUpdate,
 };
