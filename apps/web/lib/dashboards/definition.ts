@@ -45,12 +45,15 @@ export const views = {
   decide: ["Decision helper", "checklist", "open"],
   breathe: ["Breathing pace", "number", "minutes"],
   streak: ["Best run this week", "chart", "checks"],
-} as const satisfies Record<string, { [K in Kind]: readonly [string,K,(typeof sources)[K][number]] }[Kind]>;
+} as const satisfies Record<
+  string,
+  { [K in Kind]: readonly [string, K, (typeof sources)[K][number]] }[Kind]
+>;
 export type View = keyof typeof views;
 export const viewNames = Object.keys(views) as View[];
 export function artifact(view: View): Block {
-  const [,kind,source] = views[view];
-  return {kind,source,settings:{view,limit:7}} as Block;
+  const [, kind, source] = views[view];
+  return { kind, source, settings: { view, limit: 7 } } as Block;
 }
 export type Block = {
   [K in Kind]: {
@@ -75,10 +78,16 @@ const block = z
   .strictObject({
     kind: z.enum(Object.keys(sources) as Kind[]),
     source: z.string(),
-    settings: z.strictObject({ view:z.enum(viewNames).optional(), limit: z.number().int().min(1).max(12) }),
+    settings: z.strictObject({
+      view: z.enum(viewNames).optional(),
+      limit: z.number().int().min(1).max(12),
+    }),
   })
   .refine((b) => (sources[b.kind] as readonly string[]).includes(b.source))
-  .refine(({settings:{view},kind,source})=> !view || (views[view][1]===kind && views[view][2]===source))
+  .refine(
+    ({ settings: { view }, kind, source }) =>
+      !view || (views[view][1] === kind && views[view][2] === source)
+  )
   .transform((b) => b as Block);
 const definition = z.strictObject({
   name: plain(60),

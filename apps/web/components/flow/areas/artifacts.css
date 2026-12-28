@@ -1,0 +1,208 @@
+.tf .dashboards :is(.art-gallery, .art-piece) {
+  font-size: max(18px, 1rem);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  accent-color: var(--tp-accent);
+}
+.tf
+  .dashboards
+  :is(.art-gallery, .art-piece)
+  :is(button[data-slot], label, select, p, li, output, td, th) {
+  font-size: max(18px, 1rem);
+}
+.tf .art-gallery,
+.tf .art-piece,
+.tf .art-grid,
+.tf .art-grid > div {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-width: 0;
+}
+.tf .art-grid {
+  padding-top: 1rem;
+  border-top: 1px solid var(--tp-line);
+  gap: 2rem;
+}
+.tf .art-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.tf :is(.art-gallery, .art-piece) select {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--tp-line);
+  border-radius: 0.5rem;
+  color: var(--tp-ink);
+  background: var(--tp-ground);
+}
+.tf .art-piece {
+  color: var(--tp-ink);
+  container-type: inline-size;
+}
+.tf .art-piece :is(svg, strong, b, output),
+.tf .art-gallery h2 {
+  color: var(--tp-accent);
+}
+.tf .art-piece input[type="range"] {
+  display: block;
+  width: 100%;
+  height: 44px;
+}
+.tf .art-piece input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+}
+.tf .art-piece label {
+  min-height: 44px;
+  cursor: pointer;
+}
+.tf .art-piece table {
+  text-align: left;
+  table-layout: fixed;
+  width: 100%;
+}
+.tf .art-piece :is(td, th, .art-lanes p) {
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--tp-line);
+}
+.tf .art-piece :is(figure, progress) {
+  width: 100%;
+  margin: 0;
+}
+.tf .art-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  text-align: center;
+  margin-top: 0.7rem;
+  list-style: none;
+  padding: 0;
+}
+.tf .art-mark {
+  display: block;
+  background: var(--tp-accent);
+  margin: auto;
+  width: min(30px, 80%);
+}
+.tf .art-week :is(time, b) {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.tf .art-line {
+  width: 100%;
+  display: block;
+}
+.tf .art-lanes {
+  display: grid;
+  gap: 1rem;
+}
+.tf .art-value {
+  display: block;
+  font:
+    normal 2.4rem/1.3 Georgia,
+    serif;
+  font-variant-numeric: tabular-nums;
+}
+.tf .art-dial {
+  display: block;
+  margin: 1rem auto;
+  width: 84px;
+  height: 84px;
+  border: 3px solid var(--tp-accent);
+  border-radius: 50%;
+  background: var(--tp-accent-wash);
+}
+.tf .art-dial:before {
+  content: "";
+  display: block;
+  width: 4px;
+  height: 30px;
+  background: var(--tp-accent);
+  margin: 4px auto;
+}
+@container (min-width:390px) {
+  .tf .art-lanes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width:680px) {
+  .tf .art-grid {
+    grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tf .art-piece,
+  .tf .art-gallery {
+    animation: art-enter 260ms ease-out;
+  }
+  .tf .art-beat,
+  .tf .art-dial,
+  .tf .art-mark {
+    transition:
+      transform 300ms ease,
+      height 300ms ease;
+  }
+  .tf .art-beat {
+    transform-origin: center bottom;
+  }
+  .tf .art-beat[data-beat="0"] {
+    transform: rotate(-7deg);
+  }
+  .tf .art-beat[data-beat="1"] {
+    transform: rotate(7deg);
+  }
+  .tf .art-piece .art-done,
+  .tf .art-piece input:checked {
+    animation: art-done 350ms ease-out;
+  }
+}
+@keyframes art-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes art-done {
+  50% {
+    transform: scale(1.06);
+  }
+}
+.tf .art-piece progress::-webkit-progress-value {
+  background: var(--tp-accent);
+}
+.tf .art-piece progress::-webkit-progress-bar {
+  background: var(--tp-line);
+}
+.tf .art-piece progress {
+  appearance: none;
+  height: 0.8rem;
+}
+@container (max-width:679px) {
+  .tf .art-gallery,
+  .tf .art-grid,
+  .tf .art-grid > div {
+    gap: 0.6rem;
+  }
+  .tf .art-grid .art-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+  }
+  .tf .art-controls > label:first-child,
+  .tf .art-controls > .art-row {
+    grid-column: 1/-1;
+  }
+  .tf .art-controls > label {
+    min-width: 0;
+  }
+  .tf .art-grid {
+    padding-top: 0.6rem;
+  }
+}
