@@ -32,7 +32,7 @@ export async function timing(file: string, operation: string, short = false, lab
     test(`${file} reads ${size} characters${label}, sample ${++sample}`, () => {
       const result = spawnSync("node", ["--no-deprecation", "--input-type=commonjs"], {
         encoding: "utf8", timeout: short ? 4000 : 5000, killSignal: "SIGKILL",
-        env: { AI_PROVIDER: "fake", NODE_ENV: "test" },
+        env: { PATH: process.env.PATH, AI_PROVIDER: "fake", NODE_ENV: "test" },
         input: source + `
           (async (lib) => {
             const unit = ${JSON.stringify(unit)};
