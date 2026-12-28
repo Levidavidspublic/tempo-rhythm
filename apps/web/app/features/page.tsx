@@ -15,7 +15,7 @@ export default function Features() {
             <p>Here, sending an invoice starts with opening the last one.</p>
           </div>
           <figure>
-            <Image unoptimized src="/tempo-today.webp" width={1160} height={820} alt="Today shows Invoice, a first step and a Start button above two more tasks." />
+            <Image preload unoptimized src="/tempo-today.webp" width={1160} height={820} alt="Today shows Invoice, a first step and a Start button above two more tasks." />
             <figcaption>Today with example tasks</figcaption>
           </figure>
         </section>
