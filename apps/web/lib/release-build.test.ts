@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isReleaseBuild } from "../next.config";
+import { isReleaseBuild } from "./release-build";
 
 describe("isReleaseBuild", () => {
   test.each([
