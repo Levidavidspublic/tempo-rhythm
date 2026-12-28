@@ -1,11 +1,11 @@
 # Wave 2 access: results
 
 status: fix round 2 done, waiting for review
-branch: wave2/tempo-access  head: 30f7ac31559c5621ec11f6d0d625a0ae3720554f (code; the commit that updates this file follows it)
+branch: wave2/tempo-access  head: 30f7ac31559c (code; the commit that updates this file follows it)
 
 The builder does not mark this work as passed. A reviewer does.
 
-Patch (lead's decision, not a fix round): new code head b2328e8be91f20c3474cc0146931c408be8d0536. The approved patch to `beta-admission.test.ts` is applied, 4 of 4 pass, so the note below that asks for it is done.
+Patch (lead's decision, not a fix round): new code head b2328e8be91f. The approved patch to `beta-admission.test.ts` is applied, 4 of 4 pass, so the note below that asks for it is done.
 
 ## Fix round 2 (attempt 3 of 3)
 
