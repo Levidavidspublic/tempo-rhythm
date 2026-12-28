@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { speechApi } from "../../chat/ReadAloudButton";
 import { Button } from "../../flow/ui";
 import { useVoiceCheck } from "../../../lib/first-words-client";
@@ -49,33 +49,37 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
   const holding = useRef(false);
   const text = draft.trim() ? draft : sample;
 
-  function stop() {
+  const stop = useCallback(() => {
     holding.current = false;
     active.current?.abort();
     active.current = null;
     setStatus("");
-  }
+  }, []);
 
+  const previous = useRef(draft);
   useLayoutEffect(() => {
-    stop();
-    setReply("");
+    if (previous.current !== draft) {
+      previous.current = draft;
+      stop();
+      setReply("");
+    }
     return () => { active.current?.abort(); };
-  }, [draft]);
+  }, [draft, stop]);
 
   useEffect(() => {
     void devicePlan().then(setPlan);
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") stop(); };
-    document.addEventListener("keydown", escape);
+    const handleEscape = (event: KeyboardEvent) => { if (event.key === "Escape") stop(); };
+    document.addEventListener("keydown", handleEscape);
     const hide = () => { if (document.hidden) stop(); };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("blur", stop);
     return () => {
       active.current?.abort();
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", handleEscape);
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("blur", stop);
     };
-  }, []);
+  }, [stop]);
 
   async function run(enable = false) {
     stop();
@@ -167,7 +171,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
           <Button className="text" style={control} onClick={stop}>Interrupt</Button>
         </div>
       </>}
-      <p role="status" style={{ color: "var(--tp-ink-muted)" }}>{status}</p>
+      <output style={{ color: "var(--tp-ink-muted)" }}>{status}</output>
       {reply && <p dir="auto">{reply}</p>}
     </section>
   );

@@ -1,3 +1,4 @@
+import { build, file } from "bun";
 import { expect, test } from "bun:test";
 import { LINES } from "./ai/dose-lines";
 import { doseReply } from "./ai/dose";
@@ -83,7 +84,7 @@ test("desktop accepts only a port and forbids redirects", () => {
 // This exercises the actual turn coordinator with an invented transcript, never a microphone.
 test("browser voice preview keeps draft text visible and stops playback", async () => {
   const { launchChrome } = await import("../../../tests/unit/launch-chrome");
-  const result = await Bun.build({
+  const result = await build({
     entrypoints: [import.meta.path],
     target: "browser",
     define: { "process.env": '{"NODE_ENV":"production"}' },
@@ -134,12 +135,12 @@ test("browser voice preview keeps draft text visible and stops playback", async 
         cancel() {},
       } });
     });
-    await page.addStyleTag({ content: await Bun.file(import.meta.dir + "/../components/flow/areas/coach.css").text() });
-    const tokens = await Bun.file(import.meta.dir + "/../app/globals.css").text();
+    await page.addStyleTag({ content: await file(import.meta.dir + "/../components/flow/areas/coach.css").text() });
+    const tokens = await file(import.meta.dir + "/../app/globals.css").text();
     const day = tokens.match(/:root\s*\{[^{}]*--tp-paper:[^{}]*\}/)?.[0];
     if (!day) throw Error("Day tokens missing");
     await page.addStyleTag({ content: day + ":root{--font-newsreader: Georgia;}" });
-    const flow = await Bun.file(import.meta.dir + "/../components/flow/flow.css").text();
+    const flow = await file(import.meta.dir + "/../components/flow/flow.css").text();
     await page.addStyleTag({ content: flow.replace(/^@import .*$/gm, "") });
     await page.addStyleTag({ content: "*{box-sizing:border-box} .tf[data-tempo-flow]{display:block} .coach-space{background:var(--tp-paper);padding:var(--tp-space-4)}button{font:inherit}" });
     await page.addScriptTag({ content: await result.outputs[0].text(), type: "module" });

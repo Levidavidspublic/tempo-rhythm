@@ -10,7 +10,7 @@ import { createVoiceSessionState, reduceVoiceSession } from "../components/coach
 // https://huggingface.co/thewh1teagle/pocket-tts-onnx
 export const voiceModels = {
   hear: { name: "NVIDIA Parakeet TDT 0.6B v3", size: "1.31 GB" },
-  think: { provider: "Infron", model: "qwen/qwen3-4b-instruct-2507" },
+  think: { provider: "Infron", model: "qwen/qwen3-30b-a3b-instruct-2507" },
   speak: { name: "Pocket TTS", size: "179 MB" },
 } as const;
 
