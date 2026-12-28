@@ -29,6 +29,7 @@ import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
 import { Drafts, openDrafts } from "./Pages";
+import { domainBrief, Knowledge, useDomains } from "./Knowledge";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
@@ -88,6 +89,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
   const uid = account.user.id;
+  const domains = useDomains(uid, mock);
   const active = useRef(false);
   const gen = useRef(0);
   const lock = useRef(false);
@@ -554,7 +556,9 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                       ) : screen === "command" ? (
                         <Directory choose={choose} />
                       ) : (
-                        <Content screen={screen} />
+                        <Knowledge store={domains}>
+                          <Content screen={screen} />
+                        </Knowledge>
                       )}
                     </fieldset>
                   </Drafts.Provider>
@@ -615,6 +619,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           return host.isConnected;
                         },
                       }}>
+                        {domains.current && <p>{domainBrief(domains.current, domains.choices)}</p>}
                         <CoachContent
                           view={{ ...view, run: (write, after) => run(write, after, true) }}
                           available={!!data}
