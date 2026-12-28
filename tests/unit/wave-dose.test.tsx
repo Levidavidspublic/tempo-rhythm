@@ -4,7 +4,7 @@ import { newBlockId } from "../../apps/web/lib/editor/markdown-model";
 import { followUps, helpPhrases, ordinaryReplies, roomNumbers } from "./help-phrases";
 // Tempo never tells anyone what to do with a dose. A fake model gives the bad answers; every test goes through the
 // operation that the screen calls, and reads what would be on the screen or in the database.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mergeJob, planJob, workStep } from "../../apps/web/lib/harness/coach";
 import { createElement, Fragment } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
@@ -2957,8 +2957,14 @@ describe.serial("the second layer: the model says that it is about a medicine", 
       const messages = [{ id: "1", body: SAID, sender_kind: "human" }, { id: "2", body: own, sender_kind: "agent", sender_agent: "g" }].map(m => ({ room_id: TASK, verb: "chat", mentions: [], hop: 0, ...m }));
       const sent: unknown[] = [];
       const deps = { db: roomDb([], "webhook", messages), adapters: { webhook: { kind: "webhook", send: async (env: unknown) => { sent.push(env); return { kind: "final", text: "Yes." }; } } } } as unknown as EngineDeps;
-      for (const body of [mark === MARK ? "and two?" : "I'm scared", "Please plan the coming week for my projects"])
-        await postMessage(A, { room: TASK, sender: { kind: "human" }, body } as never, deps);
+      // Check the entire envelope without a random "101" in the generated turn ID.
+      const uuid = spyOn(crypto, "randomUUID").mockReturnValue("ae76edbc-32aa-47ae-8fa5-47029f804aed");
+      try {
+        for (const body of [mark === MARK ? "and two?" : "I'm scared", "Please plan the coming week for my projects"])
+          await postMessage(A, { room: TASK, sender: { kind: "human" }, body } as never, deps);
+      } finally {
+        uuid.mockRestore();
+      }
       expect(sent).toHaveLength(1);
       expect(JSON.stringify(sent)).not.toContain(SAID);
       expect(JSON.stringify(sent)).not.toContain("101");
