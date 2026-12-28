@@ -278,3 +278,40 @@ test("restart while the reply is held keeps one note id until the answer", async
   expect([...saved.values()].filter((body) => body === "held words")).toHaveLength(1);
   expect(second.state().text).toBe("");
 });
+
+test("a sign-in redirect or an ended session asks the shell to open sign-in", async () => {
+  const { captureService } = await import("../core/capture");
+  const send = ses.fetch;
+  let opened = 0;
+  const service = captureService(
+    mkdtempSync(join(root, "signed-out-")),
+    () => server,
+    () => {},
+    () => {},
+    () => {
+      opened += 1;
+    }
+  );
+  try {
+    ses.fetch = async (url, init) => {
+      if (url.endsWith("/refresh"))
+        return new Response(null, {
+          status: 307,
+          headers: { location: "/sign-in?next=%2Ftoday" },
+        });
+      return send(url, init);
+    };
+    await service.sync();
+    expect(opened).toBe(1);
+    expect(service.state().message).toMatch(/sign in/i);
+    ses.fetch = async (url, init) => {
+      if (url.endsWith("/refresh")) return Response.json({ user: null }, { status: 401 });
+      return send(url, init);
+    };
+    await service.sync();
+    expect(opened).toBe(2);
+    expect(service.state().message).toMatch(/sign in/i);
+  } finally {
+    ses.fetch = send;
+  }
+});

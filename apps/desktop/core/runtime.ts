@@ -106,7 +106,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     },
     () => {
       capture?.webContents.send("tempo:state", notes.state());
-    }
+    },
+    () => showSignIn()
   );
   const prefs = {
     preload: join(__dirname, "preload.js"),
@@ -198,6 +199,18 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     } finally {
       probing = false;
     }
+  }
+  function showSignIn() {
+    const server = origin();
+    if (!server || win.isDestroyed() || down) return;
+    const current = win.webContents.getURL();
+    try {
+      const path = new URL(current).pathname;
+      if (path === "/sign-in" || path.startsWith("/sign-in/") || path === "/sign-up") return;
+    } catch {
+      return;
+    }
+    load(joinServerPath(new URL(server), "/sign-in"));
   }
   function home() {
     const server = origin();

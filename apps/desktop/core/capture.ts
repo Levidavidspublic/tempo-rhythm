@@ -5,7 +5,8 @@ export function captureService(
   dir: string,
   origin: () => string | null,
   close: () => void,
-  refresh: () => void
+  refresh: () => void,
+  onSignedOut: () => void = () => {}
 ) {
   let owner: Owner | null = null;
   let epoch = 0;
@@ -47,6 +48,18 @@ export function captureService(
   }
   function signedOut() {
     pause("Sign in to Tempo to use Quick capture.");
+    onSignedOut();
+  }
+  function sentToSignIn(server: string, response: Response) {
+    if (![301, 302, 303, 307, 308].includes(response.status)) return false;
+    const location = response.headers.get("location");
+    if (!location) return false;
+    try {
+      const path = new URL(location, server).pathname;
+      return path === "/sign-in" || path.startsWith("/sign-in/");
+    } catch {
+      return false;
+    }
   }
   // Pause delivery during rotation. A replacement cookie does not identify a new account.
   let renewal: NodeJS.Timeout | undefined;
@@ -141,7 +154,8 @@ export function captureService(
       method: "POST",
       headers: { "X-Tempo-Session": "1", "Content-Type": "application/json" },
       credentials: "include",
-      redirect: "error",
+      // The session check reads a sign-in redirect. A note send still refuses redirects.
+      redirect: path === "/api/auth/insforge/refresh" ? "manual" : "error",
       cache: "no-store",
       bypassCustomProtocolHandlers: true,
       body: body ? JSON.stringify(body) : undefined,
@@ -174,7 +188,7 @@ export function captureService(
     try {
       const response = await post(server, "/api/auth/insforge/refresh");
       if (start !== epoch) return;
-      if (response.status === 401) {
+      if (response.status === 401 || sentToSignIn(server, response)) {
         signedOut();
         return;
       }
@@ -183,7 +197,11 @@ export function captureService(
         return;
       }
       const user = ((await response.json()) as { user?: { id?: string } }).user?.id;
-      if (start !== epoch || typeof user !== "string" || !user) return;
+      if (start !== epoch) return;
+      if (typeof user !== "string" || !user) {
+        signedOut();
+        return;
+      }
       const current = { user, server };
       if (owner && !same(owner, current)) reset();
       checkedAt = Date.now();
