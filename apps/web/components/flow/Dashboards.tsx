@@ -1,3 +1,5 @@
+import { Artifact, Gallery, libraryOn } from "./Artifacts";
+import { views } from "../../lib/dashboards/definition";
 import { DashboardAccess } from "./DashboardAccess";
 import { accessWords } from "../../lib/dashboards/words";
 import { Label } from "../ui/label";
@@ -200,16 +202,30 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
   }
 }
 
-export function Board({ board, data }: { board: Dashboard; data: Data }) {
+export function Board({
+  board,
+  data,
+  preview = false,
+  failed = false,
+  offline = false,
+}: {
+  board: Dashboard;
+  data: Data;
+  preview?: boolean;
+  failed?: boolean;
+  offline?: boolean;
+}) {
   const { go } = useFlow();
   const first = board.blocks[0].source;
-  const visible = board.blocks.filter((b) => data[b.source].length || b.kind === "needs");
+  const visible = board.blocks.filter(
+    (b) => (libraryOn && b.settings.view) || data[b.source].length || b.kind === "needs"
+  );
   return (
     <div lang="en" className="dash-board">
       <h2 className="sr-only" aria-live="polite">
         {board.name}
       </h2>
-      {!board.blocks.some((b) => data[b.source].length) ? (
+      {!board.blocks.some((b) => (libraryOn && b.settings.view) || data[b.source].length) ? (
         <div>
           <Button className="primary" onClick={() => go(screens[first])}>
             {steps[first]}
@@ -218,19 +234,34 @@ export function Board({ board, data }: { board: Dashboard; data: Data }) {
       ) : (
         <div className={"dash-layout " + board.layout}>
           {visible.map((block, i) => (
-            <div className="dash-block" data-kind={block.kind} key={i + block.source}>
+            <div
+              className="dash-block"
+              data-kind={block.kind}
+              key={i + block.source + (block.settings.view ?? "")}
+            >
               <h3>
-                {block.kind === "progress" && block.source === "week"
-                  ? gallery.weekProgress
-                  : block.kind === "progress" && block.source === "launch"
-                    ? gallery.launchProgress
-                    : block.kind === "checklist" && block.source === "late"
-                      ? gallery.lateTasks
-                      : block.kind === "chart" && block.source === "minutes"
-                        ? gallery.dailyFocus
-                        : labels[block.source]}
+                {libraryOn && block.settings.view
+                  ? views[block.settings.view][0]
+                  : block.kind === "progress" && block.source === "week"
+                    ? gallery.weekProgress
+                    : block.kind === "progress" && block.source === "launch"
+                      ? gallery.launchProgress
+                      : block.kind === "checklist" && block.source === "late"
+                        ? gallery.lateTasks
+                        : block.kind === "chart" && block.source === "minutes"
+                          ? gallery.dailyFocus
+                          : labels[block.source]}
               </h3>
-              {data[block.source].length ? (
+              {libraryOn && block.settings.view ? (
+                <Artifact
+                  preview={preview}
+                  view={block.settings.view}
+                  items={data[block.source]}
+                  state={
+                    offline ? "offline" : failed && !data[block.source].length ? "error" : "ready"
+                  }
+                />
+              ) : data[block.source].length ? (
                 <Contents block={block} items={data[block.source]} />
               ) : (
                 <p>{w.none}</p>
@@ -254,6 +285,7 @@ const choices = Object.entries(sources).flatMap(([kind, list]) =>
   )
 );
 function blockName(b: Block) {
+  if (libraryOn && b.settings.view) return views[b.settings.view][0];
   return kinds[b.kind] + " · " + labels[b.source];
 }
 type Edit = Draft & { saved?: Saved; proposal?: Pending };
@@ -369,6 +401,18 @@ type Extra = Pick<Inputs, "calendar_events" | "flow_items" | "agents" | "approva
 const empty: Library = { boards: [], pending: [], artifacts: [] };
 export function Dashboards({ children }: { children: ReactNode }) {
   const { uid, client, rows, cal, day, prefs, mock } = useFlow();
+  const [browse, openGallery] = useState(false);
+  const [offline, disconnect] = useState(false);
+  useEffect(() => {
+    const change = () => disconnect(!navigator.onLine);
+    change();
+    window.addEventListener("online", change);
+    window.addEventListener("offline", change);
+    return () => {
+      window.removeEventListener("online", change);
+      window.removeEventListener("offline", change);
+    };
+  }, []);
   const [extra, loaded] = useState<Extra>();
   const [lib, library] = useState<Library>(empty);
   const [selected, select] = useState("0");
@@ -422,13 +466,13 @@ export function Dashboards({ children }: { children: ReactNode }) {
   const [count, resize] = useState(1);
   useEffect(() => {
     const node = strip.current;
-    if (!node || !extra || edit) return;
+    if (!node || !extra || edit || browse) return;
     const observer = new ResizeObserver(([entry]) =>
       resize(Math.min(3, Math.max(1, Math.floor(entry.contentRect.width / 270))))
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [extra, edit]);
+  }, [extra, edit, browse]);
   const start = Math.min(Math.floor(index / count) * count, choices.length - count);
   function turn(by: number) {
     select(choices[(index + by + choices.length) % choices.length].id);
@@ -495,6 +539,24 @@ export function Dashboards({ children }: { children: ReactNode }) {
       set(undefined);
     });
   }
+  if (libraryOn && browse)
+    return (
+      <div className="dashboards" lang="en">
+        <Gallery
+          name={current.name}
+          full={current.blocks.length >= 12}
+          close={() => openGallery(false)}
+          add={(block) => {
+            const base = saved ? current : { ...current, name: w.copied(current.name) };
+            set({
+              ...revise({ current: base, past: [] }, { ...base, blocks: [...base.blocks, block] }),
+              saved,
+            });
+            openGallery(false);
+          }}
+        />
+      </div>
+    );
   return (
     <div className="dashboards" lang="en">
       {error && (
@@ -533,6 +595,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
                 ))}
               </div>
               <div className="dash-tools">
+                {libraryOn && <Button onClick={() => openGallery(true)}>Artifact gallery</Button>}
                 <Button
                   className="primary"
                   onClick={() =>
@@ -606,6 +669,10 @@ export function Dashboards({ children }: { children: ReactNode }) {
             />
           )}
           <Board
+            key={selected}
+            preview={!!edit}
+            failed={error}
+            offline={offline}
             board={edit?.current ?? current}
             data={collect(
               {
