@@ -1,11 +1,11 @@
 "use client";
 
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { TERMS } from "@/lib/first-words";
 import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-
 
 /** A paragraph, or a bulleted list when it is an array. */
 export type LegalBlock = string | readonly string[];
@@ -25,8 +25,6 @@ export type LegalDoc = {
 };
 
 type Kind = "privacy" | "terms";
-
-const CONTACT_EMAIL = "amit@tempoflow.app";
 
 const BANNER: Record<"en", { title: string; body: string }> = {
   en: {
@@ -48,10 +46,10 @@ const CHROME: Record<
   },
 };
 
-
 /** The text with the contact address as a mail link, kept left to right. */
 function withEmail(text: string): ReactNode {
   if (text === TERMS) return <a href="https://deepinfra.com/terms" className="underline" target="_blank" rel="noopener noreferrer">{text}</a>;
+  if (!CONTACT_EMAIL) return text;
   const at = text.indexOf(CONTACT_EMAIL);
   if (at < 0) return text;
   return (

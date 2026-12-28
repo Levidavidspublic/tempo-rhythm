@@ -299,7 +299,7 @@ const MobileSettings = () => {
         <div style={{width:46,height:46,borderRadius:99,background:`linear-gradient(135deg, ${MT.clay}, ${MT.terracotta})`, color:"#fff", display:"flex",alignItems:"center",justifyContent:"center", fontFamily:MT.serif, fontSize:18, fontWeight:600}}>A</div>
         <div style={{flex:1, minWidth:0}}>
           <div style={{fontSize:15, fontWeight:500, color:MT.ink}}>Amit</div>
-          <div style={{fontSize:12, fontFamily:MT.mono, color:MT.muted}}>amit@tempoflow.app</div>
+          <div style={{fontSize:12, fontFamily:MT.mono, color:MT.muted}}>Contact</div>
           <div style={{display:"flex", gap:4, marginTop:4}}>
             <span style={{fontSize:10, fontFamily:MT.mono, padding:"2px 8px", borderRadius:99, background:MT.sunken, color:MT.terracottaDeep}}>Pro · trial</span>
             <span style={{fontSize:10, fontFamily:MT.mono, padding:"2px 8px", borderRadius:99, background:MT.sunken, color:MT.muted}}>4 days left</span>

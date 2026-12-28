@@ -1,3 +1,4 @@
+import { BETA_SITE_GET_PATHS } from "./rootEntry";
 import { SESSION_REQUEST_HEADER } from "./insforge/session-header";
 import { normalizeSignInEmail } from "./email-link-sign-in";
 import { flowAreas } from "./insforge/flow/contract";
@@ -108,6 +109,16 @@ export function decideLaunchRequest(
   hasNextDataHeader?: boolean
 ): ComingSoonDecision {
   if (hasServerAction || hasNextDataHeader) return { action: "not-found" };
+  // betaProxy omits the fourth argument after rejecting data requests. Launch-only
+  // always passes a boolean. Keep self-host and every other surface unchanged.
+  if (
+    hasNextDataHeader === undefined &&
+    process.env.TEMPO_SURFACE?.trim() === "invite-beta" &&
+    BETA_SITE_GET_PATHS.some(path => path === pathname) &&
+    requestSurface(new Headers()) === "invite-beta"
+  ) {
+    return method === "GET" ? { action: "next" } : { action: "not-found" };
+  }
   // The proxy shares these exact-path decisions with invite beta. Only an explicit,
   // configured InsForge beta can expose the connector handlers. Each re-verifies
   // its credential (personal MCP bearer or approved InsForge session) itself.

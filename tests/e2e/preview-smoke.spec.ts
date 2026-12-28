@@ -74,12 +74,12 @@ async function measurePaint(page: Page) {
  * no sign-in form, loads fast, and the waitlist API is routed (a join without a browser token is
  * challenged with 428, and an empty join with a token is rejected before anything is stored).
  */
-async function expectLandingAndWaitlist(page: Page) {
+async function expectLandingAndWaitlist(page: Page, path = "/") {
   // The landing's hero blurs in from opacity 0, and Chromium records no LCP entry for content
   // that first paints invisible. With reduced motion (which the page honours) the same content
   // paints at once, so LCP measures how fast the landing loads.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const response = await openPreviewPage(page, url("/"));
+  const response = await openPreviewPage(page, url(path));
   expect(response?.status(), "Landing document HTTP status").toBe(200);
   await expect(page.locator("h1").first()).toBeVisible();
   await expect(page.locator("#tf-email-hero")).toBeVisible();
@@ -204,7 +204,17 @@ test.describe("preview smoke", () => {
       return;
     }
     if (servedContract() === "invite-beta") {
-      await expectLandingAndWaitlist(page);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const response = await openPreviewPage(page, url("/"));
+      expect(response?.status()).toBe(200);
+      const hero = page.locator(".front-hero");
+      await expect(hero.getByRole("link", { name: "Join the free beta" })).toHaveAttribute("href", "/sign-up");
+      await expect(hero.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
+      const { lcp, cls } = await measurePaint(page);
+      expect(lcp).toBeGreaterThan(0);
+      expect(lcp).toBeLessThan(2500);
+      expect(cls).toBeLessThan(0.1);
+      await expectLandingAndWaitlist(page, "/coming-soon");
       // The landing's beta link opens the email-code sign-in (it stays disabled on launch-only).
       await expect(page.locator('a.tf-beta[href="/sign-in"]').first()).toBeAttached();
       return;

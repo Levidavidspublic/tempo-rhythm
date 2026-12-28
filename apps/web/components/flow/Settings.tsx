@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { ReturnToNotice } from "./FirstWords";
 import { DeleteAccount } from "./DeleteAccount";
 import { Skills } from "./Skills";
@@ -124,6 +125,7 @@ function Founder() {
   const { mock } = useFlow();
   const [subject, set] = useState("");
   const [body, write] = useState("");
+  if (!mock && !CONTACT_EMAIL) return <p>Email contact is currently unavailable.</p>;
   return (
     <>
       <Field label="Subject" value={subject} onChange={(e) => set(e.target.value)} />
@@ -133,7 +135,7 @@ function Founder() {
       ) : (
         <a
           href={
-            "mailto:amit@tempoflow.app?subject=" +
+            `mailto:${CONTACT_EMAIL}?subject=` +
             encodeURIComponent(subject) +
             "&body=" +
             encodeURIComponent(body)

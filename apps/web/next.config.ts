@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL } from "./lib/contact";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { NextConfig } from "next";
@@ -29,6 +30,43 @@ export function buildRevision(configured = process.env.VERCEL_GIT_COMMIT_SHA): s
     console.warn("Release health: a production Git revision was unavailable during the build.");
     return "";
   }
+}
+
+function gitBranch(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: workspaceRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000,
+    }).trim();
+  } catch {
+    // The standalone server has no Git checkout.
+    return "";
+  }
+}
+
+export function isReleaseBuild(
+  env: Record<string, string | undefined> = process.env,
+  resolveBranch: () => string = gitBranch
+): boolean {
+  if (
+    env.GITHUB_REF_NAME === "release" ||
+    env.VERCEL_GIT_COMMIT_REF === "release" ||
+    env.TEMPO_RELEASE_BUILD === "1"
+  ) return true;
+
+  try {
+    return resolveBranch() === "release";
+  } catch {
+    return false;
+  }
+}
+
+if (process.env.NODE_ENV === "production" && !CONTACT_EMAIL) {
+  const message = "Release check failed. NEXT_PUBLIC_CONTACT_EMAIL is missing or invalid.";
+  if (isReleaseBuild()) throw new Error(message);
+  console.warn(message);
 }
 
 const nextConfig: NextConfig = {
