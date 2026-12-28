@@ -71,3 +71,31 @@ test("quick capture keeps words with no sign-in and no connection, then sends on
   expect(arrivals).toHaveLength(1);
   expect(second.state().text).toBe("");
 });
+
+test("closing the app keeps a signed-in offline note on screen", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "offline-restart-"));
+  const start = () =>
+    captureService(
+      profile,
+      () => server,
+      () => {},
+      () => {}
+    );
+  online = true;
+  signedIn = true;
+  arrivals.length = 0;
+  const first = start();
+  await first.sync();
+  online = false;
+  first.submit("tea after the walk");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(first.state().text).toBe("tea after the walk");
+  expect(first.state().message).toMatch(/kept on this mac/i);
+  expect(arrivals).toHaveLength(0);
+
+  const second = start();
+  expect(second.state().text).toBe("tea after the walk");
+  expect(second.state().message).toMatch(/kept on this mac/i);
+  expect(second.state().locked).toBe(true);
+});
