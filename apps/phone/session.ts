@@ -1,7 +1,96 @@
+import type { createFlow, Proposal, Waiting } from "../../packages/core";
+import { LINES } from "../web/lib/ai/dose-lines";
+import { doseSentence } from "../web/lib/ai/dose";
+import { concern, conversationDose, conversationRoute } from "../web/lib/ai/crisis";
+
+type Mode = "coach" | "capture";
+function phoneReply(answer: string) {
+  if (answer === LINES.keep[0]) return answer.replace(
+    "On Today, type it under Quick add and press Add task.", "Open Capture and press Review.");
+  if (answer === LINES.keep[1]) return answer.replace(
+    "במסך Today כותבים את זה בשדה Quick add ולוחצים על Add task.", "פותחים את Capture ולוחצים על Review.");
+  return answer;
+}
+
+type Draft = Proposal & { edit?: string; duplicate?: string; twice?: boolean };
+const normalized = (s: string) => s.trim().replace(/\s+/g," ").toLowerCase();
+export function duplicate(card: Draft, cards: Draft[]) {
+  const title = normalized(card.edit ?? card.title);
+  if (card.duplicate && (title === normalized(card.title) || title === normalized(card.duplicate)))
+    return card.duplicate;
+  return cards.find(other => other.id !== card.id && other.kind === card.kind &&
+    other.status === "accepted" && normalized(other.title) === title)?.title;
+}
+// A captured event may already be underway. Coach suggestions must still
+// be ahead of us or exactly at their start. All-day ends are exclusive.
+export function expiresAt(card: Proposal) {
+  if (card.status !== "pending" || (card.kind !== "block" && card.kind !== "event")) return Infinity;
+  const { startsAtMs, endsAtMs, startDate, endDate } = card.payload;
+  const capture = card.from.area === "capture";
+  if (typeof startsAtMs === "number") {
+    if (capture && typeof endsAtMs === "number") return endsAtMs;
+    return startsAtMs + 1;
+  }
+  if (typeof startDate !== "string") return 0;
+  if (capture && typeof endDate === "string") return new Date(endDate + "T00:00").getTime();
+  const day = new Date(startDate + "T00:00");
+  return day.setDate(day.getDate() + 1);
+}
+
+const expired = (card: Proposal) => !(Date.now() < expiresAt(card));
+const keepCard = (card: Proposal) => card.from.area === "capture" || !expired(card);
+
+function mergeCards(cards: Draft[], incoming: Waiting) {
+  const all = new Map(cards.map(card => [card.id,card]));
+  for (const card of incoming.proposals) {
+    const match = incoming.already?.find(item => item.id === card.id);
+    all.set(card.id, {...card, edit:all.get(card.id)?.edit, duplicate:match?.title, twice:match?.twice});
+  }
+  return [...all.values()].filter(keepCard);
+}
+
+// The server names the earlier title, not its ID. Release only the first
+// matching repeat when its last earlier source disappears. Keep unrelated
+// warnings and any later copies blocked until their own turn.
+function afterDecision(cards: Draft[], original: Draft, proposal: Proposal) {
+  const title = normalized(original.title);
+  const updated: Draft[] = cards.map(item => item.id === original.id ? proposal : item);
+  if (proposal.status === "accepted" && normalized(proposal.title) === title) return updated;
+  let present = updated.some(item => item.status === "accepted" &&
+    item.kind === original.kind && normalized(item.title) === title);
+  return updated.map(item => {
+    if (item.kind !== original.kind || item.status !== "pending") return item;
+    if (!present && item.duplicate && normalized(item.duplicate) === title) {
+      present = true;
+      return {...item,duplicate:undefined,twice:undefined};
+    }
+    if (normalized(item.title) === title) present = true;
+    return item;
+  });
+}
+
+type Workspace = {
+  capture: string; coach: string; answer: string; cards: Draft[]; later: string[];
+  warning?: Mode; allowed?: Mode;
+  reviewed: string; captureReply: string; coachReply: string;
+  chatId: string | null; question: string; earlier: string[];
+};
+const blank: Workspace = {
+  warning: undefined, allowed: undefined, reviewed: "", captureReply: "", coachReply: "",
+  capture: "", coach: "", answer: "", cards: [], later: [], chatId: null, question: "", earlier: [],
+};
+
 export type Task = { id: string; title: string; done: boolean };
-type Screen = "email" | "code" | "name" | "waiting" | "today" | "retry";
-type State = { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
+type Screen = "offline" | "email" | "code" | "name" | "waiting" | "today" | "retry";
+type State = Workspace & { screen: Screen; busy: boolean; name: string; email: string; error: string; tasks: Task[] };
 export type Phone = {
+  owner?(): string | undefined;
+  waiting?(): Promise<Waiting>;
+  coachWaiting?(): Promise<Waiting>;
+  flow?: ReturnType<typeof createFlow> & {
+    whileCurrent?(check: () => boolean): ReturnType<typeof createFlow>;
+  };
+  resume?(): Promise<boolean | { name: string } | null>;
   request(email: string): Promise<void>;
   verify(email: string, code: string): Promise<boolean | { name: string }>;
   start(name: string): Promise<void>;
@@ -10,10 +99,12 @@ export type Phone = {
   signOut(): Promise<void>;
 };
 
-const initial: State = { screen: "email", name: "", email: "", busy: false, error: "", tasks: [] };
+const initial: State = { ...blank, screen: "email", name: "", email: "", busy: false, error: "", tasks: [] };
 
 export function createSession(phone: Phone) {
   let state = initial;
+  let owner: string | undefined;
+  let held: { owner: string; capture: string; coach: string; edits: Map<string, string> } | undefined;
   const listeners = new Set<() => void>();
   function update(patch: Partial<State>) {
     state = { ...state, ...patch };
@@ -21,10 +112,23 @@ export function createSession(phone: Phone) {
   }
   function handleFailure(error: unknown, message: string) {
     const code = error && typeof error === "object" && "code" in error ? error.code : null;
-    if (code === "approval") update({ ...initial, screen: "waiting" });
-    else if (code === "session" || code === "expired") update({ ...initial, error: "Please sign in again." });
+    if (code === "approval") {
+      owner = held = undefined;
+      update({ ...initial, screen: "waiting" });
+    } else if (code === "session" || code === "expired") {
+      if (owner) {
+        const edits = new Map(held?.edits);
+        for (const card of state.cards) if (card.edit !== undefined) edits.set(card.id,card.edit);
+        held = {owner, capture:state.capture, coach:state.coach, edits};
+      }
+      owner = undefined;
+      update({ ...initial, error: "Please sign in again." });
+    }
     else if (code === "invalid-code") update({ error: "That code didn’t work. Try again or ask for another." });
     else update({ error: message });
+  }
+  function timePassed() {
+    update({cards:state.cards.filter(keepCard), error:"That time has passed. Choose another time."});
   }
   async function run(action: () => Promise<void>, message: string) {
     if (state.busy) return;
@@ -45,7 +149,141 @@ export function createSession(phone: Phone) {
       handleFailure(error, "We couldn’t open Today. Try again.");
     }
   }
+  async function enter(result: boolean | { name: string }) {
+    owner = phone.owner?.();
+    if (held?.owner !== owner || result === false) held = undefined;
+    if (result === false) {
+      update({ ...initial, screen: "waiting" });
+      return;
+    }
+    if (result !== true) {
+      update({ screen: "name", name: result.name });
+      return;
+    }
+    if (held) update({capture:held.capture, coach:held.coach});
+    await reload();
+  }
+  async function reload() {
+    await load();
+    if (state.screen !== "today") return;
+    let failed = false;
+    for (const area of ["capture","coach"] as const) {
+      if (area === "capture" ? !phone.waiting : !phone.coachWaiting) continue;
+      try {
+        const incoming = area === "capture" ? await phone.waiting?.() : await phone.coachWaiting?.();
+        if (!incoming) continue;
+        const ids = new Set(incoming.proposals.map(card => card.id));
+        const retained = state.cards.filter(card => card.from.area !== area ||
+          card.status !== "pending" || ids.has(card.id));
+        const cards = mergeCards(retained,incoming).map(card =>
+          card.status === "pending" && card.edit === undefined && held?.edits.has(card.id)
+            ? {...card,edit:held.edits.get(card.id)} : card);
+        update({cards});
+      } catch (error) {
+        failed = true;
+        handleFailure(error,"We couldn’t load your waiting cards. Reload Today to try again.");
+        if (state.screen !== "today") return;
+      }
+    }
+    if (!failed) held = undefined;
+  }
   return {
+    write(mode: Mode, text: string) {
+      if (state.screen === "today" && state[mode] !== text)
+        update({ [mode]: text, warning:undefined, allowed:undefined });
+    },
+    closeHelp(mode: Mode) {
+      if (!state.busy && state.warning === mode) {
+        update({warning:undefined,allowed:mode,answer:"",
+          ...(mode === "capture" ? {captureReply:""} : {coachReply:""})});
+      }
+    },
+    send(mode: Mode) {
+      const flow = phone.flow;
+      const original = state[mode];
+      const text = original.trim();
+      if (!flow || state.screen !== "today" || !text ||
+        (mode === "capture" && state.reviewed === text)) return;
+      return run(async () => {
+        const risk = concern(text,mode === "coach" ? state.earlier : []);
+        if (risk === "clear" || (risk === "maybe" && state.allowed !== mode)) {
+          const answer = doseSentence("emergency",text);
+          update({answer,warning:risk === "maybe" ? mode : undefined,allowed:undefined,
+            ...(mode === "capture" ? {captureReply:answer} : {coachReply:answer,question:text,
+              earlier:risk === "clear" ? [...state.earlier,text,answer].slice(-6) : state.earlier})});
+          return;
+        }
+        update({warning:undefined,allowed:undefined});
+        if (mode === "capture") {
+          const kind = conversationDose(text);
+          const fixed = kind && doseSentence(kind,text);
+          if (fixed) {
+            update({answer:fixed, captureReply:fixed});
+            // Only short, unambiguous missed-dose statements need no review.
+            // Capture protects medicine sentences whole, including any errands.
+            if (/^(?:i )?(?:missed|forgot)(?: to take)? (?:my )?(?:pills?|meds?|medicine|medication|dose)[.!?]*$/i.test(normalized(text))) return;
+          }
+          const result = await flow.split(text);
+          const answer = fixed || result.help || (result.proposals.length ?
+            "Review each card before you save it." : "Try one thought at a time.");
+          update({ cards:mergeCards(state.cards,result), later:result.later, answer,
+            captureReply:answer, reviewed:result.proposals.length ? text : "" });
+          return;
+        }
+        const fixed = conversationRoute(text, state.earlier).own;
+        const result = fixed ? null : await flow.ask({ text, cards:true, chatId:state.chatId });
+        if (result && "error" in result) throw Error();
+        const answer = phoneReply(fixed ?? result?.text ?? "");
+        update({question:text, answer, coachReply:answer, coach:state.coach === original ? "" : state.coach,
+          chatId:result?.chatId ?? state.chatId, earlier:[...state.earlier,text,answer].slice(-6),
+          cards:mergeCards(state.cards,{proposals:result?.proposals ?? []})});
+      }, "Check your connection. Your words are still here.");
+    },
+    edit(id: string, title: string) {
+      if (!state.busy && state.screen === "today")
+        update({ cards: state.cards.map(card => card.id === id ? { ...card, edit: title } : card) });
+    },
+    decide(id: string, action: "accept" | "reject" | "undo") {
+      const flow = phone.flow;
+      const card = state.cards.find(item => item.id === id);
+      if (!flow || state.screen !== "today" || !card ||
+        card.status !== (action === "undo" ? "accepted" : "pending")) return;
+      const area = card.from.area;
+      if (area !== "capture" && area !== "coach") return;
+      if (action === "accept" && expired(card)) return timePassed();
+      const title = card.edit?.trim();
+      if (action === "accept" && ((title !== undefined && !title) || duplicate(card,state.cards))) return;
+      return run(async () => {
+        const guarded = action === "accept" ? flow.whileCurrent?.(() => !expired(card)) : undefined;
+        const decision = action === "accept"
+          ? await (guarded ?? flow).accept(area, id, title ? { ...card.payload, title } : undefined).catch(error => {
+              if (error?.code === "conflict" && expired(card)) return null;
+              throw error;
+            })
+          : await flow[action](area, id);
+        if (!decision) return timePassed();
+        const { proposal } = decision;
+        if (proposal.id !== id) throw Error();
+        const changed = afterDecision(state.cards,card,proposal);
+        const recheck = phone.waiting && state.cards.some((item,index) =>
+          item.duplicate && item.id !== id && !changed[index].duplicate);
+        update({cards:recheck ? state.cards.map(item => item.id === id ? proposal : item) : changed});
+        if (action !== "reject" && card.kind === "task") await load();
+        if (state.screen === "today" && recheck && phone.waiting) {
+          const waiting = await phone.waiting();
+          update({cards:mergeCards(state.cards,waiting)});
+        }
+      }, "We couldn’t confirm that change. Reload Today to check.");
+    },
+    resume() {
+      if (state.screen !== "email" && state.screen !== "offline") return;
+      return run(async () => {
+        update({ screen: "offline" });
+        const result = await phone.resume?.();
+        if (result == null) update(initial);
+        else await enter(result);
+      }, "We couldn’t reconnect. Check your connection and try again.");
+    },
     state: () => state,
     subscribe(notify: () => void) {
       listeners.add(notify);
@@ -65,9 +303,7 @@ export function createSession(phone: Phone) {
       if (state.screen !== "code") return;
       return run(async () => {
         const result = await phone.verify(state.email, code.trim());
-        if (result === true) await load();
-        else if (result === false) update({ ...initial, screen: "waiting" });
-        else update({ screen: "name", name: result.name });
+        await enter(result);
       }, "We couldn’t sign you in. Check your connection and try again.");
     },
     rename(name: string) {
@@ -78,12 +314,12 @@ export function createSession(phone: Phone) {
       return run(async () => {
         await phone.start(state.name.trim());
         update({ name: "" });
-        await load();
+        await enter(true);
       }, "We couldn’t confirm your name. Try again.");
     },
     refresh() {
       if (state.screen === "today" || state.screen === "retry")
-        return run(load, "Try again.");
+        return run(reload, "Try again.");
     },
     tick(id: string) {
       const row = state.tasks.find((task) => task.id === id);
@@ -100,7 +336,8 @@ export function createSession(phone: Phone) {
     },
     signOut() {
       return run(async () => {
-        update({ tasks: [], screen: "retry" });
+        owner = held = undefined;
+        update({ ...blank, tasks: [], screen: "retry" });
         await phone.signOut();
         update(initial);
       }, "We couldn’t sign out. Try again.");

@@ -1,4 +1,5 @@
-import { Pressable, Text, TextInput, useColorScheme } from "react-native";
+import { Linking, Pressable, Text, TextInput, useColorScheme } from "react-native";
+import { phoneLine } from "../web/lib/ai/crisis";
 import { tempoV3Colors, tempoV3ColorsDark } from "../../packages/ui/src/theme/tokens";
 import type { Task } from "./session";
 
@@ -42,4 +43,20 @@ export function Row({ task, press, disabled }: RowProps) {
     <Text style={{ flex: 1, fontSize: 18, color: c.ink,
       textDecorationLine: task.done ? "line-through" : "none" }}>{task.title}</Text>
   </Pressable>;
+}
+
+export type WordsProps = { label: string; value: string; change: (value: string) => void };
+
+export function Words({ label, value, change }: WordsProps) {
+  const c = usePaper();
+  return <TextInput multiline accessibilityLabel={label} value={value} onChangeText={change}
+    style={{ fontSize: 17, color: c.ink, textAlignVertical: "top", minHeight: 108, padding: 14,
+      borderRadius: 10, borderWidth: 1, borderColor: c.lineControl }} />;
+}
+
+export function AnswerText({ text }: { text: string }) {
+  return text.split(/(\n)/).map(line => !phoneLine(line) ? line :
+    line.split(/\b(101|1201)\b/g).map((part, index) => index % 2 ?
+      <Text key={line + part} accessibilityRole="link" style={{textDecorationLine:"underline"}}
+        onPress={() => void Linking.openURL("tel:" + part)}>{part}</Text> : part));
 }
