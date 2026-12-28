@@ -1,6 +1,8 @@
 // "Plan my day with me" on Today. The answer is the normal day cards below it, and nothing is saved before Accept.
 import { useContext, useEffect, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { emergencyAnswer } from "../ai/crisis";
+import { medicineWords } from "../ai/dose";
 import { Drafts } from "@/components/flow/Pages";
 import { refreshDay } from "@/components/flow/Plan";
 import { Area, Button, useFlow } from "@/components/flow/ui";
@@ -38,6 +40,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
   const { uid, cal, run } = useFlow();
   const { morning, read: here, change } = useMorning(useContext(Drafts));
   const { text, opened, asking } = morning;
+  const [question, setQuestion] = useState("");
   const note = noteOf(morning.answer, day, cards);
   const gate = useHelpGate();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -63,6 +66,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
   async function plan() {
     if (here().asking) return;
     if (worried) return close(false);
+    setQuestion(text);
     setBusy(true);
     change({ asking: true, answer: undefined });
     try {
@@ -143,7 +147,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
         </form>
       )}
       {note && <output dir="auto"><AnswerText text={note} /></output>}
-      <ReplyHelp text={note} />
+      {note && (emergencyAnswer(note) ? <Help /> : <ReplyHelp text={medicineWords(note, question)} />)}
     </section>
   );
 }

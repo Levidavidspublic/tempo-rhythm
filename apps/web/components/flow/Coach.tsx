@@ -7,7 +7,7 @@ import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
 import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { doseSentence } from "@/lib/ai/dose";
+import { doseSentence, medicineWords } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { Nowledge } from "./Nowledge";
@@ -25,7 +25,7 @@ function Stuck() {
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
   const [taskId, pick] = useState(id);
   const [text, write] = useState("");
-  const [step, show] = useState<StuckStep>();
+  const [step, show] = useState<StuckStep & { question?: string }>();
   const [done, setDone] = useState<string[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,7 @@ function Stuck() {
       if (typeof next.firstStep !== "string" || !next.firstStep.trim()) throw Error("Missing step");
       setDone(nextDone);
       setTooBig(nextTooBig);
-      show(next);
+      show({ ...next, question: [title, text].filter(Boolean).join("\n") });
     } catch (e) {
       warn(
         reason(e) === "missing"
@@ -125,7 +125,7 @@ function Stuck() {
           <h2 ref={heading} tabIndex={-1} dir="auto">
             <AnswerText text={step.firstStep} />
           </h2>
-          <ReplyHelp text={step.firstStep} />
+          {emergency ? <Help /> : <ReplyHelp text={medicineWords(step.firstStep, step.question)} />}
           {!step.alone && (
             <p className="quiet">
               {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}
