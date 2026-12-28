@@ -57,3 +57,19 @@ test("no invented chart points or unrelated launch tasks",()=>{
   expect(data.launch).toEqual([]);
   expect(templates[6].blocks[0].kind).toBe("needs");
 });
+
+import { dashboards } from "../../apps/web/lib/server/ops/flow/dashboards";
+test("coach creates a checked proposal only and accepts no owner from the browser", async()=>{
+  const calls:string[]=[];
+  const db=async (_:string,args:Record<string,unknown>)=>{
+    expect(args.u).toBe("session");
+    calls.push(String(args.op));
+    expect(checked((args.a as {definition:unknown}).definition)).toBeTruthy();
+    return {};
+  };
+  await dashboards({db,u:"session",op:"coach",input:{template:0}});
+  for(const input of [{definition:board,u:"B"},{definition:{...board,purpose:"<img>"}}]){
+    await expect(dashboards({db,u:"session",op:"save",input})).rejects.toMatchObject({code:"validation"});
+  }
+  expect(calls).toEqual(["suggest"]);
+});
