@@ -6,6 +6,7 @@
 !apps/desktop/package.json
 !apps/mobile/package.json
 !apps/mobile/scripts
+!apps/phone/package.json
 !packages
 !convex
 !tests
