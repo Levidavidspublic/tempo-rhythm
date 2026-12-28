@@ -65,7 +65,7 @@ test("offline send, restart, account change, lost acknowledgement and confirmed 
   expect(first.submit("local words").locked).toBe(true);
   await new Promise((resolve) => setImmediate(resolve));
   const second = restart();
-  expect(second.state().text).toBe("");
+  expect(second.state().text).toBe("local words");
   online = true;
   who = "two";
   await second.sync();

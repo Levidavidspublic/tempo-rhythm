@@ -21,10 +21,13 @@ export function captureService(
   let storageUnavailable = false;
   let disconnected = false;
   let heldFor: string | null = null;
+  let lastUser: string | null = null;
+  let reveal = true;
   let status = "Checking your account…";
   let controller = new AbortController();
   const drafts = new Drafts(dir, safeStorage);
   const heldPath = join(dir, "held-for");
+  const lastPath = join(dir, "last-owner");
   const ses = session.defaultSession;
   function readHeldFor() {
     try {
@@ -44,6 +47,24 @@ export function captureService(
     }
   }
   heldFor = readHeldFor();
+  function readLast() {
+    try {
+      if (!existsSync(lastPath)) return null;
+      const value = safeStorage.decryptString(readFileSync(lastPath)).trim();
+      return value || null;
+    } catch {
+      return null;
+    }
+  }
+  function writeLast(user: string | null) {
+    lastUser = user;
+    try {
+      atomicWrite(lastPath, safeStorage.encryptString(user ?? ""));
+    } catch {
+      storageUnavailable = true;
+    }
+  }
+  lastUser = readLast();
   function ready() {
     return (
       safeStorage.isEncryptionAvailable() &&
@@ -55,6 +76,7 @@ export function captureService(
   }
   function pause(message = "Checking your account…") {
     rememberHolder();
+    reveal = false;
     epoch++;
     controller.abort();
     controller = new AbortController();
@@ -73,6 +95,7 @@ export function captureService(
     pause();
   }
   function signedOut() {
+    writeLast(null);
     pause("Sign in to Tempo to use Quick capture.");
   }
   // Pause delivery during rotation. A replacement cookie does not identify a new account.
@@ -99,9 +122,18 @@ export function captureService(
   function keeping() {
     return !owner || paused;
   }
+  // After a restart the account cannot be confirmed until the server answers.
+  // The last account on this Mac still sees its own waiting note.
+  function visible(): Owner | null {
+    const server = origin();
+    if (!server) return null;
+    if (keeping() && reveal && lastUser) return { server, user: lastUser };
+    if (keeping()) return holder();
+    return owner;
+  }
   function state() {
     if (keeping()) {
-      const hold = holder();
+      const hold = visible();
       if (!hold) return { message: status, locked: true, privateView: true, text: undefined };
       try {
         storageUnavailable = !ready();
@@ -153,7 +185,7 @@ export function captureService(
     }
   }
   function edit(text: string) {
-    const target = keeping() ? holder() : owner;
+    const target = visible();
     if (!target) return false;
     try {
       if (!ready()) return false;
@@ -175,7 +207,7 @@ export function captureService(
   function submit(text: string) {
     if (!text.trim()) return { ...state(), text: undefined, message: "Write a note first." };
     if (keeping()) {
-      const hold = holder();
+      const hold = visible();
       if (!hold) return state();
       if (
         text.includes("```json tempo") ||
@@ -270,6 +302,8 @@ export function captureService(
       owner = current;
       paused = false;
       disconnected = false;
+      reveal = true;
+      writeLast(current.user);
       if (restore) refresh();
       if (!ready()) return;
       const hold = holder();
@@ -308,6 +342,7 @@ export function captureService(
   }
   function signOut(server: string) {
     rememberHolder();
+    writeLast(null);
     blocked = true;
     reset();
     void Promise.all([ses.clearStorageData({ origin: server }), ses.clearCache()]).then(
