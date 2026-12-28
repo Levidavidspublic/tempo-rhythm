@@ -10,7 +10,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 18px;
-  font-size: 15px;
+  font-size: 1rem;
 }
 
 .tf-launch nav a {
@@ -95,12 +95,12 @@
 
   .tf-launch header .tf-beta {
     padding-inline: 10px;
-    font-size: 15px;
+    font-size: 1rem;
   }
 
   .tf-launch header a[href="#demo"] {
     justify-self: center;
-    font-size: 15px;
+    font-size: 1rem;
   }
 
   .tf-launch #demo {
