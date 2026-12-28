@@ -1,3 +1,4 @@
+import { MEDICINE_LINES, medicineWords } from "../ai/dose";
 import { useVoiceCheck } from "../first-words-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -96,18 +97,33 @@ export function useVoice(onWords: (words: string) => void) {
         const yes = await check();
         if (turn !== attempt.current) return;
         if (!yes) return setError(true);
-        const utterance = new SpeechSynthesisUtterance(words);
-        current.current = utterance;
-        utterance.lang = /[\u0590-\u05ff]/.test(words) ? "he-IL" : "en-US";
-        utterance.onstart = () => {
-          if (current.current === utterance) setSpeaking(true);
+        // The extra lines are English even when the answer is Hebrew. Keep them
+        // in a separate utterance so Stop or a new answer cancels both.
+        const speak = (text: string, follow: boolean) => {
+          const utterance = new SpeechSynthesisUtterance(text);
+          current.current = utterance;
+          utterance.lang = /[\u0590-\u05ff]/.test(text) ? "he-IL" : "en-US";
+          utterance.onstart = () => {
+            if (current.current === utterance) setSpeaking(true);
+          };
+          const finish = () => {
+            if (current.current !== utterance) return;
+            current.current = null;
+            setSpeaking(false);
+          };
+          utterance.onerror = finish;
+          utterance.onend = () => {
+            if (current.current !== utterance) return;
+            if (!follow) return finish();
+            try {
+              speak(MEDICINE_LINES, false);
+            } catch {
+              quiet();
+            }
+          };
+          window.speechSynthesis.speak(utterance);
         };
-        utterance.onend = utterance.onerror = () => {
-          if (current.current !== utterance) return;
-          current.current = null;
-          setSpeaking(false);
-        };
-        window.speechSynthesis.speak(utterance);
+        speak(words, medicineWords(words) !== words);
       } catch {
         quiet();
       }
