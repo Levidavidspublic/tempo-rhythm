@@ -3,7 +3,12 @@ import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { checked, artifact, viewNames } from "../../apps/web/lib/dashboards/definition";
+import {
+  checked,
+  proposedView,
+  artifact,
+  viewNames,
+} from "../../apps/web/lib/dashboards/definition";
 import { templates } from "../../apps/web/lib/dashboards/words";
 
 test("gallery examples fit, stay local and require consent", async () => {
@@ -147,6 +152,9 @@ test("gallery examples fit, stay local and require consent", async () => {
         }
       }
       await button("Ask the coach").click();
+      await button("Decline").click();
+      expect(writes).toEqual([]);
+      await button("Ask the coach").click();
       await gallery.locator("input").first().press("Space");
       await button("Add to my dashboard").click();
       await button("Save dashboard").waitFor();
@@ -171,6 +179,8 @@ test("only catalogued data bindings with bounded settings survive JSON", () => {
   expect(viewNames.length).toBeGreaterThanOrEqual(24);
   for (const view of viewNames) {
     const block = artifact(view);
+    expect(proposedView(block)).toBe(view);
+    expect(proposedView({ ...block, save: true })).toBeNull();
     const check = (b: unknown) => checked({ ...templates[0], blocks: [b] });
     expect(check(JSON.parse(JSON.stringify(block)))?.blocks).toEqual([block]);
     for (const extra of [

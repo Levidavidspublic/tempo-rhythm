@@ -89,6 +89,11 @@ const block = z
       !view || (views[view][1] === kind && views[view][2] === source)
   )
   .transform((b) => b as Block);
+// Coach output is a single catalog entry. It cannot change a board name,
+// choose a destination or supply a write action.
+export function proposedView(value: unknown): View | null {
+  return block.safeParse(value).data?.settings.view ?? null;
+}
 const definition = z.strictObject({
   name: plain(60),
   purpose: plain(150),

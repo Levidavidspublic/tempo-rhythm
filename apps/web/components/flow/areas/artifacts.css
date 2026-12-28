@@ -139,28 +139,25 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .tf .art-piece,
-  .tf .art-gallery {
+  .tf:not([data-still="true"]) .art-enter {
     animation: art-enter 260ms ease-out;
   }
-  .tf .art-beat,
-  .tf .art-dial,
-  .tf .art-mark {
+  .tf:not([data-still="true"]) .art-change {
     transition:
       transform 300ms ease,
       height 300ms ease;
   }
-  .tf .art-beat {
+  .tf:not([data-still="true"]) .art-beat {
     transform-origin: center bottom;
   }
-  .tf .art-beat[data-beat="0"] {
+  .tf:not([data-still="true"]) .art-beat[data-beat="0"] {
     transform: rotate(-7deg);
   }
-  .tf .art-beat[data-beat="1"] {
+  .tf:not([data-still="true"]) .art-beat[data-beat="1"] {
     transform: rotate(7deg);
   }
-  .tf .art-piece .art-done,
-  .tf .art-piece input:checked {
+  .tf:not([data-still="true"]) .art-done,
+  .tf:not([data-still="true"]) .art-piece input:checked {
     animation: art-done 350ms ease-out;
   }
 }

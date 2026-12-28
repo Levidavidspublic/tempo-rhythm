@@ -1,5 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { artifact, views, viewNames, type Block, type View } from "../../lib/dashboards/definition";
+import {
+  artifact,
+  proposedView,
+  views,
+  viewNames,
+  type Block,
+  type View,
+} from "../../lib/dashboards/definition";
 import { dayWords } from "../../lib/dashboards/words";
 import type { Item } from "../../lib/dashboards/data";
 import { shift } from "../../lib/insforge/flow/dates";
@@ -78,7 +85,7 @@ export function Gallery({
     show("ready");
   }
   return (
-    <section className="art-gallery" aria-label="Artifact gallery">
+    <section className="art-gallery art-enter" aria-label="Artifact gallery">
       <div className="art-row">
         <h2>Artifact gallery</h2>
         <Button onClick={close}>Back to dashboards</Button>
@@ -115,7 +122,9 @@ export function Gallery({
           </label>
           <Button
             onClick={() => {
-              choose("checklist");
+              const proposal = proposedView(artifact("checklist"));
+              if (!proposal) return;
+              choose(proposal);
               suggest(true);
             }}
           >
@@ -170,7 +179,7 @@ function Clock({ view }: { view: View }) {
     <>
       <div className="art-row">
         {view === "timer" && (
-          <span className="art-beat" data-beat={running ? seconds % 2 : undefined}>
+          <span className="art-beat art-change" data-beat={running ? seconds % 2 : undefined}>
             <Mascot />
           </span>
         )}
@@ -210,7 +219,7 @@ function Scale({ name, dial = false }: { name: string; dial?: boolean }) {
       {dial && (
         <span
           aria-hidden="true"
-          className="art-dial"
+          className="art-dial art-change"
           style={{ transform: "rotate(" + (n * 27 - 135) + "deg)" }}
         />
       )}
@@ -288,7 +297,7 @@ function Week({ view, items, day }: { view: View; items: Item[]; day: string }) 
             {view !== "line" && (
               <span
                 aria-hidden="true"
-                className="art-mark"
+                className="art-mark art-change"
                 style={{
                   height: view === "bar" ? (n / max) * 120 : 30,
                   opacity: view === "heat" ? 0.08 + (0.92 * n) / max : n ? 1 : 0.08,
@@ -312,12 +321,14 @@ function Cards({ items, quiz }: { items: Item[]; quiz: boolean }) {
   const [answer, set] = useState<string>();
   const card = items[index % items.length];
   const choices = Array.from(
-    new Set(items.map((i) => i.detail).filter((s): s is string => !!s))
-  ).sort();
+    new Set([card.detail, ...items.map((i) => i.detail)].filter((s): s is string => !!s))
+  )
+    .slice(0, 4)
+    .sort();
   return (
     <>
       <p>{card.text}</p>
-      {quiz && choices.length > 1 ? (
+      {quiz && card.detail && choices.length > 1 ? (
         choices.map((c) => (
           <Button key={c} onClick={() => set(c)}>
             {c}
@@ -329,7 +340,7 @@ function Cards({ items, quiz }: { items: Item[]; quiz: boolean }) {
       <output>
         {answer !== undefined &&
           (answer === (card.detail ?? "")
-            ? (quiz ? "Correct · " : "") + (card.detail || "No answer yet")
+            ? (quiz && card.detail ? "Correct · " : "") + (card.detail || "No answer yet")
             : "Try again")}
       </output>
       <Button
@@ -459,7 +470,9 @@ export function Artifact({
 }) {
   const { day } = useFlow();
   const rows = view === "timeline" ? items.filter((i) => i.value === 0) : items;
-  if (state !== "ready" || (!local.has(view) && !rows.length))
+  // A connectivity change must not reset an active clock or session control.
+  const detached = !example && local.has(view);
+  if (!detached && (state !== "ready" || (!local.has(view) && !rows.length)))
     return (
       <p role={state === "error" ? "alert" : "status"}>
         {messages[state === "ready" ? "empty" : state]}
@@ -600,7 +613,8 @@ export function Artifact({
     }
   }
   return (
-    <div className="art-piece">
+    <div className="art-piece art-enter">
+      {detached && state === "offline" && <output>Offline · available on this device</output>}
       {content()}
       {local.has(view) && <p>For this session only</p>}
     </div>
