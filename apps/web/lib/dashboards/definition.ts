@@ -74,7 +74,7 @@ export function revise(draft: Draft, next?: Dashboard): Draft {
   return past.length ? { current: past[past.length - 1], past: past.slice(0, -1) } : draft;
 }
 
-export type Saved = { id: string; version: number; definition: Dashboard };
+export type Saved = { undoable?: boolean; id: string; version: number; definition: Dashboard };
 export type Pending = {
   id: string;
   origin: "coach" | "rooms";

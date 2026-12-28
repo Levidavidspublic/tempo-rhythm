@@ -8,6 +8,7 @@ import { type AreaHandler, flowSql } from "./proposals";
 const key = { id: z.uuid(), version: z.number().int().positive() };
 const commands = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
+  z.strictObject({ op: z.literal("pending") }),
   z.strictObject({ op: z.literal("access") }),
   z.strictObject({ op: z.literal("issue"), agent: z.uuid(), board: z.uuid() }),
   z.strictObject({ op: z.literal("revoke"), id: z.uuid() }),

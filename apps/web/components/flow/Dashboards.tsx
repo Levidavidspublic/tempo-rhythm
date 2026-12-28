@@ -561,6 +561,16 @@ export function Dashboards({ children }: { children: ReactNode }) {
                   </Button>
                 )}
               </div>
+              {lib.boards
+                .filter((b) => b.undoable && b.id !== undo?.row.id)
+                .map((b) => (
+                  <Button
+                    key={b.id}
+                    onClick={() => write(b.version === 1 ? "delete" : "undo", b, true)}
+                  >
+                    {w.undoSave} · {b.definition.name}
+                  </Button>
+                ))}
               {!!lib.pending.length && <h3>{labels.approvals}</h3>}
               {lib.pending.map((p) => (
                 <Button
@@ -598,7 +608,18 @@ export function Dashboards({ children }: { children: ReactNode }) {
           <Board
             board={edit?.current ?? current}
             data={collect(
-              { ...rows, ...extra, artifacts: lib.artifacts },
+              {
+                ...rows,
+                ...extra,
+                artifacts: lib.artifacts,
+                approvals: [
+                  ...lib.pending.map((p) => ({
+                    text: p.definition.name,
+                    from: p.agent ?? w.suggested,
+                  })),
+                  ...extra.approvals,
+                ],
+              },
               day,
               cal,
               prefs.weekStartsOn

@@ -93,7 +93,8 @@ for (const d of templates)
     expect(checked(d)).toEqual(d);
     const partial = {
       ...empty,
-      tasks: full.tasks,
+      tasks: full.tasks.map((t) => ({ ...t, energy: null })),
+      focus_blocks: full.focus_blocks,
       notes: full.notes,
       habits: full.habits,
       agents: full.agents,
@@ -106,7 +107,7 @@ for (const d of templates)
     expect(populated(full)).toBe(d.blocks.length);
     expect(populated(empty)).toBe(0);
     expect(populated(partial)).toBeGreaterThan(0);
-    expect(populated(partial)).toBeLessThanOrEqual(d.blocks.length);
+    expect(populated(partial)).toBeLessThan(d.blocks.length);
   });
 test("no invented chart points or unrelated launch tasks", () => {
   const data = collect(
@@ -178,4 +179,18 @@ test("A2A 1.0 discovery and synchronous read, proposal and change", async () => 
   expect((await send("x".repeat(17000))).status).toBe(413);
   expect((await message(new Request("https://example.invalid"))).status).toBe(401);
   expect(calls).toEqual(["read", "propose", "change"]);
+});
+
+import { GET as discover } from "../../apps/web/app/.well-known/agent-card.json/route";
+import { POST as send } from "../../apps/web/app/api/a2a/[operation]/route";
+test("the public card describes the exact message endpoint and does not grant access", async () => {
+  const discovery = await discover(
+    new Request("https://example.invalid/.well-known/agent-card.json")
+  );
+  const card = await discovery.json();
+  expect(card.skills).toHaveLength(3);
+  const url = card.supportedInterfaces[0].url;
+  expect(url).toBe("https://example.invalid/api/a2a");
+  expect((await send(new Request(url + "/save", { method: "POST" }))).status).toBe(404);
+  expect((await send(new Request(url + "/message:send", { method: "POST" }))).status).toBe(401);
 });

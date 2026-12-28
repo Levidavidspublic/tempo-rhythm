@@ -124,7 +124,7 @@ export function NeedsYouScreen() {
 
   useEffect(() => {
     alive.current = true;
-    void callFlow<Library>("dashboards","list").then(({pending})=>{
+    void callFlow<Pick<Library,"pending">>("dashboards","pending").then(({pending})=>{
       if(alive.current)setLayouts(pending.filter(p=>checked(p.definition)));
     }).catch(()=>{});
     void load();

@@ -25,19 +25,25 @@ declare
   k uuid := (a->>'id')::uuid;
   v int := (a->>'version')::int;
   def jsonb := a->'definition';
+  pending jsonb;
 begin
   perform 1 from public.account_gate g join auth.users person on person.id=g.user_id
     where g.user_id=u and g.approval_status='approved' and g.is_active is not false
       and g.deleted_at is null and person.email_verified for share of g;
   if not found then return '{"error":"approval"}'; end if;
 
-  if op='list' then
+  if op in ('list','pending') then
+    select coalesce(jsonb_agg(jsonb_build_object('id',id,'definition',payload->'dashboard',
+      'origin',from_area,'agent',payload->'agent','target',payload->'target') order by created_at),'[]')
+      into pending from public.flow_proposals where user_id=u and from_id='dashboard' and status='pending';
+    if op='pending' then return jsonb_build_object('pending',pending); end if;
     return jsonb_build_object('boards',coalesce((select jsonb_agg(jsonb_build_object(
-      'id',id,'version',version,'definition',definition) order by updated_at desc,id)
-      from public.saved_dashboards where user_id=u and deleted_at is null),'[]'),
-      'pending',coalesce((select jsonb_agg(jsonb_build_object('id',id,'definition',payload->'dashboard',
-        'origin',from_area,'agent',payload->'agent','target',payload->'target') order by created_at)
-        from public.flow_proposals where user_id=u and from_id='dashboard' and status='pending'),'[]'),
+      'id',b.id,'version',b.version,'definition',b.definition,
+      'undoable',exists(select from public.flow_proposals f where f.user_id=u and f.from_id='dashboard'
+        and f.saved_id=b.id and f.status='accepted' and f.undo_until>=stamp
+        and f.payload->>'savedVersion'=b.version::text)) order by b.updated_at desc,b.id)
+      from public.saved_dashboards b where b.user_id=u and b.deleted_at is null),'[]'),
+      'pending',pending,
       'artifacts',coalesce((select jsonb_agg(x.artifact order by x.created_at desc) from (
         select m.artifact,m.created_at from public.messages m join public.conversations c on c.id=m.conversation_id
         where m.user_id=u and c.user_id=u and c.deleted_at is null and m.deleted_at is null
@@ -46,6 +52,8 @@ begin
   -- Dashboard proposals are a structured page subtype. The generic page writer rejects
   -- these fields. Only the person's explicit dashboard decision can materialise them.
   if op='suggest' then
+    if (select count(*) from public.flow_proposals where user_id=u and from_id='dashboard'
+      and status='pending')>=50 then return '{"error":"rate-limit"}'; end if;
     if k is not null and not exists(select from public.saved_dashboards where user_id=u and id=k
       and version=v and deleted_at is null) then return '{"error":"missing"}'; end if;
     insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,from_id,created_at,updated_at)
@@ -82,7 +90,7 @@ begin
       where user_id=u and saved_id=d.id and from_id='dashboard' and status='accepted'
         and payload->>'savedVersion'=v::text;
   end if;
-  return jsonb_build_object('id',d.id,'version',d.version,'definition',d.definition);
+  return jsonb_build_object('id',d.id,'version',d.version,'definition',d.definition,'undoable',op='accept');
 end $$;
 revoke all on function public.flow_dashboards(uuid,text,jsonb) from public,anon,authenticated;
 

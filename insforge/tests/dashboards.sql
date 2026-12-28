@@ -64,6 +64,8 @@ begin
   if public.dashboard_message(h,'read','{}')->'definition' is distinct from x->'definition' then raise exception 'silent change'; end if;
   if public.flow_dashboards(b,'list','{}')->'pending' is distinct from '[]'::jsonb then raise exception 'cross proposal'; end if;
   r:=public.flow_dashboards(a,'accept',args||jsonb_build_object('proposal',s->'id'));
+  if public.flow_dashboards(a,'list','{}')#>>'{boards,0,undoable}' is distinct from 'true'
+    then raise exception 'missing undo after reload'; end if;
   if r->>'version' is distinct from '2' then raise exception 'accept change'; end if;
   if public.flow_dashboards(a,'undo',r)->'definition' is distinct from x->'definition' then raise exception 'undo change'; end if;
   update public.rooms set archived_at=now() where id=room;
