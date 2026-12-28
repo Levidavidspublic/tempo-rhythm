@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL } from "./lib/contact";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { NextConfig } from "next";
@@ -29,6 +30,14 @@ export function buildRevision(configured = process.env.VERCEL_GIT_COMMIT_SHA): s
     console.warn("Release health: a production Git revision was unavailable during the build.");
     return "";
   }
+}
+
+if (process.env.NODE_ENV === "production" && !CONTACT_EMAIL) {
+  const message = "Release check failed. NEXT_PUBLIC_CONTACT_EMAIL is missing or invalid.";
+  if (process.env.GITHUB_REF_NAME === "release" || process.env.VERCEL_GIT_COMMIT_REF === "release") {
+    throw new Error(message);
+  }
+  console.warn(message);
 }
 
 const nextConfig: NextConfig = {

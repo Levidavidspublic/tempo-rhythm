@@ -1,3 +1,4 @@
+import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
 import { TERMS } from "@/lib/first-words";
 import type { Metadata } from "next";
 import { DATA_BACKEND } from "@/lib/backend-flag";
@@ -17,8 +18,6 @@ export const metadata: Metadata = {
     "A plain first draft of what Tempo Flow stores, why, and which services handle it. To be reviewed.",
 };
 
-const EMAIL = "amit@tempoflow.app";
-
 /**
  * What deleting an account really does. On InsForge the account's row goes, and every row that hangs on it
  * (insforge/migrations/20261227130000_person-gone.sql). On the old backend it is still only hidden.
@@ -29,7 +28,7 @@ const deleting: readonly string[] =
         "To delete your account, go to Settings → Privacy → Delete my account. Tempo asks you once. Everything in Tempo is deleted now. If you had connected Executor, a locked key to end that connection can stay up to 24 hours. Then it is gone too. You are signed out everywhere. It can’t be undone.",
         "What can stay after that: your email address, if it is on the list of people who asked to join or were let in; what a coach reply cost, without your name; and the record of a payment, if you made one. An app you connected keeps what it already received.",
         "The company that runs our database may keep backups for a while. We have not checked for how long yet. We will add it here after review.",
-        `While you wait for approval you have no settings screen yet. Write to ${EMAIL} and we delete the account for you.`,
+        EMAIL ? `While you wait for approval you have no settings screen yet. Write to ${EMAIL} and we delete the account for you.` : "While you wait for approval you have no settings screen yet. Email contact is currently unavailable.",
       ]
     : [
         "To delete your account, go to Settings → Privacy → Delete my account. Your pages, tasks, habits, chats, memories and settings leave the app at once, and the coach can no longer read them. If you sign in again within 30 days, the account opens again, empty.",
@@ -45,7 +44,7 @@ const en: LegalDoc = {
       id: "who",
       heading: "Who runs Tempo",
       blocks: [
-        `Tempo Flow is built and run by one person, Amit. For anything on this page, write to ${EMAIL}.`,
+        EMAIL ? `Tempo Flow is built and run by one person, Amit. For anything on this page, write to ${EMAIL}.` : "Tempo Flow is built and run by one person, Amit.",
       ],
     },
     {
@@ -108,7 +107,7 @@ const en: LegalDoc = {
         [
           "Deleting a task or a page shows Undo for 5 minutes, and so does a coach change you accepted. Deleted tasks and pages are hidden and kept, so they can come back. Deleting a goal or a habit erases it at once.",
           "Settings → Memory shows everything Tempo remembers. You can forget any of it, or download it all as a Markdown file.",
-          `A download of all your data isn't built yet. Until it is, write to ${EMAIL} to ask for a copy.`,
+          EMAIL ? `A download of all your data isn't built yet. Until it is, write to ${EMAIL} to ask for a copy.` : "A download of all your data isn’t available.",
           ...deleting,
         ],
       ],
@@ -141,7 +140,7 @@ const en: LegalDoc = {
     {
       id: "contact",
       heading: "Contact",
-      blocks: [`Questions, a request for your data, or something here that looks wrong: ${EMAIL}.`],
+      blocks: [EMAIL ? `Questions, a request for your data, or something here that looks wrong: ${EMAIL}.` : "Email contact is currently unavailable."],
     },
   ],
 };

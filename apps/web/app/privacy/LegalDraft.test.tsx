@@ -1,3 +1,4 @@
+import { spawnSync } from "bun";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -30,6 +31,23 @@ for (const { Page, other, ids } of [
     expect([...html.matchAll(/<h2[^>]*id="([^"]+)"/g)].map((m) => m[1])).toEqual(targets);
     const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
     expect(links.filter((href) => href.startsWith("/"))).toEqual(["/", other, "/"]);
-    expect(html).toMatch(/<a href="mailto:[^"]+" dir="ltr"/);
+    for (const address of ["", "founder@example.invalid", "bad?bcc=other@example.invalid"]) {
+      // Each subprocess loads the server copy and client renderer with the same build setting.
+      const rendered = spawnSync([process.execPath, "-e", `
+        import {createElement as h} from "react";
+        import {renderToStaticMarkup} from "react-dom/server";
+        import {LocaleProvider} from "./components/providers/LocaleProvider";
+        import Page from "./app/${Page === Privacy ? "privacy" : "terms"}/page";
+        process.stdout.write(renderToStaticMarkup(h(LocaleProvider, null, h(Page))));
+      `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, NEXT_PUBLIC_CONTACT_EMAIL: address } });
+      expect(rendered.exitCode).toBe(0);
+      const content = rendered.stdout.toString();
+      if (address === "founder@example.invalid") {
+        expect(content).toContain('<a href="mailto:founder@example.invalid" dir="ltr"');
+      } else {
+        expect(content).not.toContain("mailto:");
+        expect(content).toContain("Email contact is currently unavailable.");
+      }
+    }
   });
 }

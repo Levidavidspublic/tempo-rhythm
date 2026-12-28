@@ -83,3 +83,15 @@ export function decideEntryRedirect(input: {
 
   return null;
 }
+
+/** Public GET destinations for the invite-beta site. Keep the app's method-independent list separate. */
+export const BETA_SITE_PAGES = ["/", "/features", "/about", "/about/amit", "/contact", "/download"] as const;
+export const BETA_SITE_GET_PATHS = [
+  ...BETA_SITE_PAGES,
+  "/coming-soon",
+  "/sitemap.xml",
+  "/robots.txt",
+  "/tempo-share.png",
+  "/tempo-today.webp",
+  "/tempo-tasks.webp",
+] as const;

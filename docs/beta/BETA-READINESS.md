@@ -33,7 +33,7 @@ Tags: **WALK** = seen in a browser, with proof linked · **EXTRAPOLATED** = reas
    - #1076: a browser with no language saved takes the account's language, so a Hebrew account opens in Hebrew on a new device, and its new week and day pages get Hebrew titles. A browser that has chosen a language keeps it. Today, a new device shows English until you open Settings → Preferences. If you want every new device to start in English, close it.
 8. **Words only you can confirm:**
    - the landing letter (#987);
-   - /ask-founder's "Amit builds Tempo and reads every message himself" and the address `amit@tempoflow.app` (#1023);
+   - /ask-founder's "Amit builds Tempo and reads every message himself" and the configured contact address (#1023);
    - the /privacy and /terms drafts, which are marked "draft — to be reviewed" (#984);
    - a native Hebrew read. All new Hebrew is machine-drafted, including the week and day page outline (#1077). That outline runs Monday to Sunday, because the weekly page is an ISO week; a Sunday-first Hebrew week would be a product call.
 
@@ -198,7 +198,7 @@ Before clicking:
 - Whether `FACTORY_BATCH_TOKEN` is set now (open on 6 Oct).
 - Executor end to end: the live MCP URL, whether a `*.convex.site` redirect is accepted, and whether `crypto.subtle` AES-GCM runs in Convex's runtime. All were tested against a fake; see #1018.
 - Web search with a real Mistral key (no key here, and none should be used).
-- Whether amit@tempoflow.app is read.
+- Whether the configured contact inbox is monitored.
 - How the merged beta behaves on preview: proven per PR and as a combined local build, but not seen on preview, because nothing is merged yet.
 - /tracking with zero habits (#1071) is seen only in its unit tests. The walk and Dana accounts have habits, and habits can only be deleted, not hidden and brought back. A third test account with no data (alias tag `zero1017`) was made on TEST on 17 Oct, but it is waiting for approval. Once it is approved on TEST (`approval:setStatusByEmail`; I never run it), the before/after walk is one run. (#1073's sign-out step, UNKNOWN earlier, was walked at 18:37: before, signing out left the kept dump and task draft in the tab; after, they are cleared.)
 - A native Hebrew read of all new copy.
