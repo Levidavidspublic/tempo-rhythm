@@ -1,0 +1,112 @@
+import { conversationRoute, crisis } from "./ai/crisis";
+import { saysMedicine } from "./ai/dose";
+import { LINES } from "./ai/dose-lines";
+import { createVoiceSessionState, reduceVoiceSession } from "../components/coach/voice/voiceSession";
+
+// Planning estimates only. No weights or third-party runtimes shipped.
+// NVIDIA + istupakov + striimit, CC BY 4.0, FP16 encoder and joint decoder
+// https://huggingface.co/striimit/parakeet-tdt-0.6b-v3-webgpu
+// Kyutai + thewh1teagle, CC BY 4.0, English preset without cloning
+// https://huggingface.co/thewh1teagle/pocket-tts-onnx
+export const voiceModels = {
+  hear: { name: "NVIDIA Parakeet TDT 0.6B v3", size: "1.31 GB" },
+  think: { provider: "Infron", model: "qwen/qwen3-4b-instruct-2507" },
+  speak: { name: "Pocket TTS", size: "179 MB" },
+} as const;
+
+export function localModel(port: number) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid local port");
+  return { provider: "local", address: `http://127.0.0.1:${port}/v1`, redirect: "error" } as const;
+}
+
+export type DevicePlan = {
+  hear: "webgpu" | "server";
+  speak: "webgpu" | "cpu-worker";
+};
+
+export async function devicePlan(): Promise<DevicePlan> {
+  const cpu = { hear: "server", speak: "cpu-worker" } as const;
+  try {
+    const gpu = (navigator as Navigator & {
+      gpu?: { requestAdapter(): Promise<{ features: ReadonlySet<string>; limits: { maxBufferSize: number } } | null> };
+    }).gpu;
+    const adapter = await gpu?.requestAdapter();
+    if (!adapter) return cpu;
+    const local = adapter.features.has("shader-f16") && adapter.limits.maxBufferSize >= 1_310_000_000;
+    return { hear: local ? "webgpu" : "server", speak: "webgpu" };
+  } catch {
+    return cpu;
+  }
+}
+
+// Only cache model initialisation, never a turn, transcript or audio.
+// A failed load can be retried with fresh consent.
+export function prepareVoice(load: (plan: DevicePlan) => Promise<void>) {
+  let ready: Promise<void> | undefined;
+  return (plan: DevicePlan, consent: boolean) => {
+    if (!consent) return Promise.reject(Error("Voice consent required"));
+    return ready ??= load(plan).catch(error => {
+      ready = undefined;
+      throw error;
+    });
+  };
+}
+
+export interface VoiceEngine {
+  hear(signal: AbortSignal): Promise<string>;
+  // Each yield is a complete sentence. Only the server may hold provider credentials.
+  think(words: string, setting: typeof voiceModels.think | ReturnType<typeof localModel>, signal: AbortSignal): AsyncIterable<string>;
+  speak(text: string, signal: AbortSignal, started: () => void): Promise<void>;
+}
+
+function fixedText(words: string, earlier: readonly string[]) {
+  if (crisis(words, earlier)) return LINES.emergency[0];
+  return conversationRoute(words, [...earlier]).own ?? (saysMedicine(words) ? LINES.any[0] : null);
+}
+
+// Called at end of speech. "started" must come from playback, never synthesis or enqueue.
+export async function voiceTurn(engine: VoiceEngine, signal: AbortSignal, earlier: readonly string[],
+  show: (words: string, reply: string) => void, setting: Parameters<VoiceEngine["think"]>[1] = voiceModels.think) {
+  const start = performance.now();
+  signal.throwIfAborted();
+  const words = await engine.hear(signal);
+  signal.throwIfAborted();
+  const heard = performance.now();
+  show(words, "");
+  const identity = { conversationId: "preview", turnId: "draft", generation: 1, requestKey: "preview" };
+  const listening = reduceVoiceSession(createVoiceSessionState(), { type: "start", identity }).state;
+  const accepted = reduceVoiceSession(listening, { type: "final", identity, text: words }).state;
+  const own = fixedText(words, earlier);
+  if (!own && accepted.acceptedText === null) throw Error("Use text for this turn");
+  let reply = "";
+  let first: number | undefined;
+  let sound: number | undefined;
+  let playback = Promise.resolve();
+  let failed = false;
+  function enqueue(text: string) {
+    first ??= performance.now();
+    reply += (reply ? " " : "") + text;
+    show(words, reply);
+    playback = playback.then(async () => {
+      if (failed || signal.aborted) return;
+      await engine.speak(text, signal, () => { sound ??= performance.now(); });
+    }).catch(() => { failed = true; });
+  }
+  if (own) enqueue(own);
+  else {
+    for await (const sentence of engine.think(words, setting, signal)) {
+      signal.throwIfAborted();
+      if (!sentence.trim()) continue;
+      const replacement = fixedText(reply + " " + sentence, [words]);
+      if (replacement) {
+        enqueue(replacement);
+        break;
+      }
+      enqueue(sentence);
+    }
+  }
+  await playback;
+  signal.throwIfAborted();
+  if (failed || first === undefined || sound === undefined) throw Error("Playback unavailable");
+  return { hearMs: heard - start, thinkMs: first - heard, speakMs: sound - first, firstSoundMs: sound - start };
+}
