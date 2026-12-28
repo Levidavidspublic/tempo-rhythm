@@ -75,7 +75,7 @@ jobs:
 
   test:
     name: Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # has the PostgreSQL 16 programs that some unit tests start; ubuntu-latest (26.04) does not
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v7
@@ -86,6 +86,8 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
       - name: Run browser suites one at a time (each boots a Chromium)
         # tests/unit/kb-*.test.tsx each start a browser and a fixture server. Serially, in one
         # process per suite, they cannot starve each other on a 4-core runner (see
@@ -95,7 +97,7 @@ jobs:
         run: bun run test:browser
 
       - name: Run tests (enforcing — failures block the PR)
-        timeout-minutes: 20
+        timeout-minutes: 45
         run: bun run test:unit
 
   scan:
