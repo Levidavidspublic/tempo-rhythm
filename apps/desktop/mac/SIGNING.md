@@ -1,7 +1,5 @@
-This Mac test build is unsigned. No Apple account was used.
-Amit signs with his Apple developer account: Developer ID Application, then notarize.
-In electron-builder 26 set mac.identity to that name, hardenedRuntime true, keep entitlements.
-Until then Gatekeeper blocks a download. Open once in System Settings, Privacy and Security.
-Auto-update stays off while unsigned. The shell checks for final releases.
-macOS hides notifications until the app is code-signed.
-This agent does not publish a release.
+This Mac test build uses a local ad-hoc signature. No Apple account was used.
+A download is blocked until Open Anyway in System Settings, Privacy and Security.
+macOS then asks for the Mac password. Do not turn a Mac protection off.
+A paid Developer ID certificate, then notarize, is what lets other people open it without that block.
+Auto-update stays off. This agent does not publish a release.

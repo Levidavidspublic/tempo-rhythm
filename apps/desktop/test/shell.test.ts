@@ -116,6 +116,11 @@ const ses = {
 mock.module("electron", () => ({
   app,
   BrowserWindow: Win,
+  BaseWindow: Win,
+  WebContentsView: class {
+    webContents = { loadURL: async () => {}, on: noop };
+    setBounds = noop;
+  },
   Menu: {
     buildFromTemplate: (entries: typeof menu) => {
       menu = entries;
@@ -278,13 +283,13 @@ test("signed-out capture stays visible on refresh refusal", async () => {
   await settle();
   signedIn = true;
   expect(window.destroyed).toBe(false);
-  expect(
-    handlers.get("tempo:local")(
-      { sender: window.webContents, senderFrame: window.webContents.mainFrame },
-      "read",
-      ""
-    ).message
-  ).toContain("Sign in");
+  const shown = handlers.get("tempo:local")(
+    { sender: window.webContents, senderFrame: window.webContents.mainFrame },
+    "read",
+    ""
+  );
+  expect(shown.locked).toBe(false);
+  expect(shown.message).toMatch(/kept on this mac/i);
 });
 test("same-user renewal preserves the capture window and draft", async () => {
   const main = windows[0]!;

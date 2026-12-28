@@ -18,6 +18,7 @@ import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
 import { permissions } from "./permissions";
 import { readStore, writeStore } from "./store";
+import { createWinWindow, type ShellWindow } from "../win/window";
 import type { ShellActions, ShellPlatform } from "./types";
 import { updates } from "./updates";
 import {
@@ -32,6 +33,25 @@ import {
 let started = false;
 let tray: Tray;
 const local = (page: string) => `${LOCAL_SCHEME}://${page}/`;
+function fromBrowserWindow(window: BrowserWindow): ShellWindow {
+  return {
+    webContents: window.webContents,
+    dialogParent: window,
+    loadURL: (url) => window.loadURL(url),
+    show: () => window.show(),
+    hide: () => window.hide(),
+    focus: () => window.focus(),
+    isVisible: () => window.isVisible(),
+    isFocused: () => window.isFocused(),
+    isMinimized: () => window.isMinimized(),
+    restore: () => window.restore(),
+    getBounds: () => window.getBounds(),
+    isDestroyed: () => window.isDestroyed(),
+    on: ((event: "move" | "resize" | "close", listener: (...args: never[]) => void) => {
+      window.on(event as "close", listener as never);
+    }) as ShellWindow["on"],
+  };
+}
 export async function startShell(platform: ShellPlatform): Promise<void> {
   if (started) return;
   started = true;
@@ -69,7 +89,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     typeof url === "string" && !!origin() && parseServerAddress(url)?.origin === origin();
   const update = updates(autoUpdater, platform, store, save);
   if (store.installVersion && (await update.check(false, true))) return;
-  let win: BrowserWindow;
+  let win: ShellWindow;
   let capture: BrowserWindow | undefined;
   let quitting = false;
   let target = "";
@@ -88,7 +108,8 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     },
     () => {
       capture?.webContents.send("tempo:state", notes.state());
-    }
+    },
+    () => showSignIn()
   );
   const prefs = {
     preload: join(__dirname, "preload.js"),
@@ -103,7 +124,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     if (isSafeExternal(url) && !new URL(url).username && !new URL(url).password)
       void shell.openExternal(url).catch(() => {});
   }
-  function guard(window: BrowserWindow, remote: boolean) {
+  function guard(window: { webContents: BrowserWindow["webContents"] }, remote: boolean) {
     const contents = window.webContents;
     contents.setWindowOpenHandler(({ url }) => {
       if (remote && allowed(contents.getURL())) outside(url);
@@ -181,6 +202,18 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       probing = false;
     }
   }
+  function showSignIn() {
+    const server = origin();
+    if (!server || win.isDestroyed() || down) return;
+    const current = win.webContents.getURL();
+    try {
+      const path = new URL(current).pathname;
+      if (path === "/sign-in" || path.startsWith("/sign-in/") || path === "/sign-up") return;
+    } catch {
+      return;
+    }
+    load(joinServerPath(new URL(server), "/sign-in"));
+  }
   function home() {
     const server = origin();
     if (!server) {
@@ -194,7 +227,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   function canLeave() {
     if (!dirty) return true;
     return (
-      dialog.showMessageBoxSync(win, {
+      dialog.showMessageBoxSync(win.dialogParent, {
         message: "Leave this page? Unsaved edits may be lost.",
         buttons: ["Stay", "Leave"],
         cancelId: 0,
@@ -266,7 +299,11 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       message: "Quick capture shortcut unavailable. Choose another in the tray menu.",
     });
   }
-  function from(event: IpcMainInvokeEvent, window: BrowserWindow | undefined, page?: string) {
+  function from(
+    event: IpcMainInvokeEvent,
+    window: { webContents: BrowserWindow["webContents"]; isDestroyed(): boolean } | undefined,
+    page?: string
+  ) {
     if (
       !window ||
       window.isDestroyed() ||
@@ -376,7 +413,10 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     });
   });
   const { width, height, x, y } = store.window;
-  win = new BrowserWindow({ width, height, x, y, show: false, webPreferences: prefs });
+  win =
+    platform.id === "win"
+      ? createWinWindow({ width, height, x, y, show: false, webPreferences: prefs })
+      : fromBrowserWindow(new BrowserWindow({ width, height, x, y, show: false, webPreferences: prefs }));
   guard(win, true);
   permissions(() => win.webContents, allowed);
   const web = win.webContents;
