@@ -381,6 +381,7 @@ function Tracking() {
   const { rows, cal, run, create, id, focus: timer, setFocus: set } = useFlow();
   const now = useClock(!!timer && !timer.pausedAt);
   const duration = timer ? elapsed(timer, now) : 0;
+  const missingTask = timer?.taskId && !rows.tasks.some((task) => task._id === timer.taskId);
   const [label, name] = useState("");
   const [taskId, link] = useState("");
   const fields = { label: label.trim() || null, taskId: taskId || null };
@@ -411,7 +412,7 @@ function Tracking() {
                     run(async () => {
                       await create("focus_blocks", {
                         startedAtMs: timer.startedAt,
-                        taskId: timer.taskId,
+                        taskId: missingTask ? null : timer.taskId,
                         label: timer.label,
                         durationMs: duration,
                       });
@@ -419,7 +420,7 @@ function Tracking() {
                     })
                   }
                 >
-                  Save elapsed time
+                  {missingTask ? "Save without the task" : "Save elapsed time"}
                 </Button>
               ) : (
                 <>
