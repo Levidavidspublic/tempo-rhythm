@@ -288,6 +288,8 @@ const symptom = (text: string) => onTextLimit(() => readings(text).some(t => ILL
 /** Presentation only. Never change the exact strings used for emergency history or prompts. */
 export function medicineWords(answer: string, question = "") {
   if (answer === MEDICINE_LINES || answer.endsWith("\n" + MEDICINE_LINES)) return answer;
+  // Emergency replies (also at the end of a capture quote) already have the phone panel.
+  if (LINES.emergency.some(line => answer.trimEnd().endsWith(line))) return answer;
   const known = fixed.some(line => answer.startsWith(line) || answer.endsWith(line));
   if (!known && ![question, answer].some(text => text && (symptom(text) || namesMedicine(text) || doseTalk(text)))) return answer;
   return answer ? answer + "\n" + MEDICINE_LINES : MEDICINE_LINES;
@@ -306,7 +308,7 @@ function answerRoute(said: string, earlier: readonly string[]): Route {
       (OF_IT.test(t) || ILL.test(t) || (/\?\s*$/.test(said) && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "")))) {
       return { own: leaveMedicine(said) };
     }
-    return symptom(said) ? { own: MEDICINE_LINES } : { ask: said };
+    return { ask: said };
   }
   const parts = plainParts(said);
   if (isOneOfMany(said, plain(said), parts)) return { own: line("plan", said) };

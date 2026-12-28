@@ -27,20 +27,32 @@ test("dose, symptom, capture quote and planning", () => {
   const late = "My dose is late. Should I take it now?";
   const refusal = doseReply("dose", late);
   expect(medicineWords(stuckRoute(late, null).own!)).toBe(refusal + "\n" + lines);
-  expect(conversationRoute("my chest hurts", [])).toEqual({ own: lines });
+  const user = { id: "1", role: "user" as const, content: "my chest hurts" };
+  expect(conversationRoute(user.content, [])).toEqual({ ask: user.content });
+  expect(visibleTurns([user])[1].content).toBe(lines);
+  const reply = { id: "2", role: "assistant" as const, content: "I hear you." };
+  expect(visibleTurns([user, reply])[1].content).toBe(reply.content + "\n" + lines);
+  const alarm = doseReply("emergency", user.content);
+  expect(visibleTurns([user, { ...reply, content: alarm }])[1].content).toBe(alarm);
   const html = renderToStaticMarkup(createElement(ReplyHelp, { quoted: true, text: "You wrote: “My dose is late.” " + refusal }));
   expect(html).toContain("call emergency now");
   expect(html).toContain("ask your doctor or pharmacist.");
   expect(medicineWords("Start with the calendar.", "Help me plan tomorrow")).toBe("Start with the calendar.");
 });
 
-test("emergency and Hebrew words stay first, including the help panel", () => {
+test("English and Hebrew emergency replies keep the phone panel without extra lines", () => {
   for (const question of ["I took too many pills", "לקחתי יותר מדי כדורים"]) {
     const own = doseReply("emergency", question);
     const text = medicineWords(own);
-    expect(text).toBe(own + "\n" + lines);
+    expect(text).toBe(own);
     const html = renderToStaticMarkup(createElement(ReplyHelp, { text }));
     expect(html).toContain("Help is available");
-    expect(html.indexOf("call emergency now")).toBeGreaterThan(html.indexOf("Help is available"));
+    expect(html).toContain("tel:101");
+    expect(html).toContain("tel:1201");
+    expect(html).not.toContain("call emergency now");
+    expect(html).not.toContain("ask your doctor or pharmacist.");
+    const quoted = renderToStaticMarkup(createElement(ReplyHelp, { quoted: true, text: question + " " + own }));
+    expect(quoted).toContain("Help is available");
+    expect(quoted).not.toContain("call emergency now");
   }
 });

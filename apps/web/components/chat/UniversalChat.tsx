@@ -83,7 +83,9 @@ export function visibleTurns(turns: Turn[]): Turn[] {
   const last = turns.at(-1);
   if (last?.role === "user") {
     const earlier = talkOf(turns.slice(-21, -1), turn => turn.content, turn => turn.role === "user").words;
-    if (route(last.content, earlier).own) {
+    // A follow-up may refer to a dose only by "it". Include the local answer when available.
+    const local = route(last.content, earlier).own ?? "";
+    if (medicineWords(local, last.content) !== local) {
       visible.push({ id: last.id + "-medicine", role: "assistant", content: MEDICINE_LINES });
     }
   }

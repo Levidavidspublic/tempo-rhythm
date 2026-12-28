@@ -125,7 +125,7 @@ function Stuck() {
           <h2 ref={heading} tabIndex={-1} dir="auto">
             <AnswerText text={step.firstStep} />
           </h2>
-          {emergency ? <Help /> : <ReplyHelp text={medicineWords(step.firstStep, step.question)} />}
+          <ReplyHelp text={medicineWords(step.firstStep, step.question)} />
           {!step.alone && (
             <p className="quiet">
               {aboutMinutes(step.minutes)} {naming ? step.askNext : "Only this. The rest can wait."}

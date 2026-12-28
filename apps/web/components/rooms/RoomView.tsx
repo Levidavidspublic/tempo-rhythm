@@ -5,9 +5,8 @@
 import { Empty, Loading } from "@/components/flow/ui";
 import { RoomFace } from "./RoomFace";
 import { messageWords } from "./change-words";
-import { emergencyAnswer } from "@/lib/ai/crisis";
 import { medicineWords, talkOf } from "@/lib/ai/dose";
-import { AnswerText, Help, ReplyHelp } from "@/components/coach-crisis/Help";
+import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -187,9 +186,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                     >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
-                    {m.sender_kind !== "human" && (emergencyAnswer(m.body)
-                      ? <Help />
-                      : <ReplyHelp text={medicineWords(m.body, questions[index])} />)}
+                    {m.sender_kind !== "human" && <ReplyHelp text={medicineWords(m.body, questions[index])} />}
                   </div>
                 </li>
               ))}

@@ -1,7 +1,6 @@
 // "Plan my day with me" on Today. The answer is the normal day cards below it, and nothing is saved before Accept.
 import { useContext, useEffect, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
-import { emergencyAnswer } from "../ai/crisis";
 import { medicineWords } from "../ai/dose";
 import { Drafts } from "@/components/flow/Pages";
 import { refreshDay } from "@/components/flow/Plan";
@@ -147,7 +146,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
         </form>
       )}
       {note && <output dir="auto"><AnswerText text={note} /></output>}
-      {note && (emergencyAnswer(note) ? <Help /> : <ReplyHelp text={medicineWords(note, question)} />)}
+      {note && <ReplyHelp text={medicineWords(note, question)} />}
     </section>
   );
 }
