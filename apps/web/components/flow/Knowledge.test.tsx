@@ -26,7 +26,7 @@ test("links are explained in both directions and unresolved references stay abse
 
 test("suggestions leave prior assignments and paused domains alone", () => {
   const item = { key: "note:a", title: "Studio: Kites", kind: "note" };
-  const domain = { id: "x", name: "Studio", color: "Indigo" as const, paused: false };
+  const domain = { id: "x", name: "Studio", color: "Ink" as const, paused: false };
   const choices = { domains: [domain], assigned: {} };
   expect(suggestion(item, choices)).toEqual(domain);
   expect(choices.assigned).toEqual({});
