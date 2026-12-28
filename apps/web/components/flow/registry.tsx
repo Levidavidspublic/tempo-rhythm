@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -20,7 +20,9 @@ import type { Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
-import { Empty, To, useFlow } from "./ui";
+import { relationships } from "./relationships";
+import { domainStep } from "./domainCoach";
+import { Button, Empty, Select, To, useFlow } from "./ui";
 // The wave 3 areas' own styles. The wave 1 ones load from flow.css.
 import "./areas/rooms.css";
 import "./areas/updates.css";
@@ -116,9 +118,15 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
       );
     case "history":
       return <Personal />;
+    case "search":
+      return (
+        <>
+          <RelatedSearch />
+          <Explore />
+        </>
+      );
     case "activity":
     case "insights":
-    case "search":
     case "marketplace":
     case "plugin":
     case "modules":
@@ -135,4 +143,104 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     default:
       return <Settings />;
   }
+}
+
+// Knowledge supplies the already filtered Search rows. Build only on request.
+function RelatedSearch() {
+  const { rows, mock } = useFlow();
+  const [expanded, expand] = useState(false);
+  const flag = process.env.NEXT_PUBLIC_DOMAINS;
+  if (
+    flag === "off" ||
+    (flag !== "on" &&
+      !mock &&
+      (typeof window === "undefined" ||
+        !["preview.tempoflow.dev", "test.tempoflow.dev", "localhost", "127.0.0.1"].includes(
+          window.location.hostname
+        )))
+  )
+    return null;
+  if (!rows.tasks.length && !rows.notes.length) return null;
+  return (
+    <details
+      className="knowledge"
+      style={{ fontSize: "max(18px, 1.125rem)", overflowWrap: "anywhere" }}
+      onToggle={(event) => expand(event.currentTarget.open)}
+    >
+      <summary style={{ cursor: "pointer", paddingBlock: 10 }}>
+        Explore related tasks and pages
+      </summary>
+      {expanded && <Connections />}
+    </details>
+  );
+}
+
+function Connections() {
+  const { rows } = useFlow();
+  const index = useMemo(() => relationships(rows), [rows]);
+  const [selected, select] = useState("");
+  const record = index.records.get(selected) ?? index.records.values().next().value;
+  if (!record) return null;
+  const items = Object.fromEntries(
+    Array.from(index.records, ([key, item]) => [key, item.title + " · " + item.kind])
+  );
+  const matches = index.related(record.key);
+  return (
+    <>
+      <Select
+        label="Start with"
+        items={items}
+        value={record.key}
+        onChange={(event) => select(event.target.value)}
+      />
+      <Neighbours
+        key={record.key + ":" + matches.some(({ item }) => item.kind !== "task")}
+        matches={matches}
+        openTask={!!record.open}
+      />
+    </>
+  );
+}
+
+function Neighbours({
+  matches,
+  openTask,
+}: {
+  matches: ReturnType<ReturnType<typeof relationships>["related"]>;
+  openTask: boolean;
+}) {
+  const [limit, show] = useState(5);
+  const [step, setStep] = useState("");
+  const linkedPage = matches.some(({ item }) => item.kind !== "task");
+  return (
+    <>
+      {!matches.length && <p>No connections here yet. Try linking a page with [[Page title]].</p>}
+      {matches.slice(0, limit).map(({ item, reason }) => (
+        <div className="line" key={item.key}>
+          <span dir="auto">{reason}</span>
+          {item.screen && (
+            <To className="link" screen={item.screen} id={item.id}>
+              <bdi>{item.title}</bdi>
+            </To>
+          )}
+        </div>
+      ))}
+      {matches.length > limit && (
+        <Button onClick={() => show(limit + 5)}>More related items</Button>
+      )}
+      {openTask && (
+        <>
+          <Button
+            onClick={async () => {
+              const answer = await domainStep(linkedPage);
+              setStep(answer.firstStep);
+            }}
+          >
+            Local coach preview
+          </Button>
+          {step && <output style={{ display: "block", marginBlock: 8 }}>{step}</output>}
+        </>
+      )}
+    </>
+  );
 }
