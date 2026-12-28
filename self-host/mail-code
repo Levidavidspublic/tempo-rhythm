@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")"
-docker compose --env-file .env -f compose.yml exec mail python /mail.py read
+if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
+  docker compose -p "$COMPOSE_PROJECT_NAME" --env-file .env -f compose.yml exec mail python /mail.py read
+else
+  docker compose --env-file .env -f compose.yml exec mail python /mail.py read
+fi

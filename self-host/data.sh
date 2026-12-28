@@ -4,7 +4,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE"
 [ -f .env ] || { echo "Use the original installation settings in self-host/.env."; exit 1; }
 . ./archive.sh
-compose() { docker compose --env-file .env -f compose.yml "$@"; }
+compose() {
+  if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
+    docker compose -p "$COMPOSE_PROJECT_NAME" --env-file .env -f compose.yml "$@"
+  else
+    docker compose --env-file .env -f compose.yml "$@"
+  fi
+}
 PGDATABASE=$(sed -n 's/^POSTGRES_DB=//p' .env)
 : "${PGDATABASE:?Restore the original database settings first.}"
 db_tool() {

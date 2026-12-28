@@ -71,7 +71,11 @@ if [ ! -f "$CERT_DIR/ca.pem" ]; then
 fi
 
 compose() {
-  docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" "$@" 2>/dev/null
+  if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
+    docker compose -p "$COMPOSE_PROJECT_NAME" -f "$HERE/compose.yml" --env-file "$ENV_FILE" "$@" 2>/dev/null
+  else
+    docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE" "$@" 2>/dev/null
+  fi
 }
 
 step="starting the database and InsForge"
