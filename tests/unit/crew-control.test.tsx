@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 test("the agent control keeps later edits and charts only finite numeric rows", async () => {
   const entry = resolve(import.meta.dir, "../../apps/web/crew-fixture.tsx");
-  const bundle = await Bun.build({
+  const config = {
     target: "browser",
     entrypoints: [entry],
     define: { "process.env.NODE_ENV": '"production"' },
@@ -19,8 +19,16 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
         );
       `,
     },
-  });
-  if (!bundle.success) throw new AggregateError(bundle.logs);
+  };
+  // Isolate browser module resolution from the combined unit runner.
+  const bundle = Bun.spawnSync([
+    process.execPath, "-e", `
+      const build = await Bun.build(await Bun.stdin.json());
+      if (!build.success) throw new AggregateError(build.logs);
+      await Bun.write(Bun.stdout, build.outputs[0]);
+    `,
+  ], { stdin: Buffer.from(JSON.stringify(config)) });
+  if (!bundle.success) throw new Error(bundle.stderr.toString());
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -52,7 +60,7 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
       await route.fulfill({ json: { id: "job" } });
     });
     await page.goto("http://127.0.0.1/");
-    await page.addScriptTag({ content: await bundle.outputs[0].text() });
+    await page.addScriptTag({ content: bundle.stdout.toString() });
     await page.getByText("Projects and new jobs").click();
     expect(await page.locator("meter").evaluateAll((bars) =>
       bars.map((bar) => [bar.getAttribute("aria-label"), bar.getAttribute("value")]),
