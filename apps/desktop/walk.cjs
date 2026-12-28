@@ -28,7 +28,7 @@ function fixture() {
     `const user = server.users.get("a");
     await server.db\`insert into first_words(user_id,version) values (\${user.id},\${VERSION})\`;
     const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
-    send({email:user.email});
+    send({email:user.email, certificate:await Bun.file(env.NODE_EXTRA_CA_CERTS).text()});
     for await (const line of console) {
       if (line === "stop") break;
       if (line === "mail") send({code:server.inbox.get(user.email)});
@@ -72,17 +72,39 @@ function fixture() {
 async function walk() {
   assert.equal(require("./dist/core/site.json"), beta, "Build for the local fixture first");
   const server = fixture();
-  let desktop;
+  let desktop, page;
   try {
-    const { email } = await server.next();
+    const { email, certificate } = await server.next();
     console.log("Local fixture ready");
     desktop = await _electron.launch({
       executablePath: require("electron"),
       args: [`--user-data-dir=${path.join(output,"profile")}`, __dirname],
       timeout: 30000,
     });
-    const page = await desktop.firstWindow();
-    page.setDefaultTimeout(20000);
+    // Pin the fixture's ephemeral public certificate for the test session.
+    // The installed shell never receives a trust override.
+    await desktop.evaluate(({ session }, pem) => {
+      const normalize = value => value.replace(/\s/g, "");
+      session.defaultSession.setCertificateVerifyProc((request, done) => {
+        const fixture = request.hostname === "127.0.0.1" &&
+          normalize(request.certificate.data) === normalize(pem);
+        done(fixture ? 0 : -2);
+      });
+    }, certificate);
+    // The Windows frame has a separate menu view. Wait for the app view.
+    const appPage = () => desktop.context().pages().find(p => p.url().startsWith(beta + "/"));
+    await expect.poll(() => !!appPage(), {timeout: 30000}).toBe(true);
+    page = appPage();
+    page.setDefaultTimeout(30000);
+    page.on("framenavigated", frame => {
+      if (frame === page.mainFrame()) console.log("View", new URL(frame.url()).pathname);
+    });
+    page.on("requestfailed", request => {
+      console.log("Request failed", new URL(request.url()).pathname, request.failure()?.errorText);
+    });
+    page.on("response", response => {
+      if (response.status() >= 400) console.log("HTTP", response.status(), new URL(response.url()).pathname);
+    });
     const button = name => page.getByRole("button", { name, exact: true }).first();
     const shot = async name => {
       await page.waitForTimeout(500);
@@ -96,6 +118,12 @@ async function walk() {
     await page.waitForURL(url => url.origin === beta);
     assert.equal(await page.evaluate(() => window.tempoShell.platform),
       process.platform === "darwin" ? "mac" : process.platform === "win32" ? "win" : "linux");
+    const capabilities = await desktop.evaluate(({ globalShortcut, safeStorage }) => ({
+      shortcut: globalShortcut.isRegistered("CommandOrControl+Shift+Space"),
+      encryption: safeStorage.isEncryptionAvailable() &&
+        (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+    }));
+    console.log("Native capabilities", capabilities);
     await page.goto(beta + "/sign-in?lang=en");
     await page.locator("input[type=email]").fill(email);
     await button("Request sign-in code").click();
@@ -104,11 +132,16 @@ async function walk() {
     if (!code) throw Error("No synthetic mail");
     await page.locator("#otp-code").fill(code);
     await button("Verify code").click();
+    await page.waitForURL(url => !url.pathname.startsWith("/sign-in/verify"));
+    console.log("Verified", new URL(page.url()).pathname);
     await page.locator(".tf input[name=name]").fill("River");
     await button("Start my day").click();
     await page.locator("[data-screen=today] fieldset").waitFor();
     await open("/today");
     await shot("01-today");
+    const revision = await page.evaluate(async () => (await (await fetch("/api/health")).json()).revision);
+    assert.match(revision, /^[a-f0-9]{40}$/);
+    console.log("Web revision", revision);
     await open("/notes/new");
     await page.locator("input[name=title]").fill("Garden idea");
     await button("Start blank").click();
@@ -121,7 +154,8 @@ async function walk() {
     await button("New chat").click();
     await page.locator("[data-component=Composer] textarea").fill("Help me plan the garden.");
     await button("Send").click();
-    await page.locator('.tp-msg[data-role="assistant"] .tp-msg__text').last().waitFor();
+    await expect(page.locator('.tp-msg[data-role="assistant"] .tp-msg__text').last())
+      .toHaveText(/\S/, {timeout: 20000});
     await shot("03-coach");
     await open("/today");
     await page.locator(".topbar .exit").click();
@@ -130,6 +164,15 @@ async function walk() {
     await page.waitForURL(/\/sign-in/);
     await page.locator("input[type=email]").waitFor();
     await shot("04-signed-out");
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      // Inspect a failing screen without recording any form data.
+      await page.screenshot({
+        path: path.join(output, "diagnostic.png"),
+        mask: [page.locator("input,textarea,[contenteditable=true]")],
+      }).catch(() => {});
+    }
+    throw error;
   } finally {
     server.stop();
     await desktop?.close();
