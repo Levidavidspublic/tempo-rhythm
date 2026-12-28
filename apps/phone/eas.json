@@ -1,4 +1,5 @@
 {
+  "cli": { "appVersionSource": "remote" },
   "build": {
     "development": {
       "developmentClient": true,
@@ -8,11 +9,14 @@
     },
     "preview": {
       "environment": "preview",
+      "autoIncrement": true,
       "distribution": "internal",
       "android": { "image": "ubuntu-24.04-jdk-17-ndk-r27b" },
       "ios": { "image": "macos-sequoia-15.6-xcode-26.0" }
     },
     "production": {
+      "environment": "preview",
+      "autoIncrement": true,
       "android": { "image": "ubuntu-24.04-jdk-17-ndk-r27b" },
       "ios": { "image": "macos-sequoia-15.6-xcode-26.0" }
     }

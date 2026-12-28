@@ -7,7 +7,11 @@
     "version": "0.1.0",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "ios": { "bundleIdentifier": "dev.tempoflow.phone" },
+    "plugins": ["expo-secure-store"],
+    "ios": {
+      "bundleIdentifier": "dev.tempoflow.phone",
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
     "android": { "package": "dev.tempoflow.phone", "edgeToEdgeEnabled": true },
     "web": { "bundler": "metro" }
   }
