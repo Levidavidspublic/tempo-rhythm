@@ -31,12 +31,12 @@ export function PublicSite({ children, home = false }: { children: ReactNode; ho
   return (
     <div className="front print-site" data-tempo-flow="" dir="ltr" lang="en">
       <header className="print-wrap">
-        <Link className="print-logo" aria-label="Tempo Flow home" href="/"><Mark size={38} />Tempo Flow</Link>
+        <Link className="print-logo" aria-label="Tempo Flow home" href="/"><Mark size={38} /><span>Tempo Flow</span></Link>
         <nav aria-label="Main"><Navigation home={home} /></nav>
         <ThemeToggle />
         <details>
           <summary>Menu</summary>
-          <nav aria-label="Mobile"><Navigation home={home} /><Link href="/sign-in">Sign in</Link></nav>
+          <nav aria-label="Mobile"><Navigation home={home} /></nav>
         </details>
         <Link className="print-login" href="/sign-in">Sign in</Link>
       </header>

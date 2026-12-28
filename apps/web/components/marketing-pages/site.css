@@ -119,7 +119,6 @@
 }
 @media (max-width: 760px) {
   .print-site header { min-height: 72px; column-gap: 8px; }
-  .print-site .print-login { display: none; }
   .print-site .print-logo { font-size: 22px; gap: 6px; }
   .print-site .front-hero, .print-story, .print-site .print-row, .print-site .print-row:has(figure) {
     grid-template-columns: minmax(0, 1fr);
@@ -131,6 +130,9 @@
   .print-actions { margin-top: 20px; }
   .print-site .print-cta { padding-inline: 18px; }
   .print-art { width: min(110%, 480px); margin-left: auto; }
+}
+@media (max-width: 375px) {
+  .print-site .print-logo span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .print-site * { animation: none; transition: none; }
