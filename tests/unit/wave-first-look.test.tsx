@@ -231,7 +231,7 @@ describe("F3 the edges of the day", () => {
           grid.scrollTop = now > "12:00" ? grid.scrollHeight : now < "01:00" ? 0 : (document.querySelector(".cal-now") as HTMLElement).offsetTop - 100;
           const box = grid.getBoundingClientRect();
           const badge = (document.querySelector(".cal-now span") as HTMLElement).getBoundingClientRect();
-          return { above: Math.min(0, Math.round(badge.top - box.top)), below: Math.min(0, Math.round(box.bottom - badge.bottom)) };
+          return { above: Math.min(0, Math.round(badge.top - box.top)) || 0, below: Math.min(0, Math.round(box.bottom - badge.bottom)) || 0 };
         }, now);
         expect([now, found]).toEqual([now, { above: 0, below: 0 }]);
         const text = await page.locator(".cal-column").first().ariaSnapshot();
