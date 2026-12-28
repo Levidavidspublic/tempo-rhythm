@@ -26,6 +26,7 @@ export function captureService(
   let reveal = true;
   let status = "Checking your account…";
   let controller = new AbortController();
+  const keptMessage = process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.";
   const drafts = new Drafts(dir, safeStorage);
   const heldPath = join(dir, "held-for");
   const lastPath = join(dir, "last-owner");
@@ -97,7 +98,7 @@ export function captureService(
   }
   function signedOut() {
     writeLast(null);
-    pause("Sign in to Tempo to use Quick capture.");
+    pause(`${keptMessage} Sign in to send.`);
     onSignedOut();
   }
   function sentToSignIn(server: string, response: Response) {
@@ -136,7 +137,7 @@ export function captureService(
     return !owner || paused;
   }
   // After a restart the account cannot be confirmed until the server answers.
-  // The last account on this Mac still sees its own waiting note.
+  // The last account on this device still sees its own waiting note.
   function visible(): Owner | null {
     const server = origin();
     if (!server) return null;
@@ -154,7 +155,7 @@ export function captureService(
           return { message: "Secure storage unavailable. Check your system keyring.", locked: true };
         const note = drafts.read(hold);
         return {
-          message: "Kept on this Mac.",
+          message: status.startsWith(keptMessage) ? status : keptMessage,
           locked: !!note?.pending,
           text: note?.text ?? "",
           canStart: !!note?.pending,
@@ -177,10 +178,10 @@ export function captureService(
       let message = "Write a note to save to Pages.";
       if (saved) message = "Saved to Pages.";
       if (note) message = "Draft saved on this device.";
-      if (disconnected) message = "Kept on this Mac.";
+      if (disconnected) message = keptMessage;
       if (pending)
         message = disconnected
-          ? "Kept on this Mac."
+          ? keptMessage
           : "Waiting for Tempo to confirm. Retrying automatically.";
       if (note?.refused) message = "Tempo could not save this note. Edit it and try again.";
       return {
@@ -276,7 +277,7 @@ export function captureService(
   }
   function offline() {
     disconnected = true;
-    status = "Kept on this Mac.";
+    status = keptMessage;
     refresh();
   }
   async function sync(periodic = false) {

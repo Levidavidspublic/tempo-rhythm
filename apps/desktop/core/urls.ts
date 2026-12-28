@@ -77,3 +77,18 @@ export function joinServerPath(server: URL, path: string): string {
 	const clean = path.startsWith("/") ? path : `/${path}`;
 	return `${base}${clean}`;
 }
+
+export function buildOrigin(value?: string): string {
+  const url = parseServerAddress(value ?? HOSTED_SERVER);
+  if (!url || url.pathname !== "/" || url.search || url.hash)
+    throw new Error("TEMPO_DESKTOP_URL must be an HTTPS or loopback origin");
+  return url.origin;
+}
+
+export function webVersion(health: unknown): string {
+  if (!health || typeof health !== "object" || !("ok" in health) || health.ok !== true)
+    return "unavailable";
+  const revision = "revision" in health && health.revision || ("commit" in health && health.commit);
+  return typeof revision === "string" && /^[a-zA-Z0-9._-]{1,64}$/.test(revision)
+    ? revision : "unavailable";
+}

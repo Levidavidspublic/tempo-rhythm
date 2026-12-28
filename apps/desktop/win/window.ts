@@ -24,7 +24,7 @@ export interface ShellWindow {
   restore(): void;
   getBounds(): Rectangle;
   isDestroyed(): boolean;
-  on(event: "move" | "resize", listener: () => void): void;
+  on(event: "move" | "resize" | "blur" | "minimize" | "hide", listener: () => void): void;
   on(event: "close", listener: (event: { preventDefault(): void }) => void): void;
 }
 
@@ -113,7 +113,7 @@ export function createWinWindow(options: {
     restore: () => win.restore(),
     getBounds: () => win.getBounds(),
     isDestroyed: () => win.isDestroyed(),
-    on: ((event: "move" | "resize" | "close", listener: (...args: never[]) => void) => {
+    on: ((event: "move" | "resize" | "blur" | "minimize" | "hide" | "close", listener: (...args: never[]) => void) => {
       win.on(event as "close", listener as never);
     }) as ShellWindow["on"],
   };

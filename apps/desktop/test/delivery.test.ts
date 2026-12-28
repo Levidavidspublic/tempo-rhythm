@@ -97,7 +97,7 @@ test("cold offline, permanent refusal and confirmed recovery have distinct state
   );
   online = false;
   await service.sync();
-  expect(service.state().message).toMatch(/kept on this mac/i);
+  expect(service.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
   expect(service.edit("cold words")).toBe(true);
   expect(service.state().text).toBe("cold words");
   online = true;
@@ -170,7 +170,7 @@ test("revalidation holds delivery and retires the editor for a different account
   expect(service.state().text).toBe("");
   expect(service.edit("held while checking")).toBe(true);
   expect(service.state().text).toBe("held while checking");
-  expect(service.state().message).toMatch(/kept on this mac/i);
+  expect(service.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
   expect(closed).toBe(0);
   who = "different";
   await service.sync();
@@ -283,7 +283,7 @@ test("restart while the reply is held keeps one note id until the answer", async
   expect(second.state().text).toBe("");
 });
 
-test("a slow reply keeps one note and one arrival", async () => {
+test("multiline: a slow reply keeps one note and one arrival", async () => {
   const { captureService } = await import("../core/capture");
   const profile = mkdtempSync(join(root, "slow-"));
   online = true;
@@ -302,23 +302,23 @@ test("a slow reply keeps one note and one arrival", async () => {
     () => {}
   );
   await service.sync();
-  service.submit("slow words");
+  service.submit("slow words\nsecond line");
   await new Promise((resolve) => setTimeout(resolve, 11000));
   const retry = service.sync();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(arrivals).toHaveLength(1);
-  expect(service.state().text).toBe("slow words");
+  expect(service.state().text).toBe("slow words\nsecond line");
   release();
   holdPages = null;
   await retry;
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(arrivals).toHaveLength(1);
-  expect(saved.get(arrivals[0])).toBe("slow words");
+  expect(saved.get(arrivals[0])).toBe("slow words\nsecond line");
   expect(service.state().text).toBe("");
   expect(service.state().message).toMatch(/saved to pages/i);
 }, 20000);
 
-test("a lost reply retries the same note id and the answer ends it", async () => {
+test("multiline: a lost reply retries the same note id and the answer ends it", async () => {
   const { captureService } = await import("../core/capture");
   const profile = mkdtempSync(join(root, "lost-"));
   online = true;
@@ -334,19 +334,19 @@ test("a lost reply retries the same note id and the answer ends it", async () =>
     () => {}
   );
   await service.sync();
-  service.submit("lost words");
+  service.submit("lost words\nsecond line");
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(arrivals).toHaveLength(1);
-  expect(service.state().text).toBe("lost words");
+  expect(service.state().text).toBe("lost words\nsecond line");
   const id = arrivals[0];
   loseReply = false;
   await service.sync();
   expect(arrivals).toEqual([id, id]);
-  expect([...saved.entries()].filter(([, body]) => body === "lost words")).toHaveLength(1);
+  expect([...saved.entries()].filter(([, body]) => body === "lost words\nsecond line")).toHaveLength(1);
   expect(service.state().text).toBe("");
 });
 
-test("restart while the reply is held keeps one note id until the answer", async () => {
+test("multiline: restart while the reply is held keeps one note id until the answer", async () => {
   const { captureService } = await import("../core/capture");
   const profile = mkdtempSync(join(root, "held-"));
   online = true;
@@ -367,7 +367,7 @@ test("restart while the reply is held keeps one note id until the answer", async
     );
   const first = start();
   await first.sync();
-  first.submit("held words");
+  first.submit("held words\nsecond line");
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(arrivals).toHaveLength(1);
   const id = arrivals[0];
@@ -380,8 +380,8 @@ test("restart while the reply is held keeps one note id until the answer", async
   holdPages = null;
   await again;
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(saved.get(id)).toBe("held words");
-  expect([...saved.values()].filter((body) => body === "held words")).toHaveLength(1);
+  expect(saved.get(id)).toBe("held words\nsecond line");
+  expect([...saved.values()].filter((body) => body === "held words\nsecond line")).toHaveLength(1);
   expect(second.state().text).toBe("");
 });
 

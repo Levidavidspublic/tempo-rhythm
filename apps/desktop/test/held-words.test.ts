@@ -55,7 +55,7 @@ test("quick capture keeps words with no sign-in and no connection, then sends on
   expect(first.edit("milk and a quiet walk")).toBe(true);
   expect(first.state().locked).toBe(false);
   expect(first.state().text).toBe("milk and a quiet walk");
-  expect(first.state().message).toMatch(/kept on this mac/i);
+  expect(first.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
   const held = first.submit("milk and a quiet walk");
   expect(held.text).toBe("milk and a quiet walk");
   expect(arrivals).toHaveLength(0);
@@ -91,11 +91,11 @@ test("closing the app keeps a signed-in offline note on screen", async () => {
   first.submit("tea after the walk");
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(first.state().text).toBe("tea after the walk");
-  expect(first.state().message).toMatch(/kept on this mac/i);
+  expect(first.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
   expect(arrivals).toHaveLength(0);
 
   const second = start();
   expect(second.state().text).toBe("tea after the walk");
-  expect(second.state().message).toMatch(/kept on this mac/i);
+  expect(second.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
   expect(second.state().locked).toBe(true);
 });

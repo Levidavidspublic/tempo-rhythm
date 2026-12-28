@@ -8,7 +8,7 @@
   "desktopName": "tempo-flow.desktop",
   "main": "dist/core/boot.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && bun core/build.cjs",
     "start": "bun run build && electron .",
     "test": "bun -e \"const {spawnSync}=require('child_process'); for (const file of require('fs').readdirSync('test').filter(f=>f.endsWith('.test.ts'))) { const result=spawnSync('bun',['test','test/'+file],{stdio:'inherit'}); if (result.status!==0) process.exitCode=1; }\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",

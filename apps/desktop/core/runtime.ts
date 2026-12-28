@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import {
   app,
@@ -23,6 +25,7 @@ import type { ShellActions, ShellPlatform } from "./types";
 import { updates } from "./updates";
 import {
   HOSTED_SERVER,
+  webVersion,
   isSafeExternal,
   joinServerPath,
   LOCAL_SCHEME,
@@ -47,17 +50,24 @@ function fromBrowserWindow(window: BrowserWindow): ShellWindow {
     restore: () => window.restore(),
     getBounds: () => window.getBounds(),
     isDestroyed: () => window.isDestroyed(),
-    on: ((event: "move" | "resize" | "close", listener: (...args: never[]) => void) => {
+    on: ((event: "move" | "resize" | "blur" | "minimize" | "hide" | "close", listener: (...args: never[]) => void) => {
       window.on(event as "close", listener as never);
     }) as ShellWindow["on"],
   };
 }
-export async function startShell(platform: ShellPlatform): Promise<void> {
+export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER): Promise<void> {
   if (started) return;
   started = true;
   protocol.registerSchemesAsPrivileged([
     { scheme: LOCAL_SCHEME, privileges: { standard: true, secure: true } },
   ]);
+  // Test builds must never inherit production cookies, drafts or saved server choices.
+  if (site !== HOSTED_SERVER) {
+    const id = createHash("sha256").update(site).digest("hex").slice(0, 16);
+    const profile = join(app.getPath("userData"), `test-${id}`);
+    mkdirSync(profile, { recursive: true });
+    app.setPath("userData", profile);
+  }
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
@@ -80,6 +90,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
   await app.whenReady();
   const dir = app.getPath("userData"),
     store = readStore(dir);
+  store.serverUrl ??= site;
   let previousServer: string | null = null;
   const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
   save();
@@ -378,7 +389,7 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
       return true;
     }
     if ((action === "choose" || action === "hosted") && from(event, win, "start") && !origin()) {
-      const server = parseServerAddress(action === "hosted" ? HOSTED_SERVER : value);
+      const server = parseServerAddress(action === "hosted" ? site : value);
       error = server ? "" : "Use https, or an address on this same computer.";
       store.serverUrl = server?.origin ?? null;
       if (server) {
@@ -529,6 +540,22 @@ export async function startShell(platform: ShellPlatform): Promise<void> {
     openWindow,
     quickCapture,
     changeServer,
+    async about() {
+      const server = origin();
+      let version = "unavailable";
+      if (server) {
+        try {
+          const response = await ses.fetch(`${server}/api/health`, {
+            credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+          });
+          if (response.ok) version = webVersion(await response.json());
+        } catch { /* Offline. The installed version is still available. */ }
+      }
+      await dialog.showMessageBox(win.dialogParent, {
+        message: "About Tempo Flow",
+        detail: [`Desktop ${app.getVersion()}`, `Web ${version}`, server].join("\n"),
+      });
+    },
     checkForUpdate: () => void update.check(),
     quit: () => app.quit(),
   };

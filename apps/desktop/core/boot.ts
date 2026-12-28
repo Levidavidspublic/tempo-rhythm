@@ -13,4 +13,4 @@ async function loadPlatform(): Promise<ShellPlatform> {
 	return loaded.platform;
 }
 
-void loadPlatform().then((platform) => startShell(platform));
+void loadPlatform().then((platform) => startShell(platform, require("./site.json")));

@@ -16,6 +16,8 @@ let actions: ShellActions;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 let signedIn = true;
 let healthChecks = 0;
+let revision = "build-one";
+let about = "";
 const answers: number[] = [];
 let display: (input: object, reply: (streams: unknown) => void) => void;
 const sources = [{ name: "Screen A" }, { name: "Window B" }];
@@ -45,6 +47,9 @@ class Win extends EventEmitter {
   isDestroyed() {
     return false;
   }
+  focused = true;
+  isFocused = () => this.focused;
+  isVisible = () => true;
   isMinimized() {
     return false;
   }
@@ -110,7 +115,7 @@ const ses = {
       completed({ url, method: "POST", statusCode: 401 });
       return Response.json({ user: null }, { status: 401 });
     }
-    return Response.json({ ok: true, user: { id: "one" } }, { status: online ? 200 : 503 });
+    return Response.json({ ok: true, revision, user: { id: "one" } }, { status: online ? 200 : 503 });
   },
 };
 mock.module("electron", () => ({
@@ -137,8 +142,15 @@ mock.module("electron", () => ({
   protocol: { registerSchemesAsPrivileged: noop, handle: noop },
   session: { defaultSession: ses },
   globalShortcut: { register: () => true, unregisterAll: noop },
-  dialog: { showMessageBox: async () => ({ response: answers.shift() ?? 0 }) },
-  Notification: class {},
+  dialog: { showMessageBox: async (_parent: unknown, options?: { detail?: string }) => {
+    if (options?.detail) about = options.detail;
+    return { response: answers.shift() ?? 0 };
+  } },
+  Notification: class extends EventEmitter {
+    static isSupported = () => true;
+    show = noop;
+    close = noop;
+  },
   shell: {
     openExternal: async (url: string) => {
       outside.push(url);
@@ -176,6 +188,26 @@ beforeAll(async () => {
   await new Promise((resolve) => setImmediate(resolve));
   windows[0]!.webContents.emit("did-finish-load");
   await settle();
+});
+test("only one notification for a due reminder when the main window loses focus", () => {
+  const main = windows[0]!;
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const away = handlers.get("tempo:window-away");
+  const notify = () => handlers.get("tempo:notify")(event, "Reminder", "Garden");
+  expect(away(event)).toBe(false);
+  expect(notify()).toBe(false);
+  main.focused = false;
+  expect(away(event)).toBe(true);
+  expect(notify()).toBe(true);
+  expect(notify()).toBe(false);
+  main.focused = true;
+});
+test("About follows a changed web build without restarting the shell", async () => {
+  await actions.about();
+  expect(about).toBe(`Desktop 0.0.1\nWeb build-one\n${server}`);
+  revision = "build-two";
+  await actions.about();
+  expect(about).toBe(`Desktop 0.0.1\nWeb build-two\n${server}`);
 });
 test("reopening offline capture preserves the editor", async () => {
   actions.quickCapture();
@@ -289,7 +321,7 @@ test("signed-out capture stays visible on refresh refusal", async () => {
     ""
   );
   expect(shown.locked).toBe(false);
-  expect(shown.message).toMatch(/kept on this mac/i);
+  expect(shown.message).toBe(process.platform === "darwin" ? "Kept on this Mac. Sign in to send." : "Kept on this device. Sign in to send.");
 });
 test("same-user renewal preserves the capture window and draft", async () => {
   const main = windows[0]!;

@@ -1,10 +1,10 @@
 import { join } from "node:path";
-import { Menu, app } from "electron";
+import { Menu } from "electron";
 import type { ShellActions, ShellPlatform } from "../core/types";
 
 function linuxCanAutoUpdate(): boolean {
-	if (!app.isPackaged) return false;
-	return Boolean(process.env.APPIMAGE);
+	// AppImage checksums alone do not authenticate the publisher.
+	return false;
 }
 
 export const platform: ShellPlatform = {
@@ -19,6 +19,7 @@ export const platform: ShellPlatform = {
 						{ label: "Open", click: () => actions.openWindow() },
 						{ label: "Quick capture", click: () => actions.quickCapture() },
 						{ label: "Change server", click: () => actions.changeServer() },
+						{ label: "About Tempo Flow", click: () => actions.about() },
 						{ label: "Check for update", click: () => actions.checkForUpdate() },
 						{ type: "separator" },
 						{ label: "Quit", click: () => actions.quit() },
