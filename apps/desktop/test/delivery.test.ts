@@ -311,6 +311,13 @@ test("a sign-in redirect or an ended session asks the shell to open sign-in", as
     await service.sync();
     expect(opened).toBe(2);
     expect(service.state().message).toMatch(/sign in/i);
+    ses.fetch = async (url, init) => {
+      if (url.endsWith("/refresh")) throw new Error("Redirect was cancelled");
+      return send(url, init);
+    };
+    await service.sync();
+    expect(opened).toBe(3);
+    expect(service.state().message).toMatch(/sign in/i);
   } finally {
     ses.fetch = send;
   }

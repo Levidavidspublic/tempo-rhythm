@@ -234,8 +234,12 @@ export function captureService(
         saved = true;
         refresh();
       }
-    } catch {
-      if (start === epoch) offline();
+    } catch (error) {
+      if (start !== epoch) return;
+      // Electron session.fetch cancels a manual redirect instead of returning it.
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("Redirect was cancelled")) signedOut();
+      else offline();
     } finally {
       busy = false;
     }
