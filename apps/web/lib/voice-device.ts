@@ -41,14 +41,19 @@ export async function devicePlan(): Promise<DevicePlan> {
 
 // Only cache model initialisation, never a turn, transcript or audio.
 // A failed load can be retried with fresh consent.
-export function prepareVoice(load: (plan: DevicePlan) => Promise<void>) {
-  let ready: Promise<void> | undefined;
+export function prepareVoice<T>(load: (plan: DevicePlan) => Promise<T>) {
+  const ready = new Map<string, Promise<T>>();
   return (plan: DevicePlan, consent: boolean) => {
     if (!consent) return Promise.reject(Error("Voice consent required"));
-    return ready ??= load(plan).catch(error => {
-      ready = undefined;
+    const key = plan.hear + "/" + plan.speak;
+    const cached = ready.get(key);
+    if (cached) return cached;
+    const loading = load(plan).catch(error => {
+      ready.delete(key);
       throw error;
     });
+    ready.set(key, loading);
+    return loading;
   };
 }
 
@@ -57,6 +62,29 @@ export interface VoiceEngine {
   // Each yield is a complete sentence. Only the server may hold provider credentials.
   think(words: string, setting: typeof voiceModels.think | ReturnType<typeof localModel>, signal: AbortSignal): AsyncIterable<string>;
   speak(text: string, signal: AbortSignal, started: () => void): Promise<void>;
+}
+
+// Host bindings are shared by the browser and a future Electron renderer.
+// Initialise once per host. Never retry a failed turn by sending its audio elsewhere.
+export function deviceEngine(host: {
+  parakeet: () => Promise<VoiceEngine["hear"]>;
+  server: VoiceEngine["hear"];
+  think: VoiceEngine["think"];
+  pocketGpu: () => Promise<VoiceEngine["speak"]>;
+  pocketWorker: () => Promise<VoiceEngine["speak"]>;
+}) {
+  const load = prepareVoice(async (plan) => {
+    const [hear, speak] = await Promise.all([
+      plan.hear === "webgpu" ? host.parakeet().catch(() => null) : null,
+      plan.speak === "webgpu" ? host.pocketGpu().catch(() => host.pocketWorker()) : host.pocketWorker(),
+    ]);
+    return { hear, speak };
+  });
+  return async (plan: DevicePlan, consent: { models: boolean; server: boolean }): Promise<VoiceEngine> => {
+    const { hear, speak } = await load(plan, consent.models);
+    if (!hear && !consent.server) throw Error("Server speech permission required");
+    return { hear: hear ?? host.server, think: host.think, speak };
+  };
 }
 
 function fixedText(words: string, earlier: readonly string[]) {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { LINES } from "./ai/dose-lines";
 import { doseReply } from "./ai/dose";
-import { localModel, prepareVoice, voiceModels, voiceTurn, type VoiceEngine } from "./voice-device";
+import { deviceEngine, localModel, prepareVoice, voiceModels, voiceTurn, type VoiceEngine } from "./voice-device";
 
 function fixture(text: string) {
   const spoken: string[] = [];
@@ -77,4 +77,119 @@ test("consent precedes loading and concurrent opens share one load", async () =>
 test("desktop accepts only a port and forbids redirects", () => {
   for (const port of [0, -1, 65536, 1.5, NaN, "80@example.org"]) expect(() => localModel(Number(port))).toThrow();
   expect(localModel(8080)).toEqual({ provider: "local", address: "http://127.0.0.1:8080/v1", redirect: "error" });
+});
+
+// Run alone with TEMPO_VOICE_MEASURE=1 to print browser measurements for the lead.
+// This exercises the actual turn coordinator with an invented transcript, never a microphone.
+test("browser voice preview keeps draft text visible and stops playback", async () => {
+  const { launchChrome } = await import("../../../tests/unit/launch-chrome");
+  const result = await Bun.build({
+    entrypoints: [import.meta.path],
+    target: "browser",
+    define: { "process.env": '{"NODE_ENV":"production"}' },
+    plugins: [{
+      name: "voice-fixture",
+      setup(build) {
+        build.onLoad({ filter: /voice-device\.test\.ts$/ }, () => ({
+          loader: "tsx",
+          contents: `
+            import {createRoot} from "react-dom/client";
+            import {NoticeOwner} from "./first-words-client";
+            import {DeviceVoice} from "../components/coach/voice/DeviceVoice";
+            import {voiceTurn, devicePlan} from "./voice-device";
+            window.measure = async () => {
+              const plan = await devicePlan();
+              const times = await voiceTurn({
+                async hear(){return "What can I do in ten minutes?"},
+                async *think(){yield "Choose one page."},
+                async speak(_, signal, start){start()}
+              }, new AbortController().signal, [], () => {});
+              return {plan, ...times, jsHeapBytes:performance.memory?.usedJSHeapSize}
+            };
+            const root = createRoot(document.querySelector("main"));
+            root.render(<NoticeOwner.Provider value="example">
+              <DeviceVoice draft="Where can I start?" earlier={[]} />
+            </NoticeOwner.Provider>);`,
+        }));
+      },
+    }],
+  });
+  if (!result.success) throw new Error(result.logs.join("\n"));
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    await page.route("https://voice.invalid/**", async route => {
+      if (route.request().url().endsWith("/api/flow/coach")) {
+        const { owner, version } = route.request().postDataJSON();
+        return route.fulfill({ json: { owner, version, allowed: true } });
+      }
+      return route.fulfill({ contentType: "text/html", body: '<div class="tf" data-tempo-flow><main class="coach-space"></main></div>' });
+    });
+    await page.goto("https://voice.invalid/");
+    await page.evaluate(() => {
+      Object.defineProperty(window, "speechSynthesis", { value: {
+        getVoices: () => [{ localService: false, lang: "en" }],
+        speak() { throw Error("No remote voice allowed"); },
+        cancel() {},
+      } });
+    });
+    await page.addStyleTag({ content: await Bun.file(import.meta.dir + "/../components/flow/areas/coach.css").text() });
+    const tokens = await Bun.file(import.meta.dir + "/../app/globals.css").text();
+    const day = tokens.match(/:root\s*\{[^{}]*--tp-paper:[^{}]*\}/)?.[0];
+    if (!day) throw Error("Day tokens missing");
+    await page.addStyleTag({ content: day + ":root{--font-newsreader: Georgia;}" });
+    const flow = await Bun.file(import.meta.dir + "/../components/flow/flow.css").text();
+    await page.addStyleTag({ content: flow.replace(/^@import .*$/gm, "") });
+    await page.addStyleTag({ content: "*{box-sizing:border-box} .tf[data-tempo-flow]{display:block} .coach-space{background:var(--tp-paper);padding:var(--tp-space-4)}button{font:inherit}" });
+    await page.addScriptTag({ content: await result.outputs[0].text(), type: "module" });
+    await page.getByText("Enable preview").click();
+    await page.getByText("Hands free").click();
+    await page.getByText(/Audio unavailable/).waitFor();
+    await page.getByText("Where can I start?").waitFor();
+    await page.getByText(/finish first/).waitFor();
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.TEMPO_VOICE_MEASURE === "1") {
+        if (process.env.TEMPO_VOICE_SHOTS) {
+          await page.screenshot({ path: process.env.TEMPO_VOICE_SHOTS + "/voice-" + width + ".png" });
+        }
+        const metrics = await page.evaluate(() => (window as unknown as { measure(): Promise<unknown> }).measure());
+        process.stdout.write(JSON.stringify({ kind: "stub", width, metrics }) + "\n");
+      }
+    }
+    const hold = page.getByText("Hold to talk");
+    await hold.focus();
+    await page.keyboard.down("Space");
+    await page.getByText(/Release to play/).waitFor();
+    await page.keyboard.up("Space");
+    await page.getByText("Interrupt").click();
+    await page.waitForTimeout(360);
+    expect(await page.getByRole("status").innerText()).toBe("");
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+test("GPU failure falls back to the worker and requires separate permission for server hearing", async () => {
+  const { engine } = fixture("Plan my day");
+  let workers = 0;
+  let sent = 0;
+  const unavailable = async () => { throw Error("GPU unavailable"); };
+  const connect = deviceEngine({
+    parakeet: unavailable,
+    server: async () => { sent++; return "Begin"; },
+    think: engine.think,
+    pocketGpu: unavailable,
+    pocketWorker: async () => { workers++; return engine.speak; },
+  });
+  const plan = { hear: "webgpu", speak: "webgpu" } as const;
+  await expect(connect(plan, { models: true, server: false })).rejects.toThrow("permission");
+  expect(sent).toBe(0);
+  const ready = await connect(plan, { models: true, server: true });
+  expect(await ready.hear(new AbortController().signal)).toBe("Begin");
+  expect(workers).toBe(1);
+  expect(sent).toBe(1);
+  await expect(connect(plan, { models: true, server: false })).rejects.toThrow("permission");
 });

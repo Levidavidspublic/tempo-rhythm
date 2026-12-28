@@ -1,3 +1,5 @@
+import { DeviceVoice } from "../coach/voice/DeviceVoice";
+import { talkOf } from "@/lib/ai/dose";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
@@ -55,6 +57,12 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const [voiceEnabled, enableVoice] = useState(false);
+  useEffect(() => {
+    const flag = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE;
+    enableVoice(flag === "1" || (flag === undefined && location.hostname === "preview.tempoflow.dev"));
+  }, []);
+  const voice = voiceEnabled && !mock && !busy && !props.uploading && !props.help && !inlineHelp;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -250,6 +258,13 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
+            {panel === "voice" && voice && (
+              <DeviceVoice
+                key={JSON.stringify([coach.storageKey, last?.id])}
+                draft={input}
+                earlier={talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words}
+              />
+            )}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -269,6 +284,9 @@ export function CoachThread({
               <div className="stack">
                 {!mock && (
                   <>
+                    {voice && <Button className="text" style={{ fontSize: "1.125rem" }} onClick={() => show("voice")}>
+                      Voice preview
+                    </Button>}
                     <Button
                       onClick={() => file.current?.click()}
                       disabled={busy || props.uploading}
