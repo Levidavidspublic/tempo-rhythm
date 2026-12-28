@@ -10,6 +10,7 @@
 !packages
 !convex
 !tests
+!docs/guide
 **/node_modules
 **/.env*
 **/.next

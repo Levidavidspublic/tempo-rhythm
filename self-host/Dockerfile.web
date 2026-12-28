@@ -12,6 +12,7 @@ COPY apps/phone/package.json ./apps/phone/package.json
 COPY packages ./packages
 COPY convex ./convex
 COPY tests ./tests
+COPY docs/guide ./docs/guide
 ARG NEXT_PUBLIC_CONVEX_URL=https://example.convex.cloud
 ARG NEXT_PUBLIC_DATA_BACKEND=insforge
 ARG NEXT_PUBLIC_INSFORGE_URL
