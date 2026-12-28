@@ -11,19 +11,32 @@ let who = "one",
   confirm = false;
 const saved = new Map<string, string>();
 const requests: string[] = [];
+const arrivals: string[] = [];
+let holdPages: Promise<void> | null = null;
+let loseReply = false;
 const ses = {
   cookies: new EventEmitter(),
   clearStorageData: async () => {},
   clearCache: async () => {},
   async fetch(url: string, init: RequestInit) {
     requests.push(url);
+    if (init.signal?.aborted) throw new Error("aborted");
     if (!online) throw new Error();
     if (url.endsWith("/refresh")) return Response.json({ user: { id: who } });
     if (url !== `${server}/api/flow/pages`) throw new Error();
     const input = JSON.parse(String(init.body));
     if (input.op !== "from_template") throw new Error();
+    arrivals.push(input.attemptId);
     saved.set(input.attemptId, input.body);
-    if (!confirm) throw new Error();
+    if (holdPages) {
+      await Promise.race([
+        holdPages,
+        new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+      ]);
+    }
+    if (loseReply || !confirm) throw new Error();
     return Response.json({ saved: true, noteId: input.attemptId });
   },
 };
@@ -162,4 +175,106 @@ test("revalidation holds delivery and retires the editor for a different account
   who = "previous";
   await service.sync();
   expect(service.state().text).toBe("unfinished words");
+});
+
+test("a slow reply keeps one note and one arrival", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "slow-"));
+  online = true;
+  confirm = true;
+  loseReply = false;
+  who = "one";
+  arrivals.length = 0;
+  let release = () => {};
+  holdPages = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const service = captureService(
+    profile,
+    () => server,
+    () => {},
+    () => {}
+  );
+  await service.sync();
+  service.submit("slow words");
+  await new Promise((resolve) => setTimeout(resolve, 11000));
+  const retry = service.sync();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(service.state().text).toBe("slow words");
+  release();
+  holdPages = null;
+  await retry;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(saved.get(arrivals[0])).toBe("slow words");
+  expect(service.state().text).toBe("");
+  expect(service.state().message).toMatch(/saved to pages/i);
+}, 20000);
+
+test("a lost reply retries the same note id and the answer ends it", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "lost-"));
+  online = true;
+  confirm = true;
+  loseReply = true;
+  holdPages = null;
+  who = "one";
+  arrivals.length = 0;
+  const service = captureService(
+    profile,
+    () => server,
+    () => {},
+    () => {}
+  );
+  await service.sync();
+  service.submit("lost words");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(service.state().text).toBe("lost words");
+  const id = arrivals[0];
+  loseReply = false;
+  await service.sync();
+  expect(arrivals).toEqual([id, id]);
+  expect([...saved.entries()].filter(([, body]) => body === "lost words")).toHaveLength(1);
+  expect(service.state().text).toBe("");
+});
+
+test("restart while the reply is held keeps one note id until the answer", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "held-"));
+  online = true;
+  confirm = true;
+  loseReply = false;
+  who = "one";
+  arrivals.length = 0;
+  let release = () => {};
+  holdPages = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const start = () =>
+    captureService(
+      profile,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const first = start();
+  await first.sync();
+  first.submit("held words");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  const id = arrivals[0];
+  first.pause();
+  const second = start();
+  const again = second.sync();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(new Set(arrivals)).toEqual(new Set([id]));
+  release();
+  holdPages = null;
+  await again;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(saved.get(id)).toBe("held words");
+  expect([...saved.values()].filter((body) => body === "held words")).toHaveLength(1);
+  expect(second.state().text).toBe("");
 });

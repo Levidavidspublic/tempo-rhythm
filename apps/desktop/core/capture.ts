@@ -136,7 +136,7 @@ export function captureService(
       return { locked: false, message: "Could not save. Keep this window open." };
     }
   }
-  async function post(server: string, path: string, body?: unknown) {
+  async function post(server: string, path: string, body?: unknown, waitForAnswer = false) {
     return ses.fetch(server + path, {
       method: "POST",
       headers: { "X-Tempo-Session": "1", "Content-Type": "application/json" },
@@ -145,7 +145,11 @@ export function captureService(
       cache: "no-store",
       bypassCustomProtocolHandlers: true,
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+      // A waiting note ends only when the server answers. A short timeout would
+      // send the same id again while the first reply is still on its way.
+      signal: waitForAnswer
+        ? controller.signal
+        : AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
     });
   }
   function offline() {
@@ -193,7 +197,7 @@ export function captureService(
       waiting = !!note;
       if (!note) return;
       const sent = epoch;
-      const result = await post(server, "/api/flow/pages", pageRequest(note));
+      const result = await post(server, "/api/flow/pages", pageRequest(note), true);
       if (sent !== epoch) return;
       if (result.status === 401) {
         signedOut();
