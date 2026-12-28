@@ -651,13 +651,13 @@ export function Knowledge({ store, children }: { store: Store; children: ReactNo
     : rows;
   return (
     <>
-      <section
-        hidden={screen === "today" && !choices.domains.length && !error}
-        className="knowledge"
-        aria-label="Knowledge"
-        style={{ fontSize: "max(18px, 1.125rem)", overflowWrap: "anywhere" }}
-      >
-        <style>{`.tf .knowledge :is(button,input,select,label,span,p,output) {font-size:max(18px,1.125rem)}
+      {(screen === "search" || choices.domains.length > 0) && (
+        <section
+          className="knowledge"
+          aria-label="Knowledge"
+          style={{ fontSize: "max(18px, 1.125rem)", overflowWrap: "anywhere" }}
+        >
+          <style>{`.tf .knowledge :is(button,input,select,label,span,p,output) {font-size:max(18px,1.125rem)}
         .tf .knowledge button {white-space:normal;height:auto;min-height:44px;overflow-wrap:anywhere}
         .tf .knowledge .line {flex-wrap:wrap}
         .tf .knowledge .branch {display:flex;align-items:center;color:var(--tp-accent)}
@@ -675,42 +675,43 @@ export function Knowledge({ store, children }: { store: Store; children: ReactNo
         .tf .knowledge {max-width:48rem}
         .tf .knowledge button[aria-pressed=true] {border-bottom:2px solid var(--tp-accent)}
         @media (prefers-reduced-motion:reduce){.tf .knowledge *{animation:none;transition:none}}`}</style>
-        {error && (
-          <p role="alert">
-            {error} <Button onClick={reload}>Reload domains</Button>
-          </p>
-        )}
-        <fieldset disabled={busy}>
-          {choices.domains.length > 0 && (
-            <Select
-              label="Domain"
-              value={current?.id ?? "all"}
-              items={options(choices.domains, "All domains")}
-              onChange={(e) => select(e.target.value)}
-            />
+          {error && (
+            <p role="alert">
+              {error} <Button onClick={reload}>Reload domains</Button>
+            </p>
           )}
-          {screen === "search" && (
-            <>
-              <div className="line">
-                <Button aria-pressed={tab === "search"} onClick={() => open("search")}>
-                  Search
-                </Button>
-                <Button aria-pressed={tab === "graph"} onClick={() => open("graph")}>
-                  Graph
-                </Button>
-                {ready && (
-                  <Button aria-pressed={tab === "domains"} onClick={() => open("domains")}>
-                    Domains
+          <fieldset disabled={busy}>
+            {choices.domains.length > 0 && (
+              <Select
+                label="Domain"
+                value={current?.id ?? "all"}
+                items={options(choices.domains, "All domains")}
+                onChange={(e) => select(e.target.value)}
+              />
+            )}
+            {screen === "search" && (
+              <>
+                <div className="line">
+                  <Button aria-pressed={tab === "search"} onClick={() => open("search")}>
+                    Search
                   </Button>
-                )}
-                <To screen="memory">Memory</To>
-              </div>
-              {tab === "domains" && <Manager store={store} />}
-              {tab === "graph" && <Library key={current?.id} store={store} />}
-            </>
-          )}
-        </fieldset>
-      </section>
+                  <Button aria-pressed={tab === "graph"} onClick={() => open("graph")}>
+                    Graph
+                  </Button>
+                  {ready && (
+                    <Button aria-pressed={tab === "domains"} onClick={() => open("domains")}>
+                      Domains
+                    </Button>
+                  )}
+                  <To screen="memory">Memory</To>
+                </div>
+                {tab === "domains" && <Manager store={store} />}
+                {tab === "graph" && <Library key={current?.id} store={store} />}
+              </>
+            )}
+          </fieldset>
+        </section>
+      )}
       {tab === "search" && (
         <Context.Provider value={{ ...view, rows: filtered }}>{children}</Context.Provider>
       )}
