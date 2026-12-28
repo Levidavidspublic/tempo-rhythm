@@ -50,7 +50,12 @@ async function mount() {
   };
   const attempts: string[] = [];
   let loseReply = false;
+  let rejectFocus = false;
   client.create = async (owner, key, input) => {
+    if (key === "focus_blocks" && rejectFocus) {
+      rejectFocus = false;
+      fail("unavailable");
+    }
     if (key === "memories") {
       attempts.push(String(input.id));
       if (attempts.length === 2) {
@@ -90,6 +95,11 @@ async function mount() {
     loseReply: () => {
       loseReply = true;
     },
+    deleteOne: () => client.archive(uid, "tasks", ids[1], false),
+    rejectNextFocus: () => {
+      rejectFocus = true;
+    },
+    sessions: () => client.list(uid, "focus_blocks"),
     notes: () => client.list(uid, "notes"),
     plans: () => client.list(uid, "day_plans"),
     blocks: () => client.list(uid, "time_blocks"),

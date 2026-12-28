@@ -10,6 +10,7 @@ const PAGES: readonly { href: string; icon: TpIconName; label: MessageKey; sub: 
   { href: "/settings/profile", icon: "user", label: "set.nav.profile", sub: "set.profile.sub" },
   { href: "/settings/preferences", icon: "settings", label: "set.nav.prefs", sub: "set.prefs.sub" },
   { href: "/settings/integrations", icon: "link", label: "set.nav.integ", sub: "set.integ.sub" },
+  { href: "/settings/ai-keys", icon: "lock", label: "aik.navLabel", sub: "aik.navSub" },
   { href: "/settings/privacy", icon: "shield", label: "set.nav.privacy", sub: "set.privacy.sub" },
   { href: "/settings/memory", icon: "memory", label: "nav.memory", sub: "set.nav.memorySub" },
   { href: "/settings/nags", icon: "nag", label: "nav.nags", sub: "set.nav.nagsSub" },
