@@ -311,7 +311,7 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
                   else if (meta) {
                     const blocks = layout(document, meta.width, meta.height);
                     if (blocks.length) draw(blocks);
-                    else say("No screen shapes to share.");
+                    else say("Could not take a picture.");
                   }
                 }}
               >

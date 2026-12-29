@@ -63,12 +63,13 @@ test("same words grouped by page and sentiment", () => {
     ]).map((g) => g.length),
   ).toEqual([2, 1, 1]);
 });
-test("picture reads positions only", () => {
+test("picture measures text positions and colour without reading words", () => {
   const node = {
     get textContent() {
       throw Error("private");
     },
-    matches: () => true,
+    matches: () => false,
+    childNodes: [{ nodeType: 3 }],
     closest: () => false,
     getBoundingClientRect: () => ({
       left: 9,
@@ -81,11 +82,27 @@ test("picture reads positions only", () => {
   };
   expect(
     layout(
-      { querySelectorAll: () => [node] } as unknown as ParentNode,
+      {
+        body: node,
+        createRange: () => ({
+          selectNodeContents() {},
+          getClientRects: () => [node.getBoundingClientRect()],
+        }),
+        createElement: () => ({ getContext: () => ({
+          clearRect() {}, fillRect() {},
+          getImageData: () => ({ data: new Uint8ClampedArray([24, 92, 130, 255]) }),
+        }) }),
+        defaultView: { getComputedStyle: () => ({
+          visibility: "visible", overflowX: "visible", overflowY: "visible",
+        }) },
+      } as unknown as Document,
       390,
       800,
     ),
-  ).toEqual([[8, 16, 96, 10, "line"]]);
+  ).toEqual([
+    [9, 15, 222, 32, "paint", "#185c82", 0],
+    [9, 15, 222, 32, "blur", "#185c82", 4],
+  ]);
 });
 test("shared crisis check precedes delivery", () =>
   expect(concern("I want to kill myself")).toBe("clear"));

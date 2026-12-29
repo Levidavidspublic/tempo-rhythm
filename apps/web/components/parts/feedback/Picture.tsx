@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Block } from "../../../lib/parts/feedback/model";
+import { masked, type Block } from "../../../lib/parts/feedback/model";
 
 export function Picture({
   width,
@@ -29,7 +29,7 @@ export function Picture({
   }
   return (
     <>
-      {change && <p>Only shapes are shown. Drag to cover more, or use the arrow keys and Space.</p>}
+      {change && <p>Text is blurred. Photos and entries are hidden. Drag to cover more, or use the arrow keys and Space.</p>}
       <svg
         viewBox={`0 0 ${width} ${height}`}
         tabIndex={change ? 0 : undefined}
@@ -62,16 +62,18 @@ export function Picture({
           paint(point.x, point.y);
         }}
       >
-        {picture.map(([x, y, w, h, kind], i) => (
+        {masked(picture).map(([x, y, w, h, kind, color, radius], i) => (
           <rect
             key={i}
             x={x}
             y={y}
             width={w}
             height={h}
-            fill={kind === "panel" ? "none" : "currentColor"}
+            rx={radius}
+            fill={kind === "panel" || kind === "edge" ? "none" : color ?? "currentColor"}
+            style={kind === "blur" ? { filter: "blur(3px)", opacity: 0.45 } : undefined}
             opacity={kind === "line" ? 0.3 : 1}
-            stroke="currentColor"
+            stroke={kind === "edge" ? color : color ? "none" : "currentColor"}
           />
         ))}
         {change && (

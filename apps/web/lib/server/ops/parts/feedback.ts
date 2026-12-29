@@ -37,7 +37,11 @@ const body = z.discriminatedUnion("op", [
       height: size,
       version: z.string().regex(/^[a-zA-Z0-9._-]{1,50}$/),
       error: z.enum(["script", "promise", "none"]),
-      picture: z.array(z.tuple([pos, pos, pos, pos, z.enum(["line", "panel", "cover"])])).max(750),
+      picture: z.array(z.union([
+        z.tuple([pos, pos, pos, pos, z.enum(["line", "panel", "cover"])]),
+        z.tuple([pos, pos, size, size, z.enum(["paint", "edge", "blur"]),
+          z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/), z.number().int().min(0).max(32768)]),
+      ])).max(750),
     }),
   }),
 ]);
