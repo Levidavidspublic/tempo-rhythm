@@ -1,10 +1,12 @@
+import { tempoWaveColors } from "@tempo/ui/theme";
 import type { Move } from "./scenes";
 
-export const ink = "#202e60",
-  blue = "#405b99",
-  mist = "#dbe6f5",
-  red = "#b94431",
-  paper = "#fffef9";
+// Keep the printed illustrations and the exported frames on the same paper.
+export const ink = tempoWaveColors.ink,
+  blue = tempoWaveColors.accent,
+  mist = tempoWaveColors.accentWash,
+  red = tempoWaveColors.danger,
+  paper = tempoWaveColors.paper;
 const tau = 2 * Math.PI;
 export type WidgetData =
   | { kind: "rain"; days: readonly [number, number, number, number, number, number, number] }
@@ -41,7 +43,7 @@ export function paint(canvas: HTMLCanvasElement, f: Frame) {
   c.lineWidth = 4;
   c.lineCap = "round";
   c.lineJoin = "round";
-  function box(x: number, y: number, w: number, h: number, color = ink) {
+  function box(x: number, y: number, w: number, h: number, color: string = ink) {
     c.fillStyle = color;
     c.fillRect(x, y, w, h);
   }
@@ -52,13 +54,13 @@ export function paint(canvas: HTMLCanvasElement, f: Frame) {
     c.strokeStyle = color;
     c.stroke();
   }
-  function dot(x: number, y: number, r: number, color = ink) {
+  function dot(x: number, y: number, r: number, color: string = ink) {
     c.beginPath();
     c.arc(x, y, r, 0, tau);
     c.fillStyle = color;
     c.fill();
   }
-  function text(t: string, x: number, y: number, color = ink) {
+  function text(t: string, x: number, y: number, color: string = ink) {
     c.fillStyle = color;
     c.font = "bold 38px Georgia";
     c.textAlign = "center";
