@@ -26,8 +26,15 @@ export async function runTick(
     )
   );
   await cleanup;
-  if (enabled()) await db("crew_tick", {});
-  return { ok: [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
+  let crewOk = true;
+  if (enabled()) {
+    try {
+      await db("crew_tick", {});
+    } catch {
+      crewOk = false;
+    }
+  }
+  return { ok: crewOk && [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
 }
 
 /** Tests can move the clock with {"now": ms}. That works only with the fake AI provider. */

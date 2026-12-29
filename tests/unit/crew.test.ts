@@ -80,3 +80,20 @@ test("ambiguous requests from owners and outside agents stop before storage", as
     else process.env.NEXT_PUBLIC_TEMPO_CREW = prior;
   }
 });
+
+test("failed crew wake-up preserves the three area outcomes", async () => {
+  const prior = process.env.NEXT_PUBLIC_TEMPO_CREW;
+  process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
+  try {
+    const { runTick } = await import("../../apps/web/app/api/flow/tick/run");
+    const idle = async () => {};
+    const result = await runTick(1, { reach: idle, jobs: idle, updates: idle }, async name => {
+      if (name === "crew_tick") throw Error("offline");
+      return { rows: [] };
+    });
+    expect(result).toEqual({ ok: false, reach: "ok", jobs: "ok", updates: "ok" });
+  } finally {
+    if (prior === undefined) delete process.env.NEXT_PUBLIC_TEMPO_CREW;
+    else process.env.NEXT_PUBLIC_TEMPO_CREW = prior;
+  }
+});
