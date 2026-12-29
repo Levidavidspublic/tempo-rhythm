@@ -49,6 +49,9 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     // Writes are enabled only for the final keyboard sequence.
     let editing = false;
     let attempts = 0;
+    let accessReads = 0;
+    let releaseAccess!: () => void;
+    const accessPending = new Promise<void>((resolve) => { releaseAccess = resolve; });
     let resume!: () => void;
     const pending = new Promise<void>((resolve) => { resume = resolve; });
     const boards = [0, 10, 20].map((start) => ({
@@ -83,14 +86,24 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
         case "/api/flow/updates":
           return route.fulfill({ json: { agents: [] } });
         case "/api/flow/dashboards":
+          if (request.postDataJSON().op === "access") {
+            if (++accessReads === 1) {
+              await accessPending;
+              return route.fulfill({ status: 503, json: {} });
+            }
+            return route.fulfill({ json: { agents: [], grants: [] } });
+          }
           if (editing && request.postDataJSON().op === "save") {
             const { id, version, definition } = request.postDataJSON();
             const row = boards.find((b) => b.id === id);
-            if (!row || row.version !== version) return route.fulfill({ status: 409, json: {} });
+            if (!row || row.version !== version)
+              return route.fulfill({ status: 409, json: { error: "stale" } });
             if (++attempts === 1) {
               await pending;
               return route.fulfill({ status: 503, json: {} });
             }
+            if (attempts === 2)
+              return route.fulfill({ json: { ...row, version: version + 1 } });
             row.definition = definition;
             row.version++;
             return route.fulfill({ json: row });
@@ -265,17 +278,26 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
           await layout.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         ).toBe(true);
         if ((process.env.ART_PREVIEW || process.env.ART_DATE_PREVIEW) && width === 390 && definition.name === "Garden 20") {
-          await layout.locator("select").screenshot({ path: "/tmp/art3-date.png" });
+          await layout.locator("select").screenshot({ path: "/tmp/art4-date.png" });
         }
         if (process.env.ART_PREVIEW) {
           // Include the entire board inside the shell’s scrolling pane.
           await page.setViewportSize({width,height:3600});
           await layout.screenshot({
-            path: "/tmp/dart3-" + width + "-" + definition.name + ".png",
+            path: "/tmp/dart4-" + width + "-" + definition.name + ".png",
           });
         }
       }
     }
+    const access = page.locator("details").filter({ has: page.getByText("Outside agents", { exact: true }) });
+    await access.locator("summary").press("Enter");
+    await access.getByText("Checking dashboard access…").waitFor();
+    releaseAccess();
+    await access.getByText("Couldn’t update access. Try again.").waitFor();
+    await access.getByRole("button", { name: "Try again" }).press("Space");
+    await access.getByText("No dashboard tokens are active.").waitFor();
+    expect(accessReads).toBe(2);
+    await access.locator("summary").press("Enter");
     editing = true;
     const row = boards.find((b) => b.id === "board-0")!;
     const original = JSON.stringify(row.definition);
@@ -284,18 +306,28 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     await button("Add artifact from JSON").press("Space");
     const field = editor.getByRole("textbox");
     expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
-    for (const invalid of ["{", '{"kind":"chart","kind":"chart","settings":{"limit":7,"view":"bar"},"source":"minutes"}',
+    for (const invalid of ["", "{", "null", "[]", " ".repeat(8192) + JSON.stringify(artifact("bar")),
+      ...["0", "13", "1.00000000000000001", '"7"', "true"].map((limit) =>
+        JSON.stringify(artifact("line")).replace('"limit":7', '"limit":' + limit)),
+      JSON.stringify({...artifact("line"), settings:{limit:7, view:"line", extra:true}}),
+      JSON.stringify({...artifact("line"), settings:{limit:7}}), '{"kind":"chart","kind":"chart","settings":{"limit":7,"view":"bar"},"source":"minutes"}',
       JSON.stringify({...artifact("line"), source:"notes"}), JSON.stringify({...artifact("bar"), script:"no"})]) {
       await field.fill(invalid);
       await editor.getByRole("alert").waitFor();
       expect(await button("Save artifact").count()).toBe(0);
     }
+    expect(attempts).toBe(0);
     const input = JSON.stringify(artifact("heat"));
     await field.fill(input);
+    await field.press("Escape");
+    expect(await field.isVisible()).toBe(false);
+    expect(await editor.locator("summary").evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    expect(await field.inputValue()).toBe(input);
     for (const width of [390,768,1440]) {
       await page.setViewportSize({width,height:900});
       expect(await editor.evaluate((e) => e.scrollWidth <= e.clientWidth+1)).toBe(true);
-      if (process.env.ART_PREVIEW) await editor.screenshot({path: "/tmp/art3-edit-"+width+".png"});
+      if (process.env.ART_PREVIEW) await editor.screenshot({path: "/tmp/art4-edit-"+width+".png"});
     }
     await field.press("Tab");
     expect(await button("Save artifact").evaluate((el) => el === document.activeElement)).toBe(true);
@@ -306,17 +338,32 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     expect(await field.inputValue()).toBe(input);
     expect(JSON.stringify(row.definition)).toBe(original);
     await button("Save artifact").press("Enter");
+    // A plausible version with the previous definition must not count as success.
+    await editor.getByRole("alert").waitFor();
+    expect(await field.inputValue()).toBe(input);
+    expect(row.version).toBe(1);
+    await button("Save artifact").press("Enter");
     await button("Edit Check-in heat week at position 11").press("Enter");
     expect(JSON.parse(await field.inputValue())).toEqual(artifact("heat"));
     await field.fill(JSON.stringify(artifact("bar")));
     await button("Save artifact").press("Space");
     await button("Delete Focus bars at position 11").press("Enter");
-    await button("Cancel").press("Space");
+    expect(await button("Cancel").evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Space");
     expect(row.version).toBe(3);
     await button("Delete Focus bars at position 11").press("Enter");
     await button("Confirm deletion").press("Space");
     await button("Add artifact from JSON").waitFor();
     expect(row.version).toBe(4);
+    expect(JSON.stringify(row.definition)).toBe(original);
+    // A different session saves while this draft is open.
+    await button("Add artifact from JSON").press("Enter");
+    await field.fill(input);
+    row.version++;
+    await button("Save artifact").press("Space");
+    await editor.getByText(/This version is out of date/).waitFor();
+    expect(await field.inputValue()).toBe(input);
+    expect(await button("Save artifact").count()).toBe(0);
     expect(JSON.stringify(row.definition)).toBe(original);
     expect(errors).toEqual([]);
   } finally {
