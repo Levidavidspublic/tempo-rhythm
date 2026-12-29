@@ -3,6 +3,15 @@ import type { Tables } from "@/lib/insforge/flow/contract";
 import { searchItems } from "./shell/search";
 import { graph } from "./Knowledge";
 
+export const startingFilters = {
+  all: "All tasks and pages",
+  open: "Open tasks",
+  pages: "Pages and projects",
+  linked: "With saved links",
+  isolated: "Without saved links",
+};
+export type StartingFilter = keyof typeof startingFilters;
+
 // The caller supplies only the rows visible in Search, after domain filtering.
 // Nothing derived from a title, label or description goes into saved choices.
 export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">, query = "") {
@@ -71,6 +80,18 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">,
         ["task", "note", "project"].includes(item.kind) && (!matches || matches.has(key))
     )
   );
+  // Check adjacency directly. Expanding every neighbourhood would turn a
+  // single popular project into a quadratic scan. Labels are not saved links.
+  function starts(filter: StartingFilter) {
+    return Array.from(records.values()).filter((item) => {
+      if (filter === "all") return true;
+      if (filter === "open") return item.open;
+      if (filter === "pages") return item.kind !== "task";
+      const linked = links.get(item.key)?.some((edge) => records.has(edge.key)) ?? false;
+      return filter === "linked" ? linked : !linked;
+    });
+  }
+
   // Breadth-first traversal over explicit links only. Shared labels can
   // explain suggestions, but cannot stand in for a saved task or page.
   function routesFrom(start: string) {
@@ -104,5 +125,5 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">,
   function pathBetween(start: string, end: string) {
     return routesFrom(start).pathTo(end);
   }
-  return { records, related, pathBetween, routesFrom };
+  return { records, starts, related, pathBetween, routesFrom };
 }

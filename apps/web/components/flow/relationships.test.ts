@@ -214,3 +214,28 @@ test("the second local step uses only the fixed first action and never marks a t
   const repeated = await domainStep(false, async () => '{"step":"Open the task.","minutes":1}', true);
   expect(repeated.firstStep).not.toBe("Open the task.");
 });
+
+test("starting filters stay inside the domain and query without trimming the rest of a path", () => {
+  const tasks = [
+    task("red fold", "[[Pattern]]"),
+    { ...task("red cut", "[[Pattern]]"), status: "done" as const },
+  ];
+  const notes = [
+    note("a", "Pattern"),
+    note("b", "Red paper", "Notebook: Craft"),
+    { ...note("c", "Red plan", "Notebook: Craft"), pageType: "project" as const },
+  ];
+  const full = relationships({ tasks, notes });
+  expect(full.starts("pages").map((x) => x.title)).toEqual(["Pattern", "Red paper", "Red plan"]);
+  expect(full.starts("open").map((x) => x.title)).toEqual(["red fold"]);
+  expect(full.starts("linked").map((x) => x.title)).toEqual(["Pattern", "red fold", "red cut"]);
+  expect(full.pathBetween("task:red fold", "task:red cut")).toHaveLength(2);
+  for (const index of [
+    relationships({ tasks, notes }, "red"),
+    relationships({ tasks, notes: notes.slice(1) }),
+  ]) {
+    expect(index.starts("linked")).toEqual([]);
+    expect(index.starts("isolated")).toEqual(index.starts("all"));
+    expect(index.starts("all")).toHaveLength(4);
+  }
+});
