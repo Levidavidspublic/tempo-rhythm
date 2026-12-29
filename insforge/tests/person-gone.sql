@@ -167,6 +167,10 @@ begin
       values(gen_random_uuid(),u,'fixture','Label','https://app.invalid','["fixture"]','test');
     insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
       values(u,'task','Task','{}',1,'coach',1,1);
+    if to_regclass('public.life_domains') is not null then
+      insert into public.life_domains(user_id,revision,choices)
+        values(u,1,'{"domains":[{"name":"Kites","id":"one"}],"assigned":{"task:paper":"one"}}');
+    end if;
     insert into public.today_fresh(user_id,local_date,until_ms,previous) values(u,current_date,2,'{}');
     insert into public.outreach_settings(user_id,created_at,updated_at) values(u,1,1);
     insert into public.coach_outreach(user_id,kind,due_at,body,once_key,created_at,updated_at)
