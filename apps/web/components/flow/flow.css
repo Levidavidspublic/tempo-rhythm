@@ -2448,3 +2448,20 @@
 .tf[data-tempo-flow][data-screen="today"] .rule-day {
   font-size: max(1.0625rem, .8947em);
 }
+.tf[data-tempo-flow] .today-waiting button[data-variant] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tf[data-tempo-flow] .rule-refused {
+  bottom: 4px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.tf[data-tempo-flow] .rule-refused > .rule-problem {
+  padding-block-end: 2px;
+}
+.tf[data-tempo-flow] .rule-refused button[data-variant] {
+  padding-block: 0;
+  line-height: 1.15;
+  min-height: max(48px, 1lh);
+}
