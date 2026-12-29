@@ -42,4 +42,99 @@ export const steps: AreaStep[] = [
       await expect(ui.getByText("Removed.")).toBeVisible();
     },
   },
+  {
+    name: "Coach Send and Help stay tappable",
+    async run({ page, navigate, button }) {
+      await navigate("coach");
+      await page.locator(".feedback-launch").waitFor();
+      await page.locator("[data-component=Composer] textarea").fill("Plan one thing");
+      const hits = [];
+      for (const name of ["Send", "Help is available"]) {
+        hits.push(await button(name).evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          let count = 0;
+          for (let x = 1; x <= 9; x++)
+            for (let y = 1; y <= 9; y++)
+              if (el.contains(document.elementFromPoint(r.left + x*r.width/10, r.top + y*r.height/10))) count++;
+          return count;
+        }));
+      }
+      expect(hits).toEqual([81, 81]);
+      await button("Send").click();
+      await expect(page.locator('.tp-msg[data-role="assistant"]').last()).toBeVisible();
+      await expect(page.locator("[data-feedback] dialog")).not.toBeVisible();
+    },
+  },
+  {
+    name: "draft survives reload",
+    async run({ page, flow }) {
+      await flow("today");
+      const launch = page.locator(".feedback-launch");
+      await launch.click();
+      await page.locator("#feedback-note").fill("Still writing");
+      await page.keyboard.press("Escape");
+      await page.reload();
+      await launch.click();
+      await expect(page.locator("#feedback-note")).toHaveValue("Still writing");
+    },
+  },
+  {
+    name: "picture includes painted list and link without their text",
+    async run({ page, flow }) {
+      await flow("today");
+      await page.evaluate(() => {
+        const row = document.createElement("li");
+        row.style.cssText = "position:fixed;top:80px;left:5px;width:180px;background:rgb(24, 92, 130)";
+        const link = document.createElement("a");
+        link.style.background = "rgb(201, 88, 122)";
+        link.textContent = "Private example";
+        row.append(link);
+        document.body.append(row);
+      });
+      await page.locator(".feedback-launch").click();
+      const ui = page.locator("[data-feedback] dialog");
+      await ui.getByText("Add picture").click();
+      const picture = await ui.locator("svg").innerHTML();
+      expect(picture).not.toContain("Private example");
+      expect(picture).toContain("#185c82");
+      expect(picture).toContain("#c9587a");
+    },
+  },
+  {
+    name: "refused reports keep their words and let later reports through",
+    async run({ page, flow, user, rows }) {
+      await flow("today");
+      await page.locator(".feedback-launch").click();
+      const ui = page.locator("[data-feedback] dialog");
+      await page.evaluate((uid) => {
+        // Simulate permanent refusals at the fetch boundary. Valid reports use Postgres.
+        const fetchReport = window.fetch;
+        window.fetch = (input, init) => {
+          if (input === "/api/feedback" && typeof init?.body === "string") {
+            const words = JSON.parse(init.body).report?.words;
+            if (words === "Invalid example") return Promise.resolve(Response.json({}, { status: 400 }));
+            if (words === "I want to kill myself")
+              return Promise.resolve(Response.json({ help: true }, { status: 422 }));
+          }
+          return fetchReport(input, init);
+        };
+        for (const words of ["Invalid example", "I want to kill myself"]) {
+          const id = crypto.randomUUID();
+          localStorage.setItem("feedback:" + uid + ":" + id, JSON.stringify({
+            id, words, page: "today", width: 390, height: 800, kind: "off",
+            consent: false, picture: [], error: "none", version: words.startsWith("Invalid") ? "!" : "1"
+          }));
+        }
+      }, user.id);
+      await ui.locator("textarea").fill("Good report");
+      await ui.getByText("Send", { exact: true }).click();
+      await expect(ui.getByRole("alert")).toHaveCount(1);
+      await expect(ui.getByText("Invalid example")).toBeVisible();
+      await expect(ui.getByText("I want to kill myself")).toBeVisible();
+      await expect(ui.getByText("Undo send")).toBeVisible();
+      await expect(ui.getByText(/Check the report/)).toBeVisible();
+      await ui.getByRole("alert").getByText("Close").click();
+      expect(await rows`select id from part_feedback where user_id=${user.id}`).toHaveLength(1);
+    },
+  },
 ];

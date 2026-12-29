@@ -158,3 +158,30 @@ test("route is dark by default and checks identity, crisis and allowed metadata 
     else process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK = before;
   }
 });
+
+test("the server accepts painted pixels but refuses arbitrary CSS and URLs", async () => {
+  const { feedback } = await import("../../apps/web/lib/server/ops/parts/feedback");
+  const uid = "00000000-0000-4000-8000-000000000001";
+  const send = (color: string) => feedback(
+    new Request("https://example.invalid/api/feedback", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tempo-session": "1" },
+      body: JSON.stringify({
+        uid, op: "send", report: {
+          ...report, id: uid, picture: [[1, 2, 30, 40, "paint", color, 3]],
+        },
+      }),
+    }) as Parameters<typeof feedback>[0],
+    async () => uid,
+    async () => ({ ok: true }),
+  );
+  const before = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK;
+  try {
+    process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK = "1";
+    expect((await send("url(https://example.invalid)")).status).toBe(400);
+    expect((await send("#185c82")).status).toBe(200);
+  } finally {
+    if (before === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK;
+    else process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK = before;
+  }
+});
