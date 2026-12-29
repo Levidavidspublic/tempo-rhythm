@@ -292,6 +292,27 @@ test("expired approval sends nothing and fresh keyboard approval delivers the ex
   } finally { await page.close(); }
 }, 15000);
 
+// The measured local run keeps the same UI and Executor transport, and swaps
+// only the in-memory RPC for the migrated, isolated Postgres instance.
+function postgresStore(user: string, socket: string): Rpc {
+  if (!/^\/tmp\/tempo-accounts\.[a-zA-Z0-9]{8}$/.test(socket)) throw Error("Unexpected test socket");
+  function query(sql: string) {
+    const result = Bun.spawnSync(["psql", "-X", "-qAt", "-h", socket, "-d", "postgres", "-v", "ON_ERROR_STOP=1"], {
+      stdin: Buffer.from(sql),
+    });
+    if (!result.success) throw Error("Local account RPC failed");
+    return result.stdout.toString().trim();
+  }
+  query(`insert into auth.users(id) values ('${user}');
+    insert into account_gate(user_id) values ('${user}');`);
+  return async (name, { u, op, a }) => {
+    if (name === "executor_cleanup") return {};
+    if (name !== "connected_accounts" || u !== user || !/^[a-z_]+$/.test(String(op))) throw Error();
+    const json = JSON.stringify(a).replaceAll("'", "''");
+    return JSON.parse(query(`select connected_accounts('${user}','${op}','${json}'::jsonb);`));
+  };
+}
+
 // Use only the keyboard from initial focus. Native prompts stand in for the
 // browser's text entry, and the same local store survives each fresh mount.
 test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal", async () => {
@@ -304,17 +325,17 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
   };
   const key = await loadConnectionsKey(env);
   if (!key) throw Error();
-  const user = "gardener";
+  const user = crypto.randomUUID();
   const grantFor = async (expires?: number) => ({
     id: crypto.randomUUID(),
     sealed: await encryptSecret(key, JSON.stringify({
       resource, expires, tokens: { accessToken: crypto.randomUUID() },
     }), secretAad(user, "grant")),
   });
-  let grant: Awaited<ReturnType<typeof grantFor>> | undefined = await grantFor();
+  let grant: Awaited<ReturnType<typeof grantFor>> | undefined;
   const imports = new Map<string, unknown>();
   let approval: unknown;
-  const db: Rpc = async (name, { u, op, a }) => {
+  const memory: Rpc = async (name, { u, op, a }) => {
     if (name === "executor_cleanup") return {};
     if (name !== "connected_accounts" || u !== user) throw Error();
     if (op === "read") return grant ? { ...grant, imports: Object.fromEntries(imports) } : {};
@@ -328,6 +349,18 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
     else throw Error();
     return {};
   };
+  const socket = process.env.TEMPO_ACCOUNTS_TEST_SOCKET;
+  const db = socket ? postgresStore(user, socket) : memory;
+  async function reconnect(expires?: number) {
+    const next = await grantFor(expires);
+    if (!socket) {
+      grant = next;
+      return;
+    }
+    const a = { ...next, subject: "garden", pending: "stub", hash: crypto.randomUUID() };
+    for (const op of ["start", "consume", "commit"]) await db("connected_accounts", { u: user, op, a });
+  }
+  await reconnect();
   const fern = "https://fern.example.org/mcp";
   const mint = "https://mint.example.org/" + "m".repeat(90);
   const changes: string[] = [];
@@ -376,11 +409,11 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
     await add(fern);
     await page.getByText("Couldn’t verify the result. Refresh before trying again.").waitFor();
     expect(changes).toEqual([fern, mint]);
-    grant = await grantFor(0);
+    await reconnect(0);
     await tabTo("Refresh accounts");
     await page.keyboard.press("Enter");
     await page.waitForSelector("fieldset:enabled");
-    expect(grant).toBeUndefined();
+    expect((await db("connected_accounts", { u: user, op: "read", a: {} })).id).toBeUndefined();
     // Expiry currently reports a generic failure. A fresh list offers sign-in.
     await tabTo("Refresh accounts");
     await page.keyboard.press("Enter");
@@ -389,7 +422,7 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
     await tabTo("Sign in to Executor for accounts");
     // Simulate return from a successful same-person callback.
     await page.close();
-    grant = await grantFor();
+    await reconnect();
     page = await open();
     await page.getByRole("heading", { name: "MCP · " + mint }).waitFor();
     expect(await page.getByRole("region").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
