@@ -1,0 +1,149 @@
+import { build as bundleBrowser } from "bun";
+import { expect, test } from "bun:test";
+import { gzipSync } from "node:zlib";
+import { launchChrome } from "../../../../../tests/unit/launch-chrome";
+
+type Bench = Window &
+  typeof import("./Portrait") &
+  typeof import("../../../lib/voice-stubs") & { gc(): void };
+
+// TEMPO_AVATAR_MEASURE=1 ../heavy bun test apps/web/components/coach/voice/portrait.test.tsx
+test("six poses and audio-driven frames on accelerated and CPU surfaces", async () => {
+  const bundle = await bundleBrowser({
+    entrypoints: [import.meta.path],
+    target: "browser",
+    plugins: [
+      {
+        name: "guide-fixture",
+        setup(build) {
+          build.onLoad({ filter: /portrait\.test\.tsx$/ }, () => ({
+            loader: "tsx",
+            contents: `
+      import * as portraits from "./Portrait";
+      import {pocketStub} from "../../../lib/voice-stubs";
+      Object.assign(window,portraits,{pocketStub});
+    `,
+          }));
+        },
+      },
+    ],
+  });
+  if (!bundle.success) throw Error(bundle.logs.join());
+  for (const accelerated of [true, false]) {
+    const browser = await launchChrome({
+      args: [
+        "--no-sandbox",
+        "--enable-precise-memory-info",
+        "--js-flags=--expose-gc",
+        "--autoplay-policy=no-user-gesture-required",
+        ...(accelerated
+          ? [
+              "--use-angle=swiftshader",
+              "--enable-unsafe-swiftshader",
+              "--enable-unsafe-webgpu",
+              "--use-vulkan=swiftshader",
+            ]
+          : [
+              "--disable-gpu",
+              "--disable-webgl",
+              "--disable-accelerated-2d-canvas",
+              "--disable-features=WebGPU",
+            ]),
+      ],
+    });
+    try {
+      const page = await browser.newPage();
+      await page.route("https://guide.invalid/", (r) =>
+        r.fulfill({ contentType: "text/html", body: "<main></main>" }),
+      );
+      await page.goto("https://guide.invalid/");
+      await page.addScriptTag({ content: await bundle.outputs[0].text() });
+      const results = await page.evaluate(async (useGPU) => {
+        const host = window as unknown as Bench;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 480;
+        const c = canvas.getContext("2d")!;
+        const turn = new AbortController();
+        const surface = useGPU
+          ? await host.compositor(canvas, turn.signal, () => {
+              throw Error("lost surface");
+            })
+          : undefined;
+        document.body.append(surface?.canvas ?? canvas);
+        const rows = [];
+        const audio = new AudioContext();
+        await audio.resume();
+        const monitor = audio.createAnalyser();
+        monitor.fftSize = 512;
+        monitor.connect(audio.destination);
+        const level = host.meter(monitor);
+        const heap = () => {
+          host.gc();
+          return (performance as Performance & { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize;
+        };
+        for (const guide of host.cast) {
+          const poses = new Set<string>();
+          for (const state of host.poses) {
+            host.draw(c, guide, state, 0, 1);
+            poses.add(canvas.toDataURL());
+          }
+          const count = poses.size;
+          poses.clear();
+          // Warm up the first upload before scheduling the short sound.
+          surface?.present();
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const after = heap();
+          let onset = 0,
+            mouth = 0,
+            last = -Infinity;
+          const times: number[] = [];
+          const speak = host.pocketStub(audio, monitor, async () => {
+            const deadline = performance.now() + 300;
+            while (level() < 0.01) {
+              if (performance.now() > deadline) return;
+              await new Promise((r) => setTimeout(r, 2));
+            }
+            onset = performance.now();
+          });
+          const sound = speak("Choose a page and start there.", turn.signal, () => {});
+          while (times.length < 12) {
+            const now = await new Promise<number>((r) => requestAnimationFrame(r));
+            if (now - last < 1000 / 30) continue;
+            last = now;
+            const start = performance.now(),
+              volume = level();
+            host.draw(c, guide, "Speaking", now / 1000, volume);
+            surface?.present();
+            if (volume > 0.01 && onset && !mouth) mouth = performance.now();
+            times.push(performance.now() - start);
+          }
+          await sound;
+          rows.push({
+            name: guide.name,
+            kind: surface?.kind ?? "CPU",
+            poses: count,
+            frame: +(times.reduce((a, b) => a + b) / times.length).toFixed(2),
+            heap: after,
+            lag: mouth ? Math.round(mouth - onset) : null,
+            guide,
+          });
+        }
+        turn.abort();
+        await audio.close();
+        return rows;
+      }, accelerated);
+      expect(results).toHaveLength(12);
+      for (const { guide, ...row } of results) {
+        if (process.env.TEMPO_AVATAR_MEASURE)
+          console.log(JSON.stringify({ ...row, gzip: gzipSync(JSON.stringify(guide)).length }));
+        expect(row.poses).toBe(6);
+        expect(guide.palette).toHaveLength(5);
+        expect(["bill_boerst", "stuart_bell", "peter_yearsley", "caro_davy"]).toContain(guide.voice);
+        expect(guide.age).toBeGreaterThanOrEqual(25);
+        expect(guide.age).toBeLessThanOrEqual(65);
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+}, 90000);
