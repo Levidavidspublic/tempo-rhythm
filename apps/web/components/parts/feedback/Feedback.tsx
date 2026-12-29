@@ -1,0 +1,469 @@
+"use client";
+import { useEffectEvent, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Help, useHelpGate, type Warning } from "../../coach-crisis/Help";
+import { HelpFirst } from "../../flow/JobTeam";
+import {
+  masked,
+  groups,
+  layout,
+  outbox,
+  question,
+  states,
+  tempo,
+  type Block,
+  type Item,
+  type Report,
+  type State,
+  type Transport,
+} from "../../../lib/parts/feedback/model";
+import { Picture } from "./Picture";
+import "./feedback.css";
+
+type Speech = {
+  processLocally: boolean;
+  lang: string;
+  start(): void;
+  abort(): void;
+  onresult: (event: { results: { transcript: string }[][] }) => void;
+  onerror: () => void;
+  onend: () => void;
+};
+type Props = { uid: string; page: string; transport?: Transport };
+type Details = Pick<Report, "width" | "height" | "page" | "error" | "version">;
+
+function Info({ data }: { data: Details }) {
+  return (
+    <details>
+      <summary>Screen details</summary>
+      <p>
+        {data.page} · {data.width} × {data.height} · Version {data.version} · Last error:{" "}
+        {data.error}
+      </p>
+    </details>
+  );
+}
+export default function Feedback({ uid, page, transport = tempo }: Props) {
+  const [ready, mount] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const speech = useRef<Speech | null>(null);
+  const [listening, listen] = useState(false);
+  const [kind, pick] = useState<Report["kind"]>("off");
+  const [words, write] = useState("");
+  const [consent, agree] = useState(false);
+  const [picture, draw] = useState<Block[]>([]);
+  const [meta, details] = useState<Details>();
+  const [notice, say] = useState("");
+  const [items, show] = useState<Item[]>([]);
+  const [pending, queue] = useState<Report[]>([]);
+  const [manager, manage] = useState(false);
+  const [inbox, review] = useState(false);
+  const [filter, select] = useState("all");
+  const [ask, promptDay] = useState(0);
+  const [quiet, mute] = useState(false);
+  const [busy, wait] = useState(false);
+  const [warning, warn] = useState<Warning | null>(null);
+  const gate = useHelpGate();
+  const error = useRef<Report["error"]>("none");
+  const sending = useRef(false);
+  const key = "feedback-days:" + uid;
+  const call = (data: Parameters<Transport>[1]) => transport(uid, data);
+
+  const latest = useRef(0);
+  async function load(owner: boolean) {
+    const request = ++latest.current;
+    try {
+      const result = await call({ op: owner ? "inbox" : "mine" });
+      if (request !== latest.current) return;
+      show(result.items ?? []);
+      manage(!!result.manager);
+    } catch {
+      say("Could not check for replies. Try again when online.");
+    }
+  }
+
+  async function flush() {
+    if (sending.current) return;
+    sending.current = true;
+    wait(true);
+    try {
+      const box = outbox(localStorage, uid);
+      queue(box.list());
+      for (const report of box.list()) {
+        if (!navigator.onLine || !(await call({ op: "send", report })).ok) throw Error();
+        box.remove(report.id);
+        queue(box.list());
+        say("Sent. Thank you.");
+        await load(false);
+      }
+    } catch {
+      say("Waiting to send. Check your connection or sign in again.");
+    } finally {
+      sending.current = false;
+      wait(false);
+    }
+  }
+
+  const retryPending = useEffectEvent(flush);
+  useEffect(() => {
+    mount(true);
+    const script = () => {
+      error.current = "script";
+    };
+    const promise = () => {
+      error.current = "promise";
+    };
+    const retry = () => void retryPending();
+    try {
+      const start = Number(localStorage.getItem(key)) || Date.now();
+      localStorage.setItem(key, String(start));
+      const off = localStorage.getItem(key + "-off") === "yes";
+      mute(off);
+      if (!off) promptDay(question(start, Number(localStorage.getItem(key + "-last")), Date.now()));
+    } catch {
+      say("Device storage is off.");
+    }
+    retry();
+    window.addEventListener("online", retry);
+    window.addEventListener("error", script);
+    window.addEventListener("unhandledrejection", promise);
+    return () => {
+      speech.current?.abort();
+      window.removeEventListener("online", retry);
+      window.removeEventListener("error", script);
+      window.removeEventListener("unhandledrejection", promise);
+    };
+  }, [key]);
+
+  function open() {
+    if (!words && !picture.length)
+      details({
+        page,
+        width: innerWidth,
+        height: innerHeight,
+        version: process.env.TEMPO_BUILD_REVISION?.slice(0, 12) || "0.1.0",
+        error: error.current,
+      });
+    review(false);
+    show([]);
+    say("");
+    dialog.current?.showModal();
+    void load(false);
+  }
+  function stop() {
+    speech.current?.abort();
+    speech.current = null;
+    listen(false);
+  }
+  function speak() {
+    const browser = window as Window & {
+      SpeechRecognition?: new () => Speech;
+      webkitSpeechRecognition?: new () => Speech;
+    };
+    const Engine = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+    const fallback = () =>
+      say("On-device speech is unavailable. Type or use your keyboard microphone.");
+    try {
+      if (!Engine) return fallback();
+      const mic = new Engine();
+      if (!("processLocally" in mic)) return fallback();
+      mic.processLocally = true;
+      mic.lang = navigator.language;
+      mic.onresult = (e) => {
+        if (speech.current !== mic) return;
+        const value = (words + " " + e.results[0][0].transcript).trim();
+        write(value);
+        warn(gate.read(value));
+      };
+      mic.onerror = fallback;
+      mic.onend = () => {
+        if (speech.current === mic) stop();
+      };
+      speech.current = mic;
+      mic.start();
+      listen(true);
+      say("");
+    } catch {
+      stop();
+      fallback();
+    }
+  }
+  function dismiss() {
+    try {
+      if (ask) localStorage.setItem(key + "-last", String(ask));
+      promptDay(0);
+    } catch {
+      say("Could not save this choice.");
+    }
+  }
+  async function send() {
+    const issue = gate.read(words);
+    if (issue) {
+      warn(issue);
+      return;
+    }
+    if (!meta || !words.trim() || busy || words.length > 1000) return;
+    const report = {
+      ...meta,
+      kind,
+      words: words.trim(),
+      consent,
+      picture: masked(picture),
+      id: crypto.randomUUID(),
+    };
+    try {
+      outbox(localStorage, uid).add(report);
+    } catch {
+      say("No space to save. Your words are still here.");
+      return;
+    }
+    write("");
+    agree(false);
+    draw([]);
+    dismiss();
+    gate.reset();
+    await flush();
+  }
+  async function undo(id: string, local = false) {
+    try {
+      if (local) {
+        const box = outbox(localStorage, uid);
+        box.remove(id);
+        queue(box.list());
+      } else {
+        if (!(await call({ op: "undo", id })).ok) throw Error();
+        show(items.filter((i) => i.id !== id));
+      }
+      say("Removed.");
+    } catch {
+      say("Could not remove it. Try again.");
+    }
+  }
+
+  if (!ready) return null;
+  return createPortal(
+    <div data-feedback="">
+      <button type="button" className="feedback-launch" aria-haspopup="dialog" onClick={open}>
+        <bdi>
+          {ask === 3 ? "How is Tempo?" : ask === 10 ? "What could be better?" : "Something is off"}
+        </bdi>
+        {pending.length ? " · Waiting" : ""}
+      </button>
+      <dialog ref={dialog} aria-labelledby="feedback-title" onClose={stop}>
+        <div className="feedback-head">
+          <h2 id="feedback-title">{inbox ? "Tester feedback" : "Tell us"}</h2>
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Close
+          </button>
+        </div>
+        {!inbox && (
+          <>
+            {ask > 0 && (
+              <p>
+                {ask === 3 ? "How is Tempo so far?" : "What could be better?"}{" "}
+                <button type="button" onClick={dismiss}>
+                  Skip
+                </button>
+              </p>
+            )}
+            <div className="feedback-row">
+              <button type="button" aria-pressed={kind === "off"} onClick={() => pick("off")}>
+                Something is off
+              </button>
+              <button type="button" aria-pressed={kind === "like"} onClick={() => pick("like")}>
+                I like this
+              </button>
+            </div>
+            <label htmlFor="feedback-note">
+              <bdi>{kind === "off" ? "What went wrong?" : "What worked well?"}</bdi>
+            </label>
+            <textarea
+              id="feedback-note"
+              dir="auto"
+              rows={3}
+              value={words}
+              maxLength={1000}
+              readOnly={listening}
+              onChange={(e) => {
+                write(e.target.value);
+                gate.reset();
+                warn(null);
+                say("");
+              }}
+            />
+            {warning && (
+              <Help
+                hint={warning.hint}
+                close={() => {
+                  gate.close(warning);
+                  warn(null);
+                }}
+              />
+            )}
+            <div className="feedback-row">
+              <button type="button" onClick={listening ? stop : speak}>
+                {listening ? "Stop listening" : "Speak"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (picture.length) draw([]);
+                  else if (meta) {
+                    const blocks = layout(document, meta.width, meta.height);
+                    if (blocks.length) draw(blocks);
+                    else say("No screen shapes to share.");
+                  }
+                }}
+              >
+                {picture.length ? "Remove picture" : "Add picture"}
+              </button>
+            </div>
+            {meta && picture.length > 0 && <Picture {...meta} picture={picture} change={draw} />}
+            {meta && <Info data={meta} />}
+            <label>
+              <input type="checkbox" checked={consent} onChange={(e) => agree(e.target.checked)} />{" "}
+              Include this in research counts
+            </label>
+            <button
+              type="button"
+              className="feedback-send"
+              disabled={!words.trim() || busy || listening || !!warning || words.length > 1000}
+              onClick={send}
+            >
+              Send
+            </button>
+            {words.length > 1000 && <p>Shorten to 1,000 characters to send.</p>}
+          </>
+        )}
+        <output>{notice}</output>
+        {!inbox &&
+          pending.map((item) => (
+            <div key={item.id}>
+              <bdi>{item.words}</bdi> · Waiting
+              <button type="button" disabled={busy} onClick={() => void undo(item.id, true)}>
+                Undo
+              </button>
+            </div>
+          ))}
+        {!inbox && pending.length > 0 && (
+          <button type="button" disabled={busy} onClick={() => void flush()}>
+            Try again
+          </button>
+        )}
+        {manager && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              stop();
+              review(!inbox);
+              show([]);
+              void load(!inbox);
+            }}
+          >
+            {inbox ? "My messages" : "Owner inbox"}
+          </button>
+        )}
+        {inbox && (
+          <label>
+            Show{" "}
+            <select value={filter} onChange={(e) => select(e.target.value)}>
+              {["all", ...states].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!inbox && items.length > 0 && <h3>My messages</h3>}
+        {groups(items.filter((i) => !inbox || filter === "all" || i.state === filter)).map(
+          (group) => (
+            <section key={group[0].id}>
+              {group.length > 1 && <h3>{group.length} similar messages</h3>}
+              {group.map((item) => (
+                <article key={item.id}>
+                  <p>
+                    {item.kind === "off" ? "Something is off" : "I like this"} · {item.state}
+                  </p>
+                  <p dir="auto">{item.words}</p>
+                  {inbox ? (
+                    <>
+                      <Info data={item} />
+                      {item.picture.length > 0 && <Picture {...item} />}
+                      <HelpFirst goal="answer">
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const data = new FormData(e.currentTarget);
+                            const state = String(data.get("state")) as State;
+                            const answer = String(data.get("answer")).trim();
+                            try {
+                              if (!(await call({ op: "answer", id: item.id, state, answer })).ok)
+                                throw Error();
+                              say("Saved.");
+                              await load(true);
+                            } catch {
+                              say("Could not save. Try again.");
+                            }
+                          }}
+                        >
+                          <label>
+                            State{" "}
+                            <select name="state" defaultValue={item.state}>
+                              {states.map((s) => (
+                                <option key={s}>{s}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Answer
+                            <textarea
+                              dir="auto"
+                              name="answer"
+                              maxLength={1000}
+                              defaultValue={item.answer}
+                            />
+                          </label>
+                          <button type="submit">Save answer</button>
+                        </form>
+                      </HelpFirst>
+                    </>
+                  ) : (
+                    <>
+                      {item.answer && (
+                        <p>
+                          Reply · <bdi>{item.answer}</bdi>
+                        </p>
+                      )}
+                      <button type="button" onClick={() => void undo(item.id)}>
+                        Undo send
+                      </button>
+                    </>
+                  )}
+                </article>
+              ))}
+            </section>
+          )
+        )}
+        {!inbox && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!quiet}
+              onChange={() => {
+                try {
+                  localStorage.setItem(key + "-off", quiet ? "no" : "yes");
+                  mute(!quiet);
+                  promptDay(0);
+                } catch {
+                  say("Could not save this choice.");
+                }
+              }}
+            />{" "}
+            Ask me on days 3 and 10
+          </label>
+        )}
+      </dialog>
+    </div>,
+    document.body
+  );
+}

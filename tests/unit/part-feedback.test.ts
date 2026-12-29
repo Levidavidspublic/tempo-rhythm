@@ -91,5 +91,70 @@ test("shared crisis check precedes delivery", () =>
   expect(concern("I want to kill myself")).toBe("clear"));
 
 test("the brush removes underlying geometry before saving", () => {
-  expect(masked([[10,10,20,20,"line"],[0,0,50,50,"cover"],[80,80,10,10,"panel"]])).toEqual([[0,0,50,50,"cover"],[80,80,10,10,"panel"]]);
+  expect(
+    masked([
+      [10, 10, 20, 20, "line"],
+      [0, 0, 50, 50, "cover"],
+      [80, 80, 10, 10, "panel"],
+    ]),
+  ).toEqual([
+    [0, 0, 50, 50, "cover"],
+    [80, 80, 10, 10, "panel"],
+  ]);
+});
+
+test("route is dark by default and checks identity, crisis and allowed metadata before writing", async () => {
+  const { feedback } = await import(
+    "../../apps/web/lib/server/ops/parts/feedback"
+  );
+  const uid = "00000000-0000-4000-8000-000000000001";
+  const send = {
+    uid,
+    op: "send",
+    report: { ...report, id: "00000000-0000-4000-8000-000000000002" },
+  };
+  let writes = 0;
+  const run = (data: unknown) =>
+    feedback(
+      new Request("https://example.invalid/api/feedback", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tempo-session": "1" },
+        body: JSON.stringify(data),
+      }) as Parameters<typeof feedback>[0],
+      async () => uid,
+      async () => {
+        writes++;
+        return { ok: true };
+      },
+    );
+  const before = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK;
+  try {
+    delete process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK;
+    expect((await run(send)).status).toBe(404);
+    process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK = "1";
+    expect((await run({ ...send, uid: send.report.id })).status).toBe(403);
+    expect(
+      (
+        await run({
+          ...send,
+          report: { ...send.report, chat: "secret example" },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await run({
+          ...send,
+          report: { ...send.report, words: "I want to kill myself" },
+        })
+      ).status,
+    ).toBe(422);
+    expect(writes).toBe(0);
+    expect((await run(send)).status).toBe(200);
+    expect(writes).toBe(1);
+  } finally {
+    if (before === undefined)
+      delete process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK;
+    else process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK = before;
+  }
 });
