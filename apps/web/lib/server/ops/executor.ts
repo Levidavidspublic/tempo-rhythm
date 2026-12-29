@@ -91,16 +91,16 @@ export function executor(u: string, db: Rpc, provider = live, accounts = false) 
       client: await seal(client, "client", owner),
       method: client.tokenEndpointAuthMethod,
     });
-    return {
-      url: oauth.buildAuthorizationUrl(meta, {
+    const url = new URL(oauth.buildAuthorizationUrl(meta, {
         resource,
         redirectUri: redirect,
         state,
         challenge,
         clientId: client.clientId,
         scope: oauth.chooseScope(discovery.resourceScope, meta),
-      }),
-    };
+      }));
+    if (accounts) url.searchParams.set("prompt", "select_account");
+    return { url: url.href };
   }
   async function callback(params: URLSearchParams) {
     const hash = await sha256Hex(params.get("state") ?? "");

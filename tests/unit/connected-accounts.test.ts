@@ -274,6 +274,7 @@ test("the management grant is issued for the API, sealed for its owner and bound
   const client = executor("alice", db, { env, send }, true);
   const authorization = new URL((await client.start()).url);
   expect(authorization.searchParams.get("resource")).toBe(env.EXECUTOR_API_URL);
+  expect(authorization.searchParams.get("prompt")).toBe("select_account");
   const state = authorization.searchParams.get("state")!;
   expect(state.startsWith("accounts.")).toBe(true);
   await client.callback(new URLSearchParams({ state, code: "example" }));
