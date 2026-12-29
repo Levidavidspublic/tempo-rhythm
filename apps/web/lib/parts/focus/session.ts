@@ -81,8 +81,10 @@ export function restoreJournal(note: Parameters<typeof restore>[0]): Session | u
   const index = lines.findIndex(line => line.startsWith("Focus · "));
   if (index < 2 || index !== lines.findLastIndex(line => line.startsWith("Focus · "))) return;
   const before = lines.slice(0, index);
-  const fields = before.slice(1);
-  const body = [before[0], ...fields.filter(line => line.startsWith("Step: ")),
+  const first = before.findIndex(line => line.trim());
+  if (first < 0) return;
+  const fields = before.slice(first + 1);
+  const body = [before[first], ...fields.filter(line => line.startsWith("Step: ")),
     ...fields.filter(line => line.startsWith("Note: ")), lines[index]].join("\n");
   const s = restore({ ...note, body });
   if (!s) return;

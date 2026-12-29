@@ -55,3 +55,11 @@ test("Journal additions survive a break, reopen and wrap-up without rewriting th
   expect(restoreJournal(page(body.replace("10 ·", "0 ·")))).toBeUndefined();
   expect(restoreJournal({ ...page(body), pageType: "plain" })).toBeUndefined();
 });
+
+test("leading blank Journal lines survive reopening and finishing", () => {
+  const body = "\n  \n" + entry(session());
+  const active = restoreJournal(page(body))!;
+  expect(active?.goal).toBe("Read");
+  expect(entry(active)).toBe(body);
+  expect(entry(active, "Done")).toBe("\n  \n" + entry(session(), "Done"));
+});
