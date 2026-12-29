@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquareMore } from "lucide-react";
 import { question } from "../../../lib/parts/feedback/question";
@@ -24,12 +24,12 @@ export default function Launcher({ uid, page, requested, onOpen }: {
   const error = useRef<Report["error"]>("none");
   // Warm the editor after page load. A rejected lazy component would rethrow
   // on every render and unmount the page containing the unfinished draft.
-  function load() {
+  const load = useCallback(() => {
     void import("./Feedback").then(
       form => setForm(() => form.default),
       () => setFailed(true),
     );
-  }
+  }, []);
   useEffect(() => {
     if (Feedback) return;
     if (active || requested || clicked || document.readyState === "complete") load();
@@ -39,7 +39,7 @@ export default function Launcher({ uid, page, requested, onOpen }: {
       window.removeEventListener("load", load);
       window.removeEventListener("online", load);
     };
-  }, [Feedback, active, requested, clicked]);
+  }, [Feedback, active, requested, clicked, load]);
 
   useEffect(() => {
     if (active) return;
@@ -82,7 +82,7 @@ export default function Launcher({ uid, page, requested, onOpen }: {
     <div data-feedback="">
       <button type="button" className="feedback-launch" aria-haspopup="dialog"
         aria-label={title} title={title} onClick={() => clicked ? load() : click(true)}>
-        {retry ? <span role="status">{title}</span> : <>
+        {retry ? <output>{title}</output> : <>
           <MessageSquareMore size={22} aria-hidden="true" />
           <bdi>{title}</bdi>
         </>}
