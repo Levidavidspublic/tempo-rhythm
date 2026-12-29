@@ -109,7 +109,7 @@
 .tf .dash-block:first-child h3 {
   font-size: 1.8rem;
 }
-.tf .dash-block :is(ul, ol, p, article) {
+.tf .dash-block :is(ul, ol:where(:not(.art-week)), p, article) {
   max-width: 60ch;
 }
 .tf .dash-block small {
