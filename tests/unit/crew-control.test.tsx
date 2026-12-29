@@ -2,7 +2,7 @@ import { chromium } from "@playwright/test";
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 
-test("the agent control keeps later edits and charts only finite numeric rows", async () => {
+async function controlBundle() {
   const entry = resolve(import.meta.dir, "../../apps/web/crew-fixture.tsx");
   const config = {
     target: "browser",
@@ -29,6 +29,11 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
     `,
   ], { stdin: Buffer.from(JSON.stringify(config)) });
   if (!bundle.success) throw new Error(bundle.stderr.toString());
+  return bundle.stdout.toString();
+}
+
+test("the agent control keeps later edits and charts only finite numeric rows", async () => {
+  const script = await controlBundle();
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -60,7 +65,7 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
       await route.fulfill({ json: { id: "job" } });
     });
     await page.goto("http://127.0.0.1/");
-    await page.addScriptTag({ content: bundle.stdout.toString() });
+    await page.addScriptTag({ content: script });
     await page.getByText("Projects and new jobs").click();
     expect(await page.locator("meter").evaluateAll((bars) =>
       bars.map((bar) => [bar.getAttribute("aria-label"), bar.getAttribute("value")]),
@@ -98,6 +103,58 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
       document.querySelector<HTMLTextAreaElement>("[name=goal]")?.value === "",
     );
     expect(await instructions.inputValue()).toBe("");
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+test("keyboard review recovers from an error and shows each job phase", async () => {
+  const script = await controlBundle();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+    const phases = ["review", "working", "waiting", "return", "completed", "failed", "canceled"];
+    const tasks = phases.map((state) => ({
+      id: state, state, worker: "ink", due: "2027-01-01T00:00:00Z",
+      brief: { goal: "Garden " + state, deliverable: "List", format: "slides", cents: 0 },
+      answer: ["completed", "return"].includes(state) ? "First line\nSecond line" : undefined,
+    }));
+    let mode = "error";
+    await page.route("**/*", (route) => {
+      if (route.request().url() === "http://127.0.0.1/")
+        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      if (route.request().url() !== "http://127.0.0.1/api/connect/agents") return route.abort();
+      if (mode === "error") return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: {
+        cap: 0, reserved: 0, events: [], projects: [],
+        agents: mode === "empty" ? [] : [{ id: "ink", name: "Ink", kind: "coach" }],
+        tasks: mode === "empty" ? [] : tasks,
+      } });
+    });
+    const mount = async () => {
+      await page.goto("http://127.0.0.1/");
+      await page.addScriptTag({ content: script });
+    };
+    await mount();
+    await page.getByRole("alert").waitFor();
+    mode = "empty";
+    await page.getByRole("button", { name: "Refresh agents" }).press("Enter");
+    await page.getByLabel("Agent name").waitFor();
+    expect(await page.getByText("0 connected · 0 active").isVisible()).toBe(true);
+    mode = "jobs";
+    await mount();
+    await page.getByText("4 active", { exact: false }).waitFor();
+    expect(await page.locator("button.primary").count()).toBe(1);
+    for (const label of ["Needs your approval", "Working · Due", "Waiting · Due", "Review the result"])
+      expect(await page.getByText(label).isVisible()).toBe(true);
+    const draft = page.getByRole("article").filter({ hasText: "Garden return" });
+    await draft.getByRole("button", { name: "Next slide" }).press("Enter");
+    expect(await draft.getByRole("heading", { name: "Second line" }).isVisible()).toBe(true);
+    await draft.getByRole("button", { name: "Previous slide" }).press("Space");
+    expect(await draft.getByRole("heading", { name: "First line" }).isVisible()).toBe(true);
+    await page.getByText("Conversation and activity").press("Enter");
+    for (const label of ["Finished", "Time ran out", "Stopped"])
+      expect(await page.getByText(label + " · Due").isVisible()).toBe(true);
   } finally {
     await browser.close();
   }
