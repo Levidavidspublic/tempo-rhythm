@@ -10,6 +10,7 @@ type Fixture = typeof window & {
   pack: string;
   checks: number;
   installs: number;
+  delayPermission: boolean;
   coach(): void;
   appended: string[];
   mic: {
@@ -17,6 +18,7 @@ type Fixture = typeof window & {
     lang: string;
     onerror(event: { error: string }): void;
     onend(): void;
+    onstart(): void;
     stopped: boolean;
     result(text: string | string[], final?: boolean): void;
   };
@@ -330,7 +332,10 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         onstart!: () => void;
         onend!: () => void;
         onresult!: (event: unknown) => void;
-        start() { Object.assign(host, { mic: this }); this.onstart(); }
+        start() {
+          Object.assign(host, { mic: this });
+          if (!host.delayPermission) this.onstart();
+        }
         stopped = false;
         stop() { this.stopped = true; }
         abort() { this.onend(); }
@@ -367,6 +372,9 @@ test("measure device turn to first non-silent buffer and fence edits during prev
       host.pack = "available";
       return [host.checks, !!host.mic];
     })).toEqual([1, false]);
+    await page.evaluate(() => { (window as Fixture).pack = "unavailable"; });
+    await button.click();
+    await page.getByText(/On-device English dictation is unavailable/).waitFor();
     await page.evaluate(() => { (window as Fixture).pack = "downloading"; });
     await button.click();
     await page.getByText(/still downloading/).waitFor();
@@ -463,7 +471,17 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         await page.locator(".coach-scroll").screenshot({ path: process.env.TEMPO_VOICE_SHOTS + "/dictate-" + width + ".png" });
       }
     }
-    await listen();
+    await page.evaluate(() => { (window as Fixture).delayPermission = true; });
+    await button.click();
+    await page.getByText(/Waiting for the microphone/).waitFor();
+    await page.clock.fastForward(31000);
+    expect(await page.evaluate(() => (window as Fixture).mic.stopped)).toBe(false);
+    await page.evaluate(() => {
+      const host = window as Fixture;
+      host.delayPermission = false;
+      host.mic.onstart();
+    });
+    await page.getByText(/Listening on this device/).waitFor();
     await page.clock.fastForward(31000);
     expect(await page.evaluate(() => (window as Fixture).mic.stopped)).toBe(true);
     await page.evaluate(() => (window as Fixture).mic.result("Choose a page."));
