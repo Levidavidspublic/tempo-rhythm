@@ -17,6 +17,48 @@ async function filtered({ rows, user, flow, page }: AreaWalk, name: string) {
 }
 
 export const domainSteps: AreaStep[] = [
+  {
+    name: "Search and local task preview put help first and retain the query",
+    async run({ rows, user, flow, page }) {
+      await rows`insert into tasks(user_id,title,description,status,priority,created_at,updated_at)
+        values (${user.id},'Blue origami','I want to kill myself','todo','low',1,1)`;
+      await flow("search");
+      const search = page.getByPlaceholder("Find a task or page");
+      await search.fill("I want to kill myself");
+      await expect(page.locator(".tf [role=alert]")).toContainText("1201");
+      await search.fill("Blue origami");
+      const tabs = page.locator("section.knowledge");
+      await tabs.getByRole("button", { name: "Graph", exact: true }).click();
+      await tabs.getByRole("button", { name: "Search", exact: true }).click();
+      await expect(search).toHaveValue("Blue origami");
+      await page.getByText("Explore related tasks and pages", { exact: true }).click();
+      const coach = page.getByRole("region", { name: "Local coach" });
+      await expect(coach.getByRole("alert")).toContainText("101");
+      await expect(coach.getByRole("button", { name: "Local coach preview" })).toHaveCount(0);
+    },
+  },
+  {
+    name: "stale domain save preserves the other revision and the draft",
+    async run({ rows, user, flow, page }) {
+      await rows`insert into life_domains(user_id,revision,choices)
+        values (${user.id},1,'{"domains":[],"assigned":{}}')
+        on conflict (user_id) do update set revision=life_domains.revision+1`;
+      await flow("search");
+      const tabs = page.locator("section.knowledge");
+      await tabs.getByRole("button", { name: "Domains", exact: true }).click();
+      const input = tabs.getByLabel("Domain name");
+      await input.fill("Glasswork");
+      const [other] = await rows`update life_domains set revision=revision+1
+        where user_id=${user.id} returning revision,choices`;
+      await tabs.getByRole("button", { name: "Create domain" }).click();
+      await expect(tabs.getByRole("alert")).toContainText("Save unconfirmed");
+      const [actual] = await rows`select revision,choices from life_domains where user_id=${user.id}`;
+      expect(actual).toEqual(other);
+      await tabs.getByRole("button", { name: "Reload domains" }).click();
+      await expect(tabs.getByRole("alert")).toHaveCount(0);
+      await expect(input).toHaveValue("Glasswork");
+    },
+  },
   ...["Topic or name", "Domain name"].map((label): AreaStep => ({
     name: "fixed help for " + label,
     async run({ page, flow }) {

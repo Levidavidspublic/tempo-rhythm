@@ -238,8 +238,8 @@ export function useDomains(uid: string, mock: boolean) {
         const write = revision
           ? table.update(values).eq("user_id", uid).eq("revision", revision)
           : table.insert({ ...values, user_id: uid });
-        const { data, error } = await write.select("revision").single();
-        if (error || data?.revision !== revision + 1) throw Error();
+        const { data, error } = await write.select("revision");
+        if (error || data?.length !== 1 || data[0].revision !== revision + 1) throw Error();
       }
       set(next);
       version(revision + 1);
