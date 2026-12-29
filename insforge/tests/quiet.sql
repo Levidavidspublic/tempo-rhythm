@@ -30,6 +30,21 @@ begin
  assert public.reach_person(a,ms)='[]'::jsonb;
  assert public.reach_person(a,ms+60000)='[]'::jsonb;
  assert exists(select from public.coach_outreach where user_id=a and kind='evening' and held);
+ -- A requested repeat and a new job both return quietly to the inbox.
+ insert into public.coach_outreach(user_id,kind,due_at,sent_at,body,state,once_key,created_at,updated_at)
+ values(a,'job',ms,ms-3600000,'Again please','snoozed','job:s',ms,ms),
+       (a,'job',ms,null,'The letter needs your yes','waiting','job:j',ms,ms);
+ assert public.reach_person(a,ms)='[]'::jsonb;
+ assert not exists(select from public.coach_outreach where user_id=a and kind='job' and sent_at is not null);
+ assert public.reach_person(a,ms+91800000)='[]'::jsonb;
+ assert (select count(*)=2 from public.coach_outreach where user_id=a and kind='job' and state='sent' and not held);
+ assert public.flow_reach(a,'inbox','{}')->'items' @> '[{"body":"Again please"},{"body":"The letter needs your yes"}]'::jsonb;
+ assert public.flow_reach(b,'inbox','{}')->'items'='[]'::jsonb;
+ assert public.flow_quiet(a,'quiet_summary',jsonb_build_object('owner',a,'start',ms,'end',ms+1))->'words'
+   @> '["Again please","The letter needs your yes"]'::jsonb;
+ assert public.flow_quiet(b,'quiet_summary',jsonb_build_object('owner',a,'start',ms,'end',ms+1))->>'error'='forbidden';
+ assert public.reach_person(a,ms+91860000)='[]'::jsonb;
+ assert not exists(select from public.coach_outreach where user_id=a and kind='job' and sent_at<>ms+91800000);
  -- Exercise the real slot finder and its pending cards across the work stop.
  execute replace(pg_get_functiondef('public.flow_today(uuid,text,jsonb)'::regprocedure),
     'clock_timestamp()', $clock$timestamptz '2026-03-13 19:28:00+00'$clock$);

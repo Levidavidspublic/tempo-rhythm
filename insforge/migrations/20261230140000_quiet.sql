@@ -9,6 +9,9 @@ create table public.quiet_times (
 alter table public.quiet_times enable row level security;
 revoke all on public.quiet_times from public, anon, authenticated;
 
+-- Separate a quiet hold from the coach's own pacing. Keep the time for the return list.
+alter table public.coach_outreach add column quiet_at bigint;
+
 -- Half-open interval. Only expand weeks that can touch the requested span.
 create function public.quiet_overlap(u uuid, lo bigint, hi bigint, channel text)
 returns boolean language sql stable set search_path=pg_catalog,pg_temp as $$
@@ -37,9 +40,10 @@ begin
  if a->>'owner' is distinct from u::text then return '{"error":"forbidden"}'; end if;
  if op='quiet_summary' then
    return (select jsonb_build_object('messages',count(*) filter(where kind<>'morning'),
-     'morning',coalesce(bool_or(kind='morning'),false))
-     from public.coach_outreach where user_id=u and held and sent_at is null
-       and updated_at>=(a->>'start')::bigint and updated_at<(a->>'end')::bigint);
+     'morning',coalesce(bool_or(kind='morning'),false),
+     'words',(array_agg(body order by quiet_at,id) filter(where kind='job'))[1:3])
+     from public.coach_outreach where user_id=u
+       and quiet_at>=(a->>'start')::bigint and quiet_at<(a->>'end')::bigint);
  end if;
  if op='quiet_save' then
    insert into public.quiet_times(user_id,edge,rules,version)
@@ -64,14 +68,40 @@ end $$;
 create function public.quiet_hold() returns trigger language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare channel text:=case when new.kind='morning' then 'Morning message' else 'Reminders' end;
 begin
- if new.state='sent' and (public.quiet_overlap(new.user_id,new.sent_at,new.sent_at+1,channel)
-      or public.quiet_overlap(new.user_id,new.due_at,new.due_at+1,channel)) then
-   new.state:='waiting'; new.sent_at:=null; new.held:=true;
+ if tg_op='UPDATE' and old.held and old.quiet_at is not null and not new.held then return new; end if;
+ if new.state<>'sent' then return new; end if;
+ if public.quiet_overlap(new.user_id,new.sent_at,new.sent_at+1,channel) then
+   new.quiet_at:=new.sent_at;
+ elsif public.quiet_overlap(new.user_id,new.due_at,new.due_at+1,channel) then
+   new.quiet_at:=new.due_at;
+ else return new;
  end if;
+ new.state:='waiting'; new.sent_at:=null; new.held:=true;
  return new;
 end $$;
 create trigger quiet_hold before insert or update of sent_at on public.coach_outreach
  for each row execute function public.quiet_hold();
+
+-- The normal scheduler still owns pushes and its daily limits. Restore quiet
+-- messages to the inbox only, under its per-person lock and pause settings.
+alter function public.reach_person(uuid,bigint) rename to reach_before_quiet;
+create function public.reach_person(u uuid, now_ms bigint) returns jsonb
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare sent jsonb:=public.reach_before_quiet(u,now_ms);
+begin
+ update public.coach_outreach o set state='sent',held=false,sent_at=now_ms,updated_at=now_ms
+ from public.outreach_settings s left join public.user_preferences p
+   on p.user_id=s.user_id and p.deleted_at is null
+ where o.user_id=u and s.user_id=u and o.held and o.state='waiting' and o.quiet_at is not null
+   and coalesce(s.paused_until,0)<=now_ms and p.in_app_notifications is not false
+   and not public.reach_quiet((to_timestamp(now_ms/1000.0) at time zone coalesce(s.timezone,p.time_zone))::time,
+     s.quiet_from,s.quiet_to)
+   and not public.quiet_overlap(u,now_ms,now_ms+1,case when o.kind='morning' then 'Morning message' else 'Reminders' end)
+   and exists(select from public.outreach_settings where user_id=u for update skip locked);
+ -- Snoozed rows enter the scheduler's output even when a trigger held them.
+ return (select coalesce(jsonb_agg(item),'[]') from jsonb_array_elements(sent) item where item->>'state'<>'waiting');
+end $$;
+revoke execute on function public.reach_person(uuid,bigint) from public, anon, authenticated;
 
 -- Guard both generation and acceptance of a card whose time was edited.
 create function public.quiet_plan() returns trigger language plpgsql set search_path=pg_catalog,pg_temp as $$

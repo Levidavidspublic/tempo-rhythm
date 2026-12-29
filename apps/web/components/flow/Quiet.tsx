@@ -422,14 +422,15 @@ function Manage({ close }: { close: () => void }) {
     </Sheet>
   );
 }
+type QuietSummary = { messages: number; morning: boolean; words: string[] | null };
 function ReturnList({ start, end }: { start: number; end: number }) {
   const { uid, mock, rows } = useFlow();
-  const [summary, set] = useState<{ messages: number; morning: boolean }>();
+  const [summary, set] = useState<QuietSummary>();
   useEffect(() => {
     if (mock) return;
     let active = true;
     const read = () => {
-      void callFlow<{ messages: number; morning: boolean }>(
+      void callFlow<QuietSummary>(
         "reach",
         "quiet_summary",
         { owner: uid, start, end },
@@ -461,6 +462,9 @@ function ReturnList({ start, end }: { start: number; end: number }) {
           <li key={e._id} dir="auto">
             {e.title}
           </li>
+        ))}
+        {summary?.words?.map((body, index) => (
+          <li key={index} dir="auto">{body}</li>
         ))}
         {summary?.morning && <li>Your morning message rested.</li>}
         {messages > 0 && (
