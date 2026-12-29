@@ -1,4 +1,4 @@
--- Undo in insforge/undo/dashboard_requests.sql. Existing boards have no request ID.
+-- Undo in insforge/undo/dashboard-requests.sql. Existing boards have no request ID.
 alter table public.saved_dashboards
   add column request_id uuid,
   add constraint saved_dashboards_owner_request unique (user_id,request_id);
