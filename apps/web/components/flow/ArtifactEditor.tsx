@@ -1,3 +1,4 @@
+import { usePlannerText } from "./Pages";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   artifact,
@@ -68,7 +69,10 @@ function focusField(node: HTMLTextAreaElement | null) {
 
 export function ArtifactEditor({ board }: { board: Saved }) {
   const [saved, update] = useState(board);
-  const [draft, set] = useState<{ index: number; text: string; remove: boolean }>();
+  const kept = usePlannerText("artifact:" + board.id, "", "", { index: "", text: "", version: "" });
+  const [draft, set] = useState(() => kept.fields.index === "" ? undefined : {
+    index: Number(kept.fields.index), text: kept.fields.text, remove: false,
+  });
   const [busy, wait] = useState<"save" | "check">();
   const [attempt, retry] = useState(0);
   const [preview, display] = useState<View>();
@@ -93,6 +97,7 @@ export function ArtifactEditor({ board }: { board: Saved }) {
     set({ index, remove, text: JSON.stringify(blocks[index] ?? artifact("line"), null, 2) });
   }
   function finish() {
+    kept.clear();
     set(undefined);
     display(undefined);
     say("");
@@ -101,9 +106,10 @@ export function ArtifactEditor({ board }: { board: Saved }) {
   }
   const parsed = draft && parseBlock(draft.text);
   const creating = draft?.index === blocks.length;
-  const conflict = failure === "stale" || board.version > saved.version;
+  const restoredStale = !!kept.fields.version && Number(kept.fields.version) !== saved.version;
+  const conflict = restoredStale || failure === "stale" || board.version > saved.version;
   async function checkVersion() {
-    if (!draft || busy) return;
+    if (!draft || busy || restoredStale) return;
     wait("check");
     say("");
     try {
@@ -231,6 +237,8 @@ export function ArtifactEditor({ board }: { board: Saved }) {
                 aria-describedby={!parsed ? message : undefined}
                 onChange={(e) => {
                   if (!conflict) warn("");
+                  kept.change({ index: String(draft.index), text: e.target.value,
+                    version: kept.fields.version || String(saved.version) });
                   set({ ...draft, text: e.target.value });
                 }}
               />
@@ -266,7 +274,7 @@ export function ArtifactEditor({ board }: { board: Saved }) {
                 {draft.remove ? "Confirm deletion" : "Save artifact"}
               </Button>
             )}
-            {(conflict || failure === "unavailable") && (
+            {!restoredStale && (conflict || failure === "unavailable") && (
               <Button disabled={!!busy} onClick={checkVersion}>Check saved version</Button>
             )}
             <Button

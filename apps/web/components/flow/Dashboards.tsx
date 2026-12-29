@@ -1,3 +1,5 @@
+import { HelpFirst } from "./JobTeam";
+import { usePlannerText } from "./Pages";
 import { Artifact, Gallery, libraryOn } from "./Artifacts";
 import { views } from "../../lib/dashboards/definition";
 import { DashboardAccess } from "./DashboardAccess";
@@ -308,92 +310,99 @@ function Editor({
     set({ ...edit, ...revise(edit, { ...d, ...fields }) });
   const valid = !!checked(d);
   return (
-    <fieldset disabled={busy} className="grid min-w-0 gap-4">
-      {edit.proposal && (
-        <legend>{edit.proposal.origin === "coach" ? w.suggested : w.external}</legend>
-      )}
-      <Field
-        label={w.name}
-        value={d.name}
-        maxLength={60}
-        onChange={(e) => change({ name: e.target.value })}
-      />
-      <Field
-        label={w.purpose}
-        value={d.purpose}
-        maxLength={150}
-        onChange={(e) => change({ purpose: e.target.value })}
-      />
-      <Select
-        label={w.layout}
-        value={d.layout}
-        items={{ stack: w.stack, columns: w.columns }}
-        onChange={(e) => change({ layout: e.target.value === "stack" ? "stack" : "columns" })}
-      />
-      <ol className="grid gap-3">
-        {d.blocks.map((b, i) => (
-          <li
-            key={i}
-            className="flex flex-wrap items-center gap-2 border-b border-(--tp-line) pb-3"
-          >
-            <strong className="mr-auto">
-              {i + 1}. {blockName(b)}
-            </strong>
-            {i > 0 && (
-              <Button
-                aria-label={w.up + " " + labels[b.source]}
-                onClick={() => change({ blocks: move(d.blocks, i, -1) })}
-              >
-                {w.up}
-              </Button>
-            )}
-            {i < d.blocks.length - 1 && (
-              <Button
-                aria-label={w.down + " " + labels[b.source]}
-                onClick={() => change({ blocks: move(d.blocks, i, 1) })}
-              >
-                {w.down}
-              </Button>
-            )}
-            {d.blocks.length > 1 && (
-              <Button
-                aria-label={w.remove + " " + labels[b.source]}
-                onClick={() => change({ blocks: d.blocks.filter((_, n) => n !== i) })}
-              >
-                {w.remove}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ol>
-      {d.blocks.length < 12 && (
-        <div className="flex flex-wrap items-end gap-3">
-          <Select
-            label={w.select}
-            items={Object.fromEntries(choices.map((b, i) => [i, blockName(b)]))}
-            value={choice}
-            onChange={(e) => pick(e.target.value)}
+    <HelpFirst>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && !busy) save();
+      }}>
+        <fieldset disabled={busy} className="grid min-w-0 gap-4">
+          {edit.proposal && (
+            <legend>{edit.proposal.origin === "coach" ? w.suggested : w.external}</legend>
+          )}
+          <Field
+            name="goal" label={w.name}
+            value={d.name}
+            maxLength={60}
+            onChange={(e) => change({ name: e.target.value })}
           />
-          <Button onClick={() => change({ blocks: [...d.blocks, choices[Number(choice)]] })}>
-            {w.add}
-          </Button>
-        </div>
-      )}
-      {!valid && <p role="alert">{w.invalid}</p>}
-      <div className="flex flex-wrap gap-2">
-        {valid && (
-          <Button className="primary" onClick={save}>
-            {edit.proposal ? w.accept : w.save}
-          </Button>
-        )}
-        {!!past.length && (
-          <Button onClick={() => set({ ...edit, ...revise(edit) })}>{w.undo}</Button>
-        )}
-        <Button onClick={() => close(false)}>{w.discard}</Button>
-        {edit.proposal && <Button onClick={() => close(true)}>{w.reject}</Button>}
-      </div>
-      <h3>{w.preview}</h3>
-    </fieldset>
+          <Field
+            name="doneWhen" label={w.purpose}
+            value={d.purpose}
+            maxLength={150}
+            onChange={(e) => change({ purpose: e.target.value })}
+          />
+          <Select
+            label={w.layout}
+            value={d.layout}
+            items={{ stack: w.stack, columns: w.columns }}
+            onChange={(e) => change({ layout: e.target.value === "stack" ? "stack" : "columns" })}
+          />
+          <ol className="grid gap-3">
+            {d.blocks.map((b, i) => (
+              <li
+                key={i}
+                className="flex flex-wrap items-center gap-2 border-b border-(--tp-line) pb-3"
+              >
+                <strong className="mr-auto">
+                  {i + 1}. {blockName(b)}
+                </strong>
+                {i > 0 && (
+                  <Button
+                    aria-label={w.up + " " + labels[b.source]}
+                    onClick={() => change({ blocks: move(d.blocks, i, -1) })}
+                  >
+                    {w.up}
+                  </Button>
+                )}
+                {i < d.blocks.length - 1 && (
+                  <Button
+                    aria-label={w.down + " " + labels[b.source]}
+                    onClick={() => change({ blocks: move(d.blocks, i, 1) })}
+                  >
+                    {w.down}
+                  </Button>
+                )}
+                {d.blocks.length > 1 && (
+                  <Button
+                    aria-label={w.remove + " " + labels[b.source]}
+                    onClick={() => change({ blocks: d.blocks.filter((_, n) => n !== i) })}
+                  >
+                    {w.remove}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ol>
+          {d.blocks.length < 12 && (
+            <div className="flex flex-wrap items-end gap-3">
+              <Select
+                label={w.select}
+                items={Object.fromEntries(choices.map((b, i) => [i, blockName(b)]))}
+                value={choice}
+                onChange={(e) => pick(e.target.value)}
+              />
+              <Button onClick={() => change({ blocks: [...d.blocks, choices[Number(choice)]] })}>
+                {w.add}
+              </Button>
+            </div>
+          )}
+          {!valid && <p role="alert">{w.invalid}</p>}
+          <div className="flex flex-wrap gap-2">
+            {valid && (
+              <Button className="primary" type="submit">
+                {edit.proposal ? w.accept : w.save}
+              </Button>
+            )}
+            {!!past.length && (
+              <Button onClick={() => set({ ...edit, ...revise(edit) })}>{w.undo}</Button>
+            )}
+            <Button onClick={() => close(false)}>{w.discard}</Button>
+            {edit.proposal && <Button onClick={() => close(true)}>{w.reject}</Button>}
+          </div>
+          <h3>{w.preview}</h3>
+        </fieldset>
+      </form>
+    </HelpFirst>
   );
 }
 
@@ -415,8 +424,38 @@ export function Dashboards({ children }: { children: ReactNode }) {
   }, []);
   const [extra, loaded] = useState<Extra>();
   const [lib, library] = useState<Library>(empty);
-  const [selected, select] = useState("0");
-  const [edit, set] = useState<Edit>();
+  const draft = usePlannerText("dashboard", "", "", {
+    selected: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "",
+  });
+  const [selected, select] = useState(draft.fields.selected || "0");
+  const [edit, showEdit] = useState<Edit | undefined>(() => {
+    const f = draft.fields;
+    if (!f.blocks) return;
+    try {
+      // The text may still be incomplete. Validate the structure separately.
+      const shape = checked({ name: "Draft", purpose: "Draft", layout: f.layout, blocks: JSON.parse(f.blocks) });
+      if (!shape) return;
+      const saved = f.saved ? JSON.parse(f.saved) : undefined;
+      const proposal = f.proposal ? JSON.parse(f.proposal) : undefined;
+      if (saved && !checked(saved.definition)) return;
+      if (proposal && !checked(proposal.definition)) return;
+      return { current: { ...shape, name: f.name, purpose: f.purpose }, past: [], saved, proposal };
+    } catch {
+      return;
+    }
+  });
+  function set(next?: Edit) {
+    if (!next) draft.clear();
+    else {
+      const { name, purpose, layout, blocks } = next.current;
+      draft.change({
+        selected, name, purpose, layout, blocks: JSON.stringify(blocks),
+        saved: next.saved ? JSON.stringify(next.saved) : "",
+        proposal: next.proposal ? JSON.stringify(next.proposal) : "",
+      });
+    }
+    showEdit(next);
+  }
   const [busy, wait] = useState(false);
   const [error, warn] = useState(false);
   const [rev, refresh] = useState(0);

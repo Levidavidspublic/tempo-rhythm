@@ -274,6 +274,30 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       });
     }
     await reopen();
+    const warned = () => page.evaluate(() =>
+      !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    await button("Edit").click();
+    const purpose = page.getByRole("textbox", { name: "Purpose", exact: true });
+    await purpose.fill("Save the sunflower seeds");
+    expect(await warned()).toBe(true);
+    expect(await purpose.inputValue()).toBe("Save the sunflower seeds");
+    await purpose.fill("I want to kill myself");
+    await button("Save dashboard").click();
+    await page.getByText("Help is available", { exact: true }).waitFor();
+    expect(writes).toBe(0);
+    await button("Cancel").click();
+    expect(await warned()).toBe(false);
+    await summary.click();
+    await button("Add artifact from JSON").click();
+    await field.fill("unfinished instructions");
+    expect(await warned()).toBe(true);
+    await button("Next dashboard").click();
+    await button("Previous dashboard").click();
+    await summary.click();
+    expect(await field.inputValue()).toBe("unfinished instructions");
+    await button("Cancel").click();
+    expect(await warned()).toBe(false);
+    await reopen();
     for (const [index, view] of viewNames.entries()) {
       await page.setViewportSize({
         width: [390, 768, 1440][index % 3],
