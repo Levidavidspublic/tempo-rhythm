@@ -19,14 +19,16 @@ begin
   if work->>'id' is distinct from job::text or not work ? 'crewBrief' then raise exception 'missing work'; end if;
   auth:=jsonb_build_object('id',job,'lease',work->>'lease');
   if public.flow_jobs(a,'_save',auth||'{"result":"Garden plan"}') ? 'error'
-    or public.flow_jobs(a,'_finish',auth||'{"body":"Garden plan"}') ? 'error'
-    or not exists(select from public.crew_tasks where id=task and state='return' and answer='Garden plan')
+    then raise exception 'save rejected'; end if;
+  if public.flow_jobs(a,'_finish',auth||'{"body":"Garden plan"}') ? 'error'
+    then raise exception 'finish rejected'; end if;
+  if not exists(select from public.crew_tasks where id=task and state='return' and answer='Garden plan')
     then raise exception 'review requires a saved draft'; end if;
   helper:=(public.crew(a,null,'register','{"name":"Fern","digest":"fixture-fern","kind":"outside","delegate":true}')->>'id')::uuid;
   root:=(public.crew(a,null,'morning','{"zone":"UTC"}')->>'id')::uuid;
   if root is null or public.crew(b,null,'get',jsonb_build_object('id',root))->>'status' is distinct from '404'
     then raise exception 'isolation'; end if;
-  select id into strict reader from public.crew_tasks where reading_for=root and worker=helper;
+  select id into strict reader from public.crew_tasks x where x.reading_for=root and x.worker=helper;
   if public.crew(null,'fixture-fern','get',jsonb_build_object('id',root))->>'status' is distinct from '404'
     or public.crew(null,'fixture-fern','offer',jsonb_build_object('id',reader,'to',worker))->>'status' is distinct from '403'
     or public.crew(null,'fixture-fern','finish',jsonb_build_object('id',reader,'result','Water?'))->>'state' is distinct from 'return'
