@@ -35,7 +35,7 @@ import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { answerWords, parseChips, type SourceChip } from "@/lib/sources/search";
 import { LazyArtifact } from "./LazyArtifact";
-import { CoachThread, type CoachTools } from "./CoachThread";
+import { CoachThread, type CoachTools, VoiceUnavailable } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
   maybeAutoRead,
@@ -48,7 +48,10 @@ import {
 import { SourceChips } from "./SourceChips";
 
 const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
-  ? lazy(() => import("../coach/voice/DeviceDictation").then(module => ({ default: module.DeviceDictation })))
+  ? lazy(() => import("../coach/voice/DeviceDictation").then(
+      module => ({ default: module.DeviceDictation }),
+      () => ({ default: VoiceUnavailable }),
+    ))
   : null;
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;

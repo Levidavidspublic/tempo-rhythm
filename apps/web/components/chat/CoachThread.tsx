@@ -15,8 +15,15 @@ import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
+export function VoiceUnavailable() {
+  return <p role="status">Voice is unavailable. You can still type.</p>;
+}
+
 const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
-  ? lazy(() => import("../coach/voice/DeviceVoice").then(module => ({ default: module.DeviceVoice })))
+  ? lazy(() => import("../coach/voice/DeviceVoice").then(
+      module => ({ default: module.DeviceVoice }),
+      () => ({ default: VoiceUnavailable }),
+    ))
   : null;
 
 export type CoachTools = {
