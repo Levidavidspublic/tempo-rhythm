@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help } from "../../coach-crisis/Help";
+import { usePlannerText } from "../../flow/Pages";
 import { HelpFirst } from "../../flow/JobTeam";
 import { Button, Field } from "../../flow/ui";
 import { leaveMedicine } from "../../../lib/ai/dose";
@@ -21,6 +22,7 @@ const status: Record<string, string> = {
 const channels: Record<string, string> = { app: "In Tempo", push: "Tempo and phone", mail: "Tempo and email preview" };
 
 export default function Reminders({ settings }: { settings: ReachSettings }) {
+  const draft = usePlannerText("part-reminders", "", "", { when: "", channel: "app", follow: "stop" });
   const [data, setData] = useState<Inbox>();
   const [message, say] = useState("");
   const [help, showHelp] = useState(false);
@@ -105,16 +107,16 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
           setBusy(true);
           if (await request("add", { step: fields.get("step"), due, channel: fields.get("channel"), follow: fields.get("follow"), dismissed: true })) {
             say("Reminder saved.");
-            form.reset();
+            draft.clear();
             remember(undefined);
           }
           setBusy(false);
         }}>
           <fieldset disabled={busy}>
-            <label>First small step<textarea name="step" rows={2} dir="auto" placeholder="Open the notebook" required /></label>
-            <Field label="When" name="when" type="datetime-local" required />
+            <label>First small step<textarea {...draft.description} name="step" rows={2} dir="auto" placeholder="Open the notebook" required /></label>
+            <Field {...draft.field("when")} label="When" name="when" type="datetime-local" required />
             <label>How to remind me
-              <select name="channel">
+              <select {...draft.field("channel")} name="channel">
                 <option value="app">Quiet · in Tempo</option>
                 <option value="push" disabled={!settings.browserOn}>Also on my phone</option>
                 <option value="mail">Also by email · preview only</option>
@@ -122,7 +124,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
             </label>
             {!settings.browserOn && <p>To use your phone, turn on browser messages below.</p>}
             <label>If I don’t answer
-              <select name="follow">
+              <select {...draft.field("follow")} name="follow">
                 <option value="stop">Let it go</option>
                 <option value="once">Once more in 10 minutes</option>
                 <option value="small">Try one minute of it in 10 minutes</option>

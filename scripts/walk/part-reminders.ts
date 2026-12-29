@@ -14,6 +14,12 @@ export const steps: AreaStep[] = [{
     const when = new Date(Date.now() + 3600000);
     const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000);
     await page.getByLabel("When", { exact: true }).fill(local.toISOString().slice(0, 16));
+    await flow("today");
+    await flow("notifications");
+    await expect(step).toHaveValue("Open the green notebook");
+    await page.reload();
+    await expect(step).toHaveValue("Open the green notebook");
+    await expect(page.getByLabel("When", { exact: true })).toHaveValue(local.toISOString().slice(0, 16));
     const folder = process.env.TEMPO_WALK_PICTURES;
     if (folder) await page.screenshot({ path: folder + "/reminders-" + width + ".png" });
     await page.getByRole("button", { name: "Save reminder" }).click();
