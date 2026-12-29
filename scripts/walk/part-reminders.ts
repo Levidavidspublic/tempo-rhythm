@@ -22,8 +22,11 @@ export const steps: AreaStep[] = [{
     const now = Number(item.due);
     await rows`update outreach_settings set quiet_from=(to_timestamp(${now}/1000.0) at time zone timezone + interval '2 hours')::time,
       quiet_to=(to_timestamp(${now}/1000.0) at time zone timezone + interval '3 hours')::time where user_id=${user.id}`;
-    await tick(now);
-    await tick(now);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await tick(now);
+      expect(result.status).toBe(200);
+      expect(result.data.ok).toBe(true);
+    }
     expect(await rows`select id from part_reminder_log where user_id=${user.id}`).toHaveLength(1);
     await flow("notifications");
     const article = page.getByRole("article").filter({ hasText: "Open the green notebook" }).first();
@@ -34,6 +37,9 @@ export const steps: AreaStep[] = [{
     await page.getByText("Delivery history").click();
     if (folder && width === 1280) {
       const size = page.viewportSize();
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.screenshot({ path: folder + "/reminders-1440.png" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.setViewportSize({ width: 768, height: 1024 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.locator(".tf").first().evaluate(el => el.setAttribute("dir", "rtl"));
