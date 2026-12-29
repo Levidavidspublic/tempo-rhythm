@@ -33,6 +33,8 @@ export async function tour(page: Page, width: number, folder?: string) {
 	await page.evaluate(() =>
 		document.querySelector(".tf")!.setAttribute("data-zen-theme", "dark"),
 	);
+	await expect(paper).toHaveCSS("color-scheme", "light");
+	await expect(paper).toHaveCSS("background-color", "rgb(255, 255, 255)");
 	for (const tag of ["h2", "h3"])
 		await expect(paper.locator(tag).first()).toHaveCSS(
 			"color",

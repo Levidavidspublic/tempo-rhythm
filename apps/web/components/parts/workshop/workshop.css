@@ -138,7 +138,8 @@
     color: midnightblue !important;
   }
   .wkPaper {
-    background: white;
+    color-scheme: light;
+    background: Canvas;
   }
   .wkPaper[data-kind="Slides"] p + p {
     break-before: page;
