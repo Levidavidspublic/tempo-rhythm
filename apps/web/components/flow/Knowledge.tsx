@@ -280,6 +280,7 @@ function Manager({ store }: { store: Store }) {
   const { choices, save } = store;
   const { domains } = choices;
   const gate = useHelpGate();
+  const nameInput = useRef<HTMLInputElement>(null);
   const [typing, setTyping] = useState(false);
   const [name, type] = useState("");
   const [editing, edit] = useState("");
@@ -350,12 +351,18 @@ function Manager({ store }: { store: Store }) {
               const next = editing
                 ? domains.map((d) => (d.id === editing ? { ...d, name, color } : d))
                 : [...domains, { id: uuid(), name, color, paused: false }];
-              if (await save({ ...choices, domains: next })) reset();
+              const form = e.currentTarget;
+              if (await save({ ...choices, domains: next })) {
+                if (form.contains(document.activeElement)) nameInput.current?.focus();
+                reset();
+              }
             }}
           >
             <Field
               label="Domain name"
               name="domainName"
+              ref={nameInput}
+              readOnly={store.busy}
               maxLength={100}
               required
               value={name}
@@ -463,7 +470,16 @@ function Library({ store }: { store: Store }) {
     pick("");
     turn(0);
   }
+  const heading = useRef<HTMLHeadingElement>(null);
+  const following = useRef("");
+  useEffect(() => {
+    if (following.current === item?.key) {
+      following.current = "";
+      heading.current?.focus();
+    }
+  }, [item?.key]);
   function follow(key: string) {
+    following.current = key;
     ask("");
     choose("all");
     const index = Array.from(things.values())
@@ -535,7 +551,7 @@ function Library({ store }: { store: Store }) {
       ) : (
         <>
           <div className={list ? "" : "branches"}>
-            <h3>
+            <h3 ref={heading} tabIndex={-1}>
               {item.title} · {item.kind}
               {item.open ? " · Open" : ""}
             </h3>
@@ -697,7 +713,15 @@ export function Knowledge({ store, children }: { store: Store; children: ReactNo
               {error} <Button onClick={reload}>Reload domains</Button>
             </p>
           )}
-          <fieldset disabled={busy}>
+          <fieldset
+            aria-busy={busy}
+            onClickCapture={(event) => {
+              if (busy) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+          >
             {choices.domains.length > 0 && (
               <Select
                 label="Domain"
@@ -729,11 +753,11 @@ export function Knowledge({ store, children }: { store: Store; children: ReactNo
           </fieldset>
         </section>
       )}
-      {tab === "search" && (
+      <div style={{ display: tab === "search" ? "contents" : "none" }}>
         <TaskDomains.Provider value={store}>
           <Context.Provider value={{ ...view, rows: filtered }}>{children}</Context.Provider>
         </TaskDomains.Provider>
-      )}
+      </div>
     </>
   );
 }
