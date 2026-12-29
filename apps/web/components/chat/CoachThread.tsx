@@ -16,9 +16,9 @@ import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
-const DeviceVoice = lazy(async () => ({
+const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1" || process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1" ? lazy(async () => ({
   default: (await import("../coach/voice/DeviceVoice")).DeviceVoice,
-}));
+})) : null;
 
 export type CoachTools = {
   storageKey: string;
@@ -259,7 +259,7 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
-            {panel === "voice" && voice && (
+            {panel === "voice" && voice && DeviceVoice && (
               <Suspense fallback={null}>
                 {/* The voice tools supply the guide slot when device voice is enabled. */}
                 {!voiceEnabled && avatars && !crisis(input, []) && <div><div data-voice-guides /></div>}
