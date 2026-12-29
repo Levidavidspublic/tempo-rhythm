@@ -4,6 +4,7 @@ import type { Row } from "../../insforge/flow/contract";
 export const minute = 60_000;
 export type Session = {
   timer: Timer;
+  journal?: { before: string[]; after: string[]; steps: number; notes: number };
   goal: string;
   steps: string[];
   notes: string[];
@@ -40,9 +41,11 @@ export function resume(s: Session, now: number, slot: number): Session {
 // Single-line fields cannot introduce a fenced task or a second footer.
 export function entry(s: Session, result?: string) {
   const { startedAt, pausedAt, pausedMs } = s.timer;
-  const lines = [s.goal, ...s.steps.map(step => "Step: " + step), ...s.notes.map(note => "Note: " + note)];
-  if (result !== undefined) return [...lines, "", result].join("\n");
-  return [...lines, `Focus · ${s.minutes} min · ${s.every} · ${+s.quiet} · ${s.answered} · ${startedAt} · ${pausedAt ?? 0} · ${pausedMs}`].join("\n");
+  const { before, after, steps, notes } = s.journal ?? { before: [s.goal], after: [], steps: 0, notes: 0 };
+  const lines = [...before, ...s.steps.slice(steps).map(step => "Step: " + step),
+    ...s.notes.slice(notes).map(note => "Note: " + note)];
+  if (result !== undefined) return [...lines, ...after, "", result].join("\n");
+  return [...lines, `Focus · ${s.minutes} min · ${s.every} · ${+s.quiet} · ${s.answered} · ${startedAt} · ${pausedAt ?? 0} · ${pausedMs}`, ...after].join("\n");
 }
 
 export function restore(note: Pick<Row<"notes">, "body" | "pageType" | "title">): Session | undefined {
@@ -66,4 +69,23 @@ export function restore(note: Pick<Row<"notes">, "body" | "pageType" | "title">)
   s.timer.pausedMs = pausedMs;
   // A hand-edited page remains a page. Never rewrite unrecognised text.
   return entry(s) === note.body ? s : undefined;
+}
+
+// Keep Journal prose in place. Validate the timer with the same strict parser,
+// then append only newly written steps and notes when the session changes.
+export function restoreJournal(note: Parameters<typeof restore>[0]): Session | undefined {
+  if (note.pageType !== "journal" || !note.title.startsWith("Work beside me · ")) return;
+  const exact = restore(note);
+  if (exact) return exact;
+  const lines = note.body.split("\n");
+  const index = lines.findIndex(line => line.startsWith("Focus · "));
+  if (index < 2 || index !== lines.findLastIndex(line => line.startsWith("Focus · "))) return;
+  const before = lines.slice(0, index);
+  const fields = before.slice(1);
+  const body = [before[0], ...fields.filter(line => line.startsWith("Step: ")),
+    ...fields.filter(line => line.startsWith("Note: ")), lines[index]].join("\n");
+  const s = restore({ ...note, body });
+  if (!s) return;
+  s.journal = { before, after: lines.slice(index + 1), steps: s.steps.length, notes: s.notes.length };
+  return s;
 }

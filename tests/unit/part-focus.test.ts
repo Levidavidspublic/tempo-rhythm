@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { begin, entry, minute, phase, restore, resume } from "../../apps/web/lib/parts/focus/session";
+import { begin, entry, minute, phase, restore, restoreJournal, resume } from "../../apps/web/lib/parts/focus/session";
 
 const session = () => begin("Read", "Open  ספר", 25, 10, false, 1000);
 const page = (body: string) => ({ body, title: "Work beside me · Tuesday", pageType: "journal" as const });
@@ -38,4 +38,20 @@ test("edited or finished journal entries stay out of the timer", () => {
   expect(restore(page(entry(s) + "\nAnother line"))).toBeUndefined();
   expect(restore(page(entry(s).replace("10 ·", "0 ·")))).toBeUndefined();
   expect(restore({ ...page(entry(s)), pageType: "plain" })).toBeUndefined();
+});
+
+test("Journal additions survive a break, reopen and wrap-up without rewriting the page", () => {
+  const body = entry(session()).replace("Step:", "  extra words  \n\nStep:") + "\nעוד שורה\n";
+  const active = restoreJournal(page(body))!;
+  expect(entry(active)).toBe(body);
+  active.timer.pausedAt = 31000;
+  active.notes.push("Keep reading");
+  const reopened = restoreJournal(page(entry(active)))!;
+  expect(reopened.timer.pausedAt).toBe(31000);
+  expect(reopened.notes).toEqual(["Keep reading"]);
+  const done = entry(reopened, "Done");
+  expect(done).toBe("Read\n  extra words  \n\nStep: Open  ספר\nNote: Keep reading\nעוד שורה\n\n\nDone");
+  expect(restoreJournal(page(done))).toBeUndefined();
+  expect(restoreJournal(page(body.replace("10 ·", "0 ·")))).toBeUndefined();
+  expect(restoreJournal({ ...page(body), pageType: "plain" })).toBeUndefined();
 });

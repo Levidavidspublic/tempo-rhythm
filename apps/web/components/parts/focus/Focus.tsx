@@ -7,7 +7,7 @@ import { elapsed } from "../../flow/Life";
 import { Button, To, useFlow } from "../../flow/ui";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { fail, uuid, type Row } from "@/lib/insforge/flow/contract";
-import { begin, entry, phase, restore, resume, type Session } from "@/lib/parts/focus/session";
+import { begin, entry, phase, restoreJournal, resume, type Session } from "@/lib/parts/focus/session";
 import { Metronome, SmallWindow, softAir, Sound, type CalmSound, type Face } from "./Companion";
 import "./focus.css";
 
@@ -43,7 +43,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   const { rows, cal, client, uid, mock, create, update, run, focus, setFocus } = useFlow();
   const [saved, save] = useState<Saved | undefined>(() => {
     for (const note of rows.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt)) {
-      const session = restore(note);
+      const session = restoreJournal(note);
       if (session) return { note, session };
     }
   });
