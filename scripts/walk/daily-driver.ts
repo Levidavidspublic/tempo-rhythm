@@ -70,3 +70,31 @@ daily.push({
     assert.equal((await rows`select id from tasks where user_id=${user.id} and title like 'Studio %' and deleted_at is null`).length, 6);
   },
 });
+
+daily.push({
+  name: "undo and drop through tomorrow and the coach",
+  async run({ flow, rows, user, page, button, api }) {
+    await flow("tasks");
+    const drop = async () => {
+      await button("Studio 3").click();
+      await button("Drop task").click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect.poll(async () => (await rows`select deleted_at from tasks where user_id=${user.id} and title='Studio 3'`)[0].deleted_at).not.toBeNull();
+      await expect(button("Studio 3")).toHaveCount(0);
+    };
+    await drop();
+    await page.locator(".undo").getByRole("button", { name: "Undo" }).click();
+    await drop();
+    await flow("today");
+    await button("Choose today’s tasks").click();
+    await expect(page.getByRole("dialog")).not.toContainText("Studio 3");
+    await button("Save priorities").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const [day] = await rows`select (local_date+1)::text as tomorrow from day_plans where user_id=${user.id} order by updated_at desc limit 1`;
+    const next = await api("today", "open_day", { date: day.tomorrow });
+    assert.equal(next.status, 200);
+    assert(!JSON.stringify(next.data.tasks).includes("Studio 3"));
+    const [coach] = await rows`select public.flow_coach(${user.id},'open_tasks','{}') as context`;
+    assert(!JSON.stringify(coach.context).includes("Studio 3"));
+  },
+});
