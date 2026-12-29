@@ -3,6 +3,25 @@ import type { AreaStep } from "../tempo-walk";
 
 export const steps: AreaStep[] = [
   {
+    name: "first feedback tap offline keeps the unfinished Study card",
+    async run({ page, flow }) {
+      await flow("study");
+      const question = page.getByRole("textbox", { name: "Question" });
+      const launch = page.locator(".feedback-launch");
+      await launch.waitFor();
+      await question.fill("Where did I leave off?");
+      await page.context().setOffline(true);
+      try {
+        await launch.click();
+        await expect(page.locator("#feedback-note")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(question).toHaveValue("Where did I leave off?");
+      } finally {
+        await page.context().setOffline(false);
+      }
+    },
+  },
+  {
     name: "help, offline feedback and reply",
     async run({ page, flow, rows, user, width }) {
       await flow("today");
