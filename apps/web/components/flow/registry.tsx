@@ -267,9 +267,11 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
         </Button>
       )}
       {record.open && <CoachTarget key={"coach:" + record.key} task={record} pages={pages} />}
-      {record.kind !== "task" && tasks.length > 0 && (
+      {record.kind !== "task" && tasks.length > 0 ? (
         <PageStep key={"step:" + record.key} page={record} tasks={tasks} />
-      )}
+      ) : !record.open && coachGuard(record.title, record.text) === "help" ? (
+        <Help />
+      ) : null}
       {index.records.size > 1 && (
         <PathFinder key={"path:" + origin} index={index} origin={origin} items={items} follow={follow} />
       )}
@@ -290,22 +292,45 @@ function PathFinder({
   follow: (key: string) => void;
 }) {
   const [end, choose] = useState("");
-  const destination = index.records.get(end);
-  const steps = useMemo(() => index.pathBetween(origin, end), [index, origin, end]);
+  const [tasksOnly, filter] = useState(false);
+  const [expanded, expand] = useState(false);
+  const routes = useMemo(() => expanded ? index.routesFrom(origin) : null, [expanded, index, origin]);
+  const tasks = routes?.openTasks ?? [];
+  const destinations = tasksOnly
+    ? Object.fromEntries(tasks.map(({ item, distance }) => [
+        item.key,
+        item.title + " · " + distance + (distance === 1 ? " link" : " links"),
+      ]))
+    : Object.fromEntries(Object.entries(items).filter(([key]) => key !== origin));
+  const destination = Object.hasOwn(destinations, end) ? index.records.get(end) : undefined;
+  const steps = destination && routes ? routes.pathTo(end) : [];
   return (
-    <details style={{ marginBlock: 12 }}>
+    <details style={{ marginBlock: 12 }} onToggle={(event) => expand(event.currentTarget.open)}>
       <summary style={{ cursor: "pointer", paddingBlock: 10 }}>Find a path</summary>
+      <div className="line">
+        <Button
+          aria-pressed={tasksOnly}
+          onClick={() => {
+            filter(!tasksOnly);
+            choose("");
+          }}
+        >
+          Reachable open tasks only
+        </Button>
+      </div>
       <Select
         label="Destination"
-        items={{
-          none: "Choose another task or page",
-          ...Object.fromEntries(Object.entries(items).filter(([key]) => key !== origin)),
-        }}
+        disabled={tasksOnly && !tasks.length}
+        items={{ none: tasksOnly ? "Choose an open task" : "Choose another task or page", ...destinations }}
         value={destination?.key ?? "none"}
         onChange={(event) => choose(event.target.value === "none" ? "" : event.target.value)}
       />
       <output style={{ display: "block", marginBlock: 8 }} aria-atomic="true">
-        {!end
+        {tasksOnly && !tasks.length
+          ? "No open tasks reachable here. Turn off the filter or change Search."
+          : tasksOnly && !end
+          ? "Open tasks are listed nearest first. Choose one to see its path."
+          : !end
           ? "Follow saved links within these results."
           : !destination
             ? "Destination no longer in these results."
@@ -435,6 +460,7 @@ function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: strin
 function PageStep({ page, tasks }: { page: Match["item"]; tasks: Match[] }) {
   const [key, choose] = useState("");
   const task = tasks.find(({ item }) => item.key === key)?.item;
+  const urgent = !task && coachGuard(page.title, page.text) === "help";
   return (
     <section aria-label="Local coach" style={{ marginBlock: 12 }}>
       <Select
@@ -446,7 +472,11 @@ function PageStep({ page, tasks }: { page: Match["item"]; tasks: Match[] }) {
         value={task?.key ?? "none"}
         onChange={(event) => choose(event.target.value)}
       />
+      {urgent && <Help />}
       {task && <LocalStep key={task.key} task={task} page={page} />}
+      {!task && !urgent && key && key !== "none" && (
+        <output>Task no longer linked. Choose another open task.</output>
+      )}
     </section>
   );
 }
@@ -481,6 +511,8 @@ function CoachTarget({ task, pages }: { task: Match["item"]; pages: Match[] }) {
 function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }) {
   const [state, set] = useState<"idle" | "busy" | "help" | "medicine" | "error" | "done">("idle");
   const [answer, save] = useState("");
+  const [second, advance] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const guard = useMemo(
     () => coachGuard(task.title, task.text, page),
     [task.title, task.text, page]
@@ -493,15 +525,16 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
       </output>
     );
   const target = page ?? task;
-  async function preview() {
+  async function preview(next = false) {
     if (state === "busy") return;
-    if (state === "done") {
+    if (state === "done" && !next) {
       set("idle");
       return;
     }
+    advance(next);
     set("busy");
     try {
-      const result = await domainStep(!!page);
+      const result = await domainStep(!!page, undefined, next);
       save(result.firstStep + " " + aboutMinutes(result.minutes));
       set("done");
     } catch (error) {
@@ -512,7 +545,8 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
   return (
     <>
       <Button
-        onClick={preview}
+        ref={toggle}
+        onClick={() => preview(state === "error" && second)}
         aria-expanded={state === "done"}
         aria-busy={state === "busy"}
         aria-disabled={state === "busy"}
@@ -528,6 +562,17 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
         {state === "error" && "Could not prepare a step."}
         {state === "done" && answer}
       </output>
+      {state === "done" && !second && (
+        <Button
+          className="link"
+          onClick={() => {
+            toggle.current?.focus();
+            void preview(true);
+          }}
+        >
+          Next local step
+        </Button>
+      )}
       {state === "done" && target.screen && (
         <To screen={target.screen} id={target.id} className="link">
           Open <bdi>{target.title}</bdi>
