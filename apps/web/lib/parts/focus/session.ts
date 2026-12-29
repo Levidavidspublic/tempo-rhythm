@@ -24,7 +24,7 @@ export function begin(goal: string, step: string, minutes: number, every: number
 // A wake-up crosses any number of boundaries but offers only one check-in.
 export function phase(s: Session, elapsedMs: number) {
   const remaining = Math.max(0, s.minutes * minute - elapsedMs);
-  const slot = Math.floor(elapsedMs / (s.every * minute));
+  const slot = Math.floor(Math.min(elapsedMs, s.minutes * minute) / (s.every * minute));
   const state = !remaining || s.timer.stopped ? "end" : s.timer.pausedAt !== null ? "break"
     : !s.quiet && slot > s.answered ? "check" : "work";
   return { remaining, slot, state };
@@ -78,8 +78,9 @@ export function restoreJournal(note: Parameters<typeof restore>[0]): Session | u
   const exact = restore(note);
   if (exact) return exact;
   const lines = note.body.split("\n");
-  const index = lines.findIndex(line => line.startsWith("Focus · "));
-  if (index < 2 || index !== lines.findLastIndex(line => line.startsWith("Focus · "))) return;
+  const isFooter = (line: string) => /^Focus · \d+ min(?: · \d+){6}$/.test(line);
+  const index = lines.findIndex(isFooter);
+  if (index < 2 || index !== lines.findLastIndex(isFooter)) return;
   const before = lines.slice(0, index);
   const first = before.findIndex(line => line.trim());
   if (first < 0) return;

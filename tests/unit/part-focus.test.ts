@@ -63,3 +63,22 @@ test("leading blank Journal lines survive reopening and finishing", () => {
   expect(entry(active)).toBe(body);
   expect(entry(active, "Done")).toBe("\n  \n" + entry(session(), "Done"));
 });
+
+test("a smaller step submitted after expiry reopens for wrap-up", () => {
+  const s = begin("Read", "Open book", 1, 1, false, 1000);
+  const late = phase(s, 2 * minute);
+  const changed = resume(s, 1000 + 2 * minute, late.slot);
+  changed.steps.push("Find page 8");
+  const saved = restoreJournal(page(entry(changed)))!;
+  expect(saved?.steps).toEqual(changed.steps);
+  expect(phase(saved, 2 * minute).state).toBe("end");
+});
+
+test("Journal prose and a Focus-prefixed goal are distinct from the timer footer", () => {
+  const s = begin("Focus · Read a chapter", "Open book", 5, 1, false, 1000);
+  const body = entry(s) + "\nFocus · Remember this";
+  const saved = restoreJournal(page(body))!;
+  expect(saved?.goal).toBe(s.goal);
+  expect(entry(saved)).toBe(body);
+  expect(restoreJournal(page(body + "\n" + entry(s).split("\n").at(-1)))).toBeUndefined();
+});
