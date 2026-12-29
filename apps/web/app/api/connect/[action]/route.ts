@@ -1,11 +1,57 @@
 import type { NextRequest } from "next/server";
 import { GONE_HEADER } from "@/lib/access/client";
 import { goneRoute } from "@/lib/access/delete";
-import { connect } from "@/lib/server/ops/connect";
+import { connect, owner, reply, rpc } from "@/lib/server/ops/connect";
+import { enabled } from "@/lib/server/ops/crew";
+import { readBodyLimited } from "@/lib/server/read-body";
+import { z } from "zod";
+
+const journal = z.strictObject({
+  op: z.literal("crew"),
+  command: z.union([
+    z.strictObject({ op: z.literal("list"), before: z.uuid().optional() }),
+    z.strictObject({ op: z.literal("restrict"), id: z.uuid() }),
+  ]),
+});
+
+async function history(request: NextRequest) {
+  if (!enabled()) return reply({}, 404);
+  const h = request.headers;
+  if (
+    h.has("authorization") ||
+    h.get("x-tempo-session") !== "1" ||
+    (h.has("sec-fetch-site") && h.get("sec-fetch-site") !== "same-origin") ||
+    h.get("content-type") !== "application/json"
+  ) return reply({}, 403);
+  try {
+    const u = await owner(request);
+    if (!u) return reply({}, 403);
+    const raw = await readBodyLimited(request, 1024);
+    if (raw === null) return reply({}, 413);
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return reply({}, 400);
+    }
+    const a = journal.safeParse(value).data?.command;
+    if (!a) return reply({}, 400);
+    const out = await rpc("crew_history", {
+      u,
+      before_id: a.op === "list" ? a.before ?? null : null,
+      restrict_id: a.op === "restrict" ? a.id : null,
+    });
+    return reply(out, typeof out.status === "number" ? out.status : 200);
+  } catch {
+    return reply({}, 503);
+  }
+}
 
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string }> }) {
   const { action } = await context.params;
   // Was this account deleted? Whoever asks has no session any more, and this is an address the proxy opens without one.
   if (action === "tokens" && request.headers.has(GONE_HEADER)) return goneRoute(request);
+  if (action === "agents" && request.headers.get("x-tempo-journal") === "1")
+    return history(request);
   return connect(request, action);
 }
