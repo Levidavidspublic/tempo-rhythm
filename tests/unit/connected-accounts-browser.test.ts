@@ -1,3 +1,6 @@
+import { accounts } from "../../apps/web/lib/server/ops/accounts";
+import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
+import { encryptSecret, loadConnectionsKey, secretAad } from "../../convex/lib/connections/crypto";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "@playwright/test";
 import { join } from "node:path";
@@ -206,5 +209,82 @@ test("empty reads and long literal titles stay readable and inert in narrow layo
     expect(await result.locator("*").count()).toBe(0);
     expect(await page.getByRole("region").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(calls).toEqual(Array(2).fill({ op: "call", tool: "read", service: "todoist", account: "Books" }));
+  } finally { await page.close(); }
+}, 15000);
+
+// Exercise the real account operation between the browser and a local Executor.
+// Only the grant store, its clock and provider transport are simulated.
+test("expired approval sends nothing and fresh keyboard approval delivers the exact title once", async () => {
+  const resource = "https://executor.example.org/api";
+  const env = {
+    EXECUTOR_API_URL: resource,
+    TEMPO_EXECUTOR_ENABLED: "true",
+    TEMPO_EXECUTOR_APPS: JSON.stringify({ todoist: "app_tasks" }),
+    TEMPO_CONNECTIONS_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64"),
+    SITE_URL: "https://tempo.example.org",
+  };
+  const key = await loadConnectionsKey(env);
+  if (!key) throw Error();
+  const user = "gardener";
+  const grant = {
+    id: crypto.randomUUID(),
+    sealed: await encryptSecret(key, JSON.stringify({
+      resource, tokens: { accessToken: crypto.randomUUID() },
+    }), secretAad(user, "grant")),
+  };
+  let now = 0;
+  let approval: { digest: unknown; deadline: number } | undefined;
+  const db: Rpc = async (name, { u, op, a }) => {
+    if (name === "executor_cleanup") return {};
+    if (name !== "connected_accounts" || u !== user) throw Error();
+    if (op === "read") return grant;
+    const { id, digest } = a as Input;
+    if (id !== grant.id) throw Error();
+    if (op === "prepare") approval = { digest, deadline: now + 120000 };
+    else if (op === "approve") {
+      if (!approval || approval.digest !== digest || now >= approval.deadline) throw Error();
+      approval = undefined;
+    } else if (op !== "used") throw Error();
+    return {};
+  };
+  const writes: unknown[] = [];
+  const send = async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/accounts/user/service")) return Response.json({
+      scope: "user", cardinality: "many",
+      accounts: service.accounts.map(({ name }) => ({
+        linked: true, account: { id: "acc_" + name, label: name },
+      })),
+    });
+    if (!url.endsWith("/tools/call") || init?.method !== "POST") throw Error();
+    writes.push(JSON.parse(String(init.body)));
+    return Response.json({});
+  };
+  const page = await mount(768, command => accounts(user, command, db, { env, send }).catch(() => null));
+  const title = "  水   café e\u0301 & <mint> 🌱  ";
+  const review = async () => {
+    page.once("dialog", dialog => dialog.accept(title));
+    await button(page, "Add task").last().press("Enter");
+    await page.waitForSelector('[role="alert"]:focus');
+    expect(await page.getByRole("alert").locator("bdi").textContent()).toBe(
+      "Todoist · Books\nAdd this task?\n" + title,
+    );
+    await page.keyboard.press("Tab");
+    expect(await button(page, "Yes, allow once").evaluate(el => el === document.activeElement)).toBe(true);
+  };
+  try {
+    await review();
+    now += 120000;
+    await page.keyboard.press("Space");
+    await page.getByText("Couldn’t verify the result. Refresh before trying again.").waitFor();
+    expect(writes).toEqual([]);
+    await button(page, "Refresh accounts").press("Enter");
+    await page.waitForSelector("fieldset:enabled");
+    await review();
+    await page.keyboard.press("Enter");
+    await page.getByText("Call completed.").waitFor();
+    expect(writes).toEqual([{
+      tool: "addTask", kind: "mutation", input: { accountId: "acc_Books", input: { text: title } },
+    }]);
+    expect(approval).toBeUndefined();
   } finally { await page.close(); }
 }, 15000);
