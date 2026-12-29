@@ -30,24 +30,28 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">)
   // Expand one neighbourhood on demand. A popular page never creates a
   // quadratic table of record pairs. Direct links take precedence.
   function related(key: string) {
-    const result = new Map<string, string>();
+    const result = new Map<string, { reason: string; via?: string }>();
     const direct = links.get(key) ?? [];
     for (const edge of direct) {
-      if (records.has(edge.key)) result.set(edge.key, edge.why);
+      if (records.has(edge.key)) result.set(edge.key, { reason: edge.why });
     }
-    const directCount = result.size;
     for (const edge of direct) {
       const via = things.get(edge.key);
       if (!via || !["note", "project", "notebook", "source", "task"].includes(via.kind)) continue;
       for (const other of links.get(edge.key) ?? []) {
         if (other.key === key || result.has(other.key) || !records.has(other.key)) continue;
-        result.set(other.key, "Connected through " + via.kind + " · " + via.title);
+        result.set(other.key, {
+          reason: "Connected through " + via.kind + " · " + via.title,
+          via: edge.key,
+        });
       }
     }
-    return Array.from(result, ([id, reason], i) => ({
+    return Array.from(result, ([id, { reason, via }]) => ({
       item: records.get(id)!,
       reason,
-      direct: i < directCount,
+      direct: via === undefined,
+      // Source and notebook labels explain a path but are not openable records.
+      via: via ? records.get(via) : undefined,
     }));
   }
   const records = new Map(

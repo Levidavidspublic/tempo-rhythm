@@ -103,3 +103,26 @@ test("local coach checks both task fields for help before offering an action", (
   expect(coachGuard("Notes", "I want to kill myself")).toBe("help");
   expect(coachGuard("How much ibuprofen should I take?")).toBe("medicine");
 });
+
+test("only visible intermediate records are navigable, never labels or hidden pages", () => {
+  const tasks = [task("cut", "[[Pattern]]"), task("fold", "[[Pattern]]")];
+  const notes = [note("a", "Pattern", "Source: Book"), note("b", "Paper", "Source: Book")];
+  const index = relationships({ tasks, notes });
+  const path = index.related("task:cut").find(({ item }) => item.key === "task:fold");
+  expect(path?.via?.key).toBe("note:a");
+  expect(path?.direct).toBe(false);
+  const label = index.related("note:a").find(({ item }) => item.key === "note:b");
+  expect(label?.reason).toBe("Connected through source · Book");
+  expect(label?.direct).toBe(false);
+  expect(label?.via).toBeUndefined();
+  expect(relationships({ tasks, notes: [notes[1]] }).related("task:cut")).toEqual([]);
+});
+
+test("a direct task path wins even with a shared page and an indirect parent path", () => {
+  const tasks = [task("cut", "[[Pattern]]"), { ...task("fold", "[[Pattern]]"), parentTaskId: "cut" }];
+  const index = relationships({ tasks, notes: [note("a", "Pattern")] });
+  const links = index.related("task:cut").filter(({ item }) => item.key === "task:fold");
+  expect(links).toHaveLength(1);
+  expect(links[0].direct).toBe(true);
+  expect(links[0].via).toBeUndefined();
+});
