@@ -1,4 +1,4 @@
-import { build as bundleBrowser } from "bun";
+import { spawnSync } from "bun";
 import { expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
 import { launchChrome } from "../../../../../tests/unit/launch-chrome";
@@ -9,26 +9,29 @@ type Bench = Window &
 
 // TEMPO_AVATAR_MEASURE=1 ../heavy bun test apps/web/components/coach/voice/portrait.test.tsx
 test("six poses and audio-driven frames on accelerated and CPU surfaces", async () => {
-  const bundle = await bundleBrowser({
-    entrypoints: [import.meta.path],
-    target: "browser",
-    plugins: [
-      {
-        name: "guide-fixture",
-        setup(build) {
-          build.onLoad({ filter: /portrait\.test\.tsx$/ }, () => ({
-            loader: "tsx",
-            contents: `
-      import * as portraits from "./Portrait";
-      import {pocketStub} from "../../../lib/voice-stubs";
-      Object.assign(window,portraits,{pocketStub});
-    `,
-          }));
-        },
-      },
+  // Keep the bundler out of the long-lived test process. Earlier browser
+  // suites can leave Bun with stale descriptors for imported packages.
+  const bundle = spawnSync(
+    [
+      process.execPath,
+      "--eval",
+      `
+    const result = await Bun.build({
+      entrypoints: ["./portrait.test.tsx"], target: "browser",
+      plugins: [{ name: "guide-fixture", setup(build) {
+        build.onLoad({filter: /portrait[.]test[.]tsx$/}, () => ({
+          loader: "tsx",
+          contents: 'import * as portraits from "./Portrait"; import {pocketStub} from "../../../lib/voice-stubs"; Object.assign(window, portraits, {pocketStub});'
+        }));
+      }}],
+    });
+    if (!result.success) throw Error(result.logs.join());
+    await Bun.write(Bun.stdout, result.outputs[0]);
+  `,
     ],
-  });
-  if (!bundle.success) throw Error(bundle.logs.join());
+    { cwd: import.meta.dir },
+  );
+  if (!bundle.success) throw Error(bundle.stderr.toString());
   for (const accelerated of [true, false]) {
     const browser = await launchChrome({
       args: [
@@ -58,7 +61,7 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
         r.fulfill({ contentType: "text/html", body: "<main></main>" }),
       );
       await page.goto("https://guide.invalid/");
-      await page.addScriptTag({ content: await bundle.outputs[0].text() });
+      await page.addScriptTag({ content: bundle.stdout.toString() });
       const results = await page.evaluate(async (useGPU) => {
         const host = window as unknown as Bench;
         const canvas = document.createElement("canvas");
