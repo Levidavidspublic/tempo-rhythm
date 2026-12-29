@@ -2101,3 +2101,69 @@
   .tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add > label { flex-basis: 100%; }
   .tf[data-tempo-flow][data-screen="today"] .quick-add > button[type="submit"] { margin-inline-start: auto; }
 }
+
+/* Coach. The initial invitation and writing area belong together. Once the
+   thread has messages it regains the full scrolling area. */
+.tf[data-tempo-flow] .coach-space .coach-head h1 {
+  font-size: var(--paper-title);
+  order: -2;
+}
+.tf[data-tempo-flow] .coach-space .coach-head {
+  padding-inline: 8px;
+  justify-content: space-between;
+}
+.tf[data-tempo-flow] .coach-space .coach-head button { order: 0; }
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+  box-shadow: var(--paper-lift);
+  background: var(--tp-paper);
+  backdrop-filter: none;
+  border-radius: 32px;
+}
+.tf[data-tempo-flow] .coach-space [data-component="Composer"] textarea[data-slot] {
+  border: none;
+  background: var(--tp-ground);
+  border-radius: 18px;
+  padding-inline: 16px;
+}
+.tf[data-tempo-flow] .coach-space:has(.coach-start) {
+  max-width: 46rem;
+  gap: 20px;
+}
+.tf[data-tempo-flow] .coach-scroll:has(> div:not([hidden]) > .coach-start) {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 8px;
+}
+.tf[data-tempo-flow] .coach-start p {
+  max-width: 38ch;
+  font: 500 1.55em / 1.32 var(--tp-font-serif);
+  margin: 0 0 22px;
+  text-wrap: pretty;
+}
+.tf[data-tempo-flow]:not([data-plain="true"]) .coach-start::before {
+  content: "";
+  display: block;
+  width: 44px;
+  height: 74px;
+  margin-bottom: 18px;
+  background: url("./art/tempo-wood.svg") center / contain no-repeat;
+}
+@media (min-height: 730px) and (min-width: 921px) {
+  .tf[data-tempo-flow] .coach-scroll:has(> div:not([hidden]) > .coach-start) {
+    margin-top: clamp(24px, 10vh, 118px);
+  }
+}
+@container (max-width: 480px) {
+  .tf[data-tempo-flow] .coach-space .coach-head h1 { flex-basis: 100%; }
+  .tf[data-tempo-flow] .coach-space .coach-start p { font-size: 1.22em; margin-bottom: 12px; }
+  .tf[data-tempo-flow]:not([data-plain="true"]) .coach-space .coach-start::before {
+    float: inline-start;
+    width: 32px;
+    height: 54px;
+    margin-inline-end: 14px;
+  }
+}
+@media (max-width: 920px), (max-height: 730px) {
+  .tf[data-tempo-flow] .coach-space:has(.coach-start) { height: auto; gap: 12px; }
+  .tf[data-tempo-flow] .coach-scroll:has(> div:not([hidden]) > .coach-start) { flex: none; overflow: visible; }
+}
