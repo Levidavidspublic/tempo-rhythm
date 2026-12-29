@@ -139,6 +139,13 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       const press = (key: string) => page.keyboard.press(key);
       const output = block.getByRole("status");
       switch (view) {
+        case "link":
+          await press("Enter");
+          await page.waitForURL("**/projects");
+          await reopen();
+          await focused(summary);
+          expect(writes).toBe(before);
+          return;
         case "timer":
         case "breathe":
         case "countdown":
@@ -291,6 +298,19 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       expect(JSON.parse(await field.inputValue())).toEqual(
         row.definition.blocks[1],
       );
+      // Two spellings of the same key must not silently overwrite a limit.
+      const duplicate = JSON.stringify(draft).replace('"limit":7', '"limit":1,"lim\\u0069t":7');
+      const previous = structuredClone(row);
+      await page.keyboard.press("Control+a");
+      await page.keyboard.insertText(duplicate);
+      await editor.getByRole("alert").waitFor();
+      expect(await button("Save artifact").count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await focused(summary);
+      await page.keyboard.press("Enter");
+      await tabTo(field);
+      expect(await field.inputValue()).toBe(duplicate);
+      expect(row).toEqual(previous);
       await save(12, index);
       await reopen();
       const second = layout.locator(".dash-block").nth(1);
