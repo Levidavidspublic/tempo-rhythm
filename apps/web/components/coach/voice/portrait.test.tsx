@@ -40,7 +40,7 @@ const browserFixture = `
   );
 `;
 
-function fixture() {
+function fixture(avatars = true) {
   // Keep the bundler out of the long-lived test process. Earlier browser
   // suites can leave Bun with stale descriptors for imported packages.
   const bundle = spawnSync(
@@ -50,6 +50,7 @@ function fixture() {
       `
     const result = await Bun.build({
       entrypoints: ["./portrait.test.tsx"], target: "browser",
+      define: { "process.env.NEXT_PUBLIC_TEMPO_AVATARS": ${avatars ? JSON.stringify(JSON.stringify("1")) : '"undefined"'} },
       loader: { ".css": "text" },
       plugins: [{ name: "guide-fixture", setup(build) {
         build.onLoad({filter: /portrait[.]test[.]tsx$/}, () => ({
@@ -383,7 +384,7 @@ test("each guide has a licensed Pocket preset and no preset serves more than thr
   }
 });
 
-async function openPreview(page: import("@playwright/test").Page, beforeOpen?: () => void) {
+async function openPreview(page: import("@playwright/test").Page, beforeOpen?: () => void, avatars = true) {
   page.setDefaultTimeout(8000);
   await page.route("https://guide.invalid/**", (r) =>
     r.request().method() === "POST"
@@ -393,7 +394,7 @@ async function openPreview(page: import("@playwright/test").Page, beforeOpen?: (
   await servePictures(page);
   await page.goto("https://guide.invalid/");
   await page.addStyleTag({ path: `${import.meta.dir}/portraits.css` });
-  await page.addScriptTag({ content: fixture().stdout.toString() });
+  await page.addScriptTag({ content: fixture(avatars).stdout.toString() });
   await page.evaluate(() => (window as unknown as Window & { mount(): void }).mount());
   await page.getByText("Enable preview").waitFor();
   beforeOpen?.();
@@ -432,7 +433,7 @@ test("Voice guide has two columns at 390, accessible names, pictures and keyboar
     await aron.press("ArrowDown");
     expect(await group.getByRole("radio", { name: /Juno/ }).isChecked()).toBe(true);
     await page.getByText("Done", { exact: true }).click();
-    await page.getByText("Juno · Idle").waitFor();
+    await page.getByText("Juno · Ready").waitFor();
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
   } finally {
     await browser.close();
@@ -458,7 +459,7 @@ test("the selected preset and the playing Pocket analyser reach the same Coach t
     await page.waitForFunction(() => (window as Window & { heard?: boolean }).heard);
     expect(await page.evaluate(() => (window as Window & { preset?: string }).preset)).toBe("azelma");
     await page.getByText("Interrupt").click();
-    await page.getByText("Juno · Idle").waitFor();
+    await page.getByText("Juno · Ready").waitFor();
     await page.waitForFunction(
       () => (window as Window & { monitor?: AnalyserNode }).monitor?.context.state === "closed",
     );
@@ -492,7 +493,7 @@ test("Interrupt cancels a guide sample even when the main voice is idle", async 
     await page.getByText("Marit · Speaking").waitFor();
     await page.getByText("Interrupt").click();
     expect(await page.locator("body").getAttribute("data-cancelled")).toBe("yes");
-    await page.getByText("Marit · Idle").waitFor();
+    await page.getByText("Marit · Ready").waitFor();
   } finally {
     await browser.close();
   }
@@ -586,3 +587,79 @@ test("Liora pauses when hidden, calm or reduced, and resumes on one frame loop",
     await browser.close();
   }
 });
+
+test("without the avatar switch voice preview requests no portraits", async () => {
+  const browser = await launchChrome({});
+  try {
+    const page = await browser.newPage();
+    const images: string[] = [];
+    page.on("request", r => {
+      if (r.url().includes("/portraits/")) images.push(r.url());
+    });
+    await openPreview(page, undefined, false);
+    expect(await page.locator("[data-voice-guides]").count()).toBe(0);
+    expect(images).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("choosing a guide keeps the full portrait above a two-line composer", async () => {
+  const browser = await launchChrome({});
+  try {
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
+      await openPreview(page);
+      await page.addStyleTag({ content: "main { overflow-y: auto; height: calc(100dvh - 248px) }" });
+      await page.evaluate(() => {
+        const draft = document.createElement("textarea");
+        draft.value = "first\nsecond";
+        document.body.append(draft);
+      });
+      for (const name of ["Aron", "Liora", "Tavi", "Dalia"]) {
+        await page.getByRole("radio", { name: new RegExp(name) }).check();
+        const face = page.locator("[data-voice-guides] canvas").last();
+        await face.waitFor();
+        const visible = await face.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const thread = document.querySelector("main")!.getBoundingClientRect();
+          return box.height > 0 && box.top >= thread.top && box.bottom <= thread.bottom;
+        });
+        expect({ width, name, visible }).toEqual({ width, name, visible: true });
+        expect(await page.locator("textarea").inputValue()).toBe("first\nsecond");
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+test("all four edges fade before the portrait leans", async () => {
+  const browser = await launchChrome({});
+  try {
+    const page = await browser.newPage();
+    await studio(page);
+    await page.addScriptTag({ content: fixture().stdout.toString() });
+    const cuts = await page.evaluate(async () => {
+      const host = window as unknown as Bench;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 768;
+      const c = canvas.getContext("2d", { willReadFrequently: true })!;
+      const hard = [];
+      for (const guide of host.cast) {
+        await host.loadPortrait(c, guide);
+        host.draw(c, guide, "Idle", 0, 0);
+        // At rest the art fills the central 87.5% of the square.
+        const alpha = (x: number, y: number, w: number, h: number) =>
+          c.getImageData(x, y, w, h).data.some((v, i) => i % 4 === 3 && v > 32);
+        if (alpha(48, 48, 672, 1) || alpha(48, 719, 672, 1) ||
+            alpha(48, 48, 1, 672) || alpha(719, 48, 1, 672)) hard.push(guide.name);
+      }
+      return hard;
+    });
+    expect(cuts).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
