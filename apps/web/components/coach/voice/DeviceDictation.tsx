@@ -37,21 +37,23 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
     report(message);
   }, []);
 
+  const previousDraft = useRef(draft);
   useLayoutEffect(() => {
-    cancel();
+    if (previousDraft.current !== draft) cancel();
+    previousDraft.current = draft;
     return () => { current.current?.abort(); };
   }, [draft, cancel]);
 
   useEffect(() => {
     support(!!localSpeech());
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
+    const handleEscape = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
     const hide = () => { if (document.hidden) cancel(); };
     const leave = () => cancel();
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", handleEscape);
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("blur", leave);
     return () => {
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", handleEscape);
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("blur", leave);
     };
@@ -101,9 +103,10 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
 
   if (supported === undefined) return null;
   return (
-    <section aria-label="Device dictation" style={{ fontSize: "max(18px, 1.125rem)", lineHeight: 1.5 }}>
+    <section aria-label="Device dictation" style={{ fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5 }}>
       {supported && <button type="button" className="text" style={{
-        color: "var(--tp-accent)", fontSize: "inherit", textDecoration: "underline", minHeight: 44,
+        color: "var(--tp-accent)", fontSize: "inherit", textDecoration: "underline", minHeight: 48,
+        background: "transparent", border: 0, paddingInline: 0, textUnderlineOffset: "0.24em",
       }} onClick={() => void dictate()}>{active ? "Cancel dictation" : "Dictate a sentence"}</button>}
       <output style={{ display: "block", fontSize: "inherit" }}>{supported ? message : unavailable}</output>
     </section>
