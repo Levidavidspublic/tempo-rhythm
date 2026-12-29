@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { styles } from "./styles";
 
 // Only references to Tempo data. No expressions, URLs, markup or renderer names.
 export const sources = {
@@ -97,6 +98,9 @@ export function proposedView(value: unknown): View | null {
 const definition = z.strictObject({
   name: plain(60),
   purpose: plain(150),
+  style: z.string().transform((key) =>
+    Object.hasOwn(styles, key) ? key as keyof typeof styles : "indigo"
+  ).optional(),
   layout: z.enum(["columns", "stack"]),
   blocks: z.array(block).min(1).max(12),
 });

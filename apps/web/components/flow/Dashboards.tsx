@@ -7,7 +7,7 @@ import { DashboardAccess } from "./DashboardAccess";
 import { accessWords } from "../../lib/dashboards/words";
 import { Label } from "../ui/label";
 import { ChevronLeft, ChevronRight, Copy, Sparkles, Check } from "lucide-react";
-import { useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { dayWords, gallery } from "../../lib/dashboards/words";
 import "./areas/dashboards.css";
 import { type ReactNode, useId, useEffect, useState } from "react";
@@ -224,7 +224,32 @@ export function Board({
     (b) => (libraryOn && b.settings.view) || data[b.source].length || b.kind === "needs"
   );
   return (
-    <div lang="en" className="dash-board">
+    <div lang="en" className="dash-board" data-style={board.style ?? "indigo"}>
+      <style>{`
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board:not([data-style="night"], [data-style="arcade"]) {
+          --paper: var(--tp-night-paper);
+          --wash: var(--tp-night-accent-wash);
+          --accent: var(--tp-night-accent);
+          --tp-ink: var(--tp-night-ink);
+        }
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board[data-style="ink"] {
+          --paper: var(--tp-night-ground);
+          --wash: var(--tp-night-caution-wash);
+          --accent: var(--tp-night-caution);
+        }
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board[data-style="clay"] {
+          --wash: var(--tp-night-danger-wash);
+          --accent: var(--tp-night-danger);
+        }
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board[data-style="plain"] {
+          --paper: var(--tp-night-sunken);
+          --wash: var(--tp-night-ground);
+          --accent: var(--tp-night-ink);
+        }
+        .tf .dash-gallery .dash-board .dash-block .dash-task :is(span, small) {
+          font-size: max(18px, 1rem);
+        }
+      `}</style>
       <h2 className="sr-only" aria-live="polite">
         {board.name}
       </h2>
@@ -427,7 +452,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
   const [extra, loaded] = useState<Extra>();
   const [lib, library] = useState<Library>(empty);
   const draft = usePlannerText("dashboard", "", "", {
-    selected: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "", requestId: "", attempted: "",
+    selected: "", style: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "", requestId: "", attempted: "",
   });
   const [selected, select] = useState(draft.fields.selected || "0");
   const [edit, showEdit] = useState<Edit | undefined>(() => {
@@ -435,7 +460,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     if (!f.blocks) return;
     try {
       // The text may still be incomplete. Validate the structure separately.
-      const shape = checked({ name: "Draft", purpose: "Draft", layout: f.layout, blocks: JSON.parse(f.blocks) });
+      const shape = checked({ name: "Draft", purpose: "Draft", style: f.style || undefined, layout: f.layout, blocks: JSON.parse(f.blocks) });
       if (!shape) return;
       const saved = f.saved ? JSON.parse(f.saved) : undefined;
       const proposal = f.proposal ? JSON.parse(f.proposal) : undefined;
@@ -453,7 +478,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     } else {
       const { name, purpose, layout, blocks } = next.current;
       draft.change({
-        selected, name, purpose, layout, blocks: JSON.stringify(blocks),
+        selected, style: next.current.style ?? "", name, purpose, layout, blocks: JSON.stringify(blocks),
         saved: next.saved ? JSON.stringify(next.saved) : "",
         proposal: next.proposal ? JSON.stringify(next.proposal) : "",
       });
@@ -500,7 +525,29 @@ export function Dashboards({ children }: { children: ReactNode }) {
     };
   }, [uid, client, mock, rev]);
   const saved = lib.boards.find((b) => b.id === selected);
-  const current = saved?.definition ?? templates[Number(selected)] ?? templates[0];
+  const base = saved?.definition ?? templates[Number(selected)] ?? templates[0];
+  const [preview, previewStyle] = useState<{ id: string; style: Dashboard["style"] }>();
+  const current = preview?.id === selected ? { ...base, style: preview.style } : base;
+  const style = (edit?.current ?? current).style ?? "indigo";
+  const root = useRef<HTMLDivElement>(null);
+  const changeStyle = useEffectEvent((next: Dashboard["style"]) => {
+    if (edit) set({ ...edit, current: { ...edit.current, style: next } });
+    else previewStyle({ id: selected, style: next });
+  });
+  // The gallery owns the picker. Bind only the control above this board,
+  // restoring its selection when a saved layout or unfinished draft opens.
+  useLayoutEffect(() => {
+    const picker = root.current?.closest(".dash-gallery")
+      ?.querySelector<HTMLSelectElement>(":scope > label select");
+    if (!picker) return;
+    if (picker.value !== style) {
+      picker.value = style;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    const change = () => changeStyle(picker.value as Dashboard["style"]);
+    picker.addEventListener("change", change);
+    return () => picker.removeEventListener("change", change);
+  }, [style]);
   const choices = [...templates.map((d, i) => ({ id: String(i), definition: d })), ...lib.boards];
   const index = Math.max(
     0,
@@ -541,7 +588,19 @@ export function Dashboards({ children }: { children: ReactNode }) {
       wait(false);
     }
   }
+  const pendingAdd = usePlannerText("dashboard-add", "", "", { requestId: "", attempted: "" });
   async function createCopy(definition: Dashboard): Promise<Saved> {
+    // Only an identical gallery Add is a retry. Never give its receipt to the editor.
+    if (!edit) {
+      const attempted = JSON.stringify(definition);
+      const previous = pendingAdd.fields;
+      const requestId = previous.attempted === attempted && previous.requestId
+        ? previous.requestId : crypto.randomUUID();
+      pendingAdd.change({ requestId, attempted });
+      const row = await callFlow<Saved>("dashboards", "save", { definition, requestId });
+      pendingAdd.clear();
+      return row;
+    }
     // Keep one identity through edits and reloads. A changed retry can conflict
     // only with a committed copy, so confirm that exact receipt before updating.
     const requestId = draft.fields.requestId || crypto.randomUUID();
@@ -566,7 +625,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     old?: Saved,
     reverting = false
   ) {
-    const definition = edit?.current ?? old?.definition;
+    const definition = edit?.current ?? old?.definition ?? (op === "save" ? current : undefined);
     if (!definition) return;
     const input = old ? { id: old.id, version: old.version } : {};
     const args =
@@ -588,6 +647,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
       const boards = lib.boards.filter((b) => b.id !== row.id);
       if (op !== "delete") boards.unshift(row);
       library({ ...lib, boards, pending: lib.pending.filter((p) => p.id !== edit?.proposal?.id) });
+      previewStyle(undefined);
       select(op === "delete" ? "0" : row.id);
       set(undefined);
       remember(
@@ -616,7 +676,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
   }
   if (libraryOn && browse)
     return (
-      <div className="dashboards" lang="en">
+      <div ref={root} className="dashboards" lang="en">
         <Gallery
           name={current.name}
           full={current.blocks.length >= 12}
@@ -633,7 +693,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
       </div>
     );
   return (
-    <div className="dashboards" lang="en">
+    <div ref={root} className="dashboards" lang="en">
       {saveError && <div role="alert">{saveError}</div>}
       {error && (
         <div role="alert">
@@ -672,8 +732,11 @@ export function Dashboards({ children }: { children: ReactNode }) {
               </div>
               <div className="dash-tools">
                 {libraryOn && <Button onClick={() => openGallery(true)}>Artifact gallery</Button>}
+                {!saved && (
+                  <Button className="primary" onClick={() => write("save")}>Add dashboard</Button>
+                )}
                 <Button
-                  className="primary"
+                  className={saved ? "primary" : undefined}
                   onClick={() =>
                     set({ current: { ...current, name: w.copied(current.name) }, past: [] })
                   }
