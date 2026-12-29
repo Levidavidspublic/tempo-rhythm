@@ -85,7 +85,7 @@ test("one safe line for each failure, no message or untrusted model label", asyn
     expect((await coachRoute(request(), deps, identity)).status).toBe(429);
     deps.ledger!.spentToday = async () => 0;
     deps.provider!.env = deps.env = {};
-    expect((await (await coachRoute(request(), deps, identity)).json()).error).toContain("missing");
+    expect(await (await coachRoute(request(), deps, identity)).json()).toMatchObject({ error: expect.stringContaining("missing"), retryable: false });
     deps.provider!.env = deps.env = { TEMPO_DEFAULT_MODEL: model };
     expect((await (await coachRoute(request(), deps, identity)).json()).error).toContain("switched off");
     deps.db = async () => { throw Error(text); };
@@ -230,3 +230,59 @@ test("first search excludes the newly saved conversation", async () => {
   expect(searches).toEqual([expect.objectContaining({ conversation_id: id })]);
 });
 
+test("screened first sentence arrives while the completion is still open", async () => {
+  const { deps } = setup();
+  let streaming = false;
+  let finish = () => {};
+  deps.provider!.fetch = async (_, init) => {
+    streaming = JSON.parse(String(init.body)).stream;
+    if (!streaming) return Response.json({});
+    return new Response(new ReadableStream({
+      start(controller) {
+        const send = (content: string, reason: string | null = null) =>
+          controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify({
+            choices: [{ delta: { content }, finish_reason: reason }],
+          }) + "\n\n"));
+        send("Pick a blan");
+        send("ket. ");
+        finish = () => {
+          send("Pack fruit.", "stop");
+          controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+          controller.close();
+        };
+      },
+    }), { headers: { "content-type": "text/event-stream" } });
+  };
+  const start = performance.now();
+  const res = await coachRoute(request({}, "application/x-ndjson"), { ...deps, deadlineMs: 3000 }, identity);
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  await reader.read();
+  const first = await reader.read();
+  finish();
+  expect(streaming).toBe(true);
+  expect(JSON.parse(first.value!).preview).toBe("Pick a blanket.");
+  expect(performance.now() - start).toBeLessThan(2000);
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    rest += value;
+  }
+  expect(rest).toContain('"text":"Pick a blanket. Pack fruit."');
+});
+
+test("partial streams never save or preview medicine, internal blocks or safety markers", async () => {
+  for (const content of ["Take ibuprofen.", "```tempo-memory\nPrivate.", "[[tempo:help]]", "[M1] Private."]) {
+    const { deps, calls } = setup();
+    deps.provider!.fetch = async () => new Response(
+      "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n",
+      { headers: { "content-type": "text/event-stream" } },
+    );
+    const res = await coachRoute(request({}, "application/x-ndjson"), deps, identity);
+    const frames = await res.text();
+    expect(frames).not.toContain("preview");
+    expect(frames).not.toContain(content);
+    expect(frames).toContain('"code":"provider"');
+    expect(calls).not.toContain("finish");
+  }
+});

@@ -1,4 +1,6 @@
 import type { NextRequest } from "next/server";
+import { wholeSentences } from "../ai/cut";
+import { withoutMedicine } from "../ai/dose";
 import { conversationRoute } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
@@ -9,11 +11,74 @@ import { readBodyLimited } from "./read-body";
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
-function interruptible(provider: ProviderDeps, stop: AbortSignal): ProviderDeps {
+// Adapt OpenAI-compatible SSE to the existing completion parser so usage, cutoffs,
+// final safety checks and storage still run through the same provider pipeline.
+async function completion(response: Response, asked: string, preview: (text: string) => void) {
+  if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
+    return response;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let buffer = "";
+  let content = "";
+  let reason: string | null = null;
+  let usage: unknown;
+  let shown = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 5 * 1024 * 1024) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") {
+          if (!reason) return Response.json({});
+          return Response.json({ choices: [{ message: { content }, finish_reason: reason }], usage });
+        }
+        const event = JSON.parse(data);
+        if (event.error) return Response.json({});
+        if (event.usage) usage = event.usage;
+        const choice = event.choices?.[0];
+        if (choice?.finish_reason) reason = choice.finish_reason;
+        const delta = choice?.delta?.content;
+        if (typeof delta !== "string" || !delta) continue;
+        content += delta;
+        // Only plain, complete sentences. Hold markup, citations, markers,
+        // structured output and long answers for the full parser.
+        if (content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
+        const words = wholeSentences(content);
+        if (words && words !== shown && withoutMedicine(content, { asked }) && withoutMedicine(words, { asked })) {
+          shown = words;
+          preview(words);
+        }
+      }
+    }
+  } catch {
+    // Invalid or interrupted streams are never saved as partial answers.
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+  return Response.json({});
+}
+
+function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string, preview?: (text: string) => void): ProviderDeps {
   function cancel(send: ProviderDeps["fetch"]): ProviderDeps["fetch"] {
-    return (url, init) => {
+    return async (url, init) => {
       stop.throwIfAborted();
-      return send(url, { ...init, signal: init.signal ? AbortSignal.any([stop, init.signal]) : stop });
+      const signal = init.signal ? AbortSignal.any([stop, init.signal]) : stop;
+      if (!preview || !url.endsWith("/chat/completions") || typeof init.body !== "string")
+        return send(url, { ...init, signal });
+      const body = JSON.parse(init.body);
+      if (body.response_format) return send(url, { ...init, signal });
+      const response = await send(url, { ...init, signal,
+        body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
+      });
+      return completion(response, asked, preview);
     };
   }
   return {
@@ -92,14 +157,13 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const user = u;
   const chatId = saved.id;
   const questionId = saved.question;
-  async function answer(progress: (text: string) => void) {
+  async function answer(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
       if (name === "chat_thread" && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
-        // Only the final screened answer can cross the wire, never raw model tokens or memory directives.
-        progress(String(data.assistant));
+        progress?.(String(data.assistant));
         return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
       }
       // New chats have no prior history to open, but already have a searchable question.
@@ -116,7 +180,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     try {
       stop.throwIfAborted();
       const out = await chatOp(user, a, { ...deps, db,
-        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop) });
+        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop, text, progress) });
       stop.throwIfAborted();
       if ("code" in out) {
         const code = out.code === "provider" ? reasons.find(r => plainError(new ProviderError(r)) === out.error) ?? "provider" : out.code;
@@ -128,7 +192,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
         if (code === "bad_request") error = "The service could not use this model. Choose another model and try again.";
         const status = out.code === "budget" ? 429 : out.code === "first_words" ? 409 :
           out.code === "provider" ? 502 : out.code === "unavailable" ? 503 : 400;
-        return { status, body: { ...out, error, chatId } };
+        return { status, body: { ...out, error, chatId, ...(code === "no_provider" && { retryable: false }) } };
       }
       if ("text" in out) {
         if (!out.saved) log("answer", "save");
@@ -147,7 +211,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     }
   }
   if (request.headers.get("accept") !== "application/x-ndjson") {
-    const { body, status } = await answer(() => {});
+    const { body, status } = await answer();
     return reply(body, status);
   }
   const encoder = new TextEncoder();
