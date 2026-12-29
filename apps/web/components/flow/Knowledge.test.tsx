@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Row } from "@/lib/insforge/flow/contract";
-import { graph, suggestion } from "./Knowledge";
+import { domainDraftDefaults, graph, suggestion } from "./Knowledge";
 
 function note(id: string, title: string, body = ""): Row<"notes"> {
   return { _id: id, title, body, createdAt: 1, updatedAt: 1 };
@@ -22,6 +22,10 @@ test("links are explained in both directions and unresolved references stay abse
     graph({ notes: [note("a", "One", "[[Wind]]"), note("b", "Wind"), note("c", "Wind")] }).links
       .size
   ).toBe(0);
+});
+
+test("new domain defaults match the schedule stored with existing drafts", () => {
+  expect(JSON.stringify(domainDraftDefaults)).toBe('{"name":"","editing":"","color":"Indigo"}');
 });
 
 test("suggestions leave prior assignments and paused domains alone", () => {

@@ -274,12 +274,15 @@ function options(ds: Domain[], label: string) {
   ]);
 }
 
+const defaultDomainColor: Domain["color"] = "Indigo";
+export const domainDraftDefaults = { name: "", editing: "", color: defaultDomainColor } as const;
+
 function Manager({ store }: { store: Store }) {
   const { choices, save } = store;
   const { domains } = choices;
   const gate = useHelpGate();
   const nameInput = useRef<HTMLInputElement>(null);
-  const draft = usePlannerText("domain-name", "", "", { name: "", editing: "", color: "Indigo" });
+  const draft = usePlannerText("domain-name", "", "", domainDraftDefaults);
   const { name, editing } = draft.fields;
   const color = draft.fields.color as Domain["color"];
   const warning = gate.read(name, [name], name);
