@@ -34,7 +34,7 @@ const offer = {
 const ownerCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal(["list", "stopAll"]) }),
   z.strictObject({
-    op: z.literal(["approve", "release", "cancel", "revoke"]),
+    op: z.literal(["approve", "release", "cancel", "revoke", "stopRepeat"]),
     id,
   }),
   z.strictObject({

@@ -60,6 +60,7 @@ const actions: Record<string, string> = {
   finish: "submitted a result",
   release: "approved the result",
   cancel: "stopped the job",
+  stopRepeat: "stopped a daily repeat",
   stopAll: "stopped all jobs and repeats",
   cap: "set the spending limit",
   register: "connected an agent",
@@ -458,6 +459,12 @@ export function AgentControl() {
                   ))}
                 </select>
               </label>
+              {board.projects.filter((p) => p.next_run).map((p) => (
+                <Button key={p.id} disabled={busy}
+                  onClick={() => act({ op: "stopRepeat", id: p.id })}>
+                  Stop repeat for {p.brief.project}
+                </Button>
+              ))}
               <form key={project} onSubmit={submit} onInput={() => showHelp(undefined)} className="stack">
                 <input type="hidden" name="op" value="offer" />
                 <label>

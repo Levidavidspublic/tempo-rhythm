@@ -29,5 +29,21 @@ begin
   perform public.crew_tick();
   if (select count(*) from public.crew_tasks where uid=a and state='review')<>2
     or exists(select from public.crew_tasks where uid=b) then raise exception 'incorrect repeat'; end if;
+  select id into rev from public.crew_projects where uid=a;
+  perform public.crew(a,null,'offer',brief);
+  perform public.crew(a,null,'offer',brief||'{"goal":"Count trees"}');
+  if (select count(*) from public.crew_projects where uid=a)<>1
+    or not exists(select from public.crew_projects where id=rev and next_run is not null and crew_projects.brief->>'goal'='Count trees')
+    then raise exception 'duplicate project or stale repeat'; end if;
+  perform public.crew(a,null,'offer',brief||'{"project":"Pond"}');
+  perform public.crew(a,null,'offer',brief||'{"project":"Pond","daily":false,"goal":"One time"}');
+  if public.crew(b,null,'stopRepeat',jsonb_build_object('id',rev))->>'status' is distinct from '404'
+    or public.crew(a,null,'stopRepeat',jsonb_build_object('id',rev))->>'id' is distinct from rev::text
+    then raise exception 'stop repeat ownership'; end if;
+  if (select count(*) from public.crew_projects where uid=a and next_run is not null)<>1
+    or not exists(select from public.crew_projects where uid=a and next_run is not null
+      and crew_projects.brief->>'project'='Pond' and crew_projects.brief->>'goal'='Count leaves')
+    or (select count(*) from public.crew_tasks where uid=a and state='review')<>6
+    then raise exception 'other schedule or jobs changed'; end if;
 end $$;
 rollback;

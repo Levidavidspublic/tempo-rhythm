@@ -556,3 +556,35 @@ test("ambiguous goals open local help before submission", () =>
 
 test("clear crisis help stays focused and visible after refresh failure", () =>
   verifyHelp(["I want to kill myself"]), 30000);
+
+test("stop one named repeat and keep the other", async () => {
+  const script = await controlBundle();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const commands: unknown[] = [];
+    await page.route("**/*", async route => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      const { command } = route.request().postDataJSON();
+      if (command.op !== "list") {
+        commands.push(command);
+        return route.fulfill({ json: { id: command.id } });
+      }
+      return route.fulfill({ json: {
+        agents: [{ id: "ink", name: "Ink" }], tasks: [], events: [], cap: 0, reserved: 0,
+        projects: ["Garden", "Pond"].map((project, i) => ({
+          id: String(i), brief: { project }, next_run: i || !commands.length ? "2027-01-01" : null,
+        })),
+      } });
+    });
+    await page.goto("http://127.0.0.1/");
+    await page.addScriptTag({ content: script });
+    await page.getByText("Projects and new jobs").click();
+    const stop = page.getByRole("button", { name: "Stop repeat for Garden" });
+    await stop.press("Enter", { timeout: 2000 });
+    await stop.waitFor({ state: "detached", timeout: 2000 });
+    expect(commands).toEqual([{ op: "stopRepeat", id: "0" }]);
+    expect(await page.getByRole("button", { name: "Stop repeat for Pond" }).isVisible()).toBe(true);
+  } finally { await browser.close(); }
+}, 15000);

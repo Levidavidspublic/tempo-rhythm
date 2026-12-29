@@ -25,6 +25,7 @@ create table public.crew_projects(
   uid uuid references public.crew_people on delete cascade not null,
   id uuid primary key default gen_random_uuid(), worker uuid, brief jsonb, next_run timestamptz
 );
+create unique index crew_project_name on public.crew_projects(uid,(brief->>'project'));
 alter table public.crew_people enable row level security;
 alter table public.crew_agents enable row level security;
 alter table public.crew_tasks enable row level security;
@@ -79,6 +80,9 @@ begin
       values(u,a->>'name',a->>'kind',a->>'digest',(a->>'delegate')::boolean) returning id into k;
   elsif op='cap' then
     update public.crew_people set cap=(a->>'cap')::int where uid=u;
+  elsif op='stopRepeat' then
+    update public.crew_projects set next_run=null where uid=u and id=k and next_run is not null;
+    if not found then return '{"status":404}'; end if;
   elsif op='stopAll' then
     update public.crew_tasks set state='canceled' where uid=u and state in ('review','waiting','working','return');
     update public.crew_projects set next_run=null where uid=u;
@@ -124,8 +128,12 @@ begin
       deadline:=least(t.due,now_at+make_interval(mins=>(a->>'minutes')::int));
       if k is not null then update public.crew_tasks set state='waiting' where uid=u and id=k; end if;
       if h is null and a ? 'project' then
-        insert into public.crew_projects(uid,worker,brief,next_run) values(u,dest,a,
-          case when (a->>'daily')::boolean then now_at+interval '24 hours' end);
+        insert into public.crew_projects as saved(uid,worker,brief,next_run) values(u,dest,a,
+          case when (a->>'daily')::boolean then now_at+interval '24 hours' end)
+        on conflict (uid,(brief->>'project')) do update
+          set worker=excluded.worker, brief=excluded.brief, next_run=excluded.next_run
+          -- A one-off job must not replace the scheduled job.
+          where saved.next_run is null or excluded.next_run is not null;
       end if;
       insert into public.crew_tasks(uid,parent,sender,worker,path,brief,due,nonce)
         values(u,k,me.id,dest,chain||dest,a,deadline,a->>'messageId') returning * into t;
