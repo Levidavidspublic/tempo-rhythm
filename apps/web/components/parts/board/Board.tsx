@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   memo,
   type PointerEvent,
   type Ref,
@@ -126,6 +127,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
       window.speechSynthesis.cancel();
       utterance.current = null;
     }
+    setAnimated(undefined);
     play(false);
   }, []);
   useEffect(() => {
@@ -345,6 +347,16 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
   // An urgent question needs help even before the person has circled a spot.
   const typing = (writing || explaining) && draft ? gate.read(draft) : null;
   const urgent = typing && !typing.hint;
+  // Ask checks the question and circled marks together in its submit handler.
+  // Running HelpFirst on the question alone would require a second Close.
+  const DraftGate = writing ? HelpFirst : Fragment;
+  const editor = useRef<HTMLFormElement>(null);
+  function revealHelp() {
+    editor.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+  useLayoutEffect(() => {
+    if (urgent && !warning) revealHelp();
+  }, [urgent, warning, tool]);
   const item = page.items[selected];
   const b = book.current;
   const current = b?.current() || "1";
@@ -368,7 +380,6 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
           Try saving again
         </button>
       )}
-      {urgent && !warning && <Help typing />}
       {warning && (
         <Help
           hint={warning.hint}
@@ -385,6 +396,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
             if (urgent) {
               event.preventDefault();
               event.stopPropagation();
+              revealHelp();
             }
           }}
         >
@@ -402,8 +414,9 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
             </button>
           </div>
           {(writing || explaining) && (
-            <HelpFirst>
+            <DraftGate>
               <form
+                ref={editor}
                 className={styles.row}
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -435,13 +448,16 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
                     });
                     const w = gate.read(draft, [], marks.map((m) => render(m).name).join(" "));
                     if (w) {
+                      stop();
                       warn(w);
                       return;
                     }
                     const answer = tutor.explain(draft, structuredClone(marks));
                     const reply = gate.read(answer);
-                    if (reply) warn(reply);
-                    else tell(answer);
+                    if (reply) {
+                      stop();
+                      warn(reply);
+                    } else tell(answer);
                   }
                 }}
               >
@@ -462,7 +478,8 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
                   {writing ? "Add words" : "Ask"}
                 </button>
               </form>
-            </HelpFirst>
+              {urgent && !warning && <Help typing />}
+            </DraftGate>
           )}
           {tool === "Move" && (
             <div className={styles.row}>
@@ -590,6 +607,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
                 else {
                   const w = gate.read(page.note, [], page.question);
                   if (w) {
+                    stop();
                     warn(w);
                     return;
                   }

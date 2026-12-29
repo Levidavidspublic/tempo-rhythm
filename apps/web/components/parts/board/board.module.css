@@ -44,6 +44,9 @@
   background: transparent;
   border-radius: 8px;
 }
+.board form {
+  scroll-margin-block-start: 12px;
+}
 .board input:not([type="checkbox"]) {
   flex: 1;
   min-width: 150px;
