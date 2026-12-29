@@ -29,37 +29,46 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
   const heading = useRef<HTMLHeadingElement>(null);
   const sequence = useRef(0);
 
-  const run = useCallback(async (request?: Parameters<Manage>[0]) => {
-    const current = ++sequence.current;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const next = await manage(request);
-      if (sequence.current !== current) return;
-      setState(next);
-      if (request) {
-        setNotice({
-          reconnect: "Reconnected.",
-          rotate: "Access renewed.",
-          switch: "Hub changed.",
-          forget: "Server removed from Tempo.",
-        }[request.change.op]);
+  const run = useCallback(
+    async (request?: Parameters<Manage>[0]) => {
+      const current = ++sequence.current;
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const next = await manage(request);
+        if (sequence.current !== current) return;
+        setState(next);
+        if (request) {
+          setNotice(
+            {
+              reconnect: "Reconnected.",
+              rotate: "Access renewed.",
+              switch: "Hub changed.",
+              forget: "Server removed from Tempo.",
+            }[request.change.op]
+          );
+        }
+      } catch {
+        if (sequence.current !== current) return;
+        setState(undefined);
+        setError(
+          request
+            ? "Couldn’t confirm the change. Reload to check before trying again."
+            : "Couldn’t load your hub. Check the connection and reload."
+        );
+      } finally {
+        if (sequence.current === current) setBusy(false);
       }
-    } catch {
-      if (sequence.current !== current) return;
-      setState(undefined);
-      setError(request
-        ? "Couldn’t confirm the change. Reload to check before trying again."
-        : "Couldn’t load your hub. Check the connection and reload.");
-    } finally {
-      if (sequence.current === current) setBusy(false);
-    }
-  }, [manage]);
+    },
+    [manage]
+  );
 
   useEffect(() => {
     void run();
-    return () => { sequence.current++; };
+    return () => {
+      sequence.current++;
+    };
   }, [run]);
 
   useEffect(() => {
@@ -74,68 +83,155 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
 
   function action(change: Change, label: string, detail: string) {
     return (
-      <Button type="button" variant="outline" size="touch" disabled={busy}
+      <Button
+        type="button"
+        variant="outline"
+        size="touch"
+        disabled={busy}
+        aria-label={label}
         onClick={(event) => {
           trigger.current = event.currentTarget;
           setReview({ change, label, detail });
-        }}>
-        {label}
+        }}
+      >
+        {change.op === "forget" ? "Remove server" : label}
       </Button>
     );
   }
   const other = state?.hub === "Executor" ? "ContextForge" : "Executor";
   return (
     <>
-      <section className="paper stack" aria-label="Connected accounts" aria-description="Hub access and personal servers">
-        <h2 tabIndex={-1} ref={heading}>{state?.hub ?? "Account hub"}</h2>
-        <output>{busy ? state ? "Updating access…" : "Loading account hub…" : notice}</output>
-        {error && <>
-          <p role="alert">{error}</p>
-          <Button type="button" size="touch" onClick={(event) => {
-            trigger.current = event.currentTarget;
-            void run();
-          }}>Reload hub</Button>
-        </>}
-        {state && <>
-          {state.expired && <p>Access expired. Reconnect to see your accounts.</p>}
-          <div className="line">
-            {action({ op: "reconnect" }, "Reconnect " + state.hub,
-              "Sign in again with the same identity to restore your saved servers.")}
-            {!state.expired && action({ op: "rotate" }, "Renew access",
-              "Replace this hub’s current grant. Pending approvals will expire.")}
-            {action({ op: "switch", hub: other }, "Use " + other,
-              "Accounts and servers stay with their own hub. No access is copied.")}
-          </div>
-          {!state.expired && <>
-            <div className="line"><h3>Personal MCP servers</h3>
-            <Button type="button" size="touch" variant="outline" disabled={busy} onClick={(event) => {
-              trigger.current = event.currentTarget;
-              void run();
-            }}>Refresh servers</Button></div>
-            {!state.imports.length && <p>No personal servers saved here.</p>}
-            {state.imports.map(address => <div key={address} className="line">
-              {action({ op: "forget", address }, "Remove " + address,
-                "Remove this server from Tempo only. The account stays with the provider.")}
-            </div>)}
-          </>}
-          {review && <dialog ref={dialog} aria-labelledby="hub-question" aria-describedby="hub-detail"
-            style={{ margin: "auto", maxWidth: "min(90vw, 32rem)", color: "inherit", background: "var(--tp-paper)", border: 0 }}
-            onCancel={() => setReview(undefined)}>
-            <div className="stack">
-              <h3 id="hub-question"><bdi>{review.label}?</bdi></h3>
-              <p id="hub-detail">{review.detail}</p>
-              <div className="line">
-                <Button type="button" size="touch" variant="outline" onClick={() => setReview(undefined)}>Cancel</Button>
-                <Button type="button" size="touch" onClick={() => {
-                  setReview(undefined);
-                  void run({ revision: state.revision, change: review.change });
-                }}>Confirm</Button>
-              </div>
+      <section
+        className="paper stack"
+        aria-label="Connected accounts"
+        aria-labelledby="account-hub-heading"
+      >
+        <h2 id="account-hub-heading" tabIndex={-1} ref={heading}>
+          {state?.hub ?? "Account hub"}
+        </h2>
+        <output>{busy ? (state ? "Updating access…" : "Loading account hub…") : notice}</output>
+        {error && (
+          <>
+            <p role="alert">{error}</p>
+            <Button
+              type="button"
+              size="touch"
+              onClick={(event) => {
+                trigger.current = event.currentTarget;
+                void run();
+              }}
+            >
+              Reload hub
+            </Button>
+          </>
+        )}
+        {state && (
+          <>
+            {state.expired && <p>Access expired. Reconnect to see your accounts.</p>}
+            <div className="line">
+              {action(
+                { op: "reconnect" },
+                `Reconnect ${state.hub}`,
+                "Sign in again with the same identity to restore your saved servers."
+              )}
+              {!state.expired &&
+                action(
+                  { op: "rotate" },
+                  "Renew access",
+                  "Replace this hub’s current grant. Pending approvals will expire."
+                )}
+              {action(
+                { op: "switch", hub: other },
+                `Use ${other}`,
+                "Accounts and servers stay with their own hub. No access is copied."
+              )}
             </div>
-          </dialog>}
-        </>}
+            {!state.expired && (
+              <>
+                <div className="line">
+                  <h3>Personal MCP servers</h3>
+                  <Button
+                    type="button"
+                    size="touch"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={(event) => {
+                      trigger.current = event.currentTarget;
+                      void run();
+                    }}
+                  >
+                    Refresh servers
+                  </Button>
+                </div>
+                {!state.imports.length && <p>No personal servers saved here.</p>}
+                {state.imports.map((address) => (
+                  <div key={address} className="line">
+                    <bdi>{address}</bdi>
+                    {action(
+                      { op: "forget", address },
+                      `Remove server ${address}`,
+                      "Remove this server from Tempo only. The account stays with the provider."
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+            {review && (
+              <dialog
+                ref={dialog}
+                aria-labelledby="hub-question"
+                aria-describedby={
+                  review.change.op === "forget" ? "hub-address hub-detail" : "hub-detail"
+                }
+                style={{
+                  margin: "auto",
+                  boxSizing: "border-box",
+                  maxWidth: "min(90vw, 32rem)",
+                  color: "inherit",
+                  background: "var(--tp-paper)",
+                  border: 0,
+                }}
+                onCancel={() => setReview(undefined)}
+              >
+                <div className="stack">
+                  <h3 id="hub-question">
+                    {review.change.op === "forget" ? "Remove server?" : <bdi>{review.label}?</bdi>}
+                  </h3>
+                  {review.change.op === "forget" && (
+                    <bdi id="hub-address">{review.change.address}</bdi>
+                  )}
+                  <p id="hub-detail">{review.detail}</p>
+                  <div className="line">
+                    <Button
+                      type="button"
+                      size="touch"
+                      variant="outline"
+                      onClick={() => setReview(undefined)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="touch"
+                      onClick={() => {
+                        setReview(undefined);
+                        void run({ revision: state.revision, change: review.change });
+                      }}
+                    >
+                      Confirm
+                    </Button>
+                  </div>
+                </div>
+              </dialog>
+            )}
+          </>
+        )}
       </section>
-      {state && !state.expired && <div inert={busy} key={state.revision}>{children}</div>}
+      {state && !state.expired && (
+        <div inert={busy} key={state.revision}>
+          {children}
+        </div>
+      )}
     </>
   );
 }
