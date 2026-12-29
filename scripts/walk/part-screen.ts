@@ -27,6 +27,52 @@ const build = await Bun.build({
   ],
 });
 if (!build.success) throw new AggregateError(build.logs);
+// Run with xvfb-run -a bun scripts/walk/part-screen.ts --real-tab on Linux.
+// Only the picker is automated. Let Chrome manage the actual tab visibility.
+if (process.argv.includes("--real-tab")) {
+  const chrome = await chromium.launch({
+    headless: false,
+    args: ["--auto-select-tab-capture-source-by-title=GardenFixture"],
+  });
+  try {
+    const context = await chrome.newContext();
+    await context.route("**/*", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>GardenFixture</title>Garden" })
+    );
+    const garden = await context.newPage();
+    await garden.goto("http://localhost/garden");
+    const page = await context.newPage();
+    await page.goto("http://localhost/tempo");
+    await page.evaluate(() => { document.title = "Tempo"; });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    for (const output of build.outputs) {
+      if (output.path.endsWith(".js")) await page.addScriptTag({ content: await output.text() });
+    }
+    page.setDefaultTimeout(10000);
+    await page.getByText("Share a window").click();
+    await page.waitForFunction(() => document.querySelector("video")!.videoWidth > 0);
+    const track = () => page.evaluate(() => {
+      const stream = document.querySelector("video")!.srcObject as MediaStream | null;
+      return stream?.getVideoTracks()[0].getSettings().displaySurface;
+    });
+    assert.equal(await track(), "browser");
+    assert.equal(await page.evaluate(() => document.hidden), false);
+    await page.getByText("Stop sharing").waitFor();
+    await page.getByText("Take in 5 seconds").click();
+    await garden.bringToFront();
+    await page.waitForFunction(() => document.hidden, undefined, { polling: 100 });
+    await page.waitForTimeout(5500);
+    assert.equal(await track(), "browser");
+    assert.equal(await page.locator("canvas").count(), 0);
+    await page.bringToFront();
+    await page.locator("canvas").waitFor();
+    assert.equal(await track(), undefined);
+    console.log("Real Chrome tab, hidden delay and return passed");
+  } finally {
+    await chrome.close();
+  }
+}
 const globals = readFileSync("apps/web/app/globals.css", "utf8");
 const tokens = globals.slice(
   globals.indexOf("--tp-ground:"),
@@ -128,8 +174,17 @@ try {
       await page.evaluate(() => {
         Object.defineProperty(document, "hidden", { configurable: true, value: true });
         document.dispatchEvent(new Event("visibilitychange"));
-        Reflect.deleteProperty(document, "hidden");
       });
+      assert.equal(await ended(), false, "switching tabs must preserve the delayed share");
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, "hidden");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await page.locator("canvas").waitFor({ timeout: 10000 });
+      assert(await ended());
+      await button("Clear picture").click();
+      await button("Share a window").click();
+      await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
       assert(await ended());
       await button("Share a window").click();
       if (width === 1440) {
