@@ -163,6 +163,7 @@ begin
       values(gen_random_uuid(),u,'card','Title','x',true,1,1);
     insert into public.connect_skills(user_id,name,description,body) values(u,'Skill','Description','x');
     insert into public.ai_usage(user_id,provider,model) values(u,'fixture','fixture');
+    insert into public.answer_choices(user_id,job,model) values(u,'chat','quick');
     insert into public.ai_keys(id,user_id,provider,label,base_url,model_list,secret_hint)
       values(gen_random_uuid(),u,'fixture','Label','https://app.invalid','["fixture"]','test');
     insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
