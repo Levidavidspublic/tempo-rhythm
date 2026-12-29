@@ -192,7 +192,7 @@ function History() {
             <summary>Agents allowed to propose handoffs ({delegates.length})</summary>
             <p>Every proposal still needs your approval. Removing permission keeps existing jobs and connections.</p>
             {delegates.map(({ id, name }) => (
-              <div key={id} className="self-tools">
+              <div key={id} className="self-tools" style={{ paddingBlock: "0.5rem" }}>
                 <strong dir="auto">{name}</strong>
                 <Button aria-expanded={confirm === id} onClick={(e) => {
                   trigger.current = e.currentTarget;
@@ -201,7 +201,7 @@ function History() {
                 {confirm === id && (
                   <>
                     <Button onClick={() => { setConfirm(""); trigger.current?.focus(); }}>Keep permission</Button>
-                    <Button onClick={() => load(pages, id, true)}>Confirm removal for {name}</Button>
+                    <Button className="primary" onClick={() => load(pages, id, true)}>Confirm removal for {name}</Button>
                   </>
                 )}
               </div>
@@ -234,7 +234,7 @@ function History() {
           <strong>
             <bdi>{actor(sender)}</bdi> to <bdi>{actor(worker)}</bdi>
           </strong>
-          {parentTitle && <span>Part of <bdi>{parentTitle}</bdi></span>}
+          {parentTitle && <p>Part of <bdi>{parentTitle}</bdi></p>}
           <p dir="auto">{brief.goal}</p>
           {(created || due) && (
             <span style={{ fontSize: "1.125rem", lineHeight: 1.5 }}>
