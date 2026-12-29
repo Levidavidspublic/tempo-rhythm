@@ -1,3 +1,4 @@
+import { domainSteps } from "./domains";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -1664,4 +1665,5 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  ...domainSteps,
 ];
