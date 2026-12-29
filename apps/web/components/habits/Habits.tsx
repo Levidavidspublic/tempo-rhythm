@@ -214,8 +214,8 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
 }
 
 // Practice has no server. Keep its original check-ins, draft form and six-week editor.
-function Practice() {
-  const { rows, day, create, remove, run } = useFlow();
+function Practice({ day }: { day: string }) {
+  const { rows, create, remove, run } = useFlow();
   const items = rows.habits.map(h => ({
     ...h, id:h._id, version:h.updatedAt, amount:null, unit:null, days:null, part:null, after:null,
     history:Object.fromEntries(rows.habit_check_ins.filter(c=>c.habitId===h._id)
@@ -264,7 +264,7 @@ export function goodJournal(answer: unknown): answer is Journal {
   })(answer);
 }
 
-function JournalScreen() {
+function JournalScreen({ day }: { day: string }) {
   const { rows, screen, uid } = useFlow();
   const [data, set] = useState<Journal>();
   const latest = useRef<Journal>(undefined);
@@ -352,7 +352,7 @@ function JournalScreen() {
     {error && <div role="alert" data-slot="habit-error"><Empty action={{label:"Reload", onClick:() => { report(""); void refresh(); }}}>{error}</Empty></div>}
     {data ? <Overview data={data} record={record} simple={false} touch={touch} choose={choose}
       recent={recall(tabSessionStore(), uid, data)} /> :
-      error ? !rows.habits.length && screen==="habits" && <Practice /> :
+      error ? !rows.habits.length && screen==="habits" && <Practice day={day} /> :
         <Loading retry={() => void refresh()}>Loading habits…</Loading>}
   </>;
 }
@@ -365,8 +365,8 @@ export function Habits() {
   const now = Date.now();
   const paused = bands(settings.rules, now, now + 1, "Habits").length > 0;
   return <>
-    {paused && <p className="text-[17px]">Habits rest today during quiet time. Your progress stays as it is.</p>}
-    <div hidden={paused}>{mock ? <Practice /> : <JournalScreen key={uid + day} />}</div>
+    {paused && <p className="text-[17px]">Habits rest during quiet time. Your progress stays as it is.</p>}
+    <div hidden={paused}>{mock ? <Practice day={day} /> : <JournalScreen key={uid + day} day={day} />}</div>
   </>;
 }
 export { Habits as HabitStrip };

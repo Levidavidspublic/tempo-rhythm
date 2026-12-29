@@ -208,8 +208,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
   const { mock, rows, run, cal, screen, uid } = flow;
   const quiet = useQuiet(flow);
   const instant = Date.now();
-  const today = workDay(cal, instant, quiet.settings.edge);
-  if (screen === "today") date = today;
+  const today = screen === "today" ? date : workDay(cal, instant, quiet.settings.edge);
   const muted = (!quiet.ready && !quiet.error) || bands(quiet.settings.rules, instant, instant+1, "Suggestions").length > 0;
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();

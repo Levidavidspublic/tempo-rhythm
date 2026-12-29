@@ -118,7 +118,7 @@ try {
         .getByText("Quiet until Saturday 17:30", { exact: true })
         .first();
       await band.scrollIntoViewIfNeeded();
-      await expect(page.getByText(/Habits rest today/)).toBeVisible();
+      await expect(page.getByText(/Habits rest during quiet time\. Your progress stays as it is\./)).toBeVisible();
       await photo("today");
       await page.evaluate(() => window.reviewFixture.open("/calendar"));
       await expect(band).toBeVisible();
