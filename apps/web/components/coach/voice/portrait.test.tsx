@@ -619,13 +619,14 @@ test("choosing a guide keeps the full portrait above a two-line composer", async
       for (const { name } of (await import("./Portrait")).cast) {
         await page.getByRole("radio", { name: new RegExp(name) }).check();
         await page.getByText(`${name} · Ready`, { exact: true }).waitFor();
-        const face = page.locator("[data-voice-guides] canvas:not([role=radiogroup] canvas)");
-        await face.waitFor();
-        const visible = await face.evaluate((el) => {
-          const box = el.getBoundingClientRect();
+        const selector = "[data-voice-guides] canvas:not([role=radiogroup] canvas)";
+        await page.locator(selector).waitFor();
+        // The compositor can swap canvases. Read the current one and the thread in one frame.
+        const visible = await page.evaluate((selector) => {
+          const box = document.querySelector(selector)!.getBoundingClientRect();
           const thread = document.querySelector("main")!.getBoundingClientRect();
           return box.height > 0 && box.top >= thread.top && box.bottom <= thread.bottom;
-        });
+        }, selector);
         expect({ width, name, visible }).toEqual({ width, name, visible: true });
         expect(await page.locator("textarea").inputValue()).toBe("first\nsecond");
       }
