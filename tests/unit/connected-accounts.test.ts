@@ -285,3 +285,10 @@ test("MCP checks all answers again when executing an approved request", async ()
   addresses = ["10.0.0.1"];
   await expect(run("alice", { op: "import", service: "https://tools.example.net/mcp" })).rejects.toThrow();
 });
+
+test("MCP imports accept only standard endpoint paths", async () => {
+  const { run } = await fake();
+  for (const path of ["/s/example/mcp", "/mcp%2Fexample", "/example"]) {
+    await expect(run("alice", { op: "import", service: "https://tools.example.net" + path })).rejects.toThrow();
+  }
+});

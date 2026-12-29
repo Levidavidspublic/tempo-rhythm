@@ -286,7 +286,7 @@ export function ConnectedAccounts() {
               type="button"
               onClick={() => {
                 const service = window.prompt(
-                  "HTTPS MCP address without keys or query parameters",
+                  "HTTPS server address ending in /mcp, /sse or /. Leave out keys and query parameters.",
                 );
                 if (service)
                   void run(

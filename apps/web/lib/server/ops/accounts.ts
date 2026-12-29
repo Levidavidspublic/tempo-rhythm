@@ -91,6 +91,7 @@ export async function accounts(
       if (
         !url ||
         url.includes("?") ||
+        !/^\/(?:mcp\/?|sse\/?)?$/.test(new URL(url).pathname) ||
         url.length > 512 ||
         entries.some((e) => e.key === url)
       )

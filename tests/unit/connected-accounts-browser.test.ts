@@ -473,7 +473,7 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
   }
   await reconnect();
   const fern = "https://fern.example.org/mcp";
-  const mint = "https://mint.example.org/" + "m".repeat(90);
+  const mint = "https://" + "m".repeat(50) + "." + "m".repeat(40) + ".mint.example.org/mcp";
   const changes: string[] = [];
   const send = async (url: string, init?: RequestInit) => {
     if (url.endsWith("/apps/import") && init?.method === "POST") {
@@ -512,6 +512,9 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
     await page.keyboard.press("Enter");
   };
   try {
+    await add("https://mint.example.org/" + "m".repeat(90));
+    await page.getByText("Couldn’t verify the result. Refresh before trying again.").waitFor();
+    expect(changes).toEqual([]);
     for (const address of [fern, mint]) {
       await add(address);
       await allow(address);
