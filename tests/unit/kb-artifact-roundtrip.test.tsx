@@ -127,6 +127,93 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       await page.keyboard.press("Tab");
       await focused(target);
     }
+    // Traverse both ways before operating the actual saved widget. The
+    // gallery uses examples and cannot prove that the saved feed is wired.
+    async function exercise(view: (typeof viewNames)[number], block: Locator) {
+      const controls = await block.locator("button:enabled, input:enabled, select:enabled").all();
+      const before = writes;
+      for (const control of [...controls].reverse()) {
+        await page.keyboard.press("Shift+Tab");
+        await focused(control);
+      }
+      const press = (key: string) => page.keyboard.press(key);
+      const output = block.getByRole("status");
+      switch (view) {
+        case "timer":
+        case "breathe":
+        case "countdown":
+          await press("Enter");
+          await block.getByRole("button", { name: "Pause" }).waitFor();
+          await press("Space");
+          await tabTo(controls[1]);
+          await press("Enter");
+          expect(await block.getByRole("timer").innerText()).toBe(
+            view === "countdown" ? "1:00" : "0:00",
+          );
+          break;
+        case "mood":
+        case "knob":
+          for (const [i, slider] of controls.entries()) {
+            if (i) await tabTo(slider);
+            await press("Home");
+            await press("ArrowRight");
+            expect(await slider.inputValue()).toBe("1");
+          }
+          break;
+        case "stepper":
+          await tabTo(controls[1]);
+          await press("Space");
+          await press("Enter");
+          expect(await output.innerText()).toBe("2 rounds");
+          break;
+        case "picker":
+        case "decide":
+          await press("ArrowDown");
+          expect(await controls[0].inputValue()).toBe("1");
+          if (view === "decide") {
+            for (const check of controls.slice(1)) {
+              await tabTo(check);
+              await press("Space");
+            }
+            expect(await output.innerText()).toBe("Try it now");
+          } else {
+            const text = await controls[0].locator("option:checked").innerText();
+            expect(text).toContain(await output.innerText());
+          }
+          break;
+        case "flash":
+        case "quiz": {
+          const question = await block.locator("p").first().innerText();
+          const answer = question.includes("roots") ? "Hydrotropism." : "Water, oxygen and warmth.";
+          if (view === "quiz" && (await controls[0].innerText()) !== answer)
+            await tabTo(controls[1]);
+          await press("Space");
+          expect(await output.innerText()).toContain(answer);
+          if (view === "quiz" && (await controls[0].innerText()) === answer)
+            await tabTo(controls[1]);
+          await tabTo(controls.at(-1)!);
+          await press("Enter");
+          expect(await block.locator("p").first().innerText()).not.toBe(question);
+          expect(await output.innerText()).toBe("");
+          break;
+        }
+        case "checklist": {
+          const checked = await controls[0].isChecked();
+          await press("Space");
+          await block.locator("label:first-of-type input" + (checked ? ":not(:checked)" : ":checked")).waitFor();
+          expect(await controls[0].isChecked()).toBe(!checked);
+          break;
+        }
+      }
+      if (controls.length) {
+        for (let i = 0; i < controls.length; i++) {
+          await press("Tab");
+          if (await summary.evaluate((el) => el === document.activeElement)) break;
+        }
+      }
+      await focused(summary);
+      expect(writes).toBe(before);
+    }
     async function reopen() {
       await page.goto("https://fixture.invalid/insights");
       await page.addScriptTag({ content: script.stdout.toString() });
@@ -206,6 +293,8 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       );
       await save(12, index);
       await reopen();
+      const second = layout.locator(".dash-block").nth(1);
+      await exercise(view, second);
       await page.context().setOffline(true);
       await layout
         .getByText("Offline. Reconnect to load this artifact.")
@@ -219,12 +308,16 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
         "knob",
         "stepper",
       ];
-      const second = layout.locator(".dash-block").nth(1);
       expect(await second.innerText()).toContain(
         local.includes(view)
           ? "Offline · available on this device"
           : "Offline. Reconnect to load this artifact.",
       );
+      if (view === "stepper") expect(await second.innerText()).toContain("2 rounds");
+      if (view === "knob" || view === "mood") {
+        for (const slider of await second.getByRole("slider").all())
+          expect(await slider.inputValue()).toBe("1");
+      }
       await page.context().setOffline(false);
       await layout.locator(".art-piece").nth(1).waitFor();
       await focused(summary);
@@ -242,6 +335,22 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
           (el) => el === document.activeElement,
         ),
       ).toBe(true);
+      const beforeDelete = structuredClone(row);
+      fault = "before";
+      await page.keyboard.press("Space");
+      await editor.getByText(/Couldn’t confirm the save/).waitFor();
+      // Deletion defaults back to Cancel after both requests. Only an
+      // explicit return to Confirm may retry the destructive operation.
+      await focused(button("Cancel"));
+      expect(row).toEqual(beforeDelete);
+      await page.keyboard.press("Shift+Tab");
+      await focused(button("Check saved version"));
+      await page.keyboard.press("Enter");
+      await editor.getByText(/The dashboard still matches/).waitFor();
+      await focused(button("Cancel"));
+      expect(row).toEqual(beforeDelete);
+      await page.keyboard.press("Shift+Tab");
+      await focused(button("Confirm deletion"));
       await page.keyboard.press("Space");
       await button("Add artifact from JSON").waitFor();
       expect(row.version).toBe(1 + 3 * (index + 1));
@@ -251,7 +360,7 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       ).toBe(0);
     }
     await reopen();
-    expect(writes).toBe(4 * viewNames.length);
+    expect(writes).toBe(5 * viewNames.length);
     await add();
     const draft = JSON.stringify(artifact("note"), null, 2);
     await page.keyboard.press("Control+a");
@@ -273,7 +382,7 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       ...original,
       blocks: [...original.blocks, artifact("note")],
     });
-    expect(writes).toBe(4 * viewNames.length + 1);
+    expect(writes).toBe(5 * viewNames.length + 1);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
