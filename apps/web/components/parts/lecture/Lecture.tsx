@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate, type Warning } from "../../coach-crisis/Help";
-import { listen } from "../../../lib/parts/lecture/listen";
+import { download, listen, localLanguages } from "../../../lib/parts/lecture/listen";
 import { clock, catchUp, recent, type Line } from "../../../lib/parts/lecture/notes";
 import { openBook, type Book } from "../../../lib/parts/lecture/store";
 import "./lecture.css";
@@ -11,6 +11,9 @@ type Review = Awaited<ReturnType<Book["read"]>>;
 type History = Awaited<ReturnType<Book["list"]>>;
 
 export default function Lecture({ owner }: { owner: string }) {
+  const [languages, offer] = useState<Awaited<ReturnType<typeof localLanguages>>>();
+  const [code, choose] = useState("");
+  const language = languages?.find(l => l.code === code) ?? languages?.[0];
   const [book, ready] = useState<Book>();
   const [history, list] = useState<History>([]);
   const [review, show] = useState<Review>();
@@ -60,6 +63,19 @@ export default function Lecture({ owner }: { owner: string }) {
       window.removeEventListener("pagehide", leave);
     };
   }, [owner, failure]);
+  useEffect(() => {
+    void localLanguages().then(offer).catch(() => offer([]));
+  }, []);
+  async function install() {
+    if (!language || busy) return;
+    wait(true);
+    say("");
+    try {
+      await download(language.code);
+      offer(await localLanguages());
+    } catch { say("Could not download the language. Check your connection and free space."); }
+    finally { wait(false); }
+  }
   useEffect(() => { if (live) important.current?.focus(); }, [live]);
   useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); }, [audio]);
 
@@ -73,7 +89,7 @@ export default function Lecture({ owner }: { owner: string }) {
   }
 
   async function start(data: FormData) {
-    if (!book || !data.has("agree") || busy || live) return;
+    if (!book || language?.status !== "available" || !data.has("agree") || busy || live) return;
     const run = new AbortController();
     controller.current = run;
     wait(true);
@@ -93,7 +109,7 @@ export default function Lecture({ owner }: { owner: string }) {
       current.current = id;
       list(await book.list());
       started.current = Date.now();
-      const listener = await listen(String(data.get("language")), data.has("sound"), event => {
+      const listener = await listen(language.code, data.has("sound"), event => {
         if (controller.current !== run || !event) return;
         if (event.kind === "speechStarted") {
           pending = false;
@@ -182,10 +198,18 @@ export default function Lecture({ owner }: { owner: string }) {
         <form onSubmit={e => { e.preventDefault(); void start(new FormData(e.currentTarget)); e.currentTarget.reset(); }}>
           <p>Everyone must agree before you record.</p>
           <label><input required name="agree" type="checkbox" /> Yes, everyone agrees</label>
-          <label>Spoken language <select name="language"><option value="en-US">English</option><option value="he-IL">עברית</option></select></label>
+          {language ? <>
+            <label>Spoken language <select name="language" value={language.code} disabled={busy}
+              onChange={e => choose(e.target.value)}>
+              {languages?.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
+            </select></label>
+            {language.status !== "available" && <button type="button" disabled={busy} onClick={install}>
+              {busy ? "Downloading…" : "Download " + language.name + " for this device"}
+            </button>}
+          </> : <p role="status">{languages ? "This browser cannot listen in English or Hebrew on this device. Try desktop Chrome with on-device speech." : "Checking on-device speech…"}</p>}
           <label><input name="sound" type="checkbox" /> Keep sound for this lesson only</label>
           <p>Notes stay in this browser on this device.</p>
-          <button className="ink" type="submit" disabled={!book || busy}>{busy ? "Starting…" : "Start listening"}</button>
+          <button className="ink" type="submit" disabled={!book || busy || language?.status !== "available"}>{busy && language?.status === "available" ? "Starting…" : "Start listening"}</button>
         </form>
         {!!history.length && <><h3>Saved lessons</h3>{history.map(l =>
           <button key={l.id} type="button" onClick={() => { say(""); void read(l.id); }}>{new Date(l.date).toLocaleString()}</button>)}</>}

@@ -12,19 +12,47 @@ type LocalSpeech = {
   start(): void;
   stop(): void;
 };
-type Engine = { new(): LocalSpeech };
+type Options = { langs: string[]; processLocally: true };
+type Engine = {
+  new(): LocalSpeech;
+  available?(options: Options): Promise<string>;
+  install?(options: Options): Promise<boolean>;
+};
+
+function engine() {
+  const host = window as Window & { SpeechRecognition?: Engine; webkitSpeechRecognition?: Engine };
+  return host.SpeechRecognition ?? host.webkitSpeechRecognition;
+}
+
+const languages = [{ code: "en-US", name: "English" }, { code: "he-IL", name: "עברית" }];
+const options = (code: string): Options => ({ langs: [code], processLocally: true });
+
+export async function localLanguages() {
+  const Speech = engine();
+  if (!Speech?.available || !("processLocally" in new Speech())) return [];
+  const checked = await Promise.all(languages.map(async language => {
+    const status = await Speech.available!(options(language.code)).catch(() => "unavailable");
+    return { ...language, status };
+  }));
+  return checked.filter(l => l.status === "available" ||
+    (Speech.install && (l.status === "downloadable" || l.status === "downloading")));
+}
+
+export async function download(code: string) {
+  if (!await engine()?.install?.(options(code))) throw Error("Download failed");
+}
 
 export interface Listener {
   done: Promise<void>;
 }
 export async function listen(lang: string, keep: boolean, hear: (event: SpeechEvent) => void,
   sound: (data: Blob) => Promise<unknown>, end: (reason: string) => void, signal: AbortSignal): Promise<Listener> {
-  const host = window as Window & { SpeechRecognition?: Engine; webkitSpeechRecognition?: Engine };
-  const Speech = host.SpeechRecognition ?? host.webkitSpeechRecognition;
+  const Speech = engine();
   const speech = Speech && new Speech();
   if (!speech || !("processLocally" in speech)) throw Error("No local speech");
   speech.processLocally = true;
   if (!speech.processLocally) throw Error("No local speech");
+  if (await Speech?.available?.(options(lang)) !== "available") throw Error("Language unavailable");
   speech.lang = lang;
   speech.interimResults = true;
   // Restart at utterance boundaries so the engine's results list cannot grow for hours.
