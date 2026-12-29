@@ -42,6 +42,11 @@ begin
     for child in select * from jsonb_array_elements(options->'kinds') loop
       data:=data||jsonb_build_object(child#>>'{}',public.my_things(u,'count',child#>>'{}',options)->'count');
     end loop;
+    if options->'personal' is distinct from 'true'::jsonb then
+      return jsonb_build_object('counts',data,
+        'journals',(select count(*) from public.notes where user_id=u and deleted_at is null and page_type='journal'),
+        'memories',public.my_things(u,'count','Memories','{"personal":true}')->'count');
+    end if;
     return jsonb_build_object('counts',data);
   end if;
   if action='check' then return jsonb_build_object('now',stamp); end if;

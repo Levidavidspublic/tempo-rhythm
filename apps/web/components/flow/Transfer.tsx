@@ -56,8 +56,11 @@ function words(value: unknown, indent = ""): string {
   return typeof value === "boolean" ? value ? "yes" : "no" : String(value);
 }
 const htmlText = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-function counts(book: Book) {
-  return [...book].map(([k, rows]) => count(k, rows.length)).join(", ");
+function summaryOf(size: (kind: Kind) => number, personal = true) {
+  return kinds.filter(k => personal || k !== "Memories").map(k => count(k, size(k))).join(", ");
+}
+function counts(book: Book, personal = true) {
+  return summaryOf(k => book.get(k)!.length, personal);
 }
 function count(k: Kind, n: number) {
   if (k === "Memories" && n === 1) return "1 memory";
@@ -167,7 +170,7 @@ export async function openZip(zip: Blob, stop: AbortSignal): Promise<Book> {
   return book;
 }
 
-type Answer = { counts: Record<Kind, number>; now: number; rows: Item[]; added: boolean; conflict?: boolean };
+type Answer = { journals: number; memories: number; counts: Record<Kind, number>; now: number; rows: Item[]; added: boolean; conflict?: boolean };
 async function request(expected: string, action: string, kind: Kind, options: Item, signal: AbortSignal) {
   signal.throwIfAborted();
   const client = getInsforgeClient();
@@ -188,18 +191,30 @@ export function Transfer() {
   const [personal, choose] = useState(false);
   const [revision, refresh] = useState(0);
   const [summary, describe] = useState("");
+  const [omitted, explain] = useState("");
   const [status, say] = useState("");
   const [busy, working] = useState(false);
   const [preview, show] = useState<Book>();
   const [ready, save] = useState<{ file: Blob; expires: number }>();
   const current = useRef<AbortController | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const result = useRef<HTMLOutputElement>(null);
+  useEffect(() => {
+    if (!busy && status && document.activeElement === document.body) result.current?.focus();
+  }, [busy, status]);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     describe(revision ? "Counting again…" : "");
+    explain("");
     request(uid, "counts", "Pages", { kinds, personal }, signal)
-      .then(result => describe(kinds.map(k => count(k, result.counts[k])).join(", ")))
+      .then(({ counts, journals, memories }) => {
+        describe(summaryOf(k => counts[k], personal));
+        if (!personal) explain([
+          journals && `${journals} journal page${journals === 1 ? "" : "s"} left out.`,
+          memories && count("Memories", memories) + " left out.",
+        ].filter(Boolean).join(" "));
+      })
       .catch(() => { if (!signal.aborted) describe("Couldn’t count your things. Try again when you’re online."); });
     return () => controller.abort();
   }, [uid, personal, revision]);
@@ -244,7 +259,7 @@ export function Transfer() {
       } while (page.rows.length === 40);
       book.set(kind, rows);
     }
-    describe(counts(book));
+    describe(counts(book, personal));
     say("Packing your files…");
     const archive = await makeZip(book, signal);
     const { now } = await request(uid, "check", "Pages", {}, signal);
@@ -271,8 +286,11 @@ export function Transfer() {
   return <section className="set-card">
     <h2>My things</h2>
     <p aria-live="polite">{summary || "Counting your things…"}</p>
-    <p>Pages include your notes. Rooms include only your own messages.</p>
-    <label className="row"><input type="checkbox" checked={personal} disabled={busy}
+    {omitted && <p aria-live="polite">{omitted}</p>}
+    <p>Pages include your notes. Links to your things lose their account addresses. Rooms include only your own messages.</p>
+    <p>The file leaves out routines, course outlines, saved words, focus sessions, planned time blocks,
+      task repeat rules, saved dashboards and cards or lists saved with coach answers.</p>
+    <label className="row" style={{ fontSize: "max(1em, 17px)" }}><input type="checkbox" checked={personal} disabled={busy}
       onChange={e => { choose(e.target.checked); save(undefined); say(""); }} />
       Include my journal, past edits and memories</label>
     <p>These can hold private words. Anyone with the file can read it.</p>
@@ -291,7 +309,7 @@ export function Transfer() {
         show(book); say("Check your file before adding anything.");
       });
     }} />
-    <output>{status}</output>
+    <output ref={result} tabIndex={-1}>{status}</output>
     {preview && !busy && <>
       <h3>In this file</h3>
       <p>{counts(preview)}</p>
