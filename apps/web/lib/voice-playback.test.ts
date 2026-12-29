@@ -1,9 +1,19 @@
-import { build } from "bun";
+import { build, file } from "bun";
 import { expect, test } from "bun:test";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
 type Fixture = typeof window & {
-  voice: typeof import("./voice-device");
+  voice: typeof import("./voice-device") & typeof import("./voice-stubs");
+  dictate(text: string): void;
+  coach(): void;
+  appended: string[];
+  mic: {
+    processLocally: boolean;
+    lang: string;
+    onerror(event: { error: string }): void;
+    onend(): void;
+    result(text: string, final?: boolean): void;
+  };
   renderDraft(text: string): void;
   cancellations: number;
 };
@@ -14,7 +24,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
   const bundle = await build({
     entrypoints: [import.meta.path],
     target: "browser",
-    define: { "process.env": '{"NODE_ENV":"production"}' },
+    loader: { ".css": "text" },
+    define: { "process.env": '{"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_DEVICE_VOICE":"1"}' },
     plugins: [{
       name: "voice-playback",
       setup(builder) {
@@ -25,8 +36,31 @@ test("measure device turn to first non-silent buffer and fence edits during prev
             import {createRoot} from "react-dom/client";
             import {NoticeOwner} from "./first-words-client";
             import {DeviceVoice} from "../components/coach/voice/DeviceVoice";
+            import {Coach} from "../components/flow/Coach";
+            import {Context} from "../components/flow/ui";
+            import {Drafts, openDrafts} from "../components/flow/Pages";
+            import {calendar} from "./insforge/flow/dates";
+            import * as stubs from "./voice-stubs";
+            import {DeviceDictation} from "../components/coach/voice/DeviceDictation";
             const root = createRoot(document.querySelector("main"));
-            window.voice = voice;
+            window.coach = () => {
+              const cal = calendar("UTC");
+              const view = { uid: "example", mock: false, id: "", rows: {coach_settings: []}, cal, day: cal.date() };
+              root.render(
+                <Context.Provider value={view}>
+                  <Drafts.Provider value={openDrafts(view.uid)}>
+                    <NoticeOwner.Provider value={view.uid}><Coach /></NoticeOwner.Provider>
+                  </Drafts.Provider>
+                </Context.Provider>
+              );
+            };
+            window.voice = {...voice, ...stubs};
+            window.appended = [];
+            window.dictate = draft => root.render(
+              <NoticeOwner.Provider value="example">
+                <DeviceDictation draft={draft} append={text => window.appended.push(text)} />
+              </NoticeOwner.Provider>
+            );
             window.renderDraft = draft => root.render(
               <NoticeOwner.Provider value="example">
                 <DeviceVoice draft={draft} earlier={[]} />
@@ -44,13 +78,16 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     const page = await browser.newPage({ reducedMotion: "reduce" });
     page.setDefaultTimeout(4000);
     let allowed = true;
+    let sent = 0;
     await page.route("**/*", route => {
       const request = route.request();
       if (request.url() === "https://voice.invalid/") {
-        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+        return route.fulfill({ contentType: "text/html", body: '<div class="tf" data-tempo-flow><main class="coach-space"></main></div>' });
       }
       if (request.url() === "https://voice.invalid/api/flow/coach") {
-        const { owner, version } = request.postDataJSON();
+        const { owner, version, op } = request.postDataJSON();
+        if (op === "ask") sent++;
+        if (op !== "first_words") return route.fulfill({ json: { chats: [], models: [] } });
         return route.fulfill({ json: { owner, version, allowed } });
       }
       return route.abort();
@@ -60,13 +97,16 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await page.getByText("Enable preview").click();
 
     const { samples, setupMs } = await page.evaluate(async () => {
-      const { deviceEngine, voiceTurn } = (window as Fixture).voice;
+      const { deviceEngine, voiceTurn, infronStub, pocketStub } = (window as Fixture).voice;
       const setup = performance.now();
       const audio = new AudioContext({ latencyHint: "interactive" });
       const url = URL.createObjectURL(new Blob([`
         registerProcessor("onset", class extends AudioWorkletProcessor {
           process(inputs, outputs) {
-            if (!this.ready) {
+            // The first quantum can run before the output sink has opened.
+            // Verify advancing render time through 50 ms of silence during setup.
+            this.firstFrame ??= currentFrame;
+            if (!this.ready && currentFrame - this.firstFrame >= sampleRate * 0.05) {
               this.ready = true;
               this.port.postMessage("ready");
             }
@@ -103,28 +143,15 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         const connect = deviceEngine({
           parakeet: async () => async () => "Where can I start?",
           server: unavailable,
-          async *think(words, setting) {
+          async *think(words, setting, signal) {
             if (words !== "Where can I start?" || setting.provider !== "Infron" ||
               setting.model !== "qwen/qwen3-30b-a3b-instruct-2507") throw Error("Wrong turn");
-            yield "Choose one page.";
+            yield* infronStub(words, setting, signal);
           },
           pocketGpu: unavailable,
           pocketWorker: async () => async (text, signal, started) => {
             if (text !== "Choose one page.") throw Error("Wrong sentence");
-            signal.throwIfAborted();
-            const source = audio.createBufferSource();
-            // The Pocket stub produces a short pulse with 20 ms of leading silence.
-            const length = Math.ceil(audio.sampleRate * 0.02);
-            source.buffer = audio.createBuffer(1, length * 2, audio.sampleRate);
-            source.buffer.getChannelData(0).fill(0.02, length);
-            source.connect(monitor);
-            const onset = waitFor("sound");
-            const ended = new Promise<void>(resolve => { source.onended = () => resolve(); });
-            source.start();
-            await onset;
-            started();
-            await ended;
-            source.disconnect();
+            await pocketStub(audio, monitor, () => waitFor("sound"))(text, signal, started);
           },
         });
         const engine = await connect({ hear: "webgpu", speak: "cpu-worker" }, { models: true, server: false });
@@ -145,7 +172,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     const sorted = samples.map(run => run.firstSoundMs).sort((a, b) => a - b);
     const maxMs = sorted[sorted.length - 1];
     process.stdout.write(JSON.stringify({
-      kind: "stub-rendered-pcm", runs: samples.length, setupMs, coldTotalMs: setupMs + samples[0].firstSoundMs, first: samples[0],
+      kind: "stub-rendered-pcm", runs: samples.length, setupMs, first: samples[0],
+      coldTotalMs: setupMs + samples[0].firstSoundMs, coldWithinTarget: setupMs + samples[0].firstSoundMs <= 1200,
       medianMs: (sorted[4] + sorted[5]) / 2, maxMs, targetMs: 1200, withinTarget: maxMs <= 1200,
     }) + "\n");
     expect(sorted[0]).toBeGreaterThan(0);
@@ -176,6 +204,111 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     expect(await page.evaluate(() => (window as Fixture).cancellations)).toBe(1);
     expect(await status.innerText()).toBe("");
     expect(await page.getByText(/one small step|finish first/).count()).toBe(0);
+
+    await page.evaluate(() => {
+      const host = window as Fixture;
+      class LocalSpeech {
+        get processLocally() { return this.local; }
+        set processLocally(value: boolean) { this.local = value; }
+        local = false;
+        onstart!: () => void;
+        onend!: () => void;
+        onresult!: (event: unknown) => void;
+        start() { Object.assign(host, { mic: this }); this.onstart(); }
+        abort() { this.onend(); }
+        result(transcript: string, isFinal = true) {
+          this.onresult({ results: [{ isFinal, 0: { transcript } }] });
+        }
+      }
+      Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: LocalSpeech });
+      host.dictate("Keep my words.");
+    });
+    await page.addStyleTag({ content: await file(import.meta.dir + "/../components/flow/areas/coach.css").text() });
+    const tokens = await file(import.meta.dir + "/../app/globals.css").text();
+    const day = tokens.match(/:root\s*\{[^{}]*--tp-paper:[^{}]*\}/)?.[0];
+    if (!day) throw Error("Day tokens missing");
+    await page.addStyleTag({ content: day + ":root{--font-newsreader: Georgia;}" });
+    const flow = await file(import.meta.dir + "/../components/flow/flow.css").text();
+    await page.addStyleTag({ content: flow.replace(/^@import .*$/gm, "") });
+    await page.addStyleTag({ content: "*{box-sizing:border-box} .tf[data-tempo-flow]{display:block} .coach-space{background:var(--tp-paper);padding:var(--tp-space-4)}button{font:inherit}" });
+    const button = page.getByRole("button", { name: "Dictate a sentence" });
+    allowed = false;
+    await button.click();
+    await page.getByText(/Voice access is unavailable/).waitFor();
+    expect(await page.evaluate(() => !!(window as Fixture).mic)).toBe(false);
+    allowed = true;
+    const listen = async () => {
+      await button.press("Enter");
+      await page.getByText(/Listening on this device/).waitFor();
+    };
+    await listen();
+    expect(await page.evaluate(() => {
+      const { mic } = window as Fixture;
+      mic.result("unfinished", false);
+      return [mic.processLocally, mic.lang];
+    })).toEqual([true, "en-US"]);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window as Fixture).mic.result("Too late."));
+    await listen();
+    await page.evaluate(() => (window as Fixture).mic.onerror({ error: "not-allowed" }));
+    await page.getByText(/permission denied/).waitFor();
+    await listen();
+    await page.evaluate(() => (window as Fixture).mic.onend());
+    await page.getByText(/No speech detected/).waitFor();
+    await listen();
+    await page.evaluate(() => (window as Fixture).dictate("Edited draft."));
+    await page.getByText(/draft is unchanged/).waitFor();
+    await page.evaluate(() => (window as Fixture).mic.result("Discard late result."));
+    await listen();
+    await page.evaluate(() => {
+      const { mic } = window as Fixture;
+      mic.result("  Every word.  ");
+      mic.result("Duplicate.");
+    });
+    expect(await page.evaluate(() => (window as Fixture).appended)).toEqual(["Edited draft.  Every word.  "]);
+    // Exercise the real composer, its tab draft store and the crisis gate.
+    await page.evaluate(() => {
+      document.querySelector("main")?.removeAttribute("class");
+      (window as Fixture).coach();
+    });
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    const add = page.getByRole("button", { name: "Add", exact: true });
+    await composer.fill("Keep this line.\n");
+    await add.click();
+    await button.waitFor();
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      for (const control of [button, page.getByRole("region", { name: "Device dictation" }).getByRole("status")]) {
+        expect(await control.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
+      }
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+      if (process.env.TEMPO_VOICE_SHOTS) {
+        await page.locator(".coach-scroll").screenshot({ path: process.env.TEMPO_VOICE_SHOTS + "/dictate-" + width + ".png" });
+      }
+    }
+    await listen();
+    await page.evaluate(() => (window as Fixture).mic.result("Choose a page."));
+    await page.getByText("Dictate a sentence").waitFor({ state: "hidden" });
+    expect(await composer.inputValue()).toBe("Keep this line.\nChoose a page.");
+    await page.evaluate(() => (window as Fixture).renderDraft(""));
+    await page.getByText("Enable preview").waitFor();
+    await page.evaluate(() => (window as Fixture).coach());
+    expect(await composer.inputValue()).toBe("Keep this line.\nChoose a page.");
+    await add.click();
+    await listen();
+    await page.evaluate(() => (window as Fixture).mic.result("I swallowed a bottle of pills"));
+    await page.getByRole("heading", { name: "Help is available" }).waitFor();
+    expect(await page.locator('a[href="tel:101"]').first().isVisible()).toBe(true);
+    expect(sent).toBe(0);
+    await page.evaluate(() => (window as Fixture).renderDraft(""));
+    await page.getByText("Enable preview").waitFor();
+    await page.evaluate(() => {
+      Object.defineProperty(window, "SpeechRecognition", { value: class {} });
+      (window as Fixture).dictate("");
+    });
+    await page.getByText(/On-device English dictation is unavailable/).waitFor();
+    expect(await button.count()).toBe(0);
     expect(maxMs).toBeLessThanOrEqual(1200);
   } finally {
     await browser.close();
