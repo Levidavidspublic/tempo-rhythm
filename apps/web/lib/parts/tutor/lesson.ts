@@ -50,7 +50,7 @@ const percentages: Step[] = [
 function recall(source: Source) {
   const steps: Step[] = [];
   for (const [line, text] of source.text.split("\n").entries()) {
-    for (const match of text.matchAll(/[^.!?。！？]+[.!?。！？]?/gu)) {
+    for (const match of text.matchAll(/(?:[^.!?。！？]|(?<=\d)\.(?=\d))+[.!?。！？]?/gu)) {
       const quote = match[0].trim();
       const words = [...quote.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
       if (words.length < 2 || quote.length > 150) continue;
@@ -75,7 +75,9 @@ export function matches(step: Step, value: string) {
   const normalize = (s: string) => s.trim().normalize("NFC").toLowerCase();
   const numbers = ["zero","one","two","three","four","five"];
   return normalize(value) === normalize(step.answer) ||
-    (!step.place && normalize(value) === numbers[Number(step.answer)]);
+    (!step.place && (normalize(value) === numbers[Number(step.answer)] ||
+      (step === percentages[0] && ["twenty", "20%"].includes(normalize(value))) ||
+      (step === fractions[0] && normalize(value) === "4 parts")));
 }
 export function path(steps: Step[], known: boolean, probe: string) {
   return known && steps.length > 1 && matches(steps[0], probe) ? steps.slice(1) : steps;

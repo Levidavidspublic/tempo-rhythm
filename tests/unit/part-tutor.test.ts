@@ -30,3 +30,12 @@ test("proof preserves the exact attempt and next step", () => {
   expect(proof("Garden",first,first.answer,second).body).toEndWith("Next · Recall 2");
   expect(matches(model("Fractions")[0]," four ")).toBe(true);
 });
+test("decimal quotes stay intact and built-in answers accept equivalent wording", () => {
+  const text = "The value is 3.14 exactly. Next line.";
+  expect(model("", {title:"Notes", text})[0].explain).toBe("The value is 3.14 exactly.");
+  const [percent] = model("Percentages");
+  expect(matches(percent, "twenty")).toBe(true);
+  expect(matches(percent, "20%")).toBe(true);
+  expect(matches(model("Fractions")[0], "4 parts")).toBe(true);
+  expect(matches(model("Percentages")[1], "4%")).toBe(false);
+});
