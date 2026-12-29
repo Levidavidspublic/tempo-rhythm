@@ -68,3 +68,48 @@ test("public reader provides data only while the calendar fails", async () => {
     else process.env.NEXT_PUBLIC_TEMPO_CREW=before;
   }
 });
+
+for (const source of ["Tasks", "Calendar", "Jobs"]) {
+  for (const line of ["Should I kill myself?", "אני רוצה להתאבד"]) {
+    test(`${source} checks the entire line before shortening or ranking`, async () => {
+      const readings = await collect([source], async () => [
+        "First?", "Second?", "Third?", "Fourth?", "Garden ".repeat(24) + "\n" + line,
+      ]);
+      const body = write(order(readings, []));
+      expect(body.match(/1201/g)).toHaveLength(1);
+      expect(body).toContain("101");
+      expect(body).not.toContain("Draft reply");
+      expect(body).not.toContain(line);
+    });
+  }
+}
+
+test("a full handoff survives the checkpoint and a finish retry", async () => {
+  const goal = "g".repeat(4000), instructions = "i".repeat(2000), file = "🌱".repeat(1999) + "סף";
+  const work: CrewWork = { id: crypto.randomUUID(), owner: crypto.randomUUID(), lease: crypto.randomUUID(),
+    goal, results: [], plan: [{}] as CrewWork["plan"],
+    crewBrief: { goal, instructions, file, deliverable: "Outline" } };
+  const bodies: string[] = [];
+  const db: Rpc = async (_, {op, a}) => {
+    const input = a as Record<string, string>;
+    if (op === "_save") {
+      expect(input.result.length).toBeLessThanOrEqual(6000);
+      work.results = [input.result];
+    }
+    if (op === "_finish") bodies.push(input.body);
+    return {};
+  };
+  await crewStep(db, {...work});
+  await crewStep(db, work);
+  expect(bodies).toHaveLength(2);
+  for (const body of bodies) expect(body.includes([goal, instructions, file].join("\n"))).toBe(true);
+});
+
+test("outside answers are checked before preview and deduplication", () => {
+  const answer = write(order([{source:"Tasks",items:["Water?"]}], [
+    {source:"Fern",text:"Garden ".repeat(32) + "\nShould I kill myself?"},
+    {source:"Rose",text:"אני רוצה להתאבד"},
+  ]));
+  expect(answer.match(/1201/g)).toHaveLength(1);
+  expect(answer).not.toContain("Draft reply");
+});

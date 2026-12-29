@@ -21,10 +21,10 @@ steps.push({
     await room.getByRole("checkbox",{name:"Include journal this time"}).uncheck();
     await room.getByText("Start catch-up").click();
     await room.getByText("Reading sources…").waitFor();
-    const stopped = await readInbox((path,init) => fetch(beta+path,{
+    const stopReader = () => readInbox((path,init) => fetch(beta+path,{
       ...init, headers:{...init.headers,authorization:"Bearer "+token},
     }));
-    expect(stopped.phase).toBe("canceled");
+    expect((await stopReader()).phase).toBe("canceled");
     for (let i=1;i<=3;i++) expect((await tick(now+i)).status).toBe(200);
     const result = page.locator(".crew article").filter({hasText:"Missing · Outside · Orchid"});
     await expect(result).toContainText("בדיקת גינה",{timeout:20000});
@@ -39,8 +39,27 @@ steps.push({
       await page.screenshot({path:"playwright-report/morning-"+w+".png"});
     }
     await page.setViewportSize({width,height:900});
+    await rows`update crew_tasks set due=due-interval '6 hours' where uid=${user.id}`;
+    await page.reload();
+    await flow("agents");
+    await expect(result).toContainText("בדיקת גינה");
     await result.getByText("Accept draft").click();
     await expect(result).not.toBeVisible();
+
+    await rows`insert into tasks(user_id,title,status,priority,due_at,created_at,updated_at)
+      values(${user.id},'Should I kill myself?','todo','high',0,${now},${now})`;
+    await room.getByText("Start catch-up").click();
+    await room.getByText("Reading sources…").waitFor();
+    expect((await stopReader()).phase).toBe("canceled");
+    for (let i=4;i<=6;i++) expect((await tick(now+i)).status).toBe(200);
+    await page.reload();
+    await flow("agents");
+    const help = room.locator("article").filter({hasText:"Accept draft"});
+    await expect(help.locator('a[href="tel:101"]')).toHaveCount(1);
+    await expect(help.locator('a[href="tel:1201"]')).toHaveCount(1);
+    await expect(help).not.toContainText("Draft reply");
+    await expect(help).not.toContainText("Should I kill myself?");
+    await help.screenshot({path:"playwright-report/help-"+width+".png"});
   }
 });
 await import("../scripts/tempo-walk");
