@@ -80,6 +80,10 @@
   opacity: 0.55;
   cursor: default;
 }
+.wk form > .wkMain {
+  width: 100%;
+  margin-inline-end: 0;
+}
 .wk .wkMain {
   background: var(--ink);
   color: var(--tp-paper, white);
