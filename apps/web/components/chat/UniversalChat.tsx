@@ -792,7 +792,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         void loadChats(query);
       } else {
         session?.completed(false);
-        setPhase(out.code === "budget" ? "Built-in AI is paused." : "Answer failed.");
+        setPhase("Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
         setFailureCode(typeof out.code === "string" ? out.code : "");
         // The server uses the same provider code for missing setup and temporary failures.
