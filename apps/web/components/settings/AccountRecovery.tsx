@@ -3,17 +3,27 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
 
-export type Hub = "Executor" | "ContextForge";
+import { localHub } from "./local-account-hub";
+
+export type Hub = "Executor" | "ContextForge" | "Docker MCP Gateway";
 export type Snapshot = {
   hub: Hub;
   revision: string;
   expired: boolean;
   // Only personal imports, never shared or operator-configured apps.
   imports: string[];
+  local?: {
+    hubs: Hub[];
+    linked: string[];
+    available: string[];
+    servers: string[];
+  };
 };
 export type Change =
   | { op: "reconnect" | "rotate" }
   | { op: "switch"; hub: Hub }
+  | { op: "link" | "unlink"; name: string }
+  | { op: "import"; address: string }
   | { op: "forget"; address: string };
 
 export type Manage = (request?: { change: Change; revision: string }) => Promise<Snapshot>;
@@ -24,11 +34,15 @@ export function AccountRecovery({
   afterImport,
 }: {
   manage: Manage;
-  children: ReactNode;
+  children?: ReactNode;
   afterImport?: string;
 }) {
   const [state, setState] = useState<Snapshot>();
-  const [review, setReview] = useState<{ change: Change; label: string; detail: string }>();
+  const [review, setReview] = useState<{
+    change: Change;
+    label: string;
+    detail: string;
+  }>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -58,6 +72,9 @@ export function AccountRecovery({
         if (request) {
           setNotice(
             {
+              link: "Account connected.",
+              unlink: "Account disconnected.",
+              import: "Server added.",
               reconnect: "Reconnected.",
               rotate: "Access renewed.",
               switch: "Hub changed.",
@@ -101,7 +118,9 @@ export function AccountRecovery({
     else if (!busy && trigger.current) {
       // A removed import no longer has a button to return to.
       if (document.activeElement === document.body || document.activeElement === trigger.current)
-        (retry.current ?? (trigger.current.isConnected ? trigger.current : heading.current))?.focus();
+        (
+          retry.current ?? (trigger.current.isConnected ? trigger.current : heading.current)
+        )?.focus();
       trigger.current = null;
     }
   }, [review, busy]);
@@ -110,7 +129,7 @@ export function AccountRecovery({
     return (
       <Button
         type="button"
-        variant="outline"
+        variant={state?.expired && change.op === "reconnect" && !review ? "default" : "outline"}
         size="touch"
         disabled={busy}
         aria-label={label}
@@ -168,14 +187,46 @@ export function AccountRecovery({
                   "Renew access",
                   "Replace this hub’s current grant. Pending approvals will expire."
                 )}
-              {action(
-                { op: "switch", hub: other },
-                `Use ${other}`,
-                "Accounts and servers stay with their own hub. No access is copied."
-              )}
+              {(state.local?.hubs ?? [other])
+                .filter((hub) => hub !== state.hub)
+                .map((other) => (
+                  <span key={other}>
+                    {action(
+                      { op: "switch", hub: other },
+                      `Use ${other}`,
+                      "Accounts and servers stay with their own hub. No access is copied."
+                    )}
+                  </span>
+                ))}
             </div>
             {!state.expired && (
               <>
+                {state.local && (
+                  <>
+                    <h3>Linked accounts</h3>
+                    {!state.local.linked.length && <p>No accounts connected here.</p>}
+                    <div className="line">
+                      {state.local.linked.map((name) => (
+                        <span key={name}>
+                          {action(
+                            { op: "unlink", name },
+                            "Disconnect " + name,
+                            "Only this example account will be disconnected from " + state.hub + "."
+                          )}
+                        </span>
+                      ))}
+                      {state.local.available.map((name) => (
+                        <span key={name}>
+                          {action(
+                            { op: "link", name },
+                            "Connect " + name,
+                            "Link this example account to " + state.hub + " in this tab."
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <div className="line">
                   <h3>Personal MCP servers</h3>
                   <Button
@@ -192,6 +243,15 @@ export function AccountRecovery({
                   </Button>
                 </div>
                 {!state.imports.length && <p>No personal servers saved here.</p>}
+                {state.local?.servers.map((address) => (
+                  <div key={address} className="line">
+                    {action(
+                      { op: "import", address },
+                      "Add " + new URL(address).hostname.split(".")[0] + " server",
+                      address + " will be saved here. No network request will be made."
+                    )}
+                  </div>
+                ))}
                 {state.imports.map((address) => (
                   <div key={address} className="line">
                     <bdi>{address}</bdi>
@@ -251,7 +311,10 @@ export function AccountRecovery({
                       size="touch"
                       onClick={() => {
                         setReview(undefined);
-                        void run({ revision: state.revision, change: review.change });
+                        void run({
+                          revision: state.revision,
+                          change: review.change,
+                        });
                       }}
                     >
                       Confirm
@@ -263,11 +326,40 @@ export function AccountRecovery({
           </>
         )}
       </section>
-      {state && !state.expired && (
+      {children && state && !state.expired && (
         <div inert={busy} aria-busy={busy} key={state.revision}>
           {children}
         </div>
       )}
     </>
+  );
+}
+
+export function LocalAccountSettings() {
+  return (
+    <div
+      className="tf"
+      data-tempo-flow=""
+      lang="en"
+      dir="ltr"
+      style={{ display: "block", height: "auto" }}
+    >
+      <main
+        className="stack"
+        style={{
+          display: "flex",
+          height: "auto",
+          width: "min(100%, 48rem)",
+          marginInline: "auto",
+          padding: "2rem 1.5rem 3rem",
+          fontSize: "1.125rem",
+          boxSizing: "border-box",
+        }}
+      >
+        <h1>Connected accounts</h1>
+        <p>Local examples only. Changes last until you close this tab. No service is contacted.</p>
+        <AccountRecovery manage={localHub} />
+      </main>
+    </div>
   );
 }
