@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { chatRoute } from "@/lib/server/ops/chat";
+import { coachRoute } from "@/lib/server/coach-turn";
 
 export async function POST(request: NextRequest) {
-  return chatRoute(request);
+  return coachRoute(request);
 }

@@ -1,0 +1,142 @@
+import type { NextRequest } from "next/server";
+import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
+import { plainError, ProviderError, type ProviderDeps } from "../ai/provider";
+import { chatTitleFrom, isChatId } from "../conversationHistory";
+import { chatOp, chatRoute, liveProvider, MAX_CHARS, type ChatDeps } from "./ops/chat";
+import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
+import { readBodyLimited } from "./read-body";
+
+const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
+
+function interruptible(provider: ProviderDeps, stop: AbortSignal): ProviderDeps {
+  function cancel(send: ProviderDeps["fetch"]): ProviderDeps["fetch"] {
+    return (url, init) => {
+      stop.throwIfAborted();
+      return send(url, { ...init, signal: init.signal ? AbortSignal.any([stop, init.signal]) : stop });
+    };
+  }
+  return {
+    ...provider,
+    fetch: cancel(provider.fetch),
+    async resolveUserEndpoint(u, model) {
+      const endpoint = await provider.resolveUserEndpoint?.(u, model);
+      return endpoint?.send ? { ...endpoint, send: cancel(endpoint.send) } : endpoint ?? null;
+    },
+  };
+}
+
+export async function coachRoute(request: NextRequest, deps: ChatDeps = { db: rpc, env: process.env }, identity = owner) {
+  if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
+  const started = Date.now();
+  let model = "unselected";
+  const log = (place: string, code: string) =>
+    console.warn(JSON.stringify({ place, code, model, elapsedMs: Date.now() - started }));
+  const fail = (status: number, place: string, code: string, error: string) => {
+    log(place, code);
+    return reply({ code, error }, status);
+  };
+  if (request.headers.get("x-tempo-session") !== "1" || request.headers.get("sec-fetch-site") === "cross-site" ||
+    !request.headers.get("content-type")?.startsWith("application/json"))
+    return fail(403, "access", "request", "Reload this page before sending.");
+  const u = await identity(request).catch(() => null);
+  if (!u) return fail(403, "access", "session", "Sign in again to send your message.");
+  const raw = await readBodyLimited(request, 256 * 1024).catch(() => null);
+  if (!raw) return fail(413, "input", "bad_input", "Send a shorter message.");
+  let a: Input;
+  try {
+    a = JSON.parse(raw);
+    if (!a || typeof a !== "object" || Array.isArray(a)) throw Error();
+  } catch {
+    return fail(400, "input", "bad_input", "Reload this page and send again.");
+  }
+  if (a.op !== "ask") {
+    try {
+      const result = await chatOp(u, a, deps);
+      return reply(result, "code" in result ? result.code === "unavailable" ? 503 : 400 : 200);
+    } catch {
+      return fail(503, "history", "unavailable", "Could not load chats. Try again later.");
+    }
+  }
+  const text = typeof a.text === "string" ? a.text.trim() : "";
+  if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
+    return fail(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+  // Never log a model string supplied in the body, even for an invalid selection.
+  model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
+    ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
+  const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
+  const saved = await deps.db("chat_thread", { u, op: "begin", a: {
+    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
+  } }).catch(() => null);
+  if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+  if (!isChatId(saved.id) || !isChatId(saved.question))
+    return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+  if (typeof saved.answer === "string") return reply({
+    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null,
+    meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
+  });
+
+  async function answer(progress: (text: string) => void) {
+    // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
+    const db: Rpc = async (name, args) => {
+      if (name === "chat_thread" && args.op === "save") {
+        const data = args.a as Input;
+        request.signal.throwIfAborted();
+        // Only the final screened answer can cross the wire, never raw model tokens or memory directives.
+        progress(String(data.assistant));
+        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: saved?.id, turn } });
+      }
+      const result = await deps.db(name, args);
+      if (name === "chat_thread" && args.op === "open" && result.chat) {
+        const chat = result.chat as Input;
+        if (Array.isArray(chat.messages)) return { chat: { ...chat,
+          messages: chat.messages.filter(m => m.id !== saved?.question) } };
+      }
+      return result;
+    };
+    try {
+      request.signal.throwIfAborted();
+      const out = await chatOp(u!, a, { ...deps, db,
+        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), request.signal) });
+      request.signal.throwIfAborted();
+      if ("code" in out) {
+        const code = out.code === "provider" ? reasons.find(r => plainError(new ProviderError(r)) === out.error) ?? "provider" : out.code;
+        log(out.code === "provider" ? "provider" : "gate", code);
+        let error = out.error;
+        if (code === "no_provider") error = !deps.env.TEMPO_DEFAULT_MODEL
+          ? "A coach setting is missing. Ask an admin to set the default model."
+          : "The coach is switched off. Ask an admin to check the provider settings.";
+        if (code === "bad_request") error = "The service could not use this model. Choose another model and try again.";
+        const status = out.code === "budget" ? 429 : out.code === "first_words" ? 409 :
+          out.code === "provider" ? 502 : out.code === "unavailable" ? 503 : 400;
+        return { status, body: { ...out, error, chatId: saved?.id } };
+      }
+      if ("text" in out) {
+        if (!out.saved) log("answer", "save");
+        if (out.modelFailed) log("provider", "empty");
+      }
+      return { status: 200, body: out };
+    } catch {
+      const stopped = request.signal.aborted;
+      log("answer", stopped ? "stopped" : "unavailable");
+      return { status: 503, body: { code: "unavailable", chatId: saved?.id,
+        error: stopped ? "Answer stopped. Try again when ready." : "Could not finish the answer. Try again shortly." } };
+    }
+  }
+  if (request.headers.get("accept") !== "application/x-ndjson") {
+    const { body, status } = await answer(() => {});
+    return reply(body, status);
+  }
+  const encoder = new TextEncoder();
+  return new Response(new ReadableStream({
+    async start(controller) {
+      const emit = (data: unknown) => controller.enqueue(encoder.encode(JSON.stringify(data) + "\n"));
+      emit({ chatId: saved.id });
+      const result = await answer(text => emit({ preview: text }));
+      if (!request.signal.aborted) {
+        emit({ result: result.body });
+        controller.close();
+      }
+    },
+  }), { headers: { "content-type": "application/x-ndjson", "cache-control": "private, no-store, no-transform",
+    "x-accel-buffering": "no" } });
+}
