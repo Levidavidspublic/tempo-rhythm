@@ -1,5 +1,5 @@
 // Shows that the coach left a message (apps/web/lib/reach). It caches nothing.
-// Browsers are shared, so it never shows the message itself: the words load in Tempo, for whoever is signed in there.
+// The server includes a task preview only for the subscription that opted in.
 const LINE = "Tempo has a message for you";
 const SIGN_OUT = "/api/auth/insforge/sign-out";
 
@@ -7,16 +7,16 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (event) => {
-  let id;
+  let id, taskPreview;
   try {
-    ({ id } = event.data.json());
+    ({ id, taskPreview } = event.data.json());
   } catch {
     // A browser asks for a visible message every time, so an unreadable one still shows something.
   }
   event.waitUntil(
     Promise.all([
-      // The same message replaces itself. Whatever else came with it is not shown.
-      self.registration.showNotification("Tempo", { body: LINE, tag: typeof id === "string" ? id : undefined }),
+      // The same message replaces itself.
+      self.registration.showNotification("Tempo", { body: typeof taskPreview === "string" ? taskPreview : LINE, tag: typeof id === "string" ? id : undefined }),
       // An open Tempo shows it at once.
       self.clients
         .matchAll({ type: "window" })
