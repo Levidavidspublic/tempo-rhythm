@@ -1,4 +1,4 @@
-import { checked, type Block, type Kind, type Source } from "./definition";
+import { artifact, checked, type Block, type Kind, type Source } from "./definition";
 
 export const labels: Record<Source, string> = {
   open: "Open tasks",
@@ -94,12 +94,16 @@ export const steps: Record<Source, string> = {
   cards: "Make a study card",
   launch: "Add a task to a project named Launch",
 };
-function preset(name: string, purpose: string, ...blocks: [Block["kind"], Source, number?][]) {
+function preset(name: string, purpose: string, ...blocks: ([Block["kind"], Source, number?] | Block)[]) {
   const d = checked({
     name,
     purpose,
     layout: "columns",
-    blocks: blocks.map(([kind, source, limit = 5]) => ({ kind, source, settings: { limit } })),
+    blocks: blocks.map((entry) => {
+      if (!Array.isArray(entry)) return entry;
+      const [kind, source, limit = 5] = entry;
+      return { kind, source, settings: { limit } };
+    }),
   });
   if (!d) throw new Error(name);
   return d;
@@ -119,27 +123,13 @@ export const templates = [
     ["progress", "week"],
     ["checklist", "week"]
   ),
-  preset(
-    "What keeps getting stuck",
-    "Find a task that could use a smaller first step.",
-    ["checklist", "late", 1],
-    ["list", "energy"]
-  ),
+  preset("One thing now", "Start with one open task before your next event.",
+    ["checklist", "open", 1], ["timeline", "events", 1]),
   preset("Habits", "See what you’ve made time for.", ["progress", "habits"], ["chart", "checks"]),
-  preset(
-    "Projects and goals",
-    "Keep your goals close to the work.",
-    ["list", "goals"],
-    ["list", "projects"],
-    ["progress", "week"]
-  ),
-  preset(
-    "Focus and energy",
-    "Match the next task to your energy.",
-    ["number", "minutes"],
-    ["chart", "minutes"],
-    ["list", "energy"]
-  ),
+  preset("Morning start", "Check your first appointment and choose a first task.",
+    ["timeline", "events", 1], ["checklist", "today", 3], ["progress", "habits"]),
+  preset("Energy and mood", "Check in, then find work that fits your energy.",
+    artifact("mood"), ["list", "energy"], ["chart", "minutes"]),
   preset(
     "Agents at work",
     "Review decisions before checking in on your agents.",
@@ -147,21 +137,16 @@ export const templates = [
     ["agent", "agents"],
     ["artifact", "artifacts", 2]
   ),
-  preset(
-    "Study",
-    "Choose a question to practise.",
-    ["list", "cards"],
-    ["note", "notes", 1],
-    ["artifact", "artifacts", 2]
-  ),
-  preset(
-    "Launch a product",
-    "Track your launch project and the decisions waiting for you.",
-    ["progress", "launch"],
-    ["checklist", "launch"],
-    ["needs", "approvals"],
-    ["timeline", "events"]
-  ),
+  preset("Study week", "Review a few cards and plan the next study session.",
+    ["list", "cards"], ["chart", "minutes"], ["calendar", "events"]),
+  preset("Evening close", "Review today and carry unfinished work into tomorrow.",
+    ["checklist", "today"], ["chart", "checks"], ["note", "notes", 1]),
+  preset("Meeting preparation", "Check the agenda against your notes and goals.",
+    ["timeline", "events", 3], ["note", "notes", 2], ["list", "goals"]),
+  preset("Waiting for others", "Check agent updates and follow up on overdue tasks.",
+    ["agent", "agents"], ["checklist", "late"], ["needs", "approvals"]),
+  preset("A project", "Follow a launch from the task list to the next milestone.",
+    ["progress", "launch"], ["checklist", "launch"], ["list", "projects"], ["timeline", "events"]),
 ];
 
 export const accessWords = {
