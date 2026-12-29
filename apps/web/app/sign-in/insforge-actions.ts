@@ -2,12 +2,12 @@
 
 import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { cookies } from "next/headers";
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
 import { accessRpc, serverWork } from "../../lib/access/db";
 import { startSession, deadlineCookie } from "../../lib/access/renew";
-import { AGENT_COOKIE, deviceName, sessionHash } from "../../lib/access/session";
+import { AGENT_COOKIE, deviceName, isAccessAdmin, sessionHash } from "../../lib/access/session";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
 import { normalizeSignInEmail } from "../../lib/email-link-sign-in";
 import { admitPreapproved, approveBetaTester } from "../../lib/insforge/beta-admission";
@@ -87,6 +87,17 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
       const identity = await readInsforgeEntryIdentity(session);
       await approveBetaTester(identity);
       await admitPreapproved(identity);
+      // A verified code proves that an email arrived. Never hold sign-in up for a receipt.
+      if (identity) {
+        try {
+          after(async () => {
+            if (await isAccessAdmin(identity))
+              await accessRpc("coach_receipt", { kind: "email", ref: identity.user.id }).catch(() => {});
+          });
+        } catch {
+          // No post-response lifecycle outside a request.
+        }
+      }
     }
   }
   return result;
