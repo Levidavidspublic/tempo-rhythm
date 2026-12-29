@@ -1,5 +1,7 @@
+import { useQuiet } from "@/lib/quiet-store";
+import { restDays, rests, workDay } from "@/lib/quiet";
 import { Button as DayButton } from "@/components/ui/button";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Item, ItemGroup } from "@/components/ui/item";
@@ -62,7 +64,9 @@ function Removed({ item, detail, touch }: {item: Journal["removed"][number]; det
 function Detail({ habit, data, record, simple, touch, choose }: {
   habit: Habit; data: Journal; record: RecordAction; simple: boolean; touch: Touch; choose: (id: string) => void;
 }) {
-  const { go, run, remove } = useFlow();
+  const { go, run, remove, cal } = useFlow();
+  const { settings } = useQuiet(useFlow());
+  const rest = useMemo(() => restDays(settings, data.day, cal), [settings, data.day, cal]);
   const [draft, setEdit] = useState<{date:string; amount:string; seen?:string}>();
   const latest = draft && habit.history[draft.date];
   const changed = draft && draft.seen !== latest?.seen;
@@ -89,6 +93,7 @@ function Detail({ habit, data, record, simple, touch, choose }: {
             <span className="habit-day" key={date}>{new Date(date).toLocaleDateString("en-GB", { weekday:"short", timeZone:"UTC" })}</span>)}
 
           {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
+            if (rest.has(date)) return <span role="img" key={date} title={dayWords(date) + " · Rest"} aria-label={date + " Rest"}>–</span>;
             const entry = habit.history[date];
             const past = date !== data.day;
             const confirm = needsCheck(habit, date);
@@ -127,7 +132,9 @@ const nothing = () => {};
 function Overview({ data, record, simple, recent = null, touch = () => async () => {}, choose = nothing }: {
   data: Journal; record: RecordAction; simple: boolean; recent?: string | null; touch?: Touch; choose?: (id: string) => void;
 }) {
-  const { prefs, screen, id } = useFlow();
+  const { prefs, screen, id, cal } = useFlow();
+  const { settings } = useQuiet(useFlow());
+  const rest = useMemo(() => restDays(settings, data.day, cal), [settings, data.day, cal]);
   const [adding, add] = useState(false);
   const [picking, pick] = useState(false);
   const [selected, select] = useState("");
@@ -179,7 +186,7 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
                 <To className="link" screen="habit" id={current.id}>Edit habit</To>
               </div>
               <small>{goal(current)} {goal(current)===1?"day":"days"} a week · {parts[current.part ?? "any"]}</small>
-              <Progress habit={current} day={day} />
+              <Progress rest={rest} habit={current} day={day} />
               <p>Nothing starts again from zero.</p>
             </Card></aside>
           </TabsContent>
@@ -187,8 +194,8 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
             <div className="habit-facts">
               {list.map(h => <div key={h.id}>
                 <To className="text" screen="habit" id={h.id}><bdi>{h.name}</bdi></To>
-                {view === "Week" ? <Week habit={h} day={day} start={prefs.weekStartsOn ?? 1} />
-                  : <Progress habit={h} day={day} />}
+                {view === "Week" ? <Week rest={rest} habit={h} day={day} start={prefs.weekStartsOn ?? 1} />
+                  : <Progress rest={rest} habit={h} day={day} />}
               </div>)}
             </div>
             {view === "Progress" && <p>Nothing starts again from zero.</p>}
@@ -351,7 +358,11 @@ function JournalScreen() {
 }
 
 export function Habits() {
-  const { mock, uid, day } = useFlow();
+  const flow = useFlow();
+  const { mock, uid, cal } = flow;
+  const { settings } = useQuiet(flow);
+  const day = workDay(cal, Date.now(), settings.edge);
+  if (rests(settings, day, cal)) return <p className="text-[17px]">Habits rest today. Your progress stays as it is.</p>;
   return mock ? <Practice /> : <JournalScreen key={uid + day} />;
 }
 export { Habits as HabitStrip };

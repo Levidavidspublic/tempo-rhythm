@@ -1,3 +1,5 @@
+import { useQuiet } from "@/lib/quiet-store";
+import { bands, workDay } from "@/lib/quiet";
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
@@ -197,8 +199,11 @@ export function Calendar() {
   return screen === "plan" ? <PlanScreen /> : <Planner key={uid} EventEditor={EventEditor} />;
 }
 function PlanScreen() {
-  const { day: today, id, cal } = useFlow();
-  const [day, set] = useState(id && validDay(id) ? id : today);
+  const flow = useFlow();
+  const { id, cal } = flow;
+  const { settings } = useQuiet(flow);
+  const [chosen, set] = useState(id && validDay(id) ? id : undefined);
+  const day = chosen ?? workDay(cal, Date.now(), settings.edge);
   const [block, schedule] = useState<Block | null>();
   return (
     <>
@@ -259,6 +264,7 @@ function EventEditor({
   const entry = drafts?.pages.get(key);
   const [removed, setRemoved] = useState(() => !e && !!entry?.base.title);
   const [id, setId] = useState(() => (removed ? uuid() : e?._id || entry?.inline || uuid()));
+  const quiet = useQuiet(useFlow());
   const version = useRef(e?.updatedAt);
   const automaticEnd = useRef(!e && !entry);
   const [canSeparate, offerSeparate] = useState(false);
@@ -353,6 +359,12 @@ function EventEditor({
                   : fields.endsAtMs <= fields.startsAtMs!)
             )
               return fail("validation");
+            const lo = fields.startsAtMs ?? cal.startOfDay(start);
+            const hi = fields.endsAtMs ?? (all ? cal.startOfDay(end) : lo + 1800000);
+            const overlap = bands(quiet.settings.rules, lo, hi);
+            if (overlap.length && !window.confirm(
+              "This event overlaps " + overlap[0].names.join(" and ") + ". Save anyway?"
+            )) throw new ScheduleNotice("Your event is still here.");
             const creating = version.current === undefined;
             const current = await verifyDraft(
               () =>
@@ -502,6 +514,7 @@ function EventEditor({
           message !== removedDraft &&
           (conflict || message !== "This changed in another tab") && <p role="alert">{message}</p>}
         {conflict && <p>Close and reopen to decide later.</p>}
+        {!quiet.ready && <output>Quiet times aren’t available yet. You can still save.</output>}
         <Button type="submit" className="primary" disabled={busy || !!conflict}>
           Save
         </Button>

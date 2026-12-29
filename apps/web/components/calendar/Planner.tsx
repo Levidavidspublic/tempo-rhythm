@@ -1,3 +1,6 @@
+import { bands } from "@/lib/quiet";
+import { useQuiet } from "@/lib/quiet-store";
+import { QuietTimes } from "../flow/Quiet";
 import {
   lazy,
   Suspense,
@@ -224,7 +227,14 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     afterMove,
     changeEditor,
   } = useSchedule(dates[0], dates[dates.length - 1]);
-  const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, data?.items ?? [])]));
+  const quiet = useQuiet(useFlow());
+  const quietItems = (planning: boolean) => bands(quiet.settings.rules, cal.startOfDay(dates[0]),
+    cal.startOfDay(shift(dates[dates.length - 1], 1)), undefined, planning).map((span): Item => ({
+      id: "quiet:" + span.start, version: 0, title: span.names.join(" · "),
+      startsAtMs: span.start, endsAtMs: span.end,
+    }));
+  const shown = [...(data?.items ?? []), ...quietItems(false)];
+  const entries = new Map(dates.map((date) => [date, itemsOn(cal, date, shown)]));
   const clock = words(cal.timeZone);
   const zone = (date: string) =>
     data?.plans.find((p) => p.localDate === date)?.timezone ?? cal.timeZone;
@@ -381,6 +391,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           item = last.after;
         }
         const input = moveInput(item, at, length);
+        if (!restoring && bands(quiet.settings.rules, at, at + length * minute).length &&
+          !window.confirm("This overlaps a quiet time. Save anyway?"))
+          throw new ScheduleNotice("The time is unchanged.");
         if (!mock) {
           if (item.localDate) {
             const sourceZone = zone(item.localDate);
@@ -454,7 +467,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     const at = placement(
       cal,
       date,
-      gaps(cal, date, data?.items ?? []),
+      gaps(cal, date, [...(data?.items ?? []), ...quietItems(true)]),
       length,
       Math.ceil(after / (15 * minute)) * 15 * minute
     );
@@ -513,7 +526,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
         const { startMinute } = local;
         if (d.task && !mock) {
           const current = await callToday<Range>("range", { from: date, to: date });
-          const free = gaps(cal, date, [...current.events, ...current.blocks]);
+          const free = gaps(cal, date, [...current.events, ...current.blocks, ...quietItems(true)]);
           const blocks = await client.list(uid, "time_blocks");
           if (
             blocks.some(
@@ -618,6 +631,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   }
   function render(item: Item, compact = false) {
     const at = item.startsAtMs;
+    if (item.id.startsWith("quiet:"))
+      return <div className="h-full overflow-hidden rounded-lg bg-muted p-2 text-[17px]">
+        Quiet · <bdi>{item.title}</bdi> · {clock.range(item.startsAtMs!, item.endsAtMs!)}
+      </div>;
     const eventRow = asEvent(item);
     const label =
       at == null ? "All day" : clock.time(at) + " to " + clock.time(at + duration(item) * minute);
@@ -727,6 +744,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   return (
     <fieldset className="cal" data-view={mode} aria-busy={busy || refreshing}>
       <div className="cal-main">
+        <QuietTimes dates={dates} />
         <div className="cal-tools">
           <h2>
             <Popover open={picker} onOpenChange={pick}>

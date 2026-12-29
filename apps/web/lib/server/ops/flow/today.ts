@@ -68,7 +68,7 @@ No dates, clock times, blame or pressure.` },
   return choices(text, tasks.map(t => t.id)).map(pick => (saysMedicine(pick.why) ? { ...pick, why: ROOM } : pick));
 }
 
-type Card = { id: string; title: string };
+type Card = { id: string; title: string; status?: string };
 
 /**
  * SQL fills free time with any open task, also "medication at 8". Such a card is taken back before
@@ -80,7 +80,7 @@ async function withoutDoses(db: Rpc, u: string, args: Input) {
     const cards = Array.isArray(out.proposals) ? (out.proposals as Card[]) : [];
     const wrong = cards.filter(card => isMedicineTask(card.title));
     for (const { id } of wrong) await flowSql(db, "flow_proposal", u, "reject", { id }).catch(() => {});
-    return { out: { ...out, proposals: cards.filter(card => !wrong.includes(card)) }, wrong };
+    return { out: { ...out, proposals: cards.filter(card => card.status !== "rejected" && !wrong.includes(card)) }, wrong };
   };
   const first = await suggest(args);
   if (!first.wrong.length || first.out.proposals.length) return first.out;
