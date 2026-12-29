@@ -1,3 +1,4 @@
+import { conversationDose, crisis } from "@/lib/ai/crisis";
 import { readDial } from "@/lib/ai/coach-dial";
 import { stuckStep } from "@/lib/ai/coach-stuck";
 import type { ChatMessage } from "@/lib/ai/provider";
@@ -26,4 +27,12 @@ export function domainStep(
     },
     ask
   );
+}
+
+// Inspect only the selected record, locally. Never send its text to the stub.
+export function coachGuard(title: string, description = "") {
+  const parts = [title, description, title + "\n" + description];
+  if (parts.some((part) => crisis(part))) return "help";
+  if (parts.some((part) => conversationDose(part))) return "medicine";
+  return "ready";
 }

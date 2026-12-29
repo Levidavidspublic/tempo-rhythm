@@ -35,6 +35,7 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">)
     for (const edge of direct) {
       if (records.has(edge.key)) result.set(edge.key, edge.why);
     }
+    const directCount = result.size;
     for (const edge of direct) {
       const via = things.get(edge.key);
       if (!via || !["note", "project", "notebook", "source", "task"].includes(via.kind)) continue;
@@ -43,7 +44,11 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">)
         result.set(other.key, "Connected through " + via.kind + " · " + via.title);
       }
     }
-    return Array.from(result, ([id, reason]) => ({ item: records.get(id)!, reason }));
+    return Array.from(result, ([id, reason], i) => ({
+      item: records.get(id)!,
+      reason,
+      direct: i < directCount,
+    }));
   }
   const records = new Map(
     Array.from(things).filter(([, item]) => ["task", "note", "project"].includes(item.kind))

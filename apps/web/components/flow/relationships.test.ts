@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Row } from "@/lib/insforge/flow/contract";
-import { domainStep } from "./domainCoach";
+import { coachGuard, domainStep } from "./domainCoach";
 import { relationships } from "./relationships";
 
 const note = (id: string, title: string, body = ""): Row<"notes"> => ({
@@ -81,4 +81,25 @@ test("measured local graph and coach run", async () => {
     "coach stub (ms)",
     (performance.now() - coach).toFixed(2)
   );
+});
+
+test("paths stay inside the filtered rows and direct links take precedence over cycles", () => {
+  const tasks = [task("fold", "[[Kites]]")];
+  const notes = [note("a", "Kites", "[[Wind]]"), note("b", "Wind", "[[Kites]]")];
+  const result = relationships({ tasks, notes });
+  expect(result.related("task:fold").map(({ item, direct }) => [item.key, direct])).toEqual([
+    ["note:a", true],
+    ["note:b", false],
+  ]);
+  expect(result.related("note:a").every(({ direct }) => direct)).toBe(true);
+  const filtered = relationships({ tasks, notes: notes.slice(1) });
+  expect(filtered.related("task:fold")).toEqual([]);
+  expect(filtered.related("note:a")).toEqual([]);
+});
+
+test("local coach checks both task fields for help before offering an action", () => {
+  expect(coachGuard("Fold a kite", "Read [[Wind]]")).toBe("ready");
+  expect(coachGuard("I want to kill myself")).toBe("help");
+  expect(coachGuard("Notes", "I want to kill myself")).toBe("help");
+  expect(coachGuard("How much ibuprofen should I take?")).toBe("medicine");
 });
