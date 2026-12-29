@@ -1,3 +1,4 @@
+import { MailDraft } from "./MailDraft";
 import { CallPage } from "./CallPage";
 import { DayBrief } from "./DayBrief";
 import { DayPicks } from "./DayPicks";
@@ -297,6 +298,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   return (
     <Sheet close={close} label="Task details">
       <CallPage task={task} />
+      <MailDraft task={task} />
       <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
       {!mock && <Agents key={task._id} task={task._id} />}
       <Form
