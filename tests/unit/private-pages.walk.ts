@@ -62,6 +62,9 @@ try {
     const saved: Record<string, unknown>[] = [];
     const resumeSave = Promise.withResolvers<void>();
     let delayed = false;
+    const committed = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<void>();
+    let holdReply = false;
     const dialogs: string[] = [];
     let accept = false;
     page.on("dialog", async (dialog) => {
@@ -82,8 +85,16 @@ try {
         return route.fulfill({ json: { entries: saved.filter((row) => row.account === entry.account) } });
       if (entry.op !== "private.save" || offline) return route.abort();
       if (delayed) await resumeSave.promise;
-      const row = { ...entry, rev: 1 };
-      saved.push(row);
+      const index = saved.findIndex((e) => e.account === entry.account && e.id === entry.id);
+      if ((saved[index]?.rev ?? 0) !== entry.rev)
+        return route.fulfill({ status: 409, json: { error: "conflict" } });
+      const row = { ...entry, rev: entry.rev + 1 };
+      if (index < 0) saved.push(row);
+      else saved[index] = row;
+      if (holdReply) {
+        committed.resolve();
+        await reply.promise;
+      }
       return route.fulfill({ json: { entry: row } });
     });
     await page.goto("https://fixture.test/tracking");
@@ -265,6 +276,44 @@ try {
     accept = true;
     await button("Sign out").click();
     check(dialogs.pop() === "confirm" && !(await stored()).includes("Birch"), "confirmed sign-out clears the draft");
+
+    await reload();
+    offline = false;
+    await open();
+    await button("New private page").click();
+    await words.fill("Elm");
+    holdReply = true;
+    await button("Cover").click();
+    await committed.promise;
+    const key = "tempo:tasks:private-draft:v1";
+    const original = await page.evaluate((k) => sessionStorage.getItem(k), key);
+    await reload();
+    holdReply = false;
+    reply.resolve();
+    await open();
+    await page.getByRole("dialog").locator("fieldset:enabled").waitFor();
+    check(await words.inputValue() === "Elm" && !(await stored()).includes("Elm") &&
+      await canLeave(), "lost reply reconciles the saved page on reopen");
+    await words.fill("Elm and ash");
+    await button("Save privately").click();
+    await page.getByText(/^(Saved\.|Couldn’t finish\.)/).waitFor();
+    check(await button("New private page").isVisible() &&
+      saved.filter((e) => e.body === "Elm and ash" && e.rev === 2).length === 1 &&
+      !saved.some((e) => e.body === "Elm"), "new words save to the original entry after reload");
+
+    // A second tab still has the original draft, but the saved page has changed.
+    if (!original) throw Error("Missing draft before reload");
+    await page.evaluate(([k, value]) => sessionStorage.setItem(k, value), [key, original]);
+    await reload();
+    await open();
+    await page.getByRole("dialog").locator("fieldset:enabled").waitFor();
+    check(await words.inputValue() === "Elm" && !(await canLeave()), "different draft stays guarded");
+    await button("Save privately").click();
+    await button("Keep edits as a new entry").click();
+    await button("Save privately").click();
+    await page.getByText("Saved.", { exact: true }).waitFor();
+    check(saved.some((e) => e.body === "Elm and ash") && saved.some((e) => e.body === "Elm"),
+      "a revision-zero conflict can keep both versions");
     await page.close();
   }
 } finally {
