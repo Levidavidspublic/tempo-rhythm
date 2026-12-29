@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "../coach-crisis/Help";
 import { HelpDoor } from "../coach-crisis/HelpDoor";
 import { Character } from "../guide/Character";
@@ -9,6 +9,10 @@ import { picture, prefix } from "../../lib/guide/picture";
 import { guideCopy } from "../../lib/i18n";
 import { useVoice } from "../../lib/guide/voice";
 import { Button, Field, useFlow } from "./ui";
+
+const PictureHelp = process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN === "1"
+  ? lazy(() => import("../parts/screen/Screen"))
+  : null;
 
 const gap = 10_000;
 const shareLimit = 60;
@@ -55,6 +59,7 @@ export function Guide() {
 }
 
 function SessionGuide() {
+  const [pictureHelp, openPicture] = useState(false);
   const [available, setAvailable] = useState<boolean>();
   const [fake, setFake] = useState(false);
   const [retry, setRetry] = useState(false);
@@ -363,8 +368,17 @@ function SessionGuide() {
       : voice.speaking
         ? "Speaking"
         : "Resting";
+  if (PictureHelp && pictureHelp && !worried) return (
+    <>
+      <Button onClick={() => openPicture(false)}>Back to Guide</Button>
+      <Suspense fallback={<p>Opening screen help…</p>}><PictureHelp /></Suspense>
+    </>
+  );
   return (
     <div className="guide">
+      {PictureHelp && !locked && !worried && !voice.listening && (
+        <Button onClick={() => { voice.stop(); openPicture(true); }}>Show Tempo my screen</Button>
+      )}
       {available === false && (
         <>
           <strong>Not on yet</strong>
