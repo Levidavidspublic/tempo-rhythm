@@ -18,6 +18,7 @@ function stub(send: ProviderDeps["fetch"], stop = false) {
   const ledger = rpcLedger(async (_, { op, a }) => {
     const row = a as Record<string, unknown>;
     calls.push({ op, ...row });
+    if (op === "reserve_own") return { ok: true, hold: "personal" };
     if (op === "reserve") return stop || !row.maximum ? { ok: false, period: true } : { ok: true, hold: "held" };
     return { ok: true };
   }, async () => null);
@@ -77,10 +78,68 @@ test("personal keys never spend site money and a missing selected key stays refu
   });
   await chatWithBudget(input, { ...run, ownOnly: true });
   expect(run.count()).toBe(1);
-  expect(run.calls).toMatchObject([{ op: "record", byok: true, cost_usd: 0 }]);
+  expect(run.calls).toMatchObject([
+    { op: "reserve_own", user_id: "tester" },
+    { op: "record", byok: true, cost_usd: 0, own_estimate_usd: 0.0000038, hold: "personal" },
+  ]);
 });
 
 test("the owner response excludes push targets", async () => {
   expect(await budgetRpc(async () => ({ alerts: [{ targets: [] }], budget: { left: 1 } }), "summary", {}))
     .toEqual({ budget: { left: 1 } });
+});
+
+test("personal estimates use the price table or explicit unknown, even with a custom sender", async () => {
+  for (const model of [input.model, "unknown"]) {
+    const run = stub(async () => { throw Error("unexpected transport"); });
+    let sent = 0;
+    run.deps.resolveUserEndpoint = async () => ({
+      provider: "custom", baseUrl: "https://example.invalid", byok: true, apiKey: crypto.randomUUID(),
+      send: async () => {
+        sent++;
+        return Response.json({ choices: [{ message: { content: "OK" } }],
+          usage: { prompt_tokens: 1000, completion_tokens: 100 } });
+      },
+    });
+    await chatWithBudget({ ...input, model }, run);
+    expect(sent).toBe(1);
+    expect(run.calls.at(-1)).toMatchObject({
+      op: "record", byok: true, own_estimate_usd: model === "unknown" ? null : 0.00026,
+      price_known: model !== "unknown",
+    });
+    expect(run.calls[0].op).toBe("reserve_own");
+  }
+});
+
+test("personal limits stop the retry before a second send, even with a site key", async () => {
+  const run = stub(async () => new Response("", { status: 429 }));
+  run.deps.resolveUserEndpoint = async () => ({
+    provider: "own", baseUrl: "https://example.invalid", byok: true, apiKey: crypto.randomUUID(),
+  });
+  const calls: unknown[] = [];
+  const ledger = rpcLedger(async (_, { op }) => {
+    calls.push(op);
+    return calls.length === 1 ? { ok: true, hold: "first" } : { ok: false };
+  }, async () => null);
+  ledger.readReceipt = run.ledger.readReceipt;
+  await expect(chatWithBudget(input, { ...run, ledger })).rejects.toThrow("personal key");
+  expect(run.count()).toBe(1);
+  expect(calls).toEqual(["reserve_own", "release_own", "reserve_own"]);
+});
+
+test("personal answers without token counts keep the wire estimate, even on a broken stream", async () => {
+  for (const broken of [true, false]) {
+    const run = stub(async () => broken
+      ? new Response(new ReadableStream({ pull(c) { c.error(Error("disconnected")); } }))
+      : Response.json({ choices: [{ message: { content: "OK" } }] }));
+    run.deps.resolveUserEndpoint = async () => ({
+      provider: "own", baseUrl: "https://example.invalid", byok: true, apiKey: crypto.randomUUID(),
+    });
+    const answer = chatWithBudget(input, run);
+    if (broken) await expect(answer).rejects.toThrow();
+    else await answer;
+    expect(run.calls[0].maximum).toBeGreaterThan(0);
+    expect(run.calls.map(c => c.op)).toEqual(broken ? ["reserve_own"] : ["reserve_own", "record"]);
+    if (!broken) expect(run.calls[1].own_estimate_usd).toBe(run.calls[0].maximum);
+  }
 });

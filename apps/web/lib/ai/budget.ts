@@ -1,7 +1,7 @@
 // Site period and daily budget guard and usage ledger for Tempo model calls (TRD §4.2).
 // Every op calls `chatWithBudget`, never `chat` directly:
 // Without a configured period, TEMPO_AI_DAILY_BUDGET_USD (default 5) still applies.
-// BYOK calls are recorded at cost 0 and never blocked.
+// Personal keys have their own estimates and optional day and month ceilings.
 import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
@@ -11,6 +11,7 @@ import {
   buildChatBody,
   type ChatInput,
   type ChatOutput,
+  type Endpoint,
   chat,
   INTENSITY_SETTINGS,
   isFakeMode,
@@ -23,8 +24,12 @@ export const DEFAULT_DAILY_BUDGET_USD = 5;
 
 export class BudgetError extends Error {
   readonly code = "budget" as const;
-  constructor(period = false) {
-    super(period ? "Coach is resting. Nothing is lost. Lists, reminders, focus, calm and crisis help still work." : BUDGET_USED_UP);
+  constructor(period = false, personal = false) {
+    super(personal
+      ? "Coach is resting. Your personal key limit cannot cover this answer. Nothing is lost."
+      : period
+        ? "Coach is resting. Nothing is lost. Lists, reminders, focus, calm and crisis help still work."
+        : BUDGET_USED_UP);
     this.name = "BudgetError";
   }
 }
@@ -36,7 +41,9 @@ export type UsageRow = {
   model: string;
   tokensIn: number;
   tokensOut: number;
+  /** Site charge only. A null personal estimate means the price is unknown. */
   costUsd: number;
+  ownEstimateUsd?: number | null;
   byok: boolean;
   priceKnown: boolean;
 };
@@ -52,7 +59,8 @@ export type Ledger = {
   record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
   /** Checks the site's limit (`cap`) and an agent account's own, and sets the money aside, in one step for both. */
   reserve?(userId: string, usd: number, site: Site): Promise<Room>;
-  release?(hold: string): Promise<void>;
+  reserveOwn?(userId: string, app: string, provider: string, model: string, maximum?: number): Promise<Room>;
+  release?(hold: string, personal?: boolean): Promise<void>;
 };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -92,8 +100,13 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
       const hold = typeof out.hold === "string" ? out.hold : null;
       return { ok: out.ok === true && hold !== null, hold, period: out.period === true };
     },
-    async release(hold) {
-      await budgetRpc(db, "release", { hold });
+    async reserveOwn(userId, app, provider, model, maximum) {
+      const out = await budgetRpc(db, "reserve_own", { user_id: userId, app, provider, model, maximum });
+      const hold = typeof out.hold === "string" ? out.hold : null;
+      return { ok: out.ok === true && hold !== null, hold };
+    },
+    async release(hold, personal) {
+      await budgetRpc(db, personal ? "release_own" : "release", { hold });
     },
     async record(row, extra = {}) {
       const out = await budgetRpc(db, "record", {
@@ -104,6 +117,7 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
         tokens_in: row.tokensIn,
         tokens_out: row.tokensOut,
         cost_usd: row.costUsd,
+        own_estimate_usd: row.ownEstimateUsd,
         exact_usd: row.tokensIn > 0 ? priced(row.model, row.tokensIn, row.tokensOut) : undefined,
         byok: row.byok,
         price_known: row.priceKnown,
@@ -166,12 +180,12 @@ function neverSent(error: unknown): boolean {
  * One question can be sent more than once: again after a timeout, or to the next provider. So the money is set aside
  * here, for each time, just before it goes out. A refused one is never sent.
  */
-function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number, feature: string) {
+function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number, feature: string, own: Endpoint | null) {
   const cap = dailyCapUsd(deps.env);
-  const state: { refused: unknown; hold: string | null } = { refused: null, hold: null };
+  const state: { refused: unknown; hold: string | null; maximum?: number } = { refused: null, hold: null };
   async function free() {
-    // If this fails, the money stays set aside until the day ends.
-    if (state.hold) await ledger.release?.(state.hold).catch(() => {});
+    // If release fails, the full reservation continues to count.
+    if (state.hold) await ledger.release?.(state.hold, !!own).catch(() => {});
     state.hold = null;
   }
   const send: ProviderDeps["fetch"] = async (url, init) => {
@@ -180,19 +194,25 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
     // An earlier send that may have been answered keeps its money.
     state.hold = null;
     try {
-      if (ledger.reserve) {
+      if (own || ledger.reserve) {
         // Measure the final wire body after clock refresh on every attempt.
-        // The catalog price is for DeepInfra only. No fallback tariff for another provider.
+        // Personal estimates use the model table. Site holds require the checked DeepInfra endpoint.
         const wire = String(init.body);
         const body = JSON.parse(wire);
         // A small compressed picture can still use the full guide image allowance.
         const pictures = body.messages.filter((m: { content: unknown }) => Array.isArray(m.content)).length;
-        const maximum = url.startsWith("https://api.deepinfra.com/") &&
+        const maximum = (own || url.startsWith("https://api.deepinfra.com/")) &&
           Number.isSafeInteger(body.max_tokens) && body.max_tokens > 0
           ? priced(body.model, Buffer.byteLength(wire) + pictures * 3000, body.max_tokens) : undefined;
-        const room = await ledger.reserve(userId, usd, { app, cap, maximum, feature });
-        if (!room.ok || !room.hold) throw new BudgetError(room.period);
-        state.hold = room.hold;
+        state.maximum = maximum;
+        // Offline ledgers may only collect rows. The RPC ledger always reserves.
+        if (!own || ledger.reserveOwn) {
+          const room = own
+            ? await ledger.reserveOwn!(userId, app, own.provider, body.model, maximum)
+            : await ledger.reserve!(userId, usd, { app, cap, maximum, feature });
+          if (!room.ok || !room.hold) throw new BudgetError(room.period, !!own);
+          state.hold = room.hold;
+        }
       } else if ((await ledger.spentToday(app)) + usd > cap) throw new BudgetError();
     } catch (error) {
       // No room, or a ledger that did not answer.
@@ -206,7 +226,7 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
     }
     let response: Response;
     try {
-      response = await deps.fetch(url, init);
+      response = await (own?.send ?? deps.fetch)(url, init);
     } catch (error) {
       if (neverSent(error)) await free();
       throw error;
@@ -269,21 +289,27 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   if ((options.ownOnly && !own) || (own && !own.byok)) throw new ProviderError("no_provider");
   const most = estimateUsd(input, model);
-  const paid = own ? null : payFirst(deps, options.ledger, input.userId, app, most, options.feature ?? "coach");
+  const paid = payFirst(deps, options.ledger, input.userId, app, most, options.feature ?? "coach", own);
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
-    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send, reserved: !!options.ledger.reserve }) });
+    out = await chat(withRule(input), {
+      ...deps,
+      resolveUserEndpoint: async () => own && { ...own, send: paid.send },
+      fetch: paid.send,
+      reserved: !!options.ledger.reserve,
+    });
   } catch (error) {
-    if (paid?.state.refused) throw paid.state.refused;
+    if (paid.state.refused) throw paid.state.refused;
     throw error;
   }
   const mark = markIn(out);
   if (mark) options.marked?.(mark);
   // An answer always has a cost. When the provider does not count it, all that was set aside is charged.
   const uncounted = out.tokensIn + out.tokensOut === 0;
-  const hold = paid?.state.hold;
-  await options.ledger.record(
+  const hold = paid.state.hold;
+  const personal = uncounted ? paid.state.maximum : priced(out.model, out.tokensIn, out.tokensOut);
+  const saved = await options.ledger.record(
     {
       userId: input.userId || null,
       app,
@@ -292,12 +318,14 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
       tokensIn: out.tokensIn,
       tokensOut: out.tokensOut,
       costUsd: out.byok ? 0 : uncounted ? most : out.costUsd,
+      ...(out.byok && { ownEstimateUsd: personal ?? null }),
       byok: out.byok,
-      priceKnown: priceFor(out.model).known,
+      priceKnown: out.byok ? personal !== undefined : priceFor(out.model).known,
     },
     hold ? { hold } : undefined
   );
   if (mark) throw mark;
+  if (out.byok && saved && !saved.ok) throw new BudgetError(false, true);
   // Half a JSON is no answer, also when it can be read. It was paid for all the same.
   if (out.cut && input.json) throw new ProviderError("bad_response");
   return out;
