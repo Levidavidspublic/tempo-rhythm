@@ -1,5 +1,7 @@
 import { file, spawnSync } from "bun";
 import { expect, test } from "bun:test";
+import { infronStub } from "./voice-stubs";
+import { localModel, voiceModels } from "./voice-device";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
 type Fixture = typeof window & {
@@ -19,6 +21,18 @@ type Fixture = typeof window & {
   renderDraft(text: string): void;
   cancellations: number;
 };
+
+test("offline fast stream rejects other routes and stops between sentences", async () => {
+  const turn = new AbortController();
+  const stream = (setting: Parameters<typeof infronStub>[1], text = "An example") =>
+    infronStub(text, setting, turn.signal)[Symbol.asyncIterator]();
+  await expect(stream(localModel(8080)).next()).rejects.toThrow("Unexpected preview model");
+  await expect(stream(voiceModels.think, "  ").next()).rejects.toThrow("No transcript");
+  const reply = stream(voiceModels.think);
+  expect((await reply.next()).value).toBe("Choose one page.");
+  turn.abort();
+  await expect(reply.next()).rejects.toHaveProperty("name", "AbortError");
+});
 
 // ../heavy bun test apps/web/lib/voice-playback.test.ts
 // The worklet observes rendered samples in Chromium. It cannot measure a physical speaker.
@@ -103,7 +117,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
     await page.getByText("Enable preview").click();
 
-    const { samples, setupMs } = await page.evaluate(async () => {
+    const { samples, setupMs, contextMs } = await page.evaluate(async () => {
       const { deviceEngine, voiceTurn, infronStub, pocketStub } = (window as Fixture).voice;
       const setup = performance.now();
       const audio = new AudioContext({ latencyHint: "interactive" });
@@ -129,8 +143,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         });
       `], { type: "text/javascript" }));
       try {
-        await audio.resume();
-        await audio.audioWorklet.addModule(url);
+        await Promise.all([audio.resume(), audio.audioWorklet.addModule(url)]);
+        const contextMs = performance.now() - setup;
         // Prepare a single output during enable. Report its startup separately
         // from the end-of-speech clock, including on hosts with a slow audio sink.
         const monitor = new AudioWorkletNode(audio, "onset");
@@ -147,6 +161,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         monitor.connect(audio.destination);
         await waitFor("ready");
         const unavailable = async () => { throw Error("Unexpected fallback"); };
+        const spoken: string[] = [];
+        const speak = pocketStub(audio, monitor, () => waitFor("sound"));
         const connect = deviceEngine({
           parakeet: async () => async () => "Where can I start?",
           server: unavailable,
@@ -157,20 +173,37 @@ test("measure device turn to first non-silent buffer and fence edits during prev
           },
           pocketGpu: unavailable,
           pocketWorker: async () => async (text, signal, started) => {
-            if (text !== "Choose one page.") throw Error("Wrong sentence");
-            await pocketStub(audio, monitor, () => waitFor("sound"))(text, signal, started);
+            await speak(text, signal, () => {
+              spoken.push(text);
+              started();
+            });
           },
         });
         const engine = await connect({ hear: "webgpu", speak: "cpu-worker" }, { models: true, server: false });
         const setupMs = performance.now() - setup;
         const runs = [];
         for (let i = 0; i < 10; i++) {
-          const timing = await voiceTurn(engine, new AbortController().signal, [], () => {});
+          spoken.length = 0;
+          let displayed = "";
+          const timing = await voiceTurn(engine, new AbortController().signal, [], (_, reply) => { displayed = reply; });
+          if (spoken.length !== 2 || spoken[0] !== "Choose one page." || spoken[1] !== "Read one line." ||
+            displayed !== spoken.join(" ")) throw Error("Incomplete or out-of-order playback");
           runs.push(timing);
+        }
+        // Interrupt before the first rendered sample. A late monitor callback must stay silent.
+        const turn = new AbortController();
+        let late = false;
+        let release!: () => void;
+        const delayed = pocketStub(audio, monitor, () => new Promise<void>(resolve => { release = resolve; }));
+        const playing = delayed("Example.", turn.signal, () => { late = true; });
+        turn.abort();
+        release();
+        if (await playing.then(() => true, error => error !== turn.signal.reason) || late) {
+          throw Error("Interrupted playback reported sound");
         }
         monitor.port.close();
         monitor.disconnect();
-        return { samples: runs, setupMs };
+        return { samples: runs, setupMs, contextMs };
       } finally {
         URL.revokeObjectURL(url);
         await audio.close();
@@ -179,10 +212,14 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     const sorted = samples.map(run => run.firstSoundMs).sort((a, b) => a - b);
     const maxMs = sorted[sorted.length - 1];
     process.stdout.write(JSON.stringify({
-      kind: "stub-rendered-pcm", runs: samples.length, setupMs, first: samples[0],
+      kind: "stub-rendered-pcm", runs: samples.length, contextMs, setupMs, first: samples[0],
       coldTotalMs: setupMs + samples[0].firstSoundMs, coldWithinTarget: setupMs + samples[0].firstSoundMs <= 1200,
       medianMs: (sorted[4] + sorted[5]) / 2, maxMs, targetMs: 1200, withinTarget: maxMs <= 1200,
     }) + "\n");
+    expect(samples).toHaveLength(10);
+    for (const run of samples) {
+      expect(run.hearMs + run.thinkMs + run.speakMs).toBeCloseTo(run.firstSoundMs, 3);
+    }
     expect(sorted[0]).toBeGreaterThan(0);
 
     await page.evaluate(() => {
