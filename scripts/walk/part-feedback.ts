@@ -79,7 +79,7 @@ export const steps: AreaStep[] = [
       expect(hits, "Coach Send and Help hits: " + hits.join(", ")).toEqual([81, 81]);
       await button("Help is available").click();
       await expect(page.getByRole("alert")).toHaveCount(1);
-      await page.getByRole("alert").getByText("Close").click();
+      await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
       await expect(page.locator("[data-component=Composer] textarea")).toHaveValue("Plan one thing");
       await button("Send").click();
       await expect(page.locator('.tp-msg[data-role="assistant"]').last()).toBeVisible();
@@ -156,11 +156,11 @@ export const steps: AreaStep[] = [
       await expect(ui.getByText("I want to kill myself")).toBeVisible();
       await expect(ui.getByText("Undo send")).toBeVisible();
       await expect(ui.getByText(/Check the report/)).toBeVisible();
-      await ui.getByRole("alert").getByText("Close").click();
+      await ui.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
       expect(await rows`select id from part_feedback where user_id=${user.id}`).toHaveLength(1);
       await ui.locator("textarea").fill("I could die on this hill");
       await ui.getByText("Send", { exact: true }).click();
-      await ui.getByRole("alert").getByText("Close").click();
+      await ui.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
       await ui.getByText("Send", { exact: true }).click();
       await expect(ui.getByText("Undo send")).toHaveCount(2);
       await expect(ui.getByRole("alert")).toHaveCount(0);
