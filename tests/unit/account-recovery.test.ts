@@ -295,7 +295,7 @@ for (const width of [390, 768, 1440]) {
           .evaluate((el) => el.getAnimations({ subtree: true }).length)
       ).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc12review${width}.png` });
+        await page.screenshot({ path: `/tmp/bc13review${width}.png` });
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await focused(page, remove)).toBe(true);
@@ -316,7 +316,7 @@ for (const width of [390, 768, 1440]) {
       await confirm("Use Executor");
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc12list${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/bc13list${width}.png`, fullPage: true });
       expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
         "Books",
         "Garden",
@@ -534,7 +534,7 @@ for (const width of [390, 768, 1440]) {
       ).toBe(true);
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc12settings" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc13settings" + width + ".png", fullPage: true });
       await button(page, "Pause Orchard").press("Enter");
       await page.keyboard.press("Shift+Tab");
       expect(await focused(page, "Confirm")).toBe(true);
@@ -583,7 +583,7 @@ for (const width of [390, 768, 1440]) {
       await mint.getByText("Server account: Garden").waitFor();
       await fern.getByText("Server account: Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc12assigned" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc13assigned" + width + ".png", fullPage: true });
       await button(page, "Use Books for mint").press("Enter");
       await page.getByRole("dialog").getByText(/instead of Garden/).waitFor();
       await page.keyboard.press("Escape");
@@ -647,7 +647,7 @@ for (const width of [390, 768, 1440]) {
       await button(page, "Reconnect " + address).waitFor();
       await page.getByRole("group", { name: address }).getByText("Server paused.").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc12paused" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc13paused" + width + ".png", fullPage: true });
       await accept("Reconnect " + address);
       await load();
       await accept("Pause " + address);
@@ -828,3 +828,113 @@ for (const width of [390, 768, 1440]) {
     }
   }, 30000);
 }
+
+test("preview Settings round trip and isolated grant renewal with the keyboard", async () => {
+  // Render the actual preview link without loading unrelated settings services.
+  const integrations = spawnSync(
+    [
+      process.execPath,
+      "-e",
+      `
+      import {mock} from "bun:test";
+      import {renderToStaticMarkup} from "react-dom/server";
+      import {createElement} from "react";
+      mock.module("@/components/settings/IntegrationsList", () => ({IntegrationsList: () => null}));
+      mock.module("@/components/settings/SettingsScreen", () => ({SettingsScreen: ({children}) => children}));
+      const {default: Page} = await import("./app/(tempo)/settings/integrations/page.tsx");
+      process.env.NODE_ENV = "production";
+      process.env.VERCEL_ENV = "preview";
+      delete process.env.TEMPO_LOCAL_ACCOUNTS;
+      console.log(renderToStaticMarkup(createElement(Page)));
+      `,
+    ],
+    { cwd: web }
+  );
+  if (!integrations.success) throw Error(integrations.stderr.toString());
+  const source = settingsBundle();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(4000);
+  try {
+    await page.route("**/*", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: route.request().url().endsWith("/settings/integrations")
+          ? integrations.stdout.toString()
+          : "<html lang='en'><body></body></html>",
+      })
+    );
+    async function enter() {
+      await page.getByRole("link", { name: "Try connected accounts with local examples" }).press("Enter");
+      await page.waitForURL("https://local.example.org/settings/local-accounts");
+      await page.addStyleTag({ content: css });
+      await page.addScriptTag({ content: source });
+    }
+    async function confirm(label: string) {
+      await button(page, label).press("Space");
+      await page.getByRole("dialog").waitFor();
+      expect(await focused(page, "Cancel")).toBe(true);
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Enter");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+    }
+    await page.goto("https://local.example.org/settings/integrations");
+    await enter();
+    await confirm("Connect Orchard");
+    await confirm("Choose Garden");
+    await confirm("Add mint server");
+    await confirm("Use Garden for mint");
+    await page.getByRole("link", { name: "Back to integrations" }).press("Enter");
+    await page.waitForURL("**/settings/integrations");
+    await page.evaluate(() => {
+      const key = "tempo.local-accounts.v1";
+      const saved = JSON.parse(sessionStorage.getItem(key)!);
+      saved.records.length = 7;
+      for (const record of saved.records) delete record.accountGrants;
+      sessionStorage.setItem(key, JSON.stringify(saved));
+    });
+    await enter();
+    await page.getByText("Ready in this tab.").waitFor();
+    await confirm("Use AgentGateway");
+    await confirm("Reconnect AgentGateway");
+    await page.getByText("No accounts connected here.").waitFor();
+    await page.getByText("No personal servers saved here.").waitFor();
+    await confirm("Connect Books");
+    await confirm("Use Executor");
+    await page.evaluate(() => {
+      const saved = sessionStorage.getItem("tempo.local-accounts.v1")!;
+      sessionStorage.setItem("before-renewal", saved);
+    });
+    await confirm("Renew Garden");
+    expect(await page.locator(":focus").textContent()).toBe("Linked accounts");
+    await page.getByText("Server account: Garden").waitFor();
+    expect(await page.evaluate(() => {
+      const before = JSON.parse(sessionStorage.getItem("before-renewal")!);
+      const after = JSON.parse(sessionStorage.getItem("tempo.local-accounts.v1")!);
+      const next = after.records[0].accountGrants.Garden;
+      if (!next || next === before.records[0].accountGrants.Garden) return false;
+      before.records[0].accountGrants.Garden = next;
+      return JSON.stringify(before.records) === JSON.stringify(after.records);
+    })).toBe(true);
+    await confirm("Pause " + address);
+    await page.getByText("Access paused.", { exact: true }).waitFor();
+    expect(await page.getByText("Ready in this tab.").count()).toBe(0);
+    await confirm("Reconnect " + address);
+    await page.getByText("Ready in this tab.").waitFor();
+    await confirm("Pause Garden");
+    expect(await button(page, "Renew Garden").count()).toBe(0);
+    await confirm("Reconnect Garden");
+    await page.getByText("No account assigned.").waitFor();
+    await page.evaluate(() => {
+      const key = "tempo.local-accounts.v1";
+      const saved = JSON.parse(sessionStorage.getItem(key)!);
+      delete saved.records[0].accountGrants.Garden;
+      sessionStorage.setItem(key, JSON.stringify(saved));
+    });
+    await button(page, "Refresh servers").press("Enter");
+    await page.getByRole("alert").waitFor();
+    expect(await focused(page, "Reload hub")).toBe(true);
+    expect(await page.getByRole("button").allTextContents()).toEqual(["Reload hub"]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
