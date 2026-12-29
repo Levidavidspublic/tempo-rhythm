@@ -16,6 +16,7 @@ import {
   type Report,
   type State,
   type Transport,
+  type Waiting,
 } from "../../../lib/parts/feedback/model";
 import { Picture } from "./Picture";
 import "./feedback.css";
@@ -55,7 +56,7 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
   const [meta, details] = useState<Details>();
   const [notice, say] = useState("");
   const [items, show] = useState<Item[]>([]);
-  const [pending, queue] = useState<Report[]>([]);
+  const [pending, queue] = useState<Waiting[]>([]);
   const [manager, manage] = useState(false);
   const [inbox, review] = useState(false);
   const [filter, select] = useState("all");
@@ -90,7 +91,20 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
       const box = outbox(localStorage, uid);
       queue(box.list());
       for (const report of box.list()) {
-        if (!navigator.onLine || !(await call({ op: "send", report })).ok) throw Error();
+        if (report.refused) continue;
+        if (!navigator.onLine) throw Error();
+        const result = await call({ op: "send", report });
+        if (result.refused) {
+          box.add({ ...report, refused: result.refused });
+          queue(box.list());
+          if (result.refused === "help") {
+            if (!dialog.current?.open) open();
+            review(false);
+            warn({ key: report.id });
+          }
+          continue;
+        }
+        if (!result.ok) throw Error();
         box.remove(report.id);
         queue(box.list());
         say("Sent. Thank you.");
@@ -136,7 +150,7 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
   }, [key]);
 
   function open() {
-    if (!words && !picture.length)
+    if (!meta || (!words && !picture.length))
       details({
         page,
         width: innerWidth,
@@ -247,7 +261,7 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
         <bdi>
           {ask === 3 ? "How is Tempo?" : ask === 10 ? "What could be better?" : "Something is off"}
         </bdi>
-        {pending.length ? " · Waiting" : ""}
+        {pending.some((item) => item.refused) ? " · Not sent" : pending.length ? " · Waiting" : ""}
       </button>
       <dialog ref={dialog} aria-labelledby="feedback-title" onClose={stop}>
         <div className="feedback-head">
@@ -339,13 +353,17 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
         {!inbox &&
           pending.map((item) => (
             <div key={item.id}>
-              <bdi>{item.words}</bdi> · Waiting
+              <bdi>{item.words}</bdi> · {item.refused === "help"
+                ? "Not sent. Kept on this device."
+                : item.refused === "large"
+                  ? "Not sent. The report is too large."
+                  : item.refused ? "Not sent. Check the report and send again." : "Waiting"}{" "}
               <button type="button" disabled={busy} onClick={() => void undo(item.id, true)}>
                 Undo
               </button>
             </div>
           ))}
-        {!inbox && pending.length > 0 && (
+        {!inbox && pending.some((item) => !item.refused) && (
           <button type="button" disabled={busy} onClick={() => void flush()}>
             Try again
           </button>

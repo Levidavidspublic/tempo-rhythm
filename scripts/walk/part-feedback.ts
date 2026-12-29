@@ -12,6 +12,9 @@ export const steps: AreaStep[] = [
       await note.fill("I want to kill myself");
       await ui.getByText("Send", { exact: true }).click();
       await expect(ui.getByRole("alert")).toBeVisible();
+      await expect(ui.getByRole("alert")).toHaveCount(1);
+      await expect(ui.locator('[href="tel:101"]')).toBeFocused();
+      await expect(note).toHaveValue("I want to kill myself");
       await note.fill("The date moved.");
       await ui.getByText("Add picture").click();
       await ui.locator("svg").focus();
@@ -76,6 +79,8 @@ export const steps: AreaStep[] = [
       await page.reload();
       await launch.click();
       await expect(page.locator("#feedback-note")).toHaveValue("Still writing");
+      await page.locator("#feedback-note").fill("");
+      await page.keyboard.press("Escape");
     },
   },
   {
@@ -135,6 +140,12 @@ export const steps: AreaStep[] = [
       await expect(ui.getByText(/Check the report/)).toBeVisible();
       await ui.getByRole("alert").getByText("Close").click();
       expect(await rows`select id from part_feedback where user_id=${user.id}`).toHaveLength(1);
+      await ui.locator("textarea").fill("I could die on this hill");
+      await ui.getByText("Send", { exact: true }).click();
+      await ui.getByRole("alert").getByText("Close").click();
+      await ui.getByText("Send", { exact: true }).click();
+      await expect(ui.getByText("Undo send")).toHaveCount(2);
+      await expect(ui.getByRole("alert")).toHaveCount(0);
     },
   },
 ];

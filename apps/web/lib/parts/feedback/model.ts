@@ -15,6 +15,7 @@ export type Report = {
   error: "script" | "promise" | "none";
   picture: Block[];
 };
+export type Waiting = Report & { refused?: "invalid" | "large" | "help" };
 export type Item = Omit<Report, "consent"> & { state: State; answer: string };
 export type RequestData =
   | { op: "mine" | "inbox" | "counts" }
@@ -29,6 +30,7 @@ export type Transport = (
   manager?: boolean;
   counts?: Record<string, number>;
   ok?: boolean;
+  refused?: Waiting["refused"];
 }>;
 export const example: Transport = async () => ({ items: [], manager: false });
 export const tempo: Transport = async (uid, data) => {
@@ -39,6 +41,9 @@ export const tempo: Transport = async (uid, data) => {
     cache: "no-store",
     redirect: "error",
   });
+  if (response.status === 422 && (await response.json()).help) return { refused: "help" };
+  if (response.status === 400) return { refused: "invalid" };
+  if (response.status === 413) return { refused: "large" };
   if (!response.ok) throw Error("Unavailable");
   return response.json();
 };
@@ -130,13 +135,13 @@ export function layout(root: Document, width: number, height: number): Block[] {
 export function outbox(store: Storage, uid: string) {
   const prefix = "feedback:" + uid + ":";
   return {
-    add(report: Report) {
+    add(report: Waiting) {
       store.setItem(prefix + report.id, JSON.stringify(report));
     },
     remove(id: string) {
       store.removeItem(prefix + id);
     },
-    list(): Report[] {
+    list(): Waiting[] {
       return Object.keys(store)
         .filter((k) => k.startsWith(prefix))
         .map((k) => JSON.parse(store.getItem(k)!));
