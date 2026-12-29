@@ -191,6 +191,12 @@ try {
     };
     await button("Choose a photo or screenshot").waitFor();
     if (width !== 390) await button("Share a window").waitFor();
+    if (width === 768) {
+      await page.setViewportSize({ width: 390, height: 900 });
+      await button("Share a window").waitFor({ state: "hidden" });
+      await page.setViewportSize({ width, height: 900 });
+      await button("Share a window").waitFor();
+    }
     await shot("start");
     if (width !== 390) {
       const ended = () =>
@@ -291,6 +297,30 @@ try {
     await upload();
     await page.getByRole("alert").waitFor();
     assert.equal(await canvas.count(), 0);
+    const help = page.getByRole("alert");
+    assert.equal(await help.count(), 1);
+    await button("Close").click();
+    await upload();
+    await help.waitFor();
+    await button("Close").click();
+    await page.evaluate(() => {
+      Object.assign(window, {
+        TextDetector: class {
+          async detect() {
+            return [{ rawValue: "I will die on this hill", boundingBox: new DOMRect() }];
+          }
+        },
+      });
+    });
+    await upload();
+    await help.waitFor();
+    await button("Close").click();
+    await upload();
+    await canvas.waitFor();
+    assert.equal(await help.count(), 0);
+    await button("Clear picture").click();
+    await upload();
+    await help.waitFor();
     assert.deepEqual(requests, []);
     await page.close();
   }

@@ -47,7 +47,7 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
   const [phase, setPhase] = useState<Phase>("start");
   const [desktop, setDesktop] = useState(false);
   const [message, setMessage] = useState("");
-  const [warning, setWarning] = useState<Pick<Warning, "hint"> | null>(null);
+  const [warning, setWarning] = useState<Warning | null>(null);
   const gate = useHelpGate();
   const [step, setStep] = useState<Step>();
   const [cursor, setCursor] = useState(center);
@@ -109,7 +109,10 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
   }, [reset]);
 
   useEffect(() => {
-    setDesktop(typeof navigator.mediaDevices?.getDisplayMedia === "function");
+    const phone = matchMedia("(max-width: 640px)");
+    const update = () => setDesktop(!phone.matches && typeof navigator.mediaDevices?.getDisplayMedia === "function");
+    update();
+    phone.addEventListener("change", update);
     function leave() {
       if (active.current) reset("Stopped. The picture was cleared.");
     }
@@ -125,6 +128,7 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", leave);
     return () => {
+      phone.removeEventListener("change", update);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", leave);
       dispose();
@@ -156,7 +160,6 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
   }
 
   function begin() {
-    gate.reset();
     setMessage("");
     const job = { controller: new AbortController() };
     active.current = job;
@@ -211,9 +214,10 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
       const words = await readLocal(frame);
       if (!current(job)) return;
       const risk = gate.read(words?.map((word) => word.rawValue).join(" ") ?? "");
+      gate.reset();
       if (risk) {
         reset();
-        setWarning({ hint: risk.hint });
+        setWarning(risk.hint ? risk : { key: "" });
         return;
       }
       const ctx = frame.getContext("2d")!;
@@ -242,9 +246,10 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
       if (!current(job)) return;
       if (!reply) throw Error();
       const risk = gate.read(reply.instruction);
+      gate.reset();
       if (risk) {
         reset();
-        setWarning({ hint: risk.hint });
+        setWarning(risk.hint ? risk : { key: "" });
         return;
       }
       setStep(reply);
@@ -298,7 +303,7 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
         {title}
       </h2>
       {warning ? (
-        <Help hint={warning.hint} close={() => setWarning(null)} />
+        <Help hint={warning.hint} close={() => { gate.close(warning); setWarning(null); }} />
       ) : (
         <>
           {phase === "start" && (
