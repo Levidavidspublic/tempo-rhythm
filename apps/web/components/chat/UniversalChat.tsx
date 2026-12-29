@@ -836,21 +836,21 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   }
   const flag = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE;
   const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried &&
-    (flag === "1" || (flag === undefined && typeof window !== "undefined" && location.hostname === "preview.tempoflow.dev"));
+    flag === "1";
   if (coach)
     return (
       <CoachThread
-        coach={dictate ? {
+        coach={{
           ...coach,
           tools: (...args) => <>
             {coach.tools(...args)}
-            <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
+            {dictate && <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
               draft={input} append={value => {
                 editDraft(value);
                 coach.show("");
-              }} />
+              }} />}
           </>,
-        } : coach}
+        }}
         stopForHelp={stopForHelp}
         phase={phase}
         announcement={announcement}

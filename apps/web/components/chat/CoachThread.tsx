@@ -57,11 +57,7 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
-  const [voiceEnabled, enableVoice] = useState(false);
-  useEffect(() => {
-    const flag = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE;
-    enableVoice(flag === "1" || (flag === undefined && location.hostname === "preview.tempoflow.dev"));
-  }, []);
+  const voiceEnabled = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1";
   const voice = voiceEnabled && !mock && !busy && !props.uploading && !props.help && !inlineHelp;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);

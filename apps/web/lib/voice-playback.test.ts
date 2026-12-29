@@ -418,6 +418,22 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     });
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     const add = page.getByRole("button", { name: "Add", exact: true });
+    await page.getByRole("button", { name: "I’m stuck" }).click();
+    const obstacle = page.getByLabel(/What is in the way/);
+    for (const words of ["My landlord wrote again and I cannot open the letter", "I took too many pills"]) {
+      await obstacle.fill(words);
+      const help = page.getByRole("heading", { name: "Help is available" });
+      if (words.includes("pills")) await help.waitFor();
+      await add.click();
+      await button.waitFor();
+      await page.getByRole("button", { name: "Back to step" }).click();
+      expect(await obstacle.inputValue()).toBe(words);
+      if (words.includes("pills")) {
+        expect(await help.isVisible()).toBe(true);
+        expect(await page.locator('a[href="tel:101"]').first().isVisible()).toBe(true);
+      }
+    }
+    await page.getByRole("button", { name: "Back to messages" }).click();
     await composer.fill("Keep this line.\n");
     await add.click();
     await button.waitFor();
