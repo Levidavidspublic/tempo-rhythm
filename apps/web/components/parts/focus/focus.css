@@ -12,6 +12,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
+.tf[data-tempo-flow] .beside .beside-body :is(label, input),
 .tf .beside :is(p, button, input, select, label), .tf .beside {
   font-size: max(18px, 1.125rem);
   line-height: 1.45;

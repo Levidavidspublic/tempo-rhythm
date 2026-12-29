@@ -46,6 +46,9 @@ try {
       await page.locator(".beside").screenshot({ path: report + "/focus-" + width + "-" + name + ".png" });
     };
     await picture("start");
+    const sizes = await page.locator(".beside label, .beside input[type=number]").evaluateAll(elements =>
+      elements.map(element => parseFloat(getComputedStyle(element).fontSize)));
+    assert(sizes.every(size => size >= 18), "Label and Minutes sizes: " + sizes);
     await button("Start together").focus();
     await page.keyboard.press("Enter");
     await button("Where was I?").waitFor();
