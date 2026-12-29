@@ -7,10 +7,8 @@ import { scenes } from "../../apps/web/lib/parts/explainers/scenes";
 
 const output = process.env.EXPLAIN_PICTURES || "../reports/kit/explainers";
 const web = resolve("apps/web");
-const colors = (await bunFile(resolve(web, "app/globals.css")).text()).match(
-  /--tp-day-[\w-]+:[^;]+;/g
-);
-assert(colors);
+const globals = (await bunFile(resolve(web, "app/globals.css")).text()).replace(/^@import.*$/gm, "");
+const tempo = await bunFile(resolve(web, "app/tempo.css")).text();
 const entry = resolve(web, "components/parts/explainers/Player.tsx");
 const bundle = await build({
   entrypoints: [entry],
@@ -51,7 +49,7 @@ try {
     );
     async function mount() {
       await page.goto("https://example.test/");
-      await page.addStyleTag({ content: ":root{" + colors!.join("") + "}" + css! });
+      await page.addStyleTag({ content: globals + tempo + css! });
       await page.addScriptTag({ type: "module", content: js! });
       await expect(page.getByRole("heading", { name: "Small lessons" })).toBeVisible();
     }
@@ -63,6 +61,59 @@ try {
       await fits();
       await page.screenshot({ path: output + "/" + name + "-" + width + ".png", fullPage: true });
     };
+    const frames = () =>
+      page
+        .locator("canvas")
+        .evaluateAll((nodes) => nodes.map((n) => (n as HTMLCanvasElement).toDataURL()));
+    if (width === 390 || width === 1280) {
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "dark";
+        document.documentElement.dataset.still = "true";
+      });
+      const headingInk = await page.locator("h1,h2").evaluateAll((nodes) =>
+        nodes.map((n) => getComputedStyle(n).color)
+      );
+      const pageInk = await page.locator(".ex-print").evaluate((n) => getComputedStyle(n).color);
+      await button("Next").click();
+      await button("Play").click();
+      await shot("lesson-dark");
+      const keyPictures = await page.locator("li canvas").count();
+      const unchanged = async () => {
+        const first = await frames();
+        await page.waitForTimeout(300);
+        return (await frames()).map((value, i) => value === first[i]);
+      };
+      const [lessonStill] = await unchanged();
+      await button("Try widgets").click();
+      await expect(page.locator("canvas")).toHaveCount(4);
+      const widgetsStill = await unchanged();
+      await button("Back to lessons").click();
+      await page.getByRole("combobox").selectOption("compare");
+      await shot("compare");
+      // Both strips need visible ends at the same positions, even over the hills.
+      const stripEnds = await page.locator("canvas").first().evaluate((node) => {
+        const canvas = node as HTMLCanvasElement;
+        const ctx = canvas.getContext("2d")!;
+        const scale = canvas.width / 600;
+        const red = (x: number, y: number) => ctx.getImageData(x * scale, y * scale, 1, 1).data[0];
+        return [106, 204].flatMap((y) =>
+          [150, 450].map((x) => red(x, y) + 80 < Math.min(red(x - 6, y), red(x + 6, y)))
+        );
+      });
+      assert.deepEqual(
+        { headingInk, keyPictures, lessonStill, widgetsStill, stripEnds },
+        {
+          headingInk: [pageInk, pageInk],
+          keyPictures: 4,
+          lessonStill: true,
+          widgetsStill: Array(4).fill(true),
+          stripEnds: Array(4).fill(true),
+        }
+      );
+      await page.evaluate(() => document.documentElement.removeAttribute("data-still"));
+      await expect(page.locator("li canvas")).toHaveCount(0);
+      await mount();
+    }
     await shot("lesson");
     await button("Next").focus();
     await page.keyboard.press("Enter");
@@ -162,10 +213,6 @@ try {
     if (width === 768) await shot("still");
     await button("Try widgets").click();
     await expect(page.locator("canvas")).toHaveCount(4);
-    const frames = () =>
-      page
-        .locator("canvas")
-        .evaluateAll((nodes) => nodes.map((n) => (n as HTMLCanvasElement).toDataURL()));
     const before = await frames();
     await page.waitForTimeout(300);
     assert.deepEqual(await frames(), before);
