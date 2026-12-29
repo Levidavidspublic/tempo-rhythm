@@ -303,7 +303,7 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
 
 async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
   const price = priceFor(model);
-  const timeoutMs = ep.provider === "custom" ? 12_000 : INTENSITY_SETTINGS[input.intensity].timeoutMs;
+  const timeoutMs = Math.min(INTENSITY_SETTINGS[input.intensity].timeoutMs, ep.provider === "custom" ? 12_000 : Infinity);
   let withReasoning = !ep.byok && price.reasoning && input.once?.intensityApplied !== false;
   const picture = hasPicture(input);
   const body = buildChatBody(input, model, withReasoning);
