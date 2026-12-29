@@ -48,7 +48,12 @@ export function jobProvider(db: Rpc, env: ProviderDeps["env"], job: Job, once = 
     async select(userId) {
       const request = answerRequest.getStore();
       const choice = once || request?.tempo ? { provider: "tempo", model: "quick" } as const : await choiceFor(db, userId, job);
-      if (!choice) return {};
+      if (!choice) {
+        // Chat can still have an explicit per-turn intensity in an older shell.
+        if (job === "chat") return {};
+        if (request) request.label = answerName("tempo", "quick");
+        return { intensity: "fast" };
+      }
       if (request) request.label = answerName(choice.provider, choice.model);
       if (choice.provider === "tempo") return { intensity: choice.model === "deep" ? "think" : "fast" };
       try {

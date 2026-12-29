@@ -118,7 +118,10 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
   let models: string[];
   let sealed: StoredKey | null = null;
   if (a.id !== undefined) {
-    const k = (await db("ai_key", { u, op: "get", a: { id: idOf(a.id) } })).key as StoredKey | null | undefined;
+    const id = idOf(a.id);
+    const row = a.version === undefined ? await db("ai_key", { u, op: "get", a: { id } })
+      : await db("answer_settings", { u, op: "resolve", a: { id, ...seen(a) } });
+    const k = row.key as StoredKey | null | undefined;
     if (!k?.sealed) return { ok: false, reason: "missing" };
     [provider, baseUrl, models, sealed] = [k.provider, k.base_url, k.models, k];
   } else {
