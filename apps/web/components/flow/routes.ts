@@ -89,7 +89,7 @@ export const routes = {
   settings: route("/settings", "Settings", "הגדרות"),
   profile: route("/settings/profile", "Profile", "פרופיל"),
   preferences: route("/settings/preferences", "Preferences", "העדפות"),
-  aiKeys: route("/settings/ai-keys", "AI providers", "AI providers"),
+  aiKeys: route("/settings/ai-keys", "Who answers?", "Who answers?"),
   integrations: route("/settings/integrations", "Integrations", "חיבורים"),
   privacy: route("/settings/privacy", "Privacy", "פרטיות"),
   founder: route("/ask-founder", "Ask the founder", "שאלה למייסד"),

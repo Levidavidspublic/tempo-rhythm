@@ -1,5 +1,6 @@
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
+import { AnswerFeedback } from "./AnswerFeedback";
 import { CoachSession } from "../chat/UniversalChat";
 import { roomsApi } from "../rooms/api";
 import { useLayers } from "./shell/useLayers";
@@ -506,6 +507,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
+      <AnswerFeedback key={path} />
       <a className="skip" href="#flow-content">
         Skip to content
       </a>

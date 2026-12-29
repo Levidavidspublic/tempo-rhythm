@@ -8,7 +8,8 @@ import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
 import { answerWords } from "@/lib/sources/search";
 import { keepTaskLabel } from "@/lib/ai/keep-task";
-import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
+import { answerName } from "@/lib/ai/answers";
+import { type Intensity } from "@/lib/ai/models";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
@@ -183,6 +184,7 @@ export function CoachThread({
           {props.error}
           {phase && failureCode === "first_words" && <a href="#first-words">Review how AI works</a>}
           {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {!busy && phase && props.ownFailed && <Button onClick={() => onSend(true)}>Use Tempo this time</Button>}
           {!busy && phase && retryable && (
             <Button onClick={() => {
               box.current?.focus();
@@ -204,6 +206,7 @@ export function CoachThread({
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
+        <To className="text" screen="aiKeys">Who answers?</To>
         {!mock && (
           <>
             <Button
@@ -250,21 +253,6 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
-            {panel === "options" && !mock && (
-              <Select
-                label="Model"
-                value={props.model}
-                disabled={busy}
-                items={Object.fromEntries(
-                  props.models.map((m) => [
-                    m.id,
-                    (m.id === DEFAULT_MODEL_ID ? "Tempo AI" : m.label) +
-                      (m.byok ? " · your key" : ""),
-                  ])
-                )}
-                onChange={(e) => props.onModel(e.target.value)}
-              />
-            )}
             {panel === "add" && (
               <div className="stack">
                 {!mock && (
@@ -306,7 +294,7 @@ export function CoachThread({
                       <span>
                         {[
                           turn.sources?.length ? "Used sources" : "",
-                          turn.meta && effort[turn.meta.intensity],
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model) : turn.meta && effort[turn.meta.intensity],
                           turn.meta?.byok && "your key",
                         ].filter(Boolean).join(" · ")}
                       </span>

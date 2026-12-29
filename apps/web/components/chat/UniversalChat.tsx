@@ -38,7 +38,7 @@ import { LazyArtifact } from "./LazyArtifact";
 import { CoachThread, type CoachTools } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
-  maybeAutoRead,
+  playAnswer,
   ReadAloudButton,
   stopSpeaking,
   useReadAloudPref,
@@ -201,7 +201,8 @@ export type UniversalChatViewProps = {
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
   onInput: (text: string, fromMessage?: boolean) => void;
-  onSend: () => void;
+  onSend: (tempoOnce?: boolean) => void;
+  ownFailed?: boolean;
   /** P07: files added to this chat. */
   uploads?: readonly UploadChip[];
   uploading?: boolean;
@@ -396,6 +397,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             </button>
           </div>
         </div>
+        {error && props.ownFailed && <button type="button" onClick={() => props.onSend(true)}>Use Tempo this time</button>}
         {error && props.answerFailed && <HelpDoor failure />}
         {error ? (
           <p role="alert" className="tp-small" style={{ color: "var(--tp-danger)" }}>
@@ -718,7 +720,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     gate.reset(); dismiss(undefined);
     return true;
   }
-  const send = async () => {
+  const send = async (tempoOnce = false) => {
     const text = input.trim();
     if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
     const controller = new AbortController();
@@ -740,8 +742,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       const out = await call(
         {
           op: "ask",
+          ...(tempoOnce && { tempoOnce: true }),
           text,
-          model,
+          model: coach ? DEFAULT_MODEL_ID : model,
           intensity,
           history,
           chatId,
@@ -785,7 +788,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             },
           ]);
         if ((!session || session.completed(true)) && readAloud)
-          void checkVoice().then((yes) => { if (yes) maybeAutoRead(readAloud, answerId, words, speechLang); });
+          void checkVoice().then((yes) => { if (yes) void playAnswer(answerId, words, speechLang); });
         if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         void loadChats(query);
@@ -870,7 +873,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           setError(null);
           if (!busy) setPhase("");
         }}
-        onSend={() => void send()}
+        onSend={once => void send(once)}
+        ownFailed={failureCode === "own_key"}
         uploads={uploads}
         uploading={uploading}
         onUpload={(file) => void upload(file)}
@@ -925,7 +929,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             setInput(text);
             if (error) setError(null);
           }}
-          onSend={() => void send()}
+          onSend={once => void send(once)}
+        ownFailed={failureCode === "own_key"}
           uploads={uploads}
           uploading={uploading}
           onUpload={(file) => void upload(file)}

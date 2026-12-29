@@ -4,7 +4,7 @@ import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
 import { Access, AccessLink, AgentAlerts } from "./Access";
 import { AgentMap } from "./AgentMap";
-import { AiKeys } from "./AiKeys";
+import { WhoAnswers } from "./WhoAnswers";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
 import { Chat, Coach } from "./Coach";
@@ -90,7 +90,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "agentMap":
       return <AgentMap />;
     case "aiKeys":
-      return <AiKeys />;
+      return <WhoAnswers />;
     case "guide":
       return <Guide />;
     case "memory":

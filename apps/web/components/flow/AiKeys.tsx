@@ -15,7 +15,7 @@ export type Note = { row: string; text: string; wrong?: boolean; field?: FieldNa
 type Said = Omit<Note, "row">;
 
 /** Every request that carries a key goes to this address. An answer in our own words comes back with a code. */
-async function callKeys(op: string, input: Record<string, unknown> = {}): Promise<Answer> {
+export async function callKeys(op: string, input: Record<string, unknown> = {}): Promise<Answer> {
   const response = await fetch("/api/ai-keys", {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1" },
