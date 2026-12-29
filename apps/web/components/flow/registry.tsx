@@ -11,6 +11,7 @@ import { Chat, Coach } from "./Coach";
 import { Explore } from "./Explore";
 import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
+import { Life } from "./Life";
 import { Memories } from "./Memory";
 import { Pages } from "./Pages";
 import { Personal } from "./Personal";
@@ -37,7 +38,6 @@ function Rooms() {
   return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
 }
 
-const Life = lazy(() => import("./Life").then(m => ({ default: m.Life })));
 const Calm = calmEnabled
   ? lazy(() => import("../parts/calm/Corner")) : null;
 
@@ -83,9 +83,9 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "tracking":
     case "movement":
     case "breathwork":
-      return <Suspense fallback="Opening…">
-        {screen === "breathwork" && Calm ? <Calm><Life /></Calm> : <Life />}
-      </Suspense>;
+      if (screen === "breathwork" && Calm)
+        return <Suspense fallback="Opening…"><Calm><Life /></Calm></Suspense>;
+      return <Life />;
     case "coach":
       return <Coach />;
     case "chat":

@@ -38,12 +38,12 @@
 .tf .beside .beside-toggle { flex-wrap: nowrap; font-weight: 400; }
 .tf .beside-toggle input { flex: none; width: 1.5rem; height: 1.5rem; accent-color: var(--tp-accent); }
 .tf .beside button {
-  min-height: 46px;
+  min-height: 48px;
   height: auto;
   white-space: normal;
   justify-self: start;
   padding: .55rem .9rem;
-  border-radius: 2rem;
+  border-radius: .5rem;
   border: 1px solid var(--tp-line);
   background: var(--tp-paper);
   color: var(--tp-accent);
@@ -67,3 +67,15 @@
 .tf .beside-body[data-help=true] :is(button, .beside-face, .beside-clock, h2) { display: none; }
 .tf .beside-mini { gap: .45rem; padding: .6rem; }
 .tf .beside-mini .mascot { width: 2rem; }
+
+/* A previous save must not cover an action or suggest that help text was saved. */
+.tf[data-screen="beside"] .content:has(.beside [role="alert"]) > .saved {
+  display: none;
+}
+@media (max-width: 640px) {
+  .tf[data-screen="beside"] .content > .saved {
+    position: static;
+    justify-self: start;
+    translate: none;
+  }
+}

@@ -7,7 +7,8 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .tf .calm {
-  width: min(100%, 32rem);
+  width: min(100%, 38rem);
+  padding-inline: 8px;
   margin-inline: auto;
   padding-block: 1rem 3rem;
   font-size: max(18px, 1.125rem);
@@ -35,6 +36,18 @@
   background: var(--tp-paper);
   border: 1px solid var(--tp-line-control);
   border-radius: 0.5rem;
+}
+.tf .calm fieldset.line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
+  gap: 0.65rem;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+.tf .calm fieldset.line button {
+  width: 100%;
+  padding-inline: 0.25rem;
 }
 .tf .calm button[aria-pressed="true"] {
   outline: 2px solid currentColor;
