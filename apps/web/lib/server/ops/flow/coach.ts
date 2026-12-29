@@ -69,7 +69,7 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   return stuckStep({ ...guarded, now: clock }, async (asked) => askWithWords(await ownWords(db, u, guard), asked, async (messages) => {
     const out = await chatWithBudget(
       { userId: u, intensity: "fast", json: true, messages: withSaveRule(messages) },
-      { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
+      { feature: "coach", ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;
   })).catch((error) => {

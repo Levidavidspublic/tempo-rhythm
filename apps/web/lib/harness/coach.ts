@@ -69,7 +69,7 @@ export async function ask(
       ],
     },
     {
-      ledger: rpcLedger(db),
+      feature: "jobs", ledger: rpcLedger(db),
       keepsMedicine: true,
       deps: withFreshClock(
         {

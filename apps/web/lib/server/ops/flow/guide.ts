@@ -10,6 +10,7 @@ import { conversationRoute } from "../../../ai/crisis";
 import { leaveMedicine, markedAnswer, saysMedicine } from "../../../ai/dose";
 import { MarkError } from "../../../ai/dose-lines";
 import { fakeReading, guideSample } from "../../../ai/fakes/guide";
+import { userEndpointResolver } from "../../../ai/byok";
 import { priceFor } from "../../../ai/prices";
 import { pictureModels } from "../../../guide/models";
 import {
@@ -389,7 +390,11 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
         ledger.record = (row, extra) =>
           record(row.tokensIn + row.tokensOut === 0 ? { ...row, costUsd: estimate } : row, extra);
       }
-      const reply = await chatWithBudget(call, { ledger, deps });
+      const reply = await chatWithBudget(call, { feature: "guide", ledger, deps: deps ?? {
+        env, fetch: (url, init) => fetch(url, init),
+        sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+        resolveUserEndpoint: userEndpointResolver(db, env),
+      } });
       if (reply.cut) return fail("unconfirmed");
       text = reply.text;
     } catch (error) {
