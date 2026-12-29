@@ -1,0 +1,137 @@
+.wk {
+  --ink: var(--tp-accent, midnightblue);
+  color: var(--tp-ink, midnightblue);
+  background: var(--tp-paper, white);
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  font:
+    1.15rem / 1.6 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.wk * {
+  box-sizing: border-box;
+}
+.wk header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  border-bottom: 2px solid;
+  margin-bottom: 1.75rem;
+  padding-bottom: 1rem;
+}
+.wk h2 {
+  font:
+    normal clamp(2rem, 4vw, 3rem) / 1.2 Georgia,
+    serif;
+  margin: 1rem 0 1.75rem;
+}
+.wk label,
+.wk summary {
+  display: block;
+  margin-block: 1.1rem 0.5rem;
+  font-weight: 600;
+}
+.wk summary {
+  display: list-item;
+  cursor: pointer;
+  min-height: 44px;
+}
+.wk :is(button, input, textarea, select) {
+  font: inherit;
+  color: var(--ink);
+  min-height: 46px;
+  background: transparent;
+  padding: 0.52rem 0.9rem;
+  border: 1px solid currentColor;
+  border-radius: 0.45rem;
+  max-width: 100%;
+}
+.wk :is(input, textarea, select) {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  font-weight: 400;
+}
+.wk button {
+  cursor: pointer;
+  margin-block: 0.4rem;
+  margin-inline-end: 0.65rem;
+}
+.wk button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wk .wkMain {
+  background: var(--ink);
+  color: var(--tp-paper, white);
+  margin-top: 1rem;
+  padding-inline: 1.6rem;
+}
+.wk :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+.wkPaper {
+  margin-block: 2rem;
+  padding-block: 1.2rem;
+  border-block: 1px solid var(--ink);
+}
+.wkPaper h3 {
+  font-size: 1.2rem;
+  font-weight: 650;
+  margin: 1.35rem 0 0.25rem;
+  break-after: avoid;
+}
+.wkPaper p {
+  margin-block: 0.45rem;
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+.wkPaper[data-kind="Sign"] {
+  text-align: center;
+  font-size: 2rem;
+}
+.wkPaper[data-kind="Slides"] p {
+  font-size: 1.6rem;
+  padding-block: 2rem;
+  border-top: 1px solid;
+}
+.wkPaper table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.wkPaper :is(th, td) {
+  text-align: start;
+  border-bottom: 1px solid;
+  padding: 0.4rem;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm;
+  }
+  body:has(.wkPaper) *:not(:has(.wkPaper), .wkPaper, .wkPaper *) {
+    display: none !important;
+  }
+  body:has(.wkPaper),
+  body *:has(.wkPaper) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .wkPaper {
+    color: midnightblue;
+    background: white;
+  }
+  .wkPaper[data-kind="Slides"] p + p {
+    break-before: page;
+  }
+}
