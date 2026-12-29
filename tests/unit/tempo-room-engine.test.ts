@@ -655,3 +655,27 @@ for (const id of ["29087f09-2983-4960-9217-2663c12f1d2a", "29087f09-2983-4960-92
     expect(prompt.some((message) => message.content.includes(text))).toBe(true);
   });
 }
+
+test("one Tempo retry answers the saved message with only the failed built-in agent", async () => {
+  const { answerRequest, KeyFailure } = await import("../../apps/web/lib/ai/job-provider");
+  const w = world();
+  const calls: string[] = [];
+  const deps: EngineDeps = { db: w.db, adapters: { builtin: {
+    kind: "builtin",
+    async send(_, { agent }) {
+      calls.push(agent.handle);
+      const request = answerRequest.getStore();
+      if (agent.handle === "coach" && !request?.tempo) throw new KeyFailure(null);
+      if (request) request.label = request.tempo ? "Tempo · Quick" : "Example";
+      return { kind: "final", text: "Ready." };
+    },
+  } } };
+  const out = await roomsOp(U, { op: "post", room: ROOM, body: "@coach @writer help", requestId: crypto.randomUUID() }, deps);
+  expect(out.retry).toEqual(["coach"]);
+  const retry = { op: "retry_tempo", room: ROOM, handle: "coach", messageId: (out.message as Row).id };
+  const result = await roomsOp(U, retry, deps);
+  expect(Object.values(result.labels as Row)).toEqual(["Tempo · Quick"]);
+  expect((await roomsOp(U, retry, deps)).error).toBe("changed");
+  expect(calls.sort()).toEqual(["coach", "coach", "writer"]);
+  expect(w.messages.filter(m => m.sender_kind === "human")).toHaveLength(1);
+});
