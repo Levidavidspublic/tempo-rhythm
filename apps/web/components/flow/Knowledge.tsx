@@ -1,7 +1,7 @@
 import { findWikiLinks, titleKey } from "@tempo/utils/src/wiki-links";
 import { parseTempoBlocks } from "@tempo/utils/src/blocks";
 import { projectPageText } from "@tempo/utils";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { HelpFirst } from "./JobTeam";
 import getInsforgeClient from "@/lib/insforge/client";
@@ -267,6 +267,7 @@ export function useDomains(uid: string, mock: boolean) {
   };
 }
 type Store = ReturnType<typeof useDomains>;
+export const TaskDomains = createContext<Store | undefined>(undefined);
 
 function options(ds: Domain[], label: string) {
   return Object.fromEntries([
@@ -729,7 +730,9 @@ export function Knowledge({ store, children }: { store: Store; children: ReactNo
         </section>
       )}
       {tab === "search" && (
-        <Context.Provider value={{ ...view, rows: filtered }}>{children}</Context.Provider>
+        <TaskDomains.Provider value={store}>
+          <Context.Provider value={{ ...view, rows: filtered }}>{children}</Context.Provider>
+        </TaskDomains.Provider>
       )}
     </>
   );
