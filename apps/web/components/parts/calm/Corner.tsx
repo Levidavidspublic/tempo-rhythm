@@ -26,7 +26,7 @@ function Pause({ voice }: { voice: Voice }) {
     return () => clearInterval(id);
   }, [playing]);
   useEffect(() => {
-    if (playing && enabled && words) void say(words);
+    if (playing && enabled && words) void say(words, "");
     return stop;
   }, [playing, enabled, words, say, stop]);
 
