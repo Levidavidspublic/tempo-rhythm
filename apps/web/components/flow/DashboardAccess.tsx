@@ -1,6 +1,6 @@
 import { ArtifactEditor } from "./ArtifactEditor";
 import { libraryOn } from "./Artifacts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { callFlow } from "../../lib/insforge/flow/operations";
 import type { Saved } from "../../lib/dashboards/definition";
 import { accessWords as w, words } from "../../lib/dashboards/words";
@@ -23,6 +23,7 @@ export function DashboardAccess(props: Props) {
 }
 
 function AgentAccess({ board, boards }: Props) {
+  const panel = useRef<HTMLDetailsElement>(null);
   const [access, set] = useState<Access>();
   const [choice, choose] = useState("");
   const [busy, wait] = useState(false);
@@ -39,6 +40,7 @@ function AgentAccess({ board, boards }: Props) {
     }
   }
   async function request(op: "access" | "issue" | "revoke", input = {}) {
+    if (busy) return;
     wait(true);
     say("");
     retry("");
@@ -48,9 +50,11 @@ function AgentAccess({ board, boards }: Props) {
         op,
         input
       );
+      if (!panel.current?.open) return;
       set({ agents, grants });
       if (token) await copy(token);
     } catch {
+      set(undefined);
       say(w.failed);
     } finally {
       wait(false);
@@ -60,9 +64,14 @@ function AgentAccess({ board, boards }: Props) {
   const agent = agents[choice] ? choice : access?.agents[0]?.id;
   return (
     <details
+      ref={panel}
       onToggle={(e) => {
         if (e.currentTarget.open) void request("access");
-        else retry("");
+        else {
+          retry("");
+          set(undefined);
+          say("");
+        }
       }}
     >
       <summary>{w.title}</summary>
@@ -105,7 +114,7 @@ function AgentAccess({ board, boards }: Props) {
             })}
           </>
         )}
-        <output>{notice}</output>
+        <output>{busy ? "Checking dashboard access…" : notice}</output>
         {uncopied && <Button onClick={() => copy(uncopied)}>{w.copy}</Button>}
         {notice === w.failed && <Button onClick={() => request("access")}>{words.retry}</Button>}
       </fieldset>
