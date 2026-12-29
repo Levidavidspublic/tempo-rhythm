@@ -50,12 +50,8 @@ function fixture() {
       `
     const result = await Bun.build({
       entrypoints: ["./portrait.test.tsx"], target: "browser",
+      loader: { ".css": "text" },
       plugins: [{ name: "guide-fixture", setup(build) {
-        // Match Next's StaticImageData URL while serving the real bytes below.
-        build.onLoad({filter: /[.]webp$/}, ({path}) => ({
-          loader: "js",
-          contents: "export default " + JSON.stringify({ src: "/portraits/" + path.split("/").pop() }),
-        }));
         build.onLoad({filter: /portrait[.]test[.]tsx$/}, () => ({
           loader: "tsx",
           contents: ${JSON.stringify(browserFixture)},
@@ -73,7 +69,7 @@ function fixture() {
 }
 
 async function servePictures(page: import("@playwright/test").Page) {
-  await page.route("https://guide.invalid/portraits/*.webp", (r) => {
+  await page.route("https://guide.invalid/public/portraits/*.webp", (r) => {
     const file = new URL(r.request().url()).pathname.split("/").pop();
     return r.fulfill({
       path: `${import.meta.dir}/../../../public/portraits/${file}`,
@@ -88,6 +84,7 @@ async function studio(page: import("@playwright/test").Page) {
   );
   await servePictures(page);
   await page.goto("https://guide.invalid/");
+  await page.addStyleTag({ path: `${import.meta.dir}/portraits.css` });
 }
 
 test("patch borders stay registered across all expressions and mouth openings", async () => {
@@ -395,6 +392,7 @@ async function openPreview(page: import("@playwright/test").Page, beforeOpen?: (
   );
   await servePictures(page);
   await page.goto("https://guide.invalid/");
+  await page.addStyleTag({ path: `${import.meta.dir}/portraits.css` });
   await page.addScriptTag({ content: fixture().stdout.toString() });
   await page.evaluate(() => (window as unknown as Window & { mount(): void }).mount());
   await page.getByText("Enable preview").waitFor();

@@ -1,6 +1,6 @@
 "use client";
 import { useId, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { pictures } from "./portraitImages";
+import "./portraits.css";
 import { compositor } from "./puppet";
 export { compositor };
 import Aron from "./characters/Aron.json";
@@ -112,7 +112,11 @@ type Ink = CanvasRenderingContext2D;
 
 function image(name: string, part: "base" | "faces" | "thumb") {
   const img = new Image();
-  img.src = pictures[name][part];
+  const css = getComputedStyle(document.documentElement).getPropertyValue(`--portrait-${name}-${part}`);
+  const url = css.trim().match(/^url\(["']?([^"')]+)["']?\)$/)?.[1];
+  if (!url) return Promise.reject(Error("Missing portrait URL"));
+  // Production stylesheets reference the adjacent media directory.
+  img.src = url.startsWith("../media/") ? `/_next/static/${url.slice(3)}` : url;
   return img.decode().then(() => img);
 }
 
