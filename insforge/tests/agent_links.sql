@@ -22,6 +22,17 @@ begin
  assert public.agent_link(null,'fixture','inbox','{}')->'letters'->0->>'words'='Keep  spaces ';
  assert public.agent_link(null,'fixture','done',jsonb_build_object('job',task_id))->>'status'='409';
  assert public.agent_link(null,'fixture','taken',jsonb_build_object('job',task_id))->>'job'=task_id::text;
+ assert public.agent_link(river,null,'test',jsonb_build_object('id',link_id))->>'polled' is not null;
+ assert public.agent_link(null,'fixture','working',jsonb_build_object('job',task_id,'words','Checking'))->>'job'=task_id::text;
+ assert public.agent_link(null,'fixture','asks',jsonb_build_object('job',task_id,'words','Which day?'))->>'job'=task_id::text;
+ assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'words','Monday'))->>'job'=task_id::text;
+ assert public.agent_link(null,'fixture','done',jsonb_build_object('job',task_id,'words','Monday'))->>'job'=task_id::text;
+ assert public.agent_link(null,'fixture','inbox','{}')->'letters'='[]'::jsonb;
+ perform public.agent_link(dune,null,'register',opts||'{"digest":"visitor","rights":["read"]}');
+ assert public.agent_link(null,'visitor','change','{"words":"Blocked"}')->>'status'='403';
+ assert public.agent_link(null,'visitor','read','{}')->'tasks'='[]'::jsonb;
+ update public.agent_links set expires=now()-interval '1 minute' where user_id=dune;
+ assert public.agent_link(null,'visitor','inbox','{}')->>'status'='401';
  perform public.agent_link(river,null,'stop',jsonb_build_object('id',link_id));
  assert public.agent_link(null,'fixture','read','{}')->>'status'='401';
 end $$;

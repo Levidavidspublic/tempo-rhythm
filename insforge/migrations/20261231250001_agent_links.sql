@@ -1,17 +1,18 @@
 -- Only project_admin calls this RPC. A bearer can never select the owner path.
 create table public.agent_links (
  id uuid primary key default gen_random_uuid(),
- user_id uuid not null references auth.users(id),
+ user_id uuid not null references auth.users(id) on delete cascade,
  digest text unique not null,
  program text not null,
  rights text[] not null check (rights <@ array['read','propose','change']),
  expires timestamptz not null,
  stopped boolean not null default false,
+ polled timestamptz,
  seen timestamptz
 );
 create table public.agent_letters (
  id uuid primary key default gen_random_uuid(),
- link uuid not null references public.agent_links(id),
+ link uuid not null references public.agent_links(id) on delete cascade,
  sent timestamptz not null default clock_timestamp(),
  kind text not null,
  words text,
@@ -53,7 +54,7 @@ begin
      return '{}';
    end if;
    if k.stopped or k.expires<=clock_timestamp() then return '{"status":410}'; end if;
-   if op='test' then return jsonb_build_object('seen',k.seen,'rights',k.rights); end if;
+   if op='test' then return jsonb_build_object('seen',k.seen,'polled',k.polled,'rights',k.rights); end if;
    if op='send' then
      j:=gen_random_uuid();
    elsif op='reply' then
@@ -69,6 +70,7 @@ begin
    update public.agent_links set seen=clock_timestamp() where id=k.id;
    if op='auth' then return jsonb_build_object('rights',k.rights); end if;
    if op='inbox' then
+     update public.agent_links set polled=clock_timestamp() where id=k.id;
      return jsonb_build_object('letters',coalesce((select jsonb_agg(to_jsonb(e)-'link' order by sent)
        from public.agent_letters e where e.link=k.id and job is not null and not exists
        (select from public.agent_letters d where d.link=k.id and d.job=e.job and d.kind='done')),'[]'));
