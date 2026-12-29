@@ -79,7 +79,14 @@ for (const width of [390, 768, 1440]) {
         nodes.every(n => parseFloat(getComputedStyle(n).fontSize) >= 18))).toBe(true);
       expect(await region.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
       const disconnect = button(page, "Disconnect").last();
-      await disconnect.press("Enter");
+      await button(page, "Read from Books").focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      expect(await disconnect.evaluate(el => el === document.activeElement)).toBe(true);
+      const columns = region.getByRole("article");
+      expect(await columns.evaluateAll(nodes => nodes.map(node =>
+        getComputedStyle(node).borderInlineStartColor !== "rgba(0, 0, 0, 0)"))).toEqual([false, true]);
+      await page.keyboard.press("Enter");
       const review = page.getByRole("alert");
       await review.waitFor();
       await page.waitForSelector('[role="alert"]:focus');
@@ -87,6 +94,9 @@ for (const width of [390, 768, 1440]) {
       expect(await review.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("solid");
       expect(await disconnect.isDisabled()).toBe(true);
       await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      expect(await button(page, "Yes, allow once").evaluate(el => el === document.activeElement)).toBe(true);
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
       await review.waitFor({ state: "detached" });
