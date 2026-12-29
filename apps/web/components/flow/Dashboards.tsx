@@ -1,3 +1,4 @@
+import { reason } from "../../lib/insforge/flow/contract";
 import { HelpFirst } from "./JobTeam";
 import { usePlannerText } from "./Pages";
 import { Artifact, Gallery, libraryOn } from "./Artifacts";
@@ -445,7 +446,10 @@ export function Dashboards({ children }: { children: ReactNode }) {
     }
   });
   function set(next?: Edit) {
-    if (!next) draft.clear();
+    if (!next) {
+      draft.clear();
+      reportSave("");
+    }
     else {
       const { name, purpose, layout, blocks } = next.current;
       draft.change({
@@ -457,6 +461,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     showEdit(next);
   }
   const [busy, wait] = useState(false);
+  const [saveError, reportSave] = useState("");
   const [error, warn] = useState(false);
   const [rev, refresh] = useState(0);
   const [undo, remember] = useState<{ op: "delete" | "restore" | "undo"; row: Saved }>();
@@ -518,11 +523,20 @@ export function Dashboards({ children }: { children: ReactNode }) {
   }
   async function act(work: () => Promise<void>) {
     wait(true);
+    reportSave("");
     warn(false);
     try {
       await work();
-    } catch {
-      warn(true);
+    } catch (failure) {
+      const code = reason(failure);
+      if (!edit) warn(true);
+      else if (code === "stale" || code === "conflict" || code === "missing")
+        reportSave("Dashboard not saved. The saved version changed. Copy your draft before reopening it.");
+      else if (code === "validation")
+        reportSave("Dashboard not saved. Check the name, purpose and blocks.");
+      else if (code === "forbidden" || code === "session" || code === "approval")
+        reportSave("Dashboard not saved. Check your sign-in and access.");
+      else reportSave("Couldn’t confirm the dashboard save. Check your connection. Your draft is still here.");
     } finally {
       wait(false);
     }
@@ -598,6 +612,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     );
   return (
     <div className="dashboards" lang="en">
+      {saveError && <div role="alert">{saveError}</div>}
       {error && (
         <div role="alert">
           {w.error} <Button onClick={() => refresh((n) => n + 1)}>{w.retry}</Button>
@@ -733,7 +748,20 @@ export function Dashboards({ children }: { children: ReactNode }) {
           />
         </>
       )}
-      {!mock && !edit && <DashboardAccess key={selected} board={saved} boards={lib.boards} />}
+      {!mock && !edit && (
+        <DashboardAccess
+          key={selected}
+          board={saved}
+          boards={lib.boards}
+          onSaved={(row) => {
+            library((last) => ({
+              ...last,
+              boards: last.boards.map((b) => b.id === row.id && b.version < row.version ? row : b),
+            }));
+            remember((last) => last?.row.id === row.id ? undefined : last);
+          }}
+        />
+      )}
       <details>
         <summary>{w.stats}</summary>
         {children}

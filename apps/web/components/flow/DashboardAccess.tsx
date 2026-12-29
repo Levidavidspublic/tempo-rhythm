@@ -10,13 +10,13 @@ type Access = {
   agents: { id: string; name: string }[];
   grants: { id: string; agent: string; board: string; lastUsed: number | null }[];
 };
-type Props = { board?: Saved; boards: Saved[] };
+type Props = { board?: Saved; boards: Saved[]; onSaved: (row: Saved) => void };
 
 export function DashboardAccess(props: Props) {
   const { board } = props;
   return (
     <>
-      {libraryOn && board && <ArtifactEditor key={board.id} board={board} />}
+      {libraryOn && board && <ArtifactEditor key={board.id} board={board} onSaved={props.onSaved} />}
       <AgentAccess {...props} />
     </>
   );

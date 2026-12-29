@@ -67,7 +67,7 @@ function focusField(node: HTMLTextAreaElement | null) {
   node?.focus();
 }
 
-export function ArtifactEditor({ board }: { board: Saved }) {
+export function ArtifactEditor({ board, onSaved }: { board: Saved; onSaved: (row: Saved) => void }) {
   const [saved, update] = useState(board);
   const kept = usePlannerText("artifact:" + board.id, "", "", { index: "", text: "", version: "" });
   const [draft, set] = useState(() => kept.fields.index === "" ? undefined : {
@@ -126,6 +126,8 @@ export function ArtifactEditor({ board }: { board: Saved }) {
         return;
       }
       update({ ...latest, definition });
+      onSaved({ ...latest, definition });
+      if (kept.fields.version) kept.change({ version: String(latest.version) });
       warn("");
       say("The dashboard still matches. Review your draft before saving.");
     } catch {
@@ -159,7 +161,9 @@ export function ArtifactEditor({ board }: { board: Saved }) {
         JSON.stringify(confirmed) !== JSON.stringify(definition)
       )
         throw Error();
-      update({ ...row, definition: confirmed });
+      const nextBoard = { ...row, definition: confirmed };
+      update(nextBoard);
+      onSaved(nextBoard);
       finish();
       display(draft.remove ? undefined : parsed.view);
     } catch (error) {
@@ -181,11 +185,6 @@ export function ArtifactEditor({ board }: { board: Saved }) {
     >
       <summary ref={summary}>Manage artifacts{draft ? " · Draft in progress" : ""}</summary>
       <p>{saved.definition.name} · Version {saved.version}</p>
-      {!draft && saved.version !== board.version && (
-        <output className="block">
-          Saved. Reopen Dashboards to refresh the display above. Session controls will reset.
-        </output>
-      )}
       {!draft ? (
         <>
           {preview && <Button onClick={() => display(undefined)}>Hide preview</Button>}

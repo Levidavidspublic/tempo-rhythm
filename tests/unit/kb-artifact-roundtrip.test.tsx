@@ -268,6 +268,9 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       expect(
         await summary.evaluate((el) => el === document.activeElement),
       ).toBe(true);
+      expect(await layout.locator("h3").allTextContents()).toEqual(
+        row.definition.blocks.map((entry) => views[entry.settings.view!][0]),
+      );
       expect(row.definition).toEqual({
         ...original,
         blocks: [...original.blocks, block],
@@ -433,6 +436,20 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       blocks: [...original.blocks, artifact("note")],
     });
     expect(writes).toBe(5 * viewNames.length + 1);
+    await button("Add artifact from JSON").click();
+    await field.fill(JSON.stringify(artifact("number")));
+    await button("Save artifact").click();
+    await layout.getByText("Open task count", { exact: true }).waitFor();
+    await button("Edit").click();
+    await purpose.fill("Sort the seeds");
+    fault = "before";
+    await button("Save dashboard").click();
+    await page.getByText(/Couldn’t confirm the dashboard save/).waitFor();
+    expect(await purpose.inputValue()).toBe("Sort the seeds");
+    await button("Save dashboard").click();
+    await button("Delete dashboard").waitFor();
+    expect(row.definition.purpose).toBe("Sort the seeds");
+    expect(row.definition.blocks.at(-1)).toEqual(artifact("number"));
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
