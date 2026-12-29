@@ -341,8 +341,8 @@ function SessionGuide() {
       "own" in answer ? answer.own : answer.step ? `${answer.sees}. ${answer.step}` : answer.sees;
     const remind = warning && !warned.current;
     if (remind) warned.current = true;
-    say(remind ? `${line} ${warning}` : line);
-  }, [answer, say, voice.enabled, warning]);
+    say(remind ? `${line} ${warning}` : line, goal);
+  }, [answer, goal, say, voice.enabled, warning]);
   const locked = sharing || busy;
   const waiting = "Wait for the answer.";
   const reason = voice.listening

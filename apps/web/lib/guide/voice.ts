@@ -89,7 +89,7 @@ export function useVoice(onWords: (words: string) => void) {
   }
 
   const say = useCallback(
-    async (words: string) => {
+    async (words: string, question: string) => {
       quiet();
       if (!enabled) return;
       try {
@@ -123,7 +123,7 @@ export function useVoice(onWords: (words: string) => void) {
           };
           window.speechSynthesis.speak(utterance);
         };
-        speak(words, medicineWords(words) !== words);
+        speak(words, medicineWords(words, question) !== words);
       } catch {
         quiet();
       }
