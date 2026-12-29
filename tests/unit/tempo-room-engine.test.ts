@@ -657,16 +657,27 @@ for (const id of ["29087f09-2983-4960-9217-2663c12f1d2a", "29087f09-2983-4960-92
 }
 
 test("one Tempo retry answers the saved message with only the failed built-in agent", async () => {
-  const { answerRequest, KeyFailure } = await import("../../apps/web/lib/ai/job-provider");
+  const { answerRequest, KeyFailure, sourceOf } = await import("../../apps/web/lib/ai/job-provider");
   const w = world();
   const calls: string[] = [];
-  const deps: EngineDeps = { db: w.db, adapters: { builtin: {
+  const key = { id: crypto.randomUUID(), version: 2, label: "Studio" };
+  const db: EngineDeps["db"] = async (name, args) => {
+    if (name !== "answer_write") return w.db(name, args);
+    expect(args.target).toBe("room");
+    expect(args.op).toBe("post");
+    const result = await w.db("room", args);
+    Object.assign(result.message as Row, { answer_source: args.source });
+    return result;
+  };
+  const deps: EngineDeps = { db, adapters: { builtin: {
     kind: "builtin",
     async send(_, { agent }) {
       calls.push(agent.handle);
       const request = answerRequest.getStore();
       if (agent.handle === "coach" && !request?.tempo) throw new KeyFailure(null);
-      if (request) request.label = request.tempo ? "Tempo · Quick" : "Example";
+      if (request) request.source = request.tempo
+        ? sourceOf({ provider: "example", model: "sample", byok: false }, "fast")
+        : sourceOf({ provider: "openai", model: "sample", byok: true, key });
       return { kind: "final", text: "Ready." };
     },
   } } };
@@ -675,6 +686,12 @@ test("one Tempo retry answers the saved message with only the failed built-in ag
   const retry = { op: "retry_tempo", room: ROOM, handle: "coach", messageId: (out.message as Row).id };
   const result = await roomsOp(U, retry, deps);
   expect(Object.values(result.labels as Row)).toEqual(["Tempo · Quick"]);
+  const reopened = await roomsOp(U, { op: "get", room: ROOM }, deps);
+  const messages = reopened.messages as Row[];
+  expect(messages.find(m => m.sender_handle === "writer")?.answer_source)
+    .toEqual({ provider: "openai", model: "sample", label: "OpenAI · sample · Studio", key });
+  expect(messages.find(m => m.sender_handle === "coach")?.answer_source)
+    .toEqual({ provider: "example", model: "sample", label: "Tempo · Quick" });
   expect((await roomsOp(U, retry, deps)).error).toBe("changed");
   expect(calls.sort()).toEqual(["coach", "coach", "writer"]);
   expect(w.messages.filter(m => m.sender_kind === "human")).toHaveLength(1);

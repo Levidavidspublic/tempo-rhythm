@@ -281,6 +281,6 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   // Half a JSON is no answer, also when it can be read. It was paid for all the same.
   if (out.cut && input.json) throw new ProviderError("bad_response");
   const request = answerRequest.getStore();
-  if (request) request.source = sourceOf(out);
+  if (request) request.source = sourceOf(out, input.intensity);
   return out;
 }

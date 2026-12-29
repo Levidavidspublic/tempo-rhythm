@@ -27,6 +27,7 @@ end $$;
 rollback;
 
 begin;
+update auth.users set email_verified=true where id=:'owner_id';
 set local role project_admin;
 select set_config('test.a', :'owner_id', true), set_config('test.b', :'other_id', true) \gset
 do $$

@@ -2,11 +2,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Rpc } from "../server/ops/connect";
 import { answerName, available, type Choice, type Choices, type Job } from "./answers";
 import { baseUrlFor, ByokError, checkAddress, open, sendTo, serverKey, type StoredKey } from "./byok";
-import { ProviderError, type ChatOutput, type Endpoint, type ProviderDeps } from "./provider";
+import { ProviderError, type ChatOutput, type Endpoint, type Intensity, type ProviderDeps } from "./provider";
 
-export function sourceOf(out: Pick<ChatOutput, "provider" | "model" | "key" | "byok">) {
+export function sourceOf(out: Pick<ChatOutput, "provider" | "model" | "key" | "byok">, intensity?: Intensity) {
   const { provider, model, key } = out;
-  const label = [out.byok ? answerName(provider, model) : "Tempo · " + model, key?.label].filter(Boolean).join(" · ");
+  const label = out.byok
+    ? [answerName(provider, model), key?.label].filter(Boolean).join(" · ")
+    : answerName("tempo", intensity === "fast" ? "quick" : "deep");
   return { provider, model, label, ...(key && { key }) };
 }
 
