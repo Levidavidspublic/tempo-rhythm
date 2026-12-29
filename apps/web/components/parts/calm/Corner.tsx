@@ -65,6 +65,10 @@ function Pause({ voice }: { voice: Voice }) {
   </>;
 }
 
+function helpOpen() {
+  return !!document.querySelector('[role="alert"] a[href="tel:101"]');
+}
+
 export default function Corner({ children }: { children: ReactNode }) {
   const { uid } = useFlow();
   const voice = useVoice(() => {});
@@ -81,6 +85,7 @@ export default function Corner({ children }: { children: ReactNode }) {
     play(false);
   }, []);
   async function listen() {
+    if (helpOpen()) return;
     failed(false);
     try {
       const session = mixer(levels);
@@ -103,12 +108,14 @@ export default function Corner({ children }: { children: ReactNode }) {
   // Help can also open in the shared coach panel beside this screen.
   useEffect(() => {
     if (!playing && !voice.enabled) return;
-    const watch = new MutationObserver(() => {
-      if (document.querySelector('[role="alert"] a[href="tel:101"]')) {
+    const check = () => {
+      if (helpOpen()) {
         silence();
         if (voice.enabled) voice.toggle();
       }
-    });
+    };
+    check();
+    const watch = new MutationObserver(check);
     watch.observe(document.body, { childList: true, subtree: true });
     return () => watch.disconnect();
   }, [playing, silence, voice.enabled, voice.toggle]);

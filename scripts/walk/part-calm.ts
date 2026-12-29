@@ -128,3 +128,24 @@ export const steps: AreaStep[] = [{
     }
   },
 }];
+
+steps.push({
+  name: "existing coach Help keeps sounds and read-aloud off",
+  async run({ page, flow }) {
+    await flow("breathwork");
+    const button = (name: string) => page.locator(".calm").getByRole("button", { name, exact: true });
+    await button("Sounds").click();
+    await page.evaluate(() => {
+      const help = document.createElement("aside");
+      help.role = "alert";
+      help.innerHTML = '<a href="tel:101">101</a>';
+      document.body.append(help);
+    });
+    await button("Play sounds").click();
+    await expect(button("Play sounds")).toBeVisible();
+    await button("Back to calm").click();
+    await button("Guided pause").click();
+    await button("Read aloud").click();
+    await expect(button("Read aloud")).toHaveAttribute("aria-pressed", "false");
+  },
+});
