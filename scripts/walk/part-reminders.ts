@@ -1,0 +1,34 @@
+import { expect } from "@playwright/test";
+import type { AreaStep } from "../tempo-walk";
+
+export const steps: AreaStep[] = [{
+  name: "save, deliver once, defer and undo",
+  async run({ page, width, flow, rows, user, tick }) {
+    await flow("notifications");
+    const step = page.getByLabel("First small step");
+    await step.fill("Open the green notebook");
+    const when = new Date(Date.now() + 3600000);
+    const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000);
+    await page.getByLabel("When", { exact: true }).fill(local.toISOString().slice(0, 16));
+    const folder = process.env.TEMPO_WALK_PICTURES;
+    if (folder) await page.screenshot({ path: folder + "/reminders-" + width + ".png" });
+    await page.getByRole("button", { name: "Save reminder" }).click();
+    await expect(page.getByText("Reminder saved.")).toBeVisible();
+    const [item] = await rows`select due from part_reminders where user_id=${user.id}`;
+    const now = Number(item.due);
+    await rows`update outreach_settings set quiet_from=(to_timestamp(${now}/1000.0) at time zone timezone + interval '2 hours')::time,
+      quiet_to=(to_timestamp(${now}/1000.0) at time zone timezone + interval '3 hours')::time where user_id=${user.id}`;
+    await tick(now);
+    await tick(now);
+    expect(await rows`select id from part_reminder_log where user_id=${user.id}`).toHaveLength(1);
+    await flow("notifications");
+    const article = page.getByRole("article").filter({ hasText: "Open the green notebook" }).first();
+    await article.getByText("Not now").click();
+    await article.getByText("10 minutes", { exact: true }).click();
+    await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+    await expect(article).toContainText("Ready now");
+    await page.getByText("Delivery history").click();
+    await expect(page.getByText(/In Tempo ·/).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  },
+}];
