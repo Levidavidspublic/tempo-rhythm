@@ -1,6 +1,7 @@
 // Standalone in-memory walk. No account, server, provider or private fixture.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -30,47 +31,80 @@ if (!build.success) throw new AggregateError(build.logs);
 // Run with xvfb-run -a bun scripts/walk/part-screen.ts --real-tab on Linux.
 // Only the picker is automated. Let Chrome manage the actual tab visibility.
 if (process.argv.includes("--real-tab")) {
-  const chrome = await chromium.launch({
-    headless: false,
-    args: ["--auto-select-tab-capture-source-by-title=GardenFixture"],
+  const profile = mkdtempSync(resolve(tmpdir(), "screen-walk-"));
+  const js = await build.outputs.find((file) => file.path.endsWith(".js"))!.text();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/screen.js") return new Response(js, { headers: { "Content-Type": "text/javascript" } });
+      const html = path === "/garden"
+        ? "<title>GardenFixture</title><body style='background:aliceblue'>Garden"
+        : "<meta charset=utf-8><title>Tempo</title><body><script src='/screen.js'></script>";
+      return new Response(html, { headers: { "Content-Type": "text/html" } });
+    },
   });
+  const chrome = Bun.spawn([
+    chromium.executablePath(), "--no-sandbox", "--no-first-run", "--no-default-browser-check",
+    "--user-data-dir=" + profile, "--remote-debugging-port=0",
+    "--auto-select-tab-capture-source-by-title=GardenFixture", server.url + "garden",
+  ], { stderr: "ignore" });
   try {
-    const context = await chrome.newContext();
-    await context.route("**/*", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<title>GardenFixture</title>Garden" })
-    );
-    const garden = await context.newPage();
-    await garden.goto("http://localhost/garden");
-    const page = await context.newPage();
-    await page.goto("http://localhost/tempo");
-    await page.evaluate(() => { document.title = "Tempo"; });
-    const cdp = await context.newCDPSession(page);
-    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-    for (const output of build.outputs) {
-      if (output.path.endsWith(".js")) await page.addScriptTag({ content: await output.text() });
-    }
-    page.setDefaultTimeout(10000);
-    await page.getByText("Share a window").click();
-    await page.waitForFunction(() => document.querySelector("video")!.videoWidth > 0);
-    const track = () => page.evaluate(() => {
-      const stream = document.querySelector("video")!.srcObject as MediaStream | null;
-      return stream?.getVideoTracks()[0].getSettings().displaySurface;
+    const endpoint = resolve(profile, "DevToolsActivePort");
+    for (let i = 0; i < 100 && !Bun.file(endpoint).size; i++) await Bun.sleep(100);
+    const port = readFileSync(endpoint, "utf8").split("\n")[0];
+    const debug = "http://127.0.0.1:" + port + "/json";
+    type Tab = { id: string; url: string; webSocketDebuggerUrl: string };
+    const tabs = await fetch(debug).then((r) => r.json()) as Tab[];
+    const garden = tabs.find((tab) => tab.url === server.url + "garden")!;
+    const tempo = await fetch(debug + "/new?" + server.url, { method: "PUT" }).then((r) => r.json()) as Tab;
+    const socket = new WebSocket(tempo.webSocketDebuggerUrl);
+    await new Promise<void>((resolve, reject) => {
+      socket.onopen = () => resolve();
+      socket.onerror = reject;
     });
-    assert.equal(await track(), "browser");
-    assert.equal(await page.evaluate(() => document.hidden), false);
-    await page.getByText("Stop sharing").waitFor();
-    await page.getByText("Take in 5 seconds").click();
-    await garden.bringToFront();
-    await page.waitForFunction(() => document.hidden, undefined, { polling: 100 });
-    await page.waitForTimeout(5500);
-    assert.equal(await track(), "browser");
-    assert.equal(await page.locator("canvas").count(), 0);
-    await page.bringToFront();
-    await page.locator("canvas").waitFor();
-    assert.equal(await track(), undefined);
+    let id = 0;
+    const evaluate = (expression: string) => new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error(expression)), 5000);
+      socket.onmessage = ({ data }) => {
+        const reply = JSON.parse(String(data));
+        if (reply.id !== id) return;
+        clearTimeout(timer);
+        resolve(reply.result?.result?.value);
+      };
+      socket.send(JSON.stringify({ id: ++id, method: "Runtime.evaluate", params: { expression, userGesture: true } }));
+    });
+    async function until(expression: string) {
+      for (let i = 0; i < 100; i++) {
+        if (await evaluate(expression)) return;
+        await Bun.sleep(100);
+      }
+      console.log(await evaluate("JSON.stringify([location.href,document.title,document.body?.innerText])"));
+      assert.fail(expression);
+    }
+    const button = (name: string) => `[...document.querySelectorAll("button")].find(b => b.textContent === "${name}" && !b.disabled)`;
+    await until(`!!${button("Share a window")}`);
+    await evaluate(`${button("Share a window")}.click()`);
+    await until(`!!${button("Stop sharing")} && !!${button("Take in 5 seconds")}`);
+    await Bun.sleep(300);
+    assert.equal(await evaluate("document.hidden"), false);
+    await evaluate("window.shared = document.querySelector('video').srcObject.getVideoTracks()[0]");
+    assert.equal(await evaluate("shared.getSettings().displaySurface"), "browser");
+    await evaluate(`${button("Take in 5 seconds")}.click()`);
+    await fetch(debug + "/activate/" + garden.id);
+    await until("document.hidden");
+    await Bun.sleep(5500);
+    assert.equal(await evaluate("document.hidden && !shared.enabled && shared.readyState === 'live' && !document.querySelector('canvas')"), true);
+    await fetch(debug + "/activate/" + tempo.id);
+    await until("shared.readyState === 'ended' && !!document.querySelector('canvas')");
+    await until("document.querySelector('canvas').getContext('2d').getImageData(100, 100, 1, 1).data[0] === 240");
+    socket.close();
     console.log("Real Chrome tab, hidden delay and return passed");
   } finally {
-    await chrome.close();
+    server.stop(true);
+    chrome.kill();
+    await chrome.exited;
   }
 }
 const globals = readFileSync("apps/web/app/globals.css", "utf8");

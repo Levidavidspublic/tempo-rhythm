@@ -15,10 +15,29 @@ import {
 import css from "./screen.module.css";
 
 type Phase = "start" | "choose" | "live" | "reading" | "review" | "waiting" | "answer";
-type Session = { controller: AbortController; stream?: MediaStream; timer?: number };
+type Session = {
+  controller: AbortController;
+  sharing?: boolean;
+  stream?: MediaStream;
+  timer?: number;
+  pending?: () => void;
+};
+
+function displayOptions() {
+  const options = { video: true, audio: false };
+  const Controller = (window as Window & {
+    CaptureController?: new () => { setFocusBehavior?: (mode: "no-focus-change") => void };
+  }).CaptureController;
+  if (!Controller) return options;
+  const controller = new Controller();
+  controller.setFocusBehavior?.("no-focus-change");
+  return { ...options, controller };
+}
 const center = { x: 0.5, y: 0.5 };
 
 function release(job: Session) {
+  job.sharing = false;
+  job.pending = undefined;
   window.clearTimeout(job.timer);
   for (const track of job.stream?.getTracks() ?? []) track.stop();
   job.stream = undefined;
@@ -71,13 +90,37 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
     [dispose]
   );
 
+  const preview = useCallback((job: Session) => {
+    const player = video.current;
+    const track = job.stream?.getVideoTracks()[0];
+    if (!player || !track) return;
+    track.enabled = !document.hidden;
+    setReady(false);
+    // Detach while hidden so a delayed still cannot use the disabled track's black frame.
+    player.srcObject = document.hidden ? null : job.stream!;
+    if (document.hidden) return;
+    void player.play().then(() => {
+      if (job !== active.current || !job.sharing || document.hidden) return;
+      setReady(true);
+      job.pending?.();
+    }, (error) => {
+      if (error.name !== "AbortError" && job === active.current) reset("Sharing stopped.");
+    });
+  }, [reset]);
+
   useEffect(() => {
     setDesktop(typeof navigator.mediaDevices?.getDisplayMedia === "function");
     function leave() {
       if (active.current) reset("Stopped. The picture was cleared.");
     }
     function visibility() {
-      if (document.hidden) leave();
+      const job = active.current;
+      if (!job?.sharing) {
+        if (document.hidden) leave();
+        return;
+      }
+      // The picker can switch tabs before or after it grants the stream.
+      preview(job);
     }
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", leave);
@@ -86,7 +129,7 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
       window.removeEventListener("pagehide", leave);
       dispose();
     };
-  }, [dispose, reset]);
+  }, [dispose, preview, reset]);
 
   useEffect(() => {
     if (phase === "live" || phase === "review" || phase === "answer") heading.current?.focus();
@@ -122,24 +165,23 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
 
   async function share() {
     const job: Session = begin();
+    job.sharing = true;
     setPhase("choose");
     try {
-      job.stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      if (!current(job) || !video.current) return release(job);
+      job.stream = await navigator.mediaDevices.getDisplayMedia(displayOptions());
+      if (active.current !== job || !video.current) return release(job);
       const track = job.stream.getVideoTracks()[0];
       track.addEventListener(
         "ended",
         () => {
-          if (job.stream && current(job)) reset("Sharing stopped.");
+          if (job.stream && active.current === job) reset("Sharing stopped.");
         },
         { once: true }
       );
-      video.current.srcObject = job.stream;
       setPhase("live");
-      await video.current.play();
-      if (current(job) && job.stream) setReady(true);
+      preview(job);
     } catch {
-      if (current(job)) reset("Sharing stopped. You can choose a picture instead.");
+      if (active.current === job) reset("Sharing stopped. You can choose a picture instead.");
     }
   }
 
@@ -317,7 +359,12 @@ export default function Screen({ vision = exampleVision }: { vision?: Vision }) 
                   const job = active.current!;
                   setTimed(true);
                   job.timer = window.setTimeout(() => {
-                    if (current(job) && video.current) void capture(job, video.current);
+                    job.pending = () => {
+                      if (current(job) && video.current) void capture(job, video.current);
+                    };
+                    if (!document.hidden && video.current && video.current.readyState >= 2) {
+                      job.pending();
+                    }
                   }, 5000);
                 }}
               >
