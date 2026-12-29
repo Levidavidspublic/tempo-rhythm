@@ -148,10 +148,13 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
   }
 
   const retryPending = useEffectEvent(flush);
-  useEffect(() => {
+  const restoreDraft = useEffectEvent(() => {
     const saved = draft() ?? "";
     setWords(saved);
     checkDraft(saved);
+  });
+  useEffect(() => {
+    restoreDraft();
     mount(true);
     const script = () => {
       error.current = "script";
