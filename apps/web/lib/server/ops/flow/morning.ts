@@ -1,3 +1,5 @@
+import { crisis, emergencyAnswer } from "../../../ai/crisis";
+import { doseSentence } from "../../../ai/dose";
 import type { TeamWork } from "../../../harness/team";
 import type { Rpc } from "../connect";
 import { flowSql } from "./proposals";
@@ -9,6 +11,21 @@ export type CrewWork = TeamWork & {
   outside?: Outside[];
 };
 
+function helpFor(items: string[]) {
+  for (const item of items) {
+    if (emergencyAnswer(item)) return item.trim();
+    for (const line of item.split(/[\r\n]+/u)) {
+      if (crisis(line)) return doseSentence("emergency", line);
+    }
+    if (crisis(item)) return doseSentence("emergency", item);
+  }
+}
+
+function excerpt(text: string, limit: number) {
+  const chars = Array.from(text);
+  return chars.length <= limit ? text : chars.slice(0, limit - 1).join("") + "…";
+}
+
 export async function collect(sources: string[], read: (source: string) => Promise<string[]>) {
   return Promise.all(sources.map(async (source): Promise<Reading> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -17,7 +34,8 @@ export async function collect(sources: string[], read: (source: string) => Promi
         read(source),
         new Promise<never>((_, reject) => { timer = setTimeout(reject, 5000); }),
       ]);
-      return { source, items };
+      const help = helpFor(items);
+      return { source, items: help ? [help] : items.map(item => excerpt(item, 120)) };
     } catch {
       return { source };
     } finally {
@@ -32,9 +50,10 @@ export function order(readings: Reading[], outside: Outside[]) {
     source: "Outside · " + source, items: text ? [text] : undefined,
   }))];
   const missing = sources.filter(r => !r.items).map(r => r.source);
+  const help = helpFor(sources.flatMap(r => r.items ?? []));
   const seen = new Set<string>();
   const entries = sources.flatMap(({source,items}) => (items ?? []).map(item => {
-    const text = item.replace(/\s+/gu, " ").trim();
+    const text = excerpt(item, 180).replace(/\s+/gu, " ").trim();
     return { source, text, reply: /[?？]$/u.test(text), needs: source === "Tasks" || /[?？]$/u.test(text) };
   })).filter(({text}) => {
     const key = text.normalize("NFC").toLowerCase();
@@ -49,10 +68,11 @@ export function order(readings: Reading[], outside: Outside[]) {
     first.add(e.source);
     return { ...e, rank };
   });
-  return { missing, items: ranked.sort((a,b) => a.rank-b.rank).slice(0,4) };
+  return { missing, help, items: help ? [] : ranked.sort((a,b) => a.rank-b.rank).slice(0,4) };
 }
 
-export function write({missing,items}: ReturnType<typeof order>) {
+export function write({missing,items,help}: ReturnType<typeof order>) {
+  if (help) return help;
   const lines = items.map(({source,text,needs,reply},i) =>
     [i === 0 ? "First" : needs ? "Needs you" : "Update", source, text].join(" · ") +
     (reply ? "\nDraft reply · Thanks for asking. I’ll check and get back to you." : ""));
@@ -66,11 +86,15 @@ export async function crewStep(db: Rpc, work: CrewWork) {
   if (!brief) throw Error("Missing brief");
   const call = (op: string, extra: object) => flowSql(db,"flow_jobs",owner,op,{id,lease,...extra});
   let result = results.at(-1);
-  if (results.length < work.plan.length) {
-    if (!brief.morning) {
-      result = [brief.deliverable, "Purpose", brief.goal, brief.instructions, brief.file,
-        "Review the details and confirm the next step."].filter(Boolean).join("\n").slice(0, 5900);
-    } else if (!results.length) {
+  if (!brief.morning) {
+    // Rebuild from the approved brief even on a retry. The checkpoint allows 6,000
+    // characters while the final page allows 12,000.
+    result = [brief.deliverable, "Purpose", brief.goal, brief.instructions, brief.file,
+      "Review the details and confirm the next step."].filter(Boolean).join("\n");
+    if (!results.length) await call("_save", {result: result.length <= 6000 ? result :
+      "Draft assembled. Review the complete goal, instructions and shared text in the draft."});
+  } else if (results.length < work.plan.length) {
+    if (!results.length) {
       const readings = await collect(brief.journal === false ? ["Tasks","Calendar"] : ["Tasks","Calendar","Jobs"], async source =>
         (await call("_read",{source})).items as string[]);
       result = JSON.stringify(readings);
