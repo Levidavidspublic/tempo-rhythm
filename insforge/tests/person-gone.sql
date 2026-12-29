@@ -135,6 +135,8 @@ begin
       values(u,'Fixture',repeat(md5(u::text),2),'tmcp_abc',1,1);
     insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
       values(u,'executor','connected','https://app.invalid/mcp','https://app.invalid',client,1,1,1) returning id into conn;
+    insert into public.tempo_account_grants(user_id,id,access_token_cipher)
+      values(u,gen_random_uuid(),'management-'||u);
     insert into public.connection_secrets(user_id,connection_id,access_token_cipher,key_version,created_at,updated_at)
       values(u,conn,'fixture-'||u,1,1,1);
     insert into public.connection_limits(user_id,created_at,updated_at) values(u,1,1);
@@ -264,6 +266,13 @@ begin
   if queued is not null then
     assert (select jsonb_agg(to_jsonb(r) order by id) from public.executor_retired_undo r)=queued;
   else
+    -- Management access is independent of the MCP token below.
+    select * into strict retired from public.executor_retired
+      where user_id=gone and sealed='management-'||gone;
+    assert retired.tries=0 and retired.created_at>=now() and retired.next_try>=retired.created_at;
+    assert (select access_token_cipher='management-'||kept from public.tempo_account_grants where user_id=kept);
+    perform public.executor_cleanup('finish',jsonb_build_object('ids',jsonb_build_array(retired.id)));
+
     -- Exactly one new row, with only the original seal, owner and queue bookkeeping.
     select * into strict retired from public.executor_retired where user_id=gone;
     assert retired.sealed='fixture-'||gone and retired.tries=0 and retired.created_at>=now()
