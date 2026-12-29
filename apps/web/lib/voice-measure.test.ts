@@ -69,15 +69,16 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     expect(await button.getAttribute("aria-describedby")).toBe(await status.getAttribute("id"));
     expect(await state()).toEqual({ starts: 2, draft: "Keep this line.\n  Where do I start?  " });
 
-    const { setupMs, runs } = await page.evaluate(() => (window as unknown as Host).probe.measure());
+    const { setupMs, runs, mutedRejected } = await page.evaluate(() => (window as unknown as Host).probe.measure());
     const warm = runs.slice(1).map(run => run.firstSoundMs).sort((a, b) => a - b);
     const coldMs = runs[0].firstPcmMs;
     const targetMs = 1200;
     process.stdout.write(JSON.stringify({
-      kind: "offline-rendered-pcm", setupMs, coldMs, coldWithinTarget: coldMs <= targetMs,
+      kind: "offline-rendered-pcm", mutedRejected, setupMs, coldMs, coldWithinTarget: coldMs <= targetMs,
       warmRuns: warm.length, medianMs: (warm[4] + warm[5]) / 2, maxMs: warm[9], targetMs,
       warmWithinTarget: warm[9] <= targetMs, first: runs[0],
     }) + "\n");
+    expect(mutedRejected).toBe(true);
     expect(unexpected).toEqual([]);
     expect(warm).toHaveLength(10);
     for (const run of runs) {

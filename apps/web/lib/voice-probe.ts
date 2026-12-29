@@ -42,7 +42,12 @@ registerProcessor("probe", class extends AudioWorkletProcessor {
   process(inputs, outputs) {
     if (!this.ready) {
       this.ready = true;
+      this.begin = currentFrame;
       this.port.postMessage("ready");
+    }
+    if (!this.total && !this.quiet && currentFrame - this.begin >= sampleRate * 0.2) {
+      this.quiet = true;
+      this.port.postMessage("silent");
     }
     const samples = inputs[0][0];
     if (samples) {
@@ -58,6 +63,40 @@ registerProcessor("probe", class extends AudioWorkletProcessor {
     return true;
   }
 });`;
+
+// Negative control on the same output graph. The buffers finish normally,
+// but without a non-silent sample the stub must still be waiting for onset.
+async function mutedControl(audio: AudioContext) {
+  const turn = new AbortController();
+  const monitor = new AudioWorkletNode(audio, "probe");
+  const gain = audio.createGain();
+  gain.gain.value = 0;
+  gain.connect(monitor).connect(audio.destination);
+  let silent = false;
+  let started = false;
+  const onset = new Promise<void>(resolve => {
+    monitor.port.onmessage = ({ data }) => {
+      if (data === "start") resolve();
+      if (data === "silent") {
+        silent = true;
+        turn.abort();
+      }
+    };
+  });
+  const timer = setTimeout(() => turn.abort(), 3000);
+  try {
+    await pocketStub(audio, gain, () => onset)("Muted sentence.", turn.signal, () => { started = true; });
+    throw Error("Muted playback completed as audible");
+  } catch (error) {
+    if (error !== turn.signal.reason || !silent || started) throw error;
+    return true;
+  } finally {
+    clearTimeout(timer);
+    monitor.port.close();
+    monitor.disconnect();
+    gain.disconnect();
+  }
+}
 
 async function measure() {
   const words = draft;
@@ -108,7 +147,7 @@ async function measure() {
                 else if (data === "start") {
                   firstPcmMs ??= performance.now() - cold;
                   startedRendering();
-                } else resolve(data);
+                } else if (typeof data === "number") resolve(data);
               };
               signal.addEventListener("abort", () => resolve(0), { once: true });
             });
@@ -137,7 +176,7 @@ async function measure() {
         clearTimeout(timer);
       }
     }
-    return { setupMs, runs };
+    return { setupMs, runs, mutedRejected: await mutedControl(audio) };
   } finally {
     URL.revokeObjectURL(url);
     await audio.close();
