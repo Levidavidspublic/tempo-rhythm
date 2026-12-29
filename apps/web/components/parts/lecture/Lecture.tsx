@@ -207,7 +207,7 @@ export default function Lecture({ owner }: { owner: string }) {
             {language.status !== "available" && <button type="button" disabled={busy} onClick={install}>
               {busy ? "Downloading…" : "Download " + language.name + " for this device"}
             </button>}
-          </> : <p role="status">{languages ? "This browser cannot listen in English or Hebrew on this device. Try desktop Chrome with on-device speech." : "Checking on-device speech…"}</p>}
+          </> : <output>{languages ? "This browser cannot listen in English or Hebrew on this device. Try desktop Chrome with on-device speech." : "Checking on-device speech…"}</output>}
           <label><input name="sound" type="checkbox" /> Keep sound for this lesson only</label>
           <p>Notes stay in this browser on this device.</p>
           <button className="ink" type="submit" disabled={!book || busy || language?.status !== "available"}>{busy && language?.status === "available" ? "Starting…" : "Start listening"}</button>
