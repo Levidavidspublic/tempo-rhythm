@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import type { HelpFirst } from "@/components/flow/JobTeam";
+import { usePlannerText } from "@/components/flow/Pages";
 import { Button, To, useFlow } from "@/components/flow/ui";
 import { matches, model, path, proof, subjects } from "@/lib/parts/tutor/lesson";
 import { board, face, notebook, speaker, type Step } from "@/lib/parts/tutor/ports";
@@ -22,7 +23,7 @@ type HelpParts = {
   useHelpGate: typeof useHelpGate;
 };
 
-export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
+export default function Tutor({ Help, useHelpGate }: HelpParts) {
   const { rows, create, remove, mock, reload } = useFlow();
   const gate = useHelpGate();
   const [choice, choose] = useState(subjects[0]);
@@ -31,7 +32,19 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
   const [steps, plan] = useState<Step[]>([]);
   const [index, move] = useState(0);
   const [known, familiar] = useState(false);
-  const [answer, write] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const draft = usePlannerText("tutor", "", "", { answer: "", saved: "" });
+  const { answer, saved } = draft.fields;
+  // Single-line inputs cannot contain a newline. Keep older clears recoverable too.
+  const backups = saved ? saved.split("\n") : [];
+  function write(value: string) {
+    gate.reset();
+    draft.change({ answer: value });
+  }
+  function keep(text: string, value = "") {
+    gate.reset();
+    draft.change({ answer: value, saved: [...backups, text].join("\n") });
+  }
   const [aid, assist] = useState<Aid>();
   const [rest, pause] = useState(false);
   const [deadline, end] = useState(0);
@@ -49,6 +62,7 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
   const active = phase !== "choose" && phase !== "done";
   const expired = active && now >= deadline;
   const warning = gate.read(answer, attempts.map(a => a.answer), source && topic + "\n" + source.text);
+  const editing = phase === "probe" || phase === "try";
   const finished = expired || phase === "done";
   const passed = attempts.filter(a => matches(a.step, a.answer));
   const next = steps[index + Number(passed.some(a => a.step === step))];
@@ -57,12 +71,16 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
   const teaching = phase === "teach" || phase === "try" || phase === "next";
   const reading = aid ? step[aid] : step?.explain;
 
+  const blocked = !!warning;
   useEffect(() => {
-    if (!active || expired) return;
+    if (!active || expired || blocked) return;
+    tick(Date.now());
     const timer = setInterval(() => tick(Date.now()), 500);
     return () => clearInterval(timer);
-  }, [active, expired]);
-  const blocked = !!warning;
+  }, [active, expired, blocked]);
+  useEffect(() => {
+    if (!blocked && !busy && editing && !rest && !finished) field.current?.focus();
+  }, [busy, editing, rest, finished, blocked]);
   useEffect(() => {
     if (blocked || rest || finished) window.speechSynthesis?.cancel();
   }, [blocked, rest, finished]);
@@ -83,7 +101,6 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
     show("choose");
     plan([]);
     move(0);
-    write("");
     pause(false);
     assist(undefined);
     record([]);
@@ -103,7 +120,7 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
     if (Date.now() >= deadline) return tick(Date.now());
     if (phase === "probe") {
       plan(path(steps, known, answer));
-      write("");
+      keep(answer);
       show("teach");
       return;
     }
@@ -131,31 +148,28 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
     : phase === "familiar" ? "Have you tried this before?"
     : phase === "probe" ? "What do you remember?"
     : phase === "next" ? "That fits." : phase === "try" ? "Your turn" : step.title;
-  const input = (
-    <HelpFirst>
-      <form onSubmit={event => { event.preventDefault(); if (!warning) submit(); }}>
-        <label><bdi>{step?.question}</bdi>
-          <input dir="auto" name="goal" value={answer} maxLength={300} required
-            onChange={event => { gate.reset(); write(event.target.value); }} />
-        </label>
-        {!warning && <div className={styles.actions}>
-          <Button type="submit" className="primary">{phase === "probe" ? "Make my path" : "Check my answer"}</Button>
-          {phase === "probe" && <Button onClick={() => { write(""); show("teach"); }}>Teach me from the start</Button>}
-        </div>}
-      </form>
-    </HelpFirst>
-  );
+  const recover = !answer && saved && <Button onClick={() => {
+    gate.reset();
+    draft.change({ answer: backups.at(-1)!, saved: backups.slice(0,-1).join("\n") });
+  }}>Undo clear</Button>;
+  const help = warning && <Help typing hint={warning.hint} close={() => gate.close(warning)}
+    clear={() => {
+      if (answer) keep(answer);
+      else if (phase === "choose") { gate.reset(); choose(subjects[0]); }
+    }} />;
 
   return <section className={styles.lesson} aria-label="Live tutor">
     <div className={styles.kicker}>
       <span>{face(rest)} · {phase === "choose" ? "On this device" : <bdi>{topic}</bdi>}</span>
-      {active && !expired && <span role="timer" dir="ltr">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2,"0")}</span>}
+      {active && !expired && !warning && <span role="timer" dir="ltr">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2,"0")}</span>}
     </div>
-    {warning && <Help typing hint={warning.hint} close={() => gate.close(warning)}
-      clear={() => { write(""); choose(subjects[0]); reset(); }} />}
+    {!editing && help}
     {!warning && <h2 tabIndex={-1} key={phase + title} ref={focusHeading}>{title}</h2>}
     <fieldset disabled={busy}>
       {phase === "choose" ? <>
+        {answer && <label>Unsent answer<input dir="auto" value={answer} maxLength={300}
+          onChange={event => write(event.target.value)} /></label>}
+        {!warning && recover}
         <label>Subject or source
           <select value={choice} onChange={e => { gate.reset(); choose(e.target.value); report(""); }}>
             {subjects.map(s => <option key={s}>{s}</option>)}
@@ -175,7 +189,7 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
           {!!history.length && <details><summary>Past answers</summary>
             {history.map(n => <p key={n._id} dir="auto">{n.body}</p>)}</details>}
         </>}
-      </> : warning ? input
+      </> : warning ? null
         : finished ? <>
           {passed.length > 0 && <p>Practised · {passed.map(a => a.step.title).join(", ")}</p>}
           {answer && <p>Unsent answer · <bdi>{answer}</bdi></p>}
@@ -201,7 +215,6 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
           {phase === "familiar" && <div className={styles.actions}>
             {[false,true].map(value => <Button key={String(value)} onClick={() => { familiar(value); show("probe"); }}>{value ? "Yes" : "This is new"}</Button>)}
           </div>}
-          {phase === "probe" && input}
           {teaching && <>
             <details><summary>Step {index+1} of {steps.length} · My path</summary>
               <ol>{steps.map(s => <li key={s.title}>{s.title}</li>)}</ol>
@@ -210,16 +223,32 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
             {(phase !== "try" || aid) && <p dir="auto" aria-live="polite">{reading}</p>}
             <div className={styles.board} dir={source ? "auto" : "ltr"}>{board(step.board)}</div>
             {phase === "teach" && <Button className="primary" onClick={() => { assist(undefined); show("try"); }}>Let me try</Button>}
-            {phase === "try" && input}
             {phase === "next" && <Button className="primary" onClick={advance}>{next ? "Next step" : "See what I learned"}</Button>}
             {last?.step === step && <Button onClick={() => save(async () => {
               await remove("notes",last.id);
               record(attempts.slice(0,-1));
-              write(last.answer);
+              if (answer) keep(last.answer, answer);
+              else write(last.answer);
               show("try");
               assist(undefined);
             })}>Undo answer</Button>}
           </>}
+        </>}
+      {editing && !rest && (!finished || warning) && <>
+        {help}
+        <form onSubmit={event => { event.preventDefault(); if (!warning && !busy) submit(); }}>
+          <label><bdi>{step.question}</bdi>
+            <input ref={field} dir="auto" name="goal" value={answer} maxLength={300} required
+              onChange={event => write(event.target.value)} />
+          </label>
+          {!warning && <div className={styles.actions}>
+            <Button type="submit" className="primary">{phase === "probe" ? "Make my path" : "Check my answer"}</Button>
+            {phase === "probe" && <Button onClick={() => show("teach")}>Teach me from the start</Button>}
+            {recover}
+          </div>}
+        </form>
+      </>}
+      {active && !warning && !finished && !rest &&
           <div className={styles.actions}>
             {teaching && <>
               <Button onClick={() => assist("short")}>Say it shorter</Button>
@@ -231,8 +260,7 @@ export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
             </>}
             <Button onClick={() => pause(true)}>Break</Button>
             <Button className="link" onClick={() => show("done")}>Finish now</Button>
-          </div>
-        </>}
+          </div>}
     </fieldset>
     {busy && <output>Saving…</output>}
     {error && !warning && <p role="alert">{error}</p>}

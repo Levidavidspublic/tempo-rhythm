@@ -2,7 +2,7 @@
   max-inline-size: 38rem;
   margin-inline: auto;
   padding-block: 1rem 3rem;
-  font-size: 1.125rem;
+  font-size: max(18px, 1.125rem);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -27,7 +27,7 @@
   border-radius: .5rem;
 }
 .lesson :is(button, summary, p, a, label, input, select, li) {
-  font-size: 1.125rem;
+  font-size: max(18px, 1.125rem);
   line-height: 1.5;
 }
 .lesson button {
