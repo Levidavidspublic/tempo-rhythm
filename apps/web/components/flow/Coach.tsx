@@ -1,5 +1,5 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
@@ -238,6 +238,12 @@ function Conversation({ storageKey }: { storageKey: string }) {
     returnToStep: false,
   });
   const stuck = useStuck(panel === "step");
+  const retainedHelp = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A short screen scrolls the page to the panel. Keep crisis numbers first.
+    const help = retainedHelp.current;
+    if (panel !== "step" && help && help.getBoundingClientRect().top < 0) help.scrollIntoView({ block: "start" });
+  }, [panel]);
   const memory = useNowledge();
   const show = useCallback((name: string) => {
     navigate(current => {
@@ -505,7 +511,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   return (
     <>
       {panel !== "step" && stuck && (
-        <div style={{
+        <div ref={retainedHelp} style={{
           position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
           maxHeight: "32dvh", overflowY: "auto", background: "var(--tp-paper)",
         }}>

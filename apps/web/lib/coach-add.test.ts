@@ -38,19 +38,21 @@ if (!bundle.success) throw Error(bundle.stderr.toString());
 
 const crisis = "I took too many pills";
 const ordinary = "I cannot open the letter";
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280]) {
   for (const path of ["Dictate a sentence", "Voice preview", "Draft an action", "I feel overwhelmed", "Settings"]) {
     for (const words of path === "Settings" ? [ordinary] : [ordinary, crisis, "completed steps"]) {
       test(`Coach Add at ${width} · ${path} · ${words}`, async () => {
         const browser = await launchChrome({ args: ["--no-sandbox"] });
         try {
-          const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width, height: 820 } });
+          const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width, height: width === 320 ? 568 : 820 } });
           page.setDefaultTimeout(4000);
           let steps = 0;
           await page.route("**/*", route => {
             const request = route.request();
             if (request.url() === "https://voice.invalid/") return route.fulfill({
-              contentType: "text/html", body: '<div class="tf" data-tempo-flow><main class="coach-space"></main></div>',
+              contentType: "text/html", body: width === 320
+                ? '<div class="tf" data-tempo-flow><div class="content"><main></main></div></div>'
+                : '<div class="tf" data-tempo-flow><main class="coach-space"></main></div>',
             });
             if (request.url() !== "https://voice.invalid/api/flow/coach") return route.abort();
             const { op, owner, version } = request.postDataJSON();
@@ -78,6 +80,11 @@ for (const width of [390, 1280]) {
             }
             Object.defineProperty(window, "SpeechRecognition", { value: Recognition });
           });
+          if (width === 320) {
+            const globals = await file(import.meta.dir + "/../app/globals.css").text();
+            await page.addStyleTag({ content: globals.match(/:root\s*\{[^{}]*--tp-paper:[^{}]*\}/)![0] });
+            await page.addStyleTag({ content: "*{box-sizing:border-box} body{margin:0} .tf[data-tempo-flow]{display:block}" });
+          }
           for (const css of ["flow.css", "areas/coach.css"]) {
             const content = await file(import.meta.dir + "/../components/flow/" + css).text();
             await page.addStyleTag({ content: content.replace(/^@import .*$/gm, "") });
