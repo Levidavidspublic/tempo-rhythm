@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
@@ -37,8 +38,10 @@ function Rooms() {
 }
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
+const Workshop = process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? lazy(() => import("../parts/workshop")) : null;
 export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
+    case "workshop": return Workshop ? <Suspense fallback={null}><Workshop /></Suspense> : null;
     case "today":
       return <Today />;
     case "dump":

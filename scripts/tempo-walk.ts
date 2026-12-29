@@ -17,7 +17,7 @@ import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../a
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -104,6 +104,7 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
 	PATH: process.env.PATH,
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
@@ -187,6 +188,7 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["flow_workshop", "workshop_read"] : []),
 	"room",
 	"connect_job",
 	"connect_tokens",

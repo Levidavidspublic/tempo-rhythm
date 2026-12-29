@@ -11,6 +11,9 @@ export const routes = {
   signUp: route("/sign-up", "Create account", "יצירת חשבון"),
   verify: route("/sign-in/verify", "Check your email", "בדיקת הדואר"),
   onboarding: route("/onboarding", "Make Tempo yours", "נעים להכיר"),
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1"
+    ? { workshop: route("/workshop", "Workshop", "סדנה", "tasks", "calendar_events", "goals") }
+    : {} as Record<"workshop", ReturnType<typeof route>>),
   today: route(
     "/today",
     "Today",
@@ -146,6 +149,7 @@ export function destination(path: string | null, admin = false) {
 
 // Opt in by screen so future app routes stay closed until reviewed for beta.
 export const betaScreens = new Set<Screen>([
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["workshop" as const] : []),
   "onboarding",
   "today",
   "dump",
