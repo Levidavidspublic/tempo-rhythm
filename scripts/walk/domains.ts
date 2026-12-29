@@ -8,7 +8,7 @@ async function filtered({ rows, user, flow, page }: AreaWalk, name: string) {
     domains: [{ id: visible.id, name, color: "Indigo", paused: false }],
     assigned: { ["task:" + visible.id]: visible.id },
   });
-  await rows`insert into life_domains(user_id,revision,choices) values (${user.id},1,${choices}::jsonb)
+  await rows`insert into life_domains(user_id,revision,choices) values (${user.id},1,${choices}::text::jsonb)
     on conflict (user_id) do update set choices=excluded.choices, revision=life_domains.revision+1`;
   await flow("today");
   await page.getByLabel("Domain", { exact: true }).click();
