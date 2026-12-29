@@ -106,6 +106,9 @@ const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
 	NEXT_PUBLIC_TEMPO_PART_TUTOR: process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_BOARD: process.env.NEXT_PUBLIC_TEMPO_PART_BOARD ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_SCREEN: process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_LECTURE: process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE ?? "0",
 	PATH: process.env.PATH,
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
