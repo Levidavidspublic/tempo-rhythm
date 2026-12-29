@@ -1,7 +1,9 @@
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { crisis } from "@/lib/ai/crisis";
 import { line } from "@/lib/ai/dose";
-import { uuid, type Fields, type Row } from "@/lib/insforge/flow/contract";
+import { heldDrafts } from "@/lib/self/morning";
+import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
+import { uuid, validId, type Fields, type Row } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { shift } from "@/lib/insforge/flow/dates";
 
@@ -535,10 +537,48 @@ function counts(entries: PrivateEntry[], month: string) {
   };
 }
 
-// No private text in URL, navigation state, app drafts, or browser storage.
+// Separate from ordinary drafts. This prefix participates in cross-tab sign-out cleanup.
+const privateKey = "tempo:tasks:private-draft:v1";
 const pending = new WeakMap<object, PrivateEntry>();
 
 const saving = new WeakMap<object, Promise<void>>();
+
+export function clearPrivateDraft(scope: object) {
+  // A response from a previous workspace must never clear a newer person's edit.
+  if (!pending.delete(scope) || heldDrafts() !== scope) return;
+  try {
+    tabSessionStore()?.removeItem(privateKey);
+  } catch {
+    // Tab storage may be disabled.
+  }
+}
+
+export function restorePrivateDraft(scope: object, uid: string) {
+  const store = tabSessionStore();
+  try {
+    const raw = store?.getItem(privateKey);
+    if (!raw) return;
+    const { owner, savedAt, entry } = JSON.parse(raw);
+    const age = Date.now() - savedAt;
+    if (
+      owner === uid && Number.isSafeInteger(savedAt) && age >= 0 && age < TASK_DRAFT_TTL_MS &&
+      typeof entry?.id === "string" && validId(entry.id) && Number.isSafeInteger(entry.rev) &&
+      (entry.kind === "page" || entry.kind === "log") &&
+      [entry.title, entry.body, entry.tags, entry.day].every((v) => typeof v === "string") &&
+      (entry.score === null || (Number.isInteger(entry.score) && entry.score >= 0 && entry.score <= 5))
+    ) {
+      pending.set(scope, entry);
+      return;
+    }
+  } catch {
+    // Ignore damaged data or an unavailable store.
+  }
+  try {
+    store?.removeItem(privateKey);
+  } catch {
+    // Storage is optional.
+  }
+}
 
 export function hasPrivateDraft(scope: object) {
   return pending.has(scope);
@@ -605,7 +645,7 @@ function PrivatePlace() {
     if (busy) return;
     const task = work(async () => {
       const { entry } = await request("save", edit);
-      if (pending.get(scope) === edit) pending.delete(scope);
+      if (pending.get(scope) === edit) clearPrivateDraft(scope);
       list((old) => [entry, ...old.filter((e) => e.id !== edit.id)]);
       view(edit.day.slice(0, 7));
       set(undefined);
@@ -664,6 +704,12 @@ function PrivatePlace() {
     if (!edit) return;
     const next = { ...edit, ...patch };
     pending.set(scope, next);
+    try {
+      // Synchronous so even a reload on the last keystroke has the full edit.
+      tabSessionStore()?.setItem(privateKey, JSON.stringify({ owner: uid, savedAt: Date.now(), entry: next }));
+    } catch {
+      // Keep the in-memory draft and unload guard if storage is full.
+    }
     set(next);
     mark(true);
     say("");
