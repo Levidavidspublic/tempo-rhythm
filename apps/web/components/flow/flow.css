@@ -2214,13 +2214,13 @@
   margin: 16px 10px 16px 12px;
   padding: 10px 8px;
   border-radius: 32px;
-  background: var(--paper-light), var(--tp-ground);
+  background: radial-gradient(ellipse at top left, var(--tp-paper), transparent 55%), var(--tp-sunken);
   box-shadow: var(--paper-lift);
 }
 .tf[data-tempo-flow] .rail[data-folded="true"] { margin-inline: 5px; }
 .tf[data-tempo-flow] .rail [data-slot="sidebar"] { gap: 14px; }
 .tf[data-tempo-flow] .rail .line { flex-wrap: nowrap; }
-.tf[data-tempo-flow] .rail .brand { font-size: 17px; gap: 4px; }
+.tf[data-tempo-flow] .rail .brand { font-size: 20.06px; gap: 4px; }
 .tf[data-tempo-flow] .rail .seal { width: 24px; height: 24px; }
 .tf[data-tempo-flow] .rail button.jump { background: var(--paper-wash); }
 .tf[data-tempo-flow] .rail nav button[aria-current="page"],
@@ -2245,7 +2245,7 @@
   border-radius: 50%;
 }
 .tf[data-tempo-flow] .dock button[data-variant] {
-  font-size: clamp(1rem, 4.36vw, 1.0625rem);
+  font-size: max(11px, min(16px, ((100cqw - 8px) / 5 - 4px) / 3.4));
 }
 .tf[data-tempo-flow] .topbar { gap: 4px; }
 @media (max-width: 370px) {
@@ -2283,7 +2283,8 @@
 .tf[data-tempo-flow][data-screen="today"] .today-main .day-start[data-slot="card"] {
   background: none;
   box-shadow: none;
-  border-radius: 0;
+  border: 1px solid transparent;
+  border-radius: 28px;
 }
 .tf[data-tempo-flow][data-screen="today"] .today-task:not(:has(.day-start)) {
   grid-template-columns: 48px minmax(0, 1fr) fit-content(48%);
@@ -2307,14 +2308,16 @@
   box-shadow: none;
   padding: 0;
   gap: 4px;
-  flex-wrap: wrap;
-  overflow: visible;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-block: 4px;
 }
 .tf[data-tempo-flow]:not(.auth) .content .segmented button[data-variant] {
   border-radius: 999px;
   min-height: 48px;
   background: transparent;
-  padding-inline: 10px;
+  padding-inline: clamp(3px, 2vw - 5px, 12px);
 }
 .tf[data-tempo-flow]:not(.auth) .content .segmented button[aria-current="page"] {
   background: var(--tp-paper);

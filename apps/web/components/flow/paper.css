@@ -25,14 +25,15 @@
 }
 .tf[data-tempo-flow]:not(.auth, [data-plain="true"]) main::before,
 .tf[data-tempo-flow]:not(.auth, [data-plain="true"]) #workspace-coach > div::before {
-  background: linear-gradient(140deg, color-mix(in srgb, var(--tp-paper) 80%, transparent),
-    color-mix(in srgb, var(--tp-ground) 68%, transparent)), url("./art/fibre.svg"), var(--tp-ground);
-  border-radius: 34px;
+  background: radial-gradient(ellipse at top left, var(--tp-paper), transparent 76%),
+    linear-gradient(color-mix(in srgb, var(--tp-ground) 68%, transparent) 0 100%), url("./art/fibre.svg"), var(--tp-ground);
+  border-radius: 28px;
   box-shadow: var(--paper-lift);
 }
 .tf[data-tempo-flow]:not(.auth) :is(.content, .side-coach) {
   border: none;
-  border-radius: 34px;
+  border-block-end: 1px solid var(--tp-sheet-foot, var(--tp-edge-dark));
+  border-radius: 28px;
   box-shadow: none;
 }
 .tf[data-tempo-flow]:not(.auth) :is(.row, section:not([aria-live]), .paper, [data-slot="item-group"], [data-slot="item-group"] > [data-slot="item"]) {
@@ -48,6 +49,12 @@
   box-shadow: var(--paper-lift);
   border: none;
   border-radius: 32px;
+}
+.tf[data-tempo-flow]:not([data-plain="true"]) :is([data-slot="card"], [data-slot][role="menu"]) {
+  border-block-end: 1px solid var(--tp-edge-dark);
+}
+.tf[data-tempo-flow]:not([data-plain="true"]) [data-slot][role="menu"] {
+  box-shadow: inset 0 1px var(--tp-edge-light), var(--tp-shadow-lift);
 }
 .tf[data-tempo-flow] [data-slot="card"] [data-slot="card"] {
   border-radius: 20px;
