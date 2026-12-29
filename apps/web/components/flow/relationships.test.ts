@@ -184,3 +184,26 @@ test("shortest path follows explicit links in either direction within the curren
   expect(limited.pathBetween("task:Red fold", "note:c")).toEqual([]);
   expect(limited.pathBetween("note:b", "note:c")).toEqual([]);
 });
+
+test("reachable open tasks are nearest first and require visible links at every hop", () => {
+  const tasks = [
+    task("red far", "[[Bridge]]"),
+    task("red near", "[[Red start]]"),
+    { ...task("finished", "[[Red start]]"), status: "done" as const },
+    task("alone"),
+  ];
+  const notes = [note("a", "Red start", "[[Bridge]]"), note("b", "Bridge")];
+  const routes = relationships({ tasks, notes }).routesFrom("note:a");
+  expect(routes.openTasks.map(({ item, distance }) => [item.title, distance])).toEqual([
+    ["red near", 1],
+    ["red far", 2],
+  ]);
+  expect(routes.pathTo("task:red far")).toHaveLength(2);
+  for (const index of [
+    relationships({ tasks, notes }, "red"),
+    relationships({ tasks, notes: notes.slice(0, 1) }),
+  ]) {
+    expect(index.routesFrom("note:a").openTasks.map(({ item }) => item.title)).toEqual(["red near"]);
+    expect(index.routesFrom("note:b").openTasks).toEqual([]);
+  }
+});

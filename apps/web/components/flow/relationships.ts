@@ -73,27 +73,36 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">,
   );
   // Breadth-first traversal over explicit links only. Shared labels can
   // explain suggestions, but cannot stand in for a saved task or page.
-  function pathBetween(start: string, end: string) {
-    if (!records.has(start) || !records.has(end) || start === end) return [];
-    const queue = [start];
-    const parents = new Map<string, { key: string; reason: string }>();
+  function routesFrom(start: string) {
+    const queue = records.has(start) ? [start] : [];
+    const parents = new Map<string, { key: string; reason: string; distance: number }>();
     for (const key of queue) {
+      const distance = (parents.get(key)?.distance ?? 0) + 1;
       for (const edge of links.get(key) ?? []) {
         if (edge.key === start || parents.has(edge.key) || !records.has(edge.key)) continue;
-        parents.set(edge.key, { key, reason: edge.why });
-        if (edge.key === end) {
-          const steps = [];
-          for (let cursor = end; cursor !== start; ) {
-            const parent = parents.get(cursor)!;
-            steps.push({ item: records.get(cursor)!, reason: parent.reason });
-            cursor = parent.key;
-          }
-          return steps.reverse();
-        }
+        parents.set(edge.key, { key, reason: edge.why, distance });
         queue.push(edge.key);
       }
     }
-    return [];
+    function pathTo(end: string) {
+      if (!parents.has(end)) return [];
+      const steps = [];
+      for (let cursor = end; cursor !== start; ) {
+        const parent = parents.get(cursor)!;
+        steps.push({ item: records.get(cursor)!, reason: parent.reason });
+        cursor = parent.key;
+      }
+      return steps.reverse();
+    }
+    // BFS insertion order puts nearby tasks first, without building every path.
+    const openTasks = Array.from(parents, ([key, { distance }]) => ({
+      item: records.get(key)!,
+      distance,
+    })).filter(({ item }) => item.open);
+    return { openTasks, pathTo };
   }
-  return { records, related, pathBetween };
+  function pathBetween(start: string, end: string) {
+    return routesFrom(start).pathTo(end);
+  }
+  return { records, related, pathBetween, routesFrom };
 }
