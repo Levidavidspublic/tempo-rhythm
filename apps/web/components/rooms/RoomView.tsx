@@ -91,12 +91,34 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const first = props.approvals?.find((item) => !isSettled(props.outcomeOf?.(item)));
   const thread = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
-  // Replies can arrive out of order. Never guess a parent for an unlinked reply.
-  const questions = new Map(messages.filter(m => m.sender_kind === "human").map(m => [m.id, m.body]));
-  const questionFor = (m: RoomMessage) => {
-    const id = (m.artifact as { replyTo?: string } | null)?.replyTo;
-    return id ? questions.get(id) : undefined;
-  };
+  // Carry the original question through each handoff, even for late replies.
+  const questions = new Map<string, string>();
+  const pending = new Map<string | null, Map<string, string>>();
+  for (const m of messages) {
+    if (m.sender_kind === "agent") pending.set(m.sender_handle, new Map());
+  }
+  for (const m of messages) {
+    const parent = (m.artifact as { replyTo?: string } | null)?.replyTo;
+    let question = m.sender_kind === "human" ? m.body : parent ? questions.get(parent) : undefined;
+    const open = m.sender_kind === "agent" && pending.get(m.sender_handle);
+    if (open) {
+      if (parent) open.delete(parent);
+      else {
+        // Legacy replies and ambiguous callbacks have no link. Keep every
+        // possible parent open until a reply can be attributed uniquely.
+        question = Array.from(open.values()).find(body => medicineWords("", body));
+        if (open.size === 1) open.clear();
+      }
+    }
+    if (question === undefined) continue;
+    questions.set(m.id, question);
+    if (m.mentions?.length) {
+      for (const handle of m.mentions) pending.get(handle)?.set(m.id, question);
+    } else if (m.sender_kind === "human") {
+      for (const inbox of pending.values()) inbox.set(m.id, question);
+    }
+  }
+  const questionFor = (m: RoomMessage) => questions.get(m.id);
   // Follow new replies on a phone until the reader scrolls up to the brief or Stop.
   const following = useRef(true);
   useEffect(() => {

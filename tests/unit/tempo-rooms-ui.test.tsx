@@ -190,6 +190,30 @@ describe("P14 room view", () => {
     }
   });
 
+  for (const [label, parent, expected] of [
+    ["legacy", null, 1], ["ambiguous callback", undefined, 1],
+    ["late legacy reply", "late", 1], ["symptom handoff", "symptom", 2], ["calendar handoff", "calendar", 0],
+  ] as const) {
+    test(`medicine lines for a room reply with ${label}`, () => {
+      const reply = (id: string, replyTo?: string) => msg({
+        id, sender_kind: "agent", sender_handle: id, body: "Here you go.", artifact: replyTo ? { replyTo } : null,
+      });
+      const out = html(createElement(RoomViewBody, {
+        room: { id: ROOM, title: "Day", purpose: null },
+        agents: AGENTS,
+        messages: [
+          msg({ id: "symptom", body: "I feel dizzy" }),
+          ...(parent === null ? [] : [msg({ id: "calendar", body: "Show my calendar." })]),
+          ...(parent === "late" ? [{ ...reply("coach", "calendar"), id: "early" }] : parent ? [reply("writer", parent)] : []),
+          reply("coach", parent && parent !== "late" ? "writer" : undefined),
+        ],
+        onStop: () => undefined,
+        onSend: () => true,
+      }));
+      expect(count(out, "ask your doctor or pharmacist.")).toBe(expected);
+    });
+  }
+
   test("shows messages with who said them, the agents and the message box", () => {
     const out = html(
       createElement(RoomViewBody, {
