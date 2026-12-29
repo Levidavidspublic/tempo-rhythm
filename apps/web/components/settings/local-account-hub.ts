@@ -14,6 +14,7 @@ const hubs: Hub[] = [
   "AgentGateway",
   "Apache APISIX",
   "Apache ShenYu",
+  "Kuadrant MCP Gateway",
 ];
 const key = "tempo.local-accounts.v1";
 function initial() {
@@ -138,10 +139,13 @@ export const localHub: Manage = async (request) => {
         }
       }
       switch (change.op) {
+        case "moveAssignments":
         case "clearAssignments": {
           // A new assignment must never be swept into an earlier review.
           const assigned = current.imports.filter(
-            (address) => current.assignments[address] === change.name
+            (address) =>
+              current.assignments[address] === change.name &&
+              (change.op === "clearAssignments" || !current.pausedServers.includes(address))
           );
           if (
             !assigned.length ||
@@ -149,7 +153,17 @@ export const localHub: Manage = async (request) => {
             assigned.length !== change.addresses.length
           )
             throw new StaleHubReview();
-          for (const address of assigned) delete current.assignments[address];
+          if (change.op === "moveAssignments") {
+            if (
+              current.selected !== change.to ||
+              change.name === change.to ||
+              !Object.hasOwn(current.accountGrants, change.to)
+            )
+              throw new StaleHubReview();
+            for (const address of assigned) current.assignments[address] = change.to;
+          } else {
+            for (const address of assigned) delete current.assignments[address];
+          }
           break;
         }
         case "checkServer":

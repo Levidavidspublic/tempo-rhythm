@@ -15,7 +15,8 @@ export type Hub =
   | "Microsoft MCP Gateway"
   | "AgentGateway"
   | "Apache APISIX"
-  | "Apache ShenYu";
+  | "Apache ShenYu"
+  | "Kuadrant MCP Gateway";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -41,6 +42,7 @@ export type Change =
   | { op: "renewAccount" | "link" | "unlink" | "select" | "clear" | "suspend" | "resume"; name: string }
   | { op: "import" | "pauseServer" | "resumeServer"; address: string }
   | { op: "assign" | "unassign" | "checkServer"; address: string; name: string }
+  | { op: "moveAssignments"; name: string; to: string; addresses: string[] }
   | { op: "clearAssignments"; name: string; addresses: string[] }
   | { op: "forget"; address: string };
 
@@ -95,7 +97,7 @@ export function AccountRecovery({
         setState(next);
         if (next.local && request) {
           const op = request.change.op;
-          if (["clearAssignments", "renewAccount", "link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
+          if (["moveAssignments", "clearAssignments", "renewAccount", "link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
             trigger.current = accountsHeading.current;
           if (["assign", "unassign", "import", "forget", "pauseServer", "resumeServer"].includes(op))
             trigger.current = serversHeading.current;
@@ -109,6 +111,7 @@ export function AccountRecovery({
               renewAccount: "Account access renewed. Server choices are unchanged.",
               resume: "Account reconnected. Your selection hasn’t changed.",
               select: "Account selected.",
+              moveAssignments: "Active server assignments moved. Paused servers are unchanged.",
               clearAssignments: "Assignments cleared. Accounts and servers are still saved.",
               clear: "Selection cleared. Your accounts are still connected.",
               checkServer: next.local?.checked
@@ -221,6 +224,8 @@ export function AccountRecovery({
       (address) => local.assignments[address] === name
     );
     if (!addresses.length) return null;
+    const active = addresses.filter((address) => local.readyServers.includes(address));
+    const to = local.selected;
     const servers = addresses.map((address) => {
       const server = new URL(address).hostname.split(".")[0];
       return local.pausedServers.includes(address) ? server + " (paused)" : server;
@@ -228,6 +233,12 @@ export function AccountRecovery({
     return (
       <>
         <span style={{ width: "100%" }}>{name} is assigned to {servers.join(" and ")}.</span>
+        {to && to !== name && active.length > 0 &&
+          action(
+            { op: "moveAssignments", name, to, addresses: active },
+            `Move active servers from ${name} to ${to}`,
+            `On ${state?.hub}, switch ${active.join(" and ")} from ${name} to ${to}. Paused servers stay with their current account.`
+          )}
         {action(
           { op: "clearAssignments", name, addresses },
           "Clear assignments for " + name,
