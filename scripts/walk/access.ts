@@ -34,7 +34,89 @@ export const steps: AreaStep[] = [
 			assert.equal((await page.request.get(beta + "/admin/approvals", { headers: { "accept-encoding": "identity" } })).status(), 404);
 		},
 	},
+	{
+		name: "signed-in settings includes search, current controls and no final Save",
+		async run({ page, flow }) {
+			await flow("settings");
+			await strict(page.getByLabel("Search settings")).toBeVisible();
+			await expect(page.getByLabel("Morning plan")).toBeVisible();
+			await expect(page.locator(".content").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+		},
+	},
+	{
+		name: "preferences and profile use the same settings",
+		async run({ page, flow }) {
+			await flow("settings");
+			await pickSetting(page, "Theme", "Warm");
+			await setting(page, "Larger text").check();
+			await settled(page);
+			await flow("settings/preferences");
+			await expect(setting(page, "Larger text")).toBeChecked();
+			await setting(page, "Larger text").click();
+			await strict(setting(page, "Larger text")).not.toBeChecked();
+			await settled(page);
+			await pickSetting(page, "Theme", "Dark");
+			await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", "dark");
+			await flow("settings/profile");
+			await strict(page.getByLabel("Search settings")).toBeVisible();
+			await expect(page.getByRole("combobox", { name: "Theme" })).toContainText("Dark");
+		},
+	},
+	{
+		name: "name blur and the very next switch both save",
+		async run({ page, flow, rows, user }) {
+			await flow("settings");
+			await page.getByLabel("Display name").fill("Robin Example");
+			await setting(page, "Sound on save").click();
+			await strict.poll(async () => (await rows`select name, save_sound from profiles join user_preferences using(user_id) where user_id=${user.id}`)[0])
+				.toMatchObject({ name: "Robin Example", save_sound: true });
+		},
+	},
+	{
+		name: "name blur allows Guide and keeps the edit",
+		async run({ page, flow, rows, user }) {
+			await flow("settings");
+			await page.getByLabel("Display name").fill("Kim Example");
+			await page.locator(".content").getByRole("button", { name: "Guide", exact: true }).click();
+			await strict(page).toHaveURL(/\/guide$/);
+			await expect.poll(async () => (await rows`select name from profiles where user_id=${user.id}`)[0].name).toBe("Kim Example");
+		},
+	},
+	{
+		name: "keyboard switch keeps focus",
+		async run({ page, flow }) {
+			await flow("settings");
+			const motion = setting(page, "Reduce motion");
+			await motion.press("Space");
+			await settled(page);
+			await strict(motion).toBeFocused();
+		},
+	},
+	{
+		name: "sign out focuses safe choice and returns to trigger",
+		async run({ page, flow }) {
+			await flow("settings");
+			const exit = page.locator(".content").getByRole("button", { name: "Sign out", exact: true });
+			await exit.press("Enter");
+			const stay = page.getByRole("button", { name: "Stay signed in" });
+			await strict(stay).toBeFocused();
+			await stay.press("Enter");
+			await strict(exit).toBeFocused();
+		},
+	},
 ];
+
+function setting(page: Page, name: string) {
+	return page.getByRole("checkbox", { name, exact: true });
+}
+async function settled(page: Page) {
+	await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+}
+async function pickSetting(page: Page, name: string, value: string) {
+	await page.getByRole("combobox", { name }).click();
+	await page.getByRole("option", { name: value, exact: true }).click();
+	await settled(page);
+}
 
 if (import.meta.main) await main();
 
