@@ -3,7 +3,8 @@
   color: var(--tp-ink, midnightblue);
   background: var(--tp-paper, white);
   font: 400 18px / 1.45 var(--tp-font-sans, system-ui);
-  max-width: 980px;
+  width: min(100%, 980px);
+  box-sizing: border-box;
   margin: auto;
   padding: clamp(8px, 2vw, 24px);
   overflow-wrap: anywhere;
@@ -26,6 +27,18 @@
   justify-content: space-between;
   border-bottom: 2px solid var(--ink);
   padding-bottom: 12px;
+}
+/* The Study shell already spaces the board and its fieldset. */
+[data-tempo-flow] .board > fieldset {
+  gap: 12px;
+}
+[data-tempo-flow] .board > header,
+[data-tempo-flow] .board > fieldset > .row {
+  margin-block: 0;
+}
+[data-tempo-flow] .board form.row {
+  flex-direction: row;
+  align-items: center;
 }
 .board h2 {
   font: 500 36px / 1.1 var(--tp-font-serif, Georgia);

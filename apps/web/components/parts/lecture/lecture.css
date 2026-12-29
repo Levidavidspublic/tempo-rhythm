@@ -1,5 +1,6 @@
 .lecture {
-  max-inline-size: 40rem;
+  inline-size: min(100%, 40rem);
+  box-sizing: border-box;
   margin-inline: auto;
   font: 400 1.1875rem/1.55 var(--tp-font-sans, system-ui);
   color: var(--tp-ink, MidnightBlue);
@@ -37,6 +38,12 @@
   color: var(--tp-on-accent, white);
   padding-block: 1rem;
   font-weight: 600;
+}
+.lecture button.ink:disabled {
+  background: var(--tp-sunken, transparent);
+  color: var(--tp-ink-muted, GrayText);
+  border-color: var(--tp-line, currentColor);
+  cursor: not-allowed;
 }
 .lecture :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
 .lecture .ink:focus-visible { outline-color: var(--tp-accent, MidnightBlue); }

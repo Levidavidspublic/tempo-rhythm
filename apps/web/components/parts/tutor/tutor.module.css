@@ -1,5 +1,6 @@
 .lesson {
-  max-inline-size: 38rem;
+  inline-size: min(100%, 38rem);
+  box-sizing: border-box;
   margin-inline: auto;
   padding-block: 1rem 3rem;
   font-size: max(18px, 1.125rem);
