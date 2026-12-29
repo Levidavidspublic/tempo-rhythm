@@ -12,7 +12,6 @@ const build = await Bun.build({
   target: "browser",
   format: "iife",
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  loader: { ".svg": "dataurl" },
   plugins: [
     {
       name: "mount",
@@ -117,7 +116,7 @@ try {
       const ended = () =>
         page.evaluate(
           () =>
-            (window as Window & { shared: MediaStream }).shared.getTracks()[0].readyState ===
+            (window as Window & { shared?: MediaStream }).shared!.getTracks()[0].readyState ===
             "ended"
         );
       await button("Share a window").click();
@@ -141,7 +140,7 @@ try {
     } else await upload();
     const canvas = page.locator("canvas");
     await canvas.waitFor();
-    const pixels = () => canvas.evaluate((c) => c.toDataURL());
+    const pixels = () => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL());
     const before = await pixels();
     await page.getByRole("button", { name: /Cover here/ }).focus();
     await page.keyboard.press("ArrowRight");
@@ -186,7 +185,7 @@ try {
     await upload();
     await canvas.waitFor();
     assert.equal(
-      await canvas.evaluate((c) => c.getContext("2d")!.getImageData(790, 150, 1, 1).data[0]),
+      await canvas.evaluate((c: HTMLCanvasElement) => c.getContext("2d")!.getImageData(790, 150, 1, 1).data[0]),
       0
     );
     assert(await button("Undo brush").isDisabled());
