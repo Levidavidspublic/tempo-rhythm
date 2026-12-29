@@ -12,6 +12,7 @@ const hubs: Hub[] = [
   "Envoy AI Gateway",
   "Microsoft MCP Gateway",
   "AgentGateway",
+  "Apache APISIX",
 ];
 const key = "tempo.local-accounts.v1";
 function initial() {
@@ -53,6 +54,7 @@ export const localHub: Manage = async (request) => {
     !Array.isArray(state.records) ||
     !hubs.includes(state.hub) ||
     typeof state.revision !== "string" ||
+    !state.revision.trim() ||
     state.records.length < 3 ||
     state.records.length > hubs.length ||
     hubs.indexOf(state.hub) >= state.records.length ||
@@ -84,7 +86,8 @@ export const localHub: Manage = async (request) => {
                 record.linked.includes(name) &&
                 !record.paused?.includes(name)
             ))) &&
-        (record.pausedServers === undefined || valid(record.pausedServers, record.imports)) &&
+        ((state.records.length < 6 && record.pausedServers === undefined) ||
+          valid(record.pausedServers, record.imports)) &&
         (record.paused === undefined || valid(record.paused, record.linked)) &&
         !record.paused?.includes(record.selected ?? "") &&
         (record.selected == null || record.linked.includes(record.selected)) &&
@@ -115,6 +118,7 @@ export const localHub: Manage = async (request) => {
       paused: [],
     });
   }
+  let checked: { address: string; name: string } | undefined;
   if (request) {
     if (request.revision !== state.revision) throw new StaleHubReview();
     const { change } = request;
@@ -132,6 +136,16 @@ export const localHub: Manage = async (request) => {
         }
       }
       switch (change.op) {
+        case "checkServer":
+          // Resolve the reviewed assignment again. Selection is never a fallback.
+          if (
+            !current.imports.includes(change.address) ||
+            current.pausedServers.includes(change.address) ||
+            current.assignments[change.address] !== change.name ||
+            !Object.hasOwn(current.accountGrants, change.name)
+          ) throw Error();
+          checked = { address: change.address, name: change.name };
+          break;
         case "assign":
         case "unassign":
           if (!current.imports.includes(change.address)) throw Error();
@@ -216,9 +230,9 @@ export const localHub: Manage = async (request) => {
           break;
       }
     }
-    state.revision = crypto.randomUUID();
+    if (!checked) state.revision = crypto.randomUUID();
   }
-  if (request || saved === null) {
+  if ((request && !checked) || saved === null) {
     try {
       sessionStorage.setItem(key, JSON.stringify(state));
     } catch {
@@ -233,6 +247,7 @@ export const localHub: Manage = async (request) => {
     imports: record.grant ? record.imports : [],
     local: {
       hubs,
+      checked,
       readyServers: record.grant
         ? record.imports.filter(
             (address) =>

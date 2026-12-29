@@ -13,7 +13,8 @@ export type Hub =
   | "MCPJungle"
   | "Envoy AI Gateway"
   | "Microsoft MCP Gateway"
-  | "AgentGateway";
+  | "AgentGateway"
+  | "Apache APISIX";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -22,6 +23,7 @@ export type Snapshot = {
   imports: string[];
   local?: {
     hubs: Hub[];
+    checked?: { address: string; name: string };
     readyServers: string[];
     assignments: Record<string, string>;
     linked: string[];
@@ -37,7 +39,7 @@ export type Change =
   | { op: "switch"; hub: Hub }
   | { op: "renewAccount" | "link" | "unlink" | "select" | "clear" | "suspend" | "resume"; name: string }
   | { op: "import" | "pauseServer" | "resumeServer"; address: string }
-  | { op: "assign" | "unassign"; address: string; name: string }
+  | { op: "assign" | "unassign" | "checkServer"; address: string; name: string }
   | { op: "forget"; address: string };
 
 export type Manage = (request?: { change: Change; revision: string }) => Promise<Snapshot>;
@@ -102,6 +104,9 @@ export function AccountRecovery({
               resume: "Account reconnected. Your selection hasn’t changed.",
               select: "Account selected.",
               clear: "Selection cleared. Your accounts are still connected.",
+              checkServer: next.local?.checked
+                ? `Local check passed. ${next.local.checked.address} would use ${next.local.checked.name} on ${next.hub}.`
+                : "No assignment verified.",
               assign: "Server account saved.",
               unassign: "Server account cleared.",
               pauseServer: "Server paused. Its address is still saved.",
@@ -127,6 +132,8 @@ export function AccountRecovery({
           setError(
             "Couldn’t confirm the change. This hub changed during review. Reload to see the latest choices."
           );
+        } else if (request?.change.op === "checkServer") {
+          setError("Couldn’t check the saved assignment. Reload the hub to review access.");
         } else if (reason instanceof HubStorageWriteError) {
           setError(
             (request ? "Couldn’t confirm the change. " : "") +
@@ -211,6 +218,15 @@ export function AccountRecovery({
         <span>{assigned ? `Server account: ${assigned}` : "No account assigned."}</span>
         {assigned && (
           <span>{local.readyServers.includes(address) ? "Ready in this tab." : "Access paused."}</span>
+        )}
+        {assigned && local.readyServers.includes(address) &&
+          action(
+            { op: "checkServer", address, name: assigned },
+            `Check ${server} with ${assigned}`,
+            `Check the saved assignment for ${address} on ${state?.hub}. Only ${assigned} will be checked. No service is contacted.`
+          )}
+        {local.checked?.address === address && local.checked.name === assigned && (
+          <span>Local check passed. {server} would use {assigned} on {state?.hub}.</span>
         )}
         {selected && selected !== assigned && !local.pausedServers.includes(address) &&
           action(
@@ -423,13 +439,27 @@ export function AccountRecovery({
                     Refresh servers
                   </Button>
                 </div>
+                {state.local && (
+                  <div className="line">
+                    <Button type="button" size="touch" variant="outline" disabled={busy}
+                      onClick={() => accountsHeading.current?.focus()}>
+                      Back to accounts
+                    </Button>
+                    <Button type="button" size="touch" variant="outline" disabled={busy}
+                      onClick={() => heading.current?.focus()}>
+                      Back to hub
+                    </Button>
+                  </div>
+                )}
                 {!state.imports.length && <p>No personal servers saved here.</p>}
                 {state.local && state.imports.length > 0 && (
                   state.local.pausedServers.length === state.imports.length
                     ? <p>All servers are paused. Reconnect one to assign an account.</p>
                     : !state.local.linked.length
                       ? <p>Connect an account above to assign it to a server.</p>
-                      : !state.local.selected && state.local.paused.length < state.local.linked.length &&
+                      : state.local.paused.length === state.local.linked.length
+                        ? <p>Reconnect an account above before assigning a server.</p>
+                        : !state.local.selected &&
                         <p>Choose an account above to assign it to a server.</p>
                 )}
                 {state.local?.servers.length === 0 && <p>All example servers are saved.</p>}
