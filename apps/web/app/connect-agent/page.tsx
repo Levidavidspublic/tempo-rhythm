@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { HelpFirst } from "@/components/flow/JobTeam";
+import { concern } from "@/lib/ai/crisis";
 
 const sources = {
   Cloudroom: "https://www.cloudroom.dev/docs/cloud-environment",
@@ -75,6 +75,7 @@ function setup(program: Program, url: string) {
       ];
   }
 }
+class HelpRequired extends Error {}
 async function request(data: object) {
   const res = await fetch("/api/agent-link/owner", {
     method: "POST",
@@ -82,6 +83,7 @@ async function request(data: object) {
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(12000),
   });
+  if (res.status === 422) throw new HelpRequired();
   if (!res.ok)
     throw new Error(
       res.status === 403
@@ -100,18 +102,113 @@ const failure = (error: unknown) =>
   error instanceof Error && error.name === "Error"
     ? error.message
     : "Could not reach Tempo. Check your connection and try again.";
+function Composer({
+  draftKey,
+  active,
+  busy,
+  reply,
+  submit,
+}: {
+  draftKey: string;
+  active: boolean;
+  busy: boolean;
+  reply: boolean;
+  submit: (words: string, acknowledged?: true) => Promise<boolean>;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const gate = useHelpGate();
+  const [unavailable, setUnavailable] = useState(false);
+  const [words, setWords] = useState(() => {
+    try {
+      return sessionStorage.getItem(draftKey) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [closed, setClosed] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const warning = gate.read(words);
+  function edit(value: string) {
+    gate.reset();
+    setClosed(false);
+    setRefused(false);
+    setWords(value);
+    try {
+      if (value) sessionStorage.setItem(draftKey, value);
+      else sessionStorage.removeItem(draftKey);
+      setUnavailable(false);
+    } catch {
+      setUnavailable(true);
+    }
+  }
+  if (!active && !words) return null;
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!active || busy) return;
+        if (warning) {
+          setClosed(false);
+          return;
+        }
+        try {
+          const saved = await submit(words, concern(words) === "maybe" ? true : undefined);
+          if (saved && field.current?.value === words) edit("");
+        } catch (error) {
+          if (!(error instanceof HelpRequired)) throw error;
+          if (field.current?.value === words) {
+            gate.reset();
+            setClosed(false);
+            setRefused(true);
+          }
+        }
+      }}
+    >
+      <label>
+        {reply ? "Your answer" : "Give a task"}
+        <textarea
+          ref={field}
+          required
+          name="goal"
+          rows={3}
+          value={words}
+          readOnly={!active}
+          onChange={(event) => edit(event.target.value)}
+        />
+      </label>
+      {!closed && (warning || refused) && (
+        <Help
+          typing
+          hint={warning?.hint}
+          close={() => {
+            gate.close(warning);
+            setClosed(true);
+            field.current?.focus();
+          }}
+        />
+      )}
+      {unavailable && <p>Copy your draft before leaving. This tab cannot save it.</p>}
+      {!active && <p>Sending is unavailable. You can still copy your draft.</p>}
+      <button type="submit" disabled={busy || !active} className="tp-btn">
+        {reply ? "Reply" : "Send task"}
+      </button>
+    </form>
+  );
+}
+
 function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const gate = useHelpGate();
-  const active = !link.stopped && Date.parse(link.expires) > Date.now();
+  const [ended, setEnded] = useState(false);
+  const active = !ended && !link.stopped && Date.parse(link.expires) > Date.now();
   const latest = link.letters.filter(
     (e, i, arr) => e.job && arr.findIndex((x) => x.job === e.job) === i
   );
-  async function act(op: string, words?: string, job?: string) {
+  async function act(op: string, words?: string, job?: string, acknowledged?: true) {
     setBusy(true);
     try {
-      const data = await request({ op, id: link.id, words, job });
+      const data = await request({ op, id: link.id, words, job, acknowledged });
+      if (op === "stop") setEnded(true);
       setNotice(
         op === "test"
           ? (!data.seen
@@ -131,36 +228,33 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
       refresh();
       return true;
     } catch (e) {
+      if (e instanceof HelpRequired && words !== undefined) {
+        setNotice("");
+        throw e;
+      }
       setNotice(failure(e));
       return false;
     } finally {
       setBusy(false);
     }
   }
-  function compose(job?: string) {
+  function needsHelp(letter: Letter) {
+    if (!letter.words) return false;
+    const risk = concern(letter.words);
+    // An owner can only have sent an ambiguous line after closing its help.
+    return risk === "clear" || (risk === "maybe" && !["send", "reply"].includes(letter.kind));
+  }
+  function compose(question?: Letter) {
     return (
-      <HelpFirst>
-        <form
-          onSubmit={async (event) => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const words = String(new FormData(form).get("goal"));
-            if (
-              (await act(job ? "reply" : "send", words, job)) &&
-              new FormData(form).get("goal") === words
-            )
-              form.reset();
-          }}
-        >
-          <label>
-            {job ? "Your answer" : "Give a task"}
-            <textarea required name="goal" rows={3} />
-          </label>
-          <button type="submit" disabled={busy} className="tp-btn">
-            {job ? "Reply" : "Send task"}
-          </button>
-        </form>
-      </HelpFirst>
+      <Composer
+        draftKey={`tempo:agent-draft:${link.id}:${question?.id ?? "task"}`}
+        active={active && (!question || latest.includes(question))}
+        busy={busy}
+        reply={!!question}
+        submit={(words, acknowledged) =>
+          act(question ? "reply" : "send", words, question?.job ?? undefined, acknowledged)
+        }
+      />
     );
   }
   return (
@@ -170,7 +264,7 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
       </h2>
       <p>
         {link.rights.join(", ") || "Assigned work only"} ·{" "}
-        {link.stopped ? "Stopped" : "Ends " + new Date(link.expires).toLocaleString()}
+        {ended || link.stopped ? "Stopped" : "Ends " + new Date(link.expires).toLocaleString()}
       </p>
       <p>Last seen · {link.seen ? new Date(link.seen).toLocaleString() : "Never"}</p>
       {active && (
@@ -191,14 +285,14 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
             The agent may be asleep. Your task is saved. Open the agent and ask it to check inbox.
           </p>
         )}
-      {active && compose()}
+      {compose()}
       {link.letters.map((e) => (
         <article key={e.id}>
-          {e.words && gate.read(e.words) && <Help />}
+          {needsHelp(e) && <Help />}
           <strong>{e.kind === "send" ? "Sent" : e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
           {new Date(e.sent).toLocaleString()}
           <p dir="auto">{e.words}</p>
-          {active && e.kind === "asks" && latest.includes(e) && compose(e.job!)}
+          {e.kind === "asks" && compose(e)}
         </article>
       ))}
     </section>
