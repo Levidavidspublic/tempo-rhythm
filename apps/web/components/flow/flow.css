@@ -2182,7 +2182,7 @@
   }
 }
 @media (max-width: 920px), (max-height: 730px) {
-  .tf[data-tempo-flow] .coach-space:has(.coach-start) { height: auto; gap: 12px; }
+  .tf[data-tempo-flow] .coach-space:has(.coach-start) { gap: 12px; }
 }
 
 /* Settings. Leave room for an actual profile, but reserve no blank band for
