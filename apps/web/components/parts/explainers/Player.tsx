@@ -60,36 +60,43 @@ function Lesson({ scene }: { scene: Scene }) {
     let active = true;
     const reading = "explainers-" + scene.move + index;
     const start = performance.now() - clock.current * duration;
+    const pending = new AbortController();
+    const synth = window.speechSynthesis;
     if (voice) {
       // Keep narration on the device. Share ownership and cancellation with chat.
-      const synth = window.speechSynthesis;
-      const voices = synth?.getVoices().filter((v) => v.localService && /^en(-|$)/i.test(v.lang));
       const silent = () => {
         if (active) tell("No device voice available. Follow the text below.");
       };
-      if (voices?.length && window.SpeechSynthesisUtterance) {
-        try {
-          maybeAutoRead(voice, reading, cue.words, "en", {
-            Utterance: window.SpeechSynthesisUtterance,
-            synth: {
-              getVoices: () => voices,
-              cancel: () => synth.cancel(),
-              speak(line) {
-                line.rate = slow ? 0.7 : 1;
-                const done = line.onerror;
-                line.onerror = (event) => {
-                  done?.call(line, event);
-                  silent();
-                };
-                synth.speak(line);
+      const narrate = () => {
+        if (!active) return;
+        const voices = synth?.getVoices().filter(v => v.localService && /^en(-|$)/i.test(v.lang));
+        if (voices?.length && window.SpeechSynthesisUtterance) {
+          try {
+            maybeAutoRead(voice, reading, cue.words, "en", {
+              Utterance: window.SpeechSynthesisUtterance,
+              synth: {
+                getVoices: () => voices,
+                cancel: () => synth.cancel(),
+                speak(line) {
+                  line.rate = slow ? 0.7 : 1;
+                  const done = line.onerror;
+                  line.onerror = (event) => {
+                    done?.call(line, event);
+                    silent();
+                  };
+                  synth.speak(line);
+                },
               },
-            },
-          });
-        } catch {
-          stopSpeaking();
-          silent();
-        }
-      } else silent();
+            });
+          } catch {
+            stopSpeaking();
+            silent();
+          }
+        } else silent();
+      };
+      if (synth && !synth.getVoices().length) {
+        synth.addEventListener("voiceschanged", narrate, { once: true, signal: pending.signal });
+      } else narrate();
     }
     function tick(now: number) {
       if (!active || !el) return;
@@ -107,6 +114,7 @@ function Lesson({ scene }: { scene: Scene }) {
     id = requestAnimationFrame(tick);
     return () => {
       active = false;
+      pending.abort();
       cancelAnimationFrame(id);
       if (currentlyReading() === reading) stopSpeaking();
     };
@@ -126,7 +134,7 @@ function Lesson({ scene }: { scene: Scene }) {
     const work = new AbortController();
     job.current = work;
     try {
-      await video(scene, still, work.signal);
+      await video(scene, still === true, work.signal);
       tell(work.signal.aborted ? "Video cancelled." : "Video ready.");
     } catch {
       tell("This browser could not save a video. Try Save page.");

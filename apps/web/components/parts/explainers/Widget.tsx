@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { paint, widgetLabel, type WidgetData } from "../../../lib/parts/explainers/paint";
 
 export function useStill() {
-  const [still, set] = useState(true);
+  const [still, set] = useState<boolean | null>(null);
   useEffect(() => {
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
     const root = document.documentElement;

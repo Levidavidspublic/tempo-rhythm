@@ -50,10 +50,20 @@ try {
     async function mount() {
       await page.goto("https://example.test/");
       await page.addStyleTag({ content: globals + tempo + css! });
+      await page.evaluate(() => {
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const observer = new MutationObserver(() => {
+            if (document.querySelector("li canvas")) document.body.dataset.flash = "yes";
+            if (document.querySelector("canvas")) observer.disconnect();
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        }
+      });
       await page.addScriptTag({ type: "module", content: js! });
       await expect(page.getByRole("heading", { name: "Small lessons" })).toBeVisible();
     }
     await mount();
+    await expect(page.locator("body")).not.toHaveAttribute("data-flash", "yes");
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const fits = async () =>
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -130,21 +140,28 @@ try {
       });
       Object.defineProperty(window, "speechSynthesis", {
         configurable: true,
-        value: {
-          getVoices: () => [{ lang: "en-US", localService: true }],
+        value: Object.assign(new EventTarget(), {
+          getVoices: () => !document.body.dataset.ready ? [] : [{ lang: "en-US", localService: true }],
           cancel: () => {
             document.body.dataset.stopped = "yes";
           },
           speak: (line: SpeechSynthesisUtterance) => {
             document.body.dataset.words = line.text;
           },
-        },
+        }),
       });
     });
     await page.getByLabel("Read aloud").check();
     await button("Play").click();
+    await expect(button("Pause")).toBeVisible();
+    await expect(page.getByText(/No device voice/)).toHaveCount(0);
+    await page.evaluate(() => {
+      document.body.dataset.ready = "yes";
+      speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+    });
     await expect(page.locator("body")).toHaveAttribute("data-words", scenes[0].steps[0].words);
     await page.evaluate(() => {
+      delete document.body.dataset.stopped;
       Object.defineProperty(document, "hidden", { configurable: true, value: true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
