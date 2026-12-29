@@ -190,6 +190,29 @@ describe("P14 room view", () => {
     }
   });
 
+  test("reverse replies and standalone answers keep medicine lines off the calendar reply", () => {
+    const reply = (id: string, replyTo: string | null) => msg({
+      id, sender_kind: "agent", sender_handle: "coach", body: id, artifact: { replyTo },
+    });
+    const out = html(createElement(RoomViewBody, {
+      room: { id: ROOM, title: "Day", purpose: null },
+      agents: AGENTS,
+      messages: [
+        msg({ id: "symptom", body: "I feel dizzy" }),
+        msg({ id: "calendar", body: "Show my calendar." }),
+        reply("Unknown answer", null),
+        reply("Meeting at three", "calendar"),
+        reply("Still unknown", null),
+        reply("Symptom answer", "symptom"),
+      ],
+      onStop: () => undefined,
+      onSend: () => true,
+    }));
+    const rows = out.split('<li data-sender="agent"').slice(1).map(row => row.split("</li>")[0]);
+    expect(rows.map(row => row.includes("not linked to one question"))).toEqual([true, false, true, false]);
+    expect(rows.map(row => row.includes("ask your doctor or pharmacist."))).toEqual([false, false, false, true]);
+  });
+
   for (const [label, parent, expected] of [
     ["legacy", null, 1], ["ambiguous callback", undefined, 1],
     ["late legacy reply", "late", 1], ["symptom handoff", "symptom", 2], ["calendar handoff", "calendar", 0],

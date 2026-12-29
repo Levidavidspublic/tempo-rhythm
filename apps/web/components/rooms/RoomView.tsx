@@ -94,22 +94,27 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   // Carry the original question through each handoff, even for late replies.
   const questions = new Map<string, string>();
   const pending = new Map<string | null, Map<string, string>>();
+  const unlinked = new Set<string>();
+  const legacyHelp = new Set<string>();
   for (const m of messages) {
     if (m.sender_kind === "agent") pending.set(m.sender_handle, new Map());
   }
   for (const m of messages) {
-    const parent = (m.artifact as { replyTo?: string } | null)?.replyTo;
+    const parent = (m.artifact as { replyTo?: string | null } | null)?.replyTo;
     let question = m.sender_kind === "human" ? m.body : parent ? questions.get(parent) : undefined;
     const open = m.sender_kind === "agent" && pending.get(m.sender_handle);
     if (open) {
       if (parent) open.delete(parent);
-      else {
-        // Legacy replies and ambiguous callbacks have no link. Keep every
-        // possible parent open until a reply can be attributed uniquely.
-        question = Array.from(open.values()).find(body => medicineWords("", body));
-        if (open.size === 1) open.clear();
+      else if (parent === undefined && open.size === 1) {
+        question = open.values().next().value;
+        open.clear();
+      } else if (parent === undefined && open.size > 1) {
+        // For old rows with no metadata, keep safety text beside the original
+        // symptom, never on a reply that could be about something else.
+        for (const [id, body] of open) if (medicineWords("", body)) legacyHelp.add(id);
       }
     }
+    if (parent === null || (open && question === undefined)) unlinked.add(m.id);
     if (question === undefined) continue;
     questions.set(m.id, question);
     if (m.mentions?.length) {
@@ -201,6 +206,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                         {m.sender_handle ? ` · @${m.sender_handle} · agent` : " · agent"}
                       </span>
                     )}
+                    {unlinked.has(m.id) && <span className="quiet text-sm" dir="ltr"> · not linked to one question</span>}
                     <p
                       className="tp-small text-base"
                       dir="auto"
@@ -208,6 +214,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                     >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
+                    {legacyHelp.has(m.id) && m.sender_kind === "human" && <AnswerText text={medicineWords("", m.body)} />}
                     {m.sender_kind !== "human" && <ReplyHelp text={medicineWords(m.body, questionFor(m))} />}
                   </div>
                 </li>
