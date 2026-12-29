@@ -5,6 +5,7 @@ import { launchChrome } from "../../../tests/unit/launch-chrome";
 
 // Bundle the real Coach with the device switch enabled only inside this browser.
 const fixture = `
+  import { createPortal } from "react-dom";
   import { createRoot } from "react-dom/client";
   import { NoticeOwner } from "./first-words-client";
   import { Coach } from "../components/flow/Coach";
@@ -14,12 +15,17 @@ const fixture = `
   const cal = calendar("UTC");
   const view = { uid: "example", mock: false, id: "", rows: {coach_settings: []},
     client: { async list() { return []; } }, cal, day: cal.date() };
-  createRoot(document.querySelector("main")).render(
+  const main = document.querySelector("main");
+  const host = main.querySelector("fieldset div");
+  const coach = (
     <Context.Provider value={view}>
       <Drafts.Provider value={openDrafts(view.uid)}>
         <NoticeOwner.Provider value={view.uid}><Coach /></NoticeOwner.Provider>
       </Drafts.Provider>
     </Context.Provider>
+  );
+  createRoot(host ? document.querySelector("aside") : main).render(
+    host ? createPortal(<fieldset>{coach}</fieldset>, host) : coach
   );
 `;
 const bundle = spawnSync([process.execPath, "-e", String.raw`
@@ -28,6 +34,10 @@ const bundle = spawnSync([process.execPath, "-e", String.raw`
     entrypoints: ["./coach-add.test.ts"], target: "browser", loader: { ".css": "text" },
     define: { "process.env": '{"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_DEVICE_VOICE":"1"}' },
     plugins: [{ name: "coach-add", setup(builder) {
+      builder.onLoad({filter: /Device(Voice|Dictation)\.tsx$/}, async ({path}) => ({
+        loader: "tsx",
+        contents: 'if (document.body.dataset.block === "' + path.split("/").pop() + '") throw Error("offline");\n' + await Bun.file(path).text(),
+      }));
       builder.onLoad({filter: /coach-add\.test\.ts$/}, () => ({loader: "tsx", contents}));
     }}],
   });
@@ -225,6 +235,66 @@ for (const width of [390, 1280]) {
             }))).toBe(true);
           }
         }
+      } finally {
+        await browser.close();
+      }
+    }, 20000);
+  }
+}
+
+for (const width of [390, 1280]) {
+  for (const block of ["", "DeviceDictation.tsx", "DeviceVoice.tsx"]) {
+    test(`Coach portal at ${width} · retain help and drafts · ${block || "Add"}`, async () => {
+      const browser = await launchChrome({ args: ["--no-sandbox"] });
+      try {
+        const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+        page.setDefaultTimeout(3000);
+        await page.route("**/*", route => {
+          if (route.request().url() === "https://voice.invalid/") return route.fulfill({
+            contentType: "text/html",
+            body: `<body data-block="${block}"><div class="tf" data-tempo-flow><main><div class="content">
+              <fieldset><div><div></div></div></fieldset></div></main><aside></aside></div></body>`,
+          });
+          return route.fulfill({ json: { chats: [], models: [] } });
+        });
+        async function open() {
+          await page.goto("https://voice.invalid/");
+          for (const css of ["flow.css", "areas/coach.css"]) {
+            const content = await file(import.meta.dir + "/../components/flow/" + css).text();
+            await page.addStyleTag({ content: content.replace(/^@import .*$/gm, "") });
+          }
+          await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
+        }
+        await open();
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        const message = page.getByRole("textbox", { name: "Message", exact: true });
+        const field = page.getByLabel(/What is in the way/);
+        const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+        await message.fill(ordinary);
+        await button("I’m stuck").click();
+        await field.fill(crisis);
+        await help.waitFor();
+        await button("Add").click();
+        if (block === "DeviceVoice.tsx") await button("Voice preview").click();
+        if (block) await page.getByText(/unavailable/i).waitFor();
+        const checkPanel = async () => {
+          expect(await message.isVisible()).toBe(true);
+          expect(await message.inputValue()).toBe(ordinary);
+          expect(await button("Back to step").isVisible()).toBe(true);
+        };
+        await checkPanel();
+        expect(await help.count()).toBe(1);
+        for (const number of ["101", "1201"]) expect(await help.locator(`a[href="tel:${number}"]`).isVisible()).toBe(true);
+        await help.getByRole("button", { name: "Close" }).click();
+        await checkPanel();
+        await button("Back to step").click();
+        expect(await field.inputValue()).toBe(crisis);
+        await open();
+        await message.waitFor();
+        if (!await field.isVisible()) await button("I’m stuck").click();
+        expect(await field.inputValue()).toBe(crisis);
+        expect(await message.inputValue()).toBe(ordinary);
+        expect(await help.count()).toBe(1);
       } finally {
         await browser.close();
       }
