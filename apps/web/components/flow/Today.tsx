@@ -17,7 +17,7 @@ import { PlanWithMe } from "@/lib/self/PlanWithMe";
 import { saveTodayTask } from "@/lib/projects/store";
 import { words } from "@/lib/time/words";
 import { ADDED, open, todayLists } from "@/lib/today/order";
-import { HabitStrip } from "./Life";
+import { HabitStrip } from "../habits/Habits";
 import { BlockEditor, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
 import { QuickAdd } from "./Tasks";

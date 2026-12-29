@@ -19,6 +19,7 @@ import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -105,6 +106,8 @@ const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
 	PATH: process.env.PATH,
+	NEXT_PUBLIC_TEMPO_PART_CALM: process.env.NEXT_PUBLIC_TEMPO_PART_CALM,
+	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",

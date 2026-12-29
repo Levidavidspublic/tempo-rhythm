@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Fields } from "@/lib/insforge/flow/contract";
-import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, useFlow, value } from "./ui";
+import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
 import { usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
@@ -261,9 +261,7 @@ export type Timer = {
   taskId: string | null;
   label: string | null;
 };
-export function elapsed(timer: Timer, now: number) {
-  return Math.max(0, (timer.pausedAt ?? now) - timer.startedAt - timer.pausedMs);
-}
+export { elapsed } from "./ui";
 function useClock(active: boolean) {
   const [now, set] = useState(Date.now);
   useEffect(() => {
