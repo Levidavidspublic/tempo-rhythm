@@ -1,14 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Help, useHelpGate } from "../../coach-crisis/Help";
-import { HelpFirst } from "../../flow/JobTeam";
-import { usePlannerText } from "../../flow/Pages";
-import { Button, useFlow } from "../../flow/ui";
-import { addTask, liveStore, readTask } from "@/lib/projects/store";
-import { settleQuickAdd } from "@/lib/projects/send";
-import { isPractice } from "@/lib/insforge/flow/practice";
-import { fail, uuid } from "@/lib/insforge/flow/contract";
+import type { SharedFlow } from "./Door";
 import { decode, exampleHint, key, skip, stages, type Progress } from "@/lib/parts/welcome/progress";
 import styles from "./welcome.module.css";
 
@@ -57,7 +50,13 @@ function Helpers() {
 
 type Panel = "guide" | "menu" | "example" | "helpers" | "tour" | "closed";
 
-export default function Welcome({ requested = false, busy }: { requested?: boolean; busy: boolean }) {
+export default function Welcome({ requested, busy, flow }: {
+  requested: boolean;
+  busy: boolean;
+  flow: SharedFlow;
+}) {
+  const { useFlow, usePlannerText, Help, HelpFirst, useHelpGate, Button,
+    addTask, liveStore, readTask, settleQuickAdd, isPractice, fail, uuid } = flow;
   const { uid, screen, rows, day, device, toggle, create, update, run, client, failure, go, mock, refreshAccount } = useFlow();
   const storage = key(uid);
   const [progress, set] = useState<Progress>(() => {
@@ -162,7 +161,7 @@ export default function Welcome({ requested = false, busy }: { requested?: boole
 
   async function checklist() {
     const latest = (await client.list(uid, "tasks")).find(row => row._id === task?._id);
-    if (!latest || latest.updatedAt !== task?.updatedAt) fail("stale");
+    if (!latest || latest.updatedAt !== task?.updatedAt) return fail("stale");
     return latest.checklist ?? [];
   }
 
