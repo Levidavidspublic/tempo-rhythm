@@ -1,6 +1,6 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
-import { ArrowUp, Plus, Square } from "lucide-react";
+import { ArrowUp, Plus, Square, Settings, History, MessagesSquare, SquarePen } from "lucide-react";
 import { type ReactNode, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Context, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
@@ -207,35 +207,39 @@ export function CoachThread({
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
-        {flow ? <To className="text" screen="aiKeys">Who answers?</To> : <a href="/settings/ai-keys">Who answers?</a>}
+        {flow ? <To className="text" screen="aiKeys" aria-label="Who answers?" title="Who answers?">
+          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+        </To> : <a href="/settings/ai-keys" aria-label="Who answers?" title="Who answers?">
+          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+        </a>}
         {!mock && (
           <>
             <Button
-              className="text"
+              className="text" aria-label="Your chats" title="Your chats"
               disabled={busy || props.uploading}
               aria-expanded={panel === "history"}
               onClick={() => toggle("history")}
             >
-              Your chats
+              <History aria-hidden="true" /><span>Your chats</span>
             </Button>
             <Button
-              className="text"
+              className="text" aria-label="New chat" title="New chat"
               disabled={busy || props.uploading}
               onClick={() => {
                 following.current = true;
                 props.onNew();
               }}
             >
-              New chat
+              <SquarePen aria-hidden="true" /><span>New chat</span>
             </Button>
           </>
         )}
         <Button
-          className="text"
+          className="text" aria-label="Settings" title="Settings"
           aria-expanded={panel === "options"}
           onClick={() => toggle("options")}
         >
-          Settings
+          <Settings aria-hidden="true" /><span>Settings</span>
         </Button>
       </div>
       <div
