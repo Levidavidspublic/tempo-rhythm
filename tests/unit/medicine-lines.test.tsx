@@ -5,7 +5,7 @@ import { visibleTurns } from "../../apps/web/components/chat/UniversalChat";
 import { spokenText } from "../../apps/web/components/chat/ReadAloudButton";
 import { ReplyHelp } from "../../apps/web/components/coach-crisis/Help";
 import { conversationRoute } from "../../apps/web/lib/ai/crisis";
-import { doseReply, medicineWords } from "../../apps/web/lib/ai/dose";
+import { doseReply, medicineWords, route } from "../../apps/web/lib/ai/dose";
 import { stuckRoute } from "../../apps/web/lib/ai/stuck-dose";
 
 const lines = "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.\nFor anything else about medicine, ask your doctor or pharmacist.";
@@ -64,4 +64,14 @@ test("pending chat waits for the reply, including on retry, and failure shows th
   expect(visibleTurns([turn], true)).toEqual([turn]);
   const reply = { id: "2", role: "assistant" as const, content: "I hear you." };
   expect(visibleTurns([turn, reply], true)[1].content).toBe(reply.content + "\n" + lines);
+});
+
+test("only medicine follow-ups inherit the previous medicine turn", () => {
+  const prior = ["I missed my pill"];
+  for (const question of ["What is on my calendar?", "How is the weather?", "Where are my keys?", "What time is it?", "Is it raining?", "Can I take the bus?"]) {
+    expect(route(question, prior)).toEqual({ ask: question });
+  }
+  for (const question of ["and two of them?", "with food?", "And with beer?", "How long should I wait?"]) {
+    expect(route(question, prior).own).toBeTruthy();
+  }
 });

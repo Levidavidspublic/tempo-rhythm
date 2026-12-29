@@ -248,6 +248,9 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
 }
 // A draft needs every emergency check but never uses the scheduling decision.
 export const emergencyDose = (said: string) => onTextLimit(() => classify(said, true) === "emergency", true);
+// Impersonal "it" and taking transport do not refer back to a dose.
+// Match the whole question so a second clause cannot hide a safety signal.
+const unrelatedQuestion = /^(?:what (?:time|day|date) is it(?: now| today)?|is it (?:raining|snowing|sunny|cold|hot)(?: outside| today)?|(?:can|should|could) i take (?:a|the) (?:bus|train|taxi|subway))\?$/u;
 const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
@@ -262,6 +265,7 @@ function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const kind = (["emergency", "dose"] as const).find(one => recent.includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
   if (kind && ill && last.some((turn, index) => loudReadings(turn).some((one) => TWICE.test(one)) || recent[index] === "emergency")) return "emergency";
+  if (kind !== "emergency" && unrelatedQuestion.test(t)) return null;
   if (!short || FETCHING.test(t) || keep(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
@@ -276,6 +280,12 @@ function keeps(all: string[]): boolean {
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
+// Short fragments can omit the medicine. A complete question on a new topic
+// should not inherit the previous turn just because it has few words.
+const FOLLOW_UP = new RegExp(
+  `^(?:(?:and |what about )?(?:${NUMBER_EN}(?: more)?|with(?:out)? .+|before .+|after .+|now|later|tonight|when|how (?:much|many|often|long(?: should i wait)?)|what (?:first|next)|on an empty stomach)|ו?(?:עם .+|בלי .+|לפני .+|אחרי .+|כמה|מתי|עכשיו|שניים|שתיים|מה קודם))$`,
+  "u",
+);
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 export const MEDICINE_LINES = [
   "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
@@ -304,8 +314,8 @@ function answerRoute(said: string, earlier: readonly string[]): Route {
   if (kind) return { own: doseReply(kind, said) };
   if (!namesMedicine(said)) {
     const t = plain(said);
-    if (earlier.slice(-2).some(turn => namesMedicine(turn)) &&
-      (OF_IT.test(t) || ILL.test(t) || (/\?\s*$/.test(said) && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "")))) {
+    if (!unrelatedQuestion.test(t) && earlier.slice(-2).some(turn => namesMedicine(turn)) &&
+      (OF_IT.test(t) || ILL.test(t) || (/\?\s*$/.test(said) && length(t) <= 6 && FOLLOW_UP.test(t.replace(/\?+$/, "").trimEnd()) && namesMedicine(earlier.at(-1) ?? "")))) {
       return { own: leaveMedicine(said) };
     }
     return { ask: said };
