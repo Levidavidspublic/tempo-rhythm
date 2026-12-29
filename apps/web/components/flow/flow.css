@@ -2264,3 +2264,32 @@
   background: var(--tp-accent-wash);
   color: var(--tp-ink);
 }
+
+/* The landscape belongs to the stationary sheet and fades into the paper. */
+.tf[data-tempo-flow]:is([data-screen="coach"], [data-screen="settings"], [data-screen="notes"]):not([data-plain="true"]) main::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: auto 18px 18px 4px;
+  height: min(25vh, 220px);
+  background: url("./art/mountains.svg") bottom center / cover no-repeat;
+  opacity: .42;
+  mask-image: radial-gradient(ellipse 66% 56% at 48% 58%, black 38%, transparent 100%);
+}
+@media (max-width: 920px) {
+  .tf[data-tempo-flow]:not(.auth) main::after { inset-inline: 10px; bottom: 0; }
+}
+.tf[data-tempo-flow][data-screen="today"] .today-main .day-start[data-slot="card"] {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-task:not(:has(.day-start)) {
+  grid-template-columns: 48px minmax(0, 1fr) fit-content(48%);
+}
+.tf[data-tempo-flow] .side-coach [data-component="Composer"] textarea[data-slot] {
+  border: 1px solid var(--tp-edge-light);
+}
+.tf[data-tempo-flow] .coach-space .coach-head button[data-variant] { padding-inline: 12px; }
+.tf[data-tempo-flow] .coach-space .coach-head { padding-block-start: 10px; }
