@@ -288,7 +288,7 @@ for (const width of [390, 768, 1440]) {
           .evaluate((el) => el.getAnimations({ subtree: true }).length)
       ).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc7review${width}.png` });
+        await page.screenshot({ path: `/tmp/bc10review${width}.png` });
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await focused(page, remove)).toBe(true);
@@ -309,7 +309,7 @@ for (const width of [390, 768, 1440]) {
       await confirm("Use Executor");
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc7list${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/bc10list${width}.png`, fullPage: true });
       expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
         "Books",
         "Garden",
@@ -510,7 +510,47 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       ).toBe(true);
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc9settings" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc10settings" + width + ".png", fullPage: true });
+      await button(page, "Pause Orchard").press("Enter");
+      await page.keyboard.press("Shift+Tab");
+      expect(await focused(page, "Confirm")).toBe(true);
+      await page.keyboard.press("Escape");
+      expect(await focused(page, "Pause Orchard")).toBe(true);
+      await page.getByText("Selected account: Orchard").waitFor();
+      await accept("Pause Orchard");
+      expect(await page.locator(":focus").textContent()).toBe("Linked accounts");
+      await page.getByText("No account selected.").waitFor();
+      await accept("Choose Garden");
+      await accept("Renew access");
+      await load();
+      await page.getByText("Orchard is paused.").waitFor();
+      expect(await button(page, "Choose Orchard").count()).toBe(0);
+      await page.getByText("Selected account: Garden").waitFor();
+      await accept("Use MCPJungle");
+      await page.getByText(/Reconnect to see this hub/).waitFor();
+      await accept("Reconnect MCPJungle");
+      await page.getByText("No accounts connected here.").waitFor();
+      await accept("Connect Orchard");
+      await accept("Choose Orchard");
+      await accept("Connect Garden");
+      await accept("Connect Books");
+      await page.getByText("All example accounts are linked.").waitFor();
+      await accept("Add mint server");
+      expect(await page.locator(":focus").textContent()).toBe("Personal MCP servers");
+      await accept("Add fern server");
+      await page.getByText("All example servers are saved.").waitFor();
+      await accept("Pause Garden");
+      await accept("Disconnect Garden");
+      await accept("Connect Garden");
+      await load();
+      await button(page, "Choose Garden").waitFor();
+      await page.getByText("Selected account: Orchard").waitFor();
+      await accept("Use Executor");
+      await page.getByText("Orchard is paused.").waitFor();
+      await accept("Reconnect Orchard");
+      await page.getByText("Selected account: Garden").waitFor();
+      await accept("Choose Orchard");
+      await button(page, "Add fern server").waitFor();
       // Another view renewed the grant while the removal was being reviewed.
       await button(page, "Remove server " + address).press("Enter");
       await page.evaluate(() => {
@@ -566,6 +606,21 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await page.getByText(/Couldn’t confirm the change/).waitFor();
       await button(page, "Reload hub").press("Enter");
       await button(page, "Disconnect Orchard").waitFor();
+      // A four-hub tab predates individual account pauses.
+      await load();
+      await page.evaluate(() => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        saved.records.length = 4;
+        for (const record of saved.records) delete record.paused;
+        sessionStorage.setItem(key, JSON.stringify(saved));
+      });
+      await load();
+      await page.getByText("Selected account: Orchard").waitFor();
+      await accept("Pause Garden");
+      await load();
+      await page.getByText("Garden is paused.").waitFor();
+      await accept("Reconnect Garden");
       // Earlier three-hub tabs retain their account links on the first new write.
       await load();
       await page.evaluate(() => {
@@ -580,6 +635,20 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await load();
       await page.getByText("Selected account: Garden").waitFor();
       await button(page, "Disconnect Orchard").waitFor();
+      // Never restore a selection that contradicts a saved pause.
+      const conflicting = await page.evaluate(() => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        saved.records[0].paused = ["Garden"];
+        sessionStorage.setItem(key, JSON.stringify(saved));
+        return sessionStorage.getItem(key);
+      });
+      await load();
+      await page.getByRole("alert").waitFor();
+      expect(await page.getByRole("button").allTextContents()).toEqual(["Reload hub"]);
+      expect(await page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1"))).toBe(
+        conflicting
+      );
       await page.evaluate(() => sessionStorage.setItem("tempo.local-accounts.v1", "invalid"));
       await load();
       await page.getByRole("alert").waitFor();
