@@ -1,3 +1,5 @@
+import { ArtifactEditor } from "./ArtifactEditor";
+import { libraryOn } from "./Artifacts";
 import { useState } from "react";
 import { callFlow } from "../../lib/insforge/flow/operations";
 import type { Saved } from "../../lib/dashboards/definition";
@@ -8,7 +10,19 @@ type Access = {
   agents: { id: string; name: string }[];
   grants: { id: string; agent: string; board: string; lastUsed: number | null }[];
 };
-export function DashboardAccess({ board, boards }: { board?: Saved; boards: Saved[] }) {
+type Props = { board?: Saved; boards: Saved[] };
+
+export function DashboardAccess(props: Props) {
+  const { board } = props;
+  return (
+    <>
+      {libraryOn && board && <ArtifactEditor key={board.version} board={board} />}
+      <AgentAccess {...props} />
+    </>
+  );
+}
+
+function AgentAccess({ board, boards }: Props) {
   const [access, set] = useState<Access>();
   const [choice, choose] = useState("");
   const [busy, wait] = useState(false);

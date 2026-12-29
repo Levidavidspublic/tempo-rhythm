@@ -220,3 +220,24 @@
   outline: 2px solid var(--tp-accent);
   outline-offset: 2px;
 }
+.tf .dashboards .artifact-editor :is(summary, button[data-slot], label, p, textarea),
+.tf .dashboards .artifact-editor {
+  font-size: max(18px, 1rem);
+  line-height: 1.55;
+}
+.tf .artifact-editor > * {
+  margin-block: 0.7rem;
+}
+.tf .artifact-editor textarea {
+  display: block;
+  width: 100%;
+  min-height: 16em;
+  padding: 0.7rem;
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  border: 1px solid var(--tp-accent);
+}
+.tf .artifact-editor :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
