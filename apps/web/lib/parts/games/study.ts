@@ -3,7 +3,7 @@ import type { Card, Cards } from "./cards";
 type Study = {
   add: (card: Card) => Promise<string>;
   mark: (id: string, review: boolean) => Promise<unknown>;
-  remove: (id: string) => Promise<unknown>;
+  remove: (id: string, example: Card) => Promise<unknown>;
 };
 
 /** Session mirror. A new Study visit reads fresh rows. Undo owns only this round's changes. */
@@ -28,7 +28,7 @@ export function studyCards(items: Card[], study: Study): Cards {
         const added = { ...card, id, review: true };
         items.push(added);
         changes.set(card, async () => {
-          await study.remove(id);
+          await study.remove(id, added);
           items.splice(items.indexOf(added), 1);
         });
       } else throw new Error("Missing card");

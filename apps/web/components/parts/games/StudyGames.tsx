@@ -7,7 +7,7 @@ import { studyCards } from "../../../lib/parts/games/study";
 import Games from "./Games";
 
 export default function StudyGames() {
-  const { rows, create, update, remove, go } = useFlow();
+  const { rows, create, update, remove, go, client, uid } = useFlow();
   const gate = useHelpGate();
   const [cards] = useState(() => studyCards(rows.flow_items.filter(row => row.kind === "card").map(row => ({
     id: row._id, front: row.title, back: row.body, review: !row.enabled,
@@ -16,10 +16,22 @@ export default function StudyGames() {
       kind: "card", title: card.front, body: card.back, enabled: false,
     }),
     mark: (id, review) => update("flow_items", id, { enabled: !review }),
-    remove: id => remove("flow_items", id),
+    async remove(id, example) {
+      // Another tab may have turned the example into a personal card.
+      const current = (await client.list(uid, "flow_items")).find(row => row._id === id);
+      if (!current || current.kind !== "card" || current.enabled ||
+          current.title !== example.front || current.body !== example.back) {
+        throw new Error("Card changed");
+      }
+      await remove("flow_items", id);
+    },
   }));
   const warnings = cards.items.map(card => gate.read(card.back, [], card.front));
   const warning = warnings.find(w => w && !w.hint) ?? warnings.find(Boolean);
-  if (warning) return <Help hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined}/>;
+  if (warning) return (
+    <Help hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined}>
+      <button type="button" className="tp-btn" onClick={() => go("study")}>Back to Study</button>
+    </Help>
+  );
   return <Games cards={cards} leave={() => go("study")}/>;
 }

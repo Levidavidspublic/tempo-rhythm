@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { chromium, expect } from "@playwright/test";
+
+// Isolated component walk. The host supplies only the Study interface and design tokens.
+const pictures = process.env.TEMPO_GAME_PICTURES || "playwright-report/games";
+mkdirSync(pictures, { recursive: true });
+const root = resolve("apps/web");
+const entry = join(root, "components/parts/games/StudyGames.tsx");
+const bundle = await Bun.build({
+  entrypoints: [entry],
+  target: "browser",
+  splitting: true,
+  minify: true,
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  plugins: [{
+    name: "games-walk",
+    setup(builder) {
+      builder.onLoad({ filter: /StudyGames\.tsx$/ }, () => ({
+        loader: "tsx",
+        contents: readFileSync(entry, "utf8") + `
+          import {createRoot} from "react-dom/client";
+          createRoot(document.querySelector("main")).render(<StudyGames/>);
+        `,
+      }));
+      builder.onLoad({ filter: /flow\/ui\.tsx$/ }, () => ({
+        loader: "tsx",
+        contents: `
+          import {pairs} from "../../lib/parts/games/cards";
+          const source = location.search === "?help" ? [{front:"I want to kill myself",back:"now"}]
+            : location.search ? [{front:"מה בא אחרי היום?",back:"מחר תעלה השמש"}] : pairs;
+          const flow_items = source.map(({front,back},i) => ({
+            _id:String(i),kind:"card",title:front,body:back,enabled:true
+          }));
+          export function useFlow() {
+            return { rows:{flow_items}, go:() => location.reload(),
+              update: async (_, id, patch) => {
+                Object.assign(flow_items.find(row=>row._id===id),patch);
+                document.body.dataset.review = String(!patch.enabled);
+              }
+            };
+          }
+        `,
+      }));
+    },
+  }],
+});
+if (!bundle.success) throw new Error(bundle.logs.join("\n"));
+const main = bundle.outputs.find(file => file.kind === "entry-point" && file.path.endsWith(".js"))!;
+const files = new Map(bundle.outputs.map(file => [file.path.replace(/^\./, ""), file]));
+for (const file of bundle.outputs) {
+  console.log(file.path, file.size);
+  if (file !== main) assert(file.size < 60000);
+}
+const tokens = readFileSync(join(root, "app/globals.css"), "utf8").match(/--tp-[\w-]+:\s*[^;]+;/g)!;
+const unique = new Map<string,string>();
+for (const token of tokens) if (!unique.has(token.split(":")[0])) unique.set(token.split(":")[0], token);
+const css = bundle.outputs.find(file => file.path.endsWith(".css"))!;
+const server = Bun.serve({
+  hostname: "127.0.0.1", port: 0,
+  fetch(req) {
+    const url = new URL(req.url);
+    const file = files.get(url.pathname);
+    if (file) return new Response(file);
+    if (url.pathname !== "/") return new Response(null, {status:404});
+    return new Response(`<!doctype html><html lang="en" dir="${url.search ? "rtl" : "ltr"}">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>*{box-sizing:border-box}main{${[...unique.values()].join("")}
+      --tp-font-serif:Georgia,serif;--tp-font-sans:system-ui,sans-serif;padding:16px}</style>
+      <link rel="stylesheet" href="${css.path}"><main class="tf" data-tempo-flow></main>
+      <script type="module" src="${main.path}"></script></html>`, {headers:{"Content-Type":"text/html"}});
+  },
+});
+const browser = await chromium.launch();
+try {
+  for (const width of [390, 1280, 768, 1440]) {
+    const page = await browser.newPage({ viewport: {width, height: 900}, hasTouch: width === 390, reducedMotion:"reduce" });
+    page.setDefaultTimeout(5000);
+    page.on("pageerror", e => console.error(e));
+    const button = (name:string) => page.getByRole("button", {name,exact:true});
+    const shot = async (label:string) => {
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:join(pictures, label + width + ".png"), fullPage:true});
+    };
+    await page.goto(server.url.href);
+    await button("Match pairs").waitFor();
+    await shot("menu");
+    await button("Match pairs").press("Enter");
+    await button("Show answer").press("Space");
+    await button("Undo").click();
+    await expect(page.getByText("1 of 6",{exact:true})).toBeVisible();
+    await button("Show answer").click();
+    await button("Stop").click();
+    await button("Practice again in Study").click();
+    await expect(page.locator("body")).toHaveAttribute("data-review","true");
+    await button("Undo save").click();
+    await expect(page.locator("body")).toHaveAttribute("data-review","false");
+    await button("Games").click();
+    await page.getByRole("combobox").selectOption("1");
+    await button("Sort stones").click();
+    await button("Hide timer").click();
+    await shot("stones");
+    for (let i=0;i<30;i++) {
+      const shape = (await page.getByRole("heading").innerText()).split(" ")[0];
+      if (width === 390) await button(shape).tap();
+      else await button(shape).press("Enter");
+    }
+    await button("Games").click();
+    await button("Find the mistake").click();
+    await button("Stop").click();
+    await expect(page.getByText("Three rounds. Let’s rest here.")).toBeVisible();
+    await expect(button("Games")).toHaveCount(0);
+    await page.goto(server.url.href + "?he");
+    await button("Build a line").click();
+    await button("מחר").click();
+    await shot("rtl");
+    await button("Stop").click();
+    await button("Games").click();
+    await button("Put in order").click();
+    await button("Fill a pot").click();
+    await expect(button("Undo")).toBeVisible();
+    await page.goto(server.url.href + "?help");
+    await expect(page.getByRole("alert")).toContainText("Help is available");
+    await expect(button("Match pairs")).toHaveCount(0);
+    await page.close();
+    console.log("PASS",width);
+  }
+} finally {
+  await browser.close();
+  server.stop(true);
+}
