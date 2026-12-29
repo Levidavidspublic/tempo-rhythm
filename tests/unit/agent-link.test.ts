@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { agentLink } from "../../apps/web/lib/server/ops/agent-link";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
+import { isTabStateKey } from "../../apps/web/lib/tab-state";
 
 function sandbox() {
   const links = new Map<
@@ -172,3 +173,14 @@ for (const op of ["send", "reply"])
     expect(await submit("  ordinary  ")).toBe(200);
     expect(calls).toMatchObject([{ words: "I want to disappear" }, { words: "  ordinary  " }]);
   });
+
+test("the shared task and answer draft key is covered by sign-out cleanup", async () => {
+  const page = await Bun.file(
+    new URL("../../apps/web/app/connect-agent/page.tsx", import.meta.url),
+  ).text();
+  const prefix = page.match(/draftKey=\{`([^$]+)\$/)?.[1];
+  expect(prefix).toBeDefined();
+  for (const suffix of ["task", crypto.randomUUID()]) {
+    expect(isTabStateKey(`${prefix}link:${suffix}`)).toBe(true);
+  }
+});
