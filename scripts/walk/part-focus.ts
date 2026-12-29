@@ -49,6 +49,17 @@ try {
     await button("Start together").focus();
     await page.keyboard.press("Enter");
     await button("Where was I?").waitFor();
+    await button("Soft air").click();
+    await button("Turn sound off").click();
+    if (await button("Small window").isVisible()) {
+      await button("Small window").click();
+      await page.locator("output").filter({ hasText: "Small window is unavailable." })
+        .or(button("Close small window")).waitFor();
+      if (await button("Close small window").isVisible()) {
+        await button("Close small window").click();
+        console.log("PiP opened and closed", width);
+      } else console.log("PiP unavailable", width);
+    }
     await page.clock.fastForward(10 * 60000 + 1000);
     await page.getByText("Still on it?").waitFor();
     await picture("check");
@@ -72,11 +83,24 @@ try {
     assert.equal(await button("Go on").isVisible(), false);
     await button("Reopen").click();
     await page.clock.fastForward(5 * 60000);
+    await field("What I did").fill("I want to kill myself");
+    await page.getByRole("alert").waitFor();
+    assert.equal(await button("Save to my day").isVisible(), false);
     await field("What I did").fill("I read a page");
     await button("Save to my day").click();
     await page.getByText("Saved in your journal").waitFor();
     await button("Undo").click();
-    await field("What I did").waitFor();
+    assert.equal(await field("What I did").inputValue(), "I read a page");
+    await button("Save to my day").click();
+    await button("Start another session").click();
+    await goal.fill("A new book");
+    await field("One tiny first step").fill("Find the cover");
+    await field("Quiet ·").check();
+    await button("Start together").click();
+    await button("Stop for today").click();
+    await field("What I did").fill("Found it");
+    await button("Save to my day").click();
+    await page.getByText("Saved in your journal").waitFor();
     await page.close();
     console.log("PASS", width);
   }

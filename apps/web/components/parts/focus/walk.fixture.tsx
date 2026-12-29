@@ -13,9 +13,9 @@ function Example() {
   const [rows, load] = useState<Pick<View["rows"], "notes">>({ notes: [] });
   const [key, remount] = useState(0);
   const [busy, lock] = useState(false);
-  const view = {
+  const view: Partial<View> = {
     ...operations(client, uid, () => {}),
-    uid, client, rows, mock: true, cal: calendar("Asia/Jerusalem"), focus, setFocus,
+    uid, client, account, rows: rows as View["rows"], mock: true, cal: calendar("Asia/Jerusalem"), focus, setFocus,
     async run(write: () => Promise<unknown>, after?: () => void) {
       lock(true);
       try {
