@@ -16,8 +16,31 @@ export const steps: AreaStep[] = [{
       await rows`insert into flow_items(id,user_id,kind,title,body,enabled,created_at,updated_at)
         values(gen_random_uuid(),${id},'card',${title},${body(id)},true,1,1)`;
     }
+    await page.addInitScript(() => {
+      const send = window.fetch;
+      window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (document.body?.dataset.rejectRating && init?.method === "PATCH" &&
+            String(input).includes("/records/flow_items")) {
+          delete document.body.dataset.rejectRating;
+          return Response.json({}, {status: 400});
+        }
+        return send(input, init);
+      }, send);
+    });
     await flow("study");
+    await page.evaluate(() => { document.body.dataset.rejectRating = "yes"; });
+    await page.getByRole("button", {name:"Reveal", exact:true}).first().click();
+    const rate = page.getByRole("button", {name:"I knew it", exact:true});
+    await rate.click();
+    await expect(rate).toBeEnabled();
+    await expect(page.getByText("Remembered", {exact:true})).toHaveCount(0);
+    await expect(page.locator("body")).not.toHaveAttribute("data-reject-rating", "yes");
+    await flow("study");
+    await page.getByLabel("Question", {exact:true}).fill("Keep this draft");
+    await page.evaluate(() => { document.body.dataset.study = "open"; });
     await page.getByRole("link", {name:"Small games",exact:true}).click();
+    await expect(page.getByRole("region", {name:"Small games"})).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-study","open");
     const game = page.getByRole("region", {name:"Small games"});
     const press = (name:string) => game.getByRole("button", {name,exact:true}).click();
     for (const control of [game.locator("label"), game.getByRole("combobox")]) {
@@ -44,6 +67,7 @@ export const steps: AreaStep[] = [{
     await press("Practice again in Study");
     await expect(game.getByText("In Study for practice")).toBeVisible();
     await press("Back to Study");
+    await expect(page.getByLabel("Question", {exact:true})).toHaveValue("Keep this draft");
     await expect(page.getByText("Practice again",{exact:true}).first()).toBeVisible();
     await flow("study");
     await expect(page.getByText("Practice again",{exact:true}).first()).toBeVisible();
@@ -103,6 +127,7 @@ if (import.meta.main) {
             }));
             export function useFlow() {
               return { rows:{flow_items}, go:() => location.reload(),
+                create: async () => "saved-example",
                 update: async (_, id, patch) => {
                   Object.assign(flow_items.find(row=>row._id===id),patch);
                   document.body.dataset.review = String(!patch.enabled);
@@ -188,6 +213,22 @@ if (import.meta.main) {
       await button("Put in order").click();
       await button("Fill a pot").click();
       await expect(button("Undo")).toBeVisible();
+      await page.goto(server.url.href + "?he");
+      await page.evaluate(() => { Math.random = () => 0.99; });
+      for (let round = 1; round <= 2; round++) {
+        await button("Find the mistake").click();
+        await button("Show answer").click();
+        await button("Stop").click();
+        if (round === 1) {
+          await button("Practice again in Study").click();
+          await expect(button("Undo save")).toBeVisible();
+          await button("Games").click();
+        } else {
+          await expect(page.getByText("In Study for practice")).toBeVisible();
+          await expect(button("Undo save")).toHaveCount(0);
+          await expect(button("Practice again in Study")).toHaveCount(0);
+        }
+      }
       const help = page.getByRole("alert");
       for (const deck of ["?help", "?mixed"]) {
         await page.goto(server.url.href + deck);

@@ -4,7 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { searchItems } from "./shell/search";
 import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
 import { StartHere } from "@/components/help/StartHere";
 import { Prose } from "./Pages";
@@ -32,8 +32,6 @@ export function Explore() {
   const [query, set] = useState("");
   const [period, choose] = useState("week");
   if (screen === "search") return <Search />;
-  if (screen === "study" && id === "games" && Games)
-    return <Suspense fallback={<output>Opening games…</output>}><Games /></Suspense>;
   if (screen === "study") return <Study />;
   if (screen === "modules" || screen === "preview") return <Modules />;
   if (screen === "empty")
@@ -281,19 +279,34 @@ function Modules() {
   );
 }
 function Study() {
-  const { rows, create, update, remove, run } = useFlow();
+  const { id, go, reload, rows, create, update, remove, run } = useFlow();
   const [reveal, set] = useState("");
   const [edit, select] = useState("");
   const [scores, score] = useState<Record<string, boolean>>({});
+  const playing = id === "games" && !!Games;
+  const wasPlaying = useRef(playing);
+  useEffect(() => {
+    if (wasPlaying.current && !playing) reload?.();
+    wasPlaying.current = playing;
+  }, [playing, reload]);
   const current = rows.flow_items.find((c) => c._id === edit);
   function rate(id: string, success: boolean) {
-    if (gamesOn) run(() => update("flow_items", id, { enabled: success }));
-    score({ ...scores, [id]: success });
-    set("");
+    const saved = () => {
+      score(previous => ({ ...previous, [id]: success }));
+      set(current => current === id ? "" : current);
+    };
+    if (gamesOn) run(() => update("flow_items", id, { enabled: success }), saved);
+    else saved();
   }
   return (
     <>
-      {gamesOn && <a className="tp-btn" href="/study/games">Small games</a>}
+      {playing && Games && <Suspense fallback={<output>Opening games…</output>}><Games /></Suspense>}
+      <Activity mode={playing ? "hidden" : "visible"}>
+      {gamesOn && <a className="tp-btn" href="/study/games" onClick={event => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        go("study", "games");
+      }}>Small games</a>}
       {!rows.flow_items.length && <p>Write a question and answer for your first card.</p>}
       <div className={rows.flow_items.length ? "grid items-start gap-6 lg:grid-cols-2" : "stack"}>
         <Form
@@ -360,6 +373,7 @@ function Study() {
           </div>
         )}
       </div>
+      </Activity>
     </>
   );
 }
