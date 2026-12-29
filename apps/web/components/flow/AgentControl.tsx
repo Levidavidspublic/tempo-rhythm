@@ -1,4 +1,5 @@
 import "./areas/crew.css";
+import { Morning, Steps, planUpdate, type Step } from "./Morning";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import {
@@ -12,6 +13,7 @@ import { Button, useFlow } from "./ui";
 
 type Agent = { id: string; kind: string; name: string; delegate: boolean };
 type Brief = {
+  morning?: boolean;
   goal: string;
   project?: string;
   file?: string;
@@ -24,6 +26,8 @@ type Brief = {
 type Job = {
   id: string;
   worker: string;
+  created: string;
+  reading_for?: string;
   parent?: string;
   sender?: string;
   state: string;
@@ -32,6 +36,8 @@ type Job = {
   due: string;
 };
 type Board = {
+  steps?: Step[];
+  nextMorning?: string;
   agents: Agent[];
   tasks: Job[];
   projects: { id: string; brief: Brief; next_run?: string }[];
@@ -206,7 +212,10 @@ export function AgentControl() {
     const n = ++turn.current;
     try {
       const b = await request({ op: "list" });
-      if (n === turn.current) set(b);
+      if (n === turn.current) set(previous => {
+        const steps = planUpdate(previous?.steps ?? [], b.steps ?? []).steps;
+        return { ...b, steps };
+      });
     } catch {
       if (n === turn.current) say("Couldn’t refresh the agents. Try again.");
     }
@@ -289,10 +298,10 @@ export function AgentControl() {
         style={{ borderTop: "1px solid var(--tp-line)", paddingBlock: "1rem" }}
       >
         <h3>
-          {name(t.sender)} → {name(t.worker)}
+          {b.morning ? "Morning catch-up" : name(t.sender) + " → " + name(t.worker)}
         </h3>
         <p>
-          {phases[state]}
+          {phases[state]} · Since {new Date(t.created).toLocaleTimeString("en")}
           {child ? " for " + name(child.worker) : ""} · Due{" "}
           {new Date(t.due).toLocaleString("en")}
         </p>
@@ -308,9 +317,10 @@ export function AgentControl() {
             {"\n"}
             {b.instructions}
             {"\n"}
-            {b.file}
+
           </p>
         )}
+        <Steps steps={(board?.steps ?? []).filter(step => step.task === id)} file={b.file} />
         <ol>
           <li>{state === "review" ? "Review the brief" : "Brief reviewed"}</li>
           <li>{t.answer ? "Draft ready" : "Prepare the draft"}</li>
@@ -320,7 +330,7 @@ export function AgentControl() {
         </ol>
         {t.answer && (
           <>
-            <strong>From {name(t.worker)} · Unverified text</strong>
+            <strong>From {b.morning ? "Tempo" : name(t.worker)} · Unverified text</strong>
             <Draft answer={t.answer} format={b.format} />
           </>
         )}
@@ -361,6 +371,9 @@ export function AgentControl() {
         <Button onClick={load}>Refresh agents</Button>
       ) : (
         <>
+          <Morning act={act} busy={busy} next={board.nextMorning}
+            readers={board.agents.filter(a => a.kind === "outside").map(a => a.name)}
+            primary={!first} active={open.some(t => t.brief.morning && t.state === "working")} />
           {token && (
             <div aria-live="polite">
               Copy this token now. It appears once.<p style={words}>{token}</p>
@@ -371,7 +384,7 @@ export function AgentControl() {
             <strong>
               {board.agents.length} connected · {open.length} active
             </strong>
-            {(open.length > 0 || board.projects.some((p) => p.next_run)) && (
+            {(board.nextMorning || open.length > 0 || board.projects.some((p) => p.next_run)) && (
               <Button disabled={busy} onClick={() => act({ op: "stopAll" })}>
                 Stop all jobs and repeats
               </Button>
@@ -600,7 +613,7 @@ export function AgentControl() {
             {board.events.map((e) => (
               <p key={e.seq}>
                 {new Date(e.at).toLocaleString("en")} ·{" "}
-                {["scheduled", "expired"].includes(e.action)
+                {["scheduled", "expired", "checkpoint", "queued", "read", "missing", "paused"].includes(e.action)
                   ? "Tempo"
                   : name(e.actor)}{" "}
                 {actions[e.action] ?? e.action}{" "}
