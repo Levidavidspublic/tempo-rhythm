@@ -11,6 +11,7 @@ const hubs: Hub[] = [
   "MCPJungle",
   "Envoy AI Gateway",
   "Microsoft MCP Gateway",
+  "AgentGateway",
 ];
 const key = "tempo.local-accounts.v1";
 function initial() {
@@ -22,6 +23,9 @@ function initial() {
       linked: index === 0 ? accounts.slice(0, 2) : [],
       paused: [] as string[],
       imports: [] as string[],
+      accountGrants: Object.fromEntries(
+        index === 0 ? accounts.slice(0, 2).map((name) => [name, crypto.randomUUID()]) : []
+      ) as Record<string, string>,
       assignments: {} as Record<string, string>,
       pausedServers: [] as string[],
       selected: null as string | null,
@@ -56,6 +60,20 @@ export const localHub: Manage = async (request) => {
       (record) =>
         valid(record.linked, accounts) &&
         valid(record.imports, servers) &&
+        ((state.records.length < 8 && record.accountGrants === undefined) ||
+          (record.accountGrants !== null &&
+            typeof record.accountGrants === "object" &&
+            !Array.isArray(record.accountGrants) &&
+            Object.entries(record.accountGrants).every(
+              ([name, grant]) =>
+                record.linked.includes(name) &&
+                !record.paused?.includes(name) &&
+                typeof grant === "string" &&
+                grant.trim().length > 0
+            ) &&
+            record.linked.every(
+              (name) => record.paused?.includes(name) || Object.hasOwn(record.accountGrants, name)
+            ))) &&
         (record.assignments === undefined ||
           (record.assignments !== null &&
             typeof record.assignments === "object" &&
@@ -78,6 +96,11 @@ export const localHub: Manage = async (request) => {
   for (const record of state.records) {
     record.assignments ??= {};
     record.paused ??= [];
+    record.accountGrants ??= Object.fromEntries(
+      record.linked
+        .filter((name) => !record.paused.includes(name))
+        .map((name) => [name, crypto.randomUUID()])
+    );
     record.pausedServers ??= [];
   }
   while (state.records.length < hubs.length) {
@@ -85,6 +108,7 @@ export const localHub: Manage = async (request) => {
       grant: null,
       linked: [],
       imports: [],
+      accountGrants: {} as Record<string, string>,
       assignments: {} as Record<string, string>,
       pausedServers: [],
       selected: null,
@@ -102,6 +126,7 @@ export const localHub: Manage = async (request) => {
       if (!current.grant && change.op !== "reconnect") throw Error();
       // A server never follows a selection change or falls back to another account.
       if (change.op === "unlink" || change.op === "suspend") {
+        delete current.accountGrants[change.name];
         for (const address of current.imports) {
           if (current.assignments[address] === change.name) delete current.assignments[address];
         }
@@ -130,8 +155,13 @@ export const localHub: Manage = async (request) => {
           if (current.selected !== change.name) throw Error();
           current.selected = null;
           break;
+        case "renewAccount":
+          if (!Object.hasOwn(current.accountGrants, change.name)) throw Error();
+          current.accountGrants[change.name] = crypto.randomUUID();
+          break;
         case "resume":
           if (!current.paused.includes(change.name)) throw Error();
+          current.accountGrants[change.name] = crypto.randomUUID();
           current.paused = current.paused.filter((name) => name !== change.name);
           break;
         case "suspend":
@@ -149,6 +179,7 @@ export const localHub: Manage = async (request) => {
           if (!accounts.includes(change.name) || current.linked.includes(change.name))
             throw Error();
           current.linked.push(change.name);
+          current.accountGrants[change.name] = crypto.randomUUID();
           break;
         case "unlink":
           if (!current.linked.includes(change.name)) throw Error();
@@ -202,6 +233,13 @@ export const localHub: Manage = async (request) => {
     imports: record.grant ? record.imports : [],
     local: {
       hubs,
+      readyServers: record.grant
+        ? record.imports.filter(
+            (address) =>
+              !record.pausedServers.includes(address) &&
+              Object.hasOwn(record.accountGrants, record.assignments[address])
+          )
+        : [],
       assignments: record.grant ? record.assignments : {},
       pausedServers: record.grant ? record.pausedServers : [],
       paused: record.grant ? record.paused : [],

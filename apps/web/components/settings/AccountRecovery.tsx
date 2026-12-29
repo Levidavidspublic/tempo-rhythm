@@ -12,7 +12,8 @@ export type Hub =
   | "ToolHive"
   | "MCPJungle"
   | "Envoy AI Gateway"
-  | "Microsoft MCP Gateway";
+  | "Microsoft MCP Gateway"
+  | "AgentGateway";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -21,6 +22,7 @@ export type Snapshot = {
   imports: string[];
   local?: {
     hubs: Hub[];
+    readyServers: string[];
     assignments: Record<string, string>;
     linked: string[];
     paused: string[];
@@ -33,7 +35,7 @@ export type Snapshot = {
 export type Change =
   | { op: "reconnect" | "rotate" | "pause" }
   | { op: "switch"; hub: Hub }
-  | { op: "link" | "unlink" | "select" | "clear" | "suspend" | "resume"; name: string }
+  | { op: "renewAccount" | "link" | "unlink" | "select" | "clear" | "suspend" | "resume"; name: string }
   | { op: "import" | "pauseServer" | "resumeServer"; address: string }
   | { op: "assign" | "unassign"; address: string; name: string }
   | { op: "forget"; address: string };
@@ -85,7 +87,7 @@ export function AccountRecovery({
         setState(next);
         if (next.local && request) {
           const op = request.change.op;
-          if (["link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
+          if (["renewAccount", "link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
             trigger.current = accountsHeading.current;
           if (["assign", "unassign", "import", "forget", "pauseServer", "resumeServer"].includes(op))
             trigger.current = serversHeading.current;
@@ -96,6 +98,7 @@ export function AccountRecovery({
             {
               pause: "Access paused. Reconnect to restore your saved choices.",
               suspend: "Account paused. Reconnect it before choosing it again.",
+              renewAccount: "Account access renewed. Server choices are unchanged.",
               resume: "Account reconnected. Your selection hasn’t changed.",
               select: "Account selected.",
               clear: "Selection cleared. Your accounts are still connected.",
@@ -206,6 +209,9 @@ export function AccountRecovery({
     return (
       <>
         <span>{assigned ? `Server account: ${assigned}` : "No account assigned."}</span>
+        {assigned && (
+          <span>{local.readyServers.includes(address) ? "Ready in this tab." : "Access paused."}</span>
+        )}
         {selected && selected !== assigned && !local.pausedServers.includes(address) &&
           action(
             { op: "assign", address, name: selected },
@@ -363,6 +369,11 @@ export function AccountRecovery({
                                       `Choose ${name}`,
                                       `Remember ${name} for ${state.hub} in this tab. Other accounts stay connected.`
                                     )}
+                                {action(
+                                  { op: "renewAccount", name },
+                                  "Renew " + name,
+                                  `Replace only the local grant for ${name} on ${state.hub}. Keep its server assignments and all other accounts unchanged.`
+                                )}
                                 {action(
                                   { op: "suspend", name },
                                   "Pause " + name,
