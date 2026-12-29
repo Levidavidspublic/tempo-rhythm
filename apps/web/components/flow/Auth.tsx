@@ -1,7 +1,7 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
 import { EntryFrame } from "@/components/auth/EntryFrame";
 import { AccountDeleted } from "./DeleteAccount";
-import { openDrafts } from "./Pages";
 import { Field, Form, useFlow } from "./ui";
 import "@tempo/ui/theme/tempo-flow-tokens.css";
 import "./flow.css";
@@ -68,12 +67,6 @@ function announceSignOut(id: string) {
   sender?.close();
 }
 
-function temporary(error: unknown) {
-  if (error instanceof DOMException) return error.name === "TimeoutError";
-  if (error && typeof error === "object" && "code" in error) return error.code === "unavailable";
-  return error instanceof TypeError && !("status" in error);
-}
-
 export function LiveFlow({ path }: { path: string }) {
   const [live, setLive] = useState(() => browserAdapter(createTempoBackend));
   // Undefined while loading, null if the code needs a manual retry.
@@ -99,13 +92,15 @@ export function LiveFlow({ path }: { path: string }) {
     setLive(browserAdapter(createTempoBackend));
   }
   const [failed, setFailed] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [ended, setEnded] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (leaving || gone) return;
     let epoch = 0;
     let active = true;
-    let displayed = false;
+    let pause = 500;
     let retryTimer: number | undefined;
     function cancel() {
       epoch++;
@@ -134,20 +129,10 @@ export function LiveFlow({ path }: { path: string }) {
       announceGone(id);
       return true;
     }
-    function forgetCoach() {
-      letGo();
-      const id = owner.current;
-      if (!id) return;
-      const drafts = openDrafts(id);
-      // Also what was typed or pasted into "Bring yourself in".
-      const gone = [`tempo:coach:live:${id}`, "tempo:coach:self-import"].filter((key) => drafts.pages.delete(key));
-      if (gone.length) drafts.flush();
-      owner.current = null;
-    }
     function signedOut(id: unknown) {
       if (!owner.current || id !== owner.current) return;
       cancel();
-      displayed = false;
+      setEnded(true);
       discardWork(owner.current);
       letGo();
       owner.current = null;
@@ -170,14 +155,33 @@ export function LiveFlow({ path }: { path: string }) {
         }
       }
       setFailed(false);
-      void restore(epoch, displayed);
+      void restore(epoch);
     }
-    async function restore(token: number, canRetry: boolean) {
+    async function restore(token: number, heartbeat = false) {
+      const slow = window.setTimeout(() => {
+        if (token === epoch) setConnecting(true);
+      }, 1500);
       try {
-        const next = await live.restore();
-        if (token !== epoch) return;
-        if (next.status === "approved") {
-          // openDrafts also rejects a different owner on the next mount.
+        // The proxy checks revocation on this request. Avoid rebuilding the
+        // workspace and refetching every table on each periodic check.
+        if (heartbeat && owner.current) {
+          const verified = await live.verify(owner.current);
+          if (token !== epoch) return;
+          if (!verified) {
+            setEnded(true);
+            setConnecting(false);
+            await wasDeleted(token);
+            return;
+          }
+        } else {
+          const next = await live.restore();
+          if (token !== epoch) return;
+          if (next.status !== "approved") {
+            setEnded(true);
+            setConnecting(false);
+            await wasDeleted(token);
+            return;
+          }
           owner.current = next.account.user.id;
           person.current = next.account.user.id;
           try {
@@ -185,28 +189,23 @@ export function LiveFlow({ path }: { path: string }) {
           } catch {
             // Access has already been checked independently.
           }
-          displayed = true;
+          setEnded(false);
           setSession(next);
           void keepTicket(next.account.user.id);
-        } else {
-          displayed = false;
-          setSession(undefined);
-          if (await wasDeleted(token) || token !== epoch) return;
-          forgetCoach();
-          location.replace("/sign-in");
         }
+        setConnecting(false);
+        pause = 500;
+        retryTimer = window.setTimeout(() => void restore(token, true), 30_000);
       } catch (error) {
         if (token !== epoch) return;
-        if (canRetry && temporary(error)) {
-          retryTimer = window.setTimeout(() => {
-            if (token === epoch) void restore(token, false);
-          }, 500);
-          return;
-        }
-        displayed = false;
-        setSession(undefined);
-        setFailed(true);
-        await wasDeleted(token);
+        // A data permission failure locks the view until a fresh session check.
+        if (error && typeof error === "object" && "code" in error &&
+            (error.code === "approval" || error.code === "session")) setEnded(true);
+        setConnecting(true);
+        retryTimer = window.setTimeout(() => void restore(token), pause);
+        pause = Math.min(20_000, pause * 2);
+      } finally {
+        window.clearTimeout(slow);
       }
     }
     const messages = channel();
@@ -280,9 +279,27 @@ export function LiveFlow({ path }: { path: string }) {
       </main>
     );
   if (leaving) return <AccessLoading leaving />;
-  if (!session || !Workspace) return <EntryFrame path={path} />;
+  if ((!session || !Workspace) && !ended && !connecting) return <EntryFrame path={path} />;
   return (
     <div>
+      {connecting && <div>
+          <small role="status">Connecting again...</small>
+          <Button size="touch" variant="link" onClick={retry}>Retry</Button>
+        </div>}
+      {ended && (
+        <main className="tp-auth">
+          <AccessSheet title="Sign in again" guidance={
+            <p role="alert">Your session ended, so sign in with the same account to return to this page.</p>
+          }>
+            <Button asChild size="touch">
+              <a href="/sign-in" target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>
+            </Button>
+            <Button size="touch" variant="link" onClick={retry}>Check again</Button>
+          </AccessSheet>
+        </main>
+      )}
+      {session && Workspace && (
+      <Activity mode={ended ? "hidden" : "visible"}>
       <FirstWords key={session.account.user.id} owner={session.account.user.id}>
       <Workspace
         key={session.account.user.id}
@@ -292,11 +309,12 @@ export function LiveFlow({ path }: { path: string }) {
         exit={leave}
         invalidate={() => {
           stop.current();
-          setSession(undefined);
           retry();
         }}
       />
       </FirstWords>
+      </Activity>
+      )}
     </div>
   );
 }

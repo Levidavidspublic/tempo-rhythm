@@ -61,7 +61,7 @@ export function makeInsforgeDataFetch(
   fetchData = fetch,
   events: EventTarget | undefined = globalThis.window
 ): typeof fetch {
-  let pendingRefresh: Promise<void> | undefined;
+  let pendingRefresh: Promise<boolean> | undefined;
   return Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       let token = getAccessToken();
@@ -69,13 +69,15 @@ export function makeInsforgeDataFetch(
         pendingRefresh ??= refreshSession()
           .then(({ data }) => {
             if (!data.user) invalidateInsforgeSession(events);
+            return !!data.user;
           })
           .finally(() => {
             pendingRefresh = undefined;
           });
-        await pendingRefresh;
+        const verified = await pendingRefresh;
         token = getAccessToken();
-        if (!isCurrentAccessToken(token)) {
+        // Browser time is only a refresh hint. The server just checked this cookie.
+        if (!verified || !token) {
           return Response.json({ message: "InsForge session unavailable" }, { status: 401 });
         }
       }
@@ -120,14 +122,24 @@ function makeInsforgeSessionReader(fetchSession: typeof fetch = fetch) {
       signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
     });
     getInsforgeClient();
-    if (response.status === 401) return { data: { user: null }, error: null };
+    if (response.status === 403 && response.headers.get("x-tempo-session-ended") === "1")
+      return { data: { user: null }, error: null };
+    if (response.status === 401 && (await response.json()).user === null)
+      return { data: { user: null }, error: null };
     if (!response.ok) throw new Error("InsForge session unavailable");
     const data: { user: { id: string; email: string } | null } = await response.json();
+    if (!data.user?.id?.trim()) throw new Error("InsForge session unavailable");
     return { data, error: null };
   }
 
   return () => {
-    const read = pending.then(readSession);
+    // Take the lock before fetch snapshots the cookies. A waiting tab verifies
+    // the newly issued cookie instead of rotating the same refresh token.
+    const read = pending.then(() =>
+      globalThis.navigator?.locks
+        ? navigator.locks.request("tempo:session-refresh", readSession)
+        : readSession()
+    );
     pending = read.catch(() => {});
     return read;
   };
@@ -143,7 +155,7 @@ export function makeInsforgeSessionSource(
   return {
     getCurrentUser: fetchSession ? makeInsforgeSessionReader(fetchSession) : readBrowserSession,
     subscribe(listener: () => void) {
-      const triggers = [SESSION_CHANGED, "focus", "pageshow"];
+      const triggers = [SESSION_CHANGED, "focus", "pageshow", "online"];
       for (const event of triggers) events?.addEventListener(event, listener);
       return () => {
         for (const event of triggers) events?.removeEventListener(event, listener);

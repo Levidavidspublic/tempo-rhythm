@@ -146,7 +146,11 @@ test("a second interruption offers manual retry", async () => {
   await answer(page, 1, { code: "unavailable" });
   await answer(page, 2, { code: "unavailable" });
   await page.getByRole("button", { name: "Retry" }).waitFor();
-  expect(await page.locator("input").count()).toBe(0);
+  expect(await page.getByRole("status").innerText()).toBe("Connecting again...");
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  await answer(page, 3, "Cedar");
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
   await page.close();
 });
 
@@ -166,8 +170,12 @@ test("completed transitions leave the current form immediately", async () => {
     const page = await open(390);
     await foreground(page);
     await answer(page, 1, reply);
-    expect(await page.locator("input").count()).toBe(0);
+    expect(await page.locator("input:visible").count()).toBe(0);
+    expect(await page.getByRole("textbox").count()).toBe(0);
     expect(await page.evaluate("answers.length")).toBe(2);
+    await foreground(page);
+    await answer(page, 2, "Cedar");
+    expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
     await page.close();
   }
 }, 15000);
