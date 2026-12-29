@@ -31,6 +31,8 @@ begin
   if public.flow_dashboards(a,'list','{}')->'boards' is distinct from '[]'::jsonb then raise exception 'delete'; end if;
   if public.flow_dashboards(b,'restore',s)->>'error' is distinct from 'stale' then raise exception 'cross restore'; end if;
   if public.flow_dashboards(a,'restore',s)->>'version' is distinct from '5' then raise exception 'restore'; end if;
+  if not exists (select from public.saved_dashboards where user_id=a and id=(r->>'id')::uuid
+    and request_id is null and version=5) then raise exception 'non-request board lost'; end if;
   x:=x||jsonb_build_object('requestId',gen_random_uuid());
   r:=public.flow_dashboards(a,'save',x);
   if r->>'id' is null or public.flow_dashboards(a,'save',x) is distinct from r
