@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone } from "@/lib/ai/now";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -29,7 +29,9 @@ const said: Record<ReachKind, { from: string; open: string; screen: Screen; late
 const dropPush = (push: PushSubscriptionJSON) => callFlow("reach", "unsubscribe", { ...push });
 
 /** The coach's messages. Looks again every minute, on return to the page, and when a browser message comes in. */
-function useReach() {
+// Reminder batches use the shared daily ledger with their own id as the target.
+const reminderBatch = (item: ReachItem) => item.kind === "job" && item.id === item.targetId;
+function useReach(today = false) {
   const { mock, cal } = useFlow();
   const [reach, setReach] = useState<Reach>();
   const [lost, setLost] = useState(false);
@@ -51,7 +53,7 @@ function useReach() {
           change: { timezone: zone },
         }));
       if (mine !== turn.current) return;
-      setReach({ items, settings });
+      setReach({ items: items.filter(i => !reminderBatch(i) || (today && ScheduledReminders)), settings });
       setLost(false);
     } catch {
       if (mine === turn.current) setLost(true);
@@ -63,7 +65,7 @@ function useReach() {
       dropPush
     ).catch(() => null);
     if (ours !== null && mine === turn.current) setHere(ours);
-  }, [zone]);
+  }, [zone, today]);
   useEffect(() => {
     if (mock) return;
     void load();
@@ -212,7 +214,10 @@ function Newest({
     <div className="reach" aria-live="polite" data-loaded={reach ? "" : undefined}>
       {reach && (item || paused) && (
         <section className="reach-card">
-          {item && (
+          {item && reminderBatch(item) ? <>
+            <CoachBody item={item} />
+            <Button onClick={() => go("notifications")}>My reminders</Button>
+          </> : item && (
             <CoachMessage
               item={item}
               answer={(action) =>
@@ -241,7 +246,7 @@ function Newest({
 
 export function Reminders() {
   const { rows, answers, answer, cal, day, go } = useFlow();
-  const { reach, load } = useReach();
+  const { reach, load } = useReach(true);
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
   const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
@@ -459,6 +464,10 @@ function CoachSettings({ settings, load }: { settings: ReachSettings; load: () =
   );
 }
 
+const ScheduledReminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1"
+  ? lazy(() => import("../parts/reminders/Reminders"))
+  : null;
+
 export function Notifications() {
   const { rows, run, uid, client, mock, cal, day } = useFlow();
   const { reach, lost, load, here } = useReach();
@@ -476,6 +485,9 @@ export function Notifications() {
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + words(cal.timeZone).time(ms);
   return (
     <>
+      {ScheduledReminders && reach && <Suspense fallback={<output>Loading reminders…</output>}>
+        <ScheduledReminders key={uid} settings={reach.settings} />
+      </Suspense>}
       <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}
