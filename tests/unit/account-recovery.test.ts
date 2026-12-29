@@ -127,7 +127,7 @@ for (const width of [390, 768, 1440]) {
     const alternate = personalStore(otherAddress);
     const stores = { Executor: store, ContextForge: alternate };
     const leaf = "https://leaf.example.org/mcp";
-    let hub: Exclude<Hub, "Docker MCP Gateway"> = "Executor";
+    let hub: Extract<Hub, keyof typeof stores> = "Executor";
     let revision = crypto.randomUUID();
     const expired = { Executor: true, ContextForge: true };
     let fail = true;
@@ -141,7 +141,7 @@ for (const width of [390, 768, 1440]) {
         if (request.revision !== revision) throw Error("Stale");
         const { change } = request;
         if (change.op === "switch") {
-          if (change.hub === "Docker MCP Gateway") throw Error();
+          if (change.hub === "Docker MCP Gateway" || change.hub === "ToolHive") throw Error();
           hub = change.hub;
         } else if (change.op === "forget") {
           if (expired[hub] || !stores[hub].read().includes(change.address)) throw Error();
@@ -460,11 +460,13 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await page.keyboard.press("Escape");
       expect(await focused(page, "Connect Orchard")).toBe(true);
       await accept("Connect Orchard");
+      await accept("Choose Orchard");
       await accept("Disconnect Books");
       await accept("Add mint server");
       await accept("Renew access");
       await load();
       await button(page, "Connect Books").waitFor();
+      await page.getByText("Selected account: Orchard").waitFor();
       const gap = await page
         .locator("main")
         .evaluate(
@@ -489,7 +491,7 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       ).toBe(true);
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc8settings" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc9settings" + width + ".png", fullPage: true });
       // Another view renewed the grant while the removal was being reviewed.
       await button(page, "Remove server " + address).press("Enter");
       await page.evaluate(() => {
@@ -501,12 +503,36 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await page.getByText(/Couldn’t confirm the change/).waitFor();
       await button(page, "Reload hub").press("Enter");
       await button(page, "Remove server " + address).waitFor();
+      await accept("Pause access");
+      await load();
+      await page.getByText(/Reconnect to see this hub/).waitFor();
+      expect(await page.getByText(/Orchard|mint.example/).count()).toBe(0);
+      await accept("Reconnect Executor");
+      await page.getByText("Selected account: Orchard").waitFor();
+      await button(page, "Remove server " + address).waitFor();
+      await accept("Use ToolHive");
+      await accept("Reconnect ToolHive");
+      await page.getByText("No accounts connected here.").waitFor();
+      await accept("Connect Garden");
+      await accept("Choose Garden");
+      await accept("Add fern server");
+      await accept("Add mint server");
+      await accept("Remove server " + address);
+      await load();
+      await page.getByText("Selected account: Garden").waitFor();
+      await button(page, "Remove server https://fern.example.org/mcp").waitFor();
+      await button(page, "Add mint server").waitFor();
+      await accept("Disconnect Garden");
+      await page.getByText("No accounts connected here.").waitFor();
+      await accept("Connect Garden");
+      await page.getByText("No account selected.").waitFor();
       await accept("Use Docker MCP Gateway");
       await accept("Reconnect Docker MCP Gateway");
       await page.getByText("No accounts connected here.").waitFor();
       await page.getByText("No personal servers saved here.").waitFor();
       await accept("Connect Books");
       await accept("Use Executor");
+      await page.getByText("Selected account: Orchard").waitFor();
       await accept("Remove server " + address);
       await load();
       await page.getByText("No personal servers saved here.").waitFor();
@@ -521,6 +547,27 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await page.getByText(/Couldn’t confirm the change/).waitFor();
       await button(page, "Reload hub").press("Enter");
       await button(page, "Disconnect Orchard").waitFor();
+      // Earlier three-hub tabs retain their account links on the first new write.
+      await load();
+      await page.evaluate(() => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        saved.records.length = 3;
+        for (const record of saved.records) delete record.selected;
+        sessionStorage.setItem(key, JSON.stringify(saved));
+      });
+      await load();
+      await accept("Choose Garden");
+      await load();
+      await page.getByText("Selected account: Garden").waitFor();
+      await button(page, "Disconnect Orchard").waitFor();
+      await page.evaluate(() => sessionStorage.setItem("tempo.local-accounts.v1", "invalid"));
+      await load();
+      await page.getByRole("alert").waitFor();
+      expect(await page.getByRole("button").allTextContents()).toEqual(["Reload hub"]);
+      expect(await page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1"))).toBe(
+        "invalid"
+      );
     } finally {
       await page.close();
     }

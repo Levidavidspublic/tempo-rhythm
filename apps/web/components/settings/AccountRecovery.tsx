@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 
 import { localHub } from "./local-account-hub";
 
-export type Hub = "Executor" | "ContextForge" | "Docker MCP Gateway";
+export type Hub = "Executor" | "ContextForge" | "Docker MCP Gateway" | "ToolHive";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -15,14 +15,15 @@ export type Snapshot = {
   local?: {
     hubs: Hub[];
     linked: string[];
+    selected: string | null;
     available: string[];
     servers: string[];
   };
 };
 export type Change =
-  | { op: "reconnect" | "rotate" }
+  | { op: "reconnect" | "rotate" | "pause" }
   | { op: "switch"; hub: Hub }
-  | { op: "link" | "unlink"; name: string }
+  | { op: "link" | "unlink" | "select"; name: string }
   | { op: "import"; address: string }
   | { op: "forget"; address: string };
 
@@ -72,6 +73,8 @@ export function AccountRecovery({
         if (request) {
           setNotice(
             {
+              pause: "Access paused. Reconnect to restore your saved choices.",
+              select: "Account selected.",
               link: "Account connected.",
               unlink: "Account disconnected.",
               import: "Server added.",
@@ -88,9 +91,11 @@ export function AccountRecovery({
         if (sequence.current !== current) return;
         setState(undefined);
         setError(
-          request
-            ? "Couldn’t confirm the change. Reload to check before trying again."
-            : "Couldn’t load your hub. Check the connection and reload."
+          manage === localHub && !request
+            ? "Can’t read the examples in this tab. Allow tab storage or open a fresh tab to start again."
+            : request
+              ? "Couldn’t confirm the change. Reload to check before trying again."
+              : "Couldn’t load your hub. Check the connection and reload."
         );
       } finally {
         if (sequence.current === current) {
@@ -132,6 +137,7 @@ export function AccountRecovery({
         variant={state?.expired && change.op === "reconnect" && !review ? "default" : "outline"}
         size="touch"
         disabled={busy}
+        aria-haspopup="dialog"
         aria-label={label}
         onClick={(event) => {
           trigger.current = event.currentTarget;
@@ -162,6 +168,7 @@ export function AccountRecovery({
             <Button
               ref={retry}
               type="button"
+              disabled={busy}
               size="touch"
               onClick={(event) => {
                 trigger.current = event.currentTarget;
@@ -174,18 +181,33 @@ export function AccountRecovery({
         )}
         {state && (
           <>
-            {state.expired && <p>Access expired. Reconnect to see your accounts.</p>}
+            {state.expired && (
+              <p>
+                {state.local
+                  ? "Reconnect to see this hub’s examples."
+                  : "Access expired. Reconnect to see your accounts."}
+              </p>
+            )}
             <div className="line">
               {action(
                 { op: "reconnect" },
                 `Reconnect ${state.hub}`,
-                "Sign in again with the same identity to restore your saved servers."
+                state.local
+                  ? "Restore this hub’s example accounts and servers in this tab."
+                  : "Sign in again with the same identity to restore your saved servers."
               )}
               {!state.expired &&
                 action(
                   { op: "rotate" },
                   "Renew access",
                   "Replace this hub’s current grant. Pending approvals will expire."
+                )}
+              {state.local &&
+                !state.expired &&
+                action(
+                  { op: "pause" },
+                  "Pause access",
+                  "Hide accounts and servers on this hub until you reconnect. Saved choices stay in this tab."
                 )}
               {(state.local?.hubs ?? [other])
                 .filter((hub) => hub !== state.hub)
@@ -204,10 +226,26 @@ export function AccountRecovery({
                 {state.local && (
                   <>
                     <h3>Linked accounts</h3>
-                    {!state.local.linked.length && <p>No accounts connected here.</p>}
+                    <p>
+                      {!state.local.linked.length
+                        ? "No accounts connected here."
+                        : state.local.selected
+                          ? "Selected account: " + state.local.selected
+                          : "No account selected."}
+                    </p>
                     <div className="line">
                       {state.local.linked.map((name) => (
                         <span key={name}>
+                          {state.local?.selected !== name &&
+                            action(
+                              { op: "select", name },
+                              "Choose " + name,
+                              "Remember " +
+                                name +
+                                " for " +
+                                state.hub +
+                                " in this tab. Other accounts stay connected."
+                            )}{" "}
                           {action(
                             { op: "unlink", name },
                             "Disconnect " + name,

@@ -3,7 +3,7 @@ import type { Hub, Manage } from "./AccountRecovery";
 // Only catalog entries can be saved. No URLs, account names or credentials from the user.
 const accounts = ["Garden", "Books", "Orchard"];
 const servers = ["https://mint.example.org/mcp", "https://fern.example.org/mcp"];
-const hubs: Hub[] = ["Executor", "ContextForge", "Docker MCP Gateway"];
+const hubs: Hub[] = ["Executor", "ContextForge", "Docker MCP Gateway", "ToolHive"];
 const key = "tempo.local-accounts.v1";
 function initial() {
   return {
@@ -13,6 +13,7 @@ function initial() {
       grant: index === 0 ? crypto.randomUUID() : null,
       linked: index === 0 ? accounts.slice(0, 2) : [],
       imports: [] as string[],
+      selected: null as string | null,
     })),
   };
 }
@@ -29,18 +30,25 @@ function valid(items: string[], catalog: string[]) {
 export const localHub: Manage = async (request) => {
   const saved = sessionStorage.getItem(key);
   const state: ReturnType<typeof initial> = saved === null ? initial() : JSON.parse(saved);
+  // The original three slots keep their positions. Upgrade only a valid v1 record.
   if (
+    !Array.isArray(state.records) ||
     !hubs.includes(state.hub) ||
     typeof state.revision !== "string" ||
-    state.records.length !== hubs.length ||
+    ![3, hubs.length].includes(state.records.length) ||
     !state.records.every(
       (record) =>
         valid(record.linked, accounts) &&
         valid(record.imports, servers) &&
+        (record.selected == null || record.linked.includes(record.selected)) &&
         (record.grant === null || typeof record.grant === "string")
     )
   )
     throw Error("Invalid local data");
+  if (state.records.length === 3) {
+    if (state.hub === "ToolHive") throw Error("Invalid local hub");
+    state.records.push({ grant: null, linked: [], imports: [], selected: null });
+  }
   if (request) {
     if (request.revision !== state.revision) throw Error("Refresh before changing hubs");
     const { change } = request;
@@ -55,6 +63,13 @@ export const localHub: Manage = async (request) => {
         case "rotate":
           current.grant = crypto.randomUUID();
           break;
+        case "pause":
+          current.grant = null;
+          break;
+        case "select":
+          if (!current.linked.includes(change.name)) throw Error();
+          current.selected = change.name;
+          break;
         case "link":
           if (!accounts.includes(change.name) || current.linked.includes(change.name))
             throw Error();
@@ -62,6 +77,7 @@ export const localHub: Manage = async (request) => {
           break;
         case "unlink":
           if (!current.linked.includes(change.name)) throw Error();
+          if (current.selected === change.name) current.selected = null;
           current.linked = current.linked.filter((name) => name !== change.name);
           break;
         case "import":
@@ -86,9 +102,10 @@ export const localHub: Manage = async (request) => {
     imports: record.grant ? record.imports : [],
     local: {
       hubs,
+      selected: record.grant ? (record.selected ?? null) : null,
       linked: record.grant ? record.linked : [],
-      available: accounts.filter((name) => !record.linked.includes(name)),
-      servers: servers.filter((address) => !record.imports.includes(address)),
+      available: record.grant ? accounts.filter((name) => !record.linked.includes(name)) : [],
+      servers: record.grant ? servers.filter((address) => !record.imports.includes(address)) : [],
     },
   };
 };
