@@ -140,7 +140,7 @@ function Lesson({ scene }: { scene: Scene }) {
       <div>
         <canvas ref={canvas} width="1200" height="720" role="img" aria-label={cue.label} />
         <div className="ex-controls">
-          <button disabled={!index || saving} onClick={() => seek(index - 1)} type="button">
+          <button disabled={saving} aria-disabled={!index} onClick={() => index && seek(index - 1)} type="button">
             Back
           </button>
           <button
@@ -154,7 +154,7 @@ function Lesson({ scene }: { scene: Scene }) {
           >
             {playing ? "Pause" : ended ? "Replay" : "Play"}
           </button>
-          <button disabled={last || saving} onClick={() => seek(index + 1)} type="button">
+          <button disabled={saving} aria-disabled={last} onClick={() => !last && seek(index + 1)} type="button">
             Next
           </button>
         </div>
@@ -236,6 +236,7 @@ export default function Player() {
     return <Help />;
   return (
     <main className="ex-print">
+      <a href="/study">Back to Study</a>
       <header>
         <h1>Small lessons</h1>
         <button type="button" onClick={() => show(!widgets)}>

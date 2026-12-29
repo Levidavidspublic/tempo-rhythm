@@ -1,14 +1,14 @@
 .ex-print {
-  --print-ink: var(--tp-day-ink);
-  --print-wash: var(--tp-day-accent-wash);
+  --print-ink: var(--tp-ink);
+  --print-wash: var(--tp-accent-wash);
   color: var(--print-ink);
-  background: white;
+  background: var(--tp-paper);
   min-height: 100vh;
   font:
     400 20px / 1.5 system-ui,
     sans-serif;
   padding: clamp(16px, 4vw, 60px) max(16px, (100% - 1120px) / 2);
-  color-scheme: light;
+  color-scheme: inherit;
 }
 .ex-print :is(button, select, a, input) {
   font: inherit;
@@ -21,14 +21,15 @@
   border-radius: 8px;
   min-height: 48px;
   padding: 7px 14px;
-  background: white;
+  background: var(--tp-paper);
 }
-.ex-print button:disabled {
+.ex-print button:disabled,
+.ex-print button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
 .ex-print :focus-visible {
-  outline: 3px solid var(--tp-day-danger);
+  outline: 3px solid var(--tp-danger);
   outline-offset: 3px;
 }
 .ex-print button:enabled:hover {
@@ -58,6 +59,7 @@
   flex-wrap: wrap;
 }
 .ex-print header {
+  margin-block-start: 16px;
   justify-content: space-between;
   border-bottom: 2px solid;
   padding-block-end: 20px;
@@ -103,7 +105,7 @@
   flex: 1;
 }
 .ex-print .ex-main {
-  color: white;
+  color: var(--tp-paper);
   background: var(--print-ink);
   flex: 1.5;
 }
@@ -113,7 +115,7 @@
   counter-reset: cue;
 }
 .ex-print li {
-  border-bottom: 1px solid var(--tp-day-line);
+  border-bottom: 1px solid var(--tp-line);
   counter-increment: cue;
 }
 .ex-print ol li button {
