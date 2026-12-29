@@ -302,7 +302,7 @@ export function LiveFlow({ path }: { path: string }) {
     <div>
       {connecting && (
         <div>
-          <small role="status">Connecting again...</small>
+          <output>Connecting again...</output>
           <Button size="touch" variant="link" onClick={retry}>Retry</Button>
         </div>
       )}

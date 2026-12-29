@@ -188,7 +188,7 @@ export function InsforgeSessionProvider({
   const retrying = useSyncExternalStore(store.subscribe, store.reconnecting, () => false);
   return (
     <SessionStoreContext.Provider value={store}>
-      {retrying && <span role="status">Connecting again...</span>}
+      {retrying && <output>Connecting again...</output>}
       {children}
     </SessionStoreContext.Provider>
   );
