@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -16,7 +16,7 @@ import { Memories } from "./Memory";
 import { Pages } from "./Pages";
 import { Personal } from "./Personal";
 import { Nags, Notifications } from "./Reach";
-import type { Screen } from "./routes";
+import { calmEnabled, focusEnabled, type Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
@@ -28,6 +28,8 @@ import "./areas/keys.css";
 import "./areas/guide.css";
 import "./areas/self.css";
 
+const Beside = focusEnabled ? lazy(() => import("../parts/focus/Focus")) : null;
+
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
   const { screen, id, mock } = useFlow();
@@ -36,9 +38,14 @@ function Rooms() {
   return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
 }
 
+const Calm = calmEnabled
+  ? lazy(() => import("../parts/calm/Corner")) : null;
+
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
+    case "beside":
+      return Beside && <Suspense fallback={<output>Loading…</output>}><Beside /></Suspense>;
     case "today":
       return <Today />;
     case "dump":
@@ -76,6 +83,8 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "tracking":
     case "movement":
     case "breathwork":
+      if (screen === "breathwork" && Calm)
+        return <Suspense fallback="Opening…"><Calm><Life /></Calm></Suspense>;
       return <Life />;
     case "coach":
       return <Coach />;
