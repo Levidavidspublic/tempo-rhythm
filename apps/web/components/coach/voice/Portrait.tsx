@@ -14,7 +14,21 @@ import Ayo from "./characters/Ayo.json";
 import Marit from "./characters/Marit.json";
 import Dalia from "./characters/Dalia.json";
 
-export const cast = [Aron, Liora, Juno, Tavi, Idris, Nilo, Bram, Emil, Tamsin, Ayo, Marit, Dalia];
+const guides = [
+  { guide: Aron, caption: "Calm and steady" },
+  { guide: Liora, caption: "Quiet wit" },
+  { guide: Juno, caption: "Quick and playful" },
+  { guide: Tavi, caption: "Lively rhythm" },
+  { guide: Idris, caption: "Patient and exact" },
+  { guide: Nilo, caption: "Sleepy humour" },
+  { guide: Bram, caption: "Warm and gentle" },
+  { guide: Emil, caption: "Brisk and clear" },
+  { guide: Tamsin, caption: "Always curious" },
+  { guide: Ayo, caption: "Dry humour" },
+  { guide: Marit, caption: "Steady hand" },
+  { guide: Dalia, caption: "Warm and direct" },
+];
+export const cast = guides.map(({ guide }) => guide);
 export type Guide = typeof Aron;
 export const poses = ["Idle", "Listening", "Thinking", "Speaking", "Glad", "Calm"] as const;
 export type Pose = (typeof poses)[number];
@@ -384,13 +398,13 @@ function Thumbnail({ guide }: { guide: Guide }) {
     const ink = ref.current?.getContext("2d");
     if (ink) draw(ink, guide, "Idle", 0, 0);
   }, [guide]);
-  return <canvas aria-hidden ref={ref} width={192} height={192} style={{ width: "min(100%, 96px)" }} />;
+  return <canvas aria-hidden ref={ref} width={192} height={192} style={{ width: "min(100%, 88px)" }} />;
 }
 
 const options = [
-  { name: "", character: "Keep the words in view.", guide: undefined },
-  ...cast.map(guide => ({ name: guide.name, character: guide.character, guide })),
-  { name: "Metronome", character: "A steady beat.", guide: undefined },
+  { name: "", caption: "Words only", guide: undefined },
+  ...guides.map(({ guide, caption }) => ({ name: guide.name, guide, caption })),
+  { name: "Metronome", caption: "A steady beat", guide: undefined },
 ];
 
 function PictureChooser({ name, select }: { name: string; select(value: string): void }) {
@@ -413,14 +427,14 @@ function PictureChooser({ name, select }: { name: string; select(value: string):
         next.focus();
         next.click();
       }}>
-        {options.map(({ name: value, character, guide }) => (
+        {options.map(({ name: value, caption, guide }) => (
           <label key={value} style={{
             display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer",
             padding: "0.5rem", borderRadius: "0.75rem", textAlign: "center", minWidth: 0,
-            border: "1px solid currentColor", color: "var(--tp-ink)", overflowWrap: "anywhere",
+            border: "1px solid var(--tp-ink-muted)", color: "var(--tp-ink)", overflowWrap: "anywhere",
             boxShadow: name === value ? "inset 0 0 0 2px currentColor" : undefined,
           }}>
-            <span style={{ height: 96, display: "grid", placeItems: "center" }} aria-hidden>
+            <span style={{ height: 88, display: "grid", placeItems: "center" }} aria-hidden>
               {guide ? <Thumbnail guide={guide} /> : value ?
                 <span className="mascot" style={{ width: 44 }} /> :
                 <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2">
@@ -429,10 +443,11 @@ function PictureChooser({ name, select }: { name: string; select(value: string):
             </span>
             <strong>
               <input type="radio" name={group} value={value} checked={name === value}
+                aria-label={guide ? `${value} · ${caption}. ${guide.character}` : undefined}
                 style={{ width: "1em", height: "1em", verticalAlign: "middle" }}
                 onChange={() => select(value)} /> {value || "No character"}
             </strong>
-            <span style={{ fontSize: "1rem", lineHeight: 1.35 }}>{character}</span>
+            <span style={{ fontSize: "1rem", lineHeight: 1.35, fontWeight: 400 }}>{caption}</span>
           </label>
         ))}
       </div>

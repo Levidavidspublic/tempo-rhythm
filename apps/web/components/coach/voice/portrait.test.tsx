@@ -270,6 +270,9 @@ test("Voice guide has two columns at 390, accessible names, pictures and keyboar
     expect(await first.isChecked()).toBe(true);
     const rows = await group.locator("label").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
     expect(new Set(rows).size).toBe(7);
+    expect(await group.locator("label > span:last-child").evaluateAll(nodes => nodes.every(node =>
+      node.getBoundingClientRect().height <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight)),
+    ))).toBe(true);
     await first.press("ArrowRight");
     const aron = group.getByRole("radio", { name: /Aron.*lighthouse keeper/ });
     expect(await aron.isChecked()).toBe(true);
