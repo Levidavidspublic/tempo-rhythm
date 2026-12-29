@@ -295,7 +295,7 @@ for (const width of [390, 768, 1440]) {
           .evaluate((el) => el.getAnimations({ subtree: true }).length)
       ).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc11review${width}.png` });
+        await page.screenshot({ path: `/tmp/bc12review${width}.png` });
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await focused(page, remove)).toBe(true);
@@ -316,7 +316,7 @@ for (const width of [390, 768, 1440]) {
       await confirm("Use Executor");
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc11list${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/bc12list${width}.png`, fullPage: true });
       expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
         "Books",
         "Garden",
@@ -415,7 +415,7 @@ for (const width of [390, 768, 1440]) {
   }, 20000);
 }
 
-test("local Settings keeps confirmed examples across reloads and isolates each hub", async () => {
+function settingsBundle() {
   // Bundle in the web workspace, isolated from other suites' module mocks.
   const bundle = spawnSync(
     [
@@ -441,8 +441,12 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
     { cwd: web }
   );
   if (!bundle.success) throw Error(bundle.stderr.toString());
-  const source = bundle.stdout.toString();
-  for (const width of [390, 768, 1440]) {
+  return bundle.stdout.toString();
+}
+
+for (const width of [390, 768, 1440]) {
+  test(`local Settings keeps confirmed examples across reloads and isolates each hub at ${width}`, async () => {
+    const source = settingsBundle();
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       reducedMotion: "reduce",
@@ -530,7 +534,7 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       ).toBe(true);
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc11settings" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc12settings" + width + ".png", fullPage: true });
       await button(page, "Pause Orchard").press("Enter");
       await page.keyboard.press("Shift+Tab");
       expect(await focused(page, "Confirm")).toBe(true);
@@ -546,6 +550,64 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await page.getByText("Orchard is paused.").waitFor();
       expect(await button(page, "Choose Orchard").count()).toBe(0);
       await page.getByText("Selected account: Garden").waitFor();
+      // Six-hub tabs predate assignments. Opening a new hub must not copy any links.
+      await page.evaluate(() => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        saved.records.length = 6;
+        for (const record of saved.records) delete record.assignments;
+        sessionStorage.setItem(key, JSON.stringify(saved));
+      });
+      await load();
+      await accept("Use Microsoft MCP Gateway");
+      await accept("Reconnect Microsoft MCP Gateway");
+      await page.getByText("No accounts connected here.").waitFor();
+      await page.getByText("No personal servers saved here.").waitFor();
+      await accept("Connect Garden");
+      await accept("Connect Books");
+      await accept("Add mint server");
+      await page.getByText(/Choose an account above/).waitFor();
+      await accept("Choose Garden");
+      await accept("Use Garden for mint");
+      expect(await page.locator(":focus").textContent()).toBe("Personal MCP servers");
+      await accept("Choose Books");
+      await accept("Add fern server");
+      await accept("Use Books for fern");
+      await accept("Renew access");
+      await accept("Pause access");
+      await load();
+      expect(await page.getByText(/Server account/).count()).toBe(0);
+      await accept("Reconnect Microsoft MCP Gateway");
+      const mint = page.getByRole("group", { name: address });
+      const fern = page.getByRole("group", { name: "https://fern.example.org/mcp" });
+      await mint.getByText("Server account: Garden").waitFor();
+      await fern.getByText("Server account: Books").waitFor();
+      if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
+        await page.screenshot({ path: "/tmp/bc12assigned" + width + ".png", fullPage: true });
+      await button(page, "Use Books for mint").press("Enter");
+      await page.getByRole("dialog").getByText(/instead of Garden/).waitFor();
+      await page.keyboard.press("Escape");
+      expect(await focused(page, "Use Books for mint")).toBe(true);
+      await accept("Pause " + address);
+      expect(await button(page, "Use Books for mint").count()).toBe(0);
+      await accept("Pause https://fern.example.org/mcp");
+      await page.getByText(/All servers are paused/).waitFor();
+      await accept("Pause Garden");
+      await load();
+      await mint.getByText("No account assigned.").waitFor();
+      await fern.getByText("Server account: Books").waitFor();
+      await accept("Reconnect " + address);
+      await accept("Use Books for mint");
+      await accept("Clear mint account");
+      await mint.getByText("No account assigned.").waitFor();
+      await accept("Use Books for mint");
+      await accept("Remove server " + address);
+      await load();
+      await accept("Add mint server");
+      await mint.getByText("No account assigned.").waitFor();
+      await accept("Disconnect Books");
+      await load();
+      await fern.getByText("No account assigned.").waitFor();
       await accept("Use Envoy AI Gateway");
       await accept("Reconnect Envoy AI Gateway");
       await page.getByText("No accounts connected here.").waitFor();
@@ -571,7 +633,7 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       const grant = () =>
         page.evaluate(() => {
           const saved = JSON.parse(sessionStorage.getItem("tempo.local-accounts.v1")!);
-          return saved.records.at(-1).grant;
+          return saved.records[5].grant; // Envoy retains its v1 slot.
         });
       const before = await grant();
       await accept("Renew access");
@@ -585,7 +647,7 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await button(page, "Reconnect " + address).waitFor();
       await page.getByRole("group", { name: address }).getByText("Server paused.").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc11paused" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc12paused" + width + ".png", fullPage: true });
       await accept("Reconnect " + address);
       await load();
       await accept("Pause " + address);
@@ -723,6 +785,20 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       await load();
       await page.getByText("Selected account: Garden").waitFor();
       await button(page, "Disconnect Orchard").waitFor();
+      // A stale association cannot silently grant access, even if the server still exists.
+      const good = await page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1")!);
+      await page.evaluate(({ good, address }) => {
+        const saved = JSON.parse(good);
+        saved.records[0].imports = [address];
+        saved.records[0].assignments = { [address]: "Books" };
+        sessionStorage.setItem("tempo.local-accounts.v1", JSON.stringify(saved));
+      }, { good, address });
+      await load();
+      await page.getByRole("alert").waitFor();
+      expect(await page.getByRole("button").allTextContents()).toEqual(["Reload hub"]);
+      await page.evaluate((good) => sessionStorage.setItem("tempo.local-accounts.v1", good), good);
+      await button(page, "Reload hub").press("Enter");
+      await page.getByText("Selected account: Garden").waitFor();
       // Never restore a selection that contradicts a saved pause.
       const conflicting = await page.evaluate(() => {
         const key = "tempo.local-accounts.v1";
@@ -744,8 +820,11 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       expect(await page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1"))).toBe(
         "invalid"
       );
+      await page.getByText(/Nothing was overwritten/).waitFor();
+      expect(await page.getByRole("link", { name: "Back to integrations" }).getAttribute("href"))
+        .toBe("/settings/integrations");
     } finally {
       await page.close();
     }
-  }
-}, 30000);
+  }, 30000);
+}
