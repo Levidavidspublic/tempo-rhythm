@@ -98,6 +98,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
   const gate = useHelpGate();
   const past = useRef<Page[]>([]);
   const future = useRef<Page[]>([]);
+  const markPicker = useRef<HTMLSelectElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const ink = useRef<SVGPathElement>(null);
   const drag = useRef<{ id: number; points: Point[]; index: number } | null>(null);
@@ -485,6 +486,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
           {tool === "Move" && (
             <div className={styles.row}>
               <select
+                ref={markPicker}
                 aria-label="Choose a mark"
                 value={selected}
                 onChange={(e) => select(Number(e.target.value))}
@@ -512,6 +514,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
                     onClick={() => {
                       update({ ...page, items: page.items.filter((_, i) => i !== selected) });
                       select(-1);
+                      markPicker.current?.focus();
                     }}
                   >
                     Delete
@@ -619,7 +622,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
             >
               {playing ? "Stop lesson" : "Show one half"}
             </button>
-            <label>
+            <label style={{ fontSize: "inherit" }}>
               <input type="checkbox" checked={voice} onChange={(e) => speak(e.target.checked)} />{" "}
               Read aloud if available
             </label>

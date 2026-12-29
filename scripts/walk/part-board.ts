@@ -83,6 +83,7 @@ try {
     await page.getByLabel("Choose a mark").selectOption("1");
     await button("Right").click();
     await button("Delete").click();
+    await expect(page.getByLabel("Choose a mark")).toBeFocused();
     await button("Undo").click();
     await expect(board.getByRole("img")).toHaveCount(2);
     await button("Write").click();
