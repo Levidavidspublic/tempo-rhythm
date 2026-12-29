@@ -253,7 +253,7 @@ export function Reminders() {
   const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
     <>
-      {lost && (
+      {ScheduledReminders && lost && (
         <div role="alert" className="line">
           <span className="grow">Could not show the messages. The rest is here.</span>
           <Button onClick={() => void load()}>Try again</Button>

@@ -175,7 +175,14 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     },
     [mock, navigate]
   );
+  const [feedbackRequested, requestFeedback] = useState(false);
   const choose = (key: Entry) => {
+    if (key === "reminders") return go("notifications");
+    if (key === "feedback") {
+      if (dialog) close();
+      requestFeedback(true);
+      return;
+    }
     if (key === "mailbox") return open("mailbox");
     go(key === "updates" ? "agentMap" : key);
   };
@@ -507,7 +514,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
-      {Feedback && !mock && <Suspense fallback={null}><Feedback uid={uid} page={screen} /></Suspense>}
+      {Feedback && !mock && <Suspense fallback={null}><Feedback uid={uid} page={screen} requested={feedbackRequested && !dialog} onOpen={() => requestFeedback(false)} /></Suspense>}
       <a className="skip" href="#flow-content">
         Skip to content
       </a>

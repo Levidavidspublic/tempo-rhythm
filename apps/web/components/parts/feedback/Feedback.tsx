@@ -31,7 +31,7 @@ type Speech = {
   onerror: () => void;
   onend: () => void;
 };
-type Props = { uid: string; page: string; transport?: Transport };
+type Props = { uid: string; page: string; transport?: Transport; requested?: boolean; onOpen?: () => void };
 type Details = Pick<Report, "width" | "height" | "page" | "error" | "version">;
 
 function Info({ data }: { data: Details }) {
@@ -49,7 +49,7 @@ export default function Feedback(props: Props) {
   return <AccountFeedback key={props.uid} {...props} />;
 }
 
-function AccountFeedback({ uid, page, transport = tempo }: Props) {
+function AccountFeedback({ uid, page, requested, onOpen, transport = tempo }: Props) {
   const [ready, mount] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const speech = useRef<Speech | null>(null);
@@ -183,6 +183,14 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
       window.removeEventListener("unhandledrejection", promise);
     };
   }, [key]);
+
+  const openFromMenu = useEffectEvent(() => {
+    open();
+    onOpen?.();
+  });
+  useEffect(() => {
+    if (ready && requested) openFromMenu();
+  }, [ready, requested]);
 
   function open() {
     if (!meta || (!words && !picture.length))

@@ -281,7 +281,7 @@ export async function betaProxy(
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && betaRoute(pathname)) ||
-    (method === "POST" && (reminders || (BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop")))) ||
+    (method === "POST" && (reminders || BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next(forward());
