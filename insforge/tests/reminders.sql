@@ -11,12 +11,22 @@ declare
  i uuid;
  k uuid;
 begin
+ update auth.users set email_verified=true where id in (u,b);
+ insert into account_gate(user_id,approval_status,is_active,created_at,updated_at)
+ values(u,'approved',true,t,t),(b,'approved',true,t,t)
+ on conflict(user_id) do update set approval_status='approved',is_active=true;
+ insert into profiles(user_id,onboarded_at,created_at,updated_at) values(u,t,t,t),(b,t,t,t)
+ on conflict(user_id) do update set onboarded_at=t;
  insert into outreach_settings(user_id,timezone,max_per_day,created_at,updated_at) values(u,'UTC',1,t,t),(b,'UTC',1,t,t);
  perform flow_reminders(u,'add',jsonb_build_object('step','Find the pencil','channel','mail','follow','once','due',t));
  perform flow_reminders(u,'add',jsonb_build_object('step','Open the book','channel','app','follow','stop','due',t));
  select id into i from part_reminders where user_id=u limit 1;
  assert flow_reminders(b,'done',jsonb_build_object('id',i))->>'error'='missing';
  assert flow_reminders(b,'list','{}')->'items'='[]'::jsonb;
+ update account_gate set approval_status='revoked',is_active=false where user_id=u;
+ assert flow_reminders(server_id,'tick',f)->'work'='[]'::jsonb, 'revoked account received reminder work';
+ assert not exists(select from part_reminder_log where user_id=u);
+ update account_gate set approval_status='approved',is_active=true where user_id=u;
  assert jsonb_array_length(flow_reminders(server_id,'tick',f)->'work')=1;
  assert flow_reminders(server_id,'tick',f)->'work'='[]'::jsonb;
  assert (select count(*)=2 from part_reminders where state='sent' and user_id=u);

@@ -55,6 +55,10 @@ begin
   stamp := (a->>'now')::bigint;
   -- Same per-person lock and daily ledger as reach_person. Claim before network I/O.
   for s in select o.* from public.outreach_settings o where o.timezone is not null
+   and exists(select from public.account_gate g
+    join auth.users x on x.id=g.user_id and x.email_verified
+    join public.profiles p on p.user_id=g.user_id and p.onboarded_at is not null
+    where g.user_id=o.user_id and g.approval_status='approved' and coalesce(g.is_active,true) and g.deleted_at is null)
    and exists(select from public.part_reminders p where p.user_id=o.user_id and due<=stamp)
    order by (select min(due) from public.part_reminders where user_id=o.user_id),o.user_id for update skip locked loop
    u:=s.user_id;
