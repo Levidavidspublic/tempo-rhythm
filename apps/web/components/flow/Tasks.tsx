@@ -1,3 +1,4 @@
+import { DayPicks } from "./DayPicks";
 import { DumpReview } from "./DumpReview";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
@@ -231,6 +232,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     <>
     {!project && !mock && <div className="line text-lg">
       <DumpReview />
+      {screen === "today" && <DayPicks />}
     </div>}
     <form className="line quick-add" onSubmit={(event) => {
       event.preventDefault();
