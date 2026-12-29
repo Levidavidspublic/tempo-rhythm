@@ -92,29 +92,71 @@ test("Word document encodes Hebrew and ampersands as text", () => {
 	expect(new TextDecoder().decode(doc)).toContain("<w:bidi/>");
 });
 
-for (const text of ["Show Dana the calendar photos from Haifa", "Show weekly ideas", "Title deeds for the flat", "שם המשפחה שלי"]) {
+for (const text of [
+	"Show Dana the calendar photos from Haifa",
+	"Show weekly ideas",
+	"Title deeds for the flat",
+	"שם המשפחה שלי",
+]) {
 	test("keeps literal line " + text, () => {
-		const sheet = example.propose(text.startsWith("Show") ? "Page" : "Letter", "Aunt\nTea");
-		expect(change(sheet, text)).toEqual({ ...sheet, rows: [...sheet.rows, { text, done: false }] });
+		const sheet = example.propose(
+			text.startsWith("Show") ? "Page" : "Letter",
+			"Aunt\nTea",
+		);
+		expect(change(sheet, text)).toEqual({
+			...sheet,
+			rows: [...sheet.rows, { text, done: false }],
+		});
 	});
 }
 test("a complete Show command still adds blocks", () => {
-	expect(change(example.propose("Page", "Tea"), "Show my week and energy").board?.blocks.map(b => b.source)).toEqual(["week", "energy"]);
+	expect(
+		change(
+			example.propose("Page", "Tea"),
+			"Show my week and energy",
+		).board?.blocks.map((b) => b.source),
+	).toEqual(["week", "energy"]);
 });
-for (const text of ["A | 2.50 | small", "Train at 10.30", "See you soon.Love, Sam"]) {
+for (const text of [
+	"A | 2.50 | small",
+	"Train at 10.30",
+	"See you soon.Love, Sam",
+]) {
 	test("allows " + text, () => {
-		expect(change(example.propose("Table", "Tea"), text).rows.at(-1)?.text).toBe(text);
+		expect(
+			change(example.propose("Table", "Tea"), text).rows.at(-1)?.text,
+		).toBe(text);
 	});
 }
 test("week preview accepts prices", () => {
 	const sheet = example.propose("Page", "My week\nTea");
-	expect(previewSchema.safeParse(preview(sheet, {week: [{text:"Buy milk 2.50"}]} as unknown as Data)).success).toBe(true);
+	expect(
+		previewSchema.safeParse(
+			preview(sheet, { week: [{ text: "Buy milk 2.50" }] } as unknown as Data),
+		).success,
+	).toBe(true);
 });
-for (const address of ["127.0.0.1", "example.COM", "2.50.example.com", "abc@host.org", "host。org", "host.love"])
-	test("reject address " + address, () => expect(() => example.propose("Letter", address)).toThrow());
+for (const address of [
+	"127.0.0.1",
+	"example.COM",
+	"2.50.example.com",
+	"abc@host.org",
+	"host。org",
+	"host.love",
+])
+	test("reject address " + address, () =>
+		expect(() => example.propose("Letter", address)).toThrow(),
+	);
 for (const format of ["Table", "Comparison"] as const) {
 	test(format + " Word cells", () => {
-		const xml = new TextDecoder().decode(word({format, title:"Size", lines:["Tea | קטן | large", "Coffee | large"],headings:[]}));
+		const xml = new TextDecoder().decode(
+			word({
+				format,
+				title: "Size",
+				lines: ["Tea | קטן | large", "Coffee | large"],
+				headings: [],
+			}),
+		);
 		expect(xml).toContain("<w:tbl>");
 		expect(xml.match(/<w:tc>/g)).toHaveLength(6);
 		expect(xml).not.toContain("|");
@@ -123,26 +165,50 @@ for (const format of ["Table", "Comparison"] as const) {
 
 import { download } from "../../apps/web/components/parts/workshop/export";
 test("picture wraps words, sizes headings and draws separate table cells", async () => {
-	const lines: {text:string; font:string}[] = [];
+	const lines: { text: string; font: string }[] = [];
 	let borders = 0;
 	const context = {
 		font: "",
-		measureText: (s:string) => ({width: s.length * 20}),
+		measureText: (s: string) => ({ width: s.length * 20 }),
 		fillRect() {},
-		strokeRect() { borders++; },
-		fillText(text:string) { lines.push({text, font:this.font}); },
+		strokeRect() {
+			borders++;
+		},
+		fillText(text: string) {
+			lines.push({ text, font: this.font });
+		},
 	};
 	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
-	Object.defineProperty(globalThis, "document", {configurable:true, value:{
-		createElement: () => ({ getContext: () => context, toBlob: (done:(blob:null)=>void) => done(null) })
-	}});
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: {
+			createElement: () => ({
+				getContext: () => context,
+				toBlob: (done: (blob: null) => void) => done(null),
+			}),
+		},
+	});
 	try {
-		for (const format of ["Letter","Comparison"] as const) {
-			const view = {format,title:"Visit",headings:[],lines:[format === "Letter" ? "a".repeat(49)+" screen" : "Tea | Coffee"]};
+		for (const format of ["Letter", "Comparison"] as const) {
+			const view = {
+				format,
+				title: "Visit",
+				headings: [],
+				lines: [
+					format === "Letter" ? "a".repeat(49) + " screen" : "Tea | Coffee",
+				],
+			};
 			// Stop at the blob boundary, before triggering a browser download.
 			await expect(download(view, "Picture")).rejects.toThrow();
 		}
-		expect(lines.map(l=>l.text)).toEqual(["Visit","a".repeat(49),"screen","Visit","Tea","Coffee"]);
+		expect(lines.map((l) => l.text)).toEqual([
+			"Visit",
+			"a".repeat(49),
+			"screen",
+			"Visit",
+			"Tea",
+			"Coffee",
+		]);
 		expect(lines[0].font).not.toBe(lines[1].font);
 		expect(borders).toBe(2);
 	} finally {

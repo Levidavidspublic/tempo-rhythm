@@ -57,30 +57,36 @@ export async function download(view: Preview, kind: "Word" | "Picture") {
       return { font, lines, rtl: /^[^a-zא-ת]*[א-ת]/i.test(text) };
     });
     const height = Math.max(...columns.map((col) => col.lines.length)) * step + 2 * padding;
-    draw.push(() => columns.forEach(({font, lines, rtl}, i) => {
-      const left = 100 + i * width;
-      if (table) c.strokeRect(left, top, width, height);
-      c.font = font;
-      c.direction = rtl ? "rtl" : "ltr";
-      const x = rtl ? left + width - padding : left + padding;
-      lines.forEach((line, j) => c.fillText(line, x, top + padding + size + j * step, available));
-    }));
+    draw.push(() =>
+      columns.forEach(({ font, lines, rtl }, i) => {
+        const left = 100 + i * width;
+        if (table) c.strokeRect(left, top, width, height);
+        c.font = font;
+        c.direction = rtl ? "rtl" : "ltr";
+        const x = rtl ? left + width - padding : left + padding;
+        for (const [j, line] of lines.entries()) {
+          c.fillText(line, x, top + padding + size + j * step, available);
+        }
+      })
+    );
     y += height + (table ? 0 : 14);
   }
   row([view.title], 62, true);
   y += 24;
   const rows = tableRows(view);
-  if (rows) rows.forEach((cells) => row(cells, 36, false, true));
-  else view.lines.forEach((line, i) => {
-    const heading = view.headings.includes(i);
-    row([line], heading ? 48 : 40, heading);
-  });
+  if (rows) {
+    for (const cells of rows) row(cells, 36, false, true);
+  } else
+    view.lines.forEach((line, i) => {
+      const heading = view.headings.includes(i);
+      row([line], heading ? 48 : 40, heading);
+    });
   if (y + 90 > 16000) throw Error();
   canvas.height = Math.max(1754, y + 90);
   c.fillStyle = "white";
   c.fillRect(0, 0, 1240, canvas.height);
   c.fillStyle = c.strokeStyle = "midnightblue";
-  draw.forEach((paint) => paint());
+  for (const paint of draw) paint();
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
   if (!blob) throw Error();
   save(blob, "Workshop.png");

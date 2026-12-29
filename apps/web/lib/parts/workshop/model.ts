@@ -16,7 +16,8 @@ export const formats = [
 export type Format = (typeof formats)[number];
 const safe = (s: string) =>
   !/[<>\p{Cc}\p{Cf}]|(?:[a-z][\w+.-]*\s*:\s*\/|\/\/|\\\\|(?:javascript|vbscript|data|mailto|tel|file)\s*:|\bon\w+\s*=|\b(?:eval|alert|Function)\s*\(|[\p{L}\d-]+\.[\p{L}]{2,}|\d+(?:\.\d+){2,}|\b(?:0x[\da-f]+\.\d+|\d+\.(?:0x[\da-f]+|\d{4,})))/iu.test(
-    s.normalize("NFKC")
+    s
+      .normalize("NFKC")
       .replace(/[。｡]/g, ".")
       // A letter closing immediately after a sentence can look like a domain.
       .replace(/([\p{L}] +\p{Ll}+)\.(Love|Regards|Sincerely|Cheers), (?=\p{L})/gu, "$1. $2, ")
