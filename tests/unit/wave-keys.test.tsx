@@ -727,6 +727,7 @@ server.listen(0, "127.0.0.1", async () => {
 describe("the providers", () => {
   test("the list, each at the address from its own documents", () => {
     expect(PRESETS.map(({ id, baseUrl }) => [id, baseUrl])).toEqual([
+      ["deepseek", "https://api.deepseek.com"],
       ["deepinfra", "https://api.deepinfra.com/v1/openai"],
       ["together", "https://api.together.xyz/v1"],
       ["openai", "https://api.openai.com/v1"],
