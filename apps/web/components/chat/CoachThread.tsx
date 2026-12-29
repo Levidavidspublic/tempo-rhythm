@@ -16,7 +16,7 @@ import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 export function VoiceUnavailable() {
-  return <p role="status">Voice is unavailable. You can still type.</p>;
+  return <output>Voice is unavailable. You can still type.</output>;
 }
 
 const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
