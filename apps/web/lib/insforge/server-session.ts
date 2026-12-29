@@ -3,6 +3,13 @@ import type { NextRequest } from "next/server";
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
+// Request-local diagnostic only. A timeout, malformed reply or failed gate
+// lookup must never spend a one-use refresh token.
+const rejected = new WeakSet<object>();
+export function accessRejected(request: NextRequest) {
+  return rejected.has(request);
+}
+
 type InsforgeSessionEnv = {
   url?: string;
   anonKey?: string;
@@ -51,6 +58,7 @@ async function withInsforgeSession<T>(
       ),
     });
     const { data, error } = await client.auth.getCurrentUser();
+    if (error?.statusCode === 401) rejected.add(request);
     const user = data?.user;
     if (error || typeof user?.id !== "string" || !user.id.trim()) return null;
     return await read(client, user);

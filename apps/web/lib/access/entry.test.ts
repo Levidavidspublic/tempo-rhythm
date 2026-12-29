@@ -67,6 +67,7 @@ async function afterAccessExpires(
     jar: NextResponse["cookies"];
     advance: (ms: number) => void;
     rotations: () => number;
+    setStatus: (status: number) => void;
     setAccount: (state: Record<string, unknown> | null) => void;
   }) => Promise<void>
 ) {
@@ -84,6 +85,7 @@ async function afterAccessExpires(
 
   let now = realNow();
   let refreshed = 0;
+  let status = 200;
   let account: Record<string, unknown> | null = gate;
   try {
     process.env.TEMPO_SURFACE = "invite-beta";
@@ -96,6 +98,8 @@ async function afterAccessExpires(
     globalThis.fetch = Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        if (path === "/api/auth/sessions/current" && status !== 200)
+          return Response.json({ statusCode: status }, { status });
         if (path === "/api/auth/sessions/current")
           return account ? Response.json({ user }) : Response.json({}, { status: 401 });
         if (path.endsWith("/account_gate")) return Response.json(account);
@@ -128,6 +132,9 @@ async function afterAccessExpires(
         now += ms;
       },
       rotations: () => refreshed,
+      setStatus: (next) => {
+        status = next;
+      },
       setAccount: (state) => {
         account = state;
       },
@@ -256,4 +263,23 @@ test("a missing page keeps the renewed session for the next visit", () =>
     advance(31000);
     expect((await visit("/today")).headers.get("x-middleware-next")).toBe("1");
     expect(rotations()).toBe(1);
+  }));
+
+test("an outage denies access without rotating, while revocation ends the session", () =>
+  afterAccessExpires(async ({ visit, jar, rotations, setAccount, setStatus }) => {
+    const probe = () => visit("/api/auth/insforge/refresh", "POST");
+    jar.set("insforge_access_token", crypto.randomUUID());
+    for (const status of [500, 502, 503]) {
+      setStatus(status);
+      const response = await probe();
+      expect(response.status).toBe(403);
+      expect(response.headers.has("x-tempo-session-ended")).toBe(false);
+      expect(rotations()).toBe(0);
+    }
+    setStatus(200);
+    setAccount({ ...gate, approval_status: "revoked" });
+    const denied = await probe();
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("x-tempo-session-ended")).toBe("1");
+    expect(denied.cookies.getAll()).toHaveLength(0);
   }));

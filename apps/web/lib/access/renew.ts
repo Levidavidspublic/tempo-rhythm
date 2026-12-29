@@ -8,6 +8,7 @@ import {
 } from "@insforge/sdk/ssr";
 import type { NextRequest, NextResponse } from "next/server";
 import { betaAccess, type BetaIdentity } from "../insforge/beta-admission";
+import { accessRejected } from "../insforge/server-session";
 import { sameOriginSignOut } from "../surface";
 import { keyed } from "./db";
 
@@ -116,6 +117,7 @@ export async function sessionForRequest(
           renewed((response) => persist(response.cookies, token, nextEnd));
         return checked(identity);
       }
+      if (!accessRejected(request)) return null;
     }
     const reading = request.method === "GET" || request.method === "HEAD";
     const site = request.headers.get("sec-fetch-site");

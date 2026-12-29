@@ -102,7 +102,9 @@ export default function getInsforgeClient() {
   if (!client) return null;
 
   const token = readAccessCookie();
-  client.setAccessToken(isCurrentAccessToken(token) ? token : null);
+  // Keep the SDK on the authenticated path even with a skewed local clock.
+  // The fetch wrapper checks expiry and the server authorizes each request.
+  client.setAccessToken(token);
   return client;
 }
 
