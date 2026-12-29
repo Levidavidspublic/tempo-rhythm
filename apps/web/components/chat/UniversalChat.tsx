@@ -6,11 +6,10 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
-import { DeviceDictation } from "../coach/voice/DeviceDictation";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { talkOf } from "@/lib/ai/dose";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -47,6 +46,10 @@ import {
   useStopReadingOnLeave,
 } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
+
+const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
+  ? lazy(() => import("../coach/voice/DeviceDictation").then(module => ({ default: module.DeviceDictation })))
+  : null;
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
 
@@ -834,9 +837,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setError(null);
     if (!busy) setPhase("");
   }
-  const flag = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE;
-  const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried &&
-    flag === "1";
+  const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
       <CoachThread
@@ -844,11 +845,15 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           ...coach,
           tools: (...args) => <>
             {coach.tools(...args)}
-            {dictate && <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
-              draft={input} append={value => {
-                editDraft(value);
-                coach.show("");
-              }} />}
+            {dictate && DeviceDictation && (
+              <Suspense fallback={null}>
+                <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
+                  draft={input} append={value => {
+                    editDraft(value);
+                    coach.show("");
+                  }} />
+              </Suspense>
+            )}
           </>,
         }}
         stopForHelp={stopForHelp}
