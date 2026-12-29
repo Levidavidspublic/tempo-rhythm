@@ -1,4 +1,4 @@
-import { build, file } from "bun";
+import { spawnSync, file } from "bun";
 import { expect, test } from "bun:test";
 import { LINES } from "./ai/dose-lines";
 import { doseReply } from "./ai/dose";
@@ -84,16 +84,8 @@ test("desktop accepts only a port and forbids redirects", () => {
 // This exercises the actual turn coordinator with an invented transcript, never a microphone.
 test("browser voice preview keeps draft text visible and stops playback", async () => {
   const { launchChrome } = await import("../../../tests/unit/launch-chrome");
-  const result = await build({
-    entrypoints: [import.meta.path],
-    target: "browser",
-    define: { "process.env": '{"NODE_ENV":"production"}' },
-    plugins: [{
-      name: "voice-fixture",
-      setup(build) {
-        build.onLoad({ filter: /voice-device\.test\.ts$/ }, () => ({
-          loader: "tsx",
-          contents: `
+  // Keep dependency resolution independent of other browser suites in this Bun process.
+  const fixture = `
             import {createRoot} from "react-dom/client";
             import {NoticeOwner} from "./first-words-client";
             import {DeviceVoice} from "../components/coach/voice/DeviceVoice";
@@ -110,12 +102,24 @@ test("browser voice preview keeps draft text visible and stops playback", async 
             const root = createRoot(document.querySelector("main"));
             root.render(<NoticeOwner.Provider value="example">
               <DeviceVoice draft="Where can I start?" earlier={[]} />
-            </NoticeOwner.Provider>);`,
-        }));
-      },
-    }],
-  });
-  if (!result.success) throw new Error(result.logs.join("\n"));
+            </NoticeOwner.Provider>);`;
+  const result = spawnSync([process.execPath, "-e", String.raw`
+    const contents = await Bun.stdin.text();
+    const bundle = await Bun.build({
+      entrypoints: ["./voice-device.test.ts"],
+      target: "browser",
+      define: { "process.env": '{"NODE_ENV":"production"}' },
+      plugins: [{
+        name: "voice-fixture",
+        setup(build) {
+          build.onLoad({ filter: /voice-device\.test\.ts$/ }, () => ({ loader: "tsx", contents }));
+        },
+      }],
+    });
+    if (!bundle.success) throw Error(bundle.logs.join("\n"));
+    await Bun.write(Bun.stdout, bundle.outputs[0]);
+  `], { cwd: import.meta.dir, stdin: Buffer.from(fixture) });
+  if (!result.success) throw Error(result.stderr.toString());
   const browser = await launchChrome({ args: ["--no-sandbox"] });
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -143,7 +147,7 @@ test("browser voice preview keeps draft text visible and stops playback", async 
     const flow = await file(import.meta.dir + "/../components/flow/flow.css").text();
     await page.addStyleTag({ content: flow.replace(/^@import .*$/gm, "") });
     await page.addStyleTag({ content: "*{box-sizing:border-box} .tf[data-tempo-flow]{display:block} .coach-space{background:var(--tp-paper);padding:var(--tp-space-4)}button{font:inherit}" });
-    await page.addScriptTag({ content: await result.outputs[0].text(), type: "module" });
+    await page.addScriptTag({ content: result.stdout.toString(), type: "module" });
     await page.getByText("Enable preview").click();
     await page.getByText("Hands free").click();
     await page.getByText(/Audio unavailable/).waitFor();
