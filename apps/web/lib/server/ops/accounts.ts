@@ -19,7 +19,7 @@ function catalog(env: Provider["env"], imports: unknown) {
   const apps: unknown = JSON.parse(env.TEMPO_EXECUTOR_APPS || "{}");
   if (!record(apps)) throw Error();
   const saved = record(imports) ? imports : {};
-  return Object.entries({ ...saved, ...apps }).map(([key, value]) => {
+  return Object.entries({ ...apps, ...saved }).map(([key, value]) => {
     const app = record(value) ? value.app : value;
     const publicServer = record(value) && value.publicServer === true;
     if (typeof app !== "string" || !/^app_[a-zA-Z0-9_-]+$/.test(app))
@@ -37,6 +37,8 @@ function catalog(env: Provider["env"], imports: unknown) {
       path,
       mcp,
       app,
+      personal: mcp && Object.hasOwn(saved, key) &&
+        !Object.values(apps).some((item) => (record(item) ? item.app : item) === app),
       publicServer,
       slot: path + "/accounts/user/service",
     };
@@ -229,7 +231,7 @@ export async function accounts(
     }
     if (remove) {
       if (entry.publicServer) {
-        if (!record(state.imports) || !Object.hasOwn(state.imports, entry.key))
+        if (!entry.personal)
           throw Error();
         const result = await request(entry.path, "DELETE");
         if (result.app !== entry.app) throw Error();

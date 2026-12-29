@@ -101,6 +101,7 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
   return {
     run: (u: string, a: Input) => accounts(u, a, db, { env, send, resolve }),
     calls,
+    env,
     users,
   };
 }
@@ -291,4 +292,17 @@ test("MCP imports accept only standard endpoint paths", async () => {
   for (const path of ["/s/example/mcp", "/mcp%2Fexample", "/example"]) {
     await expect(run("alice", { op: "import", service: "https://tools.example.net" + path })).rejects.toThrow();
   }
+});
+
+test("a later catalog entry leaves the personal app selected until removal", async () => {
+  const { run, env } = await fake();
+  const service = "https://tools.example.net/mcp";
+  const add = { op: "import", service };
+  await run("alice", { ...add, ...(await run("alice", add)) });
+  env.TEMPO_EXECUTOR_APPS = JSON.stringify({ [service]: "app_shared" });
+  const list = async () => (await run("alice", { op: "list" })).services!;
+  expect((await list())[0].accounts[0].id).toBe("app_public");
+  const remove = { op: "disconnect", service, account: "app_public" };
+  await run("alice", { ...remove, ...(await run("alice", remove)) });
+  expect((await list())[0].publicServer).toBe(false);
 });
