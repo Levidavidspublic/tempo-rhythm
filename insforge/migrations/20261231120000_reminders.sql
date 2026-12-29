@@ -60,7 +60,8 @@ begin
     join public.profiles p on p.user_id=g.user_id and p.onboarded_at is not null
     where g.user_id=o.user_id and g.approval_status='approved' and coalesce(g.is_active,true) and g.deleted_at is null)
    and exists(select from public.part_reminders p where p.user_id=o.user_id and due<=stamp)
-   order by (select min(due) from public.part_reminders where user_id=o.user_id),o.user_id for update skip locked loop
+   -- The concurrent coach tick can hold this row without handling any reminders.
+   order by o.user_id for update loop
    u:=s.user_id;
    wall:=to_timestamp(stamp/1000.0) at time zone s.timezone;
    update public.part_reminders set due=null,state=case when state='waiting' then 'expired' else state end

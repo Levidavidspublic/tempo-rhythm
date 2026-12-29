@@ -41,6 +41,7 @@ export const steps: AreaStep[] = [{
       const result = await tick(now);
       expect(result.status).toBe(200);
       expect(result.data.ok).toBe(true);
+      if (attempt === 0) expect(await rows`select id from part_reminder_log where user_id=${user.id}`).toHaveLength(1);
     }
     expect(await rows`select id from part_reminder_log where user_id=${user.id}`).toHaveLength(1);
     await flow("notifications");
