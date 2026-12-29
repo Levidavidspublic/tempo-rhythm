@@ -272,6 +272,9 @@ function JobList() {
                     </div>
                   )}
                   {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
+                  {status === "paused" && job.pauseReason?.startsWith("Your key: ") && (
+                    <Button onClick={() => act("resume_tempo")}>Use Tempo this time</Button>
+                  )}
                   {(status === "stopped" || status === "paused") && (
                     <Button onClick={() => act("resume")}>
                       {job.deferred ? "Review plan" : "Resume"}

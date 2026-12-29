@@ -1,3 +1,4 @@
+import { answerRequest, KeyFailure } from "../../../ai/job-provider";
 import "../../../ai/fakes/jobs";
 import { mergeJob, planJob, workStep } from "../../../harness/coach";
 import { fail, reason } from "../../../insforge/flow/contract";
@@ -8,6 +9,7 @@ import { type AreaHandler, flowSql } from "./proposals";
 export const jobs: AreaHandler = async ({ u, op, input, db }) => {
   // Underscore operations are private to the authenticated scheduler.
   if (op.startsWith("_")) return fail("validation");
+  if (op === "resume_tempo") return flowSql(db, "answer_settings", u, op, { id: input.id, version: input.version });
   if (op === "start" && input.room !== undefined) return startTeam(db, u, input);
   const args = op === "start" ? await planJob(db, u, input) : input;
   return flowSql(db, "flow_jobs", u, op, args);
@@ -34,6 +36,7 @@ async function advance(db: Rpc, work: TeamWork) {
     message = "I couldn’t save the draft for review. Your answers are saved.";
     await flowSql(db, "flow_jobs", owner, "_finish", { id, lease, body: review.body });
   } catch (error) {
+    if (error instanceof KeyFailure) message = "Your key: " + error.message;
     // A concurrent stop invalidates this lease, including after a resume.
     if (reason(error) === "stale") return;
     try {
@@ -59,6 +62,7 @@ export async function jobsTick(now: number, db: Rpc = rpc): Promise<void> {
     "_claim",
     { now }
   );
-  const results = await Promise.allSettled((work as TeamWork[]).map((item) => advance(db, item)));
+  const results = await Promise.allSettled((work as TeamWork[]).map((item) =>
+    answerRequest.run({ tempo: false, work: { id: item.id, lease: item.lease } }, () => advance(db, item))));
   if (results.some((r) => r.status === "rejected")) fail("unavailable");
 }

@@ -93,7 +93,7 @@ export type ChatDeps = {
 };
 
 /** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
-export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
+export type SavedChatTurn = SavedTurn & { provider?: string; artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
   id: string;
@@ -234,7 +234,17 @@ async function openChat(
   if (!chat || typeof chat !== "object") return null;
   const archived = chat.archived_at;
   const turns: SavedChatTurn[] = parseSavedTurns(chat.messages);
-  if (withExtras) await addExtras(u, id, turns, deps);
+  if (withExtras) {
+    await addExtras(u, id, turns, deps);
+    if (turns.some(turn => turn.byok)) {
+      const providers = await deps.db("answer_settings", { u, op: "history", a: { id } })
+        .then(out => out.providers as Record<string, string> | undefined, () => undefined);
+      for (const turn of turns) {
+        const name = providers?.[turn.id];
+        if (turn.byok && typeof name === "string") turn.provider = name;
+      }
+    }
+  }
   return {
     id,
     title: typeof chat.title === "string" ? chat.title : "",

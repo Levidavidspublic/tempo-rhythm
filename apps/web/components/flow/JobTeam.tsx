@@ -267,6 +267,9 @@ export function JobTeam({
                   Yes, do this step
                 </Button>
               )}
+              {open && !asking && part.status === "paused" && part.pauseReason?.startsWith("Your key: ") && (
+                <Button onClick={(e) => press(e, "resume_tempo", part)}>Use Tempo this time</Button>
+              )}
               {open && !asking && ["stopped", "paused"].includes(part.status) && (
                 <Button onClick={(e) => press(e, "resume", part)}>{`Resume ${name}`}</Button>
               )}
@@ -290,6 +293,9 @@ export function JobTeam({
           </Button>
           <Button onClick={(e) => press(e, "stop", job)}>Not now</Button>
         </div>
+      )}
+      {status === "paused" && job.pauseReason?.startsWith("Your key: ") && (
+        <Button onClick={(e) => press(e, "resume_tempo", job)}>Use Tempo this time</Button>
       )}
       {(status === "paused" || (status === "stopped" && job.deferred)) && (
         <Button onClick={(e) => press(e, "resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>

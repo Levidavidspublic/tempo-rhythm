@@ -294,7 +294,9 @@ export function CoachThread({
                       <span>
                         {[
                           turn.sources?.length ? "Used sources" : "",
-                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model) : turn.meta && effort[turn.meta.intensity],
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
                           turn.meta?.byok && "your key",
                         ].filter(Boolean).join(" · ")}
                       </span>

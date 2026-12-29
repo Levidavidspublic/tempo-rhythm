@@ -447,7 +447,7 @@ export function toTurns(raw: unknown): Turn[] {
       content: turn.content,
       meta:
         turn.role === "assistant" && isIntensity(turn.intensity)
-          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok }
+          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
           : undefined,
       ...(sources.length ? { sources } : {}),
       ...(extra && parseArtifact(extra.artifact)

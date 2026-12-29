@@ -4,7 +4,7 @@ import { answerName, available, type Choice, type Choices, type Job } from "./an
 import { baseUrlFor, ByokError, checkAddress, open, sendTo, serverKey, type StoredKey } from "./byok";
 import { ProviderError, type Endpoint, type ProviderDeps } from "./provider";
 
-export const answerRequest = new AsyncLocalStorage<{ tempo: boolean; label?: string }>();
+export const answerRequest = new AsyncLocalStorage<{ tempo: boolean; label?: string; work?: { id: string; lease: string } }>();
 
 export class KeyFailure extends Error {
   readonly code = "own_key";
@@ -34,7 +34,8 @@ export async function savedEndpoint(db: Rpc, env: ProviderDeps["env"], u: string
 }
 
 export async function choiceFor(db: Rpc, u: string, job: Job) {
-  const { choices } = await db("answer_settings", { u, op: "list", a: {} });
+  const work = job === "agents" ? answerRequest.getStore()?.work : undefined;
+  const { choices } = await db("answer_settings", { u, op: work ? "claim_choice" : "list", a: work ?? {} });
   if (!choices || typeof choices !== "object") throw new Error("Settings unavailable");
   return (choices as Choices)[job];
 }
