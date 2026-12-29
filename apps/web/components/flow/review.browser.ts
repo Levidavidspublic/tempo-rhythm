@@ -210,9 +210,10 @@ scenario("title edits are dirty until Save page or an inline toggle succeeds", "
 scenario("Santiago's skipped midnight keeps the month and block counts usable", "/settings/preferences", async (page) => {
   const zone = page.locator("[name=zone]");
   await zone.fill("America/Santiago");
-  await zone.locator("xpath=ancestor::form").getByRole("button", { name: "Save" }).click();
-  await page.locator(".saved").waitFor();
-  await page.locator("fieldset:not([disabled])").first().waitFor();
+  await zone.blur();
+  await page.locator("[data-setting]").filter({ has: zone }).getByText("Saved", { exact: true }).waitFor();
+  await page.locator('.content > fieldset[aria-busy="false"]').waitFor();
+  expect(await zone.inputValue()).toBe("America/Santiago");
   const date = page.locator('input[type="date"]');
   const month = async () => {
     await page.evaluate(() => window.reviewFixture.open("/calendar"));
