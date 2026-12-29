@@ -15,17 +15,27 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
     page.setDefaultTimeout(4000);
-    let mismatch = true;
+    let access: "wrong owner" | "stale" | "denied" | "pending" | "allowed" = "wrong owner";
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
     const unexpected: string[] = [];
-    await page.route("**/*", route => {
+    await page.route("**/*", async route => {
       const request = route.request();
       if (request.url() === "https://voice.invalid/") {
         return route.fulfill({ contentType: "text/html", body: "<main></main>" });
       }
       if (request.url() === "https://voice.invalid/api/flow/coach") {
-        const { op, version, owner } = request.postDataJSON();
-        if (op === "first_words" && owner === "example") {
-          return route.fulfill({ json: { owner: mismatch ? "other" : owner, version, allowed: true } });
+        const body = request.postDataJSON();
+        const { op, version, owner } = body;
+        if (request.method() === "POST" && Object.keys(body).sort().join() === "op,owner,version" &&
+          op === "first_words" && owner === "example") {
+          const mode = access;
+          if (mode === "pending") await pending;
+          return route.fulfill({ json: {
+            owner: mode === "wrong owner" ? "other" : owner,
+            version: mode === "stale" ? "previous" : version,
+            allowed: mode !== "denied",
+          } });
         }
       }
       unexpected.push(request.method());
@@ -37,10 +47,26 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     const status = page.getByRole("status");
     const state = () => page.evaluate(() => (window as unknown as Host).probe.state());
     const result = (final: boolean) => page.evaluate(done => (window as unknown as Host).probe.result(done), final);
+    for (const mode of ["wrong owner", "stale", "denied"] as const) {
+      access = mode;
+      const response = page.waitForResponse("**/api/flow/coach");
+      await button.press("Space");
+      await response;
+      await status.filter({ hasText: "Voice access is unavailable" }).waitFor();
+      expect((await state()).starts).toBe(0);
+    }
+    access = "pending";
+    const checking = page.waitForRequest("**/api/flow/coach");
     await button.press("Space");
-    await status.filter({ hasText: "Voice access is unavailable" }).waitFor();
-    expect((await state()).starts).toBe(0);
-    mismatch = false;
+    await checking;
+    await status.filter({ hasText: "Checking voice access" }).waitFor();
+    await page.getByRole("button", { name: "Cancel dictation" }).press("Enter");
+    await status.filter({ hasText: "draft is unchanged" }).waitFor();
+    const late = page.waitForResponse("**/api/flow/coach");
+    release();
+    await (await late).finished();
+    expect(await state()).toEqual({ starts: 0, draft: "Keep this line.\n" });
+    access = "allowed";
     await button.press("Enter");
     await status.filter({ hasText: "Listening" }).waitFor();
     await result(false);
