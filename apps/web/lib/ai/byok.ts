@@ -294,7 +294,8 @@ export function userEndpointResolver(
     if (!userId) return null;
     const out = await db("ai_key", { u: userId, op: "resolve", a: { model } });
     const k = out.key as StoredKey | null | undefined;
-    if (!k?.sealed) return null;
+    if (k == null) return null;
+    if (!k.sealed) throw Error("Unavailable");
     const apiKey = await open(await serverKey(env), userId, k.id, k.sealed);
     const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
     if (k.provider !== "custom") return endpoint;

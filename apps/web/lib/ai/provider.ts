@@ -120,6 +120,8 @@ export type ProviderDeps = {
   env: Record<string, string | undefined>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   sleep: (ms: number) => Promise<void>;
+  prepare?: (init: RequestInit) => Promise<RequestInit>;
+  reserved?: boolean;
   /** BYOK lookup (P04). Returns the user's own endpoint for this model, or null. */
   resolveUserEndpoint?: (userId: string, model: string) => Promise<Endpoint | null>;
 };
@@ -228,14 +230,23 @@ async function postOnce(
   try {
     // Tempo's own keys always go through deps.fetch, where the budget guard counts them.
     const send = (ep.byok && ep.send) || deps.fetch;
-    const res = await send(`${ep.baseUrl}${path}`, {
+    // Direct live calls (including unpriced embeddings) have no reservation.
+    if (!ep.byok && !deps.reserved && BUILTIN_PROVIDERS.some(
+      p => p.provider === ep.provider && process.env[p.keyName] === ep.apiKey
+    )) {
+      const { accessRpc } = await import("../access/db");
+      const policy = await accessRpc("ai_budget", { op: "enabled", a: {} });
+      if (policy.enabled !== false) throw new ProviderError("no_provider");
+    }
+    const init: RequestInit = {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
       body: JSON.stringify(body),
       signal: ctrl.signal,
       redirect: "error",
       cache: "no-store",
-    });
+    };
+    const res = await send(`${ep.baseUrl}${path}`, deps.prepare ? await deps.prepare(init) : init);
     if (!res.ok) {
       if (picture) {
         void res.body?.cancel().catch(() => {});
@@ -291,7 +302,7 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
   if (typeof content !== "string") throw new ProviderError("bad_response");
   const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
   // Half a count is no count: the budget then charges all that was set aside.
-  const counted = Number.isFinite(tin) && Number.isFinite(tout);
+  const counted = Number.isSafeInteger(tin) && tin > 0 && Number.isSafeInteger(tout) && tout >= 0;
   return {
     text: content.slice(0, MAX_ANSWER_CHARS),
     tokensIn: counted ? tin : 0,

@@ -1,6 +1,6 @@
-// Daily budget guard and usage ledger for Tempo model calls (TRD §4.2).
+// Site period and daily budget guard and usage ledger for Tempo model calls (TRD §4.2).
 // Every op calls `chatWithBudget`, never `chat` directly:
-// built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
+// Without a configured period, TEMPO_AI_DAILY_BUDGET_USD (default 5) still applies.
 // BYOK calls are recorded at cost 0 and never blocked.
 import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
@@ -23,8 +23,8 @@ export const DEFAULT_DAILY_BUDGET_USD = 5;
 
 export class BudgetError extends Error {
   readonly code = "budget" as const;
-  constructor() {
-    super(BUDGET_USED_UP);
+  constructor(period = false) {
+    super(period ? "Coach is resting. Nothing is lost. Lists, reminders, focus, calm and crisis help still work." : BUDGET_USED_UP);
     this.name = "BudgetError";
   }
 }
@@ -42,7 +42,8 @@ export type UsageRow = {
 };
 
 /** `ok: false` means there is no room left today, on the site or for an agent account. `hold` is the money set aside. */
-export type Room = { ok: boolean; hold: string | null };
+export type Room = { ok: boolean; hold: string | null; period?: boolean };
+type Site = { app: string; cap: number; maximum?: number; feature?: string };
 export type Ledger = {
   /** The offline budget proof has a synthetic account as well as a synthetic balance. */
   readReceipt?: (u: string) => Promise<Record<string, unknown>>;
@@ -50,11 +51,28 @@ export type Ledger = {
   /** `estimate` is for the fake model: check the agent account's own limit and record, in one step. */
   record(row: UsageRow, extra?: { hold?: string | null; estimate?: number }): Promise<{ ok: boolean } | void>;
   /** Checks the site's limit (`cap`) and an agent account's own, and sets the money aside, in one step for both. */
-  reserve?(userId: string, usd: number, site: { app: string; cap: number }): Promise<Room>;
+  reserve?(userId: string, usd: number, site: Site): Promise<Room>;
   release?(hold: string): Promise<void>;
 };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+// Only the server sees push targets. The persistent notices are also in the admin view.
+export async function budgetRpc(db: Rpc, op: string, a: Record<string, unknown>) {
+  const { alerts, ...result } = await db("ai_budget", { op, a });
+  if (Array.isArray(alerts) && alerts.length) {
+    const { tellAdmins } = await import("../access/session");
+    await Promise.all(alerts.map(alert => tellAdmins(alert, db)));
+  }
+  return result;
+}
+
+/** Integer nanodollars per token. Avoid the daily ledger's four-place rounding on small answers. */
+function priced(model: string, input: number, output: number) {
+  const p = priceFor(model);
+  if (!p.known || !p.inPer1k || !p.outPer1k) return undefined;
+  return (input * Math.round(p.inPer1k * 1e6) + output * Math.round(p.outPer1k * 1e6)) / 1e9;
+}
 
 /** The ledger backed by the `ai_budget` database function (service role only). */
 export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agentSession): Ledger {
@@ -69,30 +87,28 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
       const usd = Number(out.usd);
       return Number.isFinite(usd) ? usd : 0;
     },
-    async reserve(userId, usd, { app, cap }) {
-      const out = await db("ai_budget", { op: "reserve", a: { user_id: userId, usd, app, cap, ...(await visit()) } });
+    async reserve(userId, usd, { app, cap, maximum, feature }) {
+      const out = await budgetRpc(db, "reserve", { user_id: userId, usd, app, cap, maximum, feature, ...(await visit()) });
       const hold = typeof out.hold === "string" ? out.hold : null;
-      return { ok: out.ok === true && hold !== null, hold };
+      return { ok: out.ok === true && hold !== null, hold, period: out.period === true };
     },
     async release(hold) {
-      await db("ai_budget", { op: "release", a: { hold } });
+      await budgetRpc(db, "release", { hold });
     },
     async record(row, extra = {}) {
-      const out = await db("ai_budget", {
-        op: "record",
-        a: {
-          user_id: row.userId ?? "",
-          app: row.app,
-          provider: row.provider,
-          model: row.model,
-          tokens_in: row.tokensIn,
-          tokens_out: row.tokensOut,
-          cost_usd: row.costUsd,
-          byok: row.byok,
-          price_known: row.priceKnown,
-          ...(extra.hold && { hold: extra.hold }),
-          ...(extra.estimate !== undefined && { estimate: extra.estimate, ...(await visit()) }),
-        },
+      const out = await budgetRpc(db, "record", {
+        user_id: row.userId ?? "",
+        app: row.app,
+        provider: row.provider,
+        model: row.model,
+        tokens_in: row.tokensIn,
+        tokens_out: row.tokensOut,
+        cost_usd: row.costUsd,
+        exact_usd: row.tokensIn > 0 ? priced(row.model, row.tokensIn, row.tokensOut) : undefined,
+        byok: row.byok,
+        price_known: row.priceKnown,
+        ...(extra.hold && { hold: extra.hold }),
+        ...(extra.estimate !== undefined && { estimate: extra.estimate, ...(await visit()) }),
       });
       return { ok: out.ok !== false };
     },
@@ -125,6 +141,8 @@ export type BudgetOptions = {
   ledger: Ledger;
   deps?: ProviderDeps;
   app?: string;
+  feature?: string;
+  ownOnly?: boolean;
   /** Only for a job. */
   keepsMedicine?: true;
   /** Told of a mark the moment the model gives it. The error itself comes after the usage is written. */
@@ -148,7 +166,7 @@ function neverSent(error: unknown): boolean {
  * One question can be sent more than once: again after a timeout, or to the next provider. So the money is set aside
  * here, for each time, just before it goes out. A refused one is never sent.
  */
-function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number) {
+function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: string, usd: number, feature: string) {
   const cap = dailyCapUsd(deps.env);
   const state: { refused: unknown; hold: string | null } = { refused: null, hold: null };
   async function free() {
@@ -163,8 +181,17 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
     state.hold = null;
     try {
       if (ledger.reserve) {
-        const room = await ledger.reserve(userId, usd, { app, cap });
-        if (!room.ok) throw new BudgetError();
+        // Measure the final wire body after clock refresh on every attempt.
+        // The catalog price is for DeepInfra only. No fallback tariff for another provider.
+        const wire = String(init.body);
+        const body = JSON.parse(wire);
+        // A small compressed picture can still use the full guide image allowance.
+        const pictures = body.messages.filter((m: { content: unknown }) => Array.isArray(m.content)).length;
+        const maximum = url.startsWith("https://api.deepinfra.com/") &&
+          Number.isSafeInteger(body.max_tokens) && body.max_tokens > 0
+          ? priced(body.model, Buffer.byteLength(wire) + pictures * 3000, body.max_tokens) : undefined;
+        const room = await ledger.reserve(userId, usd, { app, cap, maximum, feature });
+        if (!room.ok || !room.hold) throw new BudgetError(room.period);
         state.hold = room.hold;
       } else if ((await ledger.spentToday(app)) + usd > cap) throw new BudgetError();
     } catch (error) {
@@ -240,12 +267,13 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     return unmarked(await chat(withRule(input), deps));
   }
   const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
+  if ((options.ownOnly && !own) || (own && !own.byok)) throw new ProviderError("no_provider");
   const most = estimateUsd(input, model);
-  const paid = own ? null : payFirst(deps, options.ledger, input.userId, app, most);
+  const paid = own ? null : payFirst(deps, options.ledger, input.userId, app, most, options.feature ?? "coach");
   let out: ChatOutput;
   try {
     // The own key is resolved once, so the guard and the call agree on it.
-    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
+    out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send, reserved: !!options.ledger.reserve }) });
   } catch (error) {
     if (paid?.state.refused) throw paid.state.refused;
     throw error;
