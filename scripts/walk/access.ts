@@ -672,6 +672,13 @@ async function main() {
 		await step("signed out everywhere", agent, async () => {
 			const old = (await tokenOf(agent))!;
 			assert((await reads(old)).length > 0);
+			admin.once("dialog", async (dialog) => {
+				assert.equal(dialog.message(), "Sign this agent account out on every device?");
+				await dialog.dismiss();
+			});
+			await card.getByRole("button", { name: "Sign out everywhere" }).click();
+			assert((await reads(old)).length > 0);
+			admin.once("dialog", (dialog) => dialog.accept());
 			await card.getByRole("button", { name: "Sign out everywhere" }).click();
 			await admin.getByRole("status").filter({ hasText: "Signed out everywhere" }).waitFor();
 			await closed(agent, robot);
