@@ -2399,7 +2399,23 @@
   padding: 8px;
   box-shadow: none;
 }
-@media (max-width: 760px) {
+@media (min-width: 390px) and (max-width: 760px) {
+  .tf[data-tempo-flow][data-screen="calendar"] .cal-tools {
+    grid-template-columns: minmax(0, 1fr) 48px 48px 86px 72px;
+    gap: 2px 0;
+  }
+  .tf[data-tempo-flow][data-screen="calendar"] .cal-tools .cal-views {
+    display: grid;
+    grid-template-columns: 48px 1fr 1fr 48px;
+    padding: 2px 0;
+  }
+  .tf[data-tempo-flow][data-screen="calendar"] .cal-tools .cal-views button { padding-inline: 0; min-width: 48px; }
+  .tf[data-tempo-flow][data-screen="calendar"] .cal-tools :is(.cal-unplanned, .help-link) {
+    padding: 0 2px;
+    line-height: 1.15;
+  }
+}
+@media (max-width: 389px) {
   .tf[data-tempo-flow][data-screen="calendar"] .content:has(.cal) { padding: 12px 8px; }
   .tf[data-tempo-flow][data-screen="calendar"] .cal-tools {
     grid-template-columns: minmax(0, 1fr) 48px 48px auto auto;
