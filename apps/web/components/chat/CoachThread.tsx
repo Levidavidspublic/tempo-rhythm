@@ -1,7 +1,8 @@
+import { talkOf } from "@/lib/ai/dose";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -14,13 +15,26 @@ import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
+export function VoiceUnavailable() {
+  return <output>Voice is unavailable. You can still type.</output>;
+}
+
+const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
+  ? lazy(() => import("../coach/voice/DeviceVoice").then(
+      module => ({ default: module.DeviceVoice }),
+      () => ({ default: VoiceUnavailable }),
+    ))
+  : null;
+
 export type CoachTools = {
   storageKey: string;
+  stepHelp?: ReactNode;
   mock: boolean;
   text: string;
   write: (text: string, fromMessage?: boolean) => void;
   panel: string;
   show: (panel: string) => void;
+  showMessages: () => void;
   toggle: (panel: string) => void;
   tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
@@ -55,6 +69,7 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const voice = !!DeviceVoice && !mock && !busy && !props.uploading && !props.help && !inlineHelp;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -127,6 +142,7 @@ export function CoachThread({
   function send() {
     box.current?.focus();
     following.current = true;
+    coach.showMessages();
     onSend();
   }
   const [conflict, setConflict] = useState(false);
@@ -186,6 +202,7 @@ export function CoachThread({
           {!busy && phase && retryable && (
             <Button onClick={() => {
               box.current?.focus();
+              coach.showMessages();
               onSend();
             }}>Try again</Button>
           )}
@@ -201,6 +218,8 @@ export function CoachThread({
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement && `Coach: ${announcement}`}
       </span>
+      {/* Keep the size container stable inside the workspace fieldset. */}
+      {!props.help && !inlineHelp && coach.stepHelp}
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
@@ -219,6 +238,7 @@ export function CoachThread({
               disabled={busy || props.uploading}
               onClick={() => {
                 following.current = true;
+                coach.showMessages();
                 props.onNew();
               }}
             >
@@ -250,6 +270,15 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
+            {panel === "voice" && voice && DeviceVoice && (
+              <Suspense fallback={null}>
+                <DeviceVoice
+                  key={JSON.stringify([coach.storageKey, last?.id])}
+                  draft={input}
+                  earlier={talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words}
+                />
+              </Suspense>
+            )}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -269,6 +298,9 @@ export function CoachThread({
               <div className="stack">
                 {!mock && (
                   <>
+                    {voice && <Button className="text" style={{ fontSize: "1.125rem" }} onClick={() => show("voice")}>
+                      Voice preview
+                    </Button>}
                     <Button
                       onClick={() => file.current?.click()}
                       disabled={busy || props.uploading}
