@@ -194,6 +194,8 @@ begin
       values(u,'sign-in',repeat('a',64),'fixture',1,1);
     insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
       values(u,repeat('a',64),'fixture1',2);
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Garden","purpose":"Plan","layout":"stack","blocks":[{"kind":"number","source":"open","settings":{"limit":5}}]}',1,1);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;

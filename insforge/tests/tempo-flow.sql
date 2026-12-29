@@ -30,6 +30,7 @@ declare
     $q$flow_write_time_block('create',gen_random_uuid(),null,'2026-03-08','Denied',0,5,0,300000,'task')$q$,
     'flow_stamp()',
     -- Wave base: server-only functions. No signed-in or anonymous caller may run them.
+    $q$flow_dashboards(gen_random_uuid(),'list','{}')$q$,
     $q$flow_today(gen_random_uuid(),'list','{}')$q$,
     $q$flow_capture(gen_random_uuid(),'list','{}')$q$,
     $q$flow_pages(gen_random_uuid(),'list','{}')$q$,
