@@ -29,6 +29,7 @@ export function ConnectedAccounts() {
     if (pending) confirmation.current?.focus();
   }, [pending]);
   const [busy, lock] = useState(false);
+  const [retry, setRetry] = useState(false);
   const [notice, say] = useState("");
   const [titles, show] = useState<string[]>([]);
   useEffect(() => {
@@ -60,6 +61,12 @@ export function ConnectedAccounts() {
       if (result.url) {
         if (new URL(result.url).protocol !== "https:") throw Error();
         location.assign(result.url);
+        return;
+      }
+      if (command.op === "signOut" && result.revoked !== undefined) {
+        setRetry(!result.revoked);
+        setData({ signIn: true });
+        if (result.revoked) say("Signed out of account management.");
         return;
       }
       if (command.op === "call") {
@@ -309,6 +316,19 @@ export function ConnectedAccounts() {
           ) : null}
         </div>
       </fieldset>
+      {retry && (
+        <div role="alert">
+          Disconnected here. Remove Tempo in Executor to revoke its grant.
+          <Button
+            type="button"
+            size="touch"
+            disabled={busy || !!pending}
+            onClick={() => void run({ op: "signOut" }, "Sign out of account management?")}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       <output>{busy ? "Working…" : notice}</output>
       {!!titles.length && (
         <ul>

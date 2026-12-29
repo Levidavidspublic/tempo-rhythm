@@ -202,9 +202,9 @@ export function executor(u: string, db: Rpc, provider = live, accounts = false) 
       clearTimeout(timer);
     }
   }
-  async function cleanup(first?: unknown) {
+  async function cleanup(first?: unknown, retry = false) {
     const work = async () => {
-      const { rows } = await db("executor_cleanup", { op: "claim", a: { first } });
+      const { rows } = await db("executor_cleanup", { op: "claim", a: { first, ...(retry && accounts ? { retryUser: u } : {}) } });
       if (!Array.isArray(rows)) return false;
       const done = await Promise.all(rows.slice(0, 3).map(async (row) => {
         try {

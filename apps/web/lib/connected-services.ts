@@ -18,6 +18,7 @@ export type Service = {
 export type AccountResult = {
   services?: Service[];
   signIn?: boolean;
+  revoked?: boolean;
   url?: string;
   challenge?: string;
   information?: string[];

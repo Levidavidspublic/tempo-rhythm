@@ -55,7 +55,11 @@ export async function accounts(
     db("connected_accounts", { u, op, a: fields });
   if (a.op === "start") return client.start();
   const state = await store(a.op === "signOut" ? "signout_status" : "read");
-  if (typeof state.id !== "string") return { signIn: true };
+  if (typeof state.id !== "string") {
+    if (a.op === "signOut" && typeof state.retired === "string")
+      return { revoked: await client.cleanup(state.retired, true) };
+    return { signIn: true };
+  }
   const id = state.id;
   async function approval(details: unknown[]) {
     const challenge =
@@ -72,8 +76,7 @@ export async function accounts(
   if (a.op === "signOut") {
     const pending = await approval([]);
     if (pending) return pending;
-    await client.disconnect();
-    return {};
+    return client.disconnect();
   }
   const entries = catalog(env, state.imports);
   return client.api(async (request, activeId) => {

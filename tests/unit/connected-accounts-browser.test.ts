@@ -550,3 +550,22 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
     expect(changes).toEqual([fern, mint, "remove fern"]);
   } finally { await page.close(); }
 }, 20000);
+
+test("sign-out keeps the warning until retry confirms revocation", async () => {
+  let attempts = 0;
+  const page = await mount(390, async command => {
+    if (command.op === "list") return { services: [] };
+    if (command.op !== "signOut") throw Error();
+    if (!attempts && !command.challenge) return { challenge: "one" };
+    return { revoked: ++attempts === 2 };
+  });
+  try {
+    await button(page, "Sign out of account management").click();
+    await button(page, "Yes, allow once").click();
+    await page.getByText("Disconnected here. Remove Tempo in Executor to revoke its grant.").waitFor();
+    await button(page, "Try again").click();
+    await page.getByText("Signed out of account management.").waitFor();
+    expect(await page.getByRole("alert").count()).toBe(0);
+    expect(attempts).toBe(2);
+  } finally { await page.close(); }
+});

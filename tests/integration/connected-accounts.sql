@@ -23,6 +23,7 @@ $$;
 \ir ../../insforge/migrations/20261228170000_connected-accounts.sql
 \ir ../../insforge/migrations/20261229015500_account-reconnect.sql
 
+\ir ../../insforge/migrations/20261230140200_account-retry.sql
 \set browser_setup true
 \ir ../../insforge/tests/connected-accounts.sql
 rollback;

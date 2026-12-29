@@ -38,7 +38,7 @@ for (const status of [200, 503, null]) {
         throw Error();
       }
       if (name !== "connected_accounts" || u !== user) throw Error();
-      if (op === "signout_status") return { id };
+      if (op === "signout_status") return actions.includes("disconnect") ? { retired } : { id };
       if (op === "prepare" && fields.id === id) digest = fields.digest;
       else if (op === "approve" && digest && fields.id === id && digest === fields.digest)
         actions.push("approve");
@@ -59,11 +59,18 @@ for (const status of [200, 503, null]) {
     const { challenge } = await run({ op: "signOut" });
     expect(challenge).toBeString();
     expect(actions).toEqual([]);
-    await run({ op: "signOut", challenge });
+    expect(await run({ op: "signOut", challenge })).toEqual({ revoked: status === 200 });
     expect(actions).toEqual([
       "approve", "disconnect", "claim this grant",
       ...(status ? ["revoke", "revoke"] : []),
       ...(status === 200 ? ["finish"] : []),
     ]);
+    if (status !== 200) {
+      const first = actions.length;
+      expect(await run({ op: "signOut" })).toEqual({ revoked: false });
+      expect(actions.slice(first)).toEqual([
+        "claim this grant", ...(status ? ["revoke", "revoke"] : []),
+      ]);
+    }
   });
 }
