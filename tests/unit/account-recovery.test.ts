@@ -42,6 +42,8 @@ function personalStore(address: string) {
   const user = crypto.randomUUID();
   let id = crypto.randomUUID();
   let saved = [address];
+  let linked = ["Garden", "Books"];
+  let approval: string | undefined;
   function query(sql: string) {
     if (!socket || !/^\/tmp\/tempo-accounts\.[a-zA-Z0-9]{8}$/.test(socket)) throw Error();
     const result = spawnSync(
@@ -59,6 +61,7 @@ function personalStore(address: string) {
   }
   function reconnect() {
     id = crypto.randomUUID();
+    approval = undefined;
     if (socket) {
       const grant = { hash: crypto.randomUUID(), pending: "stub", subject: user, sealed: "stub" };
       for (const op of ["start", "consume", "commit"]) rpc(op, grant);
@@ -68,12 +71,39 @@ function personalStore(address: string) {
     query(
       `insert into auth.users(id) values ('${user}'); insert into account_gate(user_id) values ('${user}');`
     );
+    // This table belongs only to the disposable provider stub. Tempo stores the grant separately.
+    query(`create table if not exists stub_executor_links (
+      owner_id uuid, account_name text, primary key(owner_id, account_name));
+      insert into stub_executor_links values ('${user}', 'Garden'), ('${user}', 'Books');`);
     reconnect();
     rpc("import", { url: address, entry: { app: "app_mint", publicServer: false } });
     rpc("reauth", { before: "stub" });
   }
   return {
     reconnect,
+    accounts(): string[] {
+      if (!socket) return linked;
+      return JSON.parse(
+        query(`select coalesce(json_agg(account_name order by account_name desc), '[]')
+        from stub_executor_links where owner_id='${user}';`)
+      );
+    },
+    disconnect(name: string) {
+      if (name !== "Books" && name !== "Garden") throw Error();
+      if (socket)
+        query(`delete from stub_executor_links where owner_id='${user}'
+        and account_name='${name}';`);
+      linked = linked.filter((item) => item !== name);
+    },
+    prepare(digest: string) {
+      if (socket) rpc("prepare", { digest });
+      else approval = digest;
+    },
+    approve(digest: string) {
+      if (socket) rpc("approve", { digest });
+      else if (approval !== digest) throw Error();
+      approval = undefined;
+    },
     read: (): string[] => (socket ? Object.keys(rpc("read").imports) : saved),
     add(url: string) {
       if (socket) rpc("import", { url, entry: { app: "app_leaf", publicServer: false } });
@@ -150,7 +180,12 @@ for (const width of [390, 768, 1440]) {
         }
         return manage(request);
       });
-      let pending: { challenge: string; revision: string } | undefined;
+      function names(key: string) {
+        if (key === leaf) return ["Seeds"];
+        if (hub === "ContextForge") return ["Woods"];
+        const accounts = store.accounts();
+        return changes.includes("rotate") ? accounts.toReversed() : accounts;
+      }
       await page.exposeFunction("localExecutor", (command: Record<string, unknown>) => {
         if (expired[hub]) throw Error();
         const keys = stores[hub].read();
@@ -160,32 +195,32 @@ for (const width of [390, 768, 1440]) {
               key,
               name: key === leaf ? "Leaf" : hub === "Executor" ? "Mint" : "Fern",
               permissions: "Ask before each call",
-              accounts: (key === leaf
-                ? ["Seeds"]
-                : hub === "Executor"
-                  ? ["Garden", "Books"]
-                  : ["Woods"]
-              ).map((name) => ({ name, id: name, lastUsed: null })),
+              accounts: names(key).map((name) => ({ name, id: name, lastUsed: null })),
             })),
           };
         }
-        // Only the invented address on this hub may be added, once per approval.
-        if (
-          hub !== "Executor" ||
-          command.op !== "import" ||
-          command.service !== leaf ||
-          keys.includes(leaf)
-        )
-          throw Error();
+        if (hub !== "Executor") throw Error();
+        const account = command.account;
+        const adding = command.op === "import" && command.service === leaf && !keys.includes(leaf);
+        const removing =
+          command.op === "disconnect" &&
+          command.service === address &&
+          keys.includes(address) &&
+          typeof account === "string" &&
+          store.accounts().includes(account);
+        if (!adding && !removing) throw Error();
+        const challenge = command.challenge ?? crypto.randomUUID();
+        const digest = JSON.stringify([revision, command.op, command.service, account, challenge]);
         if (!command.challenge) {
-          pending = { challenge: crypto.randomUUID(), revision };
-          return { challenge: pending.challenge };
+          store.prepare(digest);
+          return { challenge };
         }
-        if (pending?.revision !== revision || command.challenge !== pending.challenge)
-          throw Error();
-        pending = undefined;
-        store.add(leaf);
-        revision = crypto.randomUUID();
+        store.approve(digest);
+        if (removing) store.disconnect(account);
+        else {
+          store.add(leaf);
+          revision = crypto.randomUUID();
+        }
         return {};
       });
       await page.clock.install();
@@ -194,7 +229,7 @@ for (const width of [390, 768, 1440]) {
       await page.clock.fastForward(16000);
       await page.getByText(/Couldn’t load your hub/).waitFor();
       await button(page, "Reload hub").press("Enter");
-      await page.waitForSelector('button:focus');
+      await page.waitForSelector("button:focus");
       expect(await focused(page, "Reload hub")).toBe(true);
       await button(page, "Reload hub").press("Enter");
       await page.getByText(/Access expired/).waitFor();
@@ -222,6 +257,10 @@ for (const width of [390, 768, 1440]) {
       await confirm("Reconnect Executor");
       await page.getByText("Books").waitFor();
       expect(await page.getByRole("article").count()).toBe(2);
+      expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
+        "Garden",
+        "Books",
+      ]);
       const remove = `Remove server ${address}`;
       await button(page, remove).press("Enter");
       await page.getByRole("dialog").waitFor();
@@ -269,6 +308,26 @@ for (const width of [390, 768, 1440]) {
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
         await page.screenshot({ path: `/tmp/bc7list${width}.png`, fullPage: true });
+      expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
+        "Books",
+        "Garden",
+      ]);
+      const books = page.getByRole("article").filter({ hasText: "Books" });
+      await books.getByRole("button", { name: "Disconnect" }).press("Enter");
+      await page.waitForSelector('[role="alert"]:focus');
+      expect(await page.getByRole("alert").textContent()).toContain("Mint · Books");
+      await page.keyboard.press("Tab");
+      expect(await focused(page, "Yes, allow once")).toBe(true);
+      await page.keyboard.press("Space");
+      await page.getByText("Account disconnected.").waitFor();
+      await books.waitFor({ state: "detached" });
+      expect(store.accounts()).toEqual(["Garden"]);
+      expect(alternate.accounts()).toEqual(["Garden", "Books"]);
+      await confirm("Renew access");
+      await page.getByText("Access renewed.").waitFor();
+      await page.getByText("Garden").waitFor();
+      expect(await page.getByRole("article").count()).toBe(1);
+      expect(store.read()).toEqual([address]);
       revision = crypto.randomUUID();
       await confirm(remove);
       await page.getByText(/Couldn’t confirm the change/).waitFor();
@@ -321,6 +380,7 @@ for (const width of [390, 768, 1440]) {
         "reconnect",
         "forget",
         "switch",
+        "rotate",
         "forget",
         "reconnect",
         "rotate",
