@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useRef, useMemo, useState, type ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -21,7 +21,9 @@ import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
 import { relationships } from "./relationships";
-import { domainStep } from "./domainCoach";
+import { Help } from "@/components/coach-crisis/Help";
+import { aboutMinutes } from "@/lib/ai/coach-stuck";
+import { coachGuard, domainStep } from "./domainCoach";
 import { Button, Empty, Select, To, useFlow } from "./ui";
 // The wave 3 areas' own styles. The wave 1 ones load from flow.css.
 import "./areas/rooms.css";
@@ -178,68 +180,148 @@ function RelatedSearch() {
 function Connections() {
   const { rows } = useFlow();
   const index = useMemo(() => relationships(rows), [rows]);
-  const [selected, select] = useState("");
-  const record = index.records.get(selected) ?? index.records.values().next().value;
+  const [trail, visit] = useState<string[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const path = trail.filter((key) => index.records.has(key));
+  const record = index.records.get(path.at(-1) ?? "") ?? index.records.values().next().value;
   if (!record) return null;
+  const previous = index.records.get(path.at(-2) ?? "");
   const items = Object.fromEntries(
     Array.from(index.records, ([key, item]) => [key, item.title + " · " + item.kind])
   );
+  function navigate(next: string[]) {
+    visit(next);
+    requestAnimationFrame(() => heading.current?.focus());
+  }
   const matches = index.related(record.key);
+  const page = matches.find(({ item, direct }) => direct && item.kind !== "task")?.item;
   return (
     <>
       <Select
         label="Start with"
         items={items}
         value={record.key}
-        onChange={(event) => select(event.target.value)}
+        onChange={(event) => visit([event.target.value])}
       />
+      <h3 ref={heading} tabIndex={-1} dir="auto">
+        {record.title}
+      </h3>
+      {previous && (
+        <Button className="link" onClick={() => navigate(path.slice(0, -1))}>
+          Back to <bdi>{previous.title}</bdi>
+        </Button>
+      )}
       <Neighbours
-        key={record.key + ":" + matches.some(({ item }) => item.kind !== "task")}
+        key={record.key}
         matches={matches}
-        openTask={!!record.open}
+        follow={(key) => navigate([...(path.length ? path : [record.key]), key].slice(-30))}
       />
+      {record.open && (
+        <LocalStep key={JSON.stringify([record.key, page?.key])} task={record} page={page} />
+      )}
     </>
   );
 }
 
-function Neighbours({
-  matches,
-  openTask,
-}: {
-  matches: ReturnType<ReturnType<typeof relationships>["related"]>;
-  openTask: boolean;
-}) {
+type Match = ReturnType<ReturnType<typeof relationships>["related"]>[number];
+
+function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: string) => void }) {
   const [limit, show] = useState(5);
-  const [step, setStep] = useState("");
-  const linkedPage = matches.some(({ item }) => item.kind !== "task");
+  const [direct, restrict] = useState(false);
+  const indirect = matches.some((match) => !match.direct);
+  const visible = indirect && direct ? matches.filter((match) => match.direct) : matches;
   return (
     <>
-      {!matches.length && <p>No connections here yet. Try linking a page with [[Page title]].</p>}
-      {matches.slice(0, limit).map(({ item, reason }) => (
+      {indirect && (
+        <Button
+          aria-pressed={direct}
+          onClick={() => {
+            restrict(!direct);
+            show(5);
+          }}
+        >
+          Direct links only
+        </Button>
+      )}
+      <output style={{ display: "block" }}>
+        {visible.length
+          ? `Showing ${Math.min(limit, visible.length)} of ${visible.length} related ${visible.length === 1 ? "item" : "items"}`
+          : "No connections here yet. Try linking a page with [[Page title]]."}
+      </output>
+      {visible.slice(0, limit).map(({ item, reason }) => (
         <div className="line" key={item.key}>
           <span dir="auto">{reason}</span>
+          <Button className="link" onClick={() => follow(item.key)}>
+            Explore <bdi>{item.title}</bdi>
+          </Button>
           {item.screen && (
-            <To className="link" screen={item.screen} id={item.id}>
-              <bdi>{item.title}</bdi>
+            <To
+              className="link"
+              screen={item.screen}
+              id={item.id}
+              aria-label={`Open ${item.kind} ${item.title}`}
+            >
+              Open {item.kind}
             </To>
           )}
         </div>
       ))}
-      {matches.length > limit && (
+      {visible.length > limit && (
         <Button onClick={() => show(limit + 5)}>More related items</Button>
       )}
-      {openTask && (
-        <>
-          <Button
-            onClick={async () => {
-              const answer = await domainStep(linkedPage);
-              setStep(answer.firstStep);
-            }}
-          >
-            Local coach preview
-          </Button>
-          {step && <output style={{ display: "block", marginBlock: 8 }}>{step}</output>}
-        </>
+    </>
+  );
+}
+
+function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }) {
+  const [state, set] = useState<"idle" | "busy" | "help" | "medicine" | "error" | "done">("idle");
+  const [answer, save] = useState("");
+  const guard = useMemo(() => {
+    const taskGuard = coachGuard(task.title, task.text);
+    return taskGuard === "ready" && page?.title ? coachGuard(page.title) : taskGuard;
+  }, [task.title, task.text, page?.title]);
+  if (guard === "help" || state === "help") return <Help />;
+  if (guard === "medicine" || state === "medicine")
+    return (
+      <output style={{ display: "block" }}>
+        Local coach steps are unavailable for medicine questions.
+      </output>
+    );
+  const target = page ?? task;
+  async function preview() {
+    if (state === "busy") return;
+    if (state === "done") {
+      set("idle");
+      return;
+    }
+    set("busy");
+    try {
+      const result = await domainStep(!!page);
+      save(result.firstStep + " " + aboutMinutes(result.minutes));
+      set("done");
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      set(code === "help" || code === "medicine" ? code : "error");
+    }
+  }
+  return (
+    <>
+      <Button onClick={preview} aria-busy={state === "busy"}>
+        {state === "done"
+          ? "Hide coach step"
+          : state === "error"
+            ? "Retry local coach"
+            : "Local coach preview"}
+      </Button>
+      <output style={{ display: "block", marginBlock: 8 }}>
+        {state === "busy" && "Preparing a step…"}
+        {state === "error" && "Could not prepare a step."}
+        {state === "done" && answer}
+      </output>
+      {state === "done" && target.screen && (
+        <To screen={target.screen} id={target.id} className="link">
+          Open <bdi>{target.title}</bdi>
+        </To>
       )}
     </>
   );
