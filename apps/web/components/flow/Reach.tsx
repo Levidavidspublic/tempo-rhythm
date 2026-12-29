@@ -53,6 +53,8 @@ function useReach(today = false) {
           change: { timezone: zone },
         }));
       if (mine !== turn.current) return;
+      if (!Array.isArray(items) || items.some(item => !item || !Object.hasOwn(said, item.kind)))
+        return fail("unavailable");
       setReach({ items: items.filter(i => !reminderBatch(i) || (today && ScheduledReminders)), settings });
       setLost(false);
     } catch {
@@ -246,11 +248,17 @@ function Newest({
 
 export function Reminders() {
   const { rows, answers, answer, cal, day, go } = useFlow();
-  const { reach, load } = useReach(true);
+  const { reach, lost, load } = useReach(true);
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
   const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
     <>
+      {lost && (
+        <div role="alert" className="line">
+          <span className="grow">Could not show the messages. The rest is here.</span>
+          <Button onClick={() => void load()}>Try again</Button>
+        </div>
+      )}
       <Newest reach={reach} load={load} />
       {rows.nags.map((n) => {
         const phrase = n.phrases?.find((p) => p.status === "accepted");
