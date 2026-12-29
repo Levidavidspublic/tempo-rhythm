@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Help, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
-import { HelpFirst } from "@/components/flow/JobTeam";
 import { usePlannerText } from "@/components/flow/Pages";
 import { Button, useFlow } from "@/components/flow/ui";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -14,7 +13,13 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
   const { uid, client, day, run, create, remove, mock } = useFlow();
   const draft = usePlannerText(plan ? "calm-plan" : "calm-evening", "", "", empty);
   const gate = useHelpGate();
-  const [warning, alert] = useState<Warning | null>(null);
+  // The field pair and the folded line have distinct dismissal keys.
+  const lineGate = useHelpGate();
+  const [warning, alert] = useState<{
+    hint?: string;
+    separate: Warning | null;
+    joined: Warning | null;
+  } | null>(null);
   const [words, write] = useState<Words>({ ...empty, ...draft.fields });
   const [step, move] = useState(plan || words.yes ? 2 : 0);
   const [loading, wait] = useState(plan);
@@ -29,9 +34,9 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
   function check(next: Words) {
     const separate = gate.read(next.no, [next.yes], next.yes);
     // A phrase can continue across a line break or into the second field.
-    const joined = gate.read([next.yes, next.no].join(" ").replace(/\s+/g, " ").trim());
+    const joined = lineGate.read([next.yes, next.no].join(" ").replace(/\s+/g, " ").trim());
     const risk = separate && !separate.hint ? separate : joined ?? separate;
-    alert(risk);
+    alert(risk && { hint: risk.hint, separate, joined });
     onHelp(!!risk);
     return risk;
   }
@@ -74,6 +79,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
         ref={key === "yes" ? first : undefined}
         value={words[key]} onChange={event => {
           gate.reset();
+          lineGate.reset();
           const next = { ...words, [key]: event.target.value };
           write(next);
           if (!check(next)) draft.change(next);
@@ -102,8 +108,10 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
 
   return <>
     {failed && <p role="alert">Your earlier plan could not open. Check Notes. Saving here makes a new copy.</p>}
-    {warning && <div ref={help}><Help hint={warning.hint} close={warning.hint ? () => {
-      gate.close(warning);
+    {warning && <div ref={help}><Help typing hint={warning.hint} close={warning.hint ? () => {
+      gate.close(warning.separate);
+      lineGate.close(warning.joined);
+      draft.change(words);
       alert(null);
       onHelp(false);
       first.current?.focus();
@@ -112,9 +120,10 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
       <output>Saved in Notes.</output>
       <Button onClick={undo}>Undo save</Button>
       <Button onClick={() => receipt("")}>Edit a copy</Button>
-    </> : <HelpFirst>
+    </> : (
       <form className="calm-form" onSubmit={event => {
         event.preventDefault();
+        // Recheck both forms here. A second submit gate cannot share Close.
         if (check(words)) return;
         const body = plan ? planBody(words.yes, words.no) : words.yes;
         let id = "";
@@ -134,7 +143,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
           {!plan && <Button onClick={() => move(3)}>Finish without saving</Button>}
         </>}
       </form>
-    </HelpFirst>}
+    )}
     {plan && !warning && (words.yes.trim() || words.no.trim()) &&
       <Button onClick={() => { if (!check(words)) { show(true); sheet.current?.showModal(); } }}>Show my plan</Button>}
     <dialog ref={sheet} aria-label={planTitle} onClose={() => show(false)}>
