@@ -117,7 +117,22 @@ export async function accounts(
         record(requirements) &&
         !Object.keys(requirements).length &&
         (!app.accounts || (Array.isArray(declared) && !declared.length));
-      await store("import", { id, url, entry: { app: app.id, publicServer } });
+      const entry = { app: app.id, publicServer };
+      try {
+        await store("import", { id, url, entry });
+      } catch (error) {
+        // The write may have committed even if the reply was lost.
+        const current = await store("read");
+        if (current.id !== id || !record(current.imports)) throw error;
+        const saved = current.imports[url];
+        if (record(saved) && saved.app === app.id) return {};
+        if (!Object.values(current.imports).some((item) => record(item) && item.app === app.id)
+          && !entries.some((item) => item.app === app.id)) {
+          const removed = await request("/apps/" + app.id, "DELETE");
+          if (removed.app !== app.id) throw Error();
+        }
+        throw error;
+      }
       return {};
     }
     async function linked(entry: (typeof entries)[number]) {

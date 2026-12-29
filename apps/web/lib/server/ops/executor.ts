@@ -298,6 +298,8 @@ export function executor(u: string, db: Rpc, provider = live, accounts = false) 
         headers: { authorization: "Bearer " + tokens.accessToken, ...(body ? { "content-type": "application/json" } : {}) },
         body: body && JSON.stringify(body),
       });
+      if (method === "DELETE" && response.status === 404 && /^\/apps\/app_[\w-]+$/.test(path))
+        return { app: path.slice("/apps/".length) };
       if (!response.ok) throw Error("Executor unavailable");
       return response.json();
     }, id);

@@ -29,6 +29,8 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
   const owned = new Map<string, Set<string>>();
   const callers = new Map<string, string>();
   const calls: Input[] = [];
+  const failures = new Set<string>();
+  const apps = new Set<string>();
   for (const u of users) {
     const accessToken = crypto.randomUUID();
     callers.set("Bearer " + accessToken, u);
@@ -36,6 +38,7 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
     rows.set(u, {
       id: crypto.randomUUID(),
       used: {},
+      imports: {},
       sealed: await encryptSecret(
         key,
         JSON.stringify({ resource, tokens: { accessToken } }),
@@ -49,7 +52,9 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
     const fields = a as Input;
     if (op === "read") return row;
     if (fields.id !== row.id) throw Error();
+    if (failures.delete(String(op))) throw Error();
     if (op === "import") row.imports = { [String(fields.url)]: fields.entry };
+    if (failures.delete(op + "-reply")) throw Error();
     if (op === "forget") row.imports = {};
     if (op === "prepare") row.digest = fields.digest;
     if (op === "approve") {
@@ -63,13 +68,17 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
   async function send(url: string, init?: RequestInit) {
     const u = callers.get(new Headers(init?.headers).get("authorization")!)!;
     const ids = owned.get(u)!;
-    if (url.endsWith("/apps/import"))
+    if (url.endsWith("/apps/import")) {
+      apps.add("app_public");
       return Response.json({
         id: "app_public",
         requirements: { accounts: {} },
       });
-    if (url.endsWith("/apps/app_public") && init?.method === "DELETE")
+    }
+    if (url.endsWith("/apps/app_public") && init?.method === "DELETE") {
+      if (!apps.delete("app_public")) return new Response(null, { status: 404 });
       return Response.json({ app: "app_public" });
+    }
     if (url.endsWith("/connections"))
       return Response.json({
         url: "https://executor.example.org/org/executor/connections/con_one",
@@ -103,6 +112,8 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
     calls,
     env,
     rows,
+    failures,
+    apps,
     users,
   };
 }
@@ -309,7 +320,8 @@ test("a later catalog entry leaves the personal app selected until removal", asy
 });
 
 test("removing an authenticated import leaves accounts intact and drops the server", async () => {
-  const { run, rows } = await fake();
+  const { run, rows, apps } = await fake();
+  apps.add("app_public");
   const service = "https://tools.example.net/mcp";
   rows.get("alice")!.imports = { [service]: { app: "app_public", publicServer: false } };
   const remove = { op: "removeServer", service };
@@ -319,4 +331,24 @@ test("removing an authenticated import leaves accounts intact and drops the serv
   await run("alice", { ...remove, ...(await run("alice", remove)) });
   expect((await list()).find(s => s.key === service)).toBeUndefined();
   expect((await list())[0].accounts).toHaveLength(2);
+});
+
+test("recover a failed save, a lost reply and an interrupted removal", async () => {
+  const { run, failures, apps } = await fake();
+  const service = "https://tools.example.net/mcp";
+  const approve = async (op: string) => {
+    const command = { op, service };
+    return run("alice", { ...command, ...(await run("alice", command)) });
+  };
+  failures.add("import");
+  await expect(approve("import")).rejects.toThrow();
+  expect(apps.size).toBe(0);
+  failures.add("import-reply");
+  await approve("import");
+  expect(apps.size).toBe(1);
+  failures.add("forget");
+  await expect(approve("removeServer")).rejects.toThrow();
+  expect(apps.size).toBe(0);
+  await approve("removeServer");
+  expect((await run("alice", { op: "list" })).services!.some(s => s.key === service)).toBe(false);
 });
