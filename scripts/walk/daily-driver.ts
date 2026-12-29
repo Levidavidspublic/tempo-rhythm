@@ -49,3 +49,24 @@ daily.push({
     assert(plan.n > 0 && plan.n <= 3);
   },
 });
+
+daily.push({
+  name: "one saved step then back",
+  async run({ flow, rows, user, page, button }) {
+    await rows`update tasks set checklist='[{"id":"00000000-0000-4000-8000-000000000033","text":"Pick a brush","completed":false}]'
+      where user_id=${user.id} and title='Studio 1'`;
+    await flow("today");
+    await button("I’m overwhelmed").click();
+    await expect(page.getByRole("dialog")).toContainText("Pick a brush");
+    await expect(page.getByRole("dialog")).not.toContainText("Studio 2");
+    const step = page.locator("[data-one-step]");
+    await expect(step).toBeVisible();
+    assert(await step.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }));
+    await inspect(page, "one");
+    await button("Close").click();
+    assert.equal((await rows`select id from tasks where user_id=${user.id} and title like 'Studio %' and deleted_at is null`).length, 6);
+  },
+});
