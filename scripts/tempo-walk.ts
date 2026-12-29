@@ -15,6 +15,8 @@ import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
+import { VERSION } from "../apps/web/lib/first-words";
+import { firstWordsStore } from "../apps/web/lib/server/first-words";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
@@ -243,6 +245,12 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 	});
 	const [config] = await db`show data_directory`;
 	assert.equal(config.data_directory, cluster + "/data");
+	// Direct chat steps run in this process, outside the local web server.
+	// Read the same notice receipt the browser created, including the account gate.
+	firstWordsStore.read = async (uid) => {
+		const [row] = await db`select public.first_words(${uid}::uuid, 'read', ${VERSION}) as receipt`;
+		return row.receipt;
+	};
 	const users = new Map<
 		string,
 		{ id: string; email: string; emailVerified: boolean }
