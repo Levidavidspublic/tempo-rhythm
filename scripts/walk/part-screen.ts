@@ -85,11 +85,13 @@ if (process.argv.includes("--real-tab")) {
         if (await evaluate(expression)) return;
         await Bun.sleep(100);
       }
-      console.log(await evaluate("JSON.stringify([location.href,document.title,document.body?.innerText])"));
+      console.log(await evaluate("JSON.stringify([document.hidden,document.querySelector('video')?.readyState,document.body?.innerText])"));
       assert.fail(expression);
     }
     const button = (name: string) => `[...document.querySelectorAll("button")].find(b => b.textContent === "${name}" && !b.disabled)`;
     await until(`!!${button("Share a window")}`);
+    await until("document.readyState === 'complete' && document.hasFocus() && !document.hidden");
+    await Bun.sleep(1000);
     await evaluate(`${button("Share a window")}.click()`);
     await until(`!!${button("Stop sharing")} && !!${button("Take in 5 seconds")}`);
     await Bun.sleep(300);
