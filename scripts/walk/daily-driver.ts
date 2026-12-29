@@ -117,3 +117,25 @@ daily.push({
     await expect(page.getByRole("dialog").locator('input[name="title"]')).toHaveValue("Studio 1");
   },
 });
+
+daily.push({
+  name: "read the call sheet and save its answer",
+  async run({ flow, rows, user, page, button }) {
+    await flow("tasks");
+    await button("Studio 4").click();
+    await button("Prepare a call").click();
+    await expect(page.getByRole("dialog")).toContainText("Bring paper");
+    await page.evaluate(() => {
+      Object.defineProperty(speechSynthesis, "speak", { configurable: true, value: (u: SpeechSynthesisUtterance) => {
+        document.body.dataset.spoken = u.text;
+        u.onend?.(new SpeechSynthesisEvent("end", { utterance: u }));
+      } });
+    });
+    await button("Read aloud").click();
+    await expect(page.locator("body")).toHaveAttribute("data-spoken", /Studio 4/);
+    await page.getByLabel("Answer", { exact: true }).fill("ביום שני");
+    await inspect(page, "call");
+    await button("Save call notes").click();
+    await expect.poll(async () => (await rows`select id from notes where user_id=${user.id} and body like '%ביום שני%'`).length).toBe(1);
+  },
+});
