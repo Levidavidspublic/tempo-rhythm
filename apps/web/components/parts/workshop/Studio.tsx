@@ -1,6 +1,6 @@
 "use client";
-import { useState, useEffect } from "react";
-import { HelpFirst } from "../../flow/JobTeam";
+import { useContext, useState, useEffect } from "react";
+import { Drafts } from "../../flow/Pages";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import type { Data } from "../../../lib/dashboards/data";
 import { move, type Saved } from "../../../lib/dashboards/definition";
@@ -8,6 +8,8 @@ import { labels } from "../../../lib/dashboards/words";
 import { callFlow } from "../../../lib/insforge/flow/operations";
 import {
   formats,
+  line,
+  previewSchema,
   example,
   preview,
   change,
@@ -32,8 +34,13 @@ async function request<T>(op: string, args: object = {}): Promise<T> {
   return response.json();
 }
 export function Studio({ data, library = example }: { data: Data; library?: ArtifactLibrary }) {
-  const [format, choose] = useState<Format>("Page");
-  const [words, type] = useState("");
+  const drafts = useContext(Drafts);
+  const scope = (id?: string) => "workshop:" + (id ?? "new");
+  const initial = drafts?.pages.get(scope());
+  const [format, choose] = useState<Format>(
+    () => formats.find((f) => f === initial?.title) ?? "Page"
+  );
+  const [words, type] = useState(initial?.body ?? "");
   const [pages, list] = useState<Entry[]>([]);
   const [page, set] = useState<RecordPage>();
   const [busy, wait] = useState(false);
@@ -45,11 +52,35 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
     new Date(Date.now() + 604800000).toISOString().slice(0, 10)
   );
   const gate = useHelpGate();
-  const warning = gate.read(words);
+  // Use one dismissal for both typing and submitting the exact same draft.
+  const warning = gate.read("", [words], words);
+  const [confirmed, confirmDraft] = useState<string>();
+  const paperGate = useHelpGate();
+  function draft(body: string, kind = format) {
+    type(body);
+    if (!drafts) return;
+    const key = scope(page?.id);
+    if (body)
+      drafts.pages.set(key, {
+        body,
+        title: kind,
+        inline: "",
+        base: { title: "", body: "" },
+      });
+    else drafts.pages.delete(key);
+    drafts.flush();
+  }
+  function open(next?: RecordPage) {
+    gate.reset();
+    confirmDraft(undefined);
+    paperGate.reset();
+    set(next);
+    type(drafts?.pages.get(scope(next?.id))?.body ?? "");
+  }
   const sheet = page?.versions.at(-1);
   const view = sheet && preview(sheet, data);
   const shown = snapshot ?? view;
-  const danger = shown && gate.read([shown.title, ...shown.lines].join("\n"));
+  const danger = shown && paperGate.read([shown.title, ...shown.lines].join("\n"));
   useEffect(() => {
     request<{ pages: Entry[] }>("list").then(
       (r) => list((old) => (old.length ? old : r.pages)),
@@ -70,7 +101,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
       wait(false);
     }
   }
-  function write(next: Sheet, mode: "edit" | "copy" | "undo" = "edit") {
+  function write(next: Sheet, mode: "submit" | "edit" | "copy" | "undo" = "edit") {
     void act(async () => {
       const copy = mode === "copy";
       const saved = await request<RecordPage>("save", {
@@ -81,24 +112,48 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
       remember(
         copy ? [] : mode === "undo" ? history.slice(0, -1) : sheet ? [...history, sheet] : []
       );
-      set(saved);
+      if (mode === "submit") {
+        draft("");
+        const result = preview(next, data);
+        const prompt = paperGate.read([result.title, ...result.lines].join("\n"));
+        // Carry the person's Close through this save only, never dismiss a clear warning.
+        if (confirmed === words && prompt?.hint) paperGate.close(prompt);
+        confirmDraft(undefined);
+        gate.reset();
+      }
+      if (copy) open(saved);
+      else set(saved);
       list((old) => [{ id: saved.id, title: next.title }, ...old.filter((p) => p.id !== saved.id)]);
       say("Saved · Version " + saved.versions.length);
-      type("");
       showLink("");
       freeze(undefined);
     });
   }
   function submit() {
+    if (warning || busy) return;
+    const lines = words.split(/\r?\n/);
+    const bad = lines.findIndex((s) => s.trim() && !line.safeParse(s).success);
+    if (bad >= 0) {
+      say(
+        "Line " +
+          (bad + 1) +
+          " needs plain text. Remove links, code or tabs and keep it under 241 characters."
+      );
+      return;
+    }
+    if (sheet && lines.length > 1) {
+      say("Line 2 starts another change. Save one line at a time.");
+      return;
+    }
     try {
-      write(sheet ? change(sheet, words) : library.propose(format, words));
+      write(sheet ? change(sheet, words) : library.propose(format, words), "submit");
     } catch {
       say(
-        "Use plain words without links or code. Keep each line under 241 characters and use up to 24 lines."
+        "Check the line number and title. Use up to 24 lines and a title of 60 characters or less."
       );
     }
   }
-  const canEdit = !busy && !words;
+
   return (
     <section className="wk" aria-label="Workshop" aria-busy={busy}>
       <header>
@@ -117,76 +172,86 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
           ))}
         </svg>
       </header>
-      {warning && (
-        <Help
-          typing
-          hint={warning.hint}
-          close={warning.hint ? () => gate.close(warning) : undefined}
-        />
+      {!snapshot && (!danger || warning) && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          {!sheet && (
+            <>
+              <h2>What would you like to make?</h2>
+              <label>
+                Choose a kind
+                <select
+                  value={format}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const kind = e.target.value as Format;
+                    choose(kind);
+                    draft(words, kind);
+                  }}
+                >
+                  {formats.map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          <label>
+            <bdi>{sheet ? "What would you like to change?" : "Your words"}</bdi>
+            <textarea
+              name="goal"
+              dir="auto"
+              rows={sheet ? 2 : 4}
+              disabled={busy}
+              value={words}
+              onChange={(e) => {
+                confirmDraft(undefined);
+                gate.reset();
+                draft(e.target.value);
+              }}
+              placeholder={
+                sheet
+                  ? "Add tea for Saturday"
+                  : format === "Page"
+                    ? "Show my week and energy\nCall my sister before her visit"
+                    : "A title, then one line for each part"
+              }
+            />
+          </label>
+          {warning && (
+            <Help
+              typing
+              hint={warning.hint}
+              close={
+                warning.hint
+                  ? () => {
+                      confirmDraft(words);
+                      gate.close(warning);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          <p dir="ltr">
+            {sheet
+              ? "Try “Add milk”, “Change 1 to Tea”, “Rename Visit” or “Remove last”." +
+                (sheet.format === "Page" ? " Try “Show goals”." : "")
+              : format === "Page"
+                ? "Ask for your week, energy, today, calendar or goals. Put a reminder on the next line."
+                : "Start with a title. Use one line for each part." +
+                  (/Table|Comparison/.test(format) ? " Separate columns with |." : "")}
+          </p>
+          <button type="submit" className="wkMain" disabled={busy || !words.trim() || !!warning}>
+            {sheet ? "Save change" : "Make and save"}
+          </button>
+        </form>
       )}
-      {!snapshot && !danger && (
-        <HelpFirst>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit();
-            }}
-          >
-            {!sheet && (
-              <>
-                <h2>What would you like to make?</h2>
-                <label>
-                  Choose a kind
-                  <select
-                    value={format}
-                    disabled={busy}
-                    onChange={(e) => choose(e.target.value as Format)}
-                  >
-                    {formats.map((f) => (
-                      <option key={f}>{f}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-            <label>
-              <bdi>{sheet ? "What would you like to change?" : "Your words"}</bdi>
-              <textarea
-                name="goal"
-                dir="auto"
-                rows={sheet ? 2 : 4}
-                disabled={busy}
-                value={words}
-                onChange={(e) => {
-                  gate.reset();
-                  type(e.target.value);
-                }}
-                placeholder={
-                  sheet
-                    ? "Add tea for Saturday"
-                    : format === "Page"
-                      ? "Show my week and energy\nCall my sister before her visit"
-                      : "A title, then one line for each part"
-                }
-              />
-            </label>
-            <p dir="ltr">
-              {sheet
-                ? "Try “Add milk”, “Change 1 to Tea”, “Rename Visit” or “Remove last”." +
-                  (sheet.format === "Page" ? " Try “Show goals”." : "")
-                : format === "Page"
-                  ? "Ask for your week, energy, today, calendar or goals. Put a reminder on the next line."
-                  : "Start with a title. Use one line for each part." +
-                    (/Table|Comparison/.test(format) ? " Separate columns with |." : "")}
-            </p>
-            <button type="submit" className="wkMain" disabled={busy || !words.trim() || !!warning}>
-              {sheet ? "Save change" : "Make and save"}
-            </button>
-          </form>
-        </HelpFirst>
-      )}
-      <output>{message}</output>
-      {!warning && canEdit && (
+      <output>{!warning && message}</output>
+      {!warning && !busy && (
         <>
           {!page && pages.length > 0 && (
             <>
@@ -198,7 +263,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
                   onClick={() =>
                     act(async () => {
                       const opened = await request<RecordPage>("open", { id: p.id });
-                      set(opened);
+                      open(opened);
                       remember(opened.versions.slice(0, -1));
                     })
                   }
@@ -213,7 +278,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
               {danger ? (
                 <Help
                   hint={danger.hint}
-                  close={danger.hint ? () => gate.close(danger) : undefined}
+                  close={danger.hint ? () => paperGate.close(danger) : undefined}
                 />
               ) : (
                 <>
@@ -221,7 +286,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
                   {snapshot ? (
                     <>
                       <label>
-                        Link ends at midnight UTC on
+                        Link ends at the start of this date (00:00 UTC)
                         <input type="date" value={expires} onChange={(e) => date(e.target.value)} />
                       </label>
                       <button
@@ -255,7 +320,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
                       >
                         Undo
                       </button>
-                      <button type="button" onClick={() => write(sheet, "copy")}>
+                      <button type="button" disabled={!!words} onClick={() => write(sheet, "copy")}>
                         Make a copy
                       </button>
                       <details>
@@ -352,7 +417,20 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
                             {kind}
                           </button>
                         ))}
-                        <button type="button" onClick={() => freeze(view)}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const result = previewSchema.safeParse(view);
+                            if (!result.success) {
+                              const index = result.error.issues[0]?.path[1];
+                              const where =
+                                typeof index === "number" ? "Line " + (index + 1) : "This preview";
+                              say(where + " cannot be shared. Check for links, code or long text.");
+                              return;
+                            }
+                            freeze(view);
+                          }}
+                        >
                           Preview a link
                         </button>
                         {sheet.board && (
@@ -401,7 +479,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
               <button
                 type="button"
                 onClick={() => {
-                  set(undefined);
+                  open();
                   freeze(undefined);
                   showLink("");
                   say("");

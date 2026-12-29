@@ -10,19 +10,55 @@ export async function tour(page: Page, width: number, folder?: string) {
 		page.getByText("Help is available", { exact: true }).first(),
 	).toBeVisible();
 	await expect(button("Make and save")).toBeDisabled();
+	await expect(
+		page.getByText("Help is available", { exact: true }),
+	).toHaveCount(1);
+	await draft.fill("Dying after leg day");
+	await button("Close").click();
+	await expect(draft).toHaveValue("Dying after leg day");
+	await button("Make and save").click();
+	await expect(page.locator(".wkPaper")).toContainText("Dying after leg day");
+	await button("Back to workshop").click();
+	await draft.fill("Tea\nexample.org");
+	await button("Make and save").click();
+	await expect(page.locator(".wk output")).toContainText("Line 2");
 	await draft.fill("My week and energy\nTea for my sister");
 	await button("Make and save").click();
 	const paper = page.locator(".wkPaper");
 	await expect(paper).toContainText("Tea for my sister");
+	await page.emulateMedia({ media: "print", colorScheme: "dark" });
+	await page.evaluate(() =>
+		document.querySelector(".tf")!.setAttribute("data-zen-theme", "dark"),
+	);
+	for (const tag of ["h2", "h3"])
+		await expect(paper.locator(tag).first()).toHaveCSS(
+			"color",
+			"rgb(25, 25, 112)",
+		);
+	await page.emulateMedia({ media: "screen", colorScheme: "light" });
+	await page.evaluate(() =>
+		document.querySelector(".tf")!.setAttribute("data-zen-theme", "light"),
+	);
 	await draft.fill("Add Pack a book");
+	await expect(paper).toBeVisible();
+	await expect(button("Back to workshop")).toBeVisible();
+	await button("Back to workshop").click();
+	await page.reload();
+	await button("My week and energy").first().click();
+	await expect(draft).toHaveValue("Add Pack a book");
 	await button("Save change").click();
 	await expect(paper).toContainText("Pack a book");
+	await draft.fill("Show Dana the calendar photos from Haifa");
 	await button("Undo").click();
+	await expect(draft).toHaveValue("Show Dana the calendar photos from Haifa");
 	await expect(paper).not.toContainText("Pack a book");
+	await button("Save change").click();
+	await expect(paper).toContainText("Show Dana the calendar photos from Haifa");
 	await button("Back to workshop").click();
 	await page.reload();
 	await button("My week and energy").first().click();
 	await expect(paper).toContainText("Tea for my sister");
+	await expect(paper).toContainText("Haifa");
 	if (
 		await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
 	)
@@ -33,6 +69,15 @@ export async function tour(page: Page, width: number, folder?: string) {
 			fullPage: true,
 		});
 	await page.getByText("Print, save or share", { exact: true }).click();
+	for (const kind of ["Picture", "Word"]) {
+		const [file] = await Promise.all([
+			page.waitForEvent("download", { timeout: 15000 }),
+			button(kind).click(),
+		]);
+		expect(await file.failure()).toBeNull();
+		if (folder)
+			await file.saveAs(folder + "/" + width + "-" + file.suggestedFilename());
+	}
 	await button("Preview a link").click();
 	await button("Share only this preview").click();
 	const url = await page.getByLabel("Read-only link").inputValue();
@@ -40,6 +85,7 @@ export async function tour(page: Page, width: number, folder?: string) {
 	try {
 		await tab.goto(url);
 		await expect(tab.locator(".wkPaper")).toContainText("Tea for my sister");
+		await expect(tab.locator(".wkPaper")).toContainText("Pick up tea 2.50");
 		await page.getByRole("button", { name: /Stop all links/ }).click();
 		await expect(page.getByText("Links stopped.")).toBeVisible();
 		await tab.reload();
@@ -56,7 +102,7 @@ export const steps: AreaStep[] = [
 		async run({ flow, page, width, rows, user }) {
 			const now = Date.now();
 			await rows`insert into tasks(user_id,title,status,priority,energy,due_at,created_at,updated_at)
-                values(${user.id},'Pick up tea','todo','high','low',${now},${now},${now})`;
+                values(${user.id},'Pick up tea 2.50','todo','high','low',${now},${now},${now})`;
 			await flow("workshop");
 			await tour(page, width, process.env.TEMPO_WALK_PICTURES);
 			await expect(page.locator(".wkPaper")).toContainText("Pick up tea");
