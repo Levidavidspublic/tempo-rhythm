@@ -5,9 +5,9 @@
 // this device only. Check the account on the server before asking the browser to speak.
 import { callKeys, why } from "../flow/AiKeys";
 import { emergencyAnswer } from "../../lib/ai/crisis";
-import { useVoiceCheck } from "../../lib/first-words-client";
+import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { Button } from "@/components/ui/button";
-import { useCallback, useEffect, useId, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { Switch } from "@/components/you/Controls";
 import { en as enCopy, he as heCopy } from "@/lib/i18n-groups/universal-chat";
@@ -314,7 +314,10 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
     () => playingId === id,
     () => false
   );
-  if (!spokenText(text)) return null;
+  const owner = useContext(NoticeOwner);
+  const supported = useSpeechSupported();
+  const client = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if ((!supported && !(client && owner)) || !spokenText(text)) return null;
   return (<>
     <ReadAloudButtonView
       playing={playing}

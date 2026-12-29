@@ -69,7 +69,7 @@ export function WhoAnswers() {
   return (
     <div className="who">
       <p>Choose who handles each job. Your provider may charge for answers and tests.</p>
-      {mock && <p>In practice, you can explore the choices. Keys and saving are off.</p>}
+      {mock && <p>AI providers are off in practice. You can explore the choices.</p>}
       {(Object.keys(jobs) as Job[]).map(name => {
         const saved = choices[name];
         const shown = saved?.provider === "missing" ? "Key removed or changed"

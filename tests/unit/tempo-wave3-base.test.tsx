@@ -35,7 +35,7 @@ const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
 const SCREENS: [Screen, string, string][] = [
   ["rooms", "/rooms", "Rooms"],
   ["agentMap", "/agents", "Who is doing what"],
-  ["aiKeys", "/settings/ai-keys", "AI providers"],
+  ["aiKeys", "/settings/ai-keys", "Who answers?"],
   ["guide", "/guide", "Guide"],
   ["needsYou", "/needs-you", "Needs you"],
 ];
@@ -83,7 +83,7 @@ describe("the wave 3 screens", () => {
   // The live rooms list needs the Next.js router, so the walk checks that one in a browser.
   test.each([
     ["agentMap", "No agents are working"],
-    ["aiKeys", 'data-testid="aik-form"'],
+    ["aiKeys", "Loading your choices…"],
     ["guide", 'class="guide"'],
     ["needsYou", 'data-component="NeedsYou"'],
     ["room", "<output"],
@@ -93,7 +93,10 @@ describe("the wave 3 screens", () => {
   test("practice draws no rooms and no keys, so it never calls the server", () => {
     for (const key of ["rooms", "room", "needsYou"] as Screen[])
       expect(draw(key, createElement(Content, { screen: key }), true)).toContain("Rooms are off in practice.");
-    expect(draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true)).toContain(
+    const practice = draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true);
+    for (const job of ["Chat", "Plans and lists", "Voice", "Agents"]) expect(practice).toContain(`>${job}<`);
+    expect(practice).not.toContain('type="password"');
+    expect(practice).toContain(
       "AI providers are off in practice."
     );
   });

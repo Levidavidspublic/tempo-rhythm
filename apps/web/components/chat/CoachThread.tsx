@@ -1,8 +1,8 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Select, To } from "@/components/flow/ui";
+import { type ReactNode, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button, Context, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,6 +55,7 @@ export function CoachThread({
   stop: () => void;
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
+  const flow = useContext(Context);
   const { turns, input, busy, onSend, onInput, onUpload } = props;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -206,7 +207,7 @@ export function CoachThread({
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
-        <To className="text" screen="aiKeys">Who answers?</To>
+        {flow ? <To className="text" screen="aiKeys">Who answers?</To> : <a href="/settings/ai-keys">Who answers?</a>}
         {!mock && (
           <>
             <Button
