@@ -663,3 +663,14 @@ test("all four edges fade before the portrait leans", async () => {
     await browser.close();
   }
 }, 30000);
+
+test("Coach does not statically load optional voice tools or portraits", async () => {
+  const parser = new Bun.Transpiler({ loader: "tsx" });
+  for (const path of ["../../flow/Coach.tsx", "../../chat/UniversalChat.tsx", "../../chat/CoachThread.tsx"]) {
+    const source = await file(`${import.meta.dir}/${path}`).text();
+    const eager = parser.scanImports(source).filter(({ kind, path }) =>
+      kind === "import-statement" && path.includes("/coach/voice/"),
+    );
+    expect({ path, eager }).toEqual({ path, eager: [] });
+  }
+});
