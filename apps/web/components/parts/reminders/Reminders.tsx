@@ -24,6 +24,8 @@ const channels: Record<string, string> = { app: "In Tempo", push: "Tempo and pho
 export default function Reminders({ settings }: { settings: ReachSettings }) {
   const draft = usePlannerText("part-reminders", "", "", { when: "", channel: "app", follow: "stop" });
   const [data, setData] = useState<Inbox>();
+  const feedback = useRef<HTMLOutputElement>(null);
+  const [saveMessage, reportSave] = useState("");
   const [message, say] = useState("");
   const [help, showHelp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,13 +44,13 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
       const result: Inbox & { help?: boolean; medicine?: boolean } = await response.json();
       if (turn.current !== n) return false;
       if (result.help) showHelp(true);
-      else if (result.medicine) say(leaveMedicine(String(input.step)));
+      else if (result.medicine) reportSave(leaveMedicine(String(input.step)));
       else {
         setData(result);
         return true;
       }
     } catch {
-      if (turn.current === n) say("I couldn’t check your reminders. Please try again.");
+      if (turn.current === n) (op === "add" ? reportSave : say)("I couldn’t check your reminders. Please try again.");
     }
     return false;
   }, []);
@@ -97,23 +99,25 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
       ))}
       <HelpFirst goal="step">
         {help && <Help close={() => showHelp(false)} />}
-        <form noValidate onInput={() => { showHelp(false); say(""); }} onSubmit={async event => {
+        <form noValidate onInput={() => { showHelp(false); reportSave(""); }} onSubmit={async event => {
           event.preventDefault();
           const form = event.currentTarget;
           const fields = new FormData(form);
           const due = new Date(String(fields.get("when"))).getTime();
-          if (!String(fields.get("step")).trim()) return say("Write the first small step.");
-          if (!(due > Date.now())) return say("Choose a time in the future.");
+          if (!String(fields.get("step")).trim()) return reportSave("Write the first small step.");
+          if (draft.description.value.length > 240) return reportSave("Use 240 characters or fewer.");
+          if (!(due > Date.now())) return reportSave("Choose a time in the future.");
           setBusy(true);
           if (await request("add", { step: fields.get("step"), due, channel: fields.get("channel"), follow: fields.get("follow"), dismissed: true })) {
-            say("Reminder saved.");
+            reportSave("Reminder saved.");
+            feedback.current?.focus();
             draft.clear();
             remember(undefined);
           }
           setBusy(false);
         }}>
           <fieldset disabled={busy}>
-            <label>First small step<textarea {...draft.description} name="step" rows={2} dir="auto" placeholder="Open the notebook" required /></label>
+            <label>First small step (up to 240 characters)<textarea {...draft.description} name="step" rows={2} dir="auto" placeholder="Open the notebook" required /></label>
             <Field {...draft.field("when")} label="When" name="when" type="datetime-local" required />
             <label>How to remind me
               <select {...draft.field("channel")} name="channel">
@@ -133,6 +137,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
             </label>
             <Button type="submit" className="primary">Save reminder</Button>
           </fieldset>
+          <output ref={feedback} tabIndex={-1}>{saveMessage}</output>
         </form>
       </HelpFirst>
       <details>

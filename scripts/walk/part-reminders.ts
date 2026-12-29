@@ -10,6 +10,13 @@ export const steps: AreaStep[] = [{
     await page.getByRole("button", { name: "Save reminder" }).click();
     await expect(page.locator('a[href="tel:101"]').first()).toBeVisible();
     expect(await rows`select id from part_reminders where user_id=${user.id}`).toHaveLength(0);
+    await expect(page.getByRole("heading", { name: "Help is available" })).toHaveCount(1);
+    await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+    await expect(step).toHaveValue("I want to kill myself");
+    await step.fill("a".repeat(241));
+    await page.getByRole("button", { name: "Save reminder" }).click();
+    await expect(page.getByText("Use 240 characters or fewer.")).toBeVisible();
+    await expect(step).toHaveValue("a".repeat(241));
     await step.fill("Open the green notebook");
     const when = new Date(Date.now() + 3600000);
     const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000);
@@ -24,6 +31,8 @@ export const steps: AreaStep[] = [{
     if (folder) await page.screenshot({ path: folder + "/reminders-" + width + ".png" });
     await page.getByRole("button", { name: "Save reminder" }).click();
     await expect(page.getByText("Reminder saved.")).toBeVisible();
+    await expect(page.getByText("Reminder saved.")).toBeFocused();
+    await expect(step).toHaveValue("");
     const [item] = await rows`select due from part_reminders where user_id=${user.id}`;
     const now = Number(item.due);
     await rows`update outreach_settings set quiet_from=(to_timestamp(${now}/1000.0) at time zone timezone + interval '2 hours')::time,
