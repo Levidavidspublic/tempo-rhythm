@@ -301,9 +301,10 @@ export function AgentControl() {
           {b.morning ? "Morning catch-up" : name(t.sender) + " → " + name(t.worker)}
         </h3>
         <p>
-          {phases[state]} · Since {new Date(t.created).toLocaleTimeString("en")}
+          {phases[state]}
           {child ? " for " + name(child.worker) : ""} · Due{" "}
           {new Date(t.due).toLocaleString("en")}
+          {t.created && " · Since " + new Date(t.created).toLocaleTimeString("en")}
         </p>
         <p style={words} dir="auto">
           {b.goal}
