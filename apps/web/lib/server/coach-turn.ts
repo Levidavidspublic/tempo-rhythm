@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
-import { plainError, ProviderError, type ProviderDeps } from "../ai/provider";
+import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
 import { chatOp, chatRoute, liveProvider, MAX_CHARS, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
@@ -25,7 +25,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal): ProviderDeps 
   };
 }
 
-export async function coachRoute(request: NextRequest, deps: ChatDeps = { db: rpc, env: process.env }, identity = owner) {
+export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
   if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
   const started = Date.now();
   let model = "unselected";
@@ -75,29 +75,35 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps = { db: rp
     meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
   });
 
+  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  const deadline = AbortSignal.timeout(deps.deadlineMs ?? INTENSITY_SETTINGS[intensity].timeoutMs);
+  const stop = AbortSignal.any([request.signal, deadline]);
+  const user = u;
+  const chatId = saved.id;
+  const questionId = saved.question;
   async function answer(progress: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
       if (name === "chat_thread" && args.op === "save") {
         const data = args.a as Input;
-        request.signal.throwIfAborted();
+        stop.throwIfAborted();
         // Only the final screened answer can cross the wire, never raw model tokens or memory directives.
         progress(String(data.assistant));
-        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: saved?.id, turn } });
+        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
       }
       const result = await deps.db(name, args);
       if (name === "chat_thread" && args.op === "open" && result.chat) {
         const chat = result.chat as Input;
         if (Array.isArray(chat.messages)) return { chat: { ...chat,
-          messages: chat.messages.filter(m => m.id !== saved?.question) } };
+          messages: chat.messages.filter(m => m.id !== questionId) } };
       }
       return result;
     };
     try {
-      request.signal.throwIfAborted();
-      const out = await chatOp(u!, a, { ...deps, db,
-        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), request.signal) });
-      request.signal.throwIfAborted();
+      stop.throwIfAborted();
+      const out = await chatOp(user, a, { ...deps, db,
+        provider: interruptible(deps.provider ?? liveProvider(db, deps.env), stop) });
+      stop.throwIfAborted();
       if ("code" in out) {
         const code = out.code === "provider" ? reasons.find(r => plainError(new ProviderError(r)) === out.error) ?? "provider" : out.code;
         log(out.code === "provider" ? "provider" : "gate", code);
@@ -108,7 +114,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps = { db: rp
         if (code === "bad_request") error = "The service could not use this model. Choose another model and try again.";
         const status = out.code === "budget" ? 429 : out.code === "first_words" ? 409 :
           out.code === "provider" ? 502 : out.code === "unavailable" ? 503 : 400;
-        return { status, body: { ...out, error, chatId: saved?.id } };
+        return { status, body: { ...out, error, chatId } };
       }
       if ("text" in out) {
         if (!out.saved) log("answer", "save");
@@ -116,9 +122,13 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps = { db: rp
       }
       return { status: 200, body: out };
     } catch {
+      if (deadline.aborted && !request.signal.aborted) {
+        log("answer", "timeout");
+        return { status: 504, body: { code: "timeout", chatId, error: "The coach took too long. Try a shorter question or choose Fast." } };
+      }
       const stopped = request.signal.aborted;
       log("answer", stopped ? "stopped" : "unavailable");
-      return { status: 503, body: { code: "unavailable", chatId: saved?.id,
+      return { status: 503, body: { code: "unavailable", chatId,
         error: stopped ? "Answer stopped. Try again when ready." : "Could not finish the answer. Try again shortly." } };
     }
   }
@@ -132,10 +142,8 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps = { db: rp
       const emit = (data: unknown) => controller.enqueue(encoder.encode(JSON.stringify(data) + "\n"));
       emit({ chatId: saved.id });
       const result = await answer(text => emit({ preview: text }));
-      if (!request.signal.aborted) {
-        emit({ result: result.body });
-        controller.close();
-      }
+      if (!request.signal.aborted) emit({ result: result.body });
+      controller.close();
     },
   }), { headers: { "content-type": "application/x-ndjson", "cache-control": "private, no-store, no-transform",
     "x-accel-buffering": "no" } });

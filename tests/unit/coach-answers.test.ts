@@ -1,0 +1,154 @@
+import { expect, spyOn, test } from "bun:test";
+import { coachRoute } from "../../apps/web/lib/server/coach-turn";
+import { coachStatus } from "../../apps/web/lib/server/coach-status";
+import type { ChatDeps } from "../../apps/web/lib/server/ops/chat";
+import { VERSION } from "../../apps/web/lib/first-words";
+import { firstWordsStore } from "../../apps/web/lib/server/first-words";
+
+const id = "10000000-0000-4000-8000-000000000001";
+const turn = "20000000-0000-4000-8000-000000000002";
+const identity = async () => id;
+const text = "Plan a picnic on the moon.";
+const model = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+const env = { TEMPO_DEFAULT_MODEL: model, DEEPINFRA_API_KEY: "stub" };
+const receipt = { owner: id, version: VERSION, accepted: 1 };
+const request = (args = {}, accept = "application/json", signal?: AbortSignal) =>
+  new Request("https://example.invalid/api/chat", {
+    method: "POST", signal, headers: { "content-type": "application/json", "x-tempo-session": "1", accept },
+    body: JSON.stringify({ op: "ask", text, turn, ...args }),
+  }) as Parameters<typeof coachRoute>[0];
+
+function setup(status = 200) {
+  const calls: string[] = [];
+  const deps: ChatDeps = {
+    env,
+    async db(name, args) {
+      if (name === "chat_thread") {
+        calls.push(String(args.op));
+        expect((args.a as { turn: string }).turn).toBe(turn);
+        return { id, question: turn };
+      }
+      if (name === "ai_key") return { keys: [] };
+      throw Error("No other data");
+    },
+    ledger: { readReceipt: async () => receipt, spentToday: async () => 0, record: async () => {} },
+    provider: {
+      env,
+      sleep: async () => {},
+      fetch: async () => {
+        calls.push("model");
+        return Response.json({ choices: [{ message: { content: "Pick a blanket." } }], usage: {} }, { status });
+      },
+    },
+  };
+  return { calls, deps };
+}
+
+test("question is durable before generation and screened words arrive before the save receipt", async () => {
+  const { calls, deps } = setup();
+  const start = performance.now();
+  const result = await coachRoute(request({}, "application/x-ndjson"), deps, identity);
+  const frames = (await result.text()).trim().split("\n").map(line => JSON.parse(line));
+  expect(frames[1]?.preview).toBe("Pick a blanket.");
+  expect(performance.now() - start).toBeLessThan(2000);
+  expect(frames[2].result.saved).toBe(true);
+  expect(calls).toEqual(["begin", "model", "finish"]);
+});
+
+test("replayed turn returns the stored answer and makes no second provider call", async () => {
+  const { deps, calls } = setup();
+  deps.db = async () => ({ id, question: turn, answer: "Already saved." });
+  expect(await (await coachRoute(request(), deps, identity)).json()).toMatchObject({ text: "Already saved." });
+  expect(calls).toEqual([]);
+});
+
+test("one safe line for each failure, no message or untrusted model label", async () => {
+  const log = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    for (const [status, code] of [[429, "rate_limited"], [401, "auth"], [404, "bad_request"], [503, "unavailable"]] as const) {
+      const { deps, calls } = setup(status);
+      const n = log.mock.calls.length;
+      const result = await coachRoute(request(), deps, identity);
+      expect(result.status).toBe(502);
+      expect(calls[0]).toBe("begin");
+      expect(log.mock.calls.length).toBe(n + 1);
+      expect(JSON.parse(String(log.mock.calls[n][0]))).toMatchObject({ place: "provider", code, model });
+    }
+    const { deps, calls } = setup();
+    expect((await coachRoute(request(), deps, async () => null)).status).toBe(403);
+    expect((await coachRoute(request({ text: "" }), deps, identity)).status).toBe(400);
+    expect((await coachRoute(request({ model: text }), deps, identity)).status).toBe(400);
+    deps.ledger!.readReceipt = async () => ({});
+    expect((await coachRoute(request(), deps, identity)).status).toBe(409);
+    deps.ledger!.readReceipt = async () => receipt;
+    deps.ledger!.spentToday = async () => 999;
+    expect((await coachRoute(request(), deps, identity)).status).toBe(429);
+    deps.ledger!.spentToday = async () => 0;
+    deps.provider!.env = deps.env = {};
+    expect((await (await coachRoute(request(), deps, identity)).json()).error).toContain("missing");
+    deps.provider!.env = deps.env = { TEMPO_DEFAULT_MODEL: model };
+    expect((await (await coachRoute(request(), deps, identity)).json()).error).toContain("switched off");
+    deps.db = async () => { throw Error(text); };
+    expect((await coachRoute(request(), deps, identity)).status).toBe(503);
+    expect(calls).not.toContain("model");
+    expect(JSON.stringify(log.mock.calls)).not.toContain(text);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("only an admin can read or run checks and an exhausted allowance sends nothing", async () => {
+  const get = new Request("https://example.invalid/api/coach-status") as Parameters<typeof coachRoute>[0];
+  const denied = async () => ({ admin: false });
+  expect((await coachStatus(get, denied, identity, {})).status).toBe(403);
+  expect((await coachStatus(request(), denied, identity, env)).status).toBe(403);
+  const admin = async () => ({ admin: true, limited: true });
+  const result = await (await coachStatus(get, admin, identity, env)).json();
+  expect(result.checks).toHaveLength(8);
+  expect(JSON.stringify(result)).not.toContain("stub");
+  expect((await coachStatus(request(), admin, identity, env, async () => { throw Error(); })).status).toBe(429);
+});
+
+test("probe uses a fixed question with one bounded provider call", async () => {
+  const read = spyOn(firstWordsStore, "read").mockResolvedValue(receipt);
+  let attempts = 0;
+  try {
+    const res = await coachStatus(request(), async name =>
+      name === "coach_check" ? { admin: true } : { ok: true, hold: id }, identity, env, async (_, init) => {
+        attempts++;
+        expect(String(init.body)).not.toContain(text);
+        expect(JSON.parse(String(init.body)).max_tokens).toBe(32);
+        return Response.json({ choices: [{ message: { content: "4" } }], usage: {} });
+      });
+    expect(res.status).toBe(200);
+    expect(attempts).toBe(1);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+test("Stop cancels the provider and a deadline leaves the question saved", async () => {
+  for (const stop of [false, true]) {
+    const { deps, calls } = setup();
+    const controller = new AbortController();
+    deps.provider!.fetch = (_, init) => new Promise((_, reject) => {
+      calls.push("model");
+      init.signal!.addEventListener("abort", () => reject(Error("cancelled")), { once: true });
+      if (stop) controller.abort();
+    });
+    const result = await coachRoute(request({}, "application/json", controller.signal),
+      { ...deps, deadlineMs: stop ? 3000 : 100 }, identity);
+    expect(result.status).toBe(stop ? 503 : 504);
+    expect(calls).toEqual(["begin", "model"]);
+  }
+});
+
+test("a failed answer write still returns the screened reply and a save warning", async () => {
+  const { deps } = setup();
+  const db = deps.db;
+  deps.db = (name, args) => {
+    if (args.op === "finish") throw Error("offline");
+    return db(name, args);
+  };
+  expect(await (await coachRoute(request(), deps, identity)).json()).toMatchObject({ text: "Pick a blanket.", saved: false });
+});
