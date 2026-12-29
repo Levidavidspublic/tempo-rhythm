@@ -62,7 +62,12 @@ export async function feedback(request: NextRequest, identify = owner, db = rpc)
     if (u !== uid || (op === "counts" && u !== process.env.TEMPO_FEEDBACK_RESEARCH_ID))
       return reply({}, 403);
     const a = "report" in fields ? fields.report : fields;
-    const words = "words" in a ? a.words : "answer" in a ? a.answer : "";
+    const words =
+      parsed.data.op === "send"
+        ? parsed.data.report.words
+        : parsed.data.op === "answer"
+          ? parsed.data.answer
+          : "";
     if (words && concern(words) === "clear") return reply({ help: true }, 422);
     const result = await db("part_feedback_op", { u, op, a });
     return result.error ? reply({}, 403) : reply(result);
