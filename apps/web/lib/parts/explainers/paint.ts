@@ -34,8 +34,9 @@ type Frame =
 
 // Coordinates in a 600 × 360 woodblock. Motion is a pure function of local time.
 export function paint(canvas: HTMLCanvasElement, f: Frame) {
-  const c = canvas.getContext("2d");
-  if (!c) throw Error("Drawing unavailable");
+  const context = canvas.getContext("2d");
+  if (!context) throw Error("Drawing unavailable");
+  const c = context;
   c.setTransform(canvas.width / 600, 0, 0, canvas.width / 600, 0, 0);
   c.lineWidth = 4;
   c.lineCap = "round";
@@ -144,8 +145,8 @@ export function paint(canvas: HTMLCanvasElement, f: Frame) {
     for (let i = 0; i < 20; i++)
       box(200 + (i % 5) * 41, 229 - Math.floor(i / 5) * 45, 35, 38, blue);
     if (s >= 1) {
-      text("5", 217, 80);
-      if (s >= 2) box(200, 40, 35, (s === 2 ? p : 1) * 38, red);
+      if (s === 1) text("$5", 220, 76);
+      if (s >= 2) box(200, 49, 35, (s === 2 ? p : 1) * 38, red);
     }
   } else if (kind === "cycle" || kind === "orbit") {
     const a = (phase * tau) / 3 - Math.PI / 2;

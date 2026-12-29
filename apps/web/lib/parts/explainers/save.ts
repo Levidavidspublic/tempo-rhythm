@@ -10,6 +10,10 @@ function download(file: Blob, name: string) {
 }
 export function page(scene: Scene) {
   const doc = document.implementation.createHTMLDocument(scene.title);
+  doc.documentElement.lang = "en";
+  const charset = doc.createElement("meta");
+  charset.setAttribute("charset", "utf-8");
+  doc.head.prepend(charset);
   const meta = doc.createElement("meta");
   meta.name = "viewport";
   meta.content = "width=device-width, initial-scale=1";
