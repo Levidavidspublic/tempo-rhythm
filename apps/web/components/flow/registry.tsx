@@ -211,7 +211,7 @@ function Connections() {
           Back to <bdi>{previous.title}</bdi>
         </Button>
       )}
-      {record.open && <CoachTarget key={record.key} task={record} pages={pages} />}
+      {record.open && <CoachTarget key={"coach:" + record.key} task={record} pages={pages} />}
       <Neighbours
         key={record.key}
         matches={matches}
@@ -227,46 +227,79 @@ function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: strin
   const [limit, show] = useState(5);
   const [direct, restrict] = useState(false);
   const indirect = matches.some((match) => !match.direct);
-  const visible = indirect && direct ? matches.filter((match) => match.direct) : matches;
+  const [openOnly, filter] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const visible = matches.filter(
+    (match) => (!indirect || !direct || match.direct) && (!openOnly || match.item.open)
+  );
+  function more() {
+    show(limit + 5);
+    requestAnimationFrame(() => list.current?.children[limit]?.querySelector("button")?.focus());
+  }
   return (
     <>
-      {indirect && (
-        <Button
-          aria-pressed={direct}
-          onClick={() => {
-            restrict(!direct);
-            show(5);
-          }}
-        >
-          Direct links only
-        </Button>
-      )}
-      <output style={{ display: "block" }}>
+      <div className="line">
+        {indirect && (
+          <Button
+            aria-pressed={direct}
+            onClick={() => {
+              restrict(!direct);
+              show(5);
+            }}
+          >
+            Direct links only
+          </Button>
+        )}
+        {(openOnly || matches.some(({ item }) => item.open)) && (
+          <Button
+            aria-pressed={openOnly}
+            onClick={() => {
+              filter(!openOnly);
+              show(5);
+            }}
+          >
+            Open tasks only
+          </Button>
+        )}
+      </div>
+      <output aria-atomic="true" style={{ display: "block", marginBlock: 8 }}>
         {visible.length
           ? `Showing ${Math.min(limit, visible.length)} of ${visible.length} related ${visible.length === 1 ? "item" : "items"}`
-          : "No connections here yet. Try linking a page with [[Page title]]."}
+          : openOnly
+            ? "No open tasks match. Turn off a filter to see more."
+            : direct && indirect
+              ? "No direct links. Turn off Direct links only to see shared connections."
+              : "No connections here yet. Try linking a page with [[Page title]]."}
       </output>
-      {visible.slice(0, limit).map(({ item, reason }) => (
-        <div className="line" key={item.key}>
-          <span dir="auto">{reason}</span>
-          <Button className="link" onClick={() => follow(item.key)}>
-            Explore <bdi>{item.title}</bdi>
-          </Button>
-          {item.screen && (
-            <To
-              className="link"
-              screen={item.screen}
-              id={item.id}
-              aria-label={`Open ${item.kind} ${item.title}`}
-            >
-              Open {item.kind}
-            </To>
-          )}
-        </div>
-      ))}
-      {visible.length > limit && (
-        <Button onClick={() => show(limit + 5)}>More related items</Button>
-      )}
+      <ul ref={list} aria-label="Related tasks and pages" style={{ listStyle: "none", padding: 0 }}>
+        {visible.slice(0, limit).map(({ item, reason, via }) => (
+          <li key={item.key} style={{ marginBlockEnd: 12 }}>
+            {via ? (
+              <Button className="link" onClick={() => follow(via.key)}>
+                Through {via.kind} <bdi>{via.title}</bdi>
+              </Button>
+            ) : (
+              <span dir="auto">{reason}</span>
+            )}
+            <div className="line">
+              <Button className="link" onClick={() => follow(item.key)}>
+                Explore <bdi>{item.title}</bdi>
+              </Button>
+              {item.screen && (
+                <To
+                  className="link"
+                  screen={item.screen}
+                  id={item.id}
+                  aria-label={`Open ${item.kind} ${item.title}`}
+                >
+                  Open {item.kind}
+                </To>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {visible.length > limit && <Button onClick={more}>More related items</Button>}
     </>
   );
 }

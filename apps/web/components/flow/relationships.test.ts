@@ -119,7 +119,10 @@ test("only visible intermediate records are navigable, never labels or hidden pa
 });
 
 test("a direct task path wins even with a shared page and an indirect parent path", () => {
-  const tasks = [task("cut", "[[Pattern]]"), { ...task("fold", "[[Pattern]]"), parentTaskId: "cut" }];
+  const tasks = [
+    task("cut", "[[Pattern]]"),
+    { ...task("fold", "[[Pattern]]"), parentTaskId: "cut" },
+  ];
   const index = relationships({ tasks, notes: [note("a", "Pattern")] });
   const links = index.related("task:cut").filter(({ item }) => item.key === "task:fold");
   expect(links).toHaveLength(1);

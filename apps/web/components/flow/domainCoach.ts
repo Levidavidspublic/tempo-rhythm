@@ -31,7 +31,11 @@ export function domainStep(
 
 // Inspect only the selected task and step target, locally. A help signal in
 // either always takes priority. Never send their words to the stub.
-export function coachGuard(title: string, description = "", page?: { title: string; text?: string }) {
+export function coachGuard(
+  title: string,
+  description = "",
+  page?: { title: string; text?: string }
+) {
   const parts = [title, description, title + "\n" + description];
   if (page) {
     const text = page.text ?? "";
