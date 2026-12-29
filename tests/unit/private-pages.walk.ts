@@ -56,12 +56,15 @@ try {
       if (!ok) process.exitCode = 1;
     };
     let offline = true;
+    const saved: Record<string, unknown>[] = [];
+    const resumeSave = Promise.withResolvers<void>();
+    let delayed = false;
     const dialogs: string[] = [];
     page.on("dialog", async (dialog) => {
       dialogs.push(dialog.type());
       await dialog.dismiss();
     });
-    await page.route("**/*", (route) => {
+    await page.route("**/*", async (route) => {
       const request = route.request();
       if (request.isNavigationRequest())
         return route.fulfill({
@@ -71,9 +74,12 @@ try {
       if (!request.url().endsWith("/api/flow/pages")) return route.abort();
       const entry = request.postDataJSON();
       if (entry.op === "private.open")
-        return route.fulfill({ json: { entries: [] } });
+        return route.fulfill({ json: { entries: saved } });
       if (entry.op !== "private.save" || offline) return route.abort();
-      return route.fulfill({ json: { entry: { ...entry, rev: 1 } } });
+      if (delayed) await resumeSave.promise;
+      const row = { ...entry, rev: 1 };
+      saved.push(row);
+      return route.fulfill({ json: { entry: row } });
     });
     await page.goto("https://fixture.test/tracking");
     await page.addScriptTag({ content: script, type: "module" });
@@ -119,10 +125,12 @@ try {
       );
     }
     await button("Cover").click();
-    await button("Today")
-      .or(page.getByRole("link", { name: "Today", exact: true }))
-      .first()
-      .click();
+    const todayScreen = () =>
+      button("Today")
+        .or(page.getByRole("link", { name: "Today", exact: true }))
+        .first()
+        .click();
+    await todayScreen();
     await button("Private pages and log").waitFor({ state: "detached" });
     const canLeave = () =>
       page.evaluate(() =>
@@ -142,6 +150,43 @@ try {
     check(
       (await canLeave()) && !(await warning.isVisible()),
       "successful retry clears warning and reload guard",
+    );
+    await open();
+    await button("New private page").click();
+    await words.fill("Willow");
+    delayed = true;
+    await button("Cover").click();
+    await open();
+    resumeSave.resolve();
+    await page.getByText("Saved.", { exact: true }).waitFor();
+    check(
+      (await page.getByRole("button", { name: /Reed/ }).isVisible()) &&
+        (await page.getByRole("button", { name: /Willow/ }).isVisible()),
+      "quick reopen shows both entries after a slow save",
+    );
+
+    offline = true;
+    await button("New private page").click();
+    await words.fill(draft);
+    const failure = page.waitForEvent("requestfailed", (r) =>
+      r.url().endsWith("/api/flow/pages"),
+    );
+    await page.keyboard.press("Escape");
+    await failure;
+    await todayScreen();
+    await button("Private pages and log").waitFor({ state: "detached" });
+    await page.reload().catch((error) => {
+      if (!dialogs.includes("beforeunload")) throw error;
+    });
+    const warned = dialogs.pop() === "beforeunload";
+    check(warned, "browser asks before reloading Today");
+    if (warned) {
+      await page.goBack();
+      await open();
+    }
+    check(
+      warned && (await words.inputValue()) === draft,
+      "canceling reload preserves private page text",
     );
     await page.close();
   }
