@@ -616,9 +616,10 @@ test("choosing a guide keeps the full portrait above a two-line composer", async
         draft.value = "first\nsecond";
         document.body.append(draft);
       });
-      for (const name of ["Aron", "Liora", "Tavi", "Dalia"]) {
+      for (const { name } of (await import("./Portrait")).cast) {
         await page.getByRole("radio", { name: new RegExp(name) }).check();
-        const face = page.locator("[data-voice-guides] canvas").last();
+        await page.getByText(`${name} · Ready`, { exact: true }).waitFor();
+        const face = page.locator("[data-voice-guides] canvas:not([role=radiogroup] canvas)");
         await face.waitFor();
         const visible = await face.evaluate((el) => {
           const box = el.getBoundingClientRect();
