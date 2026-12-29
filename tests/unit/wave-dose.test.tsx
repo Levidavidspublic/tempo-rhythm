@@ -98,6 +98,7 @@ function fakeDb(more: (name: string, op: unknown, a: Record<string, unknown>) =>
     const own = more(name, args.op, a);
     if (own !== undefined) return own as Record<string, unknown>;
     if (name === "flow_reach") return { saved: true, chosen: true, timeZone: "Asia/Jerusalem" };
+    if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
     if (name === "ai_budget") return { ok: true, hold: "h" };
     if (name === "source_context") return { hits: [] };
     if (name === "flow_coach" && args.op === "retired") return { gone: [], live: [] };

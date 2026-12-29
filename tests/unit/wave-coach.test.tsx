@@ -145,6 +145,7 @@ describe("the accountability dial", () => {
         op: "stuck",
         input: { taskId: TASK },
         db: async (name, args) => {
+          if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
           if (name === "ai_budget") {
             budget.push(args.op);
             return answers[String(args.op)] as Input;
