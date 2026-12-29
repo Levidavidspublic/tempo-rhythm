@@ -1,3 +1,4 @@
+import { Transfer } from "./Transfer";
 import { CONTACT_EMAIL } from "@/lib/contact";
 import { ReturnToNotice } from "./FirstWords";
 import { DeleteAccount } from "./DeleteAccount";
@@ -215,6 +216,7 @@ export function Settings() {
             </>
           )}
         </section>
+        {!mock && <Transfer key={uid} />}
         <DeleteAccount />
         </>
       );
