@@ -5,8 +5,8 @@
   "sample": "Start with a rough outline. Details can wait.",
   "tone": "Warm and direct.",
   "rate": 1.02,
-  "voice": "caro_davy",
-  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "voice": "fantine",
+  "license": "CC BY 4.0 • https://creativecommons.org/licenses/by/4.0/ • J. Yamagishi, C. Veaux & K. MacDonald, CSTR VCTK 0.92 (2019), University of Edinburgh • https://doi.org/10.7488/ds/2645 • p244_023, enhanced by ai-coustics for Kyutai • https://huggingface.co/kyutai/tts-voices#vctk",
   "palette": [
     "#19294d",
     "#c67751",

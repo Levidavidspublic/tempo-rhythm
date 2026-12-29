@@ -5,8 +5,8 @@
   "sample": "Set a short timer. Start when you’re ready.",
   "tone": "Brisk and clear.",
   "rate": 1.09,
-  "voice": "bill_boerst",
-  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "voice": "javert",
+  "license": "CC0 • Kyutai Unmute Voice Donation Project • https://huggingface.co/kyutai/tts-voices#voice-donations",
   "palette": [
     "#19294d",
     "#7b4836",

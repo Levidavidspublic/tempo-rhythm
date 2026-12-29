@@ -5,8 +5,8 @@
   "sample": "Ready for a quick start? Pick one thing.",
   "tone": "Playful. Keep a quick, clear beat.",
   "rate": 1.11,
-  "voice": "caro_davy",
-  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "voice": "azelma",
+  "license": "CC BY 4.0 • https://creativecommons.org/licenses/by/4.0/ • J. Yamagishi, C. Veaux & K. MacDonald, CSTR VCTK 0.92 (2019), University of Edinburgh • https://doi.org/10.7488/ds/2645 • p303_023, enhanced by ai-coustics for Kyutai • https://huggingface.co/kyutai/tts-voices#vctk",
   "palette": [
     "#19294d",
     "#96543d",

@@ -5,8 +5,8 @@
   "sample": "Pick a task. Count to three. Go.",
   "tone": "Lively. Use short phrases.",
   "rate": 1.12,
-  "voice": "stuart_bell",
-  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "voice": "marius",
+  "license": "CC0 • Kyutai Unmute Voice Donation Project • https://huggingface.co/kyutai/tts-voices#voice-donations",
   "palette": [
     "#19294d",
     "#a96340",

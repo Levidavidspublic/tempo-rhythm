@@ -151,7 +151,8 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
           console.log(JSON.stringify({ ...row, gzip: gzipSync(JSON.stringify(guide)).length }));
         expect(row.poses).toBe(6);
         expect(guide.palette).toHaveLength(5);
-        expect(["bill_boerst", "stuart_bell", "peter_yearsley", "caro_davy"]).toContain(guide.voice);
+        expect(["bill_boerst", "stuart_bell", "peter_yearsley", "caro_davy", "marius", "javert",
+          "anna", "vera", "fantine", "eponine", "azelma"]).toContain(guide.voice);
         expect(guide.age).toBeGreaterThanOrEqual(25);
         expect(guide.age).toBeLessThanOrEqual(65);
       }
@@ -202,5 +203,22 @@ test("every pose leaves room for hats, scarves and props at both sway extremes",
     expect(clipped).toEqual([]);
   } finally {
     await browser.close();
+  }
+});
+
+test("each guide has a licensed Pocket preset and no preset serves more than three guides", async () => {
+  const { cast } = await import("./Portrait");
+  const uses = new Map<string, number>();
+  for (const { voice, license } of cast) {
+    uses.set(voice, (uses.get(voice) ?? 0) + 1);
+    expect(uses.get(voice)).toBeLessThanOrEqual(3);
+    expect(license).toContain("https://huggingface.co/kyutai/tts-voices");
+    if (license.startsWith("CC0")) {
+      expect(["bill_boerst", "stuart_bell", "peter_yearsley", "caro_davy", "marius", "javert"]).toContain(voice);
+    } else {
+      expect(["anna", "vera", "fantine", "eponine", "azelma"]).toContain(voice);
+      expect(license).toContain("https://creativecommons.org/licenses/by/4.0/");
+      expect(license).toContain("https://doi.org/10.7488/ds/2645");
+    }
   }
 });
