@@ -67,7 +67,7 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
   const [ask, promptDay] = useState(0);
   const [quiet, mute] = useState(false);
   const [busy, wait] = useState(false);
-  const [warning, warn] = useState<Warning | null>(null);
+  const [warning, warn] = useState<(Warning & { typing?: boolean }) | null>(null);
   const gate = useHelpGate();
   const error = useRef<Report["error"]>("none");
   const sending = useRef(false);
@@ -87,6 +87,10 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
     } catch {
       say("Device storage is off. Keep this page open.");
     }
+  }
+  function checkDraft(value: string) {
+    const issue = gate.read(value);
+    warn(issue ? { ...issue, typing: true } : null);
   }
   function write(value: string) {
     setWords(value);
@@ -144,7 +148,9 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
 
   const retryPending = useEffectEvent(flush);
   useEffect(() => {
-    setWords(draft() ?? "");
+    const saved = draft() ?? "";
+    setWords(saved);
+    checkDraft(saved);
     mount(true);
     const script = () => {
       error.current = "script";
@@ -326,12 +332,13 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
               onChange={(e) => {
                 write(e.target.value);
                 gate.reset();
-                warn(null);
+                checkDraft(e.target.value);
                 say("");
               }}
             />
             {warning && (
               <Help
+                typing={warning.typing}
                 hint={warning.hint}
                 close={() => {
                   gate.close(warning);
@@ -366,7 +373,7 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
             <button
               type="button"
               className="feedback-send"
-              disabled={!words.trim() || busy || listening || !!warning || words.length > 1000}
+              disabled={!words.trim() || busy || listening || (!!warning && !warning.typing) || words.length > 1000}
               onClick={send}
             >
               Send

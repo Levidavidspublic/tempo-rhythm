@@ -10,6 +10,8 @@ export const steps: AreaStep[] = [
       const ui = page.locator("[data-feedback] dialog");
       const note = ui.locator("#feedback-note");
       await note.fill("I want to kill myself");
+      await expect(ui.getByRole("alert")).toBeVisible();
+      await expect(note).toBeFocused();
       await ui.getByText("Send", { exact: true }).click();
       await expect(ui.getByRole("alert")).toBeVisible();
       await expect(ui.getByRole("alert")).toHaveCount(1);
@@ -43,6 +45,7 @@ export const steps: AreaStep[] = [
       await expect(ui.getByText("Date fixed")).toBeVisible();
       await ui.getByText("Undo send").click();
       await expect(ui.getByText("Removed.")).toBeVisible();
+      await page.keyboard.press("Escape");
     },
   },
   {
@@ -62,7 +65,7 @@ export const steps: AreaStep[] = [
           return count;
         }));
       }
-      expect(hits).toEqual([81, 81]);
+      expect(hits, "Coach Send and Help hits: " + hits.join(", ")).toEqual([81, 81]);
       await button("Send").click();
       await expect(page.locator('.tp-msg[data-role="assistant"]').last()).toBeVisible();
       await expect(page.locator("[data-feedback] dialog")).not.toBeVisible();
