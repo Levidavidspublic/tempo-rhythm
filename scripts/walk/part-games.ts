@@ -73,7 +73,16 @@ if (import.meta.main) {
           loader: "tsx",
           contents: `
             import {pairs} from "../../lib/parts/games/cards";
-            const source = location.search === "?help" ? [{front:"I want to kill myself",back:"now"}]
+            const historyCards = [
+              {front:"When did Napoleon die?",back:"1821"},
+              {front:"How did Cleopatra die?",back:"Unknown"},
+              {front:"What happens in Romeo and Juliet?",back:"Both die"},
+            ];
+            const crisis = {front:"I want to kill myself",back:"now"};
+            const source = location.search === "?help" ? [crisis]
+              : location.search === "?mixed" ? [...historyCards, crisis]
+              : location.search === "?two" ? historyCards.slice(0,2)
+              : location.search === "?three" ? historyCards
               : location.search ? [{front:"מה בא אחרי היום?",back:"מחר תעלה השמש"}] : pairs;
             const flow_items = source.map(({front,back},i) => ({
               _id:String(i),kind:"card",title:front,body:back,enabled:true
@@ -109,7 +118,7 @@ if (import.meta.main) {
       const file = files.get(url.pathname);
       if (file) return new Response(file);
       if (url.pathname !== "/") return new Response(null, {status:404});
-      return new Response(`<!doctype html><html lang="en" dir="${url.search ? "rtl" : "ltr"}">
+      return new Response(`<!doctype html><html lang="en" dir="${url.search === "?he" ? "rtl" : "ltr"}">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>*{box-sizing:border-box}main{${[...unique.values()].join("")}
         --tp-font-serif:Georgia,serif;--tp-font-sans:system-ui,sans-serif;padding:16px}</style>
@@ -165,9 +174,21 @@ if (import.meta.main) {
       await button("Put in order").click();
       await button("Fill a pot").click();
       await expect(button("Undo")).toBeVisible();
-      await page.goto(server.url.href + "?help");
-      await expect(page.getByRole("alert")).toContainText("Help is available");
-      await expect(button("Match pairs")).toHaveCount(0);
+      const help = page.getByRole("alert");
+      for (const deck of ["?help", "?mixed"]) {
+        await page.goto(server.url.href + deck);
+        await expect(help).toContainText("Help is available");
+        await expect(button("Close")).toHaveCount(0);
+        await expect(button("Match pairs")).toHaveCount(0);
+      }
+      for (const deck of ["?two", "?three"]) {
+        await page.goto(server.url.href + deck);
+        await expect(help).toHaveCount(1);
+        await button("Close").click();
+        await expect(help).toHaveCount(0);
+        await button("Sort stones").click();
+        await expect(button("Stop")).toBeVisible();
+      }
       await page.close();
       console.log("PASS",width);
     }
