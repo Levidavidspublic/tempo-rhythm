@@ -162,3 +162,23 @@ daily.push({
     await expect.poll(async () => (await rows`select id from notes where user_id=${user.id} and body like '%ביום שני%'`).length).toBe(1);
   },
 });
+
+daily.push({
+  name: "edit mail without sending it",
+  async run({ flow, rows, user, page, button }) {
+    await flow("tasks");
+    await button("Studio 5").click();
+    await button("Draft an email").click();
+    const draft = page.getByLabel("Email draft");
+    await expect(draft).toHaveValue(/Bring paper/);
+    const body = "Paper & ink\nתודה";
+    await draft.fill(body);
+    const url = await page.getByRole("link", { name: "Open mail app" }).getAttribute("href");
+    assert(url?.startsWith("mailto:"));
+    assert.equal(new URL(url!).searchParams.get("body"), body);
+    await inspect(page, "draft");
+    await button("Save draft").click();
+    await expect(page.getByText("Draft saved in Notes.")).toBeVisible();
+    assert.equal((await rows`select id from notes where user_id=${user.id} and body=${body}`).length, 1);
+  },
+});
