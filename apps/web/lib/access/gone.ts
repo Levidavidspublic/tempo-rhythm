@@ -216,6 +216,11 @@ export function forgetPerson(
   id: string,
   stores: () => Pick<Storage, "length" | "key" | "removeItem">[] = browserStores
 ) {
+  try {
+    if (id) indexedDB.deleteDatabase("tempo:lecture:" + id);
+  } catch {
+    // IndexedDB may be unavailable. Still clear the other browser stores.
+  }
   const stays = (key: string) => LOOKS.has(key) || (key.startsWith(SIGNED_OUT) && key !== SIGNED_OUT + id);
   for (const store of stores())
     try {

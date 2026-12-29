@@ -113,6 +113,8 @@ export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = Object.keys(routes) as Screen[];
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1" && path === "/study/lecture")
+    return { screen: "study" as Screen, id: "lecture", valid: true };
   const normalized = path.replace(/^\/p\//, "/notes/");
   if (normalized.startsWith("/week/")) {
     const id = normalized.slice(6);
@@ -222,6 +224,7 @@ export function betaRoute(path: string) {
   const canonical = routes[match.screen].path.replace(":id", match.id);
   if (
     path === canonical ||
+    (match.screen === "study" && match.id === "lecture" && path === "/study/lecture") ||
     (match.screen === "page" && path === `/p/${match.id}`) ||
     (match.screen === "weekly" && path === `/week/${match.id}`)
   )
