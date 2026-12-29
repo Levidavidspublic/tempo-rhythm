@@ -10,7 +10,7 @@ import { didNotCome } from "../../ai/cut";
 import { conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
-import { answerRequest, jobProvider, KeyFailure } from "../../ai/job-provider";
+import { type AnswerContext, answerRequest, jobProvider, KeyFailure, withSource } from "../../ai/job-provider";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -554,7 +554,7 @@ async function runAgent(
     // Never forward danger or a follow-up to a question already answered locally.
     const fixed = words.own !== undefined && (agent.kind === "builtin" ||
       LINES.emergency.some(line => line === words.own) || talk.slice(0, -1).some(t => t.endsWith("\n\n(medicine)")));
-    const receipt: { tempo: boolean; label?: string } = { tempo };
+    const receipt: AnswerContext = { tempo };
     const answer: Reply = fixed
       ? { kind: "final", text: "" }
       : await answerRequest.run(receipt, () => Promise.race([adapter.send(env, { signal: control.signal, agent }), aborted]));
@@ -620,12 +620,12 @@ async function runAgent(
         hop: Math.min(hop + 1, 100),
         task_id: message.task_id,
       },
-      db
+      withSource(db, receipt.source)
     );
     if (posted.error === "unknown_sender") return removed();
     if (posted.error === "stopped") return stopped;
     return { handle, outcome: "reply", message: (posted.message as RoomMessage) ?? null, reply,
-      ...(receipt.label && { label: receipt.label }) };
+      ...(receipt.source && { label: receipt.source.label }) };
   } catch (error) {
     clearTimeout(timer);
     if (timedOut) return await fail(noReplyText(handle, agent.timeout_s), "offline");

@@ -283,7 +283,7 @@ export function parseModels(input: unknown): string[] {
   return out;
 }
 
-export type StoredKey = { id: string; provider: string; base_url: string; models: string[]; sealed: string | null };
+export type StoredKey = { label?: string; id: string; provider: string; base_url: string; models: string[]; sealed: string | null };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
@@ -304,7 +304,8 @@ export function userEndpointResolver(
     const k = out.key as StoredKey | null | undefined;
     if (!k?.sealed) return null;
     const apiKey = await open(await serverKey(env), userId, k.id, k.sealed);
-    const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
+    const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true,
+      key: { id: k.id, label: k.label ?? "" } };
     if (k.provider !== "custom") return endpoint;
     // Refused: the answer fails. It never moves to Tempo's own key without a word.
     const address = await checkAddress(k.base_url, resolve);

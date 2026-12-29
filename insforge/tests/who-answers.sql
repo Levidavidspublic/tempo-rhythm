@@ -25,3 +25,40 @@ begin
  assert not has_function_privilege('authenticated','public.answer_settings(uuid,text,jsonb)','execute');
 end $$;
 rollback;
+
+begin;
+set local role project_admin;
+select set_config('test.a', :'owner_id', true), set_config('test.b', :'other_id', true) \gset
+do $$
+declare
+ u uuid:=current_setting('test.a'); b uuid:=current_setting('test.b');
+ k uuid:=gen_random_uuid(); cid uuid; rid uuid; jid uuid; card uuid;
+ src jsonb:=jsonb_build_object('provider','custom','model','sample','label','Another address · sample · Studio',
+    'key',jsonb_build_object('id',k,'version',1,'label','Studio'));
+begin
+ update public.account_gate set approval_status='approved' where user_id=u;
+ perform public.ai_key(u,'add',jsonb_build_object('id',k)||'{"provider":"custom","base_url":"https://example.org","label":"Studio","models":["sample"],"sealed":"invented","hint":"demo"}');
+ assert public.answer_settings(u,'resolve',src->'key')#>>'{key,label}'='Studio';
+ cid:=(public.answer_write(u,'chat_thread','save','{"user":"Hi","assistant":"Hello","model":"sample","intensity":"fast","provider":"custom","byok":true}',src)->>'id')::uuid;
+ rid:=(public.room(u,'create','{"title":"Studio"}')#>>'{room,id}')::uuid;
+ perform public.room(u,'add_agent',jsonb_build_object('room',rid,'handle','writer','kind','builtin','display_name','Writer'));
+ perform public.answer_write(u,'room','post',jsonb_build_object('room',rid,'sender_kind','agent','sender_handle','writer','body','Hello'),src);
+ card:=(public.answer_write(u,'flow_proposal','propose','{"from":{"area":"capture","id":null},"items":[{"kind":"task","title":"Walk","payload":{"title":"Walk"},"confidence":1}]}',src)#>>'{proposals,0,id}')::uuid;
+ jid:=(public.answer_write(u,'flow_jobs','start','{"goal":"Garden","plan":[{"action":"order","text":"Put the steps in order"}]}',src)#>>'{run,id}')::uuid;
+ perform public.ai_key(u,'remove',src->'key');
+ assert public.answer_settings(u,'history',jsonb_build_object('id',cid))->'sources' @> jsonb_build_object(
+   (select id from public.messages where conversation_id=cid and role='assistant'),src);
+ assert public.answer_settings(b,'history',jsonb_build_object('id',cid))->'sources'='{}'::jsonb;
+ assert public.room(u,'get',jsonb_build_object('room',rid))#>'{messages,0,answer_source}'=src;
+ assert public.flow_proposal(u,'list','{"from":{"area":"capture"}}')->'proposals' @> jsonb_build_array(jsonb_build_object('id',card,'answeredBy',src->>'label'));
+ assert public.flow_jobs(u,'get',jsonb_build_object('id',jid))#>'{run,answers,plan}'=src;
+ update public.harness_runs set status='running',lease=k where id=jid;
+ perform public.answer_write(u,'flow_jobs','_save',jsonb_build_object('id',jid,'lease',k,'result','Buy soil'),src);
+ perform public.answer_write(u,'flow_jobs','_finish',jsonb_build_object('id',jid,'lease',k,'body','Buy soil'),
+   '{"label":"Tempo · Quick","provider":"tempo","model":"example"}');
+ assert public.flow_jobs(u,'get',jsonb_build_object('id',jid))#>'{run,answers,1}'=src;
+ assert public.flow_jobs(u,'get',jsonb_build_object('id',jid))#>>'{run,answers,draft,label}'='Tempo · Quick';
+ assert not has_function_privilege('authenticated','public.answer_write(uuid,text,text,jsonb,jsonb)','execute');
+ assert not has_function_privilege('anon','public.answer_write(uuid,text,text,jsonb,jsonb)','execute');
+end $$;
+rollback;

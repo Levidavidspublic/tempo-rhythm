@@ -2,9 +2,21 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Rpc } from "../server/ops/connect";
 import { answerName, available, type Choice, type Choices, type Job } from "./answers";
 import { baseUrlFor, ByokError, checkAddress, open, sendTo, serverKey, type StoredKey } from "./byok";
-import { ProviderError, type Endpoint, type ProviderDeps } from "./provider";
+import { ProviderError, type ChatOutput, type Endpoint, type ProviderDeps } from "./provider";
 
-export const answerRequest = new AsyncLocalStorage<{ tempo: boolean; label?: string; work?: { id: string; lease: string } }>();
+export function sourceOf(out: Pick<ChatOutput, "provider" | "model" | "key" | "byok">) {
+  const { provider, model, key } = out;
+  const label = [out.byok ? answerName(provider, model) : "Tempo · " + model, key?.label].filter(Boolean).join(" · ");
+  return { provider, model, label, ...(key && { key }) };
+}
+
+export type AnswerContext = { tempo: boolean; source?: ReturnType<typeof sourceOf>; work?: { id: string; lease: string } };
+export const answerRequest = new AsyncLocalStorage<AnswerContext>();
+
+/** Attach only the successful response's public metadata, in the same transaction as its content. */
+export function withSource(db: Rpc, source?: AnswerContext["source"]): Rpc {
+  return source ? (target, args) => db("answer_write", { ...args, target, source }) : db;
+}
 
 export class KeyFailure extends Error {
   readonly code = "own_key";
@@ -26,7 +38,8 @@ export async function savedEndpoint(db: Rpc, env: ProviderDeps["env"], u: string
   if (!available(job, k.provider, k.models).includes(choice.model)) throw new ProviderError("bad_request", 404);
   const baseUrl = baseUrlFor(k.provider, k.base_url);
   const apiKey = await open(await serverKey(env), u, k.id, k.sealed);
-  const ep = { provider: k.provider, baseUrl, apiKey, byok: true };
+  const ep = { provider: k.provider, baseUrl, apiKey, byok: true,
+    key: { id: k.id, label: k.label ?? "", version: choice.version ?? undefined } };
   if (k.provider !== "custom") return ep;
   const address = await checkAddress(baseUrl);
   if (!address) throw new ByokError("bad_url");
@@ -45,15 +58,11 @@ export function jobProvider(db: Rpc, env: ProviderDeps["env"], job: Job, once = 
   return {
     env, fetch: (url, init) => fetch(url, init),
     sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
-    async select(userId, defaultIntensity) {
+    async select(userId) {
       const request = answerRequest.getStore();
       const choice = once || request?.tempo ? { provider: "tempo", model: "quick" } as const : await choiceFor(db, userId, job);
-      if (!choice) {
-        // Preserve the caller’s initial effort and shorter retry until the person chooses.
-        if (request && defaultIntensity) request.label = answerName("tempo", defaultIntensity === "fast" ? "quick" : "deep");
-        return {};
-      }
-      if (request) request.label = answerName(choice.provider, choice.model);
+      if (request) request.source = undefined;
+      if (!choice) return {};
       if (choice.provider === "tempo") return { intensity: choice.model === "deep" ? "think" : "fast" };
       try {
         if (!("id" in choice)) throw new ByokError("missing");

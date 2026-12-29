@@ -1,3 +1,4 @@
+import { flowSql } from "../server/ops/flow/proposals";
 import { chatOp } from "../server/ops/chat";
 import { LINES } from "./dose-lines";
 import { expect, test } from "bun:test";
@@ -6,7 +7,7 @@ import { available } from "./answers";
 import { voiceAudio } from "./answer-voice";
 import { chatWithBudget } from "./budget";
 import { discover, seal, serverKey } from "./byok";
-import { jobProvider, KeyFailure } from "./job-provider";
+import { answerRequest, jobProvider, KeyFailure } from "./job-provider";
 import type { ChatInput } from "./provider";
 import { aiKeys } from "../server/ops/ai-keys";
 import type { Rpc } from "../server/ops/connect";
@@ -23,7 +24,7 @@ const db: Rpc = async (_, { u, op, a }) => {
   if (op === "list") return { choices: { chat: choice, plans: { provider: "tempo", model: "deep" }, agents: { ...choice, version: 2 } } };
   if (op !== "resolve") throw Error();
   if ((a as typeof choice).version !== 3) return { key: null };
-  return { key: { id, provider: "openai", sealed: await seal(await serverKey(env), owner, id, "invented-only") } };
+  return { key: { id, label: "Studio", provider: "openai", sealed: await seal(await serverKey(env), owner, id, "invented-only") } };
 };
 test("uses exactly the chosen key and model, never a sibling key or a fallback", async () => {
   const deps = jobProvider(db, env, "chat");
@@ -94,4 +95,58 @@ test("literal crisis help comes before stale models, keys and a depleted budget"
 test("a key shorter than its hint cannot be saved", async () => {
   const out = await aiKeys(owner, { op: "add", provider: "google", key: "demo", label: "Example", models: ["sample"] }, { db, env });
   expect(out.code).toBe("bad_input");
+});
+
+for (const job of ["chat", "plans", "agents"] as const) {
+  test(job + " retains the exact key, name and model on a successful answer", async () => {
+    const deps = jobProvider(async (name, args) => args.op === "list"
+      ? { choices: { [job]: choice } } : db(name, args), env, job);
+    deps.fetch = async () => Response.json({ choices: [{ message: { content: "Ready" } }] });
+    const context = { tempo: false };
+    const out = await answerRequest.run(context, () => chatWithBudget(input, { deps, ledger }));
+    const key = { id, version: 3, label: "Studio" };
+    expect(out).toMatchObject({ key, model, provider: "openai" });
+    expect(context).toMatchObject({ source: { key, model, provider: "openai", label: "OpenAI · " + model + " · Studio" } });
+    expect(JSON.stringify(context)).not.toContain("invented-only");
+  });
+}
+
+test("chat saves only the key identity and reopens it after removal", async () => {
+  const provider = jobProvider(db, env, "chat");
+  provider.fetch = async () => Response.json({ choices: [{ message: { content: "Ready" } }] });
+  let source: unknown;
+  const store: Rpc = async (name, args) => {
+    if (name === "answer_write" && args.op === "save") {
+      source = args.source;
+      return { id };
+    }
+    if (name === "chat_thread" && args.op === "open")
+      return { chat: { id, messages: [{ id, role: "assistant", content: "Ready", model, intensity: "fast", byok: true }] } };
+    if (args.op === "history") return { providers: { [id]: "openai" }, sources: { [id]: source } };
+    return {};
+  };
+  const key = { id, version: 3, label: "Studio" };
+  const deps = { db: store, provider, env, ledger };
+  expect(await chatOp(owner, { op: "ask", text: "Plan a picnic" }, deps)).toMatchObject({ meta: { key, model }, saved: true });
+  expect(source).toEqual({ provider: "openai", model, key, label: "OpenAI · " + model + " · Studio" });
+  expect(await chatOp(owner, { op: "open", id }, deps)).toMatchObject({ chat: { turns: [{ key, model }] } });
+});
+
+test("only generated rows get a source, never a browser-supplied label or an unrelated read", async () => {
+  const source = { provider: "openai", model, label: "Studio", key: { id, version: 3, label: "Studio" } };
+  const writes = [
+    ["flow_proposal", "propose"], ["flow_self", "save_plan"], ["flow_today", "suggest_day"],
+    ["flow_jobs", "start"], ["flow_jobs", "_team_start"], ["flow_jobs", "_save"], ["flow_jobs", "_finish"],
+  ];
+  for (const [target, op] of writes) {
+    const a = { picks: [{}], source: "forged" };
+    const call: Rpc = async (name, args) => ({ name, args });
+    const run = () => flowSql(call, target, owner, op, a);
+    expect(await answerRequest.run({ tempo: false, source }, run)).toEqual({
+      name: "answer_write", args: { u: owner, a, op, source, target },
+    });
+    expect(await run()).toEqual({ name: target, args: { u: owner, op, a } });
+    expect(await answerRequest.run({ tempo: false, source }, () => flowSql(call, target, owner, "list", {})))
+      .toEqual({ name: target, args: { u: owner, op: "list", a: {} } });
+  }
 });

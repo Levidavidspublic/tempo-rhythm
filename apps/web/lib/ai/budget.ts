@@ -2,7 +2,7 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
-import { KeyFailure } from "./job-provider";
+import { answerRequest, KeyFailure, sourceOf } from "./job-provider";
 import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
@@ -280,5 +280,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   if (mark) throw mark;
   // Half a JSON is no answer, also when it can be read. It was paid for all the same.
   if (out.cut && input.json) throw new ProviderError("bad_response");
+  const request = answerRequest.getStore();
+  if (request) request.source = sourceOf(out);
   return out;
 }

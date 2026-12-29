@@ -24,6 +24,9 @@ async function advance(db: Rpc, work: TeamWork) {
       const result = await (work.agent || work.parts ? teamStep(db, work) : workStep(db, work));
       await flowSql(db, "flow_jobs", owner, "_save", { id, lease, result });
       results.push(result);
+      // A local merge must not inherit the previous step's key.
+      const request = answerRequest.getStore();
+      if (request) request.source = undefined;
       // An agent of a team makes no draft of its own. The team's own job joins the parts.
       if (results.length < work.plan.length || work.agent) return;
     }

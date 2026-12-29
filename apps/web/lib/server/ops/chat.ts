@@ -17,7 +17,7 @@ import type { NextRequest } from "next/server";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { ByokError, userEndpointResolver } from "../../ai/byok";
-import { jobProvider, KeyFailure } from "../../ai/job-provider";
+import { type AnswerContext, jobProvider, KeyFailure, sourceOf, withSource } from "../../ai/job-provider";
 import { daySnapshot } from "../../ai/coach-day";
 import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
 import {
@@ -94,7 +94,7 @@ export type ChatDeps = {
 };
 
 /** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
-export type SavedChatTurn = SavedTurn & { provider?: string; artifact?: ChatArtifact; sources?: SourceChip[] };
+export type SavedChatTurn = SavedTurn & { key?: AnswerMeta["key"]; provider?: string; artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
   id: string;
@@ -238,11 +238,15 @@ async function openChat(
   if (withExtras) {
     await addExtras(u, id, turns, deps);
     if (turns.some(turn => turn.byok)) {
-      const providers = await deps.db("answer_settings", { u, op: "history", a: { id } })
-        .then(out => out.providers as Record<string, string> | undefined, () => undefined);
+      const history = await deps.db("answer_settings", { u, op: "history", a: { id } })
+        .catch(() => undefined);
+      const providers = history?.providers as Record<string, string> | undefined;
+      const sources = history?.sources as Record<string, AnswerContext["source"]> | undefined;
       for (const turn of turns) {
         const name = providers?.[turn.id];
         if (turn.byok && typeof name === "string") turn.provider = name;
+        const key = sources?.[turn.id]?.key;
+        if (turn.byok && key) turn.key = key;
       }
     }
   }
@@ -411,7 +415,7 @@ export async function chatOp(
         deps: provider,
       }
     );
-  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "byok" | "intensityApplied">;
+  let out: Pick<Awaited<ReturnType<typeof call>>, "text" | "model" | "provider" | "key" | "byok" | "intensityApplied">;
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   let modelFailed = false;
@@ -543,7 +547,7 @@ export async function chatOp(
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
   try {
-    const row = await deps.db("chat_thread", {
+    const row = await withSource(deps.db, out.key ? sourceOf(out) : undefined)("chat_thread", {
       u,
       op: "save",
       a: {
@@ -593,7 +597,7 @@ export async function chatOp(
   }
   return {
     text: answerText,
-    meta: { model, intensity, byok: out.byok, ...(out.byok && { provider: out.provider }) },
+    meta: { model, intensity, byok: out.byok, ...(out.byok && { provider: out.provider }), ...(out.key && { key: out.key }) },
     ...(modelFailed && { modelFailed: true as const }),
     intensityApplied: out.intensityApplied,
     chatId,

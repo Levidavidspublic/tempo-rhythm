@@ -2,6 +2,7 @@
 // Native fetch to OpenAI-compatible endpoints. No vendor SDK (HARD_RULES §2).
 // Order: the user's own key for the chosen model (BYOK, P04), else built-in.
 // Tests and e2e use the fake provider (AI_PROVIDER=fake or NODE_ENV=test).
+import type { AnswerKey } from "./models";
 import { pictureModels } from "../guide/models";
 import { EMBED_DIM, fakeChat, fakeEmbed } from "./fake-provider";
 import { markOf } from "./dose-lines";
@@ -42,6 +43,7 @@ export type ChatOutput = {
   /** Cost to Amit in USD. Always 0 for BYOK calls. */
   costUsd: number;
   byok: boolean;
+  key?: AnswerKey;
   /** false when the endpoint could not take the intensity field. */
   intensityApplied: boolean;
   /** false when the price came from the fallback in prices.ts. */
@@ -68,6 +70,7 @@ export type Endpoint = {
   baseUrl: string;
   apiKey: string;
   byok: boolean;
+  key?: AnswerKey;
   /** How to reach it, when a plain fetch is not safe enough (byok.ts, a custom address). Only used with byok. */
   send?: (url: string, init: RequestInit) => Promise<Response>;
 };
@@ -330,6 +333,7 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
     provider: ep.provider,
     costUsd: ep.byok ? 0 : costOf(model, out.tokensIn, out.tokensOut),
     byok: ep.byok,
+    ...(ep.key && { key: ep.key }),
     intensityApplied: withReasoning,
     priceKnown: price.known,
   };
