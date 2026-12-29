@@ -58,14 +58,29 @@ export const steps: AreaStep[] = [
       for (const name of ["Send", "Help is available"]) {
         hits.push(await button(name).evaluate((el) => {
           const r = el.getBoundingClientRect();
+          const launch = document.querySelector(".feedback-launch")!.getBoundingClientRect();
+          if (launch.left < r.right && launch.right > r.left &&
+              launch.top < r.bottom && launch.bottom > r.top) return 0;
+          // Map a 9 by 9 grid into the circle for the round Send button.
           let count = 0;
-          for (let x = 1; x <= 9; x++)
-            for (let y = 1; y <= 9; y++)
-              if (el.contains(document.elementFromPoint(r.left + x*r.width/10, r.top + y*r.height/10))) count++;
+          for (let y = -4; y <= 4; y++) {
+            const span = el.getAttribute("aria-label") === "Send" ? Math.sqrt(1 - (y / 5) ** 2) : 1;
+            for (let x = -4; x <= 4; x++) {
+              const point = document.elementFromPoint(
+                r.left + (0.5 + span * x / 10) * r.width,
+                r.top + (0.5 + y / 10) * r.height,
+              );
+              if (el.contains(point)) count++;
+            }
+          }
           return count;
         }));
       }
       expect(hits, "Coach Send and Help hits: " + hits.join(", ")).toEqual([81, 81]);
+      await button("Help is available").click();
+      await expect(page.getByRole("alert")).toHaveCount(1);
+      await page.getByRole("alert").getByText("Close").click();
+      await expect(page.locator("[data-component=Composer] textarea")).toHaveValue("Plan one thing");
       await button("Send").click();
       await expect(page.locator('.tp-msg[data-role="assistant"]').last()).toBeVisible();
       await expect(page.locator("[data-feedback] dialog")).not.toBeVisible();

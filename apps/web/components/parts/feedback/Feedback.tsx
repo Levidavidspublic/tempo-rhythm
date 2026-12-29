@@ -1,5 +1,6 @@
 "use client";
 import { useEffectEvent, useEffect, useRef, useState } from "react";
+import { MessageSquareMore } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Help, useHelpGate, type Warning } from "../../coach-crisis/Help";
 import { HelpFirst } from "../../flow/JobTeam";
@@ -286,13 +287,16 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
   }
 
   if (!ready) return null;
+  const label = page !== "coach" && ask
+    ? ask === 3 ? "How is Tempo?" : "What could be better?"
+    : "Something is off";
+  const status = pending.some((item) => item.refused) ? " · Not sent" : pending.length ? " · Waiting" : "";
   return createPortal(
     <div data-feedback="">
-      <button type="button" className="feedback-launch" aria-haspopup="dialog" onClick={open}>
-        <bdi>
-          {ask === 3 ? "How is Tempo?" : ask === 10 ? "What could be better?" : "Something is off"}
-        </bdi>
-        {pending.some((item) => item.refused) ? " · Not sent" : pending.length ? " · Waiting" : ""}
+      <button type="button" className="feedback-launch" aria-haspopup="dialog"
+        aria-label={label + status} title={label + status} onClick={open}>
+        <MessageSquareMore size={22} aria-hidden="true" />
+        <bdi>{label}{status}</bdi>
       </button>
       <dialog ref={dialog} aria-labelledby="feedback-title" onClose={stop}>
         <div className="feedback-head">
@@ -517,6 +521,6 @@ function AccountFeedback({ uid, page, transport = tempo }: Props) {
         )}
       </dialog>
     </div>,
-    document.body
+    document.querySelector("[data-tempo-flow] .topbar") ?? document.body
   );
 }
