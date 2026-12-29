@@ -244,6 +244,7 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
     requestAnimationFrame(() => heading.current?.focus());
   }
   const matches = index.related(record.key);
+  const tasks = matches.filter(({ item, direct }) => direct && item.open);
   const pages = matches.filter(({ item, direct }) => direct && item.kind !== "task");
   return (
     <>
@@ -262,6 +263,9 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
         </Button>
       )}
       {record.open && <CoachTarget key={"coach:" + record.key} task={record} pages={pages} />}
+      {record.kind !== "task" && tasks.length > 0 && (
+        <PageStep key={"step:" + record.key} page={record} tasks={tasks} />
+      )}
       <Neighbours
         key={record.key}
         matches={matches}
@@ -277,10 +281,15 @@ function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: strin
   const [limit, show] = useState(5);
   const [direct, restrict] = useState(false);
   const indirect = matches.some((match) => !match.direct);
-  const [openOnly, filter] = useState(false);
+  const [kind, filter] = useState<"all" | "open" | "pages">("all");
+  const openOnly = kind === "open";
+  const pagesOnly = kind === "pages";
   const list = useRef<HTMLUListElement>(null);
   const visible = matches.filter(
-    (match) => (!indirect || !direct || match.direct) && (!openOnly || match.item.open)
+    (match) =>
+      (!indirect || !direct || match.direct) &&
+      (!openOnly || match.item.open) &&
+      (!pagesOnly || match.item.kind !== "task")
   );
   function more() {
     show(limit + 5);
@@ -304,22 +313,35 @@ function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: strin
           <Button
             aria-pressed={openOnly}
             onClick={() => {
-              filter(!openOnly);
+              filter(openOnly ? "all" : "open");
               show(5);
             }}
           >
             Open tasks only
           </Button>
         )}
+        {(pagesOnly || matches.some(({ item }) => item.kind !== "task")) && (
+          <Button
+            aria-pressed={pagesOnly}
+            onClick={() => {
+              filter(pagesOnly ? "all" : "pages");
+              show(5);
+            }}
+          >
+            Pages only
+          </Button>
+        )}
       </div>
       <output aria-atomic="true" style={{ display: "block", marginBlock: 8 }}>
         {visible.length
           ? `Showing ${Math.min(limit, visible.length)} of ${visible.length} related ${visible.length === 1 ? "item" : "items"}`
-          : openOnly
-            ? "No open tasks match. Turn off a filter to see more."
-            : direct && indirect
-              ? "No direct links. Turn off Direct links only to see shared connections."
-              : "No connections here yet. Try linking a page with [[Page title]]."}
+          : pagesOnly
+            ? "No pages match. Turn off a filter to see more."
+            : openOnly
+              ? "No open tasks match. Turn off a filter to see more."
+              : direct && indirect
+                ? "No direct links. Turn off Direct links only to see shared connections."
+                : "No connections here yet. Try linking a page with [[Page title]]."}
       </output>
       <ul ref={list} aria-label="Related tasks and pages" style={{ listStyle: "none", padding: 0 }}>
         {visible.slice(0, limit).map(({ item, reason, via }) => (
@@ -351,6 +373,27 @@ function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: strin
       </ul>
       {visible.length > limit && <Button onClick={more}>More related items</Button>}
     </>
+  );
+}
+
+// Starting from a page requires an explicit task choice. Never silently
+// substitute another task if an edit or a domain change removes the link.
+function PageStep({ page, tasks }: { page: Match["item"]; tasks: Match[] }) {
+  const [key, choose] = useState("");
+  const task = tasks.find(({ item }) => item.key === key)?.item;
+  return (
+    <section aria-label="Local coach" style={{ marginBlock: 12 }}>
+      <Select
+        label="Coach a linked task"
+        items={{
+          none: "Choose an open task",
+          ...Object.fromEntries(tasks.map(({ item }) => [item.key, item.title])),
+        }}
+        value={task?.key ?? "none"}
+        onChange={(event) => choose(event.target.value)}
+      />
+      {task && <LocalStep key={task.key} task={task} page={page} />}
+    </section>
   );
 }
 
