@@ -111,7 +111,7 @@ begin
     then raise exception 'wrong retired id'; end if;
   if executor_cleanup('claim',jsonb_build_object('first',saved->>'retired'))#>>'{rows,0,id}'
      is distinct from saved->>'retired' then raise exception 'new grant not first'; end if;
-  update executor_retired set created_at=now()-interval '2 days' where id=(saved->>'retired')::uuid;
+  update executor_retired set created_at=created_at-interval '2 days' where user_id=owner_id;
   perform executor_cleanup('claim','{}');
   if not exists(select from executor_retired where id=(saved->>'retired')::uuid)
     then raise exception 'unconfirmed grant expired'; end if;
@@ -119,9 +119,22 @@ begin
     then raise exception 'cross-owner retry'; end if;
   if connected_accounts(owner_id,'signout_status','{}')->>'retired' is distinct from saved->>'retired'
     then raise exception 'retry unavailable'; end if;
+  update executor_retired set next_try=now()-interval '1 second' where id=(saved->>'retired')::uuid;
+  if executor_cleanup('claim',jsonb_build_object('first',saved->>'retired'))#>>'{rows,0,sealed}'
+     is distinct from 'third' then raise exception 'retry did not claim the same grant'; end if;
   perform executor_cleanup('finish',jsonb_build_object('ids',jsonb_build_array(saved->>'retired')));
   if exists(select from executor_retired where id=(saved->>'retired')::uuid)
     then raise exception 'confirmed grant retained'; end if;
+  if exists(select from account_retries where retired=(saved->>'retired')::uuid)
+    then raise exception 'confirmed retry retained'; end if;
+  if not (select relrowsecurity from pg_class where oid='public.account_retries'::regclass)
+    or has_table_privilege('authenticated','public.account_retries','select,insert,update,delete,truncate,references,trigger')
+    or has_table_privilege('anon','public.account_retries','select,insert,update,delete,truncate,references,trigger')
+    then raise exception 'retry metadata exposed'; end if;
+  delete from auth.users where id=owner_id;
+  perform executor_cleanup('claim','{}');
+  if exists(select from executor_retired where user_id=owner_id)
+    then raise exception 'account deletion retained expired grants'; end if;
 end $$;
 \if :{?browser_setup}
 \else
