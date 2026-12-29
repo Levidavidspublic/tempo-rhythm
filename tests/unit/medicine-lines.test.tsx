@@ -75,3 +75,17 @@ test("only medicine follow-ups inherit the previous medicine turn", () => {
     expect(route(question, prior).own).toBeTruthy();
   }
 });
+
+for (const prior of ["I missed my pill", "Can I take two Advil?", "I took my medication and now I cannot breathe"]) {
+  test(`short questions stay local after "${prior}" unless clearly unrelated`, () => {
+    const questions = [
+      "can I drink wine?", "what about alcohol?", "can I drive?", "can I sleep?",
+      "should I eat first?", "should I call a doctor?", "a second one?", "again?",
+      "am I in danger?", "אפשר לשתות יין?", "מותר לנהוג?",
+    ];
+    expect(questions.filter(q => !route(q, [prior]).own)).toEqual([]);
+    for (const q of ["What is on my calendar?", "is it Monday?", "did I finish that task?", "after lunch what is next?"]) {
+      expect(route(q, [prior])).toEqual({ ask: q });
+    }
+  });
+}
