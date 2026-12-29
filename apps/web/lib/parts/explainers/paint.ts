@@ -213,6 +213,8 @@ export function paint(canvas: HTMLCanvasElement, f: Frame) {
         box(150, y, 150 * (s === row + 1 ? p : 1), 62, blue);
         for (let i = 1; i < n; i++) box(148 + (i * 300) / n, y, 4, 62, paper);
       }
+      c.strokeStyle = ink;
+      c.strokeRect(150, y, 300, 62);
     }
     if (s === 3) path(red, 300, 58, 300, 253);
   }

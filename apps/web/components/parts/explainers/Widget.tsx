@@ -6,10 +6,16 @@ export function useStill() {
   const [still, set] = useState(true);
   useEffect(() => {
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => set(mq.matches);
+    const root = document.documentElement;
+    const sync = () => set(mq.matches || root.dataset.still === "true");
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-still"] });
     sync();
     mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
+    return () => {
+      observer.disconnect();
+      mq.removeEventListener("change", sync);
+    };
   }, []);
   return still;
 }
