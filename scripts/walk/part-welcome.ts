@@ -1,4 +1,5 @@
 // Run from the repository root. No network, accounts or model calls.
+import type {} from "../../apps/web/components/flow/review.fixture";
 import { chromium, expect } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -21,7 +22,7 @@ const built = await Bun.build({
   entrypoints: [join(flow, "review.fixture.tsx")],
   target: "browser",
   define: { "process.env": JSON.stringify({NODE_ENV:"production",NEXT_PUBLIC_TEMPO_PART_WELCOME:"1"}) },
-  loader: { ".svg": "dataurl" },
+  loader: { ".svg": "file" },
   plugins: [{ name: "welcome-plug", setup(builder) {
     builder.onLoad({filter: /\/flow\/App\.tsx$/}, () => ({contents:source,loader:"tsx"}));
   }}],
@@ -45,7 +46,7 @@ try {
     page.on("pageerror", e => console.error(e.message));
     await page.route("**/*",route => route.request().resourceType() === "document"
       ? route.fulfill({ contentType:"text/html", body:"<!doctype html><html lang='en'><body></body></html>" })
-      : route.request().url().endsWith("/mountains.svg")
+      : /\/mountains(-[a-z0-9]+)?\.svg$/i.test(route.request().url())
         ? route.fulfill({ contentType:"image/svg+xml", body:read(join(flow,"art/mountains.svg")) })
         : route.abort());
     await page.goto("http://localhost/today");
