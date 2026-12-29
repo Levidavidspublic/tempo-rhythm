@@ -121,6 +121,9 @@ export async function flowRoute(
     }
     const context: { tempo: boolean; label?: string } = { tempo: request.headers.get("x-tempo-once") === "1" };
     const result = await answerRequest.run(context, () => area({ u, op, input, db, request }));
+    if (context.label && ["split", "plan_day", "suggest_day"].includes(op) && result && typeof result === "object" &&
+        !("own" in result || "help" in result || "modelFailed" in result))
+      return reply({ ...result, answeredBy: context.label });
     return reply(result, 200, context.label ? { "x-tempo-answer": encodeURIComponent(context.label) } : {});
   } catch (error) {
     if (error instanceof KeyFailure) return reply({ error: "own_key", message: error.message }, 502);

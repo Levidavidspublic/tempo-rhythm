@@ -2056,7 +2056,7 @@
   font-size: 1.125rem;
   line-height: 1.5;
 }
-.tf[data-tempo-flow] .who > section {
+.tf[data-tempo-flow] .who > .who-job {
   border-block-end: 1px solid var(--tp-line);
 }
 .tf[data-tempo-flow] .who .who-row {
@@ -2106,4 +2106,9 @@
   z-index: 20;
   pointer-events: none;
   width: fit-content;
+}
+.tf[data-tempo-flow] :is(.answer-label, .coach-used span) {
+  font-size: 1.125rem;
+  color: var(--tp-ink-muted);
+  overflow-wrap: anywhere;
 }

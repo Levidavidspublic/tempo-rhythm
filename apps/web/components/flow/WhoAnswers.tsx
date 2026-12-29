@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, ChevronDown, ListChecks, MessagesSquare, Workflow } from "lucide-react";
 import { answerName, available, jobs, services, serviceName, type Choices, type Job } from "@/lib/ai/answers";
 import type { AiKeyView } from "@/lib/server/ops/ai-keys";
-import { AiKeys, callKeys, why } from "./AiKeys";
+import { callKeys, why } from "./AiKeys";
 import { Button, Field, Select, useFlow, value } from "./ui";
 
 const icons = { chat: MessagesSquare, plans: ListChecks, voice: AudioLines, agents: Workflow };
@@ -20,6 +20,7 @@ export function WhoAnswers() {
   const [busy, setBusy] = useState(false);
   const [note, say] = useState("");
   const once = useRef("");
+  const lock = useRef(false);
   const load = useCallback(async () => {
     if (mock) return empty;
     const [list, settings] = await Promise.all([callKeys("list"), callKeys("settings")]);
@@ -31,12 +32,13 @@ export function WhoAnswers() {
   useEffect(() => { void load().catch(() => setFailed(true)); }, [load]);
 
   async function run(action: () => Promise<string>) {
-    if (busy) return;
+    if (lock.current) return;
+    lock.current = true;
     setBusy(true);
     say("");
     try { say(await action()); }
     catch { say("I couldn’t check that change. Reload to see what was saved."); }
-    finally { setBusy(false); }
+    finally { lock.current = false; setBusy(false); }
   }
   if (!data) return failed ? <p role="alert">Your choices didn’t load. <Button onClick={() => run(async () => { await load(); return ""; })}>Try again</Button></p> : <output>Loading your choices…</output>;
   const { choices, keys, fresh } = data;
@@ -46,14 +48,17 @@ export function WhoAnswers() {
   const custom = provider === "custom";
   const models = job ? available(job, provider, key?.models) : [];
   const selected = model || models[0];
-  const valid = models.includes(selected);
+  const valid = models.includes(selected) && (!custom || fresh.includes(keyId));
   const ref = { id: key?.id, version: key?.version };
+  const others = keys.filter(k => !Object.hasOwn(services, k.provider));
   function chooseProvider(next: string, id?: string, exact = "") {
     setProvider(next);
-    setKey(id ?? keys.find(k => k.provider === next)?.id ?? "");
+    const nextKey = keys.find(k => k.provider === next && (id === undefined || k.id === id));
+    setKey(nextKey?.id ?? "");
     setModel(exact);
     once.current = "";
     say("");
+    if (next === "custom" && nextKey && !fresh.includes(nextKey.id)) void refresh(nextKey.id, nextKey.version);
   }
   const refresh = (id: string, version: number) => run(async () => {
     const out = await callKeys("discover", { id, version });
@@ -70,11 +75,11 @@ export function WhoAnswers() {
         const shown = saved?.provider === "missing" ? "Key removed or changed" : answerName(saved?.provider ?? "tempo", saved?.model ?? "quick");
         const Icon = icons[name];
         const open = name === job;
-        return <section key={name}>
+        return <div className="who-job" key={name}>
           <Button className="who-row text" aria-expanded={open} disabled={busy} onClick={() => {
             edit(open ? undefined : name);
             const current = saved?.provider === "missing" ? undefined : saved;
-            chooseProvider(current?.provider ?? "tempo", current?.id ?? undefined, current?.model);
+            if (!open) chooseProvider(current?.provider ?? "tempo", current?.id ?? undefined, current?.model);
           }}>
             <Icon aria-hidden="true" />
             <strong>{jobs[name]}</strong>
@@ -144,12 +149,21 @@ export function WhoAnswers() {
             </div>}
             <output>{busy ? "Working…" : note}</output>
           </div>}
-        </section>;
+        </div>;
       })}
       <p className="who-later">On this computer · Coming later</p>
-      {!mock && <details onToggle={event => { if (!event.currentTarget.open) void load().catch(() => setFailed(true)); }}>
-        <summary>Manage other saved providers</summary>
-        <AiKeys />
+      {others.length > 0 && <details>
+        <summary>Other saved keys</summary>
+        {others.map(item => <div key={item.id} className="line">
+          <bdi>{item.label} · …{item.hint}</bdi>
+          <Button disabled={busy} onClick={() => run(async () => {
+            const out = await callKeys("remove", { id: item.id, version: item.version });
+            if (out.code) return why(out.code);
+            await load();
+            return "Key removed.";
+          })}>Remove key</Button>
+        </div>)}
+        {!job && <output>{note}</output>}
       </details>}
     </div>
   );

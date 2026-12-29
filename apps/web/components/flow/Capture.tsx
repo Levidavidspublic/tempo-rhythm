@@ -379,7 +379,7 @@ export function Capture() {
   }
   const [modelFailed, setModelFailed] = useState(false);
   const [sorting, setSorting] = useState(false);
-  const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
+  const [sorted, setSorted] = useState<{ ids: string[]; later: string[]; answeredBy?: string }>();
   const [result, setResult] = useState<string[] | null>(null);
   const [hold, setHold] = useState(false);
   const [pins, setPins] = useState<Record<string, CardPlace>>({});
@@ -478,7 +478,7 @@ export function Capture() {
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[]; help?: string; modelFailed?: boolean }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[]; answeredBy?: string; help?: string; modelFailed?: boolean }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
@@ -495,7 +495,7 @@ export function Capture() {
       add(out, entryStart);
       const ids = out.proposals.map((p) => p.id);
       setResult(ids);
-      setSorted({ ids, later: out.later });
+      setSorted({ ids, later: out.later, answeredBy: out.answeredBy });
     } catch (error) {
       setModelFailed(true);
       run(() => Promise.reject(error));
@@ -589,6 +589,7 @@ export function Capture() {
           {!showHelp && staleNote && <output>{staleSort}</output>}
           {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
           <output>{sorted && sortedWords(sorted.ids, cards)}</output>
+          {sorted?.answeredBy && <output className="answer-label">{sorted.answeredBy}</output>}
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>

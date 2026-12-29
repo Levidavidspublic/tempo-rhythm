@@ -221,6 +221,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
   const refused = refusals.filter(p => p.from.id === "today:" + date);
   const remaining = list.filter(p => !refused.some(r => r.id === p.id));
   const { cards, pending, canSuggest } = suggestionState(remaining, drafts, now);
+  const [receipt, setReceipt] = useState<{ ids: string[]; label?: string }>();
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
   useEffect(() => {
@@ -327,7 +328,8 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
           className={screen === "today" ? undefined : "primary"}
           onClick={() =>
             run(async () => {
-              const result = await callToday<Cards>("suggest_day", { date });
+              const result = await callToday<Cards & { answeredBy?: string }>("suggest_day", { date });
+              setReceipt({ ids: result.proposals.map(p => p.id), label: result.answeredBy });
               noSpace(!result.proposals.length);
             })
           }
@@ -340,6 +342,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         <DayCard key={p.id} card={p} planZone={state.plan.timezone} onEdit={onEdit}
           onRefused={card => setRefusals(old => [...old.filter(p => p.id !== card.id), card])} />
       ))}
+      {receipt?.label && cards.some(p => receipt.ids.includes(p.id)) && <output className="answer-label">{receipt.label}</output>}
     </section>
   );
   const steps = (first?: ReactNode) =>
