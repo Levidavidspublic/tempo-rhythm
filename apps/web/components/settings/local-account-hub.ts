@@ -3,7 +3,7 @@ import type { Hub, Manage } from "./AccountRecovery";
 // Only catalog entries can be saved. No URLs, account names or credentials from the user.
 const accounts = ["Garden", "Books", "Orchard"];
 const servers = ["https://mint.example.org/mcp", "https://fern.example.org/mcp"];
-const hubs: Hub[] = ["Executor", "ContextForge", "Docker MCP Gateway", "ToolHive"];
+const hubs: Hub[] = ["Executor", "ContextForge", "Docker MCP Gateway", "ToolHive", "MCPJungle"];
 const key = "tempo.local-accounts.v1";
 function initial() {
   return {
@@ -12,6 +12,7 @@ function initial() {
     records: hubs.map((_, index) => ({
       grant: index === 0 ? crypto.randomUUID() : null,
       linked: index === 0 ? accounts.slice(0, 2) : [],
+      paused: [] as string[],
       imports: [] as string[],
       selected: null as string | null,
     })),
@@ -30,24 +31,28 @@ function valid(items: string[], catalog: string[]) {
 export const localHub: Manage = async (request) => {
   const saved = sessionStorage.getItem(key);
   const state: ReturnType<typeof initial> = saved === null ? initial() : JSON.parse(saved);
-  // The original three slots keep their positions. Upgrade only a valid v1 record.
+  // Existing slots keep their positions. Upgrade only a valid v1 record.
   if (
     !Array.isArray(state.records) ||
     !hubs.includes(state.hub) ||
     typeof state.revision !== "string" ||
-    ![3, hubs.length].includes(state.records.length) ||
+    state.records.length < 3 ||
+    state.records.length > hubs.length ||
+    hubs.indexOf(state.hub) >= state.records.length ||
     !state.records.every(
       (record) =>
         valid(record.linked, accounts) &&
         valid(record.imports, servers) &&
+        (record.paused === undefined || valid(record.paused, record.linked)) &&
+        !record.paused?.includes(record.selected ?? "") &&
         (record.selected == null || record.linked.includes(record.selected)) &&
         (record.grant === null || typeof record.grant === "string")
     )
   )
     throw Error("Invalid local data");
-  if (state.records.length === 3) {
-    if (state.hub === "ToolHive") throw Error("Invalid local hub");
-    state.records.push({ grant: null, linked: [], imports: [], selected: null });
+  for (const record of state.records) record.paused ??= [];
+  while (state.records.length < hubs.length) {
+    state.records.push({ grant: null, linked: [], imports: [], selected: null, paused: [] });
   }
   if (request) {
     if (request.revision !== state.revision) throw Error("Refresh before changing hubs");
@@ -66,8 +71,19 @@ export const localHub: Manage = async (request) => {
         case "pause":
           current.grant = null;
           break;
+        case "resume":
+          if (!current.paused.includes(change.name)) throw Error();
+          current.paused = current.paused.filter((name) => name !== change.name);
+          break;
+        case "suspend":
         case "select":
-          if (!current.linked.includes(change.name)) throw Error();
+          if (!current.linked.includes(change.name) || current.paused.includes(change.name))
+            throw Error();
+          if (change.op === "suspend") {
+            current.paused.push(change.name);
+            if (current.selected === change.name) current.selected = null;
+            break;
+          }
           current.selected = change.name;
           break;
         case "link":
@@ -78,6 +94,7 @@ export const localHub: Manage = async (request) => {
         case "unlink":
           if (!current.linked.includes(change.name)) throw Error();
           if (current.selected === change.name) current.selected = null;
+          current.paused = current.paused.filter((name) => name !== change.name);
           current.linked = current.linked.filter((name) => name !== change.name);
           break;
         case "import":
@@ -102,6 +119,7 @@ export const localHub: Manage = async (request) => {
     imports: record.grant ? record.imports : [],
     local: {
       hubs,
+      paused: record.grant ? record.paused : [],
       selected: record.grant ? (record.selected ?? null) : null,
       linked: record.grant ? record.linked : [],
       available: record.grant ? accounts.filter((name) => !record.linked.includes(name)) : [],

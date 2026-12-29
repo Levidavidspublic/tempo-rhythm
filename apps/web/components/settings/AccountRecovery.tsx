@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 
 import { localHub } from "./local-account-hub";
 
-export type Hub = "Executor" | "ContextForge" | "Docker MCP Gateway" | "ToolHive";
+export type Hub = "Executor" | "ContextForge" | "Docker MCP Gateway" | "ToolHive" | "MCPJungle";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -15,6 +15,7 @@ export type Snapshot = {
   local?: {
     hubs: Hub[];
     linked: string[];
+    paused: string[];
     selected: string | null;
     available: string[];
     servers: string[];
@@ -23,7 +24,7 @@ export type Snapshot = {
 export type Change =
   | { op: "reconnect" | "rotate" | "pause" }
   | { op: "switch"; hub: Hub }
-  | { op: "link" | "unlink" | "select"; name: string }
+  | { op: "link" | "unlink" | "select" | "suspend" | "resume"; name: string }
   | { op: "import"; address: string }
   | { op: "forget"; address: string };
 
@@ -50,6 +51,8 @@ export function AccountRecovery({
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const accountsHeading = useRef<HTMLHeadingElement>(null);
+  const serversHeading = useRef<HTMLHeadingElement>(null);
   const sequence = useRef(0);
   const retry = useRef<HTMLButtonElement>(null);
   const timeout = useRef<number | undefined>(undefined);
@@ -70,10 +73,19 @@ export function AccountRecovery({
         ]);
         if (sequence.current !== current) return;
         setState(next);
+        if (next.local && request) {
+          const op = request.change.op;
+          if (["link", "unlink", "select", "suspend", "resume"].includes(op))
+            trigger.current = accountsHeading.current;
+          if (op === "import" || op === "forget") trigger.current = serversHeading.current;
+          if (op === "switch") trigger.current = heading.current;
+        }
         if (request) {
           setNotice(
             {
               pause: "Access paused. Reconnect to restore your saved choices.",
+              suspend: "Account paused. Reconnect it before choosing it again.",
+              resume: "Account reconnected. Your selection hasn’t changed.",
               select: "Account selected.",
               link: "Account connected.",
               unlink: "Account disconnected.",
@@ -230,7 +242,7 @@ export function AccountRecovery({
               <>
                 {state.local && (
                   <>
-                    <h3>Linked accounts</h3>
+                    <h3 ref={accountsHeading} tabIndex={-1}>Linked accounts</h3>
                     <p>
                       {!state.local.linked.length
                         ? "No accounts connected here."
@@ -242,12 +254,30 @@ export function AccountRecovery({
                       {state.local.linked.map((name) => (
                         <fieldset key={name} aria-label={name}>
                           <div className="line">
-                            {state.local?.selected !== name &&
-                              action(
-                                { op: "select", name },
-                                `Choose ${name}`,
-                                `Remember ${name} for ${state.hub} in this tab. Other accounts stay connected.`
-                              )}
+                            {state.local?.paused.includes(name) ? (
+                              <>
+                                <span>{name} is paused.</span>
+                                {action(
+                                  { op: "resume", name },
+                                  "Reconnect " + name,
+                                  "Make this account available again without selecting it."
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                {state.local?.selected !== name &&
+                                    action(
+                                      { op: "select", name },
+                                      `Choose ${name}`,
+                                      `Remember ${name} for ${state.hub} in this tab. Other accounts stay connected.`
+                                    )}
+                                {action(
+                                  { op: "suspend", name },
+                                  "Pause " + name,
+                                  "Keep this account linked but unavailable. If selected, its selection will be cleared."
+                                )}
+                              </>
+                            )}
                             {action(
                               { op: "unlink", name },
                               "Disconnect " + name,
@@ -259,6 +289,7 @@ export function AccountRecovery({
                         </fieldset>
                       ))}
                     </div>
+                    {!state.local.available.length && <p>All example accounts are linked.</p>}
                     <div className="line">
                       {state.local.available.map((name) => (
                         <span key={name}>
@@ -273,7 +304,7 @@ export function AccountRecovery({
                   </>
                 )}
                 <div className="line">
-                  <h3>Personal MCP servers</h3>
+                  <h3 ref={serversHeading} tabIndex={-1}>Personal MCP servers</h3>
                   <Button
                     type="button"
                     size="touch"
@@ -288,6 +319,7 @@ export function AccountRecovery({
                   </Button>
                 </div>
                 {!state.imports.length && <p>No personal servers saved here.</p>}
+                {state.local?.servers.length === 0 && <p>All example servers are saved.</p>}
                 {state.local?.servers.map((address) => (
                   <div key={address} className="line">
                     {action(
