@@ -1,8 +1,16 @@
 -- Additive. Undo with DROP FUNCTION public.my_things(uuid,text,text,jsonb);
--- To roll back, keep any imported history with its page by renaming the column:
--- ALTER TABLE public.notes RENAME COLUMN imported_history TO imported_history_undo;
+-- To roll back, retain imported history by renaming the table:
+-- ALTER TABLE public.imported_history RENAME TO imported_history_undo;
 -- This is a readable record only. It never gives an imported edit permission to undo a change here.
-alter table public.notes add column imported_history jsonb;
+create table public.imported_history (
+  user_id uuid not null,
+  note_id uuid not null,
+  edits jsonb not null check (jsonb_typeof(edits)='array'),
+  primary key(user_id,note_id),
+  foreign key(user_id,note_id) references public.notes(user_id,id) on delete cascade
+);
+alter table public.imported_history enable row level security;
+revoke all on public.imported_history from public,anon,authenticated;
 
 -- The expected account pins long transfers to the session that started them.
 create function public.my_things(expected uuid, action text, kind text, options jsonb)
@@ -41,7 +49,7 @@ begin
       -- Live undo fragments are short-lived. Never include a fragment after its window.
       -- Old text, including removed text, is part of the private choice.
       if options->'personal'='true'::jsonb then
-        extra:=$q$,coalesce(t.imported_history,'[]') || coalesce((
+        extra:=$q$,coalesce((select edits from public.imported_history h where h.user_id=$1 and h.note_id=t.id),'[]') || coalesce((
           select jsonb_agg(jsonb_build_object('at',o.applied_at_ms,'change',o.kind,
             'before',s->>'removedText','after',s->>'insertedText') order by o.applied_at_ms,seq)
           from public.page_operations o
@@ -126,12 +134,7 @@ begin
     (to_jsonb(r)-''created_at''-''updated_at''-''history'')=($3-''created_at''-''updated_at''-''history'') limit 1'
     into n using u,singleton,item;
   if n=1 then return '{"added":false}'; end if;
-  if kind='Pages' and options->'personal'='true'::jsonb then
-    names:=names||',imported_history';
-    item:=item||jsonb_build_object('imported_history',(
-      select jsonb_agg(jsonb_build_object('at',(s->>'at')::bigint,'change',s->>'change',
-        'before',s->>'before','after',s->>'after')) from jsonb_array_elements(item->'history') s));
-  elsif kind='Tasks' then
+  if kind='Tasks' then
     names:=names||',checklist';
     item:=item||jsonb_build_object('checklist',(select jsonb_agg(jsonb_build_object(
       'id',gen_random_uuid(),'text',s->>'text','completed',(s->>'completed')::boolean))
@@ -149,7 +152,11 @@ begin
     using item||jsonb_build_object('id',fresh,'user_id',u);
   get diagnostics n = row_count;
   if n=0 then return '{"added":false,"conflict":true}'; end if;
-  if kind='Habits' then
+  if kind='Pages' and options->'personal'='true'::jsonb and jsonb_array_length(item->'history')>0 then
+    insert into public.imported_history(user_id,note_id,edits)
+      select u,fresh,jsonb_agg(jsonb_build_object('at',(s->>'at')::bigint,'change',s->>'change',
+        'before',s->>'before','after',s->>'after')) from jsonb_array_elements(item->'history') s;
+  elsif kind='Habits' then
     for child in select * from jsonb_array_elements(item->'days') loop
       insert into public.habit_entries(user_id,request_id,habit_id,local_date,action,total,prior)
         values(u,gen_random_uuid(),fresh,(child->>'day')::date,'history',(child->>'amount')::int,0);
