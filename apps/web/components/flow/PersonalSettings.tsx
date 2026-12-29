@@ -191,6 +191,7 @@ export function PersonalSettings() {
           "Week starts on calendar",
           "Choose the first day for weekly views.",
           <Select
+            key="Week starts on"
             label="Week starts on"
             items={week}
             value={firstDay}
@@ -239,6 +240,7 @@ export function PersonalSettings() {
           "Coach intensity tone gentle direct",
           "Choose how firmly the coach encourages you, from gentle to direct.",
           <Select
+            key="Coach intensity"
             label="Coach intensity"
             items={tones}
             value={dial}
@@ -278,6 +280,7 @@ export function PersonalSettings() {
           "Theme colour color light dark warm system",
           "Follow your device or choose a background.",
           <Select
+            key="Theme"
             label="Theme"
             items={colours}
             value={theme}
@@ -299,7 +302,7 @@ export function PersonalSettings() {
         [
           "Live example font text spacing theme motion sound letters reading colour size",
           "This example changes with your choices.",
-          <div className="paper">Take a break at 11. One small step is enough.</div>,
+          <div key="example" className="paper">Take a break at 11. One small step is enough.</div>,
         ],
       ])}
       {group("Reminders and quiet hours", [
@@ -348,9 +351,9 @@ export function PersonalSettings() {
           lost
             ? "Times could not load here. Try Notifications."
             : "Pause messages or manage alerts on this browser.",
-          <To screen="notifications" />,
+          <To key="notifications" screen="notifications" />,
         ],
-        ["Reminders nags", "Choose the words you want to hear in reminders.", <To screen="nags" />],
+        ["Reminders nags", "Choose the words you want to hear in reminders.", <To key="nags" screen="nags" />],
       ])}
       {group("My connections", [
         [
@@ -372,16 +375,16 @@ export function PersonalSettings() {
         [
           "Memory import export forget",
           "Review, correct, import or export what Tempo remembers.",
-          <To screen="memory" />,
+          <To key="memory" screen="memory" />,
         ],
         [
           "Privacy delete account",
           "Read the privacy policy and manage your account.",
-          <To screen="privacy" />,
+          <To key="privacy" screen="privacy" />,
         ],
       ])}
       {group("Help and about", [
-        ["Guide", "Learn how to use Tempo.", <To screen="guide" />],
+        ["Guide", "Learn how to use Tempo.", <To key="guide" screen="guide" />],
         [
           "Contact support founder",
           "Write to the team using your mail app.",
@@ -389,7 +392,7 @@ export function PersonalSettings() {
         ],
       ])}
       {!count && !matches(query, "sign out exit practice") && (
-        <p role="status">No settings found. Try “text” or “quiet”.</p>
+        <output>No settings found. Try “text” or “quiet”.</output>
       )}
       {matches(query, "sign out exit practice") &&
         (asking ? (

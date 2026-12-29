@@ -25,7 +25,7 @@ async function reload(change: Preferences) {
   return row;
 }
 
-for (const theme of ["system", "dark", "light", "warm"]) {
+for (const theme of ["system", "dark", "light", "warm"] as const) {
   test(`reloaded ${theme} overrides the other device`, async () => {
     const display = displayChoices(await reload(colour(theme)), {
       ...device,
