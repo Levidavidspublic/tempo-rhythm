@@ -588,7 +588,19 @@ export function Dashboards({ children }: { children: ReactNode }) {
       wait(false);
     }
   }
+  const pendingAdd = usePlannerText("dashboard-add", "", "", { requestId: "", attempted: "" });
   async function createCopy(definition: Dashboard): Promise<Saved> {
+    // Only an identical gallery Add is a retry. Never give its receipt to the editor.
+    if (!edit) {
+      const attempted = JSON.stringify(definition);
+      const previous = pendingAdd.fields;
+      const requestId = previous.attempted === attempted && previous.requestId
+        ? previous.requestId : crypto.randomUUID();
+      pendingAdd.change({ requestId, attempted });
+      const row = await callFlow<Saved>("dashboards", "save", { definition, requestId });
+      pendingAdd.clear();
+      return row;
+    }
     // Keep one identity through edits and reloads. A changed retry can conflict
     // only with a committed copy, so confirm that exact receipt before updating.
     const requestId = draft.fields.requestId || crypto.randomUUID();
