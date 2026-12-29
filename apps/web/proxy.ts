@@ -174,6 +174,9 @@ export async function betaProxy(
   if (action)
     return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
 
+  const reminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1" && pathname === "/api/flow/reminders";
+  if (reminders && method === "GET" && request.nextUrl.searchParams.has("stop")) return NextResponse.next();
+
   // No session here. The route checks the same secret again.
   if (pathname === TICK_PATH)
     return method === "POST" && cronAllowed(headers.get(CRON_HEADER))
@@ -278,7 +281,7 @@ export async function betaProxy(
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && betaRoute(pathname)) ||
-    (method === "POST" && (BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
+    (method === "POST" && (reminders || (BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop")))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next(forward());

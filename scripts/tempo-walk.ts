@@ -19,6 +19,7 @@ import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -106,6 +107,7 @@ const cronSecret = crypto.randomUUID();
 const env = {
 	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
 	PATH: process.env.PATH,
+	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",
@@ -204,6 +206,8 @@ const serviceFunctions = new Set([
 	"source_vector_search",
 	"flow_proposal",
 	"flow_access",
+	"flow_reminders",
+	"executor_cleanup",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);

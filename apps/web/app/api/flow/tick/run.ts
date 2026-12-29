@@ -15,6 +15,9 @@ export async function runTick(
   db: Rpc = rpc
 ) {
   // Retire connections even when nobody uses Executor. Keep the public tick reply unchanged.
+  const reminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1"
+    ? import("@/lib/server/ops/parts/reminders").then(m => m.reminderTick(now, db)).then(() => true, () => false)
+    : Promise.resolve(true);
   const cleanup = executor(SERVER, db).cleanup();
   const [reach, jobs, updates] = await Promise.all(
     [work.reach, work.jobs, work.updates].map((step) =>
@@ -25,7 +28,7 @@ export async function runTick(
     )
   );
   await cleanup;
-  return { ok: [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
+  return { ok: (await reminders) && [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
 }
 
 /** Tests can move the clock with {"now": ms}. That works only with the fake AI provider. */
