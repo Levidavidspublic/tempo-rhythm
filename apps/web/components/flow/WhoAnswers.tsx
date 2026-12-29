@@ -72,7 +72,9 @@ export function WhoAnswers() {
       {mock && <p>In practice, you can explore the choices. Keys and saving are off.</p>}
       {(Object.keys(jobs) as Job[]).map(name => {
         const saved = choices[name];
-        const shown = saved?.provider === "missing" ? "Key removed or changed" : answerName(saved?.provider ?? "tempo", saved?.model ?? "quick");
+        const shown = saved?.provider === "missing" ? "Key removed or changed"
+          : !saved && (name === "plans" || name === "agents") ? "Tempo"
+          : answerName(saved?.provider ?? "tempo", saved?.model ?? "quick");
         const Icon = icons[name];
         const open = name === job;
         return <div className="who-job" key={name}>

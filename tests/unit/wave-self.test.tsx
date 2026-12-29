@@ -486,6 +486,7 @@ function world(more: { retired?: Input | "down"; skills?: typeof skills; facts?:
   const db: Rpc = async (name, args) => {
     const a = (args.a ?? {}) as Input;
     calls.push({ name, op: args.op, u: args.u, a });
+    if (name === "answer_settings" && args.op === "list") return { choices: {}, fresh: [] };
     if (name === "flow_today") return { ...dayOf({ events: [], ...more.day }), plan: { date: now.date(), timezone: zone, mood: 3, mode: "normal" } } as unknown as Input;
     if (name === "flow_coach" && args.op === "retired") {
       if (more.retired === "down") throw new Error("down");

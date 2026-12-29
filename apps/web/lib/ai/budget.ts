@@ -209,7 +209,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   if (receipt === null) throw new ProviderError("unavailable");
   if (!receipt) throw new NoticeRequired();
   const deps = options.deps ?? liveEnvDeps();
-  const pick = !isFakeMode(deps.env) && deps.select ? await deps.select(given.userId) : undefined;
+  const pick = !isFakeMode(deps.env) && deps.select ? await deps.select(given.userId, given.intensity) : undefined;
   if (pick?.model || pick?.intensity) {
     const original = given;
     given = { ...original, model: pick.model, intensity: pick.intensity ?? original.intensity,

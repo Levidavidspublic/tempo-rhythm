@@ -117,7 +117,7 @@ export function plainError(e: unknown): string {
 }
 
 export type ProviderDeps = {
-  select?: (userId: string) => Promise<{ model?: string; intensity?: Intensity; endpoint?: Endpoint }>;
+  select?: (userId: string, defaultIntensity?: Intensity) => Promise<{ model?: string; intensity?: Intensity; endpoint?: Endpoint }>;
   env: Record<string, string | undefined>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   sleep: (ms: number) => Promise<void>;

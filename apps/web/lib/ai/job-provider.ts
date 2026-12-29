@@ -45,14 +45,13 @@ export function jobProvider(db: Rpc, env: ProviderDeps["env"], job: Job, once = 
   return {
     env, fetch: (url, init) => fetch(url, init),
     sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
-    async select(userId) {
+    async select(userId, defaultIntensity) {
       const request = answerRequest.getStore();
       const choice = once || request?.tempo ? { provider: "tempo", model: "quick" } as const : await choiceFor(db, userId, job);
       if (!choice) {
-        // Chat can still have an explicit per-turn intensity in an older shell.
-        if (job === "chat") return {};
-        if (request) request.label = answerName("tempo", "quick");
-        return { intensity: "fast" };
+        // Preserve the caller’s initial effort and shorter retry until the person chooses.
+        if (request && defaultIntensity) request.label = answerName("tempo", defaultIntensity === "fast" ? "quick" : "deep");
+        return {};
       }
       if (request) request.label = answerName(choice.provider, choice.model);
       if (choice.provider === "tempo") return { intensity: choice.model === "deep" ? "think" : "fast" };
