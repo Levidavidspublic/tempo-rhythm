@@ -28,12 +28,14 @@
   background: radial-gradient(ellipse at top left, var(--tp-paper), transparent 76%),
     linear-gradient(color-mix(in srgb, var(--tp-ground) 68%, transparent) 0 100%), url("./art/fibre.svg"), var(--tp-ground);
   border-radius: 28px;
+  corner-shape: squircle;
   box-shadow: var(--paper-lift);
 }
 .tf[data-tempo-flow]:not(.auth) :is(.content, .side-coach) {
   border: none;
   border-block-end: 1px solid var(--tp-sheet-foot, var(--tp-edge-dark));
   border-radius: 28px;
+  corner-shape: squircle;
   box-shadow: none;
 }
 .tf[data-tempo-flow]:not(.auth) :is(.row, section:not([aria-live]), .paper, [data-slot="item-group"], [data-slot="item-group"] > [data-slot="item"]) {
@@ -52,9 +54,14 @@
 }
 .tf[data-tempo-flow]:not([data-plain="true"]) :is([data-slot="card"], [data-slot][role="menu"]) {
   border-block-end: 1px solid var(--tp-edge-dark);
+  box-shadow: inset 0 1px var(--tp-edge-light), inset 0 -2px 3px -2px var(--tp-shade), var(--tp-shadow-card);
 }
 .tf[data-tempo-flow]:not([data-plain="true"]) [data-slot][role="menu"] {
-  box-shadow: inset 0 1px var(--tp-edge-light), var(--tp-shadow-lift);
+  box-shadow: inset 0 1px var(--tp-edge-light), inset 0 -2px 3px -2px var(--tp-shade), var(--tp-shadow-lift);
+}
+.tf[data-tempo-flow] [data-slot="popover-content"][role="dialog"] {
+  padding: 22px;
+  max-width: calc(100vw - 20px);
 }
 .tf[data-tempo-flow] [data-slot="card"] [data-slot="card"] {
   border-radius: 20px;
@@ -114,7 +121,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .tf[data-tempo-flow]:not([data-still="true"]) button[data-variant],
   :root:not([data-still="true"]) .tp-auth .access [data-slot="button"] {
-    transition: background-color 240ms ease, color 240ms ease, box-shadow 240ms ease, translate 220ms ease;
+    transition: box-shadow 240ms ease, translate 220ms ease;
   }
   .tf[data-tempo-flow]:not([data-still="true"]) button.primary:active:enabled { translate: 0 2px; }
 }
