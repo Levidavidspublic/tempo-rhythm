@@ -104,7 +104,8 @@ export const steps: AreaStep[] = [
     async run({ page, flow, button, rows, user }) {
       await flow("insights");
       await expect(button("Add dashboard")).toBeVisible();
-      const boards = () => rows`select id, version, definition from saved_dashboards
+      type BoardRow = { id: string; version: number; definition: { name: string } };
+      const boards = () => rows<BoardRow[]>`select id, version, definition from saved_dashboards
         where user_id=${user.id} and deleted_at is null order by id`;
       const before = await boards();
       await page.route("**/api/flow/dashboards", async (route) => {
@@ -117,7 +118,7 @@ export const steps: AreaStep[] = [
       const committed = await boards();
       expect(committed).toHaveLength(before.length + 1);
       const original = committed.find(row => !before.some(old => old.id === row.id));
-      expect(original.definition.name).toBe("My day");
+      expect(original?.definition.name).toBe("My day");
       if (action !== "named copy") {
         await retry.click();
         await expect(page.locator(".dash-switch span").first()).toHaveText(
@@ -143,7 +144,7 @@ export const steps: AreaStep[] = [
       else {
         expect(after).toHaveLength(committed.length + 1);
         expect(after).toContainEqual(original);
-        expect(after.find(row => !committed.some(old => old.id === row.id)).definition.name)
+        expect(after.find(row => !committed.some(old => old.id === row.id))?.definition.name)
           .toBe(action === "named copy" ? "Garden habits" : "Habits");
       }
     },
