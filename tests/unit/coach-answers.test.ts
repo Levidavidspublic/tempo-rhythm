@@ -164,3 +164,42 @@ test("owner checks distinguish recorded activity from missing setup", async () =
   expect(checks[5].missing).toContain("TEMPO_VAPID_PUBLIC_KEY");
   expect(checks[6].missing).toContain("NEXT_PUBLIC_INSFORGE_URL");
 });
+
+test("invalid requests and a missing conversation cannot reach the model", async () => {
+  const { deps, calls } = setup();
+  const crossSite = request();
+  crossSite.headers.set("sec-fetch-site", "cross-site");
+  expect((await coachRoute(crossSite, deps, identity)).status).toBe(403);
+  const large = request();
+  large.headers.set("content-length", String(300 * 1024));
+  expect((await coachRoute(large, deps, identity)).status).toBe(413);
+  expect((await coachRoute(request({ text: "a".repeat(8001) }), deps, identity)).status).toBe(400);
+  deps.db = async () => ({ id: null });
+  expect((await coachRoute(request({ chatId: id }), deps, identity)).status).toBe(400);
+  expect(calls).toEqual([]);
+});
+
+test("bad or empty provider responses cannot leak raw data", async () => {
+  for (const payload of [{ detail: text }, { choices: [{ message: { content: "" } }] }]) {
+    const { deps } = setup();
+    deps.provider!.fetch = async () => Response.json(payload);
+    const res = await coachRoute(request(), deps, identity);
+    const body = await res.json();
+    if ("detail" in payload) expect(body.code).toBe("provider");
+    else expect(body.modelFailed).toBe(true);
+    expect(JSON.stringify(body)).not.toContain(text);
+  }
+});
+
+test("unknown prices and disabled checks cannot reserve or spend", async () => {
+  const operations: unknown[] = [];
+  const res = await coachStatus(request(), async (_, args) => {
+    operations.push(args.op);
+    return { admin: true };
+  }, identity, { ...env, TEMPO_DEFAULT_MODEL: "unknown" }, async () => {
+    operations.push("unexpected fetch");
+    return Response.json({});
+  });
+  expect(res.status).toBe(409);
+  expect(operations).toEqual(["read"]);
+});
