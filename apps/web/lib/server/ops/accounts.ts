@@ -4,6 +4,7 @@ import {
   type Account,
   type Service,
 } from "../../connected-services";
+import { isBlockedAddress, resolveHost } from "../../sources/fetch-link";
 import { publicHttpsUrl } from "@/convex/lib/connections/config";
 import { sha256Hex } from "@/convex/lib/connections/crypto";
 import { executor, type Provider } from "./executor";
@@ -46,7 +47,7 @@ export async function accounts(
   u: string,
   a: Input,
   db: Rpc,
-  provider?: Provider,
+  provider?: Provider & { resolve?: typeof resolveHost },
 ): Promise<AccountResult> {
   const env = provider?.env ?? process.env;
   if (!env.EXECUTOR_API_URL || env.TEMPO_EXECUTOR_ENABLED !== "true") return {};
@@ -78,6 +79,10 @@ export async function accounts(
     if (pending) return pending;
     return client.disconnect();
   }
+  async function checkServer(url: string) {
+    const addresses = await (provider?.resolve ?? resolveHost)(new URL(url).hostname);
+    if (!addresses.length || addresses.some(isBlockedAddress)) throw Error();
+  }
   const entries = catalog(env, state.imports);
   return client.api(async (request, activeId) => {
     if (id !== activeId) throw Error();
@@ -90,6 +95,7 @@ export async function accounts(
         entries.some((e) => e.key === url)
       )
         throw Error();
+      await checkServer(url);
       const pending = await approval([url]);
       if (pending) return pending;
       const app = await request("/apps/import", "POST", {
@@ -169,6 +175,8 @@ export async function accounts(
     }
     const entry = entries.find((e) => e.key === a.service);
     if (!entry) throw Error();
+    if (entry.mcp && (a.op === "call" || a.op === "connect"))
+      await checkServer(entry.key);
     if (a.op === "connect" && !entry.publicServer) {
       const { url } = await request(entry.slot + "/connections", "POST", {});
       if (

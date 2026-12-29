@@ -5,6 +5,7 @@ services:
     ports:
       - "127.0.0.1:14400:4400"
     environment:
+      EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "false"
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:14400}
     volumes:
       - accounts:/app/data

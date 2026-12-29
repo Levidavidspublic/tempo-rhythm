@@ -7,7 +7,7 @@ import {
 } from "../../convex/lib/connections/crypto";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 
-async function fake() {
+async function fake(resolve = async () => ["8.8.8.8"]) {
   const resource = "https://executor.example.org/api";
   const env = {
     EXECUTOR_API_URL: resource,
@@ -99,7 +99,7 @@ async function fake() {
     });
   }
   return {
-    run: (u: string, a: Input) => accounts(u, a, db, { env, send }),
+    run: (u: string, a: Input) => accounts(u, a, db, { env, send, resolve }),
     calls,
     users,
   };
@@ -270,4 +270,18 @@ test("the management grant is issued for the API, sealed for its owner and bound
   await expect(
     executor("bob", db, { env, send }, true).api(async () => ({})),
   ).rejects.toThrow();
+});
+
+test("MCP checks all answers again when executing an approved request", async () => {
+  let addresses = ["8.8.8.8"];
+  const { run, calls } = await fake(async () => addresses);
+  const call = { op: "call", service: "https://tools.example.org/mcp",
+    account: "acc_alice1", tool: "read", input: {} };
+  const approval = await run("alice", call);
+  expect(approval.challenge).toBeString();
+  addresses = ["8.8.8.8", "::1"];
+  await expect(run("alice", { ...call, ...approval })).rejects.toThrow();
+  expect(calls).toHaveLength(0);
+  addresses = ["10.0.0.1"];
+  await expect(run("alice", { op: "import", service: "https://tools.example.net/mcp" })).rejects.toThrow();
 });

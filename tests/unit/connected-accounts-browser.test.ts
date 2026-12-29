@@ -272,7 +272,7 @@ test("expired approval sends nothing and fresh keyboard approval delivers the ex
     writes.push(JSON.parse(String(init.body)));
     return Response.json({});
   };
-  const page = await mount(768, command => accounts(user, command, db, { env, send }).catch(() => null));
+  const page = await mount(768, command => accounts(user, command, db, { env, send, resolve: async () => ["8.8.8.8"] }).catch(() => null));
   const title = "  水   café e\u0301 & <mint> 🌱  ";
   const review = async () => {
     page.once("dialog", dialog => dialog.accept(title));
@@ -395,7 +395,7 @@ test("rotate once, reopen two accounts, deny a stale selection and disconnect on
     }
     throw Error();
   };
-  const open = () => mount(390, command => accounts(user, command, db, { env, send }).catch(() => null));
+  const open = () => mount(390, command => accounts(user, command, db, { env, send, resolve: async () => ["8.8.8.8"] }).catch(() => null));
   let page = await open();
   try {
     await button(page, "Read from Garden").press("Enter");
@@ -487,7 +487,7 @@ test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal",
     }
     throw Error();
   };
-  const open = () => mount(390, command => accounts(user, command, db, { env, send }).catch(() => null));
+  const open = () => mount(390, command => accounts(user, command, db, { env, send, resolve: async () => ["8.8.8.8"] }).catch(() => null));
   let page = await open();
   const tabTo = async (label: string) => {
     await page.waitForSelector("fieldset:enabled");
