@@ -30,6 +30,7 @@ test("uses exactly the chosen key and model, never a sibling key or a fallback",
   deps.fetch = async (url, init) => {
     urls.push(url);
     expect(JSON.parse(String(init.body)).model).toBe(model);
+    expect(JSON.parse(String(init.body)).max_completion_tokens).toBeGreaterThan(0);
     return Response.json({ choices: [{ message: { content: "Ready" } }] });
   };
   expect(await chatWithBudget(input, { deps, ledger })).toMatchObject({ model, provider: "openai", byok: true });

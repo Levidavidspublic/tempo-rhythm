@@ -307,6 +307,10 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   let withReasoning = !ep.byok && price.reasoning && input.once?.intensityApplied !== false;
   const picture = hasPicture(input);
   const body = buildChatBody(input, model, withReasoning);
+  if (ep.provider === "openai") {
+    body.max_completion_tokens = body.max_tokens;
+    delete body.max_tokens;
+  }
   let sent = picture || input.once
     ? await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal, picture)
     : await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);

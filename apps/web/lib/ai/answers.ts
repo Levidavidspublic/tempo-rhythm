@@ -10,7 +10,7 @@ export const services = {
 export const catalog: Record<string, { text: string[]; voice: string[] }> = {
   tempo: { text: ["quick", "deep"], voice: ["quick", "deep"] },
   anthropic: { text: ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"], voice: [] },
-  openai: { text: ["gpt-4.1-mini", "gpt-4.1"], voice: [] },
+  openai: { text: ["gpt-5.4-mini", "gpt-5.4"], voice: [] },
   google: { text: ["gemini-helium", "gemini-4-neon"], voice: ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"] },
   deepseek: { text: ["deepseek-flash", "deepseek-v4-pro"], voice: [] },
 };

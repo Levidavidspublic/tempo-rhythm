@@ -386,7 +386,7 @@ export async function testEndpoint(
     const res = await send(`${ep.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
-      body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], max_tokens: 1 }),
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], [ep.provider === "openai" ? "max_completion_tokens" : "max_tokens"]: 1 }),
       signal: ctrl.signal,
       redirect: "error",
       cache: "no-store",
