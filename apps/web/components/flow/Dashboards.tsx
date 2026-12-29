@@ -230,7 +230,7 @@ export function Board({
       </h2>
       {!board.blocks.some((b) => (libraryOn && b.settings.view) || data[b.source].length) ? (
         <div>
-          <Button className="primary" onClick={() => go(screens[first])}>
+          <Button onClick={() => go(screens[first])}>
             {steps[first]}
           </Button>
         </div>

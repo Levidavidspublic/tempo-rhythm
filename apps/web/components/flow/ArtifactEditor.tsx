@@ -5,6 +5,7 @@ import {
   checked,
   proposedView,
   views,
+  viewNames,
   type Saved,
   type Library,
   type View,
@@ -108,6 +109,20 @@ export function ArtifactEditor({ board, onSaved }: { board: Saved; onSaved: (row
   const creating = draft?.index === blocks.length;
   const restoredStale = !!kept.fields.version && Number(kept.fields.version) !== saved.version;
   const conflict = restoredStale || failure === "stale" || board.version > saved.version;
+  function changeText(text: string) {
+    if (!draft || busy) return;
+    if (!conflict) warn("");
+    kept.change({
+      index: String(draft.index), text,
+      version: kept.fields.version || String(saved.version),
+    });
+    set({ ...draft, text });
+  }
+  function configure(view: View, limit: number) {
+    const block = artifact(view);
+    block.settings.limit = limit;
+    changeText(JSON.stringify(block, null, 2));
+  }
   async function checkVersion() {
     if (!draft || busy || restoredStale) return;
     wait("check");
@@ -234,12 +249,7 @@ export function ArtifactEditor({ board, onSaved }: { board: Saved; onSaved: (row
                 readOnly={!!busy}
                 aria-invalid={!parsed}
                 aria-describedby={!parsed ? message : undefined}
-                onChange={(e) => {
-                  if (!conflict) warn("");
-                  kept.change({ index: String(draft.index), text: e.target.value,
-                    version: kept.fields.version || String(saved.version) });
-                  set({ ...draft, text: e.target.value });
-                }}
+                onChange={(e) => changeText(e.target.value)}
               />
             </label>
           )}
@@ -290,6 +300,25 @@ export function ArtifactEditor({ board, onSaved }: { board: Saved; onSaved: (row
               </Button>
             )}
           </div>
+          {parsed && !draft.remove && (
+            <fieldset disabled={!!busy || conflict} className="grid gap-2 min-w-0">
+              <legend>Configure artifact</legend>
+              <label>
+                Artifact type
+                <select value={parsed.view}
+                  onChange={(e) => configure(e.target.value as View, parsed.value.settings.limit)}>
+                  {viewNames.map((view) => <option key={view} value={view}>{views[view][0]}</option>)}
+                </select>
+              </label>
+              <label>
+                Items to show
+                <select value={parsed.value.settings.limit}
+                  onChange={(e) => configure(parsed.view, Number(e.target.value))}>
+                  {Array.from({ length: 12 }, (_, i) => <option key={i}>{i + 1}</option>)}
+                </select>
+              </label>
+            </fieldset>
+          )}
         </>
       )}
       {preview && (!draft || parsed?.view === preview) && (

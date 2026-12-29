@@ -296,6 +296,11 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
     expect(await warned()).toBe(false);
     await summary.click();
     await button("Add artifact from JSON").click();
+    await editor.getByLabel("Artifact type").selectOption("table");
+    await editor.getByLabel("Items to show").selectOption("4");
+    expect(JSON.parse(await field.inputValue())).toEqual({
+      ...artifact("table"), settings: { limit: 4, view: "table" },
+    });
     await field.fill("unfinished instructions");
     expect(await warned()).toBe(true);
     await button("Next dashboard").click();
