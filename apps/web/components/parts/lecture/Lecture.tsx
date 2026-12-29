@@ -179,6 +179,7 @@ export default function Lecture({ owner }: { owner: string }) {
         {review.notes.summary.map(l => <p key={l.id} dir="auto">{l.text}</p>)}
         {!review.notes.summary.length && <p>No words saved yet.</p>}
         {!!review.notes.tasks.length && <><h3>To-dos for this lesson</h3>
+          {review.notes.tasks.length === 30 && <p>Showing the first 30. Check the full text for more.</p>}
           {review.notes.tasks.map(l => <div key={l.id}><p dir="auto">{l.text}</p>
             <button type="button" onClick={() => task(l)}>{l.yes ? "Added · Undo" : "Yes, add this"}</button></div>)}</>}
         {!!review.notes.words.length && <><h3>Words to learn</h3>

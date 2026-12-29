@@ -81,11 +81,16 @@ export async function listen(lang: string, keep: boolean, hear: (event: SpeechEv
     end(reason);
   }
   speech.onresult = e => {
-    for (let i = e.resultIndex; i < e.results.length; i++) {
+    // Interim fragments together form one revisable tail, including unchanged prefixes.
+    const fragments: string[] = [];
+    for (let i = 0; i < e.results.length; i++) {
       const row = e.results[i];
       const text = row[0].transcript.trim();
-      if (text) hear({ kind: row.isFinal ? "final" : "interim", text });
+      if (!text) continue;
+      if (!row.isFinal) fragments.push(text);
+      else if (i >= e.resultIndex) hear({ kind: "final", text });
     }
+    if (fragments.length) hear({ kind: "interim", text: fragments.join(" ") });
   };
   speech.onerror = e => {
     if (e.error !== "no-speech") finish("Listening stopped. Check microphone access and the speech language on this device.");

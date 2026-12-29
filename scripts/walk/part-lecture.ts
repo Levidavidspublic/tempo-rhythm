@@ -43,6 +43,10 @@ try {
     const faults: string[] = [];
     const check = (ok: boolean, name: string) => { if (!ok) faults.push(name); };
     await page.addInitScript(() => {
+      if (location.search === "?unsupported") {
+        Object.assign(window, { SpeechRecognition: class {} });
+        return;
+      }
       Object.assign(window, { SpeechRecognition: class {
         static async available({ langs, processLocally }: { langs: string[]; processLocally: boolean }) {
           if (!processLocally || langs[0] !== "en-US") return "unavailable";
@@ -126,6 +130,10 @@ try {
       return new Promise<string[]>(resolve => { r.onsuccess = () => resolve(r.result.map(row => row.text)); });
     });
     await begin();
+    await page.evaluate(() => Reflect.get(window, "engine").onresult({
+      resultIndex: 0, results: ["two", "fragments"].map(transcript => ({ isFinal: false, 0: { transcript } })),
+    }));
+    check((await rows()).includes("two fragments"), "multiple interim fragments");
     await interim("first version");
     await interim("second version");
     await speak("final version");
@@ -150,14 +158,33 @@ try {
     await begin();
     await speak("keep on screen");
     if (Bun.argv.includes("--plug")) {
-      await page.evaluate(() => Reflect.get(window, "forgetPerson")("example"));
+      await page.evaluate(async () => {
+        await new Promise<void>(resolve => {
+          const r = indexedDB.open("tempo:lecture:other");
+          r.onsuccess = () => { r.result.close(); resolve(); };
+        });
+        Reflect.get(window, "forgetPerson")("example");
+      });
       await page.waitForTimeout(250);
-      check(await page.evaluate(async () => !(await indexedDB.databases()).some(db => db.name === "tempo:lecture:example")), "account deletion");
+      const names = await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name));
+      check(!names.includes("tempo:lecture:example") && names.includes("tempo:lecture:other"), "account deletion");
+      await page.reload();
+      await begin();
+      await speak("keep on screen");
     }
     const session = await page.context().newCDPSession(page);
     await session.send("Storage.clearDataForOrigin", { origin: "https://lesson.invalid", storageTypes: "indexeddb" });
     await page.waitForTimeout(150);
     check(await page.getByRole("alert").isVisible() && !await page.getByText("That was important").isVisible(), "storage closed");
+    await expect(page.getByText("keep on screen")).toBeVisible();
+    await page.reload();
+    await begin();
+    await page.evaluate(() => {
+      IDBDatabase.prototype.transaction = () => { throw new DOMException("Closed", "InvalidStateError"); };
+      Reflect.get(window, "speak")("copy these words");
+    });
+    await expect(page.getByRole("alert")).toContainText("Could not save");
+    await expect(page.getByText("copy these words")).toBeVisible();
     await page.goto("https://lesson.invalid/?fresh");
     await page.getByText("Start listening").waitFor();
     await page.waitForTimeout(150);
@@ -169,6 +196,15 @@ try {
       await begin();
       expect(await page.evaluate(() => sessionStorage.installed)).toBe("yes");
     }
+    await interim("I want to kill myself");
+    await expect(page.getByRole("alert")).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "101" })).toBeFocused();
+    expect(await rows()).toContain("I want to kill myself");
+    await click("Close");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.goto("https://lesson.invalid/?unsupported");
+    await expect(page.getByText(/cannot listen/)).toBeVisible();
+    await expect(page.getByText("Start listening")).toBeDisabled();
     expect(faults).toEqual([]);
     console.log("pass", width);
     await page.close();
