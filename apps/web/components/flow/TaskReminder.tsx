@@ -6,17 +6,18 @@ import { currentPush } from "@/lib/reach/browser";
 import type { ReachSettings } from "@/lib/reach/types";
 import { Button, Field, useFlow } from "./ui";
 
-type Status = { settings: ReachSettings; here?: boolean; timer?: boolean; missed?: string };
+type Status = { coachOff: boolean; settings: ReachSettings; here?: boolean; timer?: boolean; missed?: string };
 
 export function TaskReminder({ taskId }: { taskId?: string }) {
-  const { cal, run, go } = useFlow();
+  const { cal, run, go, rows } = useFlow();
   const [time, set] = useState("08:30");
   const [saved, show] = useState<number>();
   const [status, report] = useState<Status>();
   const [endpoint, remember] = useState<string>();
   const [preview, allow] = useState(false);
   const gate = useHelpGate();
-  const warning = gate.read(time);
+  const task = taskId ? rows.tasks.find(row => row._id === taskId) : undefined;
+  const warning = gate.read(task?.description ?? "", [], task?.title);
   useEffect(() => {
     let live = true;
     async function check() {
@@ -42,18 +43,22 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
       }} />
       <p>Next occurrence in {cal.timeZone}. Uses the saved description.</p>
       {!status?.timer && <p>No recent timer check. Delivery is unconfirmed.</p>}
+      {status?.coachOff && <p>Reminders are off. Turn on “Let the coach write first” in Inbox to receive them.</p>}
+      {status?.settings.slowed && <p>After two skips, the coach slows down. A held reminder will be tried again.</p>}
       {!endpoint ? <Button className="link" onClick={() => go("notifications")}>Notifications off or unverified here. Check settings</Button> :
-        <label><input type="checkbox" checked={preview} onChange={e => allow(e.target.checked)} /> Show notes on this lock screen</label>}
+        !warning && !status?.coachOff && <label><input type="checkbox" checked={preview} onChange={e => allow(e.target.checked)} /> Show notes on this lock screen</label>}
       <p>Quiet hours, pauses and daily limits can delay reminders.</p>
-      {warning ? <Help hint={warning.hint} close={() => gate.close(warning)} /> :
-        <Button disabled={!time || !!saved} onClick={() => run(async () => {
+      {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
+        !status?.coachOff &&
+        <Button disabled={!task || !status || !time || !!saved} onClick={() => run(async () => {
           const today = cal.date();
           const at = cal.at(today, time);
           const dueAt = at > Date.now() ? at : cal.at(shift(today, 1), time);
-          await callFlow("reach", "remind", { taskId, dueAt, previewEndpoint: preview ? endpoint : undefined });
-          show(dueAt);
+          const result = await callFlow<{ dueAt?: number; coachOff?: boolean }>("reach", "remind", { taskId, dueAt, previewEndpoint: preview ? endpoint : undefined });
+          if (result.coachOff) report(current => current && { ...current, coachOff: true });
+          show(result.dueAt);
         })}>Save reminder</Button>}
-      {saved && <output>Saved for {cal.date(saved)} at {cal.time(saved)}.</output>}
+      {saved && !status?.coachOff && <output>Saved for {cal.date(saved)} at {cal.time(saved)}.</output>}
     </div>
   </details>;
 }
