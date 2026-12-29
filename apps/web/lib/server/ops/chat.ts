@@ -1,5 +1,5 @@
 // Universal chat (contract P05, P06; TRD §2 "chat.ts"): the model menu, one answer, and saved chats.
-// Built-in calls go through the budget guard (P03). The user's own key answers when it lists the model (P04).
+// The saved job chooses the exact key. Built-in calls go through the budget guard.
 // P06: every answer is saved with `chat_thread` (insforge/migrations/20261221035000_tempo-chat-history.sql).
 // A saved chat's history comes from the database, not the browser. Chats are archived, never deleted.
 // P09: each question searches the user's files, links and past chats (top 8). The hits go in as data,
@@ -16,6 +16,7 @@
 import type { NextRequest } from "next/server";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
+import { ByokError, userEndpointResolver } from "../../ai/byok";
 import { jobProvider, KeyFailure } from "../../ai/job-provider";
 import { daySnapshot } from "../../ai/coach-day";
 import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
@@ -340,14 +341,6 @@ export async function chatOp(
   if (text.length > MAX_CHARS)
     return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
   let intensity = isIntensity(a.intensity) ? a.intensity : "fast";
-  const models = a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID
-    ? modelOptions([deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID], []) : await listModels(u, deps);
-  // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
-  const chosen = a.tempoOnce !== true && typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
-  const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
-  if (!pick)
-    return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
-
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
   let chatId: string | null = null;
   let prior = a.history;
@@ -375,15 +368,31 @@ export async function chatOp(
   const about = new Set([...talk.byTempo].map((turn) => turn.content));
   history = (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   const clockNow = personClock(deps.db, u, a.timeZone);
+  // Local help precedes model validation, including a stale choice in an older tab.
+  const own = conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
+  const models = own !== undefined || a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID
+    ? modelOptions([deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID], []) : await listModels(u, deps);
+  // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
+  const chosen = own === undefined && a.tempoOnce !== true && typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
+  const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
+  if (!pick)
+    return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
+
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env, "chat", a.tempoOnce === true), clockNow);
 
   if (provider.select) {
     const select = provider.select;
     let pending: ReturnType<typeof select> | undefined;
     provider.select = async id => {
-      const pick = await (pending ??= select(id));
-      if (pick.intensity) intensity = pick.intensity;
-      return pick;
+      const route = await (pending ??= select(id));
+      if (route.intensity) intensity = route.intensity;
+      if (pick.byok && !route.endpoint && !route.intensity) {
+        // An older shell can still name a key model. Never send that choice to a built-in endpoint.
+        const endpoint = await userEndpointResolver(deps.db, deps.env)(id, pick.id).catch(() => null);
+        if (!endpoint) throw new KeyFailure(new ByokError("missing"));
+        return { endpoint, model: pick.id };
+      }
+      return route;
     };
   }
   const cards = a.cards === true;
@@ -408,9 +417,6 @@ export async function chatOp(
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
-  // Always read the current message. If its context could not be checked,
-  // keep the answer local even when the message alone would go to a model.
-  const own = conversationRoute(text, talk.words).own ?? (checked === null ? markedAnswer("help", text) : undefined);
   /** The model says that this is about a medicine. Then it is as if no model had been asked. */
   let fallback = leaveMedicine(text);
   const ofMark = (e: unknown): "" => {

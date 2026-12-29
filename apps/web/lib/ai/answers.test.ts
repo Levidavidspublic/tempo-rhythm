@@ -1,3 +1,5 @@
+import { chatOp } from "../server/ops/chat";
+import { LINES } from "./dose-lines";
 import { expect, test } from "bun:test";
 import { acknowledgedAccounts, owner } from "../../../../tests/unit/first-words-fixture";
 import { available } from "./answers";
@@ -76,4 +78,20 @@ test("voice only permits the supported speech endpoint", async () => {
     return Response.json({ steps: [{ type: "model_output", content: [{ type: "audio", data: wav }] }] });
   });
   expect(reply.audio).toBe(wav);
+});
+
+test("literal crisis help comes before stale models, keys and a depleted budget", async () => {
+  const calls: string[] = [];
+  const result = await chatOp(owner, { op: "ask", model: "removed", text: "I am going to kill myself" }, {
+    env: {},
+    db: async name => { calls.push(name); return {}; },
+    ledger: { spentToday: async () => 99, record: async () => { calls.push("ledger"); } },
+  });
+  expect(result).toMatchObject({ text: LINES.emergency[0] });
+  expect(calls.filter(name => ["ledger", "ai_key", "answer_settings"].includes(name))).toEqual([]);
+});
+
+test("a key shorter than its hint cannot be saved", async () => {
+  const out = await aiKeys(owner, { op: "add", provider: "google", key: "demo", label: "Example", models: ["sample"] }, { db, env });
+  expect(out.code).toBe("bad_input");
 });

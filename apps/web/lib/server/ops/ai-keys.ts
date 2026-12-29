@@ -73,7 +73,7 @@ function view(k: Record<string, unknown>): AiKeyView {
 /** The key as typed: one word, no spaces inside. */
 function secretOf(v: unknown): string {
   const secret = text(v, 4000);
-  if (!secret || /\s/.test(secret)) throw new ByokError("bad_input");
+  if (!secret || secret.length < 5 || /\s/.test(secret)) throw new ByokError("bad_input");
   return secret;
 }
 
