@@ -2,6 +2,10 @@ import type { Resource } from "@/lib/insforge/flow/contract";
 import { validId } from "@/lib/insforge/flow/contract";
 import { isoMonday } from "@/lib/insforge/flow/dates";
 
+// Standalone browser bundles can load routes without Node globals.
+const tutorEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1";
+const lectureEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1";
+
 const stats: Resource[] = ["tasks", "habits", "habit_check_ins", "notes", "goals", "focus_blocks"];
 function route(path: string, en: string, he = en, ...read: Resource[]) {
   return { path, en, he, read };
@@ -81,7 +85,7 @@ export const routes = {
   preview: route("/modules/preview/:id", "Module preview", "תצוגה מקדימה של מודול", "flow_items"),
   marketplace: route("/marketplace", "Marketplace", "קטלוג תוספים"),
   plugin: route("/marketplace/:id", "Plugin details", "פרטי התוסף"),
-  ...((process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1"
+  ...((tutorEnabled
     ? { tutor: route("/tutor", "Live tutor", "מורה אישי", "notes") }
     : {}) as { tutor: ReturnType<typeof route> }),
   study: route("/study", "Study", "למידה", "flow_items"),
@@ -113,7 +117,7 @@ export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = Object.keys(routes) as Screen[];
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1" && path === "/study/lecture")
+  if (lectureEnabled && path === "/study/lecture")
     return { screen: "study" as Screen, id: "lecture", valid: true };
   const normalized = path.replace(/^\/p\//, "/notes/");
   if (normalized.startsWith("/week/")) {
@@ -202,7 +206,7 @@ export const betaScreens = new Set<Screen>([
   "preview",
   "marketplace",
   "plugin",
-  ...(process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1" ? ["tutor" as Screen] : []),
+  ...(tutorEnabled ? ["tutor" as Screen] : []),
   "study",
   "search",
   "command",
