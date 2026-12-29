@@ -83,7 +83,8 @@ begin
     update public.crew_tasks set state='canceled' where uid=u and state in ('review','waiting','working','return');
     update public.crew_projects set next_run=null where uid=u;
   elsif op='revoke' then
-    update public.crew_agents set digest=null where uid=u and id=k;
+    update public.crew_agents set digest=null where uid=u and id=k and digest is not null;
+    if not found then return '{"status":404}'; end if;
     update public.crew_projects set next_run=null where uid=u and worker=k;
     with recursive affected as (
       select id,parent from public.crew_tasks where uid=u and k=any(path) and state in ('review','waiting','working','return')

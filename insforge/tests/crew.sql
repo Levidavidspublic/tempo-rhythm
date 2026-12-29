@@ -21,6 +21,9 @@ begin
   if public.crew(b,null,'approve',jsonb_build_object('id',job))->>'status' is distinct from '404'
     or public.crew(null,'fixture-leaf','get',jsonb_build_object('id',job))->>'status' is distinct from '404'
     then raise exception 'unapproved job exposed'; end if;
+  if public.crew(b,null,'revoke',jsonb_build_object('id',worker))->>'status' is distinct from '404'
+    or exists(select from public.crew_events where uid=b and action='revoke')
+    then raise exception 'foreign disconnect recorded'; end if;
   update public.crew_projects set next_run=now()-interval '1 minute' where uid=a;
   perform public.crew_tick();
   perform public.crew_tick();
