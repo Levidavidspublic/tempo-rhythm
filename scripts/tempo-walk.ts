@@ -110,6 +110,7 @@ const env = {
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
+	...(process.env.NEXT_PUBLIC_DOMAINS ? { NEXT_PUBLIC_DOMAINS: process.env.NEXT_PUBLIC_DOMAINS } : {}),
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
