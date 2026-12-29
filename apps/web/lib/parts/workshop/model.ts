@@ -113,7 +113,7 @@ export function change(sheet: Sheet, request: string): Sheet {
       rows: sheet.rows.map((row, i) => (i === index ? { ...row, text: replace[2] } : row)),
     });
   }
-  const sources = text.replace(/^show /i, "").split(/,\s*(?:and )?| and /i);
+  const sources = text.replace(/^show /i, "").replace(/\.$/, "").split(/,\s*(?:and )?| and /i);
   if (
     sheet.format === "Page" &&
     /^show /i.test(text) &&

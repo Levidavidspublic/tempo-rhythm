@@ -110,6 +110,8 @@ for (const text of [
 	});
 }
 test("a complete Show command still adds blocks", () => {
+	const page = example.propose("Page", "Tea");
+	expect(change(page, "Show my week.")).toEqual(change(page, "Show my week"));
 	expect(
 		change(
 			example.propose("Page", "Tea"),
