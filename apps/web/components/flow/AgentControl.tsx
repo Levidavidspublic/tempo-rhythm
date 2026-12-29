@@ -157,7 +157,7 @@ export function AgentControl() {
   const gate = useHelpGate();
   const [help, showHelp] = useState<{ form: HTMLFormElement; advice?: string }>();
   function assistance(op: string) {
-    if (!help || help.form.elements.namedItem("op")?.getAttribute("value") !== op) return null;
+    if (!help || help.form.querySelector<HTMLInputElement>("[name=op]")?.value !== op) return null;
     if (help.advice && !emergencyAnswer(help.advice))
       return <p role="alert">{help.advice}</p>;
     return (
@@ -575,7 +575,7 @@ export function AgentControl() {
             <summary>
               Daily limit · {board.reserved}¢ of {board.cap}¢ reserved
             </summary>
-            <form onSubmit={submit} onInput={() => showHelp(undefined)} className="stack">
+            <form onSubmit={submit} className="stack">
               <input type="hidden" name="op" value="cap" />
               <label>
                 Limit in cents · resets at midnight UTC
