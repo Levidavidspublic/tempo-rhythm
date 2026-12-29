@@ -2,6 +2,25 @@ import { expect } from "@playwright/test";
 import type { AreaStep } from "../tempo-walk";
 
 export const steps: AreaStep[] = [{
+  name: "Today reports a broken inbox and can retry",
+  async run({ page }) {
+    const path = "**/api/flow/reach";
+    await page.route(path, route => route.request().postDataJSON().op === "inbox"
+      ? route.fulfill({ json: { items: [null] } })
+      : route.continue());
+    const notice = page.locator(".today-rest").getByRole("alert").filter({ hasText: "messages" });
+    try {
+      await page.goto(new URL("/today", page.url()).href);
+      await expect(page.locator(".today-day")).toBeVisible();
+      await expect(notice).toBeVisible();
+    } finally {
+      await page.unroute(path);
+    }
+    await notice.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator(".today-rest .reach[data-loaded]")).toBeAttached();
+    await expect(notice).toHaveCount(0);
+  },
+}, {
   name: "save, deliver once, defer and undo",
   async run({ page, width, flow, rows, user, tick }) {
     await flow("notifications");
