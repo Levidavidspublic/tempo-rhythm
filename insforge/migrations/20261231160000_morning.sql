@@ -61,15 +61,24 @@ begin
       end if;
     end if;
     if k is not null and op in ('get','finish') then
+      reply:=public.crew_base(null,h,'get',a);
+      if reply ? 'status' then return reply; end if;
       select x.* into t from public.crew_tasks x join public.crew_agents g on g.id=x.worker and g.uid=x.uid
-        where x.id=k and x.reading_for is not null and g.digest=h;
+        where x.id=k and x.reading_for is not null and g.digest=h and x.state='working';
       if found then
         update public.crew_tasks set messages=messages+1 where id=t.reading_for and state='working'
           and messages<32 and due>clock_timestamp();
         if not found then return '{"status":429}'; end if;
       end if;
     end if;
-    return public.crew_base(u,h,op,a);
+    reply:=public.crew_base(u,h,op,a);
+    if op in ('finish','cancel') and not reply ? 'status' then
+      update public.harness_runs r set lease_until=null from public.crew_tasks root
+        where root.run_id=r.id and r.completed=1 and r.lease is null
+          and root.id=(select reading_for from public.crew_tasks where id=k)
+          and not exists(select from public.crew_tasks where reading_for=root.id and state='working');
+    end if;
+    return reply;
   end if;
   if op in ('morning','schedule','wake','unschedule') then
     reply:=public.crew_base(u,null,'list','{}');
@@ -122,7 +131,11 @@ begin
     update public.crew_people set next_morning=null,readers=null where uid=u;
   elsif op='list' then
     return reply||jsonb_build_object('nextMorning',(select next_morning from public.crew_people where uid=u),
-      'steps',array(select jsonb_build_object('id',s.id,'task',x.id,'title',s.instruction,'status',
+      'steps',array(select jsonb_build_object('id',s.id,'task',x.id,'title',case when x.brief ? 'morning' then
+          case s.position when 1 then 'Readers · Tasks, Calendar' ||
+            case when (x.brief->>'journal')::boolean then ', Jobs' else '' end
+          when 2 then 'Orderer · Select four priorities at most' else 'Writer · Draft replies' end
+          else s.instruction end,'status',
         case when s.finished_at is not null then 'saved' when r.status<>'running' then r.status
           when s.position=r.completed+1 then 'working' else 'waiting' end,
         'since',coalesce(s.finished_at,r.updated_at))
@@ -161,7 +174,9 @@ begin
       from jsonb_array_elements(reply->'work') item left join public.crew_tasks x
         on x.run_id=(item->>'id')::uuid and x.uid=(item->>'owner')::uuid));
   end if;
-  if op in ('_read','_save','_finish','_pause','stop','resume') then
+  if op='_read' then
+    select * into t from public.crew_tasks where uid=u and run_id=(a->>'id')::uuid for share;
+  elsif op in ('_save','_finish','_pause','stop','resume') then
     select * into t from public.crew_tasks where uid=u and run_id=(a->>'id')::uuid for update;
   end if;
   if t.id is null then
@@ -190,12 +205,6 @@ begin
     else return '{"error":"validation"}'; end if;
     return jsonb_build_object('items',items);
   end if;
-  if op='_save' and t.brief ? 'morning' and
-    (select completed from public.harness_runs where id=t.run_id)=0 then
-    insert into public.crew_events(uid,task,action,detail)
-      select u,t.id,case when r ? 'items' then 'read' else 'missing' end,r->'source'
-        from jsonb_array_elements((a->>'result')::jsonb) r;
-  end if;
   reply:=public.jobs_before_crew(u,op,a);
   if reply ? 'error' then return reply; end if;
   if op='stop' then
@@ -203,6 +212,9 @@ begin
   elsif op='_save' then
     insert into public.crew_events(uid,task,action,detail) values(u,t.id,'checkpoint',reply#>'{run,completed}');
     if t.brief ? 'morning' and reply#>>'{run,completed}'='1' then
+      insert into public.crew_events(uid,task,action,detail)
+        select u,t.id,case when r ? 'items' then 'read' else 'missing' end,r->'source'
+          from jsonb_array_elements((a->>'result')::jsonb) r;
       update public.harness_runs set lease_until=(select max(due) from public.crew_tasks
         where reading_for=t.id and state='working') where id=t.run_id;
     end if;
