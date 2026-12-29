@@ -83,7 +83,8 @@
 .board button:disabled {
   opacity: 0.55;
 }
-.board button[aria-pressed="true"] {
+.board button[aria-pressed="true"],
+.board button[aria-pressed="true"]:enabled:hover {
   background: var(--ink);
   color: var(--tp-paper, white);
 }

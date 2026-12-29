@@ -33,7 +33,8 @@
   padding: .6rem 1rem;
 }
 .lecture button, .lecture summary { display: block; width: 100%; margin-block: .8rem; text-align: center; }
-.lecture button.ink {
+.lecture button.ink,
+.lecture button.ink:enabled:hover {
   background: var(--tp-accent, MidnightBlue);
   color: var(--tp-on-accent, white);
   padding-block: 1rem;

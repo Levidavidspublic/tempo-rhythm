@@ -43,7 +43,8 @@
   font: 600 18px / 1.35 var(--tp-font-sans, system-ui);
   cursor: pointer;
 }
-.screen button.main {
+.screen button.main,
+.screen button.main:enabled:hover {
   background: var(--tp-accent);
   color: var(--tp-on-accent);
 }
