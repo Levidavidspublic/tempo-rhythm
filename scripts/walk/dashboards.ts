@@ -99,4 +99,53 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  ...["retry", "another template", "named copy"].map((action): AreaStep => ({
+    name: "lost Add reply followed by " + action,
+    async run({ page, flow, button, rows, user }) {
+      await flow("insights");
+      await expect(button("Add dashboard")).toBeVisible();
+      const boards = () => rows`select id, version, definition from saved_dashboards
+        where user_id=${user.id} and deleted_at is null order by id`;
+      const before = await boards();
+      await page.route("**/api/flow/dashboards", async (route) => {
+        expect((await route.fetch()).ok()).toBe(true);
+        await route.abort();
+      }, { times: 1 });
+      await button("Add dashboard").click();
+      const retry = page.locator(".dashboards [role=alert] button");
+      await expect(retry).toBeVisible();
+      const committed = await boards();
+      expect(committed).toHaveLength(before.length + 1);
+      const original = committed.find(row => !before.some(old => old.id === row.id));
+      expect(original.definition.name).toBe("My day");
+      if (action !== "named copy") {
+        await retry.click();
+        await expect(page.locator(".dash-switch span").first()).toHaveText(
+          new RegExp(`\\b${templates.length + committed.length}$`)
+        );
+      }
+      if (action !== "retry") {
+        for (const template of templates) {
+          if (template.name === "Habits") break;
+          await button("Next dashboard").click();
+        }
+      }
+      if (action === "named copy") {
+        await button("Make a copy").click();
+        await page.getByRole("textbox", { name: "Name", exact: true }).fill("Garden habits");
+        await button("Save dashboard").click();
+      } else {
+        await button("Add dashboard").click();
+      }
+      await expect(button("Delete dashboard")).toBeVisible();
+      const after = await boards();
+      if (action === "retry") expect(after).toEqual(committed);
+      else {
+        expect(after).toHaveLength(committed.length + 1);
+        expect(after).toContainEqual(original);
+        expect(after.find(row => !committed.some(old => old.id === row.id)).definition.name)
+          .toBe(action === "named copy" ? "Garden habits" : "Habits");
+      }
+    },
+  })),
 ];
