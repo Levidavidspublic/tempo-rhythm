@@ -60,6 +60,12 @@ export function Directory({ choose }: { choose: (key: Entry) => void }) {
   const { mock, account } = useFlow();
   return <DestinationList choose={choose} list={entries(mock, !!account.access?.isAdmin)} />;
 }
+const learning = [
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" ? [["Welcome tour", "/today?tour=1"]] : []),
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1" ? [["Short lessons", "/explainers"]] : []),
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" ? [["Small games", "/study/games"]] : []),
+];
+
 export type Counts = Partial<Record<Screen, number>>;
 export function DestinationList({
   choose,
@@ -76,6 +82,7 @@ export function DestinationList({
   const [query, search] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = matchingPlaces(all, query);
+  const links = learning.filter(([name]) => name.toLowerCase().includes(query.trim().toLowerCase()));
   const headings = query.trim() ? ["Matches"] : [...groups.map(([name]) => name), "Explore"];
   return (
     <>
@@ -88,6 +95,18 @@ export function DestinationList({
         onChange={(event) => search(event.target.value)}
       />
       <div className="stack">
+        {!!links.length && (
+          <div className="stack">
+            <h3>Learn and practice</h3>
+            <div className="tiles palette-list">
+              {links.map(([name, href]) => (
+                <a key={href} href={href} className="tp-btn quiet-button">
+                  <span className="line"><BookOpen size={17} aria-hidden="true" />{name}</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
         {headings.map((heading) => {
           const keys = list.filter((key) => query.trim() || (group(key)?.[0] ?? "Explore") === heading);
           if (!keys.length) return null;
@@ -116,7 +135,7 @@ export function DestinationList({
           );
         })}
       </div>
-      {!list.length && <Empty action={{ label: "Clear search", onClick: () => {search(""); input.current?.focus();} }}>Try another screen name.</Empty>}
+      {!list.length && !links.length && <Empty action={{ label: "Clear search", onClick: () => {search(""); input.current?.focus();} }}>Try another screen name.</Empty>}
     </>
   );
 }

@@ -1,0 +1,105 @@
+.wrap[data-welcome] {
+  font: 400 max(18px, 1.125rem)/1.5 var(--tp-font-sans);
+  overflow-wrap: anywhere;
+}
+.wrap[data-welcome] :is(button, input, label, p, a, output) {
+  font-size: inherit;
+  line-height: 1.5;
+}
+.wrap[data-welcome] button {
+  min-height: 46px;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  padding: .5em .9em;
+}
+.wrap .page {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: clamp(20px, 5vw, 52px);
+  width: min(94vw, 36rem);
+  max-height: 94dvh;
+  overflow: auto;
+  color: var(--tp-ink);
+  background-color: var(--tp-paper);
+  background-image: url("../../flow/art/mountains.svg");
+  background-position: bottom center;
+  background-size: 100% clamp(80px, 16vw, 124px);
+  background-repeat: no-repeat;
+  padding-bottom: clamp(90px, 18vw, 150px);
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  font: inherit;
+}
+.wrap .page::backdrop {
+  background: color-mix(in srgb, var(--tp-ink) 45%, transparent);
+}
+.wrap .page[open] > fieldset, .wrap .page form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-inline-size: 0;
+  gap: .65em;
+}
+.wrap .page h2 {
+  font-size: 1.8em;
+  font-weight: 500;
+  line-height: 1.16;
+  font-family: var(--tp-font-serif, Georgia, serif);
+  color: var(--tp-accent);
+  margin: 0 0 .25em;
+}
+.wrap .page p { margin: 0; }
+.wrap .page label { display: block; min-height: 44px; }
+.wrap .page input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  margin-top: .5em;
+  min-height: 48px;
+  border: 1px solid var(--tp-ink);
+  padding: .45em;
+}
+.wrap .page input[type="checkbox"] { width: 24px; height: 24px; vertical-align: middle; }
+.wrap .page a { text-decoration: underline; }
+.wrap .page > fieldset > div { display: flex; flex-wrap: wrap; gap: .5em; }
+.tour {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .5em;
+  padding: .5em;
+  background: var(--tp-paper);
+  border-block: 2px solid var(--tp-accent);
+}
+.tour output { max-width: 32ch; }
+button.point.point:enabled {
+  outline: 4px solid var(--tp-accent);
+  outline-offset: -4px;
+}
+
+.wrap .page h2:focus { outline: none; }
+.wrap .page button { align-self: stretch; justify-content: center; }
+.wrap .page > fieldset > p:first-child { color: var(--tp-ink-muted); }
+.wrap .page > fieldset > div { justify-content: center; }
+.wrap[data-welcome] .page :is(label, output, p, a, button, input) { font-size: max(18px, 1.125rem); }
+
+/* The full-page Coach shares its height with this link. Keep the composer
+   above the dock, including after the tour has been opened and closed. */
+@media (min-height: 601px) {
+  :global([data-tempo-flow]) .entry + fieldset:has(:global(.coach-space)) {
+    flex: 1;
+    min-height: 0;
+  }
+  :global([data-tempo-flow]) .entry + fieldset:has(:global(.coach-space)) > div,
+  :global([data-tempo-flow]) .entry + fieldset:has(:global(.coach-space)) > div > div,
+  :global([data-tempo-flow]) .entry + fieldset :global(.coach-space) {
+    height: 100%;
+    min-height: 0;
+  }
+}
