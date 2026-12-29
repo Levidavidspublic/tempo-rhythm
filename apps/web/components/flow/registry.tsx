@@ -243,6 +243,10 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
     visit(next);
     requestAnimationFrame(() => heading.current?.focus());
   }
+  const origin = record.key;
+  function follow(key: string) {
+    navigate([...(path.length ? path : [origin]), key].slice(-30));
+  }
   const matches = index.related(record.key);
   const tasks = matches.filter(({ item, direct }) => direct && item.open);
   const pages = matches.filter(({ item, direct }) => direct && item.kind !== "task");
@@ -266,12 +270,62 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
       {record.kind !== "task" && tasks.length > 0 && (
         <PageStep key={"step:" + record.key} page={record} tasks={tasks} />
       )}
-      <Neighbours
-        key={record.key}
-        matches={matches}
-        follow={(key) => navigate([...(path.length ? path : [record.key]), key].slice(-30))}
-      />
+      {index.records.size > 1 && (
+        <PathFinder key={"path:" + origin} index={index} origin={origin} items={items} follow={follow} />
+      )}
+      <Neighbours key={origin} matches={matches} follow={follow} />
     </>
+  );
+}
+
+function PathFinder({
+  index,
+  origin,
+  items,
+  follow,
+}: {
+  index: ReturnType<typeof relationships>;
+  origin: string;
+  items: Record<string, string>;
+  follow: (key: string) => void;
+}) {
+  const [end, choose] = useState("");
+  const destination = index.records.get(end);
+  const steps = useMemo(() => index.pathBetween(origin, end), [index, origin, end]);
+  return (
+    <details style={{ marginBlock: 12 }}>
+      <summary style={{ cursor: "pointer", paddingBlock: 10 }}>Find a path</summary>
+      <Select
+        label="Destination"
+        items={{
+          none: "Choose another task or page",
+          ...Object.fromEntries(Object.entries(items).filter(([key]) => key !== origin)),
+        }}
+        value={destination?.key ?? "none"}
+        onChange={(event) => choose(event.target.value === "none" ? "" : event.target.value)}
+      />
+      <output style={{ display: "block", marginBlock: 8 }} aria-atomic="true">
+        {!end
+          ? "Follow saved links within these results."
+          : !destination
+            ? "Destination no longer in these results."
+            : steps.length
+              ? `Shortest path · ${steps.length} ${steps.length === 1 ? "link" : "links"}`
+              : "No path through saved links here. Try another destination or change the filters."}
+      </output>
+      {steps.length > 0 && (
+        <ol aria-label="Path through saved links">
+          {steps.map(({ item, reason }) => (
+            <li key={item.key}>
+              {reason}{" "}
+              <Button className="link" onClick={() => follow(item.key)}>
+                <bdi>{item.title}</bdi> · {item.kind}
+              </Button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
   );
 }
 
@@ -398,19 +452,28 @@ function PageStep({ page, tasks }: { page: Match["item"]; tasks: Match[] }) {
 }
 
 function CoachTarget({ task, pages }: { task: Match["item"]; pages: Match[] }) {
-  const [selected, choose] = useState("");
-  const page = pages.find(({ item }) => item.key === selected)?.item ?? pages[0]?.item;
+  const [selected, choose] = useState(pages[0]?.item.key ?? "none");
+  const page = pages.find(({ item }) => item.key === selected)?.item;
+  const missing = selected !== "none" && !page;
   return (
     <section aria-label="Local coach" style={{ marginBlock: 12 }}>
-      {page && pages.length > 1 && (
+      {(missing || pages.length > 1 || (!page && pages.length > 0)) && (
         <Select
           label="Page for this step"
-          items={Object.fromEntries(pages.map(({ item }) => [item.key, item.title]))}
-          value={page.key}
+          items={{
+            ...(missing ? { unavailable: "Page no longer linked" } : {}),
+            ...(!page ? { none: "Task only" } : {}),
+            ...Object.fromEntries(pages.map(({ item }) => [item.key, item.title])),
+          }}
+          value={missing ? "unavailable" : selected}
           onChange={(event) => choose(event.target.value)}
         />
       )}
-      <LocalStep key={page?.key} task={task} page={page} />
+      {missing && coachGuard(task.title, task.text) === "ready" ? (
+        <output>Choose a new target for this step.</output>
+      ) : (
+        <LocalStep key={page?.key} task={task} page={page} />
+      )}
     </section>
   );
 }
