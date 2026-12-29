@@ -204,8 +204,9 @@ const serviceFunctions = new Set([
 	"flow_access",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
-const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
+const tables = new Set([...Object.keys(readable), "profiles", "account_gate", "life_domains"]);
 const functions = new Set([
+	"domain_labels",
 	"flow_ensure_profile",
 	"flow_add_plan",
 	"flow_save_linked",
