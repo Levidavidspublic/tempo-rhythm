@@ -107,6 +107,8 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
           if (!String(fields.get("step")).trim()) return reportSave("Write the first small step.");
           if (draft.description.value.length > 240) return reportSave("Use 240 characters or fewer.");
           if (!(due > Date.now())) return reportSave("Choose a time in the future.");
+          if (draft.fields.channel === "push" && !settings.browserOn)
+            return reportSave("Phone messages are off. Choose another option or turn on browser messages below.");
           setBusy(true);
           if (await request("add", { step: fields.get("step"), due, channel: fields.get("channel"), follow: fields.get("follow"), dismissed: true })) {
             reportSave("Reminder saved.");

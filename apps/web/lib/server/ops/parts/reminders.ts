@@ -35,7 +35,7 @@ export async function stop(request: NextRequest) {
   const token = request.nextUrl.searchParams.get("stop");
   if (!token || !uuid.test(token)) return new Response(null, { status: 404 });
   await flowSql(rpc, "flow_reminders", SERVER, "stop", { token });
-  return new Response("Reminder emails are off.", {
+  return new Response("If this link was active, reminder emails are now off.", {
     headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
   });
 }
