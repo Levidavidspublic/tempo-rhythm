@@ -1,8 +1,9 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { deviceZone, presentZone } from "@/lib/ai/now";
+import { deviceZone, presentZone, type SavedZone } from "@/lib/ai/now";
 import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
+import { zoneNote } from "./Settings";
 import { Drafts } from "./Pages";
 import { DeleteAccount } from "./DeleteAccount";
 import { colour, displaySwitches, matches, type Preferences, prepareSound } from "./settingChoices";
@@ -30,6 +31,7 @@ type Change = {
     intensity: (value: number) => Promise<unknown>;
   }) => Promise<unknown>;
   sound?: boolean;
+  reverseSound?: boolean;
 };
 
 // Use the workspace's per-account tab storage. A slow save must never clear newer typing.
@@ -88,7 +90,19 @@ export function PersonalSettings() {
     returning.current = asking;
   }, [asking]);
   const nameDraft = useSettingText("settings:name", account.profile?.name ?? "");
-  const zoneDraft = useSettingText("settings:zone", cal.timeZone);
+  const shownZone = presentZone(cal.timeZone) ?? cal.timeZone;
+  const zoneDraft = useSettingText("settings:zone", shownZone);
+  const [zoneInfo, setZoneInfo] = useState<SavedZone>();
+  const note = zoneInfo && zoneNote(zoneInfo, shownZone);
+  useEffect(() => {
+    if (mock) return;
+    let active = true;
+    callFlow<SavedZone>("reach", "seen", { timeZone: deviceZone() }).then(
+      (info) => { if (active) setZoneInfo(info); },
+      () => { if (active) setZoneInfo(undefined); }
+    );
+    return () => { active = false; };
+  }, [mock, shownZone]);
   const name = nameDraft.text;
   const zone = zoneDraft.text;
   const [invalid, setInvalid] = useState(false);
@@ -98,7 +112,7 @@ export function PersonalSettings() {
   const switches = {
     largerType: prefs.largerType ?? device.largeText,
     friendlyLetters: prefs.friendlyLetters ?? device.readingMode,
-    extraSpacing: prefs.extraSpacing ?? device.readingMode,
+    extraSpacing: prefs.extraSpacing ?? prefs.friendlyLetters ?? device.readingMode,
     lessMotion: prefs.lessMotion ?? device.reducedMotion,
     saveSound: !!prefs.saveSound,
   };
@@ -121,7 +135,7 @@ export function PersonalSettings() {
   function save(change: Change, reverting = false) {
     run(
       async () => {
-        const play = prepareSound(change.sound ?? switches.saveSound);
+        const play = prepareSound((reverting ? change.reverseSound : change.sound) ?? switches.saveSound);
         let saved = false;
         try {
           if (reverting) await change.reverse({ patch, intensity });
@@ -149,6 +163,7 @@ export function PersonalSettings() {
       apply: () => patch(next),
       reverse: (current) => current.patch(previous),
       sound: next.saveSound ?? undefined,
+      reverseSound: "saveSound" in previous ? !!previous.saveSound : undefined,
     });
   }
   async function schedule(change: Partial<ReachSettings>) {
@@ -256,13 +271,15 @@ export function PersonalSettings() {
             <Field
               name="zone"
               label="Time zone"
+              aria-invalid={invalid || undefined}
+              aria-describedby={invalid || note ? "zone-note" : undefined}
               value={zone}
               onChange={(e) => zoneDraft.edit(e.target.value)}
               onBlur={() => {
                 const next = presentZone(zone);
                 setInvalid(!next);
-                if (next && next !== cal.timeZone) {
-                  const before = cal.timeZone;
+                if (next && next !== shownZone) {
+                  const before = shownZone;
                   save({
                     label: "Time zone",
                     apply: async () => {
@@ -277,7 +294,9 @@ export function PersonalSettings() {
                 }
               }}
             />
-            {invalid && <p role="alert">Try a city name like Europe/Paris.</p>}
+            {invalid ? (
+              <p id="zone-note" role="alert">Tempo doesn’t know this time zone. Try a city name like Europe/Paris.</p>
+            ) : note && <p id="zone-note" className="quiet">{note}</p>}
           </>,
         ],
       ])}
@@ -340,7 +359,7 @@ export function PersonalSettings() {
             <input
               type="checkbox"
               checked={switches[key]}
-              onChange={() => choose(title, { [key]: !switches[key] }, { [key]: switches[key] })}
+              onChange={() => choose(title, { [key]: !switches[key] }, { [key]: prefs[key] ?? null })}
             />
             {title}
           </label>,
