@@ -546,6 +546,11 @@ export function Chooser({
   const state = playback === "Idle" ? sampleState : playback;
   const [message, tell] = useState("");
   const trial = useRef<AbortController | null>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Keep the radio group open and focused for further arrow-key choices.
+    preview.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [name]);
   const item = guides.find((g) => g.guide.name === name);
   const guide = item?.guide;
   const sample = guide?.sample ?? "Choose one small step to begin.";
@@ -636,7 +641,7 @@ export function Chooser({
       {name && (
         <div style={{ display: "flex", alignItems: "center", gap: "1em", flexWrap: "wrap" }}>
           {guide ? (
-            <div style={{ position: "relative", width: "min(100%, 220px)", aspectRatio: "1" }}>
+            <div ref={preview} style={{ position: "relative", width: "min(100%, 220px)", aspectRatio: "1" }}>
               <Portrait guide={guide} state={state} monitor={monitor} />
               {item && state === "Idle" && <Keepsake key={name} item={item} />}
             </div>
