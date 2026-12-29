@@ -1,12 +1,12 @@
 "use client";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquareMore } from "lucide-react";
 import { question } from "../../../lib/parts/feedback/question";
 import type { Report } from "../../../lib/parts/feedback/model";
 import "./launcher.css";
 
-const Feedback = lazy(() => import("./Feedback"));
+type Form = typeof import("./Feedback").default;
 
 // Keep the editor and picture tools out of the signed-in page's initial requests.
 export default function Launcher({ uid, page, requested, onOpen }: {
@@ -15,11 +15,32 @@ export default function Launcher({ uid, page, requested, onOpen }: {
   requested: boolean;
   onOpen: () => void;
 }) {
+  const [Feedback, setForm] = useState<Form>();
+  const [failed, setFailed] = useState(false);
   const [host, mount] = useState<Element>();
   const [active, activate] = useState(false);
   const [clicked, click] = useState(false);
   const [label, name] = useState("Something is off");
   const error = useRef<Report["error"]>("none");
+  // Warm the editor after page load. A rejected lazy component would rethrow
+  // on every render and unmount the page containing the unfinished draft.
+  function load() {
+    void import("./Feedback").then(
+      form => setForm(() => form.default),
+      () => setFailed(true),
+    );
+  }
+  useEffect(() => {
+    if (Feedback) return;
+    if (active || requested || clicked || document.readyState === "complete") load();
+    else window.addEventListener("load", load);
+    window.addEventListener("online", load);
+    return () => {
+      window.removeEventListener("load", load);
+      window.removeEventListener("online", load);
+    };
+  }, [Feedback, active, requested, clicked]);
+
   useEffect(() => {
     if (active) return;
     mount(document.querySelector("[data-tempo-flow] .topbar") ?? document.body);
@@ -54,19 +75,20 @@ export default function Launcher({ uid, page, requested, onOpen }: {
   }, [uid, active]);
 
   if (!host) return null;
-  const title = page === "coach" ? "Something is off" : label;
-  const trigger = createPortal(
+  const opening = clicked || requested;
+  const retry = failed && opening;
+  const title = retry ? "Retry feedback" : page === "coach" ? "Something is off" : label;
+  if (!Feedback || (!active && !opening)) return createPortal(
     <div data-feedback="">
       <button type="button" className="feedback-launch" aria-haspopup="dialog"
-        aria-label={title} title={title} onClick={() => click(true)}>
-        <MessageSquareMore size={22} aria-hidden="true" />
-        <bdi>{title}</bdi>
+        aria-label={title} title={title} onClick={() => clicked ? load() : click(true)}>
+        {retry ? <span role="status">{title}</span> : <>
+          <MessageSquareMore size={22} aria-hidden="true" />
+          <bdi>{title}</bdi>
+        </>}
       </button>
     </div>, host
   );
-  if (!active && !clicked && !requested) return trigger;
-  return <Suspense fallback={trigger}>
-    <Feedback uid={uid} page={page} requested={clicked || requested} priorError={error} retryOnMount={active}
-      onOpen={() => { activate(true); click(false); onOpen(); }} />
-  </Suspense>;
+  return <Feedback uid={uid} page={page} requested={opening} priorError={error} retryOnMount={active}
+    onOpen={() => { activate(true); click(false); onOpen(); }} />;
 }
