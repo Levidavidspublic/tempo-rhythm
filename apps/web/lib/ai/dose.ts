@@ -277,6 +277,24 @@ function keeps(all: string[]): boolean {
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
+export const MEDICINE_LINES = [
+  "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
+  "For anything else about medicine, ask your doctor or pharmacist.",
+].join("\n");
+
+const fixed = Object.values(LINES).flat();
+const symptom = (text: string) => onTextLimit(() => readings(text).some(t => ILL.test(t)), true);
+
+/** Presentation only. Never change the exact strings used for emergency history or prompts. */
+export function medicineWords(answer: string, question = "") {
+  if (answer === MEDICINE_LINES || answer.endsWith("\n" + MEDICINE_LINES)) return answer;
+  // Emergency replies (also at the end of a capture quote) already have the phone panel.
+  if (LINES.emergency.some(line => answer.trimEnd().endsWith(line))) return answer;
+  const known = fixed.some(line => answer.startsWith(line) || answer.endsWith(line));
+  if (!known && ![question, answer].some(text => text && (symptom(text) || namesMedicine(text) || doseTalk(text)))) return answer;
+  return answer ? answer + "\n" + MEDICINE_LINES : MEDICINE_LINES;
+}
+
 /** `own`: Tempo answers. `ask`: a model gets it as it is. */
 export function route(said: string, earlier: readonly string[] = []): Route {
   return onTextLimit(() => answerRoute(said, earlier), null) ?? { own: doseReply("emergency", said) };
@@ -284,7 +302,14 @@ export function route(said: string, earlier: readonly string[] = []): Route {
 function answerRoute(said: string, earlier: readonly string[]): Route {
   const kind = doseTalk(said, earlier);
   if (kind) return { own: doseReply(kind, said) };
-  if (!namesMedicine(said)) return earlier.slice(-2).some((turn) => namesMedicine(turn)) && (OF_IT.test(plain(said)) || ILL.test(plain(said)) || (/\?\s*$/.test(said) && length(plain(said)) <= 6 && namesMedicine(earlier.at(-1) ?? ""))) ? { own: leaveMedicine(said) } : { ask: said };
+  if (!namesMedicine(said)) {
+    const t = plain(said);
+    if (earlier.slice(-2).some(turn => namesMedicine(turn)) &&
+      (OF_IT.test(t) || ILL.test(t) || (/\?\s*$/.test(said) && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "")))) {
+      return { own: leaveMedicine(said) };
+    }
+    return { ask: said };
+  }
   const parts = plainParts(said);
   if (isOneOfMany(said, plain(said), parts)) return { own: line("plan", said) };
   if (keeps(parts)) return { own: line("keep", said) };
