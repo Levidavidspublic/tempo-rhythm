@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioLines, ChevronDown, ListChecks, MessagesSquare, Workflow } from "lucide-react";
-import { answerName, available, jobs, services, serviceName, type Choices, type Job } from "@/lib/ai/answers";
+import { answerName, available, jobs, services, type Choices, type Job } from "@/lib/ai/answers";
 import type { AiKeyView } from "@/lib/server/ops/ai-keys";
 import { callKeys, why } from "./AiKeys";
 import { Button, Field, Select, useFlow, value } from "./ui";
@@ -75,6 +75,7 @@ export function WhoAnswers() {
         const shown = saved?.provider === "missing" ? "Key removed or changed"
           : !saved && (name === "plans" || name === "agents") ? "Tempo"
           : answerName(saved?.provider ?? "tempo", saved?.model ?? "quick");
+        const savedKey = keys.find(k => k.id === saved?.id && k.version === saved?.version);
         const Icon = icons[name];
         const open = name === job;
         return <div className="who-job" key={name}>
@@ -85,7 +86,7 @@ export function WhoAnswers() {
           }}>
             <Icon aria-hidden="true" />
             <strong>{jobs[name]}</strong>
-            <span dir="auto">{shown}</span>
+            <span dir="auto">{shown}{savedKey && " · " + savedKey.label}</span>
             <ChevronDown aria-hidden="true" />
           </Button>
           {open && <div className="who-editor">
@@ -103,7 +104,7 @@ export function WhoAnswers() {
               void run(async () => {
                 once.current ||= crypto.randomUUID();
                 const out = await callKeys("add", { provider, once: once.current, turn: 1, key: value(fields, "key"),
-                  label: custom ? new URL(value(fields, "address")).hostname : serviceName(provider),
+                  label: value(fields, "label"),
                   ...(custom ? { baseUrl: value(fields, "address"), discover: true } : { models: available("chat", provider) }) });
                 if (typeof out.id !== "string") return why(out.code ?? out.reason);
                 form.reset();
@@ -113,6 +114,7 @@ export function WhoAnswers() {
                 return "Key saved. Choose a model and save this job.";
               });
             }}>
+              <Field label="Name" name="label" placeholder="Work" maxLength={80} required pattern={".*\\S.*"} disabled={busy} />
               {custom && <Field label="OpenAI-compatible address" type="url" pattern="https://.+" name="address" placeholder="https://example.org/v1" required disabled={busy} />}
               <Field label="API key" type="password" name="key" autoComplete="new-password" minLength={5} required disabled={busy} />
               <p>Tempo encrypts your key and shows only the last four characters.</p>
