@@ -56,3 +56,12 @@ test("English and Hebrew emergency replies keep the phone panel without extra li
     expect(quoted).not.toContain("call emergency now");
   }
 });
+
+test("pending chat waits for the reply, including on retry, and failure shows the lines", () => {
+  const turn = { id: "1", role: "user" as const, content: "My chest hurts" };
+  expect(visibleTurns([turn], true)).toEqual([turn]);
+  expect(visibleTurns([turn], false)[1].content).toBe(lines);
+  expect(visibleTurns([turn], true)).toEqual([turn]);
+  const reply = { id: "2", role: "assistant" as const, content: "I hear you." };
+  expect(visibleTurns([turn, reply], true)[1].content).toBe(reply.content + "\n" + lines);
+});

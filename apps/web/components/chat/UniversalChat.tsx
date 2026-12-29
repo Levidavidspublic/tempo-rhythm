@@ -73,7 +73,7 @@ export type Turn = {
 };
 
 /** Local display and speech only. A stopped request can leave just the user turn. */
-export function visibleTurns(turns: Turn[]): Turn[] {
+export function visibleTurns(turns: Turn[], pending = false): Turn[] {
   const visible = turns.map((turn, index) => {
     if (turn.role !== "assistant") return turn;
     const previous = turns[index - 1];
@@ -81,7 +81,7 @@ export function visibleTurns(turns: Turn[]): Turn[] {
     return content === turn.content ? turn : { ...turn, content };
   });
   const last = turns.at(-1);
-  if (last?.role === "user") {
+  if (!pending && last?.role === "user") {
     const earlier = talkOf(turns.slice(-21, -1), turn => turn.content, turn => turn.role === "user").words;
     // A follow-up may refer to a dose only by "it". Include the local answer when available.
     const local = route(last.content, earlier).own ?? "";
@@ -501,7 +501,6 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [intensity, setIntensity] = useState<Intensity>("fast");
   const [turns, setTurns] = useState<Turn[]>([]);
-  const visible = useMemo(() => visibleTurns(turns), [turns]);
   const [local, setLocal] = useState("");
   const input = coach?.text ?? local;
   const setInput = coach?.write ?? setLocal;
@@ -523,6 +522,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     [managed]
   );
   const [busy, setBusy] = useState(false);
+  const visible = useMemo(() => visibleTurns(turns, busy), [turns, busy]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // P06: saved chats.
