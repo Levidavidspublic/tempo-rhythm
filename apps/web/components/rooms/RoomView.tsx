@@ -80,6 +80,11 @@ export type RoomViewBodyProps = {
   onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
 };
 
+function RoomSource({ message, label }: { message: RoomMessage & { answer_source?: { label: string } }; label?: string }) {
+  const name = message.answer_source?.label ?? label;
+  return name ? <span style={{ fontSize: 18, overflowWrap: "anywhere" }}>{name}</span> : null;
+}
+
 function senderName(m: RoomMessage, agents: readonly RoomAgent[], you: string, tempo: string) {
   if (m.sender_kind === "human") return you;
   if (m.sender_kind === "system") return tempo;
@@ -183,7 +188,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                     >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
-                    {props.labels?.[m.id] && <span style={{ fontSize: 18 }}>{props.labels[m.id]}</span>}
+                    <RoomSource message={m} label={props.labels?.[m.id]} />
                     {m.sender_kind !== "human" && <ReplyHelp text={m.body} />}
                   </div>
                 </li>

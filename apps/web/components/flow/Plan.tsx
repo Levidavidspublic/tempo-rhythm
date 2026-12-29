@@ -5,7 +5,7 @@ import { Struck } from "@/components/today/TaskLine";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  type Proposal,
+  type Proposal as CardData,
   type Details,
   type Level,
   type Row,
@@ -18,6 +18,8 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { ProposalCard } from "./ProposalCard";
 import { usePlannerText } from "./Pages";
 import { Button, Context, Field, Form, levels, Select, Sheet, To, useFlow, value } from "./ui";
+
+type Proposal = CardData & { answeredBy?: string };
 
 // Match the Workspace clock before a preference has been saved, keeping the JSON contract intact.
 export function callToday<T = Record<string, unknown>>(op: string, input: Record<string, unknown>) {
@@ -153,6 +155,7 @@ function DayCard({ card, planZone, onEdit, onRefused }: {
       <Context.Provider value={{ ...flow, cal }}>
         <ProposalCard area="today" proposal={proposal} onRefused={onRefused} />
       </Context.Provider>
+      {card.answeredBy && <div className="answer-label">{card.answeredBy}</div>}
       {repair && (
         <Button className="primary" onClick={() => run(async () => {
           const out = await callToday<{ proposal?: Proposal }>("accept_repaired_block", { id: card.id });
@@ -342,7 +345,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         <DayCard key={p.id} card={p} planZone={state.plan.timezone} onEdit={onEdit}
           onRefused={card => setRefusals(old => [...old.filter(p => p.id !== card.id), card])} />
       ))}
-      {receipt?.label && cards.some(p => receipt.ids.includes(p.id)) && <output className="answer-label">{receipt.label}</output>}
+      {receipt?.label && cards.some(p => receipt.ids.includes(p.id) && !p.answeredBy) && <output className="answer-label">{receipt.label}</output>}
     </section>
   );
   const steps = (first?: ReactNode) =>

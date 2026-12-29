@@ -20,6 +20,7 @@ function Finished({ steps }: { steps: PlanStep[] }) {
 
 /** What a team adds to a job. The team's own job has `team`, an agent's job has the rest. */
 export type TeamJob = {
+  answers?: Record<string, { label: string }>;
   team?: boolean;
   parent?: string;
   agent?: { n: number; handle: string; name: string; role: string };
@@ -27,6 +28,16 @@ export type TeamJob = {
   asks?: number | null;
   asking?: boolean;
 };
+export function JobSources({ answers }: Pick<TeamJob, "answers">) {
+  if (!answers) return null;
+  const stages = ["plan", ...Object.keys(answers).filter(key => /^\d+$/.test(key)), "draft"];
+  return <>{stages.map(stage => answers[stage] && (
+    <div key={stage} className="answer-label">
+      {stage === "plan" ? "Plan" : stage === "draft" ? "Draft" : "Step " + stage} · <bdi>{answers[stage].label}</bdi>
+    </div>
+  ))}</>;
+}
+
 type Job = TeamJob & {
   id: string;
   goal: string;
@@ -282,6 +293,7 @@ export function JobTeam({
                 </ol>
               )}
               {completed > 0 && <Finished steps={plan.slice(0, completed)} />}
+              <JobSources answers={part.answers} />
             </li>
           );
         })}
@@ -308,6 +320,7 @@ export function JobTeam({
             <ReplyHelp text={String(card.payload.body ?? "")} />
           </div>
         ))}
+      <JobSources answers={job.answers} />
     </section>
   );
 }

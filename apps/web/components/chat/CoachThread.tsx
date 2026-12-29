@@ -302,7 +302,7 @@ export function CoachThread({
                           turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
                             : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
                               : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
-                          turn.meta?.byok && "your key",
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
                         ].filter(Boolean).join(" · ")}
                       </span>
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}

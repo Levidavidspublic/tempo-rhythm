@@ -3,7 +3,7 @@ import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { HelpFirst, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
+import { HelpFirst, JobSources, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, Loading, Problem, useFlow } from "./ui";
 
@@ -289,6 +289,7 @@ function JobList() {
                       </div>
                     ))}
                   {status === "done" && <JobSteps plan={plan} completed={completed} status={status} />}
+                  <JobSources answers={job.answers} />
                 </section>
               );
             })}

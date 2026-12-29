@@ -441,13 +441,15 @@ export function toTurns(raw: unknown): Turn[] {
   return parseSavedTurns(raw).map((turn) => {
     const extra = turn.role === "assistant" ? extras.get(turn.id) : undefined;
     const sources = parseChips(extra?.sources);
+    const key = extra?.key as AnswerMeta["key"];
+    const named = key && typeof key.label === "string" && typeof key.id === "string" && (key.version === undefined || typeof key.version === "number");
     return {
       id: turn.id,
       role: turn.role,
       content: turn.content,
       meta:
         turn.role === "assistant" && isIntensity(turn.intensity)
-          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
+          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(named && { key }), ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
           : undefined,
       ...(sources.length ? { sources } : {}),
       ...(extra && parseArtifact(extra.artifact)
