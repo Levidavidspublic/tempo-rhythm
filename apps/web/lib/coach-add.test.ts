@@ -1,5 +1,6 @@
 import { file, spawnSync } from "bun";
 import { expect, test } from "bun:test";
+import { doseSentence } from "./ai/dose";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
 // Bundle the real Coach with the device switch enabled only inside this browser.
@@ -143,5 +144,83 @@ for (const width of [390, 1280]) {
         }
       }, 20000);
     }
+  }
+}
+
+const emergency = doseSentence("emergency", ordinary);
+const reply = "Pick one page.";
+const chat = { id: "11111111-1111-4111-8111-111111111111", title: "Letter", updatedAt: Date.now(), createdAt: Date.now(), archived: false, archivedAt: null, preview: "" };
+for (const width of [390, 1280]) {
+  const cases = [
+    ...["Add", "Settings"].flatMap(panel => [emergency, reply].map(answer => ({ panel, answer }))),
+    { panel: "Your chats", answer: "Saved answer" },
+    { panel: "New chat", answer: "" },
+  ];
+  for (const { panel, answer } of cases) {
+    test(`Coach messages at ${width} · stuck → ${panel} · ${answer || "empty thread"}`, async () => {
+      const browser = await launchChrome({ args: ["--no-sandbox"] });
+      try {
+        const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width, height: 820 } });
+        page.setDefaultTimeout(4000);
+        await page.route("**/*", route => {
+          const request = route.request();
+          if (request.url() === "https://voice.invalid/") return route.fulfill({
+            contentType: "text/html", body: '<div class="tf" data-tempo-flow><div class="content"><main></main></div></div>',
+          });
+          if (!["https://voice.invalid/api/chat", "https://voice.invalid/api/flow/coach"].includes(request.url())) return route.abort();
+          const { op, owner, version, archived } = request.postDataJSON();
+          if (op === "first_words") return route.fulfill({ json: { owner, version, allowed: true } });
+          if (op === "threads") return route.fulfill({ json: { chats: archived ? [] : [chat] } });
+          if (op === "open") return route.fulfill({ json: { chat: {
+            ...chat, turns: [{ id: "t1", role: "assistant", content: answer }],
+          } } });
+          if (op === "ask") return route.fulfill({ json: {
+            text: answer, meta: { model: "fake", intensity: "fast" }, sources: [], proposals: [],
+            forget: [], chatId: chat.id, saved: true,
+          } });
+          return route.fulfill({ json: { models: [], proposals: [] } });
+        });
+        await page.goto("https://voice.invalid/");
+        const globals = await file(import.meta.dir + "/../app/globals.css").text();
+        await page.addStyleTag({ content: globals.match(/:root\s*\{[^{}]*--tp-paper:[^{}]*\}/)![0] });
+        for (const css of ["areas/coach.css", "flow.css"]) {
+          const content = await file(import.meta.dir + "/../components/flow/" + css).text();
+          await page.addStyleTag({ content: content.replace(/^@import .*$/gm, "") });
+        }
+        await page.addStyleTag({ content: "*{box-sizing:border-box} body{margin:0} .tf[data-tempo-flow]{display:block} .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}" });
+        await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        await button("I’m stuck").click();
+        const field = page.getByLabel(/What is in the way/);
+        await field.fill(ordinary);
+        await button(panel === "New chat" ? "Add" : panel).click();
+        if (panel === "Your chats") await page.getByText(chat.title, { exact: true }).first().click();
+        else if (panel === "New chat") await button("New chat").click();
+        else {
+          await page.getByRole("textbox", { name: "Message", exact: true }).fill("Everything feels far away tonight");
+          await button("Send").click();
+        }
+        if (answer) {
+          const message = page.locator(".tp-msg__text", { hasText: answer });
+          await message.waitFor({ state: "attached" });
+          expect(await message.isVisible()).toBe(true);
+        } else {
+          expect(await button("Draft an action").isVisible()).toBe(true);
+        }
+        expect(await field.isVisible()).toBe(false);
+        expect(await button("Back to step").isVisible()).toBe(false);
+        if (answer === emergency) {
+          for (const number of ["101", "1201"]) {
+            const links = page.locator(`a[href="tel:${number}"]:visible`);
+            expect(await links.evaluateAll(items => items.some(el => {
+              const r = el.getBoundingClientRect();
+              return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }))).toBe(true);
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+    }, 20000);
   }
 }

@@ -241,16 +241,26 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const memory = useNowledge();
   const show = useCallback((name: string) => {
     navigate(current => {
-      // Dictation, upload and save all close their tool with show("").
-      if (!name) return { panel: current.returnToStep ? "step" : "", returnToStep: false };
+      // Dictation and file selection close Add. Closing history opens the thread.
+      if (!name) return {
+        panel: current.panel === "add" && current.returnToStep ? "step" : "",
+        returnToStep: false,
+      };
       return {
         panel: name,
         returnToStep: name !== "step" && (current.panel === "step" || current.returnToStep),
       };
     });
   }, []);
+  function showMessages() {
+    navigate({ panel: "", returnToStep: false });
+  }
+  function back() {
+    navigate(current => ({ panel: current.returnToStep ? "step" : "", returnToStep: false }));
+  }
   function toggle(name: string) {
-    show(panel === name ? "" : name);
+    if (panel === name) back();
+    else show(name);
   }
   useEffect(() => {
     if (rows.coach_settings || loadedId !== undefined || panel !== "options") return;
@@ -331,7 +341,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const tools = (unread: boolean, stopForHelp: () => boolean) => panel && (
     <div className="stack coach-tools">
       <div className="line">
-        <Button className="link" onClick={() => toggle("")}>
+        <Button className="link" onClick={back}>
           {panel === "ground" ? "Return" : returnToStep ? "Back to step" : "Back to messages"}
         </Button>
         {unread && <span>New answer</span>}
@@ -430,7 +440,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     () => {
                       write("");
                       savedAction(true);
-                      show("");
+                      back();
                     }
                   );
                 }}
@@ -504,7 +514,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       )}
       <UniversalChat
         embedded
-        coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError, actionSaved }}
+        coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved }}
         cards={(state) => <Cards {...state} />}
       />
     </>

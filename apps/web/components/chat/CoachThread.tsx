@@ -23,6 +23,7 @@ export type CoachTools = {
   write: (text: string, fromMessage?: boolean) => void;
   panel: string;
   show: (panel: string) => void;
+  showMessages: () => void;
   toggle: (panel: string) => void;
   tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
@@ -131,6 +132,7 @@ export function CoachThread({
   function send() {
     box.current?.focus();
     following.current = true;
+    coach.showMessages();
     onSend();
   }
   const [conflict, setConflict] = useState(false);
@@ -190,6 +192,7 @@ export function CoachThread({
           {!busy && phase && retryable && (
             <Button onClick={() => {
               box.current?.focus();
+              coach.showMessages();
               onSend();
             }}>Try again</Button>
           )}
@@ -223,6 +226,7 @@ export function CoachThread({
               disabled={busy || props.uploading}
               onClick={() => {
                 following.current = true;
+                coach.showMessages();
                 props.onNew();
               }}
             >
