@@ -180,3 +180,27 @@ test("the paper outside the drawing stays transparent between frames", async () 
     await browser.close();
   }
 });
+
+test("every pose leaves room for hats, scarves and props at both sway extremes", async () => {
+  const browser = await launchChrome();
+  try {
+    const page = await browser.newPage();
+    await page.addScriptTag({ content: fixture().stdout.toString() });
+    const clipped = await page.evaluate(() => {
+      const host = window as unknown as Bench;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 200;
+      const c = canvas.getContext("2d", { willReadFrequently: true })!;
+      const touches = (x: number, y: number, w: number, h: number) =>
+        c.getImageData(x, y, w, h).data.some((v, i) => i % 4 === 3 && v);
+      return host.cast.filter(g => host.poses.some(pose => [1, 3, 5, 7].some(k => {
+        host.draw(c, g, pose, k * Math.PI / (2 * 1.65), 1);
+        return touches(0, 0, 200, 3) || touches(0, 197, 200, 3) ||
+          touches(0, 0, 3, 200) || touches(197, 0, 3, 200);
+      }))).map(g => g.name);
+    });
+    expect(clipped).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});

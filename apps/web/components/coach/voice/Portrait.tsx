@@ -52,6 +52,9 @@ export function draw(c: Ink, g: Guide, state: Pose, t: number, volume: number) {
   c.save();
   c.scale(c.canvas.width / 200, c.canvas.height / 200);
   c.clearRect(0, 0, 200, 200);
+  // Leave room for tilted hats, wide coats and breathing on the 200-unit sheet.
+  c.translate(14, 14);
+  c.scale(0.86, 0.86);
   c.lineCap = c.lineJoin = "round";
   const ink = (...lines: string[]) => layer(c, g, lines);
   c.translate(sway * Math.sin(t * 0.92), wave * breath);
