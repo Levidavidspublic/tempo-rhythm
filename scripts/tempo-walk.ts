@@ -114,6 +114,7 @@ const env = {
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
 	AI_PROVIDER: "fake",
+	NEXT_PUBLIC_TEMPO_CREW: process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ? "1" : "0",
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
 };
 /** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
@@ -189,6 +190,7 @@ async function database() {
 const serviceFunctions = new Set([
 	"crew",
 	"crew_tick",
+	"executor_cleanup",
 	"crew_history",
 	"crew_limit",
 	"crew_search",
