@@ -169,6 +169,7 @@ export async function betaProxy(
   const signIn = pathname === "/sign-in" || pathname === "/sign-in/verify";
   const closed = () => publicSurfaceResponse(request, { action: "not-found" });
 
+  if (pathname === "/tutor" && process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR !== "1") return closed();
   if (request.nextUrl.buildId || headers.has("x-nextjs-data") || PAID_PATH.test(pathname))
     return closed();
   if (action)

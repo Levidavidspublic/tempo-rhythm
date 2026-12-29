@@ -1,3 +1,6 @@
+import { lazy, Suspense } from "react";
+import { Help, useHelpGate } from "../coach-crisis/Help";
+import { HelpFirst } from "./JobTeam";
 import type { ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
@@ -28,6 +31,8 @@ import "./areas/keys.css";
 import "./areas/guide.css";
 import "./areas/self.css";
 
+const Tutor = process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1" ? lazy(() => import("../parts/tutor/Tutor")) : null;
+
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
   const { screen, id, mock } = useFlow();
@@ -39,6 +44,8 @@ function Rooms() {
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
+    case "tutor":
+      return Tutor && <Suspense fallback={<p>Opening tutor…</p>}><Tutor Help={Help} HelpFirst={HelpFirst} useHelpGate={useHelpGate} /></Suspense>;
     case "today":
       return <Today />;
     case "dump":

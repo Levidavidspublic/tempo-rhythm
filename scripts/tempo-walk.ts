@@ -18,6 +18,7 @@ import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
+if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
 walkAreas.push("first-words" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -104,6 +105,7 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_PART_TUTOR: process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR ?? "0",
 	PATH: process.env.PATH,
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
