@@ -313,6 +313,107 @@ function postgresStore(user: string, socket: string): Rpc {
   };
 }
 
+test("rotate once, reopen two accounts, deny a stale selection and disconnect only Books", async () => {
+  const resource = "https://executor.example.org/api";
+  const tokenEndpoint = "https://executor.example.org/token";
+  const env = {
+    EXECUTOR_API_URL: resource,
+    TEMPO_EXECUTOR_ENABLED: "true",
+    TEMPO_EXECUTOR_APPS: JSON.stringify({ todoist: "app_tasks" }),
+    TEMPO_CONNECTIONS_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64"),
+    SITE_URL: "https://tempo.example.org",
+  };
+  const key = await loadConnectionsKey(env);
+  if (!key) throw Error();
+  const user = crypto.randomUUID();
+  const original = crypto.randomUUID();
+  const rotated = crypto.randomUUID();
+  const grant = {
+    id: crypto.randomUUID(),
+    sealed: await encryptSecret(key, JSON.stringify({
+      resource, expires: 0, meta: { tokenEndpoint },
+      client: { clientId: crypto.randomUUID(), tokenEndpointAuthMethod: "none" },
+      tokens: { accessToken: crypto.randomUUID(), refreshToken: original },
+    }), secretAad(user, "grant")),
+  };
+  let approval: unknown;
+  const memory: Rpc = async (name, { u, op, a }) => {
+    if (name === "executor_cleanup") return {};
+    if (name !== "connected_accounts" || u !== user) throw Error();
+    if (op === "read") return { ...grant };
+    const fields = a as Input;
+    if (grant.id !== fields.id) throw Error();
+    if (op === "refresh" && fields.before === grant.sealed && typeof fields.sealed === "string")
+      grant.sealed = fields.sealed;
+    else if (op === "prepare") approval = fields.digest;
+    else if (op === "approve" && approval && approval === fields.digest) approval = undefined;
+    else if (op !== "used") throw Error();
+    return {};
+  };
+  const socket = process.env.TEMPO_ACCOUNTS_TEST_SOCKET;
+  const db = socket ? postgresStore(user, socket) : memory;
+  if (socket) {
+    const a = { ...grant, subject: "library", pending: "stub", hash: crypto.randomUUID() };
+    for (const op of ["start", "consume", "commit"]) await db("connected_accounts", { u: user, op, a });
+  }
+  let rotations = 0;
+  let linked = ["Garden", "Books"];
+  const effects: string[] = [];
+  const send = async (url: string, init?: RequestInit) => {
+    if (url === tokenEndpoint && init?.method === "POST") {
+      const body = new URLSearchParams(String(init.body));
+      if (body.get("refresh_token") !== original || body.get("resource") !== resource) throw Error();
+      rotations++;
+      return Response.json({ access_token: rotated, refresh_token: crypto.randomUUID(),
+        token_type: "Bearer", expires_in: 3600 });
+    }
+    if (new Headers(init?.headers).get("authorization") !== "Bearer " + rotated) throw Error();
+    if (url.endsWith("/apps/app_tasks/accounts/user/service")) return Response.json({
+      scope: "user", cardinality: "many",
+      accounts: linked.map(label => ({ linked: true, account: { id: "acc_" + label, label } })),
+    });
+    if (url.endsWith("/tools/call")) {
+      const call = JSON.parse(String(init?.body));
+      effects.push(call.input.accountId);
+      return Response.json({ titles: ["  Seeds   & soil 🌱  "] });
+    }
+    if (init?.method === "DELETE") {
+      effects.push(url.split("/").pop()!);
+      if (!url.endsWith("/accounts/acc_Books")) throw Error();
+      linked = ["Garden"];
+      return Response.json({ account: "acc_Books" });
+    }
+    throw Error();
+  };
+  const open = () => mount(390, command => accounts(user, command, db, { env, send }).catch(() => null));
+  let page = await open();
+  try {
+    await button(page, "Read from Garden").press("Enter");
+    expect(await page.getByRole("listitem").textContent()).toBe("  Seeds   & soil 🌱  ");
+    await page.close();
+    page = await open();
+    const books = page.getByRole("article").filter({ hasText: "Books" });
+    await books.getByRole("button", { name: "Disconnect" }).press("Space");
+    await page.waitForSelector('[role="alert"]:focus');
+    linked = ["Garden"];
+    await button(page, "Yes, allow once").press("Enter");
+    await page.getByText("Couldn’t verify the result. Refresh before trying again.").waitFor();
+    expect(effects).toEqual(["acc_Garden"]);
+    linked = ["Books", "Garden"];
+    await button(page, "Refresh accounts").press("Enter");
+    await page.waitForSelector("fieldset:enabled");
+    await books.getByRole("button", { name: "Disconnect" }).press("Enter");
+    await button(page, "Yes, allow once").press("Space");
+    await page.getByText("Account disconnected.").waitFor();
+    await page.close();
+    page = await open();
+    await button(page, "Read from Garden").waitFor();
+    expect(await page.getByRole("article").count()).toBe(1);
+    expect(effects).toEqual(["acc_Garden", "acc_Books"]);
+    expect(rotations).toBe(1);
+  } finally { await page.close(); }
+}, 20000);
+
 // Use only the keyboard from initial focus. Native prompts stand in for the
 // browser's text entry, and the same local store survives each fresh mount.
 test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal", async () => {
