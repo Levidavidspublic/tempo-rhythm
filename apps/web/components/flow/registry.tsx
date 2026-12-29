@@ -181,7 +181,7 @@ function RelatedSearch() {
           (!rows.tasks.length && !rows.notes.length ? (
             <output>No tasks or pages here. Check the domain filter or create a page.</output>
           ) : (
-            <ConnectionResults key={query} query={query} />
+            <ConnectionResults key={query} query={query} onRetry={() => summary.current?.focus()} />
           ))}
       </details>
       {/* Explore owns its search field. Its Clear search button also changes
@@ -204,7 +204,7 @@ function RelatedSearch() {
   );
 }
 
-function ConnectionResults({ query }: { query: string }) {
+function ConnectionResults({ query, onRetry }: { query: string; onRetry: () => void }) {
   const { rows } = useFlow();
   const [ready, start] = useState(false);
   useEffect(() => {
@@ -224,7 +224,15 @@ function ConnectionResults({ query }: { query: string }) {
   if (!index)
     return (
       <p role="alert">
-        Could not load connections. <Button onClick={() => start(false)}>Try again</Button>
+        Could not load connections.{" "}
+        <Button
+          onClick={() => {
+            onRetry();
+            start(false);
+          }}
+        >
+          Try again
+        </Button>
       </p>
     );
   if (!index.records.size)
@@ -325,6 +333,7 @@ function PathFinder({
   follow: (key: string) => void;
 }) {
   const [end, choose] = useState("");
+  const summary = useRef<HTMLElement>(null);
   const [tasksOnly, filter] = useState(false);
   const [expanded, expand] = useState(false);
   const routes = useMemo(() => expanded ? index.routesFrom(origin) : null, [expanded, index, origin]);
@@ -338,8 +347,19 @@ function PathFinder({
   const destination = Object.hasOwn(destinations, end) ? index.records.get(end) : undefined;
   const steps = destination && routes ? routes.pathTo(end) : [];
   return (
-    <details style={{ marginBlock: 12 }} onToggle={(event) => expand(event.currentTarget.open)}>
-      <summary style={{ cursor: "pointer", paddingBlock: 10 }}>Find a path</summary>
+    <details
+      style={{ marginBlock: 12 }}
+      onToggle={(event) => expand(event.currentTarget.open)}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
+        event.preventDefault();
+        event.currentTarget.open = false;
+        summary.current?.focus();
+      }}
+    >
+      <summary ref={summary} style={{ cursor: "pointer", paddingBlock: 10 }}>
+        Find a path
+      </summary>
       <div className="line">
         <Button
           aria-pressed={tasksOnly}
