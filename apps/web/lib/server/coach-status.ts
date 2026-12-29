@@ -88,4 +88,3 @@ export async function coachStatus(request: NextRequest, db: Rpc = rpc, identity 
     return reply({ error: "Could not verify access or reach the database." }, 503);
   }
 }
-

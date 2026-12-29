@@ -32,4 +32,3 @@ begin
   assert public.coach_check(u,'good')->>'lastGood' is not null;
 end $$;
 rollback;
-

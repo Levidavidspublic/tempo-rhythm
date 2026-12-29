@@ -114,4 +114,3 @@ begin
     'connection',(select max(created_at) from public.connection_calls where user_id=u and deleted_at is null and outcome='ok' and kind='tool_call'));
 end $$;
 revoke execute on function public.coach_check(uuid,text) from public,anon,authenticated;
-
