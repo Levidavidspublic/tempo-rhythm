@@ -1,4 +1,4 @@
-export type Line = { at: number; text: string; mark?: boolean; yes?: boolean };
+export type Line = { at: number; text: string; mark?: boolean; yes?: boolean; sensitive?: boolean };
 export type Row = Line & { id: number };
 
 export function clock(seconds: number) {
@@ -26,6 +26,7 @@ export function exampleNotes(): StudyNotes {
   let pending = false;
   return {
     add(row) {
+      if (row.sensitive) return;
       if (row.mark) {
         if (last && marked.length < 3 && !marked.includes(last)) marked.push(last);
         pending = !last;

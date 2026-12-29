@@ -53,6 +53,7 @@ export async function openBook(owner: string) {
       const lines: Row[] = [];
       const notes = exampleNotes();
       let count = 0;
+      let sensitive = false;
       const cursor = index("text").openCursor(lesson);
       await new Promise<void>((resolve, reject) => {
         cursor.onerror = () => reject(cursor.error);
@@ -61,11 +62,12 @@ export async function openBook(owner: string) {
           if (!item) return resolve();
           const row = { ...item.value, id: Number(item.primaryKey) };
           if (Math.floor(count++ / 40) === page) lines.push(row);
+          if (row.sensitive) sensitive = true;
           notes.add(row);
           item.continue();
         };
       });
-      return { notes, lines, count, page, lesson };
+      return { notes, lines, count, page, lesson, sensitive };
     },
   };
 }

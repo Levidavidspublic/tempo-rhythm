@@ -1,0 +1,43 @@
+.lecture {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  font: 400 1.1875rem/1.55 var(--tp-font-sans, system-ui);
+  color: var(--tp-ink, MidnightBlue);
+  overflow-wrap: anywhere;
+  padding: 1rem;
+}
+.lecture::before {
+  content: "";
+  display: block;
+  height: clamp(4rem, 12vw, 7rem);
+  background: url("../../flow/art/mountains.svg") bottom center / cover no-repeat;
+}
+.lecture h2 {
+  font: 500 clamp(2rem, 5vw, 3rem)/1.15 var(--tp-font-serif, Georgia);
+  margin-block: 1.25rem;
+}
+.lecture h3 { margin-block: 1.5rem .5rem; font-size: 1.35rem; }
+.lecture p { margin-block: .75rem; }
+.lecture label, .lecture summary { display: block; padding-block: .65rem; cursor: pointer; }
+.lecture input { width: 1.25rem; height: 1.25rem; vertical-align: middle; accent-color: var(--tp-accent, Indigo); }
+.lecture button, .lecture select, .lecture summary {
+  font: inherit;
+  color: var(--tp-accent, MidnightBlue);
+  background: transparent;
+  cursor: pointer;
+  min-height: 48px;
+  max-width: 100%;
+  border: 1px solid currentColor;
+  border-radius: .6rem;
+  padding: .6rem 1rem;
+}
+.lecture button, .lecture summary { display: block; width: 100%; margin-block: .8rem; text-align: center; }
+.lecture button.ink {
+  background: var(--tp-accent, MidnightBlue);
+  color: var(--tp-on-accent, white);
+  padding-block: 1rem;
+  font-weight: 600;
+}
+.lecture :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+.lecture .ink:focus-visible { outline-color: var(--tp-accent, MidnightBlue); }
+.lecture audio { max-width: 100%; }

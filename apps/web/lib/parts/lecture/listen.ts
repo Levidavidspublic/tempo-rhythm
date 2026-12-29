@@ -15,7 +15,7 @@ type LocalSpeech = {
 type Engine = { new(): LocalSpeech };
 
 export interface Listener {
-  stop(): void;
+  done: Promise<void>;
 }
 export async function listen(lang: string, keep: boolean, hear: (event: SpeechEvent) => void,
   sound: (data: Blob) => Promise<unknown>, end: (reason: string) => void, signal: AbortSignal): Promise<Listener> {
@@ -31,6 +31,8 @@ export async function listen(lang: string, keep: boolean, hear: (event: SpeechEv
   speech.continuous = false;
   let recorder: MediaRecorder | undefined;
   let stream: MediaStream | undefined;
+  let resolveEnd: () => void = () => {};
+  const done = new Promise<void>(resolve => { resolveEnd = resolve; });
   let stopped = false;
   let active = false;
   let timer = 0;
@@ -38,9 +40,12 @@ export async function listen(lang: string, keep: boolean, hear: (event: SpeechEv
     if (stopped) return;
     stopped = true;
     clearTimeout(timer);
-    if (active) speech?.stop();
+    if (active) {
+      speech?.stop();
+      window.setTimeout(resolveEnd, 3000);
+    } else resolveEnd();
     if (recorder?.state === "recording") recorder.stop();
-    stream?.getTracks().forEach(track => track.stop());
+    for (const track of stream?.getTracks() ?? []) track.stop();
   }
   function finish(reason: string) {
     if (stopped) return;
@@ -59,6 +64,7 @@ export async function listen(lang: string, keep: boolean, hear: (event: SpeechEv
   };
   speech.onend = () => {
     active = false;
+    if (stopped) resolveEnd();
     if (!stopped) timer = window.setTimeout(() => {
       try { speech.start(); active = true; }
       catch { finish("Listening stopped. You can start again."); }
@@ -80,7 +86,7 @@ export async function listen(lang: string, keep: boolean, hear: (event: SpeechEv
     signal.addEventListener("abort", stop, { once: true });
     speech.start();
     active = true;
-    return { stop };
+    return { done };
   } catch (error) {
     stop();
     throw error;
