@@ -15,6 +15,9 @@ import {
 } from "./contract";
 import { undoWindow } from "./practice";
 
+// The editor keeps the same immutable draft across retries, even when the response is lost.
+const dashboardCreates = new WeakMap<object, string>();
+
 /** One call to POST /api/flow/<area>. Throws a FailureCode, so `run` in ui.tsx can show it. */
 export async function callFlow<T = Record<string, unknown>>(
   area: FlowArea,
@@ -22,6 +25,12 @@ export async function callFlow<T = Record<string, unknown>>(
   input: Record<string, unknown> = {},
   send: typeof fetch = fetch
 ): Promise<T> {
+  const draft = input.definition;
+  if (area === "dashboards" && op === "save" && !input.id && draft && typeof draft === "object") {
+    const requestId = dashboardCreates.get(draft) ?? uuid();
+    dashboardCreates.set(draft, requestId);
+    input = { ...input, requestId };
+  }
   const response = await send(`/api/flow/${area}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-tempo-session": "1" },

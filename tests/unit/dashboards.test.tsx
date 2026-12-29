@@ -195,3 +195,26 @@ test("the public card describes the exact message endpoint and does not grant ac
   expect((await send(new Request(url + "/save", { method: "POST" }))).status).toBe(404);
   expect((await send(new Request(url + "/message:send", { method: "POST" }))).status).toBe(401);
 });
+
+import { callFlow } from "../../apps/web/lib/insforge/flow/operations";
+
+test("retrying a dashboard copy after a lost response keeps its request ID", async () => {
+  const ids: string[] = [];
+  const send = (async (_url, init) => {
+    const { op, ...input } = JSON.parse(String(init?.body));
+    const db = async (_: string, args: Record<string, unknown>) => {
+      ids.push((args.a as { requestId: string }).requestId);
+      return {};
+    };
+    await dashboards({ db, u: "session", op, input });
+    if (ids.length === 1) throw Error("reply lost");
+    return Response.json({});
+  }) as typeof fetch;
+  const save = (definition: Dashboard) => callFlow("dashboards", "save", { definition }, send);
+  await expect(save(board)).rejects.toMatchObject({ code: "unavailable" });
+  await save(board);
+  await save({ ...board });
+  expect(ids[0]).toBeString();
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[0]);
+});

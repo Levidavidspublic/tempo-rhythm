@@ -2,6 +2,8 @@
 create table public.saved_dashboards (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
+  request_id uuid,
+  unique (user_id,request_id),
   definition jsonb not null check (jsonb_typeof(definition)='object'
     and octet_length(definition::text)<=10000 and definition::text !~ '[<>]'
     and definition ?& array['name','purpose','layout','blocks']
@@ -26,6 +28,7 @@ declare
   v int := (a->>'version')::int;
   def jsonb := a->'definition';
   pending jsonb;
+  request uuid := case when op='save' then (a->>'requestId')::uuid end;
 begin
   perform 1 from public.account_gate g join auth.users person on person.id=g.user_id
     where g.user_id=u and g.approval_status='approved' and g.is_active is not false
@@ -70,8 +73,15 @@ begin
     v := (p.payload->>'version')::int;
   end if;
   if op in ('save','accept') and k is null then
-    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
-      values(u,def,stamp,stamp) returning * into d;
+    insert into public.saved_dashboards(user_id,request_id,definition,created_at,updated_at)
+      values(u,request,def,stamp,stamp)
+      on conflict (user_id,request_id) do nothing returning * into d;
+    if not found then
+      select * into d from public.saved_dashboards
+        where user_id=u and request_id=request and version=1 and deleted_at is null and definition=def
+        for share;
+      if not found then return '{"error":"stale"}'; end if;
+    end if;
   elsif op in ('save','accept','delete','restore','undo') then
     update public.saved_dashboards set
       previous=case when op in ('save','accept') then definition when op='undo' then null else previous end,

@@ -31,6 +31,14 @@ begin
   if public.flow_dashboards(a,'list','{}')->'boards' is distinct from '[]'::jsonb then raise exception 'delete'; end if;
   if public.flow_dashboards(b,'restore',s)->>'error' is distinct from 'stale' then raise exception 'cross restore'; end if;
   if public.flow_dashboards(a,'restore',s)->>'version' is distinct from '5' then raise exception 'restore'; end if;
+  x:=x||jsonb_build_object('requestId',gen_random_uuid());
+  r:=public.flow_dashboards(a,'save',x);
+  if r->>'id' is null or public.flow_dashboards(a,'save',x) is distinct from r
+    then raise exception 'duplicate creation on retry'; end if;
+  if public.flow_dashboards(a,'save',jsonb_set(x,'{definition,name}','"Different"'))->>'error'
+    is distinct from 'stale' then raise exception 'request reused with changed content'; end if;
+  s:=public.flow_dashboards(b,'save',x);
+  if s->>'id' is null or s->>'id'=r->>'id' then raise exception 'request scope'; end if;
   update public.account_gate set is_active=false where user_id=a;
   if public.flow_dashboards(a,'list','{}')->>'error' is distinct from 'approval' then raise exception 'inactive'; end if;
   raise notice 'B reads 0, cannot change, accept, delete or restore A. Undo, stale and inactive checks passed.';
