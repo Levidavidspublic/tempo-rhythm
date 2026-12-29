@@ -121,7 +121,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "history":
       return <Personal />;
     case "search":
-      return <RelatedSearch />;
+      return process.env.NEXT_PUBLIC_DOMAINS === "on" ? <RelatedSearch /> : <Explore />;
     case "activity":
     case "insights":
     case "marketplace":
@@ -144,23 +144,12 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
 
 // Knowledge supplies the already filtered Search rows. Build only on request.
 function RelatedSearch() {
-  const { rows, mock } = useFlow();
+  const { rows } = useFlow();
   const [expanded, expand] = useState(false);
   const [query, search] = useState("");
   const searchArea = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLElement>(null);
   const urgent = useMemo(() => !!query.trim() && coachGuard(query) === "help", [query]);
-  const flag = process.env.NEXT_PUBLIC_DOMAINS;
-  if (
-    flag === "off" ||
-    (flag !== "on" &&
-      !mock &&
-      (typeof window === "undefined" ||
-        !["preview.tempoflow.dev", "test.tempoflow.dev", "localhost", "127.0.0.1"].includes(
-          window.location.hostname
-        )))
-  )
-    return <Explore />;
   return (
     <>
       {urgent && <Help typing />}

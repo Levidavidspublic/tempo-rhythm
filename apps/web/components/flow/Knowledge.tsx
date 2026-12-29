@@ -163,14 +163,7 @@ export function suggestion(item: Thing, choices: Choices) {
 }
 
 export function useDomains(uid: string, mock: boolean) {
-  const enabled =
-    process.env.NEXT_PUBLIC_DOMAINS === "on" ||
-    (process.env.NEXT_PUBLIC_DOMAINS !== "off" &&
-      (mock ||
-        (typeof window !== "undefined" &&
-          ["preview.tempoflow.dev", "test.tempoflow.dev", "localhost", "127.0.0.1"].includes(
-            window.location.hostname
-          ))));
+  const enabled = process.env.NEXT_PUBLIC_DOMAINS === "on";
   const [choices, set] = useState(blank);
   const [selected, select] = useState("");
   const [revision, version] = useState(0);
