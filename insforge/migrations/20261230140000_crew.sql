@@ -21,6 +21,7 @@ create table public.crew_events(
   seq bigint generated always as identity, at timestamptz default clock_timestamp(),
   actor uuid, action text, task uuid, detail jsonb
 );
+create index crew_agent_activity on public.crew_events(actor,at) where actor is not null;
 create table public.crew_projects(
   uid uuid references public.crew_people on delete cascade not null,
   id uuid primary key default gen_random_uuid(), worker uuid, brief jsonb, next_run timestamptz
@@ -57,6 +58,10 @@ begin
     if not found then return '{"status":403}'; end if;
   end if;
   now_at:=clock_timestamp();
+  -- The owner lock serializes writes. Reads and owner controls remain available.
+  if h is not null and op in ('offer','finish','cancel') and exists (
+    select from public.crew_events where actor=me.id and at>now_at-interval '1 minute' offset 19
+  ) then return '{"status":429}'; end if;
   today:=(now_at at time zone 'UTC')::date;
   if p.day is distinct from today then
     update public.crew_people set day=today,reserved=0 where uid=u returning * into p;

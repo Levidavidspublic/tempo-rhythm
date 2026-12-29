@@ -45,5 +45,15 @@ begin
       and crew_projects.brief->>'project'='Pond' and crew_projects.brief->>'goal'='Count leaves')
     or (select count(*) from public.crew_tasks where uid=a and state='review')<>6
     then raise exception 'other schedule or jobs changed'; end if;
+  for i in 1..10 loop
+    job:=(public.crew(null,'fixture-seed','offer',brief||jsonb_build_object('messageId',i))->>'id')::uuid;
+    if job is null or public.crew(null,'fixture-seed','cancel',jsonb_build_object('id',job))->>'state' is distinct from 'canceled'
+      then raise exception 'early throttle'; end if;
+  end loop;
+  if public.crew(null,'fixture-seed','offer',brief||'{"messageId":"overflow"}')->>'status' is distinct from '429'
+    then raise exception 'unlimited agent writes'; end if;
+  update public.crew_events set at=now()-interval '61 seconds' where actor=sender;
+  if public.crew(null,'fixture-seed','offer',brief||'{"messageId":"later"}')->>'state' is distinct from 'review'
+    then raise exception 'limit did not expire'; end if;
 end $$;
 rollback;
