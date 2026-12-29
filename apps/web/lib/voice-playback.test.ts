@@ -18,7 +18,7 @@ type Fixture = typeof window & {
     onend(): void;
     result(text: string | string[], final?: boolean): void;
   };
-  renderDraft(text: string): void;
+  renderDraft(text: string, owner?: string): void;
   cancellations: number;
 };
 
@@ -88,8 +88,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         <DeviceDictation draft={draft} append={text => window.appended.push(text)} />
       </NoticeOwner.Provider>
     );
-    window.renderDraft = draft => root.render(
-      <NoticeOwner.Provider value="example">
+    window.renderDraft = (draft, owner = "example") => root.render(
+      <NoticeOwner.Provider value={owner}>
         <DeviceVoice draft={draft} earlier={[]} />
       </NoticeOwner.Provider>
     );
@@ -281,6 +281,30 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     expect(await status.innerText()).toBe("");
     expect(await page.getByText(/one small step|finish first/).count()).toBe(0);
 
+    await play.click();
+    await page.getByText(/one small step/).waitFor();
+    await page.evaluate(() => (window as Fixture).renderDraft("Keep my new words.", "second-example"));
+    await page.getByText("Enable preview").waitFor();
+    expect(await page.evaluate(() => (window as Fixture).cancellations)).toBe(2);
+    expect(await play.count()).toBe(0);
+    await page.getByText("Enable preview").click();
+    await page.clock.install();
+    await play.click();
+    await page.getByText(/finish first/).waitFor();
+    await page.clock.fastForward(31000);
+    await page.getByText(/Audio unavailable/).waitFor();
+    expect(await page.evaluate(() => (window as Fixture).cancellations)).toBe(3);
+    await page.evaluate(() => {
+      Object.assign(window.speechSynthesis, {
+        speak(line: { onstart(): void; onend(): void }) {
+          line.onstart();
+          line.onend();
+        },
+      });
+    });
+    await play.press("Enter");
+    await page.getByText(/browser reported speech start/).waitFor();
+    await page.getByText(/finish first/).waitFor();
     await page.evaluate(() => {
       const host = window as Fixture;
       host.checks = 0;
@@ -333,7 +357,6 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await button.click();
     await page.getByText(/still downloading/).waitFor();
     await page.evaluate(() => { (window as Fixture).pack = "pending"; });
-    await page.clock.install();
     await button.click();
     await page.getByText(/Checking on-device English/).waitFor();
     await page.clock.fastForward(31000);

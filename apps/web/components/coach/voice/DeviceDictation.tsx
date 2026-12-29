@@ -125,7 +125,7 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
 
   if (supported === undefined) return null;
   return (
-    <section aria-label="Device dictation" style={{ fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5 }}>
+    <section aria-label="Device dictation" style={{ fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5, paddingBlockEnd: "0.75em" }}>
       {supported && <button type="button" aria-describedby={statusId} className="text" style={{
         color: "var(--tp-accent)", fontSize: "inherit", textDecoration: "underline", minHeight: 48,
         background: "transparent", border: 0, paddingInline: 0, textUnderlineOffset: "0.24em",

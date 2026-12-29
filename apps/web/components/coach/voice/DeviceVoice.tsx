@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { speechApi } from "../../chat/ReadAloudButton";
 import { Button } from "../../flow/ui";
 import { useVoiceCheck } from "../../../lib/first-words-client";
+import { offlineInfron } from "../../../lib/voice-stubs";
 import { devicePlan, prepareVoice, voiceModels, voiceTurn, type DevicePlan, type VoiceEngine } from "../../../lib/voice-device";
 
 // Preview uses an installed English system voice only. Never fall through to a network voice.
@@ -14,22 +15,31 @@ const previewSpeak: VoiceEngine["speak"] = (text, signal, started) => new Promis
   const line = new api.Utterance(text);
   line.lang = voice.lang;
   line.voice = voice;
+  // Some devices grant access but never deliver an utterance event.
+  const timeout = window.setTimeout(cancel, 30000);
+  function cleanup() {
+    window.clearTimeout(timeout);
+    signal.removeEventListener("abort", cancel);
+    line.onstart = null;
+    line.onend = null;
+    line.onerror = null;
+  }
+  function cancel() {
+    cleanup();
+    reject();
+    api?.synth.cancel();
+  }
   line.onstart = started;
-  const cancel = () => {
-    api.synth.cancel();
-    reject();
-  };
+  line.onend = () => { cleanup(); resolve(); };
+  line.onerror = () => { cleanup(); reject(); };
   signal.addEventListener("abort", cancel, { once: true });
-  line.onend = () => {
-    signal.removeEventListener("abort", cancel);
-    resolve();
-  };
-  line.onerror = () => {
-    signal.removeEventListener("abort", cancel);
-    reject();
-  };
-  api.synth.speak(line);
+  try { api.synth.speak(line); } catch { cleanup(); reject(); }
 });
+
+const example = offlineInfron([
+  { content: "Let’s start with one" }, { content: " small step. What would" },
+  { content: " you like to finish first?", finish: "stop" },
+]);
 
 const prepare = prepareVoice(async () => { /* Model downloads disabled for this build. */ });
 const control = {
@@ -56,15 +66,16 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
     setStatus("");
   }, []);
 
-  const previous = useRef(draft);
+  const previous = useRef({ draft, check });
   useLayoutEffect(() => {
-    if (previous.current !== draft) {
-      previous.current = draft;
+    if (previous.current.draft !== draft || previous.current.check !== check) {
+      if (previous.current.check !== check) setReady(false);
+      previous.current = { draft, check };
       stop();
       setReply("");
     }
     return () => { active.current?.abort(); };
-  }, [draft, stop]);
+  }, [draft, check, stop]);
 
   useEffect(() => {
     void devicePlan().then(setPlan);
@@ -105,14 +116,18 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
       const setupMs = performance.now() - requested;
       const times = await voiceTurn({
         async hear() { return text; },
-        async *think() {
-          yield "Let’s start with one small step.";
-          await new Promise(resolve => setTimeout(resolve, 320));
-          yield "What would you like to finish first?";
+        async *think(words, setting, turn) {
+          let first = true;
+          for await (const sentence of example(words, setting, turn)) {
+            if (!first) await new Promise(resolve => setTimeout(resolve, 320));
+            turn.throwIfAborted();
+            yield sentence;
+            first = false;
+          }
         },
         speak: previewSpeak,
       }, signal, earlier, (_, answer) => setReply(answer));
-      setStatus(`Preview · first sound in ${Math.round(setupMs + times.firstSoundMs)} ms`);
+      setStatus(`Preview · browser reported speech start in ${Math.round(setupMs + times.firstSoundMs)} ms`);
     } catch {
       if (!signal.aborted) setStatus("Audio unavailable. You can keep reading and typing.");
     } finally {
@@ -131,7 +146,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
 
   return (
     <section aria-label="Voice preview" style={{
-      fontSize: "max(1.125rem, var(--coach-body))", lineHeight: 1.5, maxWidth: "56ch",
+      fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5, maxWidth: "56ch",
       color: "var(--tp-ink)", paddingBlock: "var(--tp-space-3)",
     }}>
       <h2 style={{ color: "var(--tp-accent)", display: "flex", alignItems: "center", gap: "0.4em" }}>
@@ -171,7 +186,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
           <Button className="text" style={control} onClick={stop}>Interrupt</Button>
         </div>
       </>}
-      <output style={{ color: "var(--tp-ink-muted)" }}>{status}</output>
+      <output aria-atomic="true" style={{ color: "var(--tp-ink-muted)" }}>{status}</output>
       {reply && <p dir="auto">{reply}</p>}
     </section>
   );
