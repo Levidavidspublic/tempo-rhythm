@@ -76,7 +76,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     const root = createRoot(document.querySelector("main"));
     window.coach = () => {
       const cal = calendar("UTC");
-      const view = { uid: "example", mock: false, id: "", rows: {coach_settings: []}, cal, day: cal.date() };
+      const view = { client: { async list() { return []; } }, uid: "example", mock: false, id: "", rows: {coach_settings: []}, cal, day: cal.date() };
       root.render(
         <Context.Provider value={view}>
           <Drafts.Provider value={openDrafts(view.uid)}>
