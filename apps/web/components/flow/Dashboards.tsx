@@ -224,7 +224,32 @@ export function Board({
     (b) => (libraryOn && b.settings.view) || data[b.source].length || b.kind === "needs"
   );
   return (
-    <div lang="en" className="dash-board">
+    <div lang="en" className="dash-board" data-style={board.style ?? "indigo"}>
+      <style>{`
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board:not([data-style="night"], [data-style="arcade"]) {
+          --paper: var(--tp-night-paper);
+          --wash: var(--tp-night-accent-wash);
+          --accent: var(--tp-night-accent);
+          --tp-ink: var(--tp-night-ink);
+        }
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board[data-style="ink"] {
+          --paper: var(--tp-night-ground);
+          --wash: var(--tp-night-caution-wash);
+          --accent: var(--tp-night-caution);
+        }
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board[data-style="clay"] {
+          --wash: var(--tp-night-danger-wash);
+          --accent: var(--tp-night-danger);
+        }
+        .tf[data-zen-theme="dark"] .dash-gallery .dash-board[data-style="plain"] {
+          --paper: var(--tp-night-sunken);
+          --wash: var(--tp-night-ground);
+          --accent: var(--tp-night-ink);
+        }
+        .tf .dash-gallery .dash-board .dash-block .dash-task :is(span, small) {
+          font-size: max(18px, 1rem);
+        }
+      `}</style>
       <h2 className="sr-only" aria-live="polite">
         {board.name}
       </h2>
@@ -522,7 +547,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     const change = () => changeStyle(picker.value as Dashboard["style"]);
     picker.addEventListener("change", change);
     return () => picker.removeEventListener("change", change);
-  }, [style, browse]);
+  }, [style]);
   const choices = [...templates.map((d, i) => ({ id: String(i), definition: d })), ...lib.boards];
   const index = Math.max(
     0,
@@ -639,7 +664,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
   }
   if (libraryOn && browse)
     return (
-      <div className="dashboards" lang="en">
+      <div ref={root} className="dashboards" lang="en">
         <Gallery
           name={current.name}
           full={current.blocks.length >= 12}
