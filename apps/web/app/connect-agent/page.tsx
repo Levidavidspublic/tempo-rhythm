@@ -29,6 +29,10 @@ type Link = {
   stopped: boolean;
   letters: Letter[];
 };
+const activityNames: Record<string, string> = {
+  send: "Sent", reply: "Replied", taken: "Accepted", working: "In progress",
+  asks: "Question", done: "Completed", propose: "Suggestion", change: "Task added",
+};
 const permissions = {
   read: "Read my tasks",
   propose: "Send suggestions",
@@ -289,7 +293,7 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
       {link.letters.map((e) => (
         <article key={e.id}>
           {needsHelp(e) && <Help />}
-          <strong>{e.kind === "send" ? "Sent" : e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
+          <strong>{activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
           {new Date(e.sent).toLocaleString()}
           <p dir="auto">{e.words}</p>
           {e.kind === "asks" && compose(e)}
@@ -344,7 +348,8 @@ export default function ConnectAgent() {
       .agent-link button[type=submit] {background:var(--tp-ink);color:var(--tp-paper)}
       .agent-link article p {white-space:pre-wrap}
       .agent-link label {display:block;min-height:44px}
-      .agent-link button {min-height:44px;margin:.3rem 0}
+      .agent-link button {min-height:44px;margin:.3rem 0;border:1px solid var(--tp-line)}
+      .agent-link button:disabled {opacity:.65}
       .agent-link a {text-decoration:underline}
     `}</style>
       <a href="/">Tempo</a>
@@ -352,11 +357,10 @@ export default function ConnectAgent() {
       <label>
         Program
         <select
-          disabled={busy}
+          disabled={busy || !!secret}
           value={program}
           onChange={(e) => {
             choose(e.target.value as Program);
-            setSecret(null);
             setNotice("");
           }}
         >
