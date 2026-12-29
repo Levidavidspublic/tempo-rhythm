@@ -13,7 +13,9 @@
   border: none;
 }
 .sheet fieldset { gap: 1.2rem; }
-.sheet fieldset label, .sheet :is(select, input, textarea, button, p, summary) { font-size: 1.125rem; }
+/* Keep the phone layout’s nested label rule from shrinking form text. */
+.sheet fieldset label { font-size: 1.125rem !important; }
+.sheet :is(select, input, textarea, button, p, summary) { font-size: 1.125rem; }
 .sheet :is(select, input, textarea) {
   box-sizing: border-box;
   min-inline-size: 0;

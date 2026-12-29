@@ -25,6 +25,7 @@ export const steps: AreaStep[] = [{
   async run({ page, width, flow, rows, user, tick }) {
     await flow("notifications");
     const step = page.getByLabel("First small step");
+    expect(await step.evaluate(el => parseFloat(getComputedStyle(el.closest("label")!).fontSize))).toBeGreaterThanOrEqual(18);
     await step.fill("I want to kill myself");
     await page.getByRole("button", { name: "Save reminder" }).click();
     await expect(page.locator('a[href="tel:101"]').first()).toBeVisible();
