@@ -1,0 +1,33 @@
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { practice } from "@/lib/insforge/flow/practice";
+import { operations } from "@/lib/insforge/flow/operations";
+import { calendar } from "@/lib/insforge/flow/dates";
+import { Context, type View } from "../../flow/ui";
+import Focus from "./Focus";
+
+const { client, account } = practice();
+const uid = account.user.id;
+function Example() {
+  const [focus, setFocus] = useState<View["focus"]>();
+  const [rows, load] = useState<Pick<View["rows"], "notes">>({ notes: [] });
+  const [key, remount] = useState(0);
+  const [busy, lock] = useState(false);
+  const view = {
+    ...operations(client, uid, () => {}),
+    uid, client, rows, mock: true, cal: calendar("Asia/Jerusalem"), focus, setFocus,
+    async run(write: () => Promise<unknown>, after?: () => void) {
+      lock(true);
+      try {
+        await write();
+        load({ notes: await client.list(uid, "notes") });
+        after?.();
+      } finally { lock(false); }
+    },
+  };
+  return <Context.Provider value={view as View}>
+    <fieldset style={{ gridColumn: "1 / -1" }} disabled={busy}><Focus key={key} /></fieldset>
+    <button type="button" onClick={() => { setFocus(undefined); remount(key + 1); }}>Reopen</button>
+  </Context.Provider>;
+}
+createRoot(document.getElementById("root")!).render(<Example />);

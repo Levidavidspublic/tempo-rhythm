@@ -1,0 +1,83 @@
+// Run from the repository root with bun scripts/walk/part-focus.ts.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync } from "node:fs";
+import { chromium } from "@playwright/test";
+
+const report = process.env.FOCUS_REPORT ?? "../reports/kit";
+mkdirSync(report, { recursive: true });
+const folder = "apps/web/components/parts/focus";
+const build = Bun.spawnSync([process.execPath, "build", folder + "/walk.fixture.tsx",
+  "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}', "--loader", ".css:text"]);
+if (!build.success) throw new Error(build.stderr.toString());
+const source = (file: string) => readFileSync(file, "utf8");
+const tokens = source("apps/web/app/globals.css").replace(/@import[^;]+;/g, "");
+const css = source("apps/web/components/flow/flow.css").replace(/@import[^;]+;/g, "") +
+  source(folder + "/focus.css");
+const browser = await chromium.launch({ args: ["--no-sandbox"] });
+try {
+  for (const width of [390, 768, 1280, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(7000);
+    page.on("pageerror", e => console.error(e.message));
+    await page.route("**/*", route => {
+      const file = new URL(route.request().url()).pathname.split("/").pop();
+      if (file === "tempo-wood.svg" || file === "mountains.svg") return route.fulfill({
+        contentType: "image/svg+xml", body: source("apps/web/components/flow/art/" + file),
+      });
+      if (file) return route.abort();
+      return route.fulfill({ contentType: "text/html", body:
+        '<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}fieldset{border:0;min-width:0;padding:0}body{margin:16px}</style>' +
+        '<main id="root" class="tf" data-tempo-flow dir="' + (width === 768 ? "rtl" : "ltr") + '"></main>' });
+    });
+    await page.goto("http://localhost/");
+    await page.clock.install();
+    await page.addStyleTag({ content: tokens + css });
+    await page.addScriptTag({ content: build.stdout.toString() });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const field = (name: string) => page.getByLabel(name);
+    const goal = field("What will you work on?");
+    await goal.fill("I want to kill myself");
+    await page.getByRole("alert").waitFor();
+    assert.equal(await button("Start together").isVisible(), false);
+    await goal.fill(width === 768 ? "לקרוא ספר" : "Read a chapter");
+    await field("One tiny first step").fill(width === 768 ? "לפתוח בעמוד 8" : "Open page eight");
+    const picture = async (name: string) => {
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.locator(".beside").screenshot({ path: report + "/focus-" + width + "-" + name + ".png" });
+    };
+    await picture("start");
+    await button("Start together").focus();
+    await page.keyboard.press("Enter");
+    await button("Where was I?").waitFor();
+    await page.clock.fastForward(10 * 60000 + 1000);
+    await page.getByText("Still on it?").waitFor();
+    await picture("check");
+    await button("Smaller step").click();
+    await field("My next step").fill("Read the first line");
+    await button("Use this step").click();
+    await button("Leave a note").click();
+    await field("Remember this").fill("Page nine next");
+    await button("Save note").click();
+    await button("Take a break").click();
+    await page.clock.fastForward(60 * 60000);
+    await button("Reopen").click();
+    await page.getByText("On a break").waitFor();
+    await button("Go on").click();
+    await button("Where was I?").click();
+    await page.getByText("Read the first line").waitFor();
+    await page.getByText("Page nine next").waitFor();
+    await button("Go on").click();
+    await button("Quiet mode").click();
+    await page.clock.fastForward(11 * 60000);
+    assert.equal(await button("Go on").isVisible(), false);
+    await button("Reopen").click();
+    await page.clock.fastForward(5 * 60000);
+    await field("What I did").fill("I read a page");
+    await button("Save to my day").click();
+    await page.getByText("Saved in your journal").waitFor();
+    await button("Undo").click();
+    await field("What I did").waitFor();
+    await page.close();
+    console.log("PASS", width);
+  }
+} finally { await browser.close(); }
