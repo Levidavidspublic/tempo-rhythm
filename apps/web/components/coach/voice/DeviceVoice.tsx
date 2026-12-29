@@ -82,11 +82,13 @@ export function DeviceVoice({ draft, earlier, pocket }: {
   useLayoutEffect(() => {
     if (emergencyAnswer(reply)) answer.current?.scrollIntoView({ block: "start" });
   }, [reply]);
+  const stopSample = useRef<(() => void) | null>(null);
   const active = useRef<AbortController | null>(null);
   const holding = useRef(false);
   const text = draft.trim() ? draft : sample;
 
   const stop = useCallback(() => {
+    stopSample.current?.();
     holding.current = false;
     active.current?.abort();
     active.current = null;
@@ -217,7 +219,7 @@ export function DeviceVoice({ draft, earlier, pocket }: {
     }}>
       {slot && createPortal(
         <Chooser name={name} select={value => { stop(); choose(value); }}
-          state={pose} monitor={monitor} stopPlayback={stop} />, slot,
+          state={pose} monitor={monitor} stopPlayback={stop} stopSample={stopSample} />, slot,
       )}
       <h2 tabIndex={-1} ref={focusControl} style={{ color: "var(--tp-accent)", display: "flex", alignItems: "center", gap: "0.4em" }}>
         <svg width="48" height="32" viewBox="0 0 48 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">

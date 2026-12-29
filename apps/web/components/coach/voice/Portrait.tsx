@@ -461,12 +461,13 @@ function PictureChooser({ name, select }: { name: string; select(value: string):
   );
 }
 
-export function Chooser({ name, select, state: playback, monitor, stopPlayback }: {
+export function Chooser({ name, select, state: playback, monitor, stopPlayback, stopSample }: {
   name: string;
   select(name: string): void;
   state: Pose;
   monitor?: AnalyserNode;
   stopPlayback(): void;
+  stopSample: React.RefObject<(() => void) | null>;
 }) {
   const check = useVoiceCheck();
   const [sampleState, pose] = useState<Pose>("Idle");
@@ -485,20 +486,12 @@ export function Chooser({ name, select, state: playback, monitor, stopPlayback }
       pose("Idle");
       tell("");
     }
-    function onEscape(e: KeyboardEvent) {
-      if (e.key === "Escape") stop();
-    }
-    if (playback !== "Idle") stop();
-    document.addEventListener("keydown", onEscape);
-    document.addEventListener("visibilitychange", stop);
-    window.addEventListener("blur", stop);
+    stopSample.current = stop;
     return () => {
+      stopSample.current = null;
       cancel();
-      document.removeEventListener("keydown", onEscape);
-      document.removeEventListener("visibilitychange", stop);
-      window.removeEventListener("blur", stop);
     };
-  }, [playback, cancel]);
+  }, [stopSample, cancel]);
   async function play() {
     if (trial.current) {
       cancel();

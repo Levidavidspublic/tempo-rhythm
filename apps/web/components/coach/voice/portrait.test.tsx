@@ -312,3 +312,28 @@ test("the selected preset and the playing Pocket analyser reach the same Coach t
     await browser.close();
   }
 });
+
+test("Interrupt cancels a guide sample even when the main voice is idle", async () => {
+  const browser = await launchChrome({});
+  try {
+    const page = await browser.newPage();
+    await openPreview(page);
+    await page.evaluate(() => {
+      Object.defineProperty(window, "SpeechSynthesisUtterance", { value: class {} });
+      Object.defineProperty(window, "speechSynthesis", { value: {
+        getVoices: () => [{ localService: true, lang: "en" }],
+        speak(line: { onstart(): void }) { line.onstart(); },
+        cancel() { document.body.dataset.cancelled = "yes"; },
+      } });
+    });
+    await page.getByRole("radio", { name: /Marit/ }).check();
+    await page.getByText("Done", { exact: true }).click();
+    await page.getByText("Try device voice").click();
+    await page.getByText("Marit · Speaking").waitFor();
+    await page.getByText("Interrupt").click();
+    expect(await page.locator("body").getAttribute("data-cancelled")).toBe("yes");
+    await page.getByText("Marit · Idle").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
