@@ -52,6 +52,7 @@ declare
   ids uuid[];
   matches bigint;
   names text[];
+  progress jsonb;
 begin
   board := public.crew(u,null,'list','{}');
   if board ? 'status' then return board; end if;
@@ -73,11 +74,17 @@ begin
       where before_id is null or (created,id)<(boundary,before_id)
       order by created desc,id desc limit 26),
     (select count(*) from filtered),
-    array(select distinct project from tree where project is not null order by project)
-    into ids,matches,names;
+    array(select distinct project from tree where project is not null order by project),
+    (select jsonb_build_object(
+        'total',count(*),
+        'accepted',count(*) filter (where state='completed'),
+        'review',count(*) filter (where state in ('review','return')),
+        'closed',count(*) filter (where state in ('failed','canceled')))
+      from tree where project=project_name)
+    into ids,matches,names,progress;
 
   return jsonb_build_object(
-    'agents',board->'agents','projects',names,'matches',matches,
+    'agents',board->'agents','projects',names,'matches',matches,'progress',progress,
     'before',case when cardinality(ids)>25 then ids[25] end,
     'tasks',array(select jsonb_build_object(
         'id',t.id,'sender',t.sender,'worker',t.worker,'state',t.state,'answer',t.answer,

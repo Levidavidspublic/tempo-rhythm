@@ -352,3 +352,68 @@ test("the journal rejects agent credentials, cross-site calls and missing owner 
     else process.env.NEXT_PUBLIC_TEMPO_CREW = previous;
   }
 });
+
+test("project search keeps keyboard focus and recipient changes require explicit confirmation", async () => {
+  const script = await controlBundle(true);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+    const commands: unknown[] = [];
+    let recipient: string | null = null;
+    await page.route("**/*", (route) => {
+      const req = route.request();
+      if (req.url() === "http://127.0.0.1/")
+        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      const { command } = req.postDataJSON();
+      commands.push(command);
+      if (command.op === "limit") {
+        recipient = command.to;
+        return route.fulfill({ json: { limited: true } });
+      }
+      return route.fulfill({ json: {
+        agents: [
+          { id: "pine", name: "Pine", delegate: true, recipient },
+          { id: "ink", name: "Ink" }, { id: "oak", name: "Oak" },
+        ],
+        projects: ["Archive"], matches: command.project ? 1 : 26,
+        progress: { total: 4, accepted: 2, review: 1, closed: 0 },
+        before: command.project ? null : "new",
+        events: [],
+        permissions: recipient ? [{ seq: 9, at: "2026-01-02T10:00:00Z", agent: "pine", recipient }] : [],
+        tasks: [{
+          id: "leaf", sender: "ink", worker: "oak", state: "working",
+          path: ["pine", "ink", "oak"], parentTitle: "Garden",
+          brief: { goal: "Count", deliverable: command.project ? "Older branch" : "Leaf", cents: 0 },
+        }],
+      } });
+    });
+    await page.goto("http://127.0.0.1/");
+    await page.addScriptTag({ content: script });
+    await page.getByText("Agent conversations by project").press("Enter");
+    const project = page.getByLabel("Show project");
+    await project.press("ArrowDown");
+    await page.getByRole("article", { name: "Older branch" }).waitFor();
+    expect(await project.evaluate((el) => el === document.activeElement)).toBe(true);
+    const meter = page.getByRole("meter", { name: "Accepted jobs in this project" });
+    expect(await meter.getAttribute("value")).toBe("2");
+    expect(await meter.getAttribute("max")).toBe("4");
+    await page.getByText("Handoff path for Older branch").press("Enter");
+    expect(await page.getByRole("article").getByRole("listitem").allTextContents()).toEqual(["Pine", "Ink", "Oak"]);
+    await page.getByText("Agents allowed to propose handoffs (1)").press("Enter");
+    const target = page.getByLabel("Recipient for Pine");
+    expect(await target.locator("option").allTextContents()).toEqual(["Choose one recipient", "Ink", "Oak"]);
+    await target.press("ArrowDown");
+    const confirm = page.getByRole("button", { name: "Only allow Pine to propose to Ink" });
+    await confirm.waitFor();
+    expect(recipient).toBeNull();
+    await confirm.press("Enter");
+    await page.getByText("Recent permission changes").press("Enter");
+    expect(await page.getByRole("listitem").last().textContent()).toContain("Pine limited to Ink");
+    expect(commands).toEqual([
+      { op: "list" }, { op: "list", project: "Archive" },
+      { op: "limit", id: "pine", to: "ink", previous: null }, { op: "list", project: "Archive" },
+    ]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
