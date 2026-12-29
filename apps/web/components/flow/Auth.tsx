@@ -1,7 +1,8 @@
 "use client";
 
 import { createTempoBackend } from "@tempo/utils/src/tempo-backend";
-import { Activity, useEffect, useRef, useState } from "react";
+import { Activity, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
@@ -65,6 +66,23 @@ function announceSignOut(id: string) {
   const sender = channel();
   sender?.postMessage(id);
   sender?.close();
+}
+
+// Only mounted after browser verification. Disconnect the entire editor from
+// the document on denial, including its inputs. Activity pauses effects, but
+// keeps component state for the same owner without writing text to storage.
+function PrivatePage({ locked, children }: { locked: boolean; children: ReactNode }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [page] = useState(() => document.createElement("div"));
+  useLayoutEffect(() => {
+    if (!locked) host.current?.append(page);
+    return () => page.remove();
+  }, [locked, page]);
+  return (
+    <div ref={host}>
+      {createPortal(<Activity mode={locked ? "hidden" : "visible"}>{children}</Activity>, page)}
+    </div>
+  );
 }
 
 export function LiveFlow({ path }: { path: string }) {
@@ -282,10 +300,12 @@ export function LiveFlow({ path }: { path: string }) {
   if ((!session || !Workspace) && !ended && !connecting) return <EntryFrame path={path} />;
   return (
     <div>
-      {connecting && <div>
+      {connecting && (
+        <div>
           <small role="status">Connecting again...</small>
           <Button size="touch" variant="link" onClick={retry}>Retry</Button>
-        </div>}
+        </div>
+      )}
       {ended && (
         <main className="tp-auth">
           <AccessSheet title="Sign in again" guidance={
@@ -299,21 +319,11 @@ export function LiveFlow({ path }: { path: string }) {
         </main>
       )}
       {session && Workspace && (
-      <Activity mode={ended ? "hidden" : "visible"}>
-      <FirstWords key={session.account.user.id} owner={session.account.user.id}>
-      <Workspace
-        key={session.account.user.id}
-        session={session}
-        path={path}
-        mock={false}
-        exit={leave}
-        invalidate={() => {
-          stop.current();
-          retry();
-        }}
-      />
-      </FirstWords>
-      </Activity>
+        <PrivatePage key={session.account.user.id} locked={ended}>
+          <FirstWords owner={session.account.user.id}>
+            <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
+          </FirstWords>
+        </PrivatePage>
       )}
     </div>
   );
