@@ -1,0 +1,72 @@
+import type { NextRequest } from "next/server";
+import { z } from "zod";
+import { concern } from "../../../ai/crisis";
+import { states } from "../../../parts/feedback/model";
+import { readBodyLimited } from "../../read-body";
+import { owner, reply, rpc } from "../connect";
+
+const id = z.string().uuid();
+const size = z.number().int().min(1).max(32768);
+const pos = z.number().int().min(-65536).max(65536);
+const sentence = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1000)
+  .refine((s) => !s.includes("\0"));
+const body = z.discriminatedUnion("op", [
+  z.strictObject({ uid: id, op: z.enum(["mine", "inbox", "counts"]) }),
+  z.strictObject({ uid: id, op: z.literal("undo"), id }),
+  z.strictObject({
+    uid: id,
+    op: z.literal("answer"),
+    id,
+    state: z.enum(states),
+    answer: z.union([sentence, z.literal("")]),
+  }),
+  z.strictObject({
+    uid: id,
+    op: z.literal("send"),
+    report: z.strictObject({
+      id,
+      words: sentence,
+      kind: z.enum(["off", "like"]),
+      consent: z.boolean(),
+      page: z.string().regex(/^[a-zA-Z0-9_-]{1,60}$/),
+      width: size,
+      height: size,
+      version: z.string().regex(/^[a-zA-Z0-9._-]{1,50}$/),
+      error: z.enum(["script", "promise", "none"]),
+      picture: z.array(z.tuple([pos, pos, pos, pos, z.enum(["line", "panel", "cover"])])).max(750),
+    }),
+  }),
+]);
+
+export async function feedback(request: NextRequest, identify = owner, db = rpc) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
+    return new Response(null, { status: 404 });
+  if (
+    request.headers.get("x-tempo-session") !== "1" ||
+    request.headers.get("sec-fetch-site") === "cross-site" ||
+    !request.headers.get("content-type")?.startsWith("application/json")
+  )
+    return reply({}, 403);
+  try {
+    const u = await identify(request);
+    if (!u) return reply({}, 403);
+    const raw = await readBodyLimited(request, 90000);
+    if (!raw) return reply({}, 413);
+    const parsed = body.safeParse(JSON.parse(raw));
+    if (!parsed.success) return reply({}, 400);
+    const { uid, op, ...fields } = parsed.data;
+    if (u !== uid || (op === "counts" && u !== process.env.TEMPO_FEEDBACK_RESEARCH_ID))
+      return reply({}, 403);
+    const a = "report" in fields ? fields.report : fields;
+    const words = "words" in a ? a.words : "answer" in a ? a.answer : "";
+    if (words && concern(words) === "clear") return reply({ help: true }, 422);
+    const result = await db("part_feedback_op", { u, op, a });
+    return result.error ? reply({}, 403) : reply(result);
+  } catch {
+    return reply({}, 503);
+  }
+}
