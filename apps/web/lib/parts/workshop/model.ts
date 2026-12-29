@@ -15,8 +15,11 @@ export const formats = [
 ] as const;
 export type Format = (typeof formats)[number];
 const safe = (s: string) =>
-  !/[<>\p{Cc}\p{Cf}]|(?:[a-z][\w+.-]*\s*:\s*\/|\/\/|\\\\|(?:javascript|vbscript|data|mailto|tel|file)\s*:|\bon\w+\s*=|\b(?:eval|alert|Function)\s*\(|[\p{L}\d-]+\.(?:[\p{L}]{2,}|\d+))/iu.test(
+  !/[<>\p{Cc}\p{Cf}]|(?:[a-z][\w+.-]*\s*:\s*\/|\/\/|\\\\|(?:javascript|vbscript|data|mailto|tel|file)\s*:|\bon\w+\s*=|\b(?:eval|alert|Function)\s*\(|[\p{L}\d-]+\.[\p{L}]{2,}|\d+(?:\.\d+){2,}|\b(?:0x[\da-f]+\.\d+|\d+\.(?:0x[\da-f]+|\d{4,})))/iu.test(
     s.normalize("NFKC")
+      .replace(/[。｡]/g, ".")
+      // A letter closing immediately after a sentence can look like a domain.
+      .replace(/([\p{L}] +\p{Ll}+)\.(Love|Regards|Sincerely|Cheers), (?=\p{L})/gu, "$1. $2, ")
   );
 export const line = z.string().trim().min(1).max(240).refine(safe);
 const title = line.refine((s) => s.length <= 60);
@@ -91,7 +94,7 @@ export const example: ArtifactLibrary = {
 export function change(sheet: Sheet, request: string): Sheet {
   const text = line.parse(request);
   const board = sheet.board;
-  const rename = text.match(/^(?:rename|title|שם)\s+(.+)/i);
+  const rename = text.match(/^(?:rename|title:|שם:)\s+(.+)$/i);
   if (rename)
     return sheetSchema.parse({
       ...sheet,
@@ -109,8 +112,13 @@ export function change(sheet: Sheet, request: string): Sheet {
       rows: sheet.rows.map((row, i) => (i === index ? { ...row, text: replace[2] } : row)),
     });
   }
-  const more = blocks(text);
-  if (sheet.format === "Page" && more.length && /^show /i.test(text)) {
+  const sources = text.replace(/^show /i, "").split(/,\s*(?:and )?| and /i);
+  if (
+    sheet.format === "Page" &&
+    /^show /i.test(text) &&
+    sources.every((s) => /^(?:my )?(?:week|energy|today|calendar|events|goals)$/i.test(s))
+  ) {
+    const more = blocks(text);
     return sheetSchema.parse({
       ...sheet,
       board: {

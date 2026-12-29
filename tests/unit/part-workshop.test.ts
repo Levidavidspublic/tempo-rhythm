@@ -91,3 +91,24 @@ test("Word document encodes Hebrew and ampersands as text", () => {
 	expect(new TextDecoder().decode(doc)).toContain("Tea &amp; milk");
 	expect(new TextDecoder().decode(doc)).toContain("<w:bidi/>");
 });
+
+for (const text of ["Show Dana the calendar photos from Haifa", "Show weekly ideas", "Title deeds for the flat", "שם המשפחה שלי"]) {
+	test("keeps literal line " + text, () => {
+		const sheet = example.propose(text.startsWith("Show") ? "Page" : "Letter", "Aunt\nTea");
+		expect(change(sheet, text)).toEqual({ ...sheet, rows: [...sheet.rows, { text, done: false }] });
+	});
+}
+test("a complete Show command still adds blocks", () => {
+	expect(change(example.propose("Page", "Tea"), "Show my week and energy").board?.blocks.map(b => b.source)).toEqual(["week", "energy"]);
+});
+for (const text of ["A | 2.50 | small", "Train at 10.30", "See you soon.Love, Sam"]) {
+	test("allows " + text, () => {
+		expect(change(example.propose("Table", "Tea"), text).rows.at(-1)?.text).toBe(text);
+	});
+}
+test("week preview accepts prices", () => {
+	const sheet = example.propose("Page", "My week\nTea");
+	expect(previewSchema.safeParse(preview(sheet, {week: [{text:"Buy milk 2.50"}]} as unknown as Data)).success).toBe(true);
+});
+for (const address of ["127.0.0.1", "example.COM", "2.50.example.com", "abc@host.org", "host。org", "host.love"])
+	test("reject address " + address, () => expect(() => example.propose("Letter", address)).toThrow());
