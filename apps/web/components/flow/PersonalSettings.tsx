@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone } from "@/lib/ai/now";
+import { reason } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import type { ReachSettings } from "@/lib/reach/types";
+import { Drafts } from "./Pages";
 import { DeleteAccount } from "./DeleteAccount";
 import { colour, displaySwitches, matches, type Preferences, prepareSound } from "./settingChoices";
 import { Button, Field, Select, To, useFlow } from "./ui";
@@ -30,6 +32,31 @@ type Change = {
   sound?: boolean;
 };
 
+// Use the workspace's per-account tab storage. A slow save must never clear newer typing.
+function useSettingText(key: string, initial: string) {
+  const drafts = useContext(Drafts);
+  const [text, show] = useState(() => drafts?.pages.get(key)?.title ?? initial);
+  function edit(value: string) {
+    show(value);
+    if (value === initial) drafts?.pages.delete(key);
+    else drafts?.pages.set(key, {
+      title: value,
+      body: "",
+      inline: "",
+      base: { title: initial, body: "" },
+    });
+    drafts?.flush();
+  }
+  function saved(value: string, expected = text) {
+    if (drafts?.pages.get(key)?.title === expected) {
+      drafts.pages.delete(key);
+      drafts.flush();
+    }
+    show((current) => current === expected ? value : current);
+  }
+  return { text, edit, saved };
+}
+
 export function PersonalSettings() {
   const {
     prefs,
@@ -52,8 +79,18 @@ export function PersonalSettings() {
   const [reach, setReach] = useState<ReachSettings>();
   const [lost, setLost] = useState(false);
   const [asking, ask] = useState(false);
-  const [name, setName] = useState(account.profile?.name ?? "");
-  const [zone, setZone] = useState(cal.timeZone);
+  const stay = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (asking) stay.current?.focus();
+    else if (returning.current) trigger.current?.focus();
+    returning.current = asking;
+  }, [asking]);
+  const nameDraft = useSettingText("settings:name", account.profile?.name ?? "");
+  const zoneDraft = useSettingText("settings:zone", cal.timeZone);
+  const name = nameDraft.text;
+  const zone = zoneDraft.text;
   const [invalid, setInvalid] = useState(false);
   const coach = rows.coach_settings?.[0];
   const dial = coach?.dial ?? 5;
@@ -120,7 +157,7 @@ export function PersonalSettings() {
   }
   async function rename(value: string | null) {
     await client.updateProfile(uid, { name: value });
-    setName(value ?? "");
+    nameDraft.saved(value ?? "");
     await refreshAccount();
   }
   function intensity(value: number) {
@@ -140,13 +177,21 @@ export function PersonalSettings() {
       <section className="set-card p-4">
         <h2>{title}</h2>
         {visible.map(([text, hint, element]) => (
-          <div key={text}>
+          <div key={text} data-setting="">
             {element}
             <p className="quiet">{hint}</p>
             {undo && text.startsWith(undo.label) && (
               <div className="line">
                 <output>Saved</output>
-                <Button onClick={() => save(undo, true)}>Undo</Button>
+                <Button
+                  onClick={(event) => {
+                    event.currentTarget.closest("[data-setting]")
+                      ?.querySelector<HTMLElement>('input, [role="combobox"]')?.focus();
+                    save(undo, true);
+                  }}
+                >
+                  Undo
+                </Button>
               </div>
             )}
           </div>
@@ -174,7 +219,7 @@ export function PersonalSettings() {
             <Field
               label="Display name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => nameDraft.edit(e.target.value)}
               onBlur={() => {
                 if (name.trim() && name !== oldName)
                   save({
@@ -209,9 +254,10 @@ export function PersonalSettings() {
           "Your calendar and coach use this time zone.",
           <>
             <Field
+              name="zone"
               label="Time zone"
               value={zone}
-              onChange={(e) => setZone(e.target.value)}
+              onChange={(e) => zoneDraft.edit(e.target.value)}
               onBlur={() => {
                 const next = presentZone(zone);
                 setInvalid(!next);
@@ -221,11 +267,11 @@ export function PersonalSettings() {
                     label: "Time zone",
                     apply: async () => {
                       await patch({ timeZone: next });
-                      setZone(next);
+                      zoneDraft.saved(next);
                     },
                     reverse: async (current) => {
                       await current.patch({ timeZone: before });
-                      setZone(before);
+                      zoneDraft.saved(before, next);
                     },
                   });
                 }
@@ -316,11 +362,17 @@ export function PersonalSettings() {
               label={title}
               defaultValue={reach[key]}
               onBlur={(e) => {
-                const next = e.target.value;
+                const field = e.target;
+                const next = field.value;
+                if (!next) field.value = reach[key];
                 if (next && next !== reach[key])
                   save({
                     label: title,
-                    apply: () => schedule({ [key]: next }),
+                    apply: () => schedule({ [key]: next }).catch((error) => {
+                      if (reason(error) === "validation" && field.value === next && !field.matches(":focus"))
+                        field.value = reach[key];
+                      throw error;
+                    }),
                     reverse: () => schedule({ [key]: reach[key] }),
                   });
               }}
@@ -351,7 +403,7 @@ export function PersonalSettings() {
           lost
             ? "Times could not load here. Try Notifications."
             : "Pause messages or manage alerts on this browser.",
-          <To key="notifications" screen="notifications" />,
+          <To key="notifications" screen="notifications">Notifications</To>,
         ],
         ["Reminders nags", "Choose the words you want to hear in reminders.", <To key="nags" screen="nags" />],
       ])}
@@ -398,11 +450,11 @@ export function PersonalSettings() {
         (asking ? (
           <section>
             <h2>Sign out on this device?</h2>
-            <Button onClick={() => ask(false)}>Stay signed in</Button>
+            <Button ref={stay} onClick={() => ask(false)}>Stay signed in</Button>
             <Button onClick={exit}>Yes, sign out</Button>
           </section>
         ) : (
-          <Button onClick={() => (mock ? exit() : ask(true))}>
+          <Button ref={trigger} onClick={() => (mock ? exit() : ask(true))}>
             {mock ? "Exit practice" : "Sign out"}
           </Button>
         ))}
