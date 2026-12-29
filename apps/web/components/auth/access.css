@@ -224,11 +224,13 @@
   .tp-auth .access .access-sheet { grid-template-columns: 1.05fr minmax(0, 1fr); }
   .tp-auth .access .access-intro {
     padding: clamp(32px, 4vw, 56px);
-    padding-block-end: 56%;
+    padding-block-end: 8px;
   }
   .tp-auth .access .entry-wave {
-    width: 138%;
-    inset: auto auto -8% -10%;
+    position: static;
+    width: 128%;
+    max-width: none;
+    margin: 16px -14% 0;
     mask-image: linear-gradient(transparent, black 18% 66%, transparent 93%),
       linear-gradient(to right, transparent 2%, black 38% 78%, transparent 93%);
   }
