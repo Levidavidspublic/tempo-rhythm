@@ -106,6 +106,7 @@ for (const width of [390, 1280]) {
           }
           const checkHelp = async () => {
             if (words !== crisis) return;
+            expect(await page.getByRole("heading", { name: "Help is available" }).isVisible()).toBe(true);
             for (const number of ["101", "1201"]) {
               const link = page.locator(`[role=alert] a[href="tel:${number}"]:visible`).first();
               expect(await link.isVisible()).toBe(true);
@@ -116,7 +117,7 @@ for (const width of [390, 1280]) {
             }
           };
           await add.click();
-          const helpInAdd = await page.getByRole("heading", { name: "Help is available" }).isVisible();
+          await checkHelp();
           await button(path).click();
           if (path === "Dictate a sentence") {
             await page.getByText(/Listening on this device/).waitFor();
@@ -136,7 +137,6 @@ for (const width of [390, 1280]) {
             expect(await field.isVisible()).toBe(true);
             expect(await field.inputValue()).toBe(words);
             await checkHelp();
-            if (words === crisis) expect(helpInAdd).toBe(true);
           }
         } finally {
           await browser.close();

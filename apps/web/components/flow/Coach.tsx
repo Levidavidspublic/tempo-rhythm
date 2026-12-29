@@ -10,7 +10,7 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { doseSentence } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
-import { Nowledge } from "./Nowledge";
+import { useNowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
@@ -20,7 +20,7 @@ import { Mascot } from "./Zen";
 export { crisis };
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
-function Stuck() {
+function useStuck(active: boolean) {
   const { client, uid, id } = useFlow();
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
   const [taskId, pick] = useState(id);
@@ -32,6 +32,7 @@ function Stuck() {
   const [problem, warn] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (!active) return;
     let live = true;
     client.list(uid, "tasks").then(
       (rows) => {
@@ -52,11 +53,11 @@ function Stuck() {
     return () => {
       live = false;
     };
-  }, [client, uid]);
+  }, [active, client, uid]);
   // The step takes the place of the button that asked for it, so the focus goes to the step.
   useEffect(() => {
-    if (step) heading.current?.focus();
-  }, [step]);
+    if (active && step) heading.current?.focus();
+  }, [active, step]);
 
   const title = tasks.find((task) => task._id === taskId)?.title ?? "";
   const gate = useHelpGate();
@@ -116,6 +117,10 @@ function Stuck() {
     show(undefined);
   }
   const naming = step?.askNext === ASK_NAME;
+  const help = (emergency || (worried && !closed && (!step || naming))) && (
+    <Help hint={worried?.hint} close={closeHelp} typing />
+  );
+  if (!active) return help;
   return (
     <>
     <section className="coach-stuck" aria-busy={busy}>
@@ -154,7 +159,7 @@ function Stuck() {
             maxLength={1000}
             onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
-          {worried && !closed && <Help hint={worried.hint} close={closeHelp} typing />}
+          {help}
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>
@@ -226,19 +231,26 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [text, draft] = useState(() => drafts?.pages.get(storageKey)?.body ?? "");
   const [actionSaved, savedAction] = useState(false);
   const [proposal, review] = useState("");
-  const [panel, setPanel] = useState(id && !mock ? "step" : "");
-  const [returnToStep, resume] = useState(false);
+  // Both drafts belong to this account's conversation, even when history or
+  // messages replace the entire tools subtree.
+  const [{ panel, returnToStep }, navigate] = useState({
+    panel: id && !mock ? "step" : "",
+    returnToStep: false,
+  });
+  const stuck = useStuck(panel === "step");
+  const memory = useNowledge();
   const show = useCallback((name: string) => {
-    resume(false);
-    setPanel(name);
+    navigate(current => {
+      // Dictation, upload and save all close their tool with show("").
+      if (!name) return { panel: current.returnToStep ? "step" : "", returnToStep: false };
+      return {
+        panel: name,
+        returnToStep: name !== "step" && (current.panel === "step" || current.returnToStep),
+      };
+    });
   }, []);
   function toggle(name: string) {
-    if (panel === name || !name) {
-      show(returnToStep ? "step" : "");
-    } else {
-      resume((panel === "step" || returnToStep) && (name === "add" || name === "options"));
-      setPanel(name);
-    }
+    show(panel === name ? "" : name);
   }
   useEffect(() => {
     if (rows.coach_settings || loadedId !== undefined || panel !== "options") return;
@@ -324,9 +336,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
         </Button>
         {unread && <span>New answer</span>}
       </div>
-      {!mock && (panel === "step" || returnToStep) && (
-        <div hidden={panel !== "step"}><Stuck /></div>
-      )}
+      {panel === "step" && stuck}
       {panel === "ground" && (
         <div>
           <Mascot pose="resting" />
@@ -477,17 +487,27 @@ function Conversation({ storageKey }: { storageKey: string }) {
               </div>
             </>
           )}
-          {!mock && <Nowledge />}
+          {!mock && memory}
         </>
       )}
     </div>
   );
   return (
-    <UniversalChat
-      embedded
-      coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError, actionSaved }}
-      cards={(state) => <Cards {...state} />}
-    />
+    <>
+      {panel !== "step" && stuck && (
+        <div style={{
+          position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
+          maxHeight: "32dvh", overflowY: "auto", background: "var(--tp-paper)",
+        }}>
+          {stuck}
+        </div>
+      )}
+      <UniversalChat
+        embedded
+        coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError, actionSaved }}
+        cards={(state) => <Cards {...state} />}
+      />
+    </>
   );
 }
 
