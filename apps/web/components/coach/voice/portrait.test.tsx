@@ -20,7 +20,7 @@ function fixture() {
       plugins: [{ name: "guide-fixture", setup(build) {
         build.onLoad({filter: /portrait[.]test[.]tsx$/}, () => ({
           loader: "tsx",
-          contents: 'import * as portraits from "./Portrait"; import {pocketStub} from "../../../lib/voice-stubs"; Object.assign(window, portraits, {pocketStub});'
+          contents: 'import * as portraits from "./Portrait"; import {pocketStub} from "../../../lib/voice-stubs"; Object.assign(window, portraits, {pocketStub}); import {createRoot} from "react-dom/client"; import {DeviceVoice} from "./DeviceVoice"; import {NoticeOwner} from "../../../lib/first-words-client"; window.mount = () => createRoot(document.querySelector("main")).render(<NoticeOwner.Provider value="fictional"><div><div><portraits.VoiceGuides/></div><DeviceVoice draft="" earlier={[]}/></div></NoticeOwner.Provider>);'
         }));
       }}],
     });
@@ -220,5 +220,43 @@ test("each guide has a licensed Pocket preset and no preset serves more than thr
       expect(license).toContain("https://creativecommons.org/licenses/by/4.0/");
       expect(license).toContain("https://doi.org/10.7488/ds/2645");
     }
+  }
+});
+
+async function openPreview(page: import("@playwright/test").Page) {
+  page.setDefaultTimeout(3000);
+  await page.route("https://guide.invalid/**", r => r.request().method() === "POST"
+    ? r.fulfill({ json: { ...r.request().postDataJSON(), allowed: true } })
+    : r.fulfill({ contentType: "text/html", body: "<main></main>" }));
+  await page.goto("https://guide.invalid/");
+  await page.addScriptTag({ content: fixture().stdout.toString() });
+  await page.evaluate(() => (window as Window & { mount(): void }).mount());
+  await page.getByText("Enable preview").click();
+  await page.getByText("Hands free").waitFor();
+}
+
+test("Voice guide has two columns at 390, accessible names, pictures and keyboard selection", async () => {
+  const browser = await launchChrome();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await openPreview(page);
+    const group = page.getByRole("radiogroup", { name: "Voice guide" });
+    const choices = group.getByRole("radio");
+    expect(await choices.count()).toBe(14);
+    expect(await group.locator("canvas, .mascot").count()).toBe(13);
+    const first = group.getByRole("radio", { name: /No character/ });
+    expect(await first.isChecked()).toBe(true);
+    const rows = await group.locator("label").evaluateAll(nodes => nodes.map(n => n.offsetTop));
+    expect(new Set(rows).size).toBe(7);
+    await first.press("ArrowRight");
+    const aron = group.getByRole("radio", { name: /Aron.*lighthouse keeper/ });
+    expect(await aron.isChecked()).toBe(true);
+    await aron.press("ArrowDown");
+    expect(await group.getByRole("radio", { name: /Juno/ }).isChecked()).toBe(true);
+    await page.getByText("Done", { exact: true }).click();
+    await page.getByText("Juno · Idle").waitFor();
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally {
+    await browser.close();
   }
 });

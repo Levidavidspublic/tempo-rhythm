@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useId, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Aron from "./characters/Aron.json";
 import Liora from "./characters/Liora.json";
 import Juno from "./characters/Juno.json";
@@ -388,6 +388,74 @@ export function VoiceGuides() {
   );
 }
 
+function Thumbnail({ guide }: { guide: Guide }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const ink = ref.current?.getContext("2d");
+    if (ink) draw(ink, guide, "Idle", 0, 0);
+  }, [guide]);
+  return <canvas aria-hidden ref={ref} width={192} height={192} style={{ width: "min(100%, 96px)" }} />;
+}
+
+const options = [
+  { name: "", character: "Keep the words in view.", guide: undefined },
+  ...cast.map(guide => ({ name: guide.name, character: guide.character, guide })),
+  { name: "Metronome", character: "A steady beat.", guide: undefined },
+];
+
+function PictureChooser({ name, select }: { name: string; select(value: string): void }) {
+  const group = useId();
+  const panel = useRef<HTMLDetailsElement>(null);
+  return (
+    <details ref={panel} open>
+      <summary style={{ cursor: "pointer", paddingBlock: "0.5em" }}>Voice guide · {name || "No character"}</summary>
+      <div role="radiogroup" aria-label="Voice guide" style={{
+        display: "grid", gap: "0.5rem",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(46%, 10rem), 1fr))",
+      }} onKeyDown={event => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const inputs = Array.from(event.currentTarget.querySelectorAll("input"));
+        const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(" ").length;
+        const i = inputs.indexOf(event.target as HTMLInputElement);
+        const next = inputs[i + (event.key === "ArrowDown" ? columns : -columns)];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+        next.click();
+      }}>
+        {options.map(({ name: value, character, guide }) => (
+          <label key={value} style={{
+            display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer",
+            padding: "0.5rem", borderRadius: "0.75rem", textAlign: "center", minWidth: 0,
+            border: "1px solid currentColor", color: "var(--tp-ink)", overflowWrap: "anywhere",
+            boxShadow: name === value ? "inset 0 0 0 2px currentColor" : undefined,
+          }}>
+            <span style={{ height: 96, display: "grid", placeItems: "center" }} aria-hidden>
+              {guide ? <Thumbnail guide={guide} /> : value ?
+                <span className="mascot" style={{ width: 44 }} /> :
+                <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M6 10h36v23H20l-9 7v-7H6zM14 18h20m-20 7h12" />
+                </svg>}
+            </span>
+            <strong>
+              <input type="radio" name={group} value={value} checked={name === value}
+                style={{ width: "1em", height: "1em", verticalAlign: "middle" }}
+                onChange={() => select(value)} /> {value || "No character"}
+            </strong>
+            <span style={{ fontSize: "1rem", lineHeight: 1.35 }}>{character}</span>
+          </label>
+        ))}
+      </div>
+      <button type="button" style={{ font: "inherit", color: "inherit", textDecoration: "underline" }}
+        onClick={() => {
+          if (!panel.current) return;
+          panel.current.open = false;
+          panel.current.querySelector("summary")?.focus();
+        }}>Done</button>
+    </details>
+  );
+}
+
 function Chooser({ preview }: { preview: HTMLElement }) {
   const check = useVoiceCheck();
   const [name, choose] = useState("");
@@ -498,25 +566,12 @@ function Chooser({ preview }: { preview: HTMLElement }) {
   }
   return (
     <div style={{ fontSize: "max(18px, 1.125rem)", lineHeight: 1.5, color: "var(--tp-accent)" }}>
-      <label>
-        Voice guide{" "}
-        <select
-          style={{ font: "inherit", maxWidth: "100%", color: "inherit" }}
-          value={name}
-          onChange={(e) => {
-            cancel();
-            choose(e.target.value);
-            tell("");
-            pose("Idle");
-          }}
-        >
-          <option value="">No character</option>
-          {cast.map((g) => (
-            <option key={g.name}>{g.name}</option>
-          ))}
-          <option>Metronome</option>
-        </select>
-      </label>
+      <PictureChooser name={name} select={value => {
+        cancel();
+        choose(value);
+        tell("");
+        pose("Idle");
+      }} />
       {name && (
         <div style={{ display: "flex", alignItems: "center", gap: "1em", flexWrap: "wrap" }}>
           {guide ? (
@@ -541,6 +596,10 @@ function Chooser({ preview }: { preview: HTMLElement }) {
               {trial.current ? "Stop sample" : "Try device voice"}
             </button>
             <p aria-live="polite">{message}</p>
+            {guide && <details style={{ fontSize: "1rem", overflowWrap: "anywhere" }}>
+              <summary>Voice credit</summary>
+              {guide.voice} · {guide.license}
+            </details>}
           </div>
         </div>
       )}
