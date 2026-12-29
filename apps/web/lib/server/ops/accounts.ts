@@ -166,11 +166,12 @@ export async function accounts(
               key,
               name,
               permissions,
+              removable: entry.personal && !entry.publicServer,
               publicServer: entry.publicServer,
               accounts: await linked(entry),
             };
           } catch {
-            return { key, name, permissions, accounts: [], unavailable: true };
+            return { key, name, permissions, accounts: [], unavailable: true, removable: entry.personal };
           }
         }),
       );
@@ -193,6 +194,16 @@ export async function accounts(
       )
         throw Error();
       return { url };
+    }
+    if (a.op === "removeServer" || (a.op === "disconnect" && entry.publicServer)) {
+      if (!entry.personal || (a.op === "disconnect" && a.account !== entry.app))
+        throw Error();
+      const pending = await approval([entry.key, entry.app]);
+      if (pending) return pending;
+      const result = await request(entry.path, "DELETE");
+      if (result.app !== entry.app) throw Error();
+      await store("forget", { id, url: entry.key });
+      return {};
     }
     const account = (await linked(entry)).find((row) => row.id === a.account);
     if (!account) throw Error();
@@ -230,14 +241,6 @@ export async function accounts(
       if (pending) return pending;
     }
     if (remove) {
-      if (entry.publicServer) {
-        if (!entry.personal)
-          throw Error();
-        const result = await request(entry.path, "DELETE");
-        if (result.app !== entry.app) throw Error();
-        await store("forget", { id, url: entry.key });
-        return {};
-      }
       const result = await request("/accounts/" + account.id, "DELETE");
       if (result.account !== account.id) throw Error();
       return {};

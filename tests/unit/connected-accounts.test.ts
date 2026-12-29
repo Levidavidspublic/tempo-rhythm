@@ -102,6 +102,7 @@ async function fake(resolve = async () => ["8.8.8.8"]) {
     run: (u: string, a: Input) => accounts(u, a, db, { env, send, resolve }),
     calls,
     env,
+    rows,
     users,
   };
 }
@@ -305,4 +306,17 @@ test("a later catalog entry leaves the personal app selected until removal", asy
   const remove = { op: "disconnect", service, account: "app_public" };
   await run("alice", { ...remove, ...(await run("alice", remove)) });
   expect((await list())[0].publicServer).toBe(false);
+});
+
+test("removing an authenticated import leaves accounts intact and drops the server", async () => {
+  const { run, rows } = await fake();
+  const service = "https://tools.example.net/mcp";
+  rows.get("alice")!.imports = { [service]: { app: "app_public", publicServer: false } };
+  const remove = { op: "removeServer", service };
+  const list = async () => (await run("alice", { op: "list" })).services!;
+  expect((await list()).find(s => s.key === service)?.removable).toBe(true);
+  await expect(run("alice", { ...remove, service: "https://tools.example.org/mcp" })).rejects.toThrow();
+  await run("alice", { ...remove, ...(await run("alice", remove)) });
+  expect((await list()).find(s => s.key === service)).toBeUndefined();
+  expect((await list())[0].accounts).toHaveLength(2);
 });

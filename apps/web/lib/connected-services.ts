@@ -14,6 +14,7 @@ export type Service = {
   accounts: Account[];
   publicServer?: boolean;
   unavailable?: boolean;
+  removable?: boolean;
 };
 export type AccountResult = {
   services?: Service[];

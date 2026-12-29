@@ -80,6 +80,7 @@ export function ConnectedAccounts() {
             : "Call completed.",
         );
       }
+      if (command.op === "removeServer") say("Server removed.");
       if (command.op === "disconnect") say("Account disconnected.");
       setData(command.op === "list" ? result : await send({ op: "list" }));
     } catch {
@@ -143,6 +144,21 @@ export function ConnectedAccounts() {
             <section className="stack" key={service.key}>
               <div className="line">
                 <h3 style={{ overflowWrap: "anywhere" }}>{service.name}</h3>
+                {service.removable && (
+                  <Button
+                    type="button"
+                    size="touch"
+                    variant="outline"
+                    onClick={() =>
+                      void run(
+                        { op: "removeServer", service: service.key },
+                        service.name + "\nRemove this MCP app from Executor? Saved accounts stay in Executor.",
+                      )
+                    }
+                  >
+                    Remove server
+                  </Button>
+                )}
                 {!service.unavailable && !service.publicServer && (
                   <Button
                     size="touch"
