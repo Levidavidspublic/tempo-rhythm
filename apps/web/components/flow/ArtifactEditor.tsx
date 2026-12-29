@@ -1,14 +1,18 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   artifact,
   checked,
   proposedView,
   views,
   type Saved,
+  type Library,
+  type View,
 } from "../../lib/dashboards/definition";
 import { reason } from "../../lib/insforge/flow/contract";
 import { callFlow } from "../../lib/insforge/flow/operations";
-import { Button } from "./ui";
+import { Artifact } from "./Artifacts";
+import { collect, type Item } from "../../lib/dashboards/data";
+import { Button, useFlow } from "./ui";
 
 function parseBlock(text: string) {
   if (text.length > 8192 || new TextEncoder().encode(text).length > 8192) return null;
@@ -27,6 +31,37 @@ function parseBlock(text: string) {
   }
 }
 
+// Use the same owner-scoped feeds as the board. Only request the additional
+// table if the selected view needs it. Never tick a task from a preview.
+function Preview({ view, retry }: { view: View; retry: () => void }) {
+  const { rows, client, uid, day, cal, prefs } = useFlow();
+  const [items, show] = useState<Item[] | null>();
+  const source = views[view][2];
+  useEffect(() => {
+    let live = true;
+    async function read() {
+      const calendar_events = source === "events" ? await client.list(uid, "calendar_events") : [];
+      const flow_items = source === "cards" ? await client.list(uid, "flow_items") : [];
+      if (live) show(collect(
+        { ...rows, calendar_events, flow_items, agents: [], approvals: [], artifacts: [] },
+        day, cal, prefs.weekStartsOn,
+      )[source]);
+    }
+    void read().catch(() => { if (live) show(null); });
+    return () => { live = false; };
+  }, [source, client, uid, rows, day, cal, prefs.weekStartsOn]);
+  return (
+    <section aria-label="Artifact preview">
+      <h3>{views[view][0]}</h3>
+      <Artifact view={view} items={items ?? []} preview
+        state={items === undefined ? "loading" : items === null ? "error" : "ready"} />
+      {items === null && (
+        <Button onClick={retry}>Retry preview</Button>
+      )}
+    </section>
+  );
+}
+
 function focusField(node: HTMLTextAreaElement | null) {
   node?.focus();
 }
@@ -34,26 +69,66 @@ function focusField(node: HTMLTextAreaElement | null) {
 export function ArtifactEditor({ board }: { board: Saved }) {
   const [saved, update] = useState(board);
   const [draft, set] = useState<{ index: number; text: string; remove: boolean }>();
-  const [busy, wait] = useState(false);
+  const [busy, wait] = useState<"save" | "check">();
+  const [attempt, retry] = useState(0);
+  const [preview, display] = useState<View>();
+  const [notice, say] = useState("");
   const [failure, warn] = useState("");
   const message = useId();
   const summary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!draft && board.version > saved.version) {
+      update(board);
+      display(undefined);
+    }
+  }, [board, saved.version, draft]);
   const { blocks } = saved.definition;
   const entries = blocks.flatMap((block, index) =>
     block.settings.view ? [{ index, name: views[block.settings.view][0] }] : [],
   );
   function begin(index: number, remove = false) {
     warn("");
+    say("");
+    display(undefined);
     set({ index, remove, text: JSON.stringify(blocks[index] ?? artifact("line"), null, 2) });
   }
   function finish() {
     set(undefined);
+    display(undefined);
+    say("");
     warn("");
-    summary.current?.focus();
+    if (summary.current?.parentElement?.hasAttribute("open")) summary.current.focus();
   }
   const parsed = draft && parseBlock(draft.text);
   const creating = draft?.index === blocks.length;
-  const conflict = failure === "stale";
+  const conflict = failure === "stale" || board.version > saved.version;
+  async function checkVersion() {
+    if (!draft || busy) return;
+    wait("check");
+    say("");
+    try {
+      const { boards } = await callFlow<Library>("dashboards", "list");
+      const latest = boards.find((row) => row.id === saved.id);
+      if (!latest || !Number.isSafeInteger(latest.version) ||
+          latest.version < Math.max(board.version, saved.version)) throw Error();
+      const definition = checked(latest.definition);
+      if (!definition) throw Error();
+      // A position is only meaningful against the exact original definition.
+      if (JSON.stringify(definition) !== JSON.stringify(checked(saved.definition))) {
+        warn("stale");
+        say("The saved dashboard changed. Copy your draft before reopening it.");
+        return;
+      }
+      update({ ...latest, definition });
+      warn("");
+      say("The dashboard still matches. Review your draft before saving.");
+    } catch {
+      say("Couldn’t check the dashboard. Your draft is still here.");
+    } finally {
+      wait(undefined);
+      if (summary.current?.parentElement?.hasAttribute("open")) summary.current.focus();
+    }
+  }
   async function save() {
     if (!draft || !parsed || busy || conflict) return;
     const next = blocks.slice();
@@ -61,7 +136,8 @@ export function ArtifactEditor({ board }: { board: Saved }) {
     else next[draft.index] = parsed.value;
     const definition = checked({ ...saved.definition, blocks: next });
     if (!definition) return warn("invalid");
-    wait(true);
+    wait("save");
+    say("");
     warn("");
     try {
       const row = await callFlow<Saved>("dashboards", "save", {
@@ -71,18 +147,20 @@ export function ArtifactEditor({ board }: { board: Saved }) {
       });
       const confirmed = checked(row.definition);
       if (
+        !confirmed ||
         row.id !== saved.id ||
         row.version !== saved.version + 1 ||
         JSON.stringify(confirmed) !== JSON.stringify(definition)
       )
         throw Error();
-      update(row);
+      update({ ...row, definition: confirmed });
       finish();
+      display(draft.remove ? undefined : parsed.view);
     } catch (error) {
       warn(reason(error));
       if (summary.current?.parentElement?.hasAttribute("open")) summary.current.focus();
     } finally {
-      wait(false);
+      wait(undefined);
     }
   }
   return (
@@ -104,6 +182,7 @@ export function ArtifactEditor({ board }: { board: Saved }) {
       )}
       {!draft ? (
         <>
+          {preview && <Button onClick={() => display(undefined)}>Hide preview</Button>}
           {!entries.length && <output className="block">No artifacts on this dashboard yet.</output>}
           {entries.map(({ index, name }) => (
             <div className="flex flex-wrap items-center gap-2" key={index}>
@@ -147,7 +226,7 @@ export function ArtifactEditor({ board }: { board: Saved }) {
                 ref={focusField}
                 value={draft.text}
                 spellCheck={false}
-                readOnly={busy}
+                readOnly={!!busy}
                 aria-invalid={!parsed}
                 aria-describedby={!parsed ? message : undefined}
                 onChange={(e) => {
@@ -168,7 +247,7 @@ export function ArtifactEditor({ board }: { board: Saved }) {
               </output>
             )
           )}
-          {failure && (
+          {(failure || conflict) && (
             <p role="alert">
               {conflict
                 ? "This version is out of date. Keep a copy of your draft and reopen Dashboards before editing."
@@ -177,22 +256,37 @@ export function ArtifactEditor({ board }: { board: Saved }) {
                   : "Couldn’t confirm the save. Your draft is here. Check the dashboard version before retrying."}
             </p>
           )}
-          {busy && <output className="block">Saving artifact…</output>}
+          {busy && <output className="block">
+            {busy === "save" ? "Saving artifact…" : "Checking dashboard version…"}
+          </output>}
+          {notice && <output className="block">{notice}</output>}
           <div className="flex flex-wrap gap-2">
             {parsed && !conflict && (
-              <Button disabled={busy} aria-describedby={draft.remove ? message : undefined} onClick={save}>
+              <Button disabled={!!busy} aria-describedby={draft.remove ? message : undefined} onClick={save}>
                 {draft.remove ? "Confirm deletion" : "Save artifact"}
               </Button>
             )}
+            {(conflict || failure === "unavailable") && (
+              <Button disabled={!!busy} onClick={checkVersion}>Check saved version</Button>
+            )}
             <Button
               ref={draft.remove ? (node) => node?.focus() : undefined}
-              disabled={busy}
+              disabled={!!busy}
               onClick={finish}
             >
               Cancel
             </Button>
+            {parsed && !draft.remove && (
+              <Button aria-expanded={preview === parsed.view}
+                onClick={() => display(preview === parsed.view ? undefined : parsed.view)}>
+                {preview === parsed.view ? "Hide preview" : "Preview artifact"}
+              </Button>
+            )}
           </div>
         </>
+      )}
+      {preview && (!draft || parsed?.view === preview) && (
+        <Preview key={preview + attempt} view={preview} retry={() => retry(attempt + 1)} />
       )}
     </details>
   );

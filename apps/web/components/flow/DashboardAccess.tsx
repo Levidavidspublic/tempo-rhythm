@@ -16,7 +16,7 @@ export function DashboardAccess(props: Props) {
   const { board } = props;
   return (
     <>
-      {libraryOn && board && <ArtifactEditor key={board.version} board={board} />}
+      {libraryOn && board && <ArtifactEditor key={board.id} board={board} />}
       <AgentAccess {...props} />
     </>
   );
@@ -65,6 +65,12 @@ function AgentAccess({ board, boards }: Props) {
   return (
     <details
       ref={panel}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
       onToggle={(e) => {
         if (e.currentTarget.open) void request("access");
         else {
