@@ -272,6 +272,7 @@ export async function betaProxy(
 
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
+    (reading && pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1") ||
     (reading && betaRoute(pathname)) ||
     (method === "POST" && BETA_API_POSTS.has(pathname)) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
@@ -290,6 +291,8 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (request.nextUrl.pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS !== "1")
+    return publicSurfaceResponse(request, { action: "not-found" });
   const surface = requestSurface(request.headers, request.nextUrl.hostname);
   if (surface === "invite-beta") return betaProxy(request);
   const pathname = request.nextUrl.pathname;

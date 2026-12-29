@@ -29,6 +29,7 @@ import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
 import { Drafts, openDrafts } from "./Pages";
+import { WelcomeDoor } from "../parts/welcome/Door";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
 import { type Answer, Button, Context, type Device, Missing, type View } from "./ui";
@@ -543,6 +544,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
               {data || full ? (
                 <Context.Provider value={view}>
                   <Drafts.Provider value={drafts}>
+                    {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro && <WelcomeDoor busy={busy} today={screen === "today"} />}
                     {/* More and Find also portal here. A pending page read only locks Coach. */}
                     <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={!data || busy}>
                       {!valid ? (

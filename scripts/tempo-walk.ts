@@ -19,6 +19,7 @@ import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -104,6 +105,9 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_PART_WELCOME: process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_EXPLAINERS: process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_GAMES: process.env.NEXT_PUBLIC_TEMPO_PART_GAMES ?? "0",
 	PATH: process.env.PATH,
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
@@ -744,6 +748,11 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
 		await expect(page.locator(".tf [role=alert]")).toHaveCount(0);
 	}
+	async function pauseGuide() {
+		const guide = page.locator("[data-welcome] dialog");
+		await guide.getByRole("button", { name: "Later", exact: true }).click();
+		await expect(guide).toBeHidden();
+	}
 	async function flow(path: string) {
 		await open(path);
 		await ready();
@@ -779,6 +788,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			await submit(page, await request(page, tester));
 			await firstUse(page);
 			await ready();
+			// A second person on this browser can have their own unpaused first visit.
+			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && await page.locator(".tf[data-screen=today]").count()) {
+				const guide = page.locator("[data-welcome] dialog");
+				await guide.waitFor({ state: "attached" });
+				if (await guide.locator("#welcome-title").count()) await pauseGuide();
+			}
 		},
 		flow,
 		navigate,
@@ -911,7 +926,8 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		async () => {
 			await page.locator(".tf input[name=name]").fill("Walk");
 			await button("Start my day").click();
-			await page.locator("[data-screen=today] fieldset").waitFor();
+			await page.locator("[data-screen=today] .content > fieldset").waitFor();
+			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1") await pauseGuide();
 		},
 		"login",
 	);
