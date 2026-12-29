@@ -103,8 +103,13 @@ begin
  wall:=to_timestamp(stamp/1000.0) at time zone s.timezone;
  if op='add' then
   if (a->>'due')::bigint<=stamp or a->>'due' is null then return '{"error":"validation"}'; end if;
-  insert into public.part_reminders(user_id,step,due,channel,follow,changed)
-   values(u,a->>'step',(a->>'due')::bigint,a->>'channel',a->>'follow',stamp);
+  -- The settings row above serializes retries from the same account.
+  update public.part_reminders set channel=a->>'channel',follow=a->>'follow',changed=stamp
+   where user_id=u and due=(a->>'due')::bigint and btrim(step)=btrim(a->>'step') and state='waiting';
+  if not found then
+   insert into public.part_reminders(user_id,step,due,channel,follow,changed)
+    values(u,a->>'step',(a->>'due')::bigint,a->>'channel',a->>'follow',stamp);
+  end if;
   if a->>'channel'='mail' then insert into public.part_reminder_mail(user_id) values(u) on conflict do nothing; end if;
  elsif op in ('done','later','undo') then
   select * into r from public.part_reminders where user_id=u and id=(a->>'id')::uuid for update;

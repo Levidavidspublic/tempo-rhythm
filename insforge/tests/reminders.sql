@@ -20,6 +20,8 @@ begin
  insert into outreach_settings(user_id,timezone,max_per_day,created_at,updated_at) values(u,'UTC',1,t,t),(b,'UTC',1,t,t);
  perform flow_reminders(u,'add',jsonb_build_object('step','Find the pencil','channel','mail','follow','once','due',t));
  perform flow_reminders(u,'add',jsonb_build_object('step','Open the book','channel','app','follow','stop','due',t));
+ assert jsonb_array_length(flow_reminders(u,'add',jsonb_build_object('step','Open the book','channel','app','follow','stop','due',t))->'items')=2;
+ assert (select count(*)=2 from part_reminders where user_id=u), 'repeated save';
  select id into i from part_reminders where user_id=u limit 1;
  assert flow_reminders(b,'done',jsonb_build_object('id',i))->>'error'='missing';
  assert flow_reminders(b,'list','{}')->'items'='[]'::jsonb;

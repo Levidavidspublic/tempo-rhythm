@@ -1,4 +1,9 @@
--- Run only against an empty, disposable database before applying the migration.
+-- Disposable Postgres only. Exercise the installed schema and the standalone round trip.
+begin;
+\if :{?owner_id}
+update auth.users set email_verified=true where id in (:'owner_id',:'other_id');
+update public.account_gate set approval_status='approved',is_active=true where user_id in (:'owner_id',:'other_id');
+\else
 create role anon;
 create role authenticated;
 create schema auth;
@@ -9,9 +14,10 @@ insert into public.account_gate select id,'approved',true,null from auth.users;
 \ir ../migrations/20261231090000_workshop.sql
 \ir ../undo/workshop.sql
 \ir ../migrations/20261231090000_workshop.sql
+\endif
 do $$
 declare
- a uuid := (select id from auth.users limit 1);
+ a uuid := (select id from auth.users where email_verified limit 1);
  b uuid := (select id from auth.users where id<>a);
  p jsonb := flow_workshop(a,'save','{"version":0,"sheet":{"title":"Trip"}}');
  key jsonb := jsonb_build_object('id',p->>'id');
@@ -31,3 +37,4 @@ begin
  delete from auth.users where id=a;
  assert not exists(select from workshop_pages) and not exists(select from workshop_links);
 end $$;
+rollback;
