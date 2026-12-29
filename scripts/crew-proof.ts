@@ -105,7 +105,12 @@ try {
  create table account_gate(user_id uuid,approval_status text,is_active boolean,deleted_at bigint,legacy_convex_id text);
  insert into auth.users values('${user}',true),('${other}',true);
  insert into account_gate select id,'approved',true,null,null from auth.users;` +
-      readFileSync("insforge/migrations/20261228180000_crew.sql", "utf8"),
+      [
+        "20261230140000_crew",
+        "20261230140100_crew-history",
+        "20261230140200_crew-recipients",
+        "20261230140300_crew-allowlist",
+      ].map(step => readFileSync(`insforge/migrations/${step}.sql`, "utf8")).join("\n"),
   );
   const a = await register("Pine"),
     b = await register("Ink"),

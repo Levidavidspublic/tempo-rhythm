@@ -15,6 +15,7 @@ for (const [step, functions] of Object.entries({
   test(`${step} has a migration, rollback and SQL exercise for each entry point`, () => {
     const matches = migrations.filter((file) => file.endsWith(`_${step}.sql`));
     expect(matches).toHaveLength(1);
+    expect(Number(matches[0].split("_")[0])).toBeGreaterThan(20261230130000);
     const migration = read("migrations/" + matches[0]);
     const undo = read(`undo/${step}.sql`);
     const fixture = read(`tests/${step}.sql`);
