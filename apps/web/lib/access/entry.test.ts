@@ -5,6 +5,7 @@ import { owner, connect } from "../server/ops/connect";
 import { GONE_HEADER } from "./client";
 import { allowed, limits } from "./attempts";
 import { startSession } from "./renew";
+import { handoff } from "./handoff";
 
 const origin = "https://local.example.invalid";
 const user = { id: "local", email: "local@example.invalid", emailVerified: true };
@@ -282,4 +283,22 @@ test("an outage denies access without rotating, while revocation ends the sessio
     expect(denied.status).toBe(403);
     expect(denied.headers.get("x-tempo-session-ended")).toBe("1");
     expect(denied.cookies.getAll()).toHaveLength(0);
+  }));
+
+test("a replacement process can deliver a lost rotation only for the original session", () =>
+  afterAccessExpires(async () => {
+    const rows = new Map<string, string>();
+    const db = async (_name: string, a: Record<string, unknown>) => {
+      if (typeof a.v === "string") rows.set(String(a.k), a.v);
+      return { sealed: rows.get(String(a.k)) };
+    };
+    const previous = crypto.randomUUID();
+    const reply = { accessToken: crypto.randomUUID(), refreshToken: crypto.randomUUID() };
+    await handoff(previous, db).save(user.id, reply);
+    const stored = JSON.stringify([...rows]);
+    for (const value of [previous, reply.accessToken, reply.refreshToken])
+      expect(stored.includes(value)).toBe(false);
+    const restarted = handoff(previous, db);
+    expect(await restarted.read()).toEqual(reply);
+    expect(await handoff(crypto.randomUUID(), db).read()).toBeNull();
   }));
