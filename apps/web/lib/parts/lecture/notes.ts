@@ -1,4 +1,4 @@
-export type Line = { at: number; text: string; mark?: boolean; yes?: boolean; sensitive?: boolean };
+export type Line = { at: number; text: string; mark?: boolean; draft?: boolean; yes?: boolean; sensitive?: boolean };
 export type Row = Line & { id: number };
 
 export function clock(seconds: number) {
@@ -8,6 +8,17 @@ export function clock(seconds: number) {
 
 export function recent(lines: Line[], now: number) {
   return lines.filter(l => !l.mark && l.at >= now - 120 && l.at <= now).slice(-3);
+}
+
+export function catchUp(lines: Line[], now: number) {
+  const window = lines.filter(l => !l.mark && l.at >= now - 120 && l.at <= now);
+  if (window.length <= 3) return window;
+  const groups: Line[] = [];
+  for (let i = 0; i < 3; i++) {
+    const part = window.slice(Math.floor(i * window.length / 3), Math.floor((i + 1) * window.length / 3));
+    groups.push({ at: part[0].at, text: part.map(l => l.text).join(" ") });
+  }
+  return groups;
 }
 
 // A bounded extractive example. Keep the original words, even for proposed tasks.

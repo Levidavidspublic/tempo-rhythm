@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clock, exampleNotes, recent } from "../../apps/web/lib/parts/lecture/notes";
+import { catchUp, clock, exampleNotes, recent } from "../../apps/web/lib/parts/lecture/notes";
 import { listen } from "../../apps/web/lib/parts/lecture/listen";
 
 test("two minutes include the boundary, exclude marks and never exceed three lines", () => {
@@ -44,4 +44,11 @@ test("a recognizer without local mode never starts", async () => {
     if (original) Object.defineProperty(globalThis, "window", original);
     else Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("catch-up covers the full window in three chronological groups", () => {
+  const lines = Array.from({ length: 14 }, (_, i) => ({ at: i * 10, text: String(i) }));
+  const groups = catchUp([...lines, { mark: true, at: 100, text: "" }], 130);
+  expect(groups).toHaveLength(3);
+  expect(groups.map(g => g.text).join(" ")).toBe(lines.slice(1).map(l => l.text).join(" "));
 });

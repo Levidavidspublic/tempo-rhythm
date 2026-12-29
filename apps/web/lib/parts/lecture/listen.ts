@@ -66,7 +66,7 @@ export async function listen(lang: string, keep: boolean, hear: (event: SpeechEv
     active = false;
     if (stopped) resolveEnd();
     if (!stopped) timer = window.setTimeout(() => {
-      try { speech.start(); active = true; }
+      try { hear({ kind: "speechStarted" }); speech.start(); active = true; }
       catch { finish("Listening stopped. You can start again."); }
     }, 100);
   };

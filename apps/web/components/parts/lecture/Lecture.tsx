@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate, type Warning } from "../../coach-crisis/Help";
 import { listen } from "../../../lib/parts/lecture/listen";
-import { clock, recent, type Line } from "../../../lib/parts/lecture/notes";
+import { clock, catchUp, recent, type Line } from "../../../lib/parts/lecture/notes";
 import { openBook, type Book } from "../../../lib/parts/lecture/store";
 import "./lecture.css";
 
@@ -17,7 +17,7 @@ export default function Lecture({ owner }: { owner: string }) {
   const [message, say] = useState("");
   const [live, setLive] = useState(false);
   const [busy, wait] = useState(false);
-  const [preview, draft] = useState("");
+  const important = useRef<HTMLButtonElement>(null);
   const [lines, display] = useState<Line[]>([]);
   const [catchup, recap] = useState<Line[]>();
   const [marker, mark] = useState<number>();
@@ -36,7 +36,18 @@ export default function Lecture({ owner }: { owner: string }) {
     let connection: Book | undefined;
     function leave() { controller.current?.abort(); setLive(false); }
     window.addEventListener("pagehide", leave);
-    void openBook(owner).then(async db => {
+    void openBook(owner, deleted => {
+      if (closed) return;
+      leave();
+      ready(undefined);
+      list([]);
+      if (deleted) {
+        display([]);
+        show(undefined);
+        play("");
+      }
+      failure();
+    }).then(async db => {
       if (closed) return db.close();
       connection = db;
       list(await db.list());
@@ -49,6 +60,7 @@ export default function Lecture({ owner }: { owner: string }) {
       window.removeEventListener("pagehide", leave);
     };
   }, [owner, failure]);
+  useEffect(() => { if (live) important.current?.focus(); }, [live]);
   useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); }, [audio]);
 
   async function read(id: number, page = 0) {
@@ -67,7 +79,7 @@ export default function Lecture({ owner }: { owner: string }) {
     wait(true);
     say("");
     display([]);
-    draft("");
+    let pending = false;
     recap(undefined);
     mark(undefined);
     const earlier: string[] = [];
@@ -82,20 +94,27 @@ export default function Lecture({ owner }: { owner: string }) {
       list(await book.list());
       started.current = Date.now();
       const listener = await listen(String(data.get("language")), data.has("sound"), event => {
-        if (controller.current !== run || !event || event.kind === "speechStarted") return;
+        if (controller.current !== run || !event) return;
+        if (event.kind === "speechStarted") {
+          pending = false;
+          return;
+        }
         const { text } = event;
         const alert = gate.read(text, earlier, earlier.at(-1));
+        const replace = pending;
+        pending = event.kind === "interim";
+        const line = { at: elapsed(), text, sensitive: !!alert, draft: pending };
+        const saved = replace ? book.replaceDraft(id, line) : book.append(id, line);
+        void saved.catch(() => stop("Could not save the last words. Keep this page open and copy them."));
+        display(prev => [...(replace ? prev.slice(0, -1) : prev).filter(l => l.at >= line.at - 120), line]);
+        if (!pending) {
+          earlier.push(text);
+          if (earlier.length > 3) earlier.shift();
+        }
         if (alert) {
           warn(alert);
           stop("");
         }
-        if (event.kind === "interim") return draft(text);
-        draft("");
-        earlier.push(text);
-        if (earlier.length > 3) earlier.shift();
-        const line = { at: elapsed(), text, sensitive: !!alert };
-        display(prev => [...prev.slice(-2), line]);
-        void book.append(id, line).catch(() => stop("Could not save the last words. Keep this page open and copy them."));
       }, blob => book.audio(id, blob), stop, run.signal);
       drained.current = listener.done;
       setLive(!run.signal.aborted);
@@ -123,18 +142,18 @@ export default function Lecture({ owner }: { owner: string }) {
   };
   return <section className="lecture" aria-label="Listen to a lesson">
     {warning ? <Help hint={warning.hint} close={() => {
-      gate.close(warning); warn(undefined); display([]); draft("");
+      gate.close(warning); warn(undefined);
     }} /> : <>
       <h2>{live ? "Listening" : review ? "Lesson notes" : "Listen to a lesson"}</h2>
       {message && <p role="alert">{message}</p>}
       {live ? <>
         <div aria-live="polite" aria-relevant="additions">{lines.slice(-1).map(l =>
           <p key={l.at + l.text} dir="auto"><bdi>{clock(l.at)}</bdi> · {l.text}</p>)}</div>
-        <p dir="auto">{preview || (!lines.length && "Words will appear here.")}</p>
-        <button type="button" className="ink" onClick={flag}>That was important</button>
+        {!lines.length && <p>Words will appear here.</p>}
+        <button ref={important} type="button" className="ink" onClick={flag}>That was important</button>
         {marker && <p><output>Marked.</output> <button type="button" onClick={() =>
           void book?.undo(marker).then(() => mark(undefined)).catch(failure)}>Undo mark</button></p>}
-        <button type="button" onClick={() => recap(recent(lines, elapsed()))}>I was away for a moment</button>
+        <button type="button" onClick={() => recap(catchUp(lines, elapsed()))}>I was away for a moment</button>
         {catchup && <div aria-live="polite"><h3>Last two minutes</h3>
           {catchup.length ? catchup.map(l => <p dir="auto" key={l.at + l.text}>{l.text}</p>) : "No words yet."}</div>}
         <button type="button" disabled={busy} onClick={finish}>{busy ? "Saving…" : "Stop and see notes"}</button>
@@ -159,7 +178,7 @@ export default function Lecture({ owner }: { owner: string }) {
           <button type="button" onClick={() => void book?.sound(review.lesson).then(blob =>
             blob ? play(URL.createObjectURL(blob)) : say("No sound saved for this lesson.")).catch(failure)}>Check for saved sound</button>}
       </> : <>
-        {message && lines.map(l => <p key={l.at + l.text} dir="auto">{l.text}</p>)}
+        {message && recent(lines, lines.at(-1)?.at ?? 0).map(l => <p key={l.at + l.text} dir="auto">{l.text}</p>)}
         <form onSubmit={e => { e.preventDefault(); void start(new FormData(e.currentTarget)); e.currentTarget.reset(); }}>
           <p>Everyone must agree before you record.</p>
           <label><input required name="agree" type="checkbox" /> Yes, everyone agrees</label>

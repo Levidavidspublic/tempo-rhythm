@@ -7,7 +7,7 @@ function result<T>(r: IDBRequest<T>): Promise<T> {
   });
 }
 
-export async function openBook(owner: string) {
+export async function openBook(owner: string, lost: (deleted: boolean) => void) {
   if (!owner) throw Error("Sign in first");
   const request = indexedDB.open("tempo:lecture:" + owner, 1);
   request.onupgradeneeded = () => {
@@ -18,7 +18,12 @@ export async function openBook(owner: string) {
     }
   };
   const db = await result(request);
-  function save(name: string, value: unknown, key?: number) {
+  db.onclose = () => lost(false);
+  db.onversionchange = event => {
+    db.close();
+    lost(event.newVersion === null);
+  };
+  async function save(name: string, value: unknown, key?: number) {
     const tx = db.transaction(name, "readwrite", { durability: "strict" });
     const write = tx.objectStore(name).put(value, key);
     return new Promise<number>((resolve, reject) => {
@@ -38,6 +43,22 @@ export async function openBook(owner: string) {
       return keys.map((id, i) => ({ id: Number(id), date: Number(dates[i]) })).reverse();
     },
     append: (lesson: number, line: Line) => save("text", { ...line, lesson }),
+    // Queue the transaction immediately, even when the previous draft is still committing.
+    async replaceDraft(lesson: number, line: Line) {
+      const tx = db.transaction("text", "readwrite", { durability: "strict" });
+      const store = tx.objectStore("text");
+      const cursor = store.index("lesson").openCursor(lesson, "prev");
+      return new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        cursor.onsuccess = () => {
+          const item = cursor.result;
+          if (item?.value.mark) return item.continue();
+          if (item?.value.draft) item.update({ ...line, lesson });
+          else store.add({ ...line, lesson });
+        };
+      });
+    },
     audio: (lesson: number, blob: Blob) => save("sound", { lesson, blob }),
     async sound(lesson: number) {
       const keys = await result(index("sound").getAllKeys(lesson));
