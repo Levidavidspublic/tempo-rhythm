@@ -16,7 +16,7 @@ async function filtered({ rows, user, flow, page }: AreaWalk, name: string) {
   return visible.id;
 }
 
-export const domainSteps: AreaStep[] = [
+const enabledSteps: AreaStep[] = [
   {
     name: "Search and local task preview put help first and retain the query",
     async run({ rows, user, flow, page }) {
@@ -133,3 +133,31 @@ export const domainSteps: AreaStep[] = [
     },
   },
 ];
+
+const disabledSteps: AreaStep[] = [
+  {
+    name: "off keeps Search and Today unchanged",
+    async run({ page, flow, rows, user, button }) {
+      await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at,do_on)
+        values (${user.id},'Fold the cranes','todo','low',1,1,current_date-3)`;
+      await flow("search");
+      await page.getByPlaceholder("Find a task or page").fill("Fold the cranes");
+      await expect(page.getByText("Fold the cranes").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Matches", exact: true })).toBeVisible();
+      await expect(page.locator("section.knowledge")).toHaveCount(0);
+      await expect(page.getByText("Explore related tasks and pages", { exact: true })).toHaveCount(0);
+      await flow("today");
+      await expect(page.getByLabel("Domain", { exact: true })).toHaveCount(0);
+      await button("Left over from before").click();
+      const copy = await page.getByText(/Start fresh clears/).innerText();
+      const sent = page.waitForRequest((r) => r.method() === "POST" && r.postData()?.includes("start_fresh") === true);
+      await button("Start fresh").click();
+      expect({ copy, fields: Object.keys((await sent).postDataJSON()).sort() }).toEqual({
+        copy: "Start fresh clears past planned days. Deadlines stay. You can undo for five minutes.",
+        fields: ["date", "op"],
+      });
+    },
+  },
+];
+
+export const domainSteps = process.env.NEXT_PUBLIC_DOMAINS === "on" ? enabledSteps : disabledSteps;
