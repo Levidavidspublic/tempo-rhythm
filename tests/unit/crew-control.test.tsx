@@ -251,3 +251,104 @@ test("keyboard and accessibility tree expose project history, review and refresh
     await browser.close();
   }
 }, 30000);
+
+test("keyboard users can page, read exact project materials and withdraw a proposal permission", async () => {
+  const script = await controlBundle(true);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+    const file = "  Pine\n<em>Oak</em>  ";
+    const instructions = "  Keep line breaks\n  ";
+    let allowed = true;
+    const calls: unknown[] = [];
+    await page.route("**/*", (route) => {
+      const req = route.request();
+      if (req.url() === "http://127.0.0.1/")
+        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      expect(req.headers()["x-tempo-journal"]).toBe("1");
+      const { command } = req.postDataJSON();
+      calls.push(command);
+      if (command.op === "restrict") {
+        allowed = false;
+        return route.fulfill({ json: { restricted: true } });
+      }
+      return route.fulfill({ json: {
+        agents: [{ id: "ink", name: "Ink", delegate: allowed }],
+        before: command.before ? null : "new",
+        events: [],
+        tasks: [{
+          id: command.before ? "old" : "new", worker: "ink", state: "working",
+          created: "2026-01-02T10:00:00Z", due: "2026-01-03T10:00:00Z",
+          brief: { goal: "Count", deliverable: command.before ? "Archive" : "Inventory", file, instructions, cents: 0 },
+        }],
+      } });
+    });
+    await page.goto("http://127.0.0.1/");
+    await page.addScriptTag({ content: script });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.getByText("Agent conversations by project").press("Enter");
+    await button("Older jobs").press("Space");
+    const archive = page.getByRole("article", { name: "Archive" });
+    await archive.waitFor();
+    expect(await page.getByRole("status").evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await archive.locator("time").count()).toBe(2);
+    await page.getByText("Project materials for Archive").press("Enter");
+    expect((await archive.locator("p").allTextContents()).slice(-2)).toEqual([instructions, file]);
+    expect(await archive.locator("em").count()).toBe(0);
+    const stage = page.getByRole("combobox", { name: "Show stage" });
+    await stage.press("ArrowDown");
+    await page.getByText("No matching conversations on this page.").waitFor();
+    await stage.press("ArrowUp");
+    await button("Newer jobs").press("Enter");
+    await page.getByRole("article", { name: "Inventory" }).waitFor();
+    await page.getByText("Agents allowed to propose handoffs (1)").press("Enter");
+    const remove = button("Remove permission for Ink");
+    await remove.press("Space");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    expect(await remove.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(allowed).toBe(true);
+    await remove.press("Space");
+    await button("Confirm removal for Ink").press("Enter");
+    await page.getByText("Agents allowed to propose handoffs (0)").waitFor();
+    expect(await page.getByRole("status").textContent()).toContain("Handoff permission removed");
+    expect(calls).toEqual([{ op: "list" }, { op: "list", before: "new" }, { op: "list" },
+      { op: "restrict", id: "ink" }, { op: "list" }]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+test("the journal rejects agent credentials, cross-site calls and missing owner sessions", async () => {
+  const { NextRequest } = await import("../../apps/web/node_modules/next/server");
+  const { POST } = await import("../../apps/web/app/api/connect/[action]/route");
+  const previous = process.env.NEXT_PUBLIC_TEMPO_CREW;
+  const call = (extra: Record<string, string>) => POST(
+    new NextRequest("https://garden.example.invalid/api/connect/agents", {
+      method: "POST",
+      headers: {
+        "x-tempo-session": "1",
+        "x-tempo-journal": "1",
+        "content-type": "application/json",
+        ...extra,
+      },
+      body: JSON.stringify({ op: "crew", command: { op: "restrict", id: crypto.randomUUID() } }),
+    }),
+    { params: Promise.resolve({ action: "agents" }) },
+  );
+  try {
+    process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
+    for (const extra of [{ authorization: "Bearer" }, { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "same-site" }, { "x-tempo-session": "" }, {}] as Record<string, string>[]) {
+      const response = await call(extra);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(await response.json()).toEqual({});
+    }
+    process.env.NEXT_PUBLIC_TEMPO_CREW = "0";
+    expect((await call({})).status).toBe(404);
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_TEMPO_CREW;
+    else process.env.NEXT_PUBLIC_TEMPO_CREW = previous;
+  }
+});

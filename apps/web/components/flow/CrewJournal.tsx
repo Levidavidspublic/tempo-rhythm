@@ -7,11 +7,15 @@ type Job = {
   sender?: string;
   worker: string;
   state: string;
-  brief: { project?: string; goal: string; deliverable: string; cents: number };
+  brief: { project?: string; goal: string; deliverable: string; cents: number; instructions?: string; file?: string; daily?: boolean };
+  created?: string;
+  due?: string;
+  parentTitle?: string;
   answer?: string;
 };
 type Board = {
-  agents: { id: string; name: string }[];
+  before?: string;
+  agents: { id: string; name: string; delegate?: boolean }[];
   tasks: Job[];
   events: { seq: number; task?: string; at: string; actor?: string; action: string }[];
 };
@@ -44,29 +48,60 @@ export function CrewJournal() {
   );
 }
 
+function Stamp({ at }: { at: string }) {
+  return (
+    <time dateTime={at}>
+      {new Date(at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}
+    </time>
+  );
+}
+
 function History() {
   const pending = useRef<AbortController | null>(null);
   const [board, setBoard] = useState<Board>();
   const [error, setError] = useState(false);
   const [project, select] = useState("");
-  const load = useCallback(async () => {
+  const [phase, filter] = useState("");
+  const [pages, setPages] = useState<string[]>([]);
+  const [confirm, setConfirm] = useState("");
+  const [notice, setNotice] = useState("");
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const status = useRef<HTMLOutputElement>(null);
+  const load = useCallback(async (trail: string[] = [], restrict?: string, focus = false) => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     setBoard(undefined);
     setError(false);
-    try {
+    setConfirm("");
+    setNotice("");
+    if (focus) status.current?.focus();
+    async function send(command: object) {
       const response = await fetch("/api/connect/agents", {
         method: "POST",
         cache: "no-store",
         signal: controller.signal,
-        headers: { "X-Tempo-Session": "1", "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "crew", command: { op: "list" } }),
+        headers: {
+          "X-Tempo-Session": "1",
+          "X-Tempo-Journal": "1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ op: "crew", command }),
       });
       if (!response.ok) throw Error();
-      const data: Board = await response.json();
+      return response.json();
+    }
+    try {
+      if (restrict) {
+        const result = await send({ op: "restrict", id: restrict });
+        if (controller.signal.aborted) return;
+        if (!result.restricted) throw Error();
+        setNotice("Handoff permission removed. Existing jobs are unchanged.");
+      }
+      const data: Board = await send({ op: "list", before: trail.at(-1) });
       if (controller.signal.aborted) return;
       setBoard(data);
+      setPages(trail);
       select((old) => (data.tasks.some((job: Job) => job.brief.project === old) ? old : ""));
     } catch {
       if (!controller.signal.aborted) setError(true);
@@ -77,7 +112,10 @@ function History() {
     return () => pending.current?.abort();
   }, [load]);
 
-  const jobs = board?.tasks.filter((job) => !project || job.brief.project === project) ?? [];
+  const jobs = board?.tasks.filter((job) =>
+    (!project || job.brief.project === project) && (!phase || job.state === phase)
+  ) ?? [];
+  const delegates = board?.agents.filter((agent) => agent.delegate) ?? [];
   const projects = new Set(board?.tasks.map((job) => job.brief.project).filter(Boolean));
   const actor = (id?: string) =>
     id ? (board?.agents.find((agent) => agent.id === id)?.name ?? "Disconnected agent") : "You";
@@ -86,14 +124,14 @@ function History() {
     <div className="stack">
       <div className="self-tools" style={{ marginTop: "0.75rem" }}>
         <To screen="agentMap">Open agent controls</To>
-        <Button onClick={load}>Refresh history</Button>
+        <Button onClick={() => load()}>Refresh history</Button>
       </div>
-      {error && <p role="alert">Couldn’t load your conversations. Try refreshing history.</p>}
+      {error && <p role="alert">Couldn’t load your conversations. Try refreshing history. Check permissions before retrying a change.</p>}
       {board && projects.size > 0 && (
         <label>
           Show project
           <select
-            style={{ maxWidth: "100%", display: "block" }}
+            style={{ maxWidth: "100%", display: "block", minHeight: 44 }}
             value={project}
             onChange={(e) => select(e.target.value)}
           >
@@ -110,16 +148,68 @@ function History() {
           </select>
         </label>
       )}
-      <output style={{ fontSize: "1.125rem", lineHeight: 1.5 }}>
+      {board && (
+        <label>
+          Show stage
+          <select
+            style={{ maxWidth: "100%", display: "block", minHeight: 44 }}
+            value={phase}
+            onChange={(e) => filter(e.target.value)}
+          >
+            <option value="">All stages</option>
+            {Object.entries(stage).map(([key, title]) => (
+              <option key={key} value={key}>{title}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <output ref={status} tabIndex={-1} aria-atomic="true" style={{ fontSize: "1.125rem", lineHeight: 1.5 }}>
+        {notice && <span>{notice} </span>}
+        {board && (pages.length > 0 || board.before) && (
+          <span>Page {pages.length + 1}. Filters apply to this page. </span>
+        )}
         {board
           ? jobs.length
-            ? `${jobs.length} recent · ${reviews.length} awaiting your review`
-            : "No recent conversations."
+            ? `${jobs.length} ${pages.length ? "older" : "recent"} · ${reviews.length} awaiting your review`
+            : board.tasks.length ? "No matching conversations on this page." : "No recent conversations."
           : error
             ? ""
             : "Loading conversations…"}
       </output>
-      {jobs.map(({ id, sender, worker, state, brief, answer }) => (
+      {board && (
+        <>
+          <div className="self-tools">
+            {pages.length > 0 && (
+              <Button onClick={() => load(pages.slice(0, -1), undefined, true)}>Newer jobs</Button>
+            )}
+            {board.before && (
+              <Button onClick={() => board.before && load([...pages, board.before], undefined, true)}>
+                Older jobs
+              </Button>
+            )}
+          </div>
+          <details onToggle={(e) => { if (!e.currentTarget.open) setConfirm(""); }}>
+            <summary>Agents allowed to propose handoffs ({delegates.length})</summary>
+            <p>Every proposal still needs your approval. Removing permission keeps existing jobs and connections.</p>
+            {delegates.map(({ id, name }) => (
+              <div key={id} className="self-tools">
+                <strong dir="auto">{name}</strong>
+                <Button aria-expanded={confirm === id} onClick={(e) => {
+                  trigger.current = e.currentTarget;
+                  setConfirm(confirm === id ? "" : id);
+                }}>Remove permission for {name}</Button>
+                {confirm === id && (
+                  <>
+                    <Button onClick={() => { setConfirm(""); trigger.current?.focus(); }}>Keep permission</Button>
+                    <Button onClick={() => load(pages, id, true)}>Confirm removal for {name}</Button>
+                  </>
+                )}
+              </div>
+            ))}
+          </details>
+        </>
+      )}
+      {jobs.map(({ id, sender, worker, state, brief, answer, created, due, parentTitle }) => (
         <article
           key={id}
           aria-labelledby={"crew-" + id}
@@ -144,7 +234,22 @@ function History() {
           <strong>
             <bdi>{actor(sender)}</bdi> to <bdi>{actor(worker)}</bdi>
           </strong>
+          {parentTitle && <span>Part of <bdi>{parentTitle}</bdi></span>}
           <p dir="auto">{brief.goal}</p>
+          {(created || due) && (
+            <span style={{ fontSize: "1.125rem", lineHeight: 1.5 }}>
+              {created && <>Created <Stamp at={created} /> </>}
+              {due && <>· Due <Stamp at={due} /></>}
+              {brief.daily && " · Daily brief"}
+            </span>
+          )}
+          {(brief.instructions || brief.file) && (
+            <details>
+              <summary>Project materials for <bdi>{brief.deliverable}</bdi></summary>
+              {brief.instructions && <><strong>Instructions</strong><p dir="auto">{brief.instructions}</p></>}
+              {brief.file && <><strong>File text</strong><p dir="auto">{brief.file}</p></>}
+            </details>
+          )}
           {answer && (
             <>
               <strong>
@@ -159,9 +264,7 @@ function History() {
               .reverse()
               .map(({ seq, at, action, actor: by }) => (
                 <li key={seq}>
-                  <time dateTime={at}>
-                    {new Date(at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}
-                  </time>
+                  <Stamp at={at} />
                   {" · "}
                   <bdi>
                     {action === "scheduled" || action === "expired" ? "Tempo" : actor(by)}
