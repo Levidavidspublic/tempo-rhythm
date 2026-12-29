@@ -277,6 +277,10 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       });
     }
     await reopen();
+    for (const label of ["Tasks done", "Habit check-ins", "Pages edited", "Focus minutes"]) {
+      const metric = page.locator(".stats section").filter({ hasText: label });
+      expect(await metric.locator("strong").isVisible()).toBe(true);
+    }
     const warned = () => page.evaluate(() =>
       !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
     await button("Edit").click();

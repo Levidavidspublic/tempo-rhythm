@@ -762,7 +762,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
           }}
         />
       )}
-      <details>
+      <details open>
         <summary>{w.stats}</summary>
         {children}
       </details>
