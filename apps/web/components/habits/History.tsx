@@ -6,8 +6,8 @@ const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "
 type Props = { habit: Habit; day: string; rest?: ReadonlySet<string> };
 
 function Day({ habit, day, label, rest }: Props & { label?: boolean }) {
-  const resting = rest?.has(day);
-  const entry = resting ? undefined : habit.history[day];
+  const entry = habit.history[day];
+  const resting = rest?.has(day) && !entry?.done && !entry?.count;
   const state = resting ? "Rest" : entry?.done ? "Done" : entry?.count ? `${entry.count} ${unitLabel(habit.unit,entry.count)}` : "Open";
   const date = new Date(day);
   return (
@@ -23,7 +23,7 @@ function Day({ habit, day, label, rest }: Props & { label?: boolean }) {
 
 export function Progress({ habit, day, rest }: Props) {
   const days = Array.from({ length: 28 }, (_, i) => shift(day, i - 27));
-  const active = days.filter(date => !rest?.has(date));
+  const active = days.filter(date => habit.history[date]?.done || !rest?.has(date));
   const count = active.filter(date => habit.history[date]?.done).length;
   return (
     <div className="habit-progress">
@@ -37,7 +37,7 @@ export function Progress({ habit, day, rest }: Props) {
 
 export function Week({ habit, day, rest, start }: Props & { start: number }) {
   const days = Array.from({ length: 7 }, (_, i) => shift(week(day, start), i));
-  const active = days.filter(date => !rest?.has(date));
+  const active = days.filter(date => habit.history[date]?.done || !rest?.has(date));
   const count = active.filter(date => habit.history[date]?.done).length;
   return (
     <div>

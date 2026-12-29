@@ -1,5 +1,5 @@
 import { useQuiet } from "@/lib/quiet-store";
-import { restDays, rests, workDay } from "@/lib/quiet";
+import { bands, restDays, workDay } from "@/lib/quiet";
 import { Button as DayButton } from "@/components/ui/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -93,7 +93,7 @@ function Detail({ habit, data, record, simple, touch, choose }: {
             <span className="habit-day" key={date}>{new Date(date).toLocaleDateString("en-GB", { weekday:"short", timeZone:"UTC" })}</span>)}
 
           {Array.from({ length: 42 }, (_, i) => shift(data.day, i - 41)).map(date => {
-            if (rest.has(date)) return <span role="img" key={date} title={dayWords(date) + " · Rest"} aria-label={date + " Rest"}>–</span>;
+            if (rest.has(date) && !habit.history[date]?.count && !habit.history[date]?.done) return <span role="img" key={date} title={dayWords(date) + " · Rest"} aria-label={date + " Rest"}>–</span>;
             const entry = habit.history[date];
             const past = date !== data.day;
             const confirm = needsCheck(habit, date);
@@ -362,7 +362,11 @@ export function Habits() {
   const { mock, uid, cal } = flow;
   const { settings } = useQuiet(flow);
   const day = cal && settings.edge !== "00:00" ? workDay(cal, Date.now(), settings.edge) : flow.day;
-  if (cal && rests(settings, day, cal)) return <p className="text-[17px]">Habits rest today. Your progress stays as it is.</p>;
-  return mock ? <Practice /> : <JournalScreen key={uid + day} />;
+  const now = Date.now();
+  const paused = bands(settings.rules, now, now + 1, "Habits").length > 0;
+  return <>
+    {paused && <p className="text-[17px]">Habits rest today during quiet time. Your progress stays as it is.</p>}
+    <div hidden={paused}>{mock ? <Practice /> : <JournalScreen key={uid + day} />}</div>
+  </>;
 }
 export { Habits as HabitStrip };

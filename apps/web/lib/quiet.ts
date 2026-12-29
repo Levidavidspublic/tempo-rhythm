@@ -137,19 +137,20 @@ export function workDay(
 ) {
   return shift(cal.date(now), cal.time(now) < edge ? -1 : 0);
 }
+// A short pause only quiets the controls. A band spanning the day
+// boundary also excuses missed days on either side of that boundary.
+function excuses(span: Span, start: number, end: number) {
+  return span.start < end && span.end > start &&
+    (span.start <= start || span.end >= end);
+}
 export function rests(
   s: Settings,
   day: string,
   cal: ReturnType<typeof calendar>,
 ) {
-  return (
-    bands(
-      s.rules,
-      moment(cal, day, s.edge),
-      moment(cal, shift(day, 1), s.edge),
-      "Habits",
-    ).length > 0
-  );
+  const start = moment(cal, day, s.edge);
+  const end = moment(cal, shift(day, 1), s.edge);
+  return bands(s.rules, start, end, "Habits").some(span => excuses(span, start, end));
 }
 export function streak(days: { rest: boolean; done: boolean }[]) {
   let count = 0;
@@ -177,7 +178,7 @@ export function restDays(
     const date = shift(day, i);
     const start = moment(cal, date, s.edge),
       end = moment(cal, shift(date, 1), s.edge);
-    if (spans.some((span) => span.start < end && span.end > start))
+    if (spans.some((span) => excuses(span, start, end)))
       result.add(date);
   }
   return result;

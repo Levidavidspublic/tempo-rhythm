@@ -4,6 +4,7 @@ import {
   channels,
   initial,
   rests,
+  restDays,
   streak,
   validSettings,
   workDay,
@@ -97,6 +98,9 @@ test("five short windows every day, thirty dawn to sunset dates", () => {
   expect(validSettings({ ...initial, rules })).toBe(true);
   expect(bands(rules, lo, hi)).toHaveLength(150);
   expect(bands(sun, lo, hi)).toHaveLength(30);
+  const settings = { ...initial, rules };
+  expect(rests(settings, "2026-03-15", cal)).toBe(false);
+  expect(restDays(settings, "2026-03-30", cal).size).toBe(0);
 });
 test("rest days neither add to nor break a run, and Monday ends Tuesday at eight", () => {
   const settings = { ...initial, rules: [friday], edge: "08:00" };
