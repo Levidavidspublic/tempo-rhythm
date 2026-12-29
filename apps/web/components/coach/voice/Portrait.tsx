@@ -62,7 +62,7 @@ const guides = [
   {
     guide: Bram,
     caption: "Free weights",
-    object: "ruler",
+    object: "apron",
     idle: "Need a lift? No charge.",
     card: "My weights are out in the open. Anyone can take them. I’ll even carry them home for free.",
   },
@@ -104,7 +104,7 @@ const guides = [
 ];
 export const cast: Guide[] = guides.map(({ guide }) => guide);
 type Art = { eyes: number[]; lips: number[]; target: number[] };
-export type Guide = Omit<typeof Aron, "art"> & { art?: Art };
+export type Guide = typeof Aron;
 export const poses = ["Idle", "Listening", "Thinking", "Speaking", "Glad", "Calm"] as const;
 export type Pose = (typeof poses)[number];
 type Ink = CanvasRenderingContext2D;
@@ -153,7 +153,7 @@ export function draw(
   lean = state === "Listening" ? 1 : 0,
 ) {
   const sheet = sheets.get(c);
-  if (!sheet || !g.art) return;
+  if (!sheet) return;
   const glad = state === "Glad",
     thinking = state === "Thinking";
   const mouth = volume > 0.36 ? 1 : volume > 0.025 ? 0 : -1;
@@ -265,7 +265,7 @@ export function Portrait({
         );
         try {
           if (output && !still) {
-            output.present(t, (guide.art?.lips[1] ?? 320) / 768 + 0.14);
+            output.present(t, guide.art.lips[1] / 768 + 0.14);
             if (output.canvas.parentElement !== host) host?.replaceChildren(output.canvas);
           } else if (canvas.parentElement !== host) host?.replaceChildren(canvas);
         } catch {
@@ -459,7 +459,7 @@ function PictureChooser({ name, select }: { name: string; select(value: string):
 function Keepsake({ item }: { item: (typeof guides)[number] }) {
   const [presses, press] = useState(0);
   const [aside, show] = useState(false);
-  const [x, y] = (item.guide as Guide).art?.target ?? [384, 640];
+  const [x, y] = item.guide.art.target;
   const open = presses === 5;
   useEffect(() => {
     if (open) return;

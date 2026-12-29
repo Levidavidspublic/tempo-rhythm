@@ -99,7 +99,7 @@ test("patch borders stay registered across all expressions and mouth openings", 
       const rows = [];
       for (const guide of host.cast) {
         await host.loadPortrait(c, guide);
-        const { eyes, lips } = guide.art!;
+        const { eyes, lips } = guide.art;
         function frame(state: "Speaking" | "Idle" | "Glad" | "Thinking", volume: number, blink = false) {
           c.save();
           if (state === "Thinking") {
