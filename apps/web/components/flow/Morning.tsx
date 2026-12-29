@@ -45,13 +45,13 @@ export function Morning({ next, busy, active, primary, readers, act }: {
         onClick={() => act({ op: "morning", zone, journal })}>
         {active ? "Reading sources…" : "Start catch-up"}
       </Button>
-      <label><input type="checkbox" checked={journal} onChange={e => include(e.target.checked)} /> Include journal this time</label>
+      <label style={{ fontSize: "1.125rem" }}><input type="checkbox" checked={journal} onChange={e => include(e.target.checked)} /> Include journal this time</label>
     </div>
     <details>
       <summary>{next ? "Next catch-up · " + new Date(next).toLocaleString("en") : "Run every morning"}</summary>
-      <p>Use all three Tempo sources and the outside agents listed above.</p>
+      <p>Daily runs use all three Tempo sources and the outside agents connected when you set the time. Set the time again to update the list.</p>
       <div className="self-tools">
-        <label>Time in {zone} <input type="time" value={time} onChange={e => choose(e.target.value)} /></label>
+        <label style={{ fontSize: "1.125rem" }}>Time in {zone} <input type="time" value={time} onChange={e => choose(e.target.value)} /></label>
         <Button disabled={busy || !time} onClick={() => act({ op: "schedule", time, zone })}>Set daily time</Button>
         {next && <Button disabled={busy} onClick={() => act({ op: "unschedule" })}>Stop daily catch-up</Button>}
       </div>

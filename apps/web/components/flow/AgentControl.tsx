@@ -1,7 +1,7 @@
 import "./areas/crew.css";
 import { Morning, Steps, planUpdate, type Step } from "./Morning";
 import { emergencyAnswer } from "@/lib/ai/crisis";
-import { Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import {
   useCallback,
   useEffect,
@@ -88,6 +88,7 @@ function Draft({ answer, format }: { answer: string; format: string }) {
   );
   const max = Math.max(1, ...counts.filter(Number.isFinite));
   const [slide, showSlide] = useState(0);
+  if (emergencyAnswer(answer)) return <p dir="auto" style={words}><AnswerText text={answer} /></p>;
   return (
     <>
       {format === "document" ? (
@@ -302,8 +303,8 @@ export function AgentControl() {
         </h3>
         <p>
           {phases[state]}
-          {child ? " for " + name(child.worker) : ""} · Due{" "}
-          {new Date(t.due).toLocaleString("en")}
+          {child ? " for " + name(child.worker) : ""}
+          {t.due !== "infinity" && " · Due " + new Date(t.due).toLocaleString("en")}
           {t.created && " · Since " + new Date(t.created).toLocaleTimeString("en")}
         </p>
         <p style={words} dir="auto">
