@@ -7,25 +7,28 @@ import type { ChatMessage } from "@/lib/ai/provider";
 // records, domain name and search words stay out of the model and history.
 const first = (linked: boolean) => (linked ? "Read the page title." : "Open the task.");
 
+export type CoachStep = "first" | "next" | "smaller";
+
 export function domainStep(
   linkedPage: boolean,
   ask?: (messages: ChatMessage[]) => Promise<string>,
-  next = false
+  request: CoachStep = "first"
 ) {
-  const stub = async () =>
-    JSON.stringify({
-      step: next
-        ? linkedPage ? "Read the top line." : "Read the task title."
-        : first(linkedPage),
-      minutes: 1,
-    });
+  const next = request === "next";
+  const smaller = request === "smaller";
+  const steps = {
+    first: first(linkedPage),
+    next: linkedPage ? "Read the top line." : "Read the task title.",
+    smaller: linkedPage ? "Read a word." : "Find the task title.",
+  };
+  const stub = async () => JSON.stringify({ step: steps[request], minutes: 1 });
   return stuckStep(
     {
       dial: readDial(undefined),
       task: { title: linkedPage ? "Review a linked page" : "Start an open task" },
       text: "",
       done: next ? [first(linkedPage)] : [],
-      tooBig: [],
+      tooBig: smaller ? [first(linkedPage)] : [],
     },
     ask ?? stub
   );

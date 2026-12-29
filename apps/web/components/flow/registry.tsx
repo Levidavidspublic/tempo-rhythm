@@ -20,10 +20,10 @@ import type { Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
-import { relationships } from "./relationships";
+import { relationships, startingFilters, type StartingFilter } from "./relationships";
 import { Help } from "@/components/coach-crisis/Help";
 import { aboutMinutes } from "@/lib/ai/coach-stuck";
-import { coachGuard, domainStep } from "./domainCoach";
+import { coachGuard, domainStep, type CoachStep } from "./domainCoach";
 import { Button, Empty, Select, To, useFlow } from "./ui";
 // The wave 3 areas' own styles. The wave 1 ones load from flow.css.
 import "./areas/rooms.css";
@@ -148,6 +148,7 @@ function RelatedSearch() {
   const [expanded, expand] = useState(false);
   const [query, search] = useState("");
   const summary = useRef<HTMLElement>(null);
+  const urgent = useMemo(() => !!query.trim() && coachGuard(query) === "help", [query]);
   const flag = process.env.NEXT_PUBLIC_DOMAINS;
   if (
     flag === "off" ||
@@ -161,7 +162,9 @@ function RelatedSearch() {
     return <Explore />;
   return (
     <>
+      {urgent && <Help typing />}
       <details
+        hidden={urgent}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
           event.currentTarget.open = false;
@@ -174,7 +177,7 @@ function RelatedSearch() {
         <summary ref={summary} style={{ cursor: "pointer", paddingBlock: 10 }}>
           Explore related tasks and pages
         </summary>
-        {expanded &&
+        {expanded && !urgent &&
           (!rows.tasks.length && !rows.notes.length ? (
             <output>No tasks or pages here. Check the domain filter or create a page.</output>
           ) : (
@@ -232,14 +235,49 @@ function ConnectionResults({ query }: { query: string }) {
 function Connections({ index }: { index: ReturnType<typeof relationships> }) {
   const [trail, visit] = useState<string[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
+  const [filter, restrict] = useState<StartingFilter>("all");
+  const starts = useMemo(() => index.starts(filter), [index, filter]);
   const path = trail.filter((key) => index.records.has(key));
-  const record = index.records.get(path.at(-1) ?? "") ?? index.records.values().next().value;
-  if (!record) return null;
+  const selected = trail.at(-1);
+  const record = selected ? starts.find((item) => item.key === selected) : starts[0];
+  const controls = (
+    <>
+      <Select
+        label="Starting points"
+        items={startingFilters}
+        value={filter}
+        onChange={(event) => {
+          restrict(event.target.value as StartingFilter);
+          visit([]);
+        }}
+      />
+      <output style={{ display: "block", marginBlock: 8 }} aria-atomic="true">
+        {!starts.length
+          ? "No starting points here. Change the starting point filter, domain or search."
+          : !record
+            ? "That item is no longer in these results. Choose a starting point."
+            : `${starts.length} starting ${starts.length === 1 ? "point" : "points"} in these results`}
+      </output>
+      {starts.length > 0 && (
+        <Select
+          label="Start with"
+          items={{
+            ...(!record ? { none: "Choose a starting point" } : {}),
+            ...Object.fromEntries(starts.map((item) => [item.key, item.title + " · " + item.kind])),
+          }}
+          value={record?.key ?? "none"}
+          onChange={(event) => visit([event.target.value])}
+        />
+      )}
+    </>
+  );
+  if (!record) return <div>{controls}</div>;
   const previous = index.records.get(path.at(-2) ?? "");
   const items = Object.fromEntries(
     Array.from(index.records, ([key, item]) => [key, item.title + " · " + item.kind])
   );
   function navigate(next: string[]) {
+    restrict("all");
     visit(next);
     requestAnimationFrame(() => heading.current?.focus());
   }
@@ -251,13 +289,8 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
   const tasks = matches.filter(({ item, direct }) => direct && item.open);
   const pages = matches.filter(({ item, direct }) => direct && item.kind !== "task");
   return (
-    <>
-      <Select
-        label="Start with"
-        items={items}
-        value={record.key}
-        onChange={(event) => visit([event.target.value])}
-      />
+    <div>
+      {controls}
       <h3 ref={heading} tabIndex={-1} dir="auto" style={{ marginBlockStart: 16 }}>
         {record.title}
       </h3>
@@ -276,7 +309,7 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
         <PathFinder key={"path:" + origin} index={index} origin={origin} items={items} follow={follow} />
       )}
       <Neighbours key={origin} matches={matches} follow={follow} />
-    </>
+    </div>
   );
 }
 
@@ -487,12 +520,12 @@ function CoachTarget({ task, pages }: { task: Match["item"]; pages: Match[] }) {
   const missing = selected !== "none" && !page;
   return (
     <section aria-label="Local coach" style={{ marginBlock: 12 }}>
-      {(missing || pages.length > 1 || (!page && pages.length > 0)) && (
+      {(missing || pages.length > 0) && (
         <Select
           label="Page for this step"
           items={{
             ...(missing ? { unavailable: "Page no longer linked" } : {}),
-            ...(!page ? { none: "Task only" } : {}),
+            none: "Task only",
             ...Object.fromEntries(pages.map(({ item }) => [item.key, item.title])),
           }}
           value={missing ? "unavailable" : selected}
@@ -511,7 +544,7 @@ function CoachTarget({ task, pages }: { task: Match["item"]; pages: Match[] }) {
 function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }) {
   const [state, set] = useState<"idle" | "busy" | "help" | "medicine" | "error" | "done">("idle");
   const [answer, save] = useState("");
-  const [second, advance] = useState(false);
+  const [step, advance] = useState<CoachStep>("first");
   const toggle = useRef<HTMLButtonElement>(null);
   const guard = useMemo(
     () => coachGuard(task.title, task.text, page),
@@ -525,16 +558,16 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
       </output>
     );
   const target = page ?? task;
-  async function preview(next = false) {
+  async function preview(request: CoachStep) {
     if (state === "busy") return;
-    if (state === "done" && !next) {
+    if (state === "done" && request === "first") {
       set("idle");
       return;
     }
-    advance(next);
+    advance(request);
     set("busy");
     try {
-      const result = await domainStep(!!page, undefined, next);
+      const result = await domainStep(!!page, undefined, request);
       save(result.firstStep + " " + aboutMinutes(result.minutes));
       set("done");
     } catch (error) {
@@ -546,7 +579,7 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
     <>
       <Button
         ref={toggle}
-        onClick={() => preview(state === "error" && second)}
+        onClick={() => preview(state === "error" ? step : "first")}
         aria-expanded={state === "done"}
         aria-busy={state === "busy"}
         aria-disabled={state === "busy"}
@@ -562,16 +595,21 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
         {state === "error" && "Could not prepare a step."}
         {state === "done" && answer}
       </output>
-      {state === "done" && !second && (
-        <Button
-          className="link"
-          onClick={() => {
-            toggle.current?.focus();
-            void preview(true);
-          }}
-        >
-          Next local step
-        </Button>
+      {state === "done" && step === "first" && (
+        <div className="line">
+          {(["next", "smaller"] as const).map((action) => (
+            <Button
+              key={action}
+              className="link"
+              onClick={() => {
+                toggle.current?.focus();
+                void preview(action);
+              }}
+            >
+              {action === "next" ? "Next local step" : "Try a smaller step"}
+            </Button>
+          ))}
+        </div>
       )}
       {state === "done" && target.screen && (
         <To screen={target.screen} id={target.id} className="link">

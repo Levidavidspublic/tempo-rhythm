@@ -209,9 +209,9 @@ test("reachable open tasks are nearest first and require visible links at every 
 });
 
 test("the second local step uses only the fixed first action and never marks a task done", async () => {
-  expect((await domainStep(true, undefined, true)).firstStep).toBe("Read the top line.");
-  expect((await domainStep(false, undefined, true)).firstStep).toBe("Read the task title.");
-  const repeated = await domainStep(false, async () => '{"step":"Open the task.","minutes":1}', true);
+  expect((await domainStep(true, undefined, "next")).firstStep).toBe("Read the top line.");
+  expect((await domainStep(false, undefined, "next")).firstStep).toBe("Read the task title.");
+  const repeated = await domainStep(false, async () => '{"step":"Open the task.","minutes":1}', "next");
   expect(repeated.firstStep).not.toBe("Open the task.");
 });
 
@@ -238,4 +238,16 @@ test("starting filters stay inside the domain and query without trimming the res
     expect(index.starts("isolated")).toEqual(index.starts("all"));
     expect(index.starts("all")).toHaveLength(4);
   }
+});
+
+test("smaller coach actions treat the first step as too big, never as completed", async () => {
+  expect((await domainStep(true, undefined, "smaller")).firstStep).toBe("Read a word.");
+  expect((await domainStep(false, undefined, "smaller")).firstStep).toBe("Find the task title.");
+  const answer = await domainStep(false, async (messages) => {
+    const input = messages.find((message) => message.role === "user")?.content;
+    expect(input).toContain("Steps that were too big:\n- Open the task.");
+    expect(input).not.toContain("Steps already done:");
+    return '{"step":"Open the task.","minutes":1}';
+  }, "smaller");
+  expect(answer.firstStep).not.toBe("Open the task.");
 });
