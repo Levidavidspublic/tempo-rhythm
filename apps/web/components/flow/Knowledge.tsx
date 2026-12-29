@@ -2,6 +2,8 @@ import { findWikiLinks, titleKey } from "@tempo/utils/src/wiki-links";
 import { parseTempoBlocks } from "@tempo/utils/src/blocks";
 import { projectPageText } from "@tempo/utils";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
+import { HelpFirst } from "./JobTeam";
 import getInsforgeClient from "@/lib/insforge/client";
 import { uuid, type Tables } from "@/lib/insforge/flow/contract";
 import { Button, Context, Field, Select, To, useFlow } from "./ui";
@@ -276,6 +278,8 @@ function options(ds: Domain[], label: string) {
 function Manager({ store }: { store: Store }) {
   const { choices, save } = store;
   const { domains } = choices;
+  const gate = useHelpGate();
+  const [typing, setTyping] = useState(false);
   const [name, type] = useState("");
   const [editing, edit] = useState("");
   const [color, paint] = useState<Domain["color"]>("Indigo");
@@ -336,35 +340,45 @@ function Manager({ store }: { store: Store }) {
           </div>
         </div>
       ))}
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!name.trim() || duplicate) return;
-          const next = editing
-            ? domains.map((d) => (d.id === editing ? { ...d, name, color } : d))
-            : [...domains, { id: uuid(), name, color, paused: false }];
-          if (await save({ ...choices, domains: next })) reset();
-        }}
-      >
-        <Field
-          label="Domain name"
-          maxLength={100}
-          required
-          value={name}
-          onChange={(e) => type(e.target.value)}
-        />
-        {duplicate && <p role="alert">That name is already in use.</p>}
-        <Select
-          label="Colour"
-          items={Object.fromEntries(Object.keys(colors).map((c) => [c, c]))}
-          value={color}
-          onChange={(e) => paint(e.target.value as Domain["color"])}
-        />
-        <Button className="primary" type="submit" disabled={duplicate || !name.trim()}>
-          {editing ? "Save changes" : "Create domain"}
-        </Button>
-        {editing && <Button onClick={reset}>Cancel</Button>}
-      </form>
+      <div onSubmitCapture={() => setTyping(false)}>
+        <HelpFirst goal="domainName">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!name.trim() || duplicate) return;
+              const next = editing
+                ? domains.map((d) => (d.id === editing ? { ...d, name, color } : d))
+                : [...domains, { id: uuid(), name, color, paused: false }];
+              if (await save({ ...choices, domains: next })) reset();
+            }}
+          >
+            <Field
+              label="Domain name"
+              name="domainName"
+              maxLength={100}
+              required
+              value={name}
+              onChange={(e) => {
+                type(e.target.value);
+                setTyping(true);
+              }}
+            />
+            {typing && gate.read(name) && <Help typing />}
+            {duplicate && <p role="alert">That name is already in use.</p>}
+            <Select
+              label="Colour"
+              items={Object.fromEntries(Object.keys(colors).map((c) => [c, c]))}
+              value={color}
+              onChange={(e) => paint(e.target.value as Domain["color"])}
+            />
+            <Button className="primary" type="submit" disabled={duplicate || !name.trim()}
+              disabledReason={duplicate ? "Choose another name." : "Enter a name first."}>
+              {editing ? "Save changes" : "Create domain"}
+            </Button>
+            {editing && <Button onClick={reset}>Cancel</Button>}
+          </form>
+        </HelpFirst>
+      </div>
     </>
   );
 }
@@ -377,6 +391,7 @@ function Library({ store }: { store: Store }) {
     labels: Label[];
   }>();
   const [failed, fail] = useState(false);
+  const gate = useHelpGate();
   const [query, ask] = useState("");
   const [mode, choose] = useState("all");
   const [focus, show] = useState("");
@@ -499,6 +514,7 @@ function Library({ store }: { store: Store }) {
           reset();
         }}
       />
+      {gate.read(query) && <Help typing />}
       {mode === "sort" && (
         <p>Suggestions match a domain name in the title. Nothing moves until you agree.</p>
       )}
