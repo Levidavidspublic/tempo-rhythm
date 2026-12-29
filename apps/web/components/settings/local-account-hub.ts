@@ -10,6 +10,7 @@ const hubs: Hub[] = [
   "ToolHive",
   "MCPJungle",
   "Envoy AI Gateway",
+  "Microsoft MCP Gateway",
 ];
 const key = "tempo.local-accounts.v1";
 function initial() {
@@ -21,6 +22,7 @@ function initial() {
       linked: index === 0 ? accounts.slice(0, 2) : [],
       paused: [] as string[],
       imports: [] as string[],
+      assignments: {} as Record<string, string>,
       pausedServers: [] as string[],
       selected: null as string | null,
     })),
@@ -54,6 +56,16 @@ export const localHub: Manage = async (request) => {
       (record) =>
         valid(record.linked, accounts) &&
         valid(record.imports, servers) &&
+        (record.assignments === undefined ||
+          (record.assignments !== null &&
+            typeof record.assignments === "object" &&
+            !Array.isArray(record.assignments) &&
+            Object.entries(record.assignments).every(
+              ([address, name]) =>
+                record.imports.includes(address) &&
+                record.linked.includes(name) &&
+                !record.paused?.includes(name)
+            ))) &&
         (record.pausedServers === undefined || valid(record.pausedServers, record.imports)) &&
         (record.paused === undefined || valid(record.paused, record.linked)) &&
         !record.paused?.includes(record.selected ?? "") &&
@@ -64,6 +76,7 @@ export const localHub: Manage = async (request) => {
   )
     throw Error("Invalid local data");
   for (const record of state.records) {
+    record.assignments ??= {};
     record.paused ??= [];
     record.pausedServers ??= [];
   }
@@ -72,6 +85,7 @@ export const localHub: Manage = async (request) => {
       grant: null,
       linked: [],
       imports: [],
+      assignments: {} as Record<string, string>,
       pausedServers: [],
       selected: null,
       paused: [],
@@ -86,7 +100,25 @@ export const localHub: Manage = async (request) => {
       state.hub = change.hub;
     } else {
       if (!current.grant && change.op !== "reconnect") throw Error();
+      // A server never follows a selection change or falls back to another account.
+      if (change.op === "unlink" || change.op === "suspend") {
+        for (const address of current.imports) {
+          if (current.assignments[address] === change.name) delete current.assignments[address];
+        }
+      }
       switch (change.op) {
+        case "assign":
+        case "unassign":
+          if (!current.imports.includes(change.address)) throw Error();
+          if (change.op === "assign") {
+            if (current.selected !== change.name || current.pausedServers.includes(change.address))
+              throw Error();
+            current.assignments[change.address] = change.name;
+          } else {
+            if (current.assignments[change.address] !== change.name) throw Error();
+            delete current.assignments[change.address];
+          }
+          break;
         case "reconnect":
         case "rotate":
           current.grant = crypto.randomUUID();
@@ -144,6 +176,7 @@ export const localHub: Manage = async (request) => {
           );
           break;
         case "forget":
+          delete current.assignments[change.address];
           if (!current.imports.includes(change.address)) throw Error();
           current.pausedServers = current.pausedServers.filter(
             (address) => address !== change.address
@@ -169,6 +202,7 @@ export const localHub: Manage = async (request) => {
     imports: record.grant ? record.imports : [],
     local: {
       hubs,
+      assignments: record.grant ? record.assignments : {},
       pausedServers: record.grant ? record.pausedServers : [],
       paused: record.grant ? record.paused : [],
       selected: record.grant ? (record.selected ?? null) : null,

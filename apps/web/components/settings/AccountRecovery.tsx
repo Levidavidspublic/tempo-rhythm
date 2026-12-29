@@ -11,7 +11,8 @@ export type Hub =
   | "Docker MCP Gateway"
   | "ToolHive"
   | "MCPJungle"
-  | "Envoy AI Gateway";
+  | "Envoy AI Gateway"
+  | "Microsoft MCP Gateway";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -20,6 +21,7 @@ export type Snapshot = {
   imports: string[];
   local?: {
     hubs: Hub[];
+    assignments: Record<string, string>;
     linked: string[];
     paused: string[];
     selected: string | null;
@@ -33,6 +35,7 @@ export type Change =
   | { op: "switch"; hub: Hub }
   | { op: "link" | "unlink" | "select" | "clear" | "suspend" | "resume"; name: string }
   | { op: "import" | "pauseServer" | "resumeServer"; address: string }
+  | { op: "assign" | "unassign"; address: string; name: string }
   | { op: "forget"; address: string };
 
 export type Manage = (request?: { change: Change; revision: string }) => Promise<Snapshot>;
@@ -84,7 +87,7 @@ export function AccountRecovery({
           const op = request.change.op;
           if (["link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
             trigger.current = accountsHeading.current;
-          if (["import", "forget", "pauseServer", "resumeServer"].includes(op))
+          if (["assign", "unassign", "import", "forget", "pauseServer", "resumeServer"].includes(op))
             trigger.current = serversHeading.current;
           if (op === "switch") trigger.current = heading.current;
         }
@@ -96,6 +99,8 @@ export function AccountRecovery({
               resume: "Account reconnected. Your selection hasn’t changed.",
               select: "Account selected.",
               clear: "Selection cleared. Your accounts are still connected.",
+              assign: "Server account saved.",
+              unassign: "Server account cleared.",
               pauseServer: "Server paused. Its address is still saved.",
               resumeServer: "Server reconnected.",
               link: "Account connected.",
@@ -121,11 +126,14 @@ export function AccountRecovery({
           );
         } else if (reason instanceof HubStorageWriteError) {
           setError(
-            "Couldn’t confirm the change. This tab couldn’t save the examples. Check browser storage and reload."
+            (request ? "Couldn’t confirm the change. " : "") +
+              "This tab couldn’t save the examples. Check browser storage and reload."
           );
         } else
           setError(
-            manage === localHub && !request
+            manage === localHub && reason instanceof SyntaxError
+              ? "Saved examples are unreadable. Nothing was overwritten. Open a fresh tab to start again."
+              : manage === localHub && !request
               ? "Can’t read the examples in this tab. Allow tab storage or open a fresh tab to start again."
               : request
                 ? "Couldn’t confirm the change. Reload to check before trying again."
@@ -189,6 +197,28 @@ export function AccountRecovery({
               ? "Reconnect"
               : label}
       </Button>
+    );
+  }
+  function serverAccount(address: string, local: NonNullable<Snapshot["local"]>) {
+    const assigned = local.assignments[address];
+    const selected = local.selected;
+    const server = new URL(address).hostname.split(".")[0];
+    return (
+      <>
+        <span>{assigned ? `Server account: ${assigned}` : "No account assigned."}</span>
+        {selected && selected !== assigned && !local.pausedServers.includes(address) &&
+          action(
+            { op: "assign", address, name: selected },
+            `Use ${selected} for ${server}`,
+            `Save ${selected} for ${address}${assigned ? " instead of " + assigned : ""}. This choice stays here when you select another account.`
+          )}
+        {assigned &&
+          action(
+            { op: "unassign", address, name: assigned },
+            `Clear ${server} account`,
+            `Stop using ${assigned} for ${address}. Keep both the server and account.`
+          )}
+      </>
     );
   }
   const other = state?.hub === "Executor" ? "ContextForge" : "Executor";
@@ -336,7 +366,7 @@ export function AccountRecovery({
                                 {action(
                                   { op: "suspend", name },
                                   "Pause " + name,
-                                  "Keep this account linked but unavailable. If selected, its selection will be cleared."
+                                  "Keep this account linked but unavailable. Clear its selection and server assignments."
                                 )}
                               </>
                             )}
@@ -345,7 +375,7 @@ export function AccountRecovery({
                               "Disconnect " + name,
                               "Only this example account will be disconnected from " +
                                 state.hub +
-                                "."
+                                ". Its server assignments will be cleared."
                             )}
                           </div>
                         </fieldset>
@@ -383,6 +413,14 @@ export function AccountRecovery({
                   </Button>
                 </div>
                 {!state.imports.length && <p>No personal servers saved here.</p>}
+                {state.local && state.imports.length > 0 && (
+                  state.local.pausedServers.length === state.imports.length
+                    ? <p>All servers are paused. Reconnect one to assign an account.</p>
+                    : !state.local.linked.length
+                      ? <p>Connect an account above to assign it to a server.</p>
+                      : !state.local.selected && state.local.paused.length < state.local.linked.length &&
+                        <p>Choose an account above to assign it to a server.</p>
+                )}
                 {state.local?.servers.length === 0 && <p>All example servers are saved.</p>}
                 {state.local?.servers.map((address) => (
                   <div key={address} className="line">
@@ -394,30 +432,33 @@ export function AccountRecovery({
                   </div>
                 ))}
                 {state.imports.map((address) => (
-                  <fieldset key={address} className="line" aria-label={address} style={{ minWidth: 0 }}>
-                    <bdi>{address}</bdi>
-                    {state.local &&
-                      (state.local.pausedServers.includes(address) ? (
-                        <>
-                          <span>Server paused.</span>
-                          {action(
-                            { op: "resumeServer", address },
-                            `Reconnect ${address}`,
-                            "Make this saved example server available again in this tab."
-                          )}
-                        </>
-                      ) : (
-                        action(
-                          { op: "pauseServer", address },
-                          `Pause ${address}`,
-                          "Keep this address saved but unavailable until you reconnect it."
-                        )
-                      ))}
-                    {action(
-                      { op: "forget", address },
-                      `Remove server ${address}`,
-                      "Remove this server from Tempo only. The account stays with the provider."
-                    )}
+                  <fieldset key={address} aria-label={address} style={{ minWidth: 0 }}>
+                    <div className="line">
+                      <bdi style={{ width: "100%" }}>{address}</bdi>
+                      {state.local && serverAccount(address, state.local)}
+                      {state.local &&
+                        (state.local.pausedServers.includes(address) ? (
+                          <>
+                            <span>Server paused.</span>
+                            {action(
+                              { op: "resumeServer", address },
+                              `Reconnect ${address}`,
+                              "Make this saved example server available again in this tab."
+                            )}
+                          </>
+                        ) : (
+                          action(
+                            { op: "pauseServer", address },
+                            `Pause ${address}`,
+                            "Keep this address saved but unavailable until you reconnect it."
+                          )
+                        ))}
+                      {action(
+                        { op: "forget", address },
+                        `Remove server ${address}`,
+                        "Remove this server from Tempo only. The account stays with the provider."
+                      )}
+                    </div>
                   </fieldset>
                 ))}
               </>
@@ -517,6 +558,9 @@ export function LocalAccountSettings() {
         <h1>Connected accounts</h1>
         <p>Local examples only. Changes last until you close this tab. No service is contacted.</p>
         <AccountRecovery manage={localHub} />
+        <a href="/settings/integrations" style={{ textDecoration: "underline" }}>
+          Back to integrations
+        </a>
       </main>
     </div>
   );
