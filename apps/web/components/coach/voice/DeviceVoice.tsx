@@ -6,7 +6,9 @@ import { emergencyAnswer } from "../../../lib/ai/crisis";
 import { speechApi } from "../../chat/ReadAloudButton";
 import { Button } from "../../flow/ui";
 import { useVoiceCheck } from "../../../lib/first-words-client";
-import { offlineInfron } from "../../../lib/voice-stubs";
+import { createPortal } from "react-dom";
+import { cast, Chooser, useGuideSlot, type Pose } from "./Portrait";
+import { offlineInfron, pocketStub } from "../../../lib/voice-stubs";
 import { devicePlan, prepareVoice, voiceModels, voiceTurn, type DevicePlan, type VoiceEngine } from "../../../lib/voice-device";
 
 // Preview uses an installed English system voice only. Never fall through to a network voice.
@@ -55,12 +57,27 @@ function focusControl(node: HTMLElement | null) {
   node?.focus();
 }
 
-export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readonly string[] }) {
+// Pocket sends its PCM to the supplied node. The same signal drives the
+// portrait and the speakers. The offline build offers a labelled tone test.
+type Pocket = (preset: string, audio: AudioContext, output: AnalyserNode) => VoiceEngine["speak"];
+const testTone: Pocket = (_, audio, output) => pocketStub(audio, output, async () => {});
+
+export function DeviceVoice({ draft, earlier, pocket }: {
+  draft: string;
+  earlier: readonly string[];
+  pocket?: Pocket;
+}) {
   const check = useVoiceCheck();
   const [plan, setPlan] = useState<DevicePlan>();
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("");
   const [reply, setReply] = useState("");
+  const preview = useRef<HTMLElement>(null);
+  const slot = useGuideSlot(preview, ready && !emergencyAnswer(reply));
+  const [name, choose] = useState("");
+  const [pose, setPose] = useState<Pose>("Idle");
+  const [monitor, setMonitor] = useState<AnalyserNode>();
+  const guide = slot && cast.find(g => g.name === name);
   const answer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (emergencyAnswer(reply)) answer.current?.scrollIntoView({ block: "start" });
@@ -74,7 +91,16 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
     active.current?.abort();
     active.current = null;
     setStatus("");
+    setPose("Idle");
+    setMonitor(undefined);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!slot && name) {
+      stop();
+      choose("");
+    }
+  }, [slot, name, stop]);
 
   const previous = useRef({ draft, check });
   useLayoutEffect(() => {
@@ -102,13 +128,20 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
     };
   }, [stop]);
 
-  async function run(enable = false) {
+  async function run(enable = false, output = pocket) {
     stop();
     if (!plan) return;
     const requested = performance.now();
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
+    let audio: AudioContext | undefined;
+    const close = () => {
+      if (audio && audio.state !== "closed") void audio.close();
+      audio = undefined;
+    };
+    signal.addEventListener("abort", close, { once: true });
+    setPose("Thinking");
     setStatus("Checking voice access…");
     try {
       const allowed = await check();
@@ -121,6 +154,17 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
       if (signal.aborted) return;
       setReady(true);
       if (enable) return setStatus("");
+      let play = previewSpeak;
+      if (guide && output) {
+        audio = new AudioContext();
+        await audio.resume();
+        signal.throwIfAborted();
+        const node = audio.createAnalyser();
+        node.fftSize = 512;
+        node.connect(audio.destination);
+        setMonitor(node);
+        play = output(guide.voice, audio, node);
+      }
       setStatus("Playing the example…");
       const setupMs = performance.now() - requested;
       const times = await voiceTurn({
@@ -134,19 +178,32 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
             first = false;
           }
         },
-        speak: previewSpeak,
+        async speak(sentence, turn, started) {
+          await play(sentence, turn, () => {
+            if (turn.aborted) return;
+            started();
+            setPose("Speaking");
+          });
+        },
       }, signal, earlier, (_, text) => { if (text) setReply(text); });
       setStatus(`Preview · browser reported speech start in ${Math.round(setupMs + times.firstSoundMs)} ms`);
     } catch {
       if (!signal.aborted) setStatus("Audio unavailable. You can keep reading and typing.");
     } finally {
-      if (active.current === controller) active.current = null;
+      signal.removeEventListener("abort", close);
+      close();
+      if (active.current === controller) {
+        active.current = null;
+        setMonitor(undefined);
+        setPose("Idle");
+      }
     }
   }
 
   function begin() {
     stop();
     holding.current = true;
+    setPose("Listening");
     setStatus("Release to play the example.");
   }
   function release() {
@@ -154,10 +211,14 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
   }
 
   return (
-    <section aria-label="Voice preview" style={{
+    <section ref={preview} aria-label="Voice preview" style={{
       fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5, maxWidth: "56ch",
       color: "var(--tp-ink)", paddingBlock: "var(--tp-space-3)",
     }}>
+      {slot && createPortal(
+        <Chooser name={name} select={value => { stop(); choose(value); }}
+          state={pose} monitor={monitor} stopPlayback={stop} />, slot,
+      )}
       <h2 tabIndex={-1} ref={focusControl} style={{ color: "var(--tp-accent)", display: "flex", alignItems: "center", gap: "0.4em" }}>
         <svg width="48" height="32" viewBox="0 0 48 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
           <path d="M2 17h4M11 12v10m6-16v20m7-23v26m7-19v12m6-9v7m5-3h4" />
@@ -192,6 +253,8 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
             Hold to talk
           </Button>
           <Button className="text" style={control} onClick={() => void run()}>Hands free</Button>
+          {guide && !pocket && <Button className="text" style={control}
+            onClick={() => void run(false, testTone)}>Test mouth movement with a tone</Button>}
           <Button className="text" style={control} onClick={stop}>Interrupt</Button>
         </div>
       </>}

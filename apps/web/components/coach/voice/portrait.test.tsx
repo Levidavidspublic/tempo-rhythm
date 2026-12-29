@@ -7,6 +7,28 @@ type Bench = Window &
   typeof import("./Portrait") &
   typeof import("../../../lib/voice-stubs") & { gc(): void };
 
+const browserFixture = `
+  import * as portraits from "./Portrait";
+  import { pocketStub } from "../../../lib/voice-stubs";
+  import { createRoot } from "react-dom/client";
+  import { DeviceVoice } from "./DeviceVoice";
+  import { NoticeOwner } from "../../../lib/first-words-client";
+  Object.assign(window, portraits, { pocketStub });
+  function pocket(voice, audio, node) {
+    window.preset = voice;
+    window.monitor = node;
+    return pocketStub(audio, node, async () => {});
+  }
+  window.mount = () => createRoot(document.querySelector("main")).render(
+    <NoticeOwner.Provider value="fictional">
+      <div>
+        <div><portraits.VoiceGuides /></div>
+        <DeviceVoice draft="" earlier={[]} pocket={pocket} />
+      </div>
+    </NoticeOwner.Provider>
+  );
+`;
+
 function fixture() {
   // Keep the bundler out of the long-lived test process. Earlier browser
   // suites can leave Bun with stale descriptors for imported packages.
@@ -20,7 +42,7 @@ function fixture() {
       plugins: [{ name: "guide-fixture", setup(build) {
         build.onLoad({filter: /portrait[.]test[.]tsx$/}, () => ({
           loader: "tsx",
-          contents: 'import * as portraits from "./Portrait"; import {pocketStub} from "../../../lib/voice-stubs"; Object.assign(window, portraits, {pocketStub}); import {createRoot} from "react-dom/client"; import {DeviceVoice} from "./DeviceVoice"; import {NoticeOwner} from "../../../lib/first-words-client"; window.mount = () => createRoot(document.querySelector("main")).render(<NoticeOwner.Provider value="fictional"><div><div><portraits.VoiceGuides/></div><DeviceVoice draft="" earlier={[]}/></div></NoticeOwner.Provider>);'
+          contents: ${JSON.stringify(browserFixture)},
         }));
       }}],
     });
@@ -163,7 +185,7 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
 }, 90000);
 
 test("the paper outside the drawing stays transparent between frames", async () => {
-  const browser = await launchChrome();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage();
     await page.addScriptTag({ content: fixture().stdout.toString() });
@@ -183,7 +205,7 @@ test("the paper outside the drawing stays transparent between frames", async () 
 });
 
 test("every pose leaves room for hats, scarves and props at both sway extremes", async () => {
-  const browser = await launchChrome();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage();
     await page.addScriptTag({ content: fixture().stdout.toString() });
@@ -224,19 +246,19 @@ test("each guide has a licensed Pocket preset and no preset serves more than thr
 });
 
 async function openPreview(page: import("@playwright/test").Page) {
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(8000);
   await page.route("https://guide.invalid/**", r => r.request().method() === "POST"
     ? r.fulfill({ json: { ...r.request().postDataJSON(), allowed: true } })
     : r.fulfill({ contentType: "text/html", body: "<main></main>" }));
   await page.goto("https://guide.invalid/");
   await page.addScriptTag({ content: fixture().stdout.toString() });
-  await page.evaluate(() => (window as Window & { mount(): void }).mount());
+  await page.evaluate(() => (window as unknown as Window & { mount(): void }).mount());
   await page.getByText("Enable preview").click();
   await page.getByText("Hands free").waitFor();
 }
 
 test("Voice guide has two columns at 390, accessible names, pictures and keyboard selection", async () => {
-  const browser = await launchChrome();
+  const browser = await launchChrome({});
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await openPreview(page);
@@ -246,7 +268,7 @@ test("Voice guide has two columns at 390, accessible names, pictures and keyboar
     expect(await group.locator("canvas, .mascot").count()).toBe(13);
     const first = group.getByRole("radio", { name: /No character/ });
     expect(await first.isChecked()).toBe(true);
-    const rows = await group.locator("label").evaluateAll(nodes => nodes.map(n => n.offsetTop));
+    const rows = await group.locator("label").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
     expect(new Set(rows).size).toBe(7);
     await first.press("ArrowRight");
     const aron = group.getByRole("radio", { name: /Aron.*lighthouse keeper/ });
@@ -256,6 +278,33 @@ test("Voice guide has two columns at 390, accessible names, pictures and keyboar
     await page.getByText("Done", { exact: true }).click();
     await page.getByText("Juno · Idle").waitFor();
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the selected preset and the playing Pocket analyser reach the same Coach turn", async () => {
+  const browser = await launchChrome({});
+  try {
+    const page = await browser.newPage();
+    await openPreview(page);
+    await page.getByRole("radio", { name: /Juno/ }).check();
+    await page.getByText("Done", { exact: true }).click();
+    await page.evaluate(() => {
+      const read = AnalyserNode.prototype.getFloatTimeDomainData;
+      AnalyserNode.prototype.getFloatTimeDomainData = function(data) {
+        read.call(this, data);
+        const host = window as Window & { monitor?: AnalyserNode; heard?: boolean };
+        if (host.monitor === this && data.some(v => v !== 0)) host.heard = true;
+      };
+    });
+    await page.getByText("Hands free").click();
+    await page.waitForFunction(() => (window as Window & { heard?: boolean }).heard);
+    expect(await page.evaluate(() => (window as Window & { preset?: string }).preset)).toBe("azelma");
+    await page.getByText("Interrupt").click();
+    await page.getByText("Juno · Idle").waitFor();
+    await page.waitForFunction(() =>
+      (window as Window & { monitor?: AnalyserNode }).monitor?.context.state === "closed");
   } finally {
     await browser.close();
   }

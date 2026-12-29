@@ -17,7 +17,7 @@ import Dalia from "./characters/Dalia.json";
 export const cast = [Aron, Liora, Juno, Tavi, Idris, Nilo, Bram, Emil, Tamsin, Ayo, Marit, Dalia];
 export type Guide = typeof Aron;
 export const poses = ["Idle", "Listening", "Thinking", "Speaking", "Glad", "Calm"] as const;
-type Pose = (typeof poses)[number];
+export type Pose = (typeof poses)[number];
 type Ink = CanvasRenderingContext2D;
 const paths = new Map<string, Path2D>();
 
@@ -353,39 +353,29 @@ export function Portrait({
 import { speechApi } from "../../chat/ReadAloudButton";
 import { useVoiceCheck } from "../../../lib/first-words-client";
 
-// The device preview owns consent, draft access and safety routing. Keep this
-// optional tools slot mounted only alongside an enabled, unobstructed preview.
+// Coach owns this slot and removes it when the draft needs help.
 export function VoiceGuides() {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [preview, setPreview] = useState<HTMLElement | null>(null);
+  return <div data-voice-guides />;
+}
+
+export function useGuideSlot(section: React.RefObject<HTMLElement | null>, enabled: boolean) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const tools = anchor.current?.parentElement;
-    const panel = tools?.parentElement;
-    if (!panel) return;
+    const preview = section.current;
+    if (!enabled || !preview) {
+      setSlot(null);
+      return;
+    }
     function sync() {
-      const region = tools?.nextElementSibling;
-      setPreview(
-        region instanceof HTMLElement &&
-          region.matches('section[aria-label="Voice preview"]') &&
-          region.querySelector("button") &&
-          region.querySelector("p[dir]") &&
-          !region.querySelector('[role="alert"]') &&
-          !document.querySelector('[role="dialog"] [role="alert"]')
-          ? region
-          : null,
-      );
+      const target = preview?.previousElementSibling?.querySelector<HTMLElement>("[data-voice-guides]");
+      setSlot(target && !document.querySelector('[role="dialog"] [role="alert"]') ? target : null);
     }
     const observer = new MutationObserver(sync);
     observer.observe(document.body, { subtree: true, childList: true });
     sync();
     return () => observer.disconnect();
-  }, []);
-  return (
-    <>
-      <span ref={anchor} hidden />
-      {preview && <Chooser preview={preview} />}
-    </>
-  );
+  }, [enabled, section]);
+  return enabled ? slot : null;
 }
 
 function Thumbnail({ guide }: { guide: Guide }) {
@@ -456,10 +446,16 @@ function PictureChooser({ name, select }: { name: string; select(value: string):
   );
 }
 
-function Chooser({ preview }: { preview: HTMLElement }) {
+export function Chooser({ name, select, state: playback, monitor, stopPlayback }: {
+  name: string;
+  select(name: string): void;
+  state: Pose;
+  monitor?: AnalyserNode;
+  stopPlayback(): void;
+}) {
   const check = useVoiceCheck();
-  const [name, choose] = useState("");
-  const [state, pose] = useState<Pose>("Idle");
+  const [sampleState, pose] = useState<Pose>("Idle");
+  const state = playback === "Idle" ? sampleState : playback;
   const [message, tell] = useState("");
   const trial = useRef<AbortController | null>(null);
   const guide = cast.find((g) => g.name === name);
@@ -469,45 +465,25 @@ function Chooser({ preview }: { preview: HTMLElement }) {
     trial.current = null;
   }, []);
   useLayoutEffect(() => {
-    let timer = 0;
     function stop() {
       cancel();
       pose("Idle");
       tell("");
-      window.clearTimeout(timer);
-    }
-    function sync() {
-      const text = preview.querySelector("output")?.textContent ?? "";
-      if (trial.current) return;
-      window.clearTimeout(timer);
-      if (text.startsWith("Release")) pose("Listening");
-      else if (text.startsWith("Checking")) pose("Thinking");
-      else if (text.startsWith("Playing")) {
-        pose(window.speechSynthesis?.speaking ? "Speaking" : "Thinking");
-        timer = window.setTimeout(sync, 60);
-      } else pose(text.startsWith("Preview") ? "Calm" : "Idle");
     }
     function onEscape(e: KeyboardEvent) {
       if (e.key === "Escape") stop();
     }
-    const observer = new MutationObserver(sync);
-    observer.observe(preview, { childList: true, subtree: true, characterData: true });
-    preview.addEventListener("pointerdown", stop, true);
-    preview.addEventListener("keydown", stop, true);
+    if (playback !== "Idle") stop();
     document.addEventListener("keydown", onEscape);
     document.addEventListener("visibilitychange", stop);
     window.addEventListener("blur", stop);
     return () => {
-      observer.disconnect();
       cancel();
-      window.clearTimeout(timer);
-      preview.removeEventListener("pointerdown", stop, true);
-      preview.removeEventListener("keydown", stop, true);
       document.removeEventListener("keydown", onEscape);
       document.removeEventListener("visibilitychange", stop);
       window.removeEventListener("blur", stop);
     };
-  }, [preview, cancel]);
+  }, [playback, cancel]);
   async function play() {
     if (trial.current) {
       cancel();
@@ -515,6 +491,7 @@ function Chooser({ preview }: { preview: HTMLElement }) {
       tell("");
       return;
     }
+    stopPlayback();
     const controller = new AbortController();
     trial.current = controller;
     const { signal } = controller;
@@ -568,14 +545,14 @@ function Chooser({ preview }: { preview: HTMLElement }) {
     <div style={{ fontSize: "max(18px, 1.125rem)", lineHeight: 1.5, color: "var(--tp-accent)" }}>
       <PictureChooser name={name} select={value => {
         cancel();
-        choose(value);
+        select(value);
         tell("");
         pose("Idle");
       }} />
       {name && (
         <div style={{ display: "flex", alignItems: "center", gap: "1em", flexWrap: "wrap" }}>
           {guide ? (
-            <Portrait guide={guide} state={state} />
+            <Portrait guide={guide} state={state} monitor={monitor} />
           ) : (
             <span
               aria-hidden
