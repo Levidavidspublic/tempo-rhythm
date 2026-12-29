@@ -1,5 +1,6 @@
 "use client";
 import { useId, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { pictures } from "./portraitImages";
 import { compositor } from "./puppet";
 export { compositor };
 import Aron from "./characters/Aron.json";
@@ -109,9 +110,9 @@ export const poses = ["Idle", "Listening", "Thinking", "Speaking", "Glad", "Calm
 export type Pose = (typeof poses)[number];
 type Ink = CanvasRenderingContext2D;
 
-function image(name: string, part: string) {
+function image(name: string, part: "base" | "faces" | "thumb") {
   const img = new Image();
-  img.src = `/portraits/${name}-${part}.webp`;
+  img.src = pictures[name][part];
   return img.decode().then(() => img);
 }
 

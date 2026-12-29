@@ -51,6 +51,11 @@ function fixture() {
     const result = await Bun.build({
       entrypoints: ["./portrait.test.tsx"], target: "browser",
       plugins: [{ name: "guide-fixture", setup(build) {
+        // Match Next's StaticImageData URL while serving the real bytes below.
+        build.onLoad({filter: /[.]webp$/}, ({path}) => ({
+          loader: "js",
+          contents: "export default " + JSON.stringify({ src: "/portraits/" + path.split("/").pop() }),
+        }));
         build.onLoad({filter: /portrait[.]test[.]tsx$/}, () => ({
           loader: "tsx",
           contents: ${JSON.stringify(browserFixture)},
