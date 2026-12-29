@@ -384,7 +384,8 @@ export async function chatOp(
     const select = provider.select;
     let pending: ReturnType<typeof select> | undefined;
     provider.select = async id => {
-      const route = await (pending ??= select(id));
+      pending ??= select(id);
+      const route = await pending;
       if (route.intensity) intensity = route.intensity;
       if (pick.byok && !route.endpoint && !route.intensity) {
         // An older shell can still name a key model. Never send that choice to a built-in endpoint.

@@ -15,7 +15,7 @@ begin
  assert public.answer_settings(u,'list','{}')#>>'{choices,chat,provider}'='missing';
  assert public.answer_settings(u,'choose','{"job":"chat","model":"deep"}')#>>'{choices,chat,provider}'='tempo';
  insert into public.harness_runs(id,user_id,goal,plan,status,pause_reason,created_at,updated_at)
-  values((a->>'id')::uuid,u,'Example','["Example"]','paused','Your key: Busy',1,1);
+  values((a->>'id')::uuid,u,'Example','[{"action":"order","text":"Put the steps in order"}]','paused','Your key: Busy',1,1);
  assert public.answer_settings(b,'resume_tempo',a)->>'error'='stale';
  assert public.answer_settings(u,'resume_tempo',a)#>>'{run,status}'='running';
  update public.harness_runs set lease=(a->>'id')::uuid where id=(a->>'id')::uuid;
