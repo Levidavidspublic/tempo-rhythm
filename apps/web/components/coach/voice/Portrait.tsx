@@ -32,9 +32,11 @@ function layer(c: Ink, g: Guide, lines: string[]) {
     }
     c.fillStyle = g.palette[+code] ?? "white";
     if (code !== "n" && code !== "p") c.fill(path);
-    c.strokeStyle = code === "p" ? "#ffffff99" : g.palette[0];
+    c.strokeStyle = code === "p" ? "white" : g.palette[0];
     c.lineWidth = code === "p" ? 1 : 1.55;
+    c.globalAlpha = code === "p" ? 0.6 : 1;
     c.stroke(path);
+    c.globalAlpha = 1;
   }
 }
 
@@ -74,14 +76,16 @@ export function draw(c: Ink, g: Guide, state: Pose, t: number, volume: number) {
     "1M72 74Q57 64 63 84L74 96L129 95Q149 66 128 74Z",
     "1M67 63Q70 28 103 31Q139 33 132 75L126 98Q120 111 103 119L95 119Q78 111 73 97Z",
   );
-  c.fillStyle = "#44244939";
+  c.fillStyle = g.palette[0];
+  c.globalAlpha = 0.22;
   c.fill(
     new Path2D(
       "M69 68L83 75L76 87L96 115L103 118L94 118L74 100Z M109 67L126 66L128 73L111 73Z M99 79L93 94L104 96Z",
     ),
   );
-  c.fillStyle = "#30214540";
+  c.globalAlpha = 0.25;
   c.fill(new Path2D("M74 89L84 97L94 116L78 104Z M97 87L94 94L99 92Z"));
+  c.globalAlpha = 1;
   ink("nM98 81L95 92L100 94L104 92M78 90l5 -2M113 88l5 2", ...g.hair, ...g.details);
   for (const side of [-1, 1]) {
     c.save();
@@ -127,7 +131,8 @@ export function draw(c: Ink, g: Guide, state: Pose, t: number, volume: number) {
     c.lineTo(x + length, y - 0.55);
   }
   c.lineWidth = 0.48;
-  c.strokeStyle = "#ffffff38";
+  c.strokeStyle = "white";
+  c.globalAlpha = 0.22;
   c.stroke();
   c.restore();
 }
