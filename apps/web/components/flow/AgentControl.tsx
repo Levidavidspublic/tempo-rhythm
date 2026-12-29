@@ -353,8 +353,8 @@ export function AgentControl() {
     <section className="stack crew">
       <h2>Work together</h2>
       <p>
-        Agents can draft and suggest. You decide what leaves each step. Built-in
-        agents use practice replies.
+        Agents draft work for your approval, and built-in agents use practice replies.
+        When work is active or scheduled, choose “Stop all jobs and repeats” below.
       </p>
       {notice && <p role="alert">{notice}</p>}
       {!board ? (

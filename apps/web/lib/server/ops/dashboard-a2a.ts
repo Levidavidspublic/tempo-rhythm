@@ -136,8 +136,8 @@ export async function message(request: Request, db: Rpc = rpc, identify = creden
     return problem(400, "Invalid JSON");
   }
   const candidate = value as { message?: { parts?: { data?: { skill?: unknown } }[] } };
-  if (enabled() && candidate?.message?.parts?.[0]?.data?.skill === "crew")
-    return exchange(request, db, value);
+  if (candidate?.message?.parts?.[0]?.data?.skill === "crew")
+    return enabled() ? exchange(request, db, value) : problem(404, "Unavailable");
   const body = send.safeParse(value).data;
   if (!body) return problem(400, "Expected one dashboard data part");
   const modes = body.configuration?.acceptedOutputModes;

@@ -103,8 +103,7 @@ export async function withChosen<T extends { id: string }>(
 
 export function Jobs() {
   const { uid, mock } = useFlow();
-  const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ||
-    (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_TEMPO_CREW !== "0");
+  const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
   return (
     <>
       {!mock && crew && <CrewJournal key={"history-" + uid} />}

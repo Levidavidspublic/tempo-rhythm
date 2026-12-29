@@ -32,8 +32,7 @@ export function AgentMap() {
   return <Agents key={uid} />;
 }
 
-const collaboration = process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ||
-  (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_TEMPO_CREW !== "0");
+const collaboration = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
 
 function Agents() {
   const { run, go } = useFlow();

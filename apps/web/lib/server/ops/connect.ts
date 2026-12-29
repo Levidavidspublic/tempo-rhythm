@@ -71,7 +71,8 @@ export async function connect(
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
     u ??= await identity(request, a.op === "disconnect");
     if (!u) return reply({}, 403);
-    if (action === "agents" && a.op === "crew" && enabled()) {
+    if (action === "agents" && a.op === "crew") {
+      if (!enabled()) return reply({}, 404);
       const out = await control(u, a.command, db);
       return reply(out, typeof out.status === "number" ? out.status : 200);
     }

@@ -10,11 +10,7 @@ import { doseReply } from "../../ai/dose";
 import type { Rpc, Input } from "./connect";
 
 export function enabled() {
-  return (
-    process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ||
-    (process.env.NODE_ENV === "development" &&
-      process.env.NEXT_PUBLIC_TEMPO_CREW !== "0")
-  );
+  return process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
 }
 
 const id = z.uuid();
