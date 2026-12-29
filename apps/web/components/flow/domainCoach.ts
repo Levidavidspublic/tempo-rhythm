@@ -5,27 +5,29 @@ import type { ChatMessage } from "@/lib/ai/provider";
 
 // Only a fixed category reaches the coach. The selected task, surrounding
 // records, domain name and search words stay out of the model and history.
-const stub = async (messages: ChatMessage[]) =>
-  JSON.stringify({
-    step: messages.some((m) => m.role === "user" && m.content.includes("linked page"))
-      ? "Read the page title."
-      : "Open the task.",
-    minutes: 1,
-  });
+const first = (linked: boolean) => (linked ? "Read the page title." : "Open the task.");
 
 export function domainStep(
   linkedPage: boolean,
-  ask: (messages: ChatMessage[]) => Promise<string> = stub
+  ask?: (messages: ChatMessage[]) => Promise<string>,
+  next = false
 ) {
+  const stub = async () =>
+    JSON.stringify({
+      step: next
+        ? linkedPage ? "Read the top line." : "Read the task title."
+        : first(linkedPage),
+      minutes: 1,
+    });
   return stuckStep(
     {
       dial: readDial(undefined),
       task: { title: linkedPage ? "Review a linked page" : "Start an open task" },
       text: "",
-      done: [],
+      done: next ? [first(linkedPage)] : [],
       tooBig: [],
     },
-    ask
+    ask ?? stub
   );
 }
 

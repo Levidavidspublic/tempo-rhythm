@@ -207,3 +207,10 @@ test("reachable open tasks are nearest first and require visible links at every 
     expect(index.routesFrom("note:b").openTasks).toEqual([]);
   }
 });
+
+test("the second local step uses only the fixed first action and never marks a task done", async () => {
+  expect((await domainStep(true, undefined, true)).firstStep).toBe("Read the top line.");
+  expect((await domainStep(false, undefined, true)).firstStep).toBe("Read the task title.");
+  const repeated = await domainStep(false, async () => '{"step":"Open the task.","minutes":1}', true);
+  expect(repeated.firstStep).not.toBe("Open the task.");
+});
