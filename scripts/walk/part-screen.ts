@@ -55,9 +55,14 @@ if (process.argv.includes("--real-tab")) {
     for (let i = 0; i < 100 && !Bun.file(endpoint).size; i++) await Bun.sleep(100);
     const port = readFileSync(endpoint, "utf8").split("\n")[0];
     const debug = "http://127.0.0.1:" + port + "/json";
-    type Tab = { id: string; url: string; webSocketDebuggerUrl: string };
-    const tabs = await fetch(debug).then((r) => r.json()) as Tab[];
-    const garden = tabs.find((tab) => tab.url === server.url + "garden")!;
+    type Tab = { title: string; id: string; url: string; webSocketDebuggerUrl: string };
+    let garden: Tab | undefined;
+    for (let i = 0; i < 100 && !garden; i++) {
+      const tabs = await fetch(debug).then((r) => r.json()) as Tab[];
+      garden = tabs.find((tab) => tab.url === server.url + "garden" && tab.title === "GardenFixture");
+      if (!garden) await Bun.sleep(100);
+    }
+    assert(garden, "the capture fixture opened");
     const tempo = await fetch(debug + "/new?" + server.url, { method: "PUT" }).then((r) => r.json()) as Tab;
     const socket = new WebSocket(tempo.webSocketDebuggerUrl);
     await new Promise<void>((resolve, reject) => {
@@ -162,7 +167,12 @@ try {
             : {
                 getDisplayMedia: () => {
                   const stream = sheet.captureStream();
-                  setTimeout(() => ctx.drawImage(sheet, 0, 0), 100);
+                  const refresh = () => {
+                    if (stream.getVideoTracks()[0].readyState === "ended") return;
+                    ctx.drawImage(sheet, 0, 0);
+                    setTimeout(refresh, 100);
+                  };
+                  refresh();
                   Object.assign(window, { shared: stream });
                   return Promise.resolve(stream);
                 },
@@ -209,7 +219,10 @@ try {
       await button("Stop sharing").click();
       assert(await ended());
       await button("Share a window").click();
-      if (width === 1280) await shot("sharing");
+      if (width === 1280) {
+        await page.waitForFunction(() => document.querySelector("video")!.readyState >= 2);
+        await shot("sharing");
+      }
       await button("Take in 5 seconds").click();
       await page.evaluate(() => {
         Object.defineProperty(document, "hidden", { configurable: true, value: true });
