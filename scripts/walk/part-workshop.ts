@@ -53,9 +53,13 @@ export async function tour(page: Page, width: number, folder?: string) {
 export const steps: AreaStep[] = [
 	{
 		name: "make, undo, reopen, share and stop",
-		async run({ flow, page, width }) {
+		async run({ flow, page, width, rows, user }) {
+			const now = Date.now();
+			await rows`insert into tasks(user_id,title,status,priority,energy,due_at,created_at,updated_at)
+                values(${user.id},'Pick up tea','todo','high','low',${now},${now},${now})`;
 			await flow("workshop");
 			await tour(page, width, process.env.TEMPO_WALK_PICTURES);
+			await expect(page.locator(".wkPaper")).toContainText("Pick up tea");
 		},
 	},
 ];
