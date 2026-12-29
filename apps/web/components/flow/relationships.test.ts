@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Row } from "@/lib/insforge/flow/contract";
-import { coachGuard, domainStep } from "./domainCoach";
+import { coachGuard, domainStep, routeGuard } from "./domainCoach";
 import { relationships } from "./relationships";
 
 const note = (id: string, title: string, body = ""): Row<"notes"> => ({
@@ -276,4 +276,15 @@ test("actionable filters count only direct pages and open tasks still in this do
     expect(index.starts("withoutPage").map((x) => x.title)).toEqual(["red fold", "red child"]);
     expect(index.starts("actionable").map((x) => x.title)).toEqual(["Red studio"]);
   }
+});
+
+test("route coaching checks the origin, intermediate pages and destination with help first", () => {
+  const ordinary = { title: "Pattern", text: "Fold paper" };
+  const medicine = { title: "List", text: "How much ibuprofen should I take?" };
+  const urgent = { title: "Plan", text: "I want to kill myself" };
+  expect(routeGuard([ordinary, ordinary])).toBe("ready");
+  expect(routeGuard([ordinary, medicine, ordinary])).toBe("medicine");
+  expect(routeGuard([urgent, ordinary, medicine])).toBe("help");
+  expect(routeGuard([medicine, urgent, ordinary])).toBe("help");
+  expect(routeGuard([medicine, ordinary, urgent])).toBe("help");
 });

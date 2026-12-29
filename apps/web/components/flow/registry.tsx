@@ -23,7 +23,7 @@ import { Today } from "./Today";
 import { relationships, startingFilters, type StartingFilter } from "./relationships";
 import { Help } from "@/components/coach-crisis/Help";
 import { aboutMinutes } from "@/lib/ai/coach-stuck";
-import { coachGuard, domainStep, type CoachStep } from "./domainCoach";
+import { coachGuard, domainStep, routeGuard, type CoachStep } from "./domainCoach";
 import { Button, Empty, Select, To, useFlow } from "./ui";
 // The wave 3 areas' own styles. The wave 1 ones load from flow.css.
 import "./areas/rooms.css";
@@ -147,6 +147,7 @@ function RelatedSearch() {
   const { rows, mock } = useFlow();
   const [expanded, expand] = useState(false);
   const [query, search] = useState("");
+  const searchArea = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLElement>(null);
   const urgent = useMemo(() => !!query.trim() && coachGuard(query) === "help", [query]);
   const flag = process.env.NEXT_PUBLIC_DOMAINS;
@@ -177,6 +178,14 @@ function RelatedSearch() {
         <summary ref={summary} style={{ cursor: "pointer", paddingBlock: 10 }}>
           Explore related tasks and pages
         </summary>
+        {expanded && !urgent && (
+          <Button
+            className="link"
+            onClick={() => searchArea.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()}
+          >
+            {query.trim() ? "Edit search" : "Search within this domain"}
+          </Button>
+        )}
         {expanded && !urgent &&
           (!rows.tasks.length && !rows.notes.length ? (
             <output>No tasks or pages here. Check the domain filter or create a page.</output>
@@ -187,6 +196,7 @@ function RelatedSearch() {
       {/* Explore owns its search field. Its Clear search button also changes
         the value programmatically, without emitting an input event. */}
       <div
+        ref={searchArea}
         style={{ display: "contents" }}
         onChangeCapture={(event) => {
           const input = event.target;
@@ -266,6 +276,18 @@ function Connections({ index }: { index: ReturnType<typeof relationships> }) {
             ? "That item is no longer in these results. Choose a starting point."
             : `${starts.length} starting ${starts.length === 1 ? "point" : "points"} in these results`}
       </output>
+      {!starts.length && filter !== "all" && (
+        <Button
+          className="link"
+          onClick={() => {
+            restrict("all");
+            visit([]);
+            requestAnimationFrame(() => heading.current?.focus());
+          }}
+        >
+          Show all starting points
+        </Button>
+      )}
       {starts.length > 0 && (
         <Select
           label="Start with"
@@ -345,7 +367,15 @@ function PathFinder({
       ]))
     : Object.fromEntries(Object.entries(items).filter(([key]) => key !== origin));
   const destination = Object.hasOwn(destinations, end) ? index.records.get(end) : undefined;
-  const steps = destination && routes ? routes.pathTo(end) : [];
+  const steps = useMemo(
+    () => (destination && routes ? routes.pathTo(end) : []),
+    [destination, routes, end]
+  );
+  const guard = useMemo(() => {
+    const start = index.records.get(origin);
+    if (!start || !destination) return;
+    return routeGuard([start, ...(steps.length ? steps.map(({ item }) => item) : [destination])]);
+  }, [index, origin, destination, steps]);
   return (
     <details
       style={{ marginBlock: 12 }}
@@ -391,6 +421,20 @@ function PathFinder({
               ? `Shortest path · ${steps.length} ${steps.length === 1 ? "link" : "links"}`
               : "No path through saved links here. Try another destination or change the filters."}
       </output>
+      {guard === "help" ? (
+        <Help />
+      ) : steps.length > 0 && destination?.open ? (
+        <section aria-label="Destination coach">
+          <h4 style={{ fontSize: "inherit" }}>
+            Local step for <bdi>{destination.title}</bdi>
+          </h4>
+          {guard === "medicine" ? (
+            <output>Local coach steps are unavailable for medicine questions.</output>
+          ) : (
+            <LocalStep key={destination.key} task={destination} destination />
+          )}
+        </section>
+      ) : null}
       {steps.length > 0 && (
         <ol aria-label="Path through saved links">
           {steps.map(({ item, reason }) => (
@@ -561,7 +605,15 @@ function CoachTarget({ task, pages }: { task: Match["item"]; pages: Match[] }) {
   );
 }
 
-function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }) {
+function LocalStep({
+  task,
+  page,
+  destination = false,
+}: {
+  task: Match["item"];
+  page?: Match["item"];
+  destination?: boolean;
+}) {
   const [state, set] = useState<"idle" | "busy" | "help" | "medicine" | "error" | "done">("idle");
   const [answer, save] = useState("");
   const [step, advance] = useState<CoachStep>("first");
@@ -599,6 +651,7 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
     <>
       <Button
         ref={toggle}
+        className={destination ? "link" : undefined}
         onClick={() => preview(state === "error" ? step : "first")}
         aria-expanded={state === "done"}
         aria-busy={state === "busy"}
@@ -608,7 +661,9 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
           ? "Hide coach step"
           : state === "error"
             ? "Retry local coach"
-            : "Local coach preview"}
+            : destination
+              ? "Preview destination step"
+              : "Local coach preview"}
       </Button>
       <output aria-atomic="true" style={{ display: "block", marginBlock: 8 }}>
         {state === "busy" && "Preparing a step…"}

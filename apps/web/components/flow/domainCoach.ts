@@ -50,3 +50,15 @@ export function coachGuard(
   if (parts.some((part) => conversationDose(part))) return "medicine";
   return "ready";
 }
+
+// A selected route can pass through several pages. Check each separately
+// so unrelated words never form a new sentence across record boundaries.
+export function routeGuard(records: readonly { title: string; text?: string }[]) {
+  let medicine = false;
+  for (const record of records) {
+    const signal = coachGuard(record.title, record.text);
+    if (signal === "help") return signal;
+    if (signal === "medicine") medicine = true;
+  }
+  return medicine ? "medicine" : "ready";
+}
