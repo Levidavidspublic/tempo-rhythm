@@ -106,6 +106,7 @@ const names: Partial<Record<Screen, string>> = {
   rooms: "Agent rooms",
   needsYou: "Needs your yes",
   command: "More",
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1" ? { breathwork: "Calm and breathing" } : {}),
 };
 export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1");
