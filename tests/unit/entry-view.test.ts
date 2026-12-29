@@ -40,6 +40,7 @@ beforeAll(async () => {
                   else if (value.status) resolve(value);
                   else resolve({status:"approved",account:{user:{id:value}}});
                 })),
+                async verify() { return false; },
                 subscribe(fn) { window.refresh = fn; },
                 signOut: () => new Promise(() => {})
               }
@@ -146,7 +147,11 @@ test("a second interruption offers manual retry", async () => {
   await answer(page, 1, { code: "unavailable" });
   await answer(page, 2, { code: "unavailable" });
   await page.getByRole("button", { name: "Retry" }).waitFor();
-  expect(await page.locator("input").count()).toBe(0);
+  expect(await page.getByRole("status").innerText()).toBe("Connecting again...");
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  await answer(page, 3, "Cedar");
+  expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
+  expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
   await page.close();
 });
 
@@ -167,7 +172,11 @@ test("completed transitions leave the current form immediately", async () => {
     await foreground(page);
     await answer(page, 1, reply);
     expect(await page.locator("input").count()).toBe(0);
+    expect(await page.getByRole("textbox").count()).toBe(0);
     expect(await page.evaluate("answers.length")).toBe(2);
+    await foreground(page);
+    await answer(page, 2, "Cedar");
+    expect(await page.locator("input").inputValue()).toBe("Read tomorrow");
     await page.close();
   }
 }, 15000);
@@ -234,3 +243,17 @@ test("switching to a new account shows the notice before its workspace", async (
   expect(await page.locator("input").inputValue()).toBe("");
   await page.close();
 });
+
+test("an idle visible page locks within a minute of revocation", async () => {
+  const page = await start(390);
+  await page.clock.install();
+  await answer(page, 0, "Cedar");
+  await page.locator("input").fill("Library");
+  await page.clock.fastForward(45000);
+  await page.getByRole("link", { name: "Sign in in a new tab" }).waitFor();
+  expect(await page.locator("input").count()).toBe(0);
+  await foreground(page);
+  await answer(page, 1, "Cedar");
+  expect(await page.locator("input").inputValue()).toBe("Library");
+  await page.close();
+}, 10000);

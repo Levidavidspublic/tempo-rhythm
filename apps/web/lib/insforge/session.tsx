@@ -34,6 +34,7 @@ export type InsforgeSessionAuth = {
 export type InsforgeSessionStore = {
   getSnapshot(): InsforgeSession;
   subscribe(listener: () => void): () => void;
+  reconnecting(): boolean;
   refetch(): void;
   start(): void;
   stop(): void;
@@ -62,8 +63,7 @@ function sameSession(a: InsforgeSession, b: InsforgeSession): boolean {
 /**
  * React-free session store. Starts `loading`. `start()` reads the current user once and re-reads
  * it on invalidation. Only the newest read publishes. `null` auth (client not configured) is
- * signed out. A failed lookup is signed out too, but is also passed to `onError` so an auth outage
- * can be told apart from a signed-out user. `stop()` unsubscribes and ignores answers that arrive
+ * signed out. A failed recheck preserves the last verified identity and retries. `stop()` unsubscribes and ignores answers that arrive
  * later.
  */
 export function createInsforgeSessionStore(
@@ -75,6 +75,8 @@ export function createInsforgeSessionStore(
   let unsubscribe: (() => void) | null = null;
   let generation = 0;
   let readSequence = 0;
+  let attempts = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const set = (next: InsforgeSession) => {
     if (sameSession(snapshot, next)) return;
@@ -84,6 +86,7 @@ export function createInsforgeSessionStore(
 
   const read = async (readGeneration: number) => {
     if (!auth) return;
+    clearTimeout(timer);
     const sequence = ++readSequence;
     let next: InsforgeSession;
     let failure: unknown;
@@ -96,7 +99,15 @@ export function createInsforgeSessionStore(
       next = SIGNED_OUT;
     }
     if (readGeneration !== generation || sequence !== readSequence) return;
-    set(next);
+    const previous = attempts;
+    attempts = failure === undefined ? 0 : attempts + 1;
+    const keep = attempts > 0 && snapshot.status === "signedIn";
+    const delay = attempts ? Math.min(20_000, 1000 * 2 ** (attempts - 1)) : 35_000;
+    if (attempts || next.status === "signedIn") {
+      timer = setTimeout(() => void read(readGeneration), delay);
+    }
+    if (!keep) set(next);
+    if (!!previous !== !!attempts) for (const listener of listeners) listener();
     if (failure === undefined) return;
     try {
       onError?.(failure);
@@ -106,6 +117,7 @@ export function createInsforgeSessionStore(
   };
 
   return {
+    reconnecting: () => attempts > 0,
     getSnapshot: () => snapshot,
     subscribe(listener) {
       listeners.add(listener);
@@ -126,6 +138,7 @@ export function createInsforgeSessionStore(
       void read(startGeneration);
     },
     stop() {
+      clearTimeout(timer);
       generation += 1;
       unsubscribe?.();
       unsubscribe = null;
@@ -172,7 +185,13 @@ export function InsforgeSessionProvider({
     previousPath.current = pathname;
     store.refetch();
   }, [pathname, store]);
-  return <SessionStoreContext.Provider value={store}>{children}</SessionStoreContext.Provider>;
+  const retrying = useSyncExternalStore(store.subscribe, store.reconnecting, () => false);
+  return (
+    <SessionStoreContext.Provider value={store}>
+      {retrying && <output>Connecting again...</output>}
+      {children}
+    </SessionStoreContext.Provider>
+  );
 }
 
 const getSignedOut = () => SIGNED_OUT;

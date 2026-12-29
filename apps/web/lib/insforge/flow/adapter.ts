@@ -78,10 +78,19 @@ export function browserAdapter(createTempoBackend: Factory) {
     const { data } = await source.getCurrentUser();
     if (!data.user) return { status: "signedOut" };
     if (!data.user.id) return fail("session");
-    return restoreAccount(client, data.user.id);
+    const restored = await restoreAccount(client, data.user.id);
+    // The facade also returns signedOut for stale data requests. Only the
+    // session endpoint can confirm that the browser session has ended.
+    if (restored.status === "signedOut") return fail("unavailable");
+    return restored;
   }
   return {
     ready: !!(client && source),
+    async verify(owner: string) {
+      if (!source) return fail("unavailable");
+      const { data } = await source.getCurrentUser();
+      return data.user?.id === owner;
+    },
     current,
     restore,
     subscribe: (fn: () => void) => source?.subscribe(fn),
