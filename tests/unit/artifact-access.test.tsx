@@ -1,3 +1,4 @@
+import { templates } from "../../apps/web/lib/dashboards/words";
 import { spawnSync } from "bun";
 import { expect, test } from "bun:test";
 import { chromium } from "@playwright/test";
@@ -50,6 +51,7 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     let editing = false;
     let attempts = 0;
     let accessReads = 0;
+    let failCheck = false;
     let releaseAccess!: () => void;
     const accessPending = new Promise<void>((resolve) => { releaseAccess = resolve; });
     let resume!: () => void;
@@ -108,6 +110,10 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
             row.version++;
             return route.fulfill({ json: row });
           }
+          if (failCheck && request.postDataJSON().op === "list") {
+            failCheck = false;
+            return route.fulfill({ status: 503, json: {} });
+          }
           if (request.postDataJSON().op !== "list")
             errors.push("Unexpected write");
           return route.fulfill({
@@ -122,6 +128,32 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     await page.addScriptTag({ content: script.stdout.toString() });
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
+    const dashboards = page.locator(".dashboards");
+    for (const [index, template] of templates.entries()) {
+      if (index) await button("Next dashboard").press("Enter");
+      expect(await dashboards.locator(".dash-board h2").innerText()).toBe(template.name);
+      await button("Make a copy").press("Space");
+      const draft = dashboards.locator("fieldset").filter({ has: button("Save dashboard") });
+      const fields = await draft.locator("input, select, button:enabled").all();
+      expect(fields.length).toBeGreaterThan(5);
+      await fields[0].focus();
+      for (const item of fields.slice(1)) {
+        await page.keyboard.press("Tab");
+        expect(await item.evaluate((el) => el === document.activeElement)).toBe(true);
+      }
+      const blocks = draft.locator("li");
+      const before = await blocks.allTextContents();
+      await draft.getByRole("button", { name: /^Move down/ }).first().press("Space");
+      expect(await blocks.allTextContents()).not.toEqual(before);
+      await button("Undo").press("Enter");
+      expect(await blocks.allTextContents()).toEqual(before);
+      await button("Add block").press("Enter");
+      expect(await blocks.count()).toBe(before.length + 1);
+      await draft.getByRole("button", { name: /^Remove/ }).last().press("Space");
+      expect(await blocks.allTextContents()).toEqual(before);
+      await draft.getByRole("button", { name: "Cancel" }).press("Enter");
+    }
+    for (let i = 1; i < templates.length; i++) await button("Previous dashboard").press("Space");
     await button("Artifact gallery").press("Enter");
     const gallery = page.getByRole("region", { name: "Artifact gallery" });
     const chooser = gallery.getByRole("combobox", { name: "Try an artifact" });
@@ -297,7 +329,9 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     await access.getByRole("button", { name: "Try again" }).press("Space");
     await access.getByText("No dashboard tokens are active.").waitFor();
     expect(accessReads).toBe(2);
-    await access.locator("summary").press("Enter");
+    await access.getByRole("link").press("Escape");
+    expect(await access.locator("summary").evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await access.getByRole("link").count()).toBe(0);
     editing = true;
     const row = boards.find((b) => b.id === "board-0")!;
     const original = JSON.stringify(row.definition);
@@ -317,6 +351,22 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
       expect(await button("Save artifact").count()).toBe(0);
     }
     expect(attempts).toBe(0);
+    const preview = editor.getByRole("region", { name: "Artifact preview" });
+    for (const view of viewNames) {
+      await field.fill(JSON.stringify(artifact(view)));
+      await button("Preview artifact").press("Enter");
+      await preview.locator(".art-piece").waitFor();
+      expect(await preview.getByRole("heading").innerText()).toBe(views[view][0]);
+      if (view === "checklist") {
+        expect(await preview.getByRole("checkbox").count()).toBe(0);
+        expect(await preview.innerText()).toContain("Choose a cover photo");
+      }
+      if (view === "flash") expect(await preview.innerText()).toContain("What does a seed need");
+      if (view === "calendar") expect(await preview.innerText()).toContain("Design call");
+      await button("Hide preview").press("Space");
+      expect(await preview.count()).toBe(0);
+    }
+    expect(attempts).toBe(0);
     const input = JSON.stringify(artifact("heat"));
     await field.fill(input);
     await field.press("Escape");
@@ -324,7 +374,13 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     expect(await editor.locator("summary").evaluate((el) => el === document.activeElement)).toBe(true);
     await page.keyboard.press("Enter");
     expect(await field.inputValue()).toBe(input);
+    await button("Preview artifact").press("Space");
+    await preview.locator(".art-piece").waitFor();
     for (const width of [390,768,1440]) {
+      if (process.env.ART_EDITOR_PREVIEW) {
+        await page.setViewportSize({width,height:1600});
+        await editor.screenshot({path: "/tmp/art5-edit-"+width+".png"});
+      }
       await page.setViewportSize({width,height:900});
       expect(await editor.evaluate((e) => e.scrollWidth <= e.clientWidth+1)).toBe(true);
       if (process.env.ART_PREVIEW) await editor.screenshot({path: "/tmp/art4-edit-"+width+".png"});
@@ -343,10 +399,12 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     expect(await field.inputValue()).toBe(input);
     expect(row.version).toBe(1);
     await button("Save artifact").press("Enter");
+    await preview.getByText("Check-in heat week").waitFor();
     await button("Edit Check-in heat week at position 11").press("Enter");
     expect(JSON.parse(await field.inputValue())).toEqual(artifact("heat"));
     await field.fill(JSON.stringify(artifact("bar")));
     await button("Save artifact").press("Space");
+    await preview.getByText("Focus bars").waitFor();
     await button("Delete Focus bars at position 11").press("Enter");
     expect(await button("Cancel").evaluate((el) => el === document.activeElement)).toBe(true);
     await page.keyboard.press("Space");
@@ -365,6 +423,31 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     expect(await field.inputValue()).toBe(input);
     expect(await button("Save artifact").count()).toBe(0);
     expect(JSON.stringify(row.definition)).toBe(original);
+    failCheck = true;
+    await button("Check saved version").press("Enter");
+    await editor.getByText(/Couldn’t check the dashboard/).waitFor();
+    expect(await field.inputValue()).toBe(input);
+    row.definition.purpose = "  Keep these words exactly.  ";
+    await button("Check saved version").press("Space");
+    await editor.getByText(/The saved dashboard changed/).waitFor();
+    expect(await button("Save artifact").count()).toBe(0);
+    expect(await field.inputValue()).toBe(input);
+    row.definition = JSON.parse(original);
+    row.version++;
+    await button("Check saved version").press("Space");
+    await editor.getByText(/The dashboard still matches/).waitFor();
+    expect(await field.inputValue()).toBe(input);
+    expect(row.version).toBe(6);
+    await button("Save artifact").press("Space");
+    await preview.getByText("Check-in heat week").waitFor();
+    expect(row.version).toBe(7);
+    expect(row.definition.blocks.at(-1)).toEqual(artifact("heat"));
+    await button("Add artifact from JSON").press("Enter");
+    await field.fill(JSON.stringify(artifact("timer")));
+    await button("Save artifact").press("Space");
+    await editor.getByText("All 12 positions are in use.").waitFor();
+    expect(await button("Add artifact from JSON").count()).toBe(0);
+    expect(row.version).toBe(8);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
