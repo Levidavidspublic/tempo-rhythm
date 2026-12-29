@@ -1,0 +1,132 @@
+.board {
+  --ink: var(--tp-accent, midnightblue);
+  color: var(--tp-ink, midnightblue);
+  background: var(--tp-paper, white);
+  font: 400 18px / 1.45 var(--tp-font-sans, system-ui);
+  max-width: 980px;
+  margin: auto;
+  padding: clamp(8px, 2vw, 24px);
+  overflow-wrap: anywhere;
+}
+.board fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.board header,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+.board header {
+  justify-content: space-between;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 12px;
+}
+.board h2 {
+  font: 500 36px / 1.1 var(--tp-font-serif, Georgia);
+  margin: 0;
+}
+.board :is(button, input, select, label) {
+  font: inherit;
+  color: inherit;
+  min-height: 46px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.board :is(button, input, select) {
+  padding: 6px 12px;
+  border: 1px solid var(--tp-line, lightsteelblue);
+  background: transparent;
+  border-radius: 8px;
+}
+.board input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 150px;
+}
+.board label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.board input[type="checkbox"] {
+  width: 22px;
+  accent-color: var(--ink);
+}
+.board button:not(:disabled),
+.board select {
+  cursor: pointer;
+}
+.board button:disabled {
+  opacity: 0.55;
+}
+.board button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--tp-paper, white);
+}
+.board :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.board p {
+  margin: 8px 0;
+}
+.board output:not(:empty) {
+  display: block;
+  font-weight: 600;
+  padding-bottom: 12px;
+}
+.paper {
+  overflow: auto;
+  max-height: 520px;
+  background: radial-gradient(circle, lightsteelblue 0.8px, transparent 1px) 0 0 / 24px 24px white;
+  border-block: 1px solid var(--ink);
+}
+.paper svg {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+.cursor {
+  visibility: hidden;
+}
+.keyboard:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.keyboard:focus + .paper .cursor {
+  visibility: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .play path {
+    stroke-dasharray: 1;
+    animation: trace 0.6s ease-out backwards;
+  }
+  .play text {
+    animation: appear 0.35s ease-out backwards;
+  }
+}
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
