@@ -2,6 +2,7 @@
 import { useContext, useState, useEffect } from "react";
 import { Drafts } from "../../flow/Pages";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
+import { concern } from "../../../lib/ai/crisis";
 import type { Data } from "../../../lib/dashboards/data";
 import { move, type Saved } from "../../../lib/dashboards/definition";
 import { labels } from "../../../lib/dashboards/words";
@@ -116,8 +117,21 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
         draft("");
         const result = preview(next, data);
         const prompt = paperGate.read([result.title, ...result.lines].join("\n"));
-        // Carry the person's Close through this save only, never dismiss a clear warning.
-        if (confirmed === words && prompt?.hint) paperGate.close(prompt);
+        if (confirmed === words && prompt?.hint) {
+          // A Close covers only the submitted words. Live blocks always need
+          // their own check, even when a task repeats a line from the draft.
+          const typed = words.trim().split(/\r?\n/).map((text) => text.trim());
+          const submitted = (text: string, previous?: string) =>
+            sheet ? text !== previous && words.trim().endsWith(text) : typed.includes(text);
+          const rest = [
+            ...(submitted(next.title, sheet?.title) ? [] : [result.title]),
+            ...result.lines.filter((_, i) => {
+              const row = next.rows[i];
+              return !row || !submitted(row.text, sheet?.rows[i]?.text);
+            }),
+          ];
+          if (!concern(rest.join("\n"))) paperGate.close(prompt);
+        }
         confirmDraft(undefined);
         gate.reset();
       }

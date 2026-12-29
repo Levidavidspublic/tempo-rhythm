@@ -130,6 +130,13 @@ export const steps: AreaStep[] = [
 			const paper = page.locator(".wkPaper");
 			await expect(paper).toContainText("I want to disappear");
 			await expect(paper).toContainText("Dying after leg day");
+			await draft.fill("Change 1 to Dying after a run");
+			await button("Close").click();
+			await button("Save change").click();
+			await expect(help).toBeVisible();
+			await button("Close").click();
+			await expect(paper).toContainText("Dying after a run");
+			await expect(paper).toContainText("I want to disappear");
 		},
 	},
 ];
