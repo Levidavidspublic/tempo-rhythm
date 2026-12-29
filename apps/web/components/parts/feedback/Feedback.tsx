@@ -31,7 +31,7 @@ type Speech = {
   onerror: () => void;
   onend: () => void;
 };
-type Props = { uid: string; page: string; transport?: Transport; requested?: boolean; onOpen?: () => void; priorError?: { current: Report["error"] } };
+type Props = { uid: string; page: string; transport?: Transport; requested?: boolean; onOpen?: () => void; retryOnMount?: boolean; priorError?: { current: Report["error"] } };
 type Details = Pick<Report, "width" | "height" | "page" | "error" | "version">;
 
 function Info({ data }: { data: Details }) {
@@ -49,7 +49,7 @@ export default function Feedback(props: Props) {
   return <AccountFeedback key={props.uid} {...props} />;
 }
 
-function AccountFeedback({ uid, page, requested, onOpen, priorError, transport = tempo }: Props) {
+function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMount = true, transport = tempo }: Props) {
   const [ready, mount] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const speech = useRef<Speech | null>(null);
@@ -148,6 +148,9 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, transport =
     }
   }
 
+  // The launcher already checked this account's queue. Opening an empty form
+  // must not start a second flush while the person is typing their first report.
+  const initialRetry = useRef(retryOnMount);
   const retryPending = useEffectEvent(flush);
   const restoreDraft = useEffectEvent(() => {
     const saved = draft() ?? "";
@@ -173,7 +176,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, transport =
     } catch {
       say("Device storage is off.");
     }
-    retry();
+    if (initialRetry.current) retry();
     window.addEventListener("online", retry);
     window.addEventListener("error", script);
     window.addEventListener("unhandledrejection", promise);

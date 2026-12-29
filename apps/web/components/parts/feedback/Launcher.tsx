@@ -66,7 +66,7 @@ export default function Launcher({ uid, page, requested, onOpen }: {
   );
   if (!active && !clicked && !requested) return trigger;
   return <Suspense fallback={trigger}>
-    <Feedback uid={uid} page={page} requested={clicked || requested} priorError={error}
+    <Feedback uid={uid} page={page} requested={clicked || requested} priorError={error} retryOnMount={active}
       onOpen={() => { activate(true); click(false); onOpen(); }} />
   </Suspense>;
 }
