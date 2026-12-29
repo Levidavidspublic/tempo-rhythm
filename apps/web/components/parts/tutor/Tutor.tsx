@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { HelpFirst } from "@/components/flow/JobTeam";
+import type { Help, useHelpGate } from "@/components/coach-crisis/Help";
+import type { HelpFirst } from "@/components/flow/JobTeam";
 import { Button, To, useFlow } from "@/components/flow/ui";
 import { matches, model, path, proof, subjects } from "@/lib/parts/tutor/lesson";
 import { board, face, notebook, speaker, type Step } from "@/lib/parts/tutor/ports";
@@ -16,7 +16,13 @@ function focusHeading(node: HTMLHeadingElement | null) {
   node?.focus();
 }
 
-export default function Tutor() {
+type HelpParts = {
+  Help: typeof Help;
+  HelpFirst: typeof HelpFirst;
+  useHelpGate: typeof useHelpGate;
+};
+
+export default function Tutor({ Help, HelpFirst, useHelpGate }: HelpParts) {
   const { rows, create, remove, mock, reload } = useFlow();
   const gate = useHelpGate();
   const [choice, choose] = useState(subjects[0]);
