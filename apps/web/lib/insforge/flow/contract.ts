@@ -132,6 +132,12 @@ export type Fields = {
     timeZone?: string;
     emailReminders?: boolean;
     inAppNotifications?: boolean;
+    largerType?: boolean | null;
+    friendlyLetters?: boolean | null;
+    extraSpacing?: boolean | null;
+    lessMotion?: boolean | null;
+    warmPaper?: boolean | null;
+    saveSound?: boolean | null;
     coachWebSearch?: boolean;
   };
   coach_settings: { dial?: number; panicUntil?: number | null };
