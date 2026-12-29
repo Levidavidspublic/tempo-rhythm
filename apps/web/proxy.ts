@@ -298,6 +298,8 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (request.nextUrl.pathname === "/api/feedback" && process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
+    return publicSurfaceResponse(request, { action: "not-found" });
   const surface = requestSurface(request.headers, request.nextUrl.hostname);
   if (surface === "invite-beta") return betaProxy(request);
   const pathname = request.nextUrl.pathname;

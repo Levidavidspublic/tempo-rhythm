@@ -42,6 +42,7 @@ import { Directory, entries, type Entry } from "./shell/Directory";
 const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
 
 const Find = lazy(() => import("./shell/Find"));
+const Feedback = process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? lazy(() => import("../parts/feedback/Feedback")) : null;
 
 type Props = {
   session: Extract<Session, { status: "approved" }>;
@@ -506,6 +507,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       data-plain={device.plainMode}
       data-still={device.reducedMotion}
     >
+      {Feedback && !mock && <Suspense fallback={null}><Feedback uid={uid} page={screen} /></Suspense>}
       <a className="skip" href="#flow-content">
         Skip to content
       </a>

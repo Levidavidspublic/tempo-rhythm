@@ -19,6 +19,7 @@ import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") walkAreas.push("part-feedback" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
@@ -113,6 +114,7 @@ const env = {
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
+	NEXT_PUBLIC_TEMPO_PART_FEEDBACK: process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK,
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
@@ -205,6 +207,7 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"part_feedback_op",
 	"flow_access",
 	"flow_reminders",
 	"executor_cleanup",

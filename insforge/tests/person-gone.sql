@@ -199,6 +199,7 @@ begin
     insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
       values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
+    insert into public.part_feedback(id,user_id,report) values(gen_random_uuid(),u,'{}');
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;
     insert into public.self_words(user_id,meaning,created_at) values(u,'Be kind',1);
