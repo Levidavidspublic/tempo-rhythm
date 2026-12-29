@@ -20,7 +20,7 @@ function sharedFlow() {
 export type SharedFlow = ReturnType<typeof sharedFlow>;
 
 export function WelcomeDoor({ today, busy }: { today: boolean; busy: boolean }) {
-  const [asked, ask] = useState(false);
+  const [asked, ask] = useState(() => today && new URLSearchParams(location.search).get("tour") === "1");
   if (!Welcome) return null;
   if (!today && !asked) {
     return <Button className="link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>

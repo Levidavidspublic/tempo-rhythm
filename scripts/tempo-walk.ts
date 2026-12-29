@@ -105,6 +105,8 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_PART_WELCOME: process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_EXPLAINERS: process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_GAMES: process.env.NEXT_PUBLIC_TEMPO_PART_GAMES ?? "0",
 	PATH: process.env.PATH,
 	HOME: root,
@@ -913,7 +915,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		async () => {
 			await page.locator(".tf input[name=name]").fill("Walk");
 			await button("Start my day").click();
-			await page.locator("[data-screen=today] fieldset").waitFor();
+			await page.locator("[data-screen=today] .content > fieldset").waitFor();
+			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1") {
+				const guide = page.locator("[data-welcome] dialog");
+				await guide.getByRole("button", { name: "Later", exact: true }).click();
+				await expect(guide).toBeHidden();
+			}
 		},
 		"login",
 	);
