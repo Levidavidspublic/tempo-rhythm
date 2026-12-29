@@ -1,3 +1,4 @@
+import { DayBrief } from "./DayBrief";
 import { DayPicks } from "./DayPicks";
 import { DumpReview } from "./DumpReview";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -42,6 +43,9 @@ export { open };
 export function Tasks() {
   const { screen, rows, id } = useFlow();
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");
+  useEffect(() => {
+    if (screen === "tasks" && location.hash.startsWith("#task-")) setSelected(location.hash.slice(6));
+  }, [screen]);
   if (screen === "dump") return <Capture />;
   if (screen === "today") return <Today />;
   const tasks = rows.tasks.slice().sort(ordered);
@@ -56,6 +60,7 @@ export function Tasks() {
       {screen === "tasks" ? (
         <>
           <QuickAdd />
+          <DayBrief select={setSelected} />
           {(["open", "completed", "cancelled"] as const).map((group) => {
             const list = tasks.filter((r) =>
               group === "open"
