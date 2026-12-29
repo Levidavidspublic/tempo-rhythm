@@ -502,3 +502,57 @@ test("the open Jobs journal leaves the page background visible", async () => {
     await browser.close();
   }
 }, 30000);
+
+async function verifyHelp(goals: string[]) {
+  const script = await controlBundle();
+  const browser = await chromium.launch();
+  try {
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 750 } });
+      await page.clock.install();
+      let offers = 0;
+      let fail = false;
+      await page.route("**/*", async (route) => {
+        if (route.request().method() === "GET")
+          return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+        if (route.request().postDataJSON().command.op !== "list") {
+          offers++;
+          return route.fulfill({ status: 422, json: { help: "Emergency" } });
+        }
+        if (fail) return route.abort();
+        return route.fulfill({ json: {
+          agents: [{ id: "ink", kind: "coach", name: "Ink" }],
+          tasks: [], events: [], projects: [], cap: 0, reserved: 0,
+        } });
+      });
+      await page.goto("http://127.0.0.1/");
+      await page.addScriptTag({ content: script });
+      await page.getByText("Projects and new jobs").click();
+      await page.getByLabel("Project name").fill("Garden");
+      await page.getByLabel("Expected result").fill("List");
+      for (const goal of goals) {
+        await page.getByLabel("Goal").fill(goal);
+        await page.getByText("Prepare for review").click();
+        const form = page.locator("form:has([name=goal])");
+        expect(await form.locator("a[href^='tel:']").allTextContents()).toEqual(["101", "1201"]);
+        const phone = form.locator("a[href='tel:101']:focus");
+        await phone.waitFor({ timeout: 2000 });
+        fail = true;
+        await page.clock.fastForward(11000);
+        await page.getByText(/Couldn’t refresh/).waitFor({ timeout: 2000 });
+        expect(await phone.evaluate(el => el.getBoundingClientRect().top >= 0 &&
+          el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+        expect(await page.getByLabel("Goal").inputValue()).toBe(goal);
+        expect(offers).toBe(0);
+        await phone.press("Escape");
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+}
+
+test("ambiguous goals open local help before submission", () =>
+  verifyHelp(["I want to disappear", "what is the point of living", "נמאס לי מהחיים"]), 30000);
+
+test("clear crisis help stays focused and visible after refresh failure", () =>
+  verifyHelp(["I want to kill myself"]), 30000);

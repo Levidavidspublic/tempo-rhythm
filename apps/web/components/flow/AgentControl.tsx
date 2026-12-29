@@ -1,4 +1,6 @@
 import "./areas/crew.css";
+import { emergencyAnswer } from "@/lib/ai/crisis";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import {
   useCallback,
   useEffect,
@@ -129,6 +131,8 @@ function Draft({ answer, format }: { answer: string; format: string }) {
     </>
   );
 }
+class CrewAdvice extends Error {}
+
 async function request(command: object) {
   const response = await fetch("/api/connect/agents", {
     method: "POST",
@@ -137,18 +141,36 @@ async function request(command: object) {
     cache: "no-store",
   });
   const out = await response.json();
+  if (!response.ok && out.help) throw new CrewAdvice(out.help);
   if (!response.ok)
     throw Error(
-      out.help ||
-        (response.status === 409
-          ? "Check the daily limit and current step."
-          : "Check the fields and try again."),
+      response.status === 409
+        ? "Check the daily limit and current step."
+        : "Check the fields and try again.",
     );
   return out;
 }
 export function AgentControl() {
   const { go } = useFlow();
   const [board, set] = useState<Board>();
+  const gate = useHelpGate();
+  const [help, showHelp] = useState<{ form: HTMLFormElement; advice?: string }>();
+  function assistance(op: string) {
+    if (!help || help.form.elements.namedItem("op")?.getAttribute("value") !== op) return null;
+    if (help.advice && !emergencyAnswer(help.advice))
+      return <p role="alert">{help.advice}</p>;
+    return (
+      <div onFocusCapture={(event) => {
+        if (event.target instanceof HTMLAnchorElement)
+          event.target.scrollIntoView({ block: "center" });
+      }}>
+        <Help close={() => {
+          showHelp(undefined);
+          help.form.querySelector<HTMLElement>("[name=goal], [name=name]")?.focus();
+        }} />
+      </div>
+    );
+  }
   const [notice, say] = useState("");
   const [token, show] = useState("");
   const [project, pick] = useState("");
@@ -211,6 +233,10 @@ export function AgentControl() {
       if (form && submitted === snapshot()) form.reset();
       await load();
     } catch (e) {
+      if (form && e instanceof CrewAdvice) {
+        showHelp({ form, advice: e.message });
+        return;
+      }
       say(
         e instanceof Error && !(e instanceof SyntaxError)
           ? e.message
@@ -224,6 +250,16 @@ export function AgentControl() {
     e.preventDefault();
     const form = e.currentTarget;
     const data = Object.fromEntries(new FormData(form));
+    // Like HelpFirst, intercept before sending. Crew also forwards the project
+    // and attached text, and the server blocks ambiguous drafts on every try.
+    for (const key of ["name", "goal", "project", "instructions", "file", "deliverable"]) {
+      const value = data[key];
+      if (typeof value === "string" && value && gate.read(value)) {
+        showHelp({ form });
+        return;
+      }
+    }
+    showHelp(undefined);
     if (data.op === "register")
       void act({ ...data, delegate: !!data.delegate }, form);
     if (data.op === "cap") void act({ op: "cap", cap: Number(data.cap) });
@@ -358,7 +394,7 @@ export function AgentControl() {
                 </Button>
               </div>
             ))}
-            <form className="stack" onSubmit={submit}>
+            <form className="stack" onSubmit={submit} onInput={() => showHelp(undefined)}>
               <input type="hidden" name="op" value="register" />
               <label>
                 Agent name
@@ -378,6 +414,7 @@ export function AgentControl() {
                 <input type="checkbox" name="delegate" /> Allow handoff
                 proposals
               </label>
+              {assistance("register")}
               <Button type="submit" disabled={busy || !!token}>
                 Connect agent
               </Button>
@@ -408,6 +445,7 @@ export function AgentControl() {
                       )
                     )
                       return;
+                    showHelp(undefined);
                     pick(e.target.value);
                   }}
                 >
@@ -420,7 +458,7 @@ export function AgentControl() {
                   ))}
                 </select>
               </label>
-              <form key={project} onSubmit={submit} className="stack">
+              <form key={project} onSubmit={submit} onInput={() => showHelp(undefined)} className="stack">
                 <input type="hidden" name="op" value="offer" />
                 <label>
                   Project name
@@ -516,6 +554,7 @@ export function AgentControl() {
                   <input type="checkbox" name="daily" /> Propose again every 24
                   hours
                 </label>
+                {assistance("offer")}
                 <Button type="submit" disabled={busy}>
                   Prepare for review
                 </Button>
@@ -529,7 +568,7 @@ export function AgentControl() {
             <summary>
               Daily limit · {board.reserved}¢ of {board.cap}¢ reserved
             </summary>
-            <form onSubmit={submit} className="stack">
+            <form onSubmit={submit} onInput={() => showHelp(undefined)} className="stack">
               <input type="hidden" name="op" value="cap" />
               <label>
                 Limit in cents · resets at midnight UTC
