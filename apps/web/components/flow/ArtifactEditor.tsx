@@ -78,13 +78,13 @@ export function ArtifactEditor({ board }: { board: Saved }) {
       <summary ref={summary}>Manage artifacts</summary>
       <p>{saved.definition.name}</p>
       {saved.version !== board.version && (
-        <p role="status">
+        <output className="block">
           Saved. Reopen Dashboards to refresh the display above. Session controls will reset.
-        </p>
+        </output>
       )}
       {!draft ? (
         <>
-          {!entries.length && <p role="status">No artifacts on this dashboard yet.</p>}
+          {!entries.length && <output className="block">No artifacts on this dashboard yet.</output>}
           {entries.map(({ index, name }) => (
             <div className="flex flex-wrap items-center gap-2" key={index}>
               <strong className="mr-auto">
@@ -142,9 +142,9 @@ export function ArtifactEditor({ board }: { board: Saved }) {
             </p>
           ) : (
             !draft.remove && (
-              <p role="status">
+              <output className="block">
                 {creating ? "Add" : "Replace with"} {views[parsed.view][0]}
-              </p>
+              </output>
             )
           )}
           {failed && (
@@ -153,7 +153,7 @@ export function ArtifactEditor({ board }: { board: Saved }) {
               retrying.
             </p>
           )}
-          {busy && <p role="status">Saving artifact…</p>}
+          {busy && <output className="block">Saving artifact…</output>}
           <div className="flex flex-wrap gap-2">
             {parsed && (
               <Button disabled={busy} onClick={save}>
