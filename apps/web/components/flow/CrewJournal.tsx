@@ -19,8 +19,10 @@ type Board = {
   projects?: string[];
   matches?: number;
   progress?: { total: number; accepted: number; review: number; closed: number };
-  permissions?: { seq: number; at: string; agent: string; recipient?: string }[];
-  agents: { id: string; name: string; delegate?: boolean; recipient?: string | null }[];
+  permissionBefore?: string;
+  children?: { parent: string; total: number; accepted: number; review: number }[];
+  permissions?: { seq: string; action: string; at: string; agent: string; recipient?: string }[];
+  agents: { id: string; name: string; delegate?: boolean; recipient?: string | null; additional?: string[]; revision?: string }[];
   tasks: Job[];
   events: { seq: number; task?: string; at: string; actor?: string; action: string }[];
 };
@@ -70,12 +72,17 @@ function History() {
   const [pages, setPages] = useState<string[]>([]);
   const filters = useRef({ project: "", phase: "" });
   const [searching, setSearching] = useState(false);
-  const [limit, setLimit] = useState<{ id: string; to: string; previous: string | null }>();
+  const historyTitle = useRef<HTMLParagraphElement>(null);
+  const [historyPages, setHistoryPages] = useState<string[]>();
+  const [limit, setLimit] = useState<
+    | { id: string; to: string; previous: string | null }
+    | { id: string; to: string; revision: string; adding: boolean }
+  >();
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState("");
   const trigger = useRef<HTMLButtonElement | null>(null);
   const status = useRef<HTMLOutputElement>(null);
-  const load = useCallback(async (trail: string[] = [], change?: string | typeof limit, focus = false, search = false) => {
+  const load = useCallback(async (trail: string[] = [], change?: string | typeof limit, focus = false, search = false, history?: string[]) => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -108,19 +115,21 @@ function History() {
         if (!result.restricted) throw Error();
         setNotice("Handoff permission removed. Existing jobs are unchanged.");
       } else if (change) {
-        const result = await send({ op: "limit", ...change });
+        const result = await send({ op: "revision" in change ? "member" : "limit", ...change });
         if (controller.signal.aborted) return;
         if (!result.limited) throw Error();
         setNotice("Recipient saved. Existing jobs are unchanged.");
       }
       const data: Board = await send({
-        op: "list", before: trail.at(-1),
+        op: "list", before: trail.at(-1), permissionBefore: history?.at(-1),
         project: filters.current.project || undefined, phase: filters.current.phase || undefined,
       });
       if (controller.signal.aborted) return;
       setSearching(false);
       setBoard(data);
       setPages(trail);
+      setHistoryPages(history);
+      if (history) setNotice("Permission changes, page " + (history.length + 1) + ".");
       if (!data.projects) select((old) => (data.tasks.some((job: Job) => job.brief.project === old) ? old : ""));
     } catch {
       if (!controller.signal.aborted) {
@@ -134,6 +143,10 @@ function History() {
     void load();
     return () => pending.current?.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (historyPages) historyTitle.current?.focus();
+  }, [historyPages]);
 
   function apply(project: string, phase: string) {
     select(project);
@@ -245,7 +258,7 @@ function History() {
           <details onToggle={(e) => { if (!e.currentTarget.open) { setConfirm(""); setLimit(undefined); } }}>
             <summary>Agents allowed to propose handoffs ({delegates.length})</summary>
             <p>Every proposal still needs your approval. Removing permission keeps existing jobs and connections.</p>
-            {delegates.map(({ id, name, recipient }) => (
+            {delegates.map(({ id, name, recipient, additional = [], revision }) => (
               <div key={id} className="self-tools" style={{ paddingBlock: "0.5rem" }}>
                 <strong dir="auto">{name}</strong>
                 <Button aria-expanded={confirm === id} onClick={(e) => {
@@ -261,27 +274,39 @@ function History() {
                 )}
                 {recipient !== undefined && (
                   <div style={{ width: "100%", minWidth: 0 }}>
-                    <p>Can propose to {recipient ? <><bdi>{actor(recipient)}</bdi> only</> : "any other connected agent"}.</p>
+                    <p>Can propose to {recipient
+                      ? <><bdi>{[recipient, ...additional].map(actor).join(", ")}</bdi> only</>
+                      : "any other connected agent"}.</p>
                     <label>
                       <span style={{ fontSize: "inherit" }}>Recipient for <bdi>{name}</bdi></span>
                       <select
                         style={{ display: "block", maxWidth: "100%", minHeight: 44 }}
-                        value={limit?.id === id ? limit.to : ""}
+                        value={limit?.id === id ? ("adding" in limit ? (limit.adding ? "+" : "-") : "") + limit.to : ""}
                         onChange={(e) => {
                           setConfirm("");
-                          const to = e.target.value;
-                          setLimit(to ? { id, to, previous: recipient } : undefined);
+                          const value = e.target.value;
+                          if (revision && /^[+-]/.test(value)) {
+                            setLimit({ id, to: value.slice(1), revision, adding: value.startsWith("+") });
+                          } else setLimit(value ? { id, to: value, previous: recipient } : undefined);
                         }}
                       >
-                        <option value="">Choose one recipient</option>
-                        {board.agents.filter((agent) => agent.id !== id && agent.id !== recipient).map((agent) => (
-                          <option key={agent.id} value={agent.id}>{agent.name}</option>
+                        <option value="">{recipient && revision ? "Choose a change" : "Choose one recipient"}</option>
+                        {board.agents.filter((agent) => agent.id !== id && agent.id !== recipient && !additional.includes(agent.id)).map((agent) => (
+                          <optgroup key={agent.id} label={agent.name}>
+                            {recipient && revision && <option value={"+" + agent.id}>Add {agent.name}</option>}
+                            {!additional.length && <option value={agent.id}>{recipient && revision ? "Switch to " : ""}{agent.name}</option>}
+                          </optgroup>
+                        ))}
+                        {recipient && additional.length > 0 && [recipient, ...additional].map((pin) => (
+                          <option key={pin} value={"-" + pin}>Remove {actor(pin)}</option>
                         ))}
                       </select>
                     </label>
                     {limit?.id === id && (
                       <Button className="primary" onClick={() => load(pages, limit, true)}>
-                        Only allow <bdi>{name}</bdi> to propose to <bdi>{actor(limit.to)}</bdi>
+                        {"adding" in limit
+                          ? <>{limit.adding ? "Add" : "Remove"} <bdi>{actor(limit.to)}</bdi> {limit.adding ? "for" : "from"} <bdi>{name}</bdi>’s recipients</>
+                          : <>Only allow <bdi>{name}</bdi> to propose to <bdi>{actor(limit.to)}</bdi></>}
                       </Button>
                     )}
                   </div>
@@ -290,13 +315,26 @@ function History() {
             ))}
           </details>
           {!!board.permissions?.length && (
-            <details>
+            <details open={!!historyPages}>
               <summary>Recent permission changes</summary>
+              <p tabIndex={-1} ref={historyTitle}>Page {(historyPages?.length ?? 0) + 1} · Newest first</p>
+              <div className="self-tools">
+                {historyPages && historyPages.length > 0 && (
+                  <Button onClick={() => load(pages, undefined, true, false, historyPages.slice(0, -1))}>Newer changes</Button>
+                )}
+                {board.permissionBefore && (
+                  <Button onClick={() => board.permissionBefore && load(pages, undefined, true, false, [...(historyPages ?? []), board.permissionBefore])}>
+                    Older changes
+                  </Button>
+                )}
+              </div>
               <ol>
-                {board.permissions.map(({ seq, at, agent, recipient }) => (
+                {board.permissions.map(({ seq, at, agent, recipient, action }) => (
                   <li key={seq}>
                     <Stamp at={at} /> · <bdi>{actor(agent)}</bdi>
-                    {recipient ? <> limited to <bdi>{actor(recipient)}</bdi></> : " can no longer propose handoffs"}
+                    {recipient ? <>
+                      {action === "allow" ? " can also propose to " : action === "remove" ? " can no longer propose to " : " limited to "}
+                      <bdi>{actor(recipient)}</bdi></> : " can no longer propose handoffs"}
                   </li>
                 ))}
               </ol>
@@ -336,6 +374,9 @@ function History() {
             </details>
           )}
           {parentTitle && <p>Part of <bdi>{parentTitle}</bdi></p>}
+          {board?.children?.filter((item) => item.parent === id).map((item) => (
+            <p key={id}>Subtasks · {item.accepted} of {item.total} accepted · {item.review} awaiting review</p>
+          ))}
           <p dir="auto">{brief.goal}</p>
           {(created || due) && (
             <span style={{ fontSize: "1.125rem", lineHeight: 1.5 }}>

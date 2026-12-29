@@ -417,3 +417,68 @@ test("project search keeps keyboard focus and recipient changes require explicit
     await browser.close();
   }
 }, 30000);
+
+test("owner confirms each recipient edit and browses permission changes by keyboard", async () => {
+  const script = await controlBundle(true);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+    const edits: unknown[] = [];
+    let additional: string[] = [];
+    await page.route("**/*", (route) => {
+      if (route.request().url() === "http://127.0.0.1/")
+        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      const { command } = route.request().postDataJSON();
+      if (command.op === "member") {
+        edits.push(command);
+        additional = command.adding ? [command.to] : [];
+        return route.fulfill({ json: { limited: true } });
+      }
+      const older = command.permissionBefore === "9007199254740993";
+      return route.fulfill({ json: {
+        agents: [
+          { id: "pine", name: "Pine", delegate: true, recipient: "ink", additional, revision: String(edits.length) },
+          { id: "ink", name: "Ink" }, { id: "oak", name: "Oak" },
+        ],
+        matches: 1, events: [], projects: [],
+        tasks: [{ id: "one", worker: "ink", state: "waiting", brief: { goal: "Count", deliverable: "Report", cents: 0 } }],
+        children: [{ parent: "one", total: 3, accepted: 1, review: 2 }],
+        permissionBefore: older ? null : "9007199254740993",
+        permissions: [{
+          seq: older ? "1" : "9007199254740993", agent: "pine", at: "2026-01-01T10:00:00Z",
+          recipient: older ? "ink" : "oak", action: older ? "limit" : "allow",
+        }],
+      } });
+    });
+    await page.goto("http://127.0.0.1/");
+    await page.addScriptTag({ content: script });
+    await page.getByText("Agent conversations by project").press("Enter");
+    await page.getByText("Subtasks · 1 of 3 accepted · 2 awaiting review").waitFor();
+    const settings = page.getByText("Agents allowed to propose handoffs (1)");
+    const select = page.getByLabel("Recipient for Pine");
+    await settings.press("Enter");
+    await select.press("ArrowDown");
+    const add = page.getByRole("button", { name: "Add Oak for Pine’s recipients" });
+    await add.waitFor();
+    expect(edits).toHaveLength(0);
+    await add.press("Enter");
+    await page.getByText("Recent permission changes").press("Enter");
+    await page.getByText("can also propose to", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Older changes" }).press("Enter");
+    await page.getByText("Page 2 · Newest first").waitFor();
+    expect(await page.locator(":focus").textContent()).toContain("Page 2");
+    await page.getByRole("button", { name: "Newer changes" }).press("Enter");
+    await page.getByText("Page 1 · Newest first").waitFor();
+    await settings.press("Enter");
+    expect(await select.locator("option").allTextContents()).toEqual(["Choose a change", "Remove Ink", "Remove Oak"]);
+    await select.press("End");
+    await page.getByRole("button", { name: "Remove Oak from Pine’s recipients" }).press("Enter");
+    await page.getByText("Recipient saved.", { exact: false }).waitFor();
+    expect(edits).toEqual([
+      { op: "member", id: "pine", to: "oak", adding: true, revision: "0" },
+      { op: "member", id: "pine", to: "oak", adding: false, revision: "1" },
+    ]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
