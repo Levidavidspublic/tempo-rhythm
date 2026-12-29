@@ -31,3 +31,21 @@ export const daily: AreaStep[] = [{
     assert.equal((await rows`select id from notes where user_id=${user.id} and body=${raw}`).length, 1);
   },
 }];
+
+daily.push({
+  name: "save a short plan with the remainder visible",
+  async run({ flow, rows, user, page, button }) {
+    await rows`insert into tasks(user_id,title,status,priority,time_estimate,description,created_at,updated_at)
+      select ${user.id}, 'Studio '||n,'todo','high',1,'Bring paper',n,n from generate_series(1,6) n`;
+    await flow("today");
+    await button("Choose today’s tasks").click();
+    await expect(page.getByRole("dialog").getByText(/First ·/)).toBeVisible();
+    await page.getByText(/^Parked \(/).click();
+    await expect(page.getByRole("dialog").getByText("Studio 6")).toBeVisible();
+    await inspect(page, "plan");
+    await button("Save priorities").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const [plan] = await rows`select cardinality(top_task_ids) as n from day_plans where user_id=${user.id} order by updated_at desc limit 1`;
+    assert(plan.n > 0 && plan.n <= 3);
+  },
+});
