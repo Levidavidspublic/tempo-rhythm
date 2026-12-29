@@ -2571,6 +2571,15 @@ describe.serial("several open turns of one agent", () => {
     };
     return { ask, answer, turns, messages };
   };
+  test("late callbacks save the original question id with each answer", async () => {
+    const room = waiting();
+    await room.ask("I feel dizzy", crypto.randomUUID());
+    await room.ask("Show my calendar.");
+    for (const index of [1, 0]) {
+      await room.answer(room.turns[index], "Here you go.");
+      expect(room.messages.at(-1)?.artifact).toEqual({ replyTo: room.messages[index].id });
+    }
+  });
   // A send with its own id reserves its turn before the message is saved. One without gets it after.
   for (const keyed of [true, false])
     test(`answered in the other order, only the question about a dose gets the sentence (${keyed ? "reserved" : "plain"} turns)`, async () => {

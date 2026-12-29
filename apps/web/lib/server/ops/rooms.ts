@@ -444,14 +444,14 @@ function newTurn(key: string): string {
  * neither: every message that was put to this agent since its last answer. Null when there is none, or when what it
  * names is not here: then nobody can say what was asked.
  */
-function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string): string[][] | null {
+function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string) {
   const { messages, agents } = snap;
   const turn = turnId?.toLowerCase();
   // A named turn is found or it is not. No message beside it takes its place.
   const asked = messages.find((m) =>
     turn === undefined ? m.id === messageId : turn.slice(24) === turnMark(turn.slice(0, 24), m.request_id ?? m.id)
   );
-  if (asked) return [talkUpTo(messages, asked)];
+  if (asked) return { talks: [talkUpTo(messages, asked)], replyTo: asked.id };
   if (turnId !== undefined || messageId !== undefined) return null;
   const person = { kind: "human", handle: HUMAN } as const;
   const toThis = messages.filter(
@@ -464,7 +464,11 @@ function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?
   if (!toThis.length) return null;
   const answered = messages.reduce((at, m, i) => (m.sender_handle === handle ? i : at), -1);
   const open = toThis.filter((m) => messages.indexOf(m) > answered);
-  return (open.length ? open : toThis).map((m) => talkUpTo(messages, m));
+  const candidates = open.length ? open : toThis;
+  return {
+    talks: candidates.map((m) => talkUpTo(messages, m)),
+    replyTo: candidates.length === 1 ? candidates[0].id : undefined,
+  };
 }
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
@@ -610,6 +614,7 @@ async function runAgent(
       {
         room,
         sender_kind: "agent",
+        artifact: { replyTo: message.id },
         sender_handle: handle,
         ...turn,
         verb: "report",
@@ -1202,9 +1207,9 @@ export async function agentReplyRoute(
     if (head.turnId !== undefined && !isUuid(head.turnId)) return json({}, 400);
     // Without the talk nobody knows what this answers. Nothing is posted, and the agent can send it again.
     const snap = await snapshot(found.u, room, db);
-    const talks = snap && talksOf(snap, from, head.turnId, answer.messageId);
-    if (!talks) return json({ error: "try_again" }, 503);
-    const reply = safeReply(answer, talks);
+    const context = snap && talksOf(snap, from, head.turnId, answer.messageId);
+    if (!context) return json({ error: "try_again" }, 503);
+    const reply = safeReply(answer, context.talks);
     const error = reply.kind === "error";
     await roomCall(
       found.u,
@@ -1214,6 +1219,7 @@ export async function agentReplyRoute(
         handle: from,
         turn_id: head.turnId,
         phase: "callback",
+        ...(context.replyTo && { artifact: { replyTo: context.replyTo } }),
         status: error ? "failed" : reply.kind === "needs_you" ? "waiting" : "idle",
         sender_kind: error ? "system" : "agent",
         sender_handle: error ? null : from,

@@ -173,6 +173,23 @@ describe("P14 room view", () => {
     expect(roomReceipts([first, second], now + 90000, seen).waiting).toBe(false);
   });
 
+  test("late room answers use the question they answer, even with two turns open", () => {
+    for (const [replyTo, countNeeded] of [["symptom", 1], ["calendar", 0]] as const) {
+      const out = html(createElement(RoomViewBody, {
+        room: { id: ROOM, title: "Day", purpose: null },
+        agents: AGENTS,
+        messages: [
+          msg({ id: "symptom", body: "I feel dizzy" }),
+          msg({ id: "calendar", body: "Show my calendar." }),
+          msg({ sender_kind: "agent", sender_handle: "coach", body: "Here you go.", artifact: { replyTo } }),
+        ],
+        onStop: () => undefined,
+        onSend: () => true,
+      }));
+      expect(count(out, "ask your doctor or pharmacist.")).toBe(countNeeded);
+    }
+  });
+
   test("shows messages with who said them, the agents and the message box", () => {
     const out = html(
       createElement(RoomViewBody, {

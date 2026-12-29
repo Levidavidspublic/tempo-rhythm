@@ -91,12 +91,12 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const first = props.approvals?.find((item) => !isSettled(props.outcomeOf?.(item)));
   const thread = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
-  // Several agents can answer the same human turn.
-  let question = "";
-  const questions = messages.map(message => {
-    if (message.sender_kind === "human") question = message.body;
-    return message.sender_kind === "agent" ? question : "";
-  });
+  // Replies can arrive out of order. Never guess a parent for an unlinked reply.
+  const questions = new Map(messages.filter(m => m.sender_kind === "human").map(m => [m.id, m.body]));
+  const questionFor = (m: RoomMessage) => {
+    const id = (m.artifact as { replyTo?: string } | null)?.replyTo;
+    return id ? questions.get(id) : undefined;
+  };
   // Follow new replies on a phone until the reader scrolls up to the brief or Stop.
   const following = useRef(true);
   useEffect(() => {
@@ -167,7 +167,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
               data-component="RoomMessages"
               style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}
             >
-              {messages.map((m, index) => (
+              {messages.map((m) => (
                 <li key={m.id} data-sender={m.sender_kind} className="room-message">
                   {m.sender_kind !== "system" && (
                     <RoomFace human={m.sender_kind === "human"} handle={m.sender_handle} />
@@ -186,7 +186,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                     >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
-                    {m.sender_kind !== "human" && <ReplyHelp text={medicineWords(m.body, questions[index])} />}
+                    {m.sender_kind !== "human" && <ReplyHelp text={medicineWords(m.body, questionFor(m))} />}
                   </div>
                 </li>
               ))}
