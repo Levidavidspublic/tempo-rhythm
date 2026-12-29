@@ -72,6 +72,29 @@ daily.push({
 });
 
 daily.push({
+  name: "queue a saved task with notes and wake the server",
+  async run({ flow, rows, user, page, button, tick, api }) {
+    await flow("tasks");
+    await button("Studio 2").click();
+    await page.getByText("Remind me", { exact: true }).click();
+    await expect(page.getByText(/Notifications off or unverified/)).toBeVisible();
+    await button("Save reminder").click();
+    await expect(page.getByText(/Saved for .* at 08:30/)).toBeVisible();
+    await inspect(page, "reminder");
+    const [job] = await rows`select id, due_at, body from coach_outreach where user_id=${user.id} and once_key like 'task:%'`;
+    assert.equal(job.body, "Studio 2\nBring paper");
+    await flow("tasks");
+    const now = Number(job.due_at);
+    assert.equal((await tick(now)).data.reach, "ok");
+    const inbox = await api("reach", "inbox");
+    assert(inbox.data.items.some((item: { id: string; body: string }) => item.id === job.id && item.body === job.body));
+    await rows`update coach_outreach set due_at=1 where id=${job.id}`;
+    await flow("tasks");
+    await expect(page.getByText(/Missed or unopened reminder/)).toBeVisible();
+  },
+});
+
+daily.push({
   name: "undo and drop through tomorrow and the coach",
   async run({ flow, rows, user, page, button, api }) {
     await flow("tasks");

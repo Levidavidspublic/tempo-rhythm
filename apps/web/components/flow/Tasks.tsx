@@ -1,6 +1,7 @@
 import { MailDraft } from "./MailDraft";
 import { CallPage } from "./CallPage";
 import { DayBrief } from "./DayBrief";
+import { TaskReminder } from "./TaskReminder";
 import { DayPicks } from "./DayPicks";
 import { DumpReview } from "./DumpReview";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -239,6 +240,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     <>
     {!project && !mock && <div className="line text-lg">
       <DumpReview />
+      <TaskReminder />
       <OneStep />
       {screen === "today" && <DayPicks />}
     </div>}
@@ -297,6 +299,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
+      {!mock && open(task) && <TaskReminder taskId={task._id} />}
       <CallPage task={task} />
       <MailDraft task={task} />
       <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
