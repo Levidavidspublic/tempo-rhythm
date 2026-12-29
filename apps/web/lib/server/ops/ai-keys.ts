@@ -1,3 +1,7 @@
+import { available, jobs, type Job } from "../../ai/answers";
+import { choiceFor, savedEndpoint } from "../../ai/job-provider";
+import { voiceAudio } from "../../ai/answer-voice";
+import { emergencyAnswer } from "../../ai/crisis";
 import { allowed } from "../first-words";
 // Settings → AI providers (TRD §4.3; docs/specs/tempo-wave/wave3.md, keys): add, list, replace, remove and test the
 // person's own AI keys. The plain key is read once from the request, sealed here, and never sent back.
@@ -5,6 +9,7 @@ import { allowed } from "../first-words";
 import type { NextRequest } from "next/server";
 import {
   ByokError,
+  discover,
   baseUrlFor,
   checkAddress,
   hintOf,
@@ -136,6 +141,10 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
     const practice = practiceProvider(apiKey);
     return practice ? testEndpoint(endpoint, model, practice) : { ok: false, reason: "practice" };
   }
+  if (a.job === "voice") {
+    const result = await voiceAudio(endpoint, model, "Hello.", send);
+    return result.audio ? { ok: true } : { ok: false, reason: result.reason };
+  }
   if (provider !== "custom") return testEndpoint(endpoint, model, send);
   const address = await checkAddress(baseUrl, resolve);
   return address ? testEndpoint(endpoint, model, send ?? sendTo(address)) : { ok: false, reason: "unreachable" };
@@ -145,6 +154,40 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
 export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps): Promise<Record<string, unknown>> {
   const { db, env } = deps;
   try {
+    if (a.op === "settings") return await db("answer_settings", { u, op: "list", a: {} });
+    if (a.op === "voice") {
+      const words = text(a.text, 40000);
+      if (!words) throw new ByokError("bad_input");
+      if (emergencyAnswer(words)) return { tempo: "quick" };
+      const choice = await choiceFor(db, u, "voice");
+      if (!choice || choice.provider === "tempo") return { tempo: choice?.model ?? "quick" };
+      if (!await allowed(u)) return { reason: "first_words" };
+      if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
+      const endpoint = await savedEndpoint(db, env, u, choice, "voice");
+      return { model: choice.model, ...await voiceAudio(endpoint, choice.model, words, deps.fetch) };
+    }
+    if (a.op === "choose") {
+      const job = a.job as Job;
+      const model = text(a.model, 200);
+      const provider = text(a.provider, 40);
+      if (!Object.hasOwn(jobs, job) || !provider || !model || !available(job, provider, [model]).includes(model))
+        throw new ByokError("bad_input");
+      const key = provider === "tempo" ? {} : { id: idOf(a.id), ...seen(a) };
+      return settled(await db("answer_settings", { u, op: "choose", a: { job, provider, model, ...key } }));
+    }
+    if (a.op === "discover") {
+      if (!await allowed(u)) return { reason: "first_words" };
+      if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
+      const id = idOf(a.id);
+      if (!Number.isInteger(a.version)) throw new ByokError("bad_input");
+      const args = { id, ...seen(a) };
+      const row = (await db("answer_settings", { u, op: "resolve", a: args })).key as StoredKey | null;
+      if (!row?.sealed || row.provider !== "custom") throw new ByokError("missing");
+      const secret = await open(await serverKey(env), u, id, row.sealed);
+      const result = await discover(baseUrlFor("custom", row.base_url), secret, deps.resolve, deps.fetch);
+      if (result.models) settled(await db("answer_settings", { u, op: "catalog", a: { ...args, models: result.models } }));
+      return result;
+    }
     if (a.op === "presets") return { presets: PRESETS.map(({ id, name }) => ({ id, name })) };
     if (a.op === "list") {
       const out = await db("ai_key", { u, op: "list", a: {} });
@@ -152,8 +195,16 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       return { keys };
     }
     if (a.op === "add") {
-      const form = formOf(a);
       const secret = secretOf(a.key);
+      if (a.provider === "custom" && a.discover === true) {
+        const baseUrl = baseUrlFor("custom", text(a.baseUrl, 300) ?? "");
+        if (!await allowed(u)) return { reason: "first_words" };
+        if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
+        const result = await discover(baseUrl, secret, deps.resolve, deps.fetch);
+        if (!result.models) return result;
+        a = { ...a, models: result.models };
+      }
+      const form = formOf(a);
       // The form's own id. A double tap sends it twice and makes one key. A later turn with other content takes the
       // place of what this same form made. If somebody changed or removed that since, it answers `changed`.
       const once = a.once === undefined ? null : idOf(a.once);
@@ -166,6 +217,8 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const out = await db("ai_key", { u, op: "add", a: { id, ...form, sealed, hint: hintOf(secret), mark, ...turn } });
       if (out.changed) throw new ByokError("changed");
       if (out.full) return { error: "Up to 20 keys. Remove one first.", code: "full" };
+      if (a.discover === true && form.provider === "custom")
+        settled(await db("answer_settings", { u, op: "catalog", a: { id, version: 1, models: form.models } }));
       return out.replaced ? { id, replaced: true } : { id };
     }
     if (a.op === "replace") {

@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import "../../../ai/fakes/today";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { userEndpointResolver } from "../../../ai/byok";
+import { jobProvider, KeyFailure } from "../../../ai/job-provider";
 import { conversationDose } from "../../../ai/crisis";
 import { isMedicineTask, medicineFree, saysMedicine } from "../../../ai/dose";
 import { isFakeMode } from "../../../ai/provider";
@@ -59,11 +59,7 @@ No dates, clock times, blame or pressure.` },
     ],
   }, {
     ledger: rpcLedger(db),
-    deps: {
-      env: process.env, fetch: (url, init) => fetch(url, init),
-      sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
-      resolveUserEndpoint: userEndpointResolver(db, process.env),
-    },
+    deps: jobProvider(db, process.env, "plans"),
   });
   return choices(text, tasks.map(t => t.id)).map(pick => (saysMedicine(pick.why) ? { ...pick, why: ROOM } : pick));
 }
@@ -99,7 +95,7 @@ export const today: AreaHandler = async ({ u, op, input, db }) => {
   if (zone) args.browserZone = zone;
   if (op === "suggest_day" && !isFakeMode(process.env)) {
     // SQL still owns the clock, availability, pending cards and the deterministic fallback.
-    const picks = await pickTasks(db, u, args).catch(() => []);
+    const picks = await pickTasks(db, u, args).catch(error => { if (error instanceof KeyFailure) throw error; return []; });
     if (picks.length) args.picks = picks;
   }
   if (op === "suggest_day") return withoutDoses(db, u, args);

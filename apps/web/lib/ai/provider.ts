@@ -117,6 +117,7 @@ export function plainError(e: unknown): string {
 }
 
 export type ProviderDeps = {
+  select?: (userId: string) => Promise<{ model?: string; intensity?: Intensity; endpoint?: Endpoint }>;
   env: Record<string, string | undefined>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   sleep: (ms: number) => Promise<void>;
@@ -302,8 +303,8 @@ function readCompletion(json: unknown): { text: string; tokensIn: number; tokens
 
 async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model: string): Promise<ChatOutput> {
   const price = priceFor(model);
-  const timeoutMs = INTENSITY_SETTINGS[input.intensity].timeoutMs;
-  let withReasoning = price.reasoning && input.once?.intensityApplied !== false;
+  const timeoutMs = ep.provider === "custom" ? 12_000 : INTENSITY_SETTINGS[input.intensity].timeoutMs;
+  let withReasoning = !ep.byok && price.reasoning && input.once?.intensityApplied !== false;
   const picture = hasPicture(input);
   const body = buildChatBody(input, model, withReasoning);
   let sent = picture || input.once

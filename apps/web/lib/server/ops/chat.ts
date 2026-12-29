@@ -16,7 +16,7 @@
 import type { NextRequest } from "next/server";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
-import { userEndpointResolver } from "../../ai/byok";
+import { jobProvider, KeyFailure } from "../../ai/job-provider";
 import { daySnapshot } from "../../ai/coach-day";
 import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
 import {
@@ -122,7 +122,7 @@ export type ChatReply =
       proposals?: Proposal[] | null;
       forget?: Fact[];
     }
-  | { error: string; code: "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable" };
+  | { error: string; code: "own_key" | "bad_input" | "bad_model" | "first_words" | "budget" | "provider" | "unavailable" };
 
 /** Built-in model first, then the models on the user's own keys. A failed key lookup keeps the built-in. */
 export async function listModels(u: string, deps: ChatDeps): Promise<ModelOption[]> {
@@ -173,13 +173,8 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
   }, null);
 }
 
-export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
-  return {
-    env,
-    fetch: (url, init) => fetch(url, init),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    resolveUserEndpoint: userEndpointResolver(db, env),
-  };
+export function liveProvider(db: Rpc, env: ChatDeps["env"], job: "chat" | "plans" = "chat", once = false): ProviderDeps {
+  return jobProvider(db, env, job, once);
 }
 
 const UNAVAILABLE = {
@@ -334,10 +329,11 @@ export async function chatOp(
   if (!text) return { error: "Write a message first.", code: "bad_input" };
   if (text.length > MAX_CHARS)
     return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
-  const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
-  const models = await listModels(u, deps);
+  let intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  const models = a.tempoOnce === true || !a.model || a.model === DEFAULT_MODEL_ID
+    ? modelOptions([deps.env.TEMPO_DEFAULT_MODEL?.trim() || DEFAULT_MODEL_ID], []) : await listModels(u, deps);
   // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
-  const chosen = typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
+  const chosen = a.tempoOnce !== true && typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
   const pick = chosen ? models.find((m) => m.id === chosen) : models[0];
   if (!pick)
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
@@ -369,8 +365,17 @@ export async function chatOp(
   const about = new Set([...talk.byTempo].map((turn) => turn.content));
   history = (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   const clockNow = personClock(deps.db, u, a.timeZone);
-  const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
+  const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env, "chat", a.tempoOnce === true), clockNow);
 
+  if (provider.select) {
+    const select = provider.select;
+    let pending: ReturnType<typeof select> | undefined;
+    provider.select = async id => {
+      const pick = await (pending ??= select(id));
+      if (pick.intensity) intensity = pick.intensity;
+      return pick;
+    };
+  }
   const cards = a.cards === true;
   const call = (input: Omit<ChatInput, "userId" | "model" | "intensity">) =>
     chatWithBudget(
@@ -492,6 +497,7 @@ export async function chatOp(
     try {
       got = await send().catch(ofMark);
     } catch (e) {
+      if (e instanceof KeyFailure) return { error: e.message, code: "own_key" };
       if (e instanceof NoticeRequired) return { error: e.message, code: "first_words" };
       if (e instanceof BudgetError) return { error: e.message, code: "budget" };
       return { error: plainError(e), code: "provider" };
@@ -510,7 +516,7 @@ export async function chatOp(
       memory = { text: "", items: [], forget: [] };
     } else nothing = leaveMedicine(text);
   }
-  const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
+  const model = !out.byok && pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
@@ -570,7 +576,7 @@ export async function chatOp(
   }
   return {
     text: answerText,
-    meta: { model, intensity, byok: out.byok },
+    meta: { model, intensity, byok: out.byok, ...(out.byok && { provider: out.provider }) },
     ...(modelFailed && { modelFailed: true as const }),
     intensityApplied: out.intensityApplied,
     chatId,
@@ -583,6 +589,7 @@ export async function chatOp(
 
 const STATUS: Record<string, number> = {
   bad_input: 400,
+  own_key: 502,
   bad_model: 400,
   first_words: 409,
   budget: 429,
@@ -614,7 +621,8 @@ export async function chatRoute(
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
     const out = await chatOp(u, a, { db, env: process.env, ...deps });
     return reply(out, "code" in out ? (STATUS[out.code] ?? 400) : 200);
-  } catch {
+  } catch (error) {
+    if (error instanceof KeyFailure) return reply({ code: "own_key", error: error.message }, 502);
     return reply({}, 503);
   }
 }

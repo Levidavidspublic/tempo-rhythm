@@ -10,7 +10,7 @@ import { didNotCome } from "../../ai/cut";
 import { conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
-import { userEndpointResolver } from "../../ai/byok";
+import { jobProvider } from "../../ai/job-provider";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
 import { editFromInput } from "../../rooms/brief";
@@ -1025,12 +1025,7 @@ export function liveChat(
   return (input: ChatInput) =>
     chatWithBudget(input, {
       ledger: rpcLedger(db),
-      deps: {
-        env,
-        fetch: (url, init) => fetch(url, init),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        resolveUserEndpoint: userEndpointResolver(db, env),
-      },
+      deps: jobProvider(db, env, "agents"),
     });
 }
 

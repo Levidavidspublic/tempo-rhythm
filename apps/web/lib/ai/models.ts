@@ -18,7 +18,7 @@ export type ModelOption = {
 };
 
 /** What each answer carries for its small label: model · intensity · "your key". */
-export type AnswerMeta = { model: string; intensity: Intensity; byok: boolean };
+export type AnswerMeta = { model: string; intensity: Intensity; byok: boolean; provider?: string };
 
 export function isIntensity(v: unknown): v is Intensity {
   return v === "fast" || v === "think" || v === "super";
