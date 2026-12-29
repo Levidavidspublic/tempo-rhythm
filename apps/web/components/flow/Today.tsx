@@ -349,8 +349,8 @@ export function Today() {
                 </ul>
                 {!mock && !undo && earlier.some((task) => task.doOn) && (
                   <>
-                    <p className="quiet">Start fresh clears past planned days for the tasks shown here. Deadlines stay. You can undo for five minutes.</p>
-                    <Button onClick={() => run(() => todayApi().startFresh(day, earlier.map((task) => task._id)), () => setSkipped(0))}>
+                    <p className="quiet">Start fresh clears past planned days{process.env.NEXT_PUBLIC_DOMAINS === "on" ? " for the tasks shown here" : ""}. Deadlines stay. You can undo for five minutes.</p>
+                    <Button onClick={() => run(() => todayApi().startFresh(day, process.env.NEXT_PUBLIC_DOMAINS === "on" ? earlier.map((task) => task._id) : undefined), () => setSkipped(0))}>
                       Start fresh
                     </Button>
                   </>

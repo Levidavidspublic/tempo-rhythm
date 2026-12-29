@@ -52,6 +52,8 @@ type Props = {
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
+const useWorkspaceDomains = process.env.NEXT_PUBLIC_DOMAINS === "on" ? useDomains : () => undefined;
+
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
   if (drafts.focus || drafts.capture) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
@@ -89,7 +91,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   useEffect(() => setProfile(session.account.profile), [session.account.profile]);
   const account = { ...session.account, profile };
   const uid = account.user.id;
-  const domains = useDomains(uid, mock);
+  const domains = useWorkspaceDomains(uid, mock);
   const active = useRef(false);
   const gen = useRef(0);
   const lock = useRef(false);
@@ -556,9 +558,11 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                       ) : screen === "command" ? (
                         <Directory choose={choose} />
                       ) : (
-                        <Knowledge store={domains}>
-                          <Content screen={screen} />
-                        </Knowledge>
+                        process.env.NEXT_PUBLIC_DOMAINS === "on" && domains ? (
+                          <Knowledge store={domains}>
+                            <Content screen={screen} />
+                          </Knowledge>
+                        ) : <Content screen={screen} />
                       )}
                     </fieldset>
                   </Drafts.Provider>
@@ -619,7 +623,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           return host.isConnected;
                         },
                       }}>
-                        {domains.current && <p>{domainBrief(domains.current, domains.choices)}</p>}
+                        {process.env.NEXT_PUBLIC_DOMAINS === "on" && domains?.current && <p>{domainBrief(domains.current, domains.choices)}</p>}
                         <CoachContent
                           view={{ ...view, run: (write, after) => run(write, after, true) }}
                           available={!!data}

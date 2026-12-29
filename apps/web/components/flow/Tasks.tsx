@@ -186,7 +186,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     };
     // A retry belongs to the domain chosen at submission, even after switching filters.
     const domainId = id ? text.fields.domainId : screen === "today" ? domains?.current?.id : undefined;
-    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName, domainId: domainId ?? "" });
+    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName, ...(domainId ? { domainId } : {}) });
     try {
       const result = await settleQuickAdd({
         send,
@@ -198,7 +198,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
       if (!active.current) return;
       if (result.kind === "unknown") return setMessage(result.message);
       text.clear();
-      if (domainId) {
+      if (process.env.NEXT_PUBLIC_DOMAINS === "on" && domainId) {
         const domain = domains?.choices.domains.find((d) => d.id === domainId && !d.paused);
         const filed = domain && domains && await domains.save({
           ...domains.choices,

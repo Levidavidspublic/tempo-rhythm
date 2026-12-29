@@ -89,8 +89,8 @@ export function createFlow(send: Send, timeZone: string) {
   }
   return {
     openDay: (date: string) => post<Today>("today", "open_day", { date }),
-    startFresh: (date: string, visibleIds: string[]) =>
-      post<{ moved: number }>("today", "start_fresh", { date, visibleIds }),
+    startFresh: (date: string, visibleIds?: string[]) =>
+      post<{ moved: number }>("today", "start_fresh", visibleIds ? { date, visibleIds } : { date }),
     undoFresh: (date: string, undo: number) =>
       post<{ moved: number; skipped: number }>("today", "start_fresh", { date, undo }),
     move: (input: Move) => post<Moved>("today", "move", input),
