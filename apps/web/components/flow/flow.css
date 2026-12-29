@@ -2392,3 +2392,37 @@
   .tf[data-tempo-flow][data-screen="calendar"] .cal-tools .help-link { grid-area: 3 / 3 / 4 / -1; justify-self: end; }
   .tf[data-tempo-flow][data-screen="calendar"] .content .cal-tools button[data-variant] { padding-inline: 6px; }
 }
+
+/* Pages. Keep search above the library and actions beside the page name. */
+.tf[data-tempo-flow][data-screen="notes"] .page-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.tf[data-tempo-flow][data-screen="notes"] .content > fieldset { gap: 12px; }
+.tf[data-tempo-flow][data-screen="notes"] .content > fieldset > label {
+  margin-block: 12px;
+  max-width: 38rem;
+}
+.tf[data-tempo-flow][data-screen="notes"] .note-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 28px;
+  background: var(--tp-paper);
+  box-shadow: var(--paper-lift);
+}
+.tf[data-tempo-flow][data-screen="notes"] .note-row button.text {
+  font-size: var(--paper-body);
+  max-width: 100%;
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  .tf[data-tempo-flow][data-screen="notes"] .note-row button.text { grid-column: 1 / -1; }
+  .tf[data-tempo-flow][data-screen="notes"] .note-row button[aria-haspopup] { grid-column: 2; }
+  .tf[data-tempo-flow][data-screen="notes"] .content > fieldset > .line:first-child .primary {
+    flex-basis: 100%;
+  }
+}
