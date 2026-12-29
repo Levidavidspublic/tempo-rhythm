@@ -1,3 +1,4 @@
+import { templates } from "../../apps/web/lib/dashboards/words";
 // Contract P15: Needs-you cards and inbox. The fake `room` below follows
 // insforge/migrations/20261221080000_tempo-rooms.sql (decide changes a pending card once);
 // the fake jobs follow PR #2331 connect_jobs (claim needs the stored version).
@@ -583,6 +584,21 @@ describe("P15 cards on screen", () => {
     expect(out).toContain("Task: Pay the rent");
     expect(out).toContain(`href="/rooms/${ROOM}"`);
     expect(out).toContain("In Launch week");
+  });
+
+  test("the inbox names coach layouts and reports a failed layout read", () => {
+    const props = { onDecide: () => undefined, onRetry: () => undefined };
+    const out = html(createElement(NeedsYouView, {
+      items: [], state: "ready", ...props,
+      layouts: [{ id: "layout", origin: "coach", definition: templates[0], target: null }],
+    }));
+    expect(out).toContain("Coach suggestion");
+    const error = html(createElement(NeedsYouView, {
+      items: [], state: "ready", ...props, layoutsError: true,
+    }));
+    expect(error).toContain("Couldn’t load dashboard suggestions");
+    expect(error).toContain("Try again");
+    expect(error).not.toContain("Nothing needs you right now.");
   });
 
   test("the inbox: empty, loading, error and a jobs problem", () => {
