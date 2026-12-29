@@ -1,4 +1,4 @@
-import { chromium } from "@playwright/test";
+import { chromium, type Locator } from "@playwright/test";
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -55,6 +55,10 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       definition: structuredClone(original),
     };
     // Only the storage boundary is simulated for dashboard reads and writes.
+    // Fail on either side of the commit boundary. A missing receipt must
+    // never cause an automatic replay of a successful write.
+    let fault: "before" | "after" | undefined;
+    let writes = 0;
     await page.route("**/*", async (route) => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
@@ -69,6 +73,13 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
           return route.fulfill({ json: { agents: [] } });
         case "/api/flow/dashboards": {
           const { op, ...input } = request.postDataJSON();
+          if (op === "save") {
+            writes++;
+            if (fault === "before") {
+              fault = undefined;
+              return route.fulfill({ status: 503, json: {} });
+            }
+          }
           const json = await dashboards({
             op,
             input,
@@ -93,6 +104,10 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
               return { ...row };
             },
           });
+          if (op === "save" && fault === "after") {
+            fault = undefined;
+            return route.abort();
+          }
           return route.fulfill({ json });
         }
         default:
@@ -105,6 +120,13 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
     const summary = editor.locator("summary");
     const field = editor.getByRole("textbox");
     const layout = page.locator(".dash-layout");
+    async function focused(target: Locator) {
+      expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+    }
+    async function tabTo(target: Locator) {
+      await page.keyboard.press("Tab");
+      await focused(target);
+    }
     async function reopen() {
       await page.goto("https://fixture.invalid/insights");
       await page.addScriptTag({ content: script.stdout.toString() });
@@ -113,22 +135,40 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       expect(await layout.locator("h3").allTextContents()).toEqual(
         row.definition.blocks.map((block) => views[block.settings.view!][0]),
       );
-      await summary.press("Space");
+      // Enter the board through its last toolbar action. A saved board
+      // may have Undo available in addition to Delete.
+      const toolbar = page.locator(".dashboards > fieldset button:enabled");
+      await toolbar.last().focus();
+      for (const control of await layout.locator("button:enabled, input:enabled, select:enabled").all())
+        await tabTo(control);
+      await tabTo(summary);
+      await page.keyboard.press("Space");
+    }
+    async function add() {
+      await tabTo(editor.getByRole("button", { name: /at position 1$/ }));
+      await tabTo(button("Add artifact from JSON"));
+      await page.keyboard.press("Enter");
+      await focused(field);
     }
     async function save(limit: number, index: number) {
       const block = artifact(viewNames[index]);
       block.settings.limit = limit;
-      expect(await field.evaluate((el) => el === document.activeElement)).toBe(
-        true,
-      );
+      await focused(field);
       await page.keyboard.press("Control+a");
-      await page.keyboard.insertText(JSON.stringify(block));
-      await page.keyboard.press("Tab");
-      expect(
-        await button("Save artifact").evaluate(
-          (el) => el === document.activeElement,
-        ),
-      ).toBe(true);
+      const text = JSON.stringify(block, null, 2);
+      await page.keyboard.insertText(text);
+      await tabTo(button("Save artifact"));
+      if (limit === 1) {
+        const previous = structuredClone(row);
+        fault = "before";
+        await page.keyboard.press("Enter");
+        await editor.getByText(/Couldn’t confirm the save/).waitFor();
+        await focused(summary);
+        expect(row).toEqual(previous);
+        await tabTo(field);
+        expect(await field.inputValue()).toBe(text);
+        await tabTo(button("Save artifact"));
+      }
       await page.keyboard.press("Enter");
       await field.waitFor({ state: "detached" });
       expect(
@@ -146,7 +186,7 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
         height: 900,
       });
       const name = views[view][0];
-      await button("Add artifact from JSON").press("Enter");
+      await add();
       const draft = artifact(view);
       const invalid = JSON.stringify({ ...draft, owner: "another" });
       await page.keyboard.press("Control+a");
@@ -156,7 +196,11 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       expect(await field.inputValue()).toBe(invalid);
       expect(row.version).toBe(1 + 3 * index);
       await save(1, index);
-      await button(`Edit ${name} at position 2`).press("Space");
+      await tabTo(button("Hide preview"));
+      await tabTo(button("Edit Focus line at position 1"));
+      await tabTo(button("Delete Focus line at position 1"));
+      await tabTo(button(`Edit ${name} at position 2`));
+      await page.keyboard.press("Space");
       expect(JSON.parse(await field.inputValue())).toEqual(
         row.definition.blocks[1],
       );
@@ -183,7 +227,12 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       );
       await page.context().setOffline(false);
       await layout.locator(".art-piece").nth(1).waitFor();
-      await button(`Delete ${name} at position 2`).press("Enter");
+      await focused(summary);
+      await tabTo(button("Edit Focus line at position 1"));
+      await tabTo(button("Delete Focus line at position 1"));
+      await tabTo(button(`Edit ${name} at position 2`));
+      await tabTo(button(`Delete ${name} at position 2`));
+      await page.keyboard.press("Enter");
       expect(
         await button("Cancel").evaluate((el) => el === document.activeElement),
       ).toBe(true);
@@ -202,6 +251,29 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       ).toBe(0);
     }
     await reopen();
+    expect(writes).toBe(4 * viewNames.length);
+    await add();
+    const draft = JSON.stringify(artifact("note"), null, 2);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText(draft);
+    await tabTo(button("Save artifact"));
+    fault = "after";
+    await page.keyboard.press("Enter");
+    await editor.getByText(/Couldn’t confirm the save/).waitFor();
+    await focused(summary);
+    await tabTo(field);
+    await tabTo(button("Save artifact"));
+    await tabTo(button("Check saved version"));
+    await page.keyboard.press("Space");
+    await editor.getByText(/The saved dashboard changed/).waitFor();
+    expect(await field.inputValue()).toBe(draft);
+    expect(await button("Save artifact").count()).toBe(0);
+    await reopen();
+    expect(row.definition).toEqual({
+      ...original,
+      blocks: [...original.blocks, artifact("note")],
+    });
+    expect(writes).toBe(4 * viewNames.length + 1);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
