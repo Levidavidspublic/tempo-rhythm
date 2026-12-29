@@ -4,7 +4,9 @@ import { launchChrome } from "../../../tests/unit/launch-chrome";
 
 type Fixture = typeof window & {
   voice: typeof import("./voice-device") & typeof import("./voice-stubs");
-  dictate(text: string): void;
+  dictate(text: string, owner?: string): void;
+  pack: string;
+  checks: number;
   coach(): void;
   appended: string[];
   mic: {
@@ -12,7 +14,7 @@ type Fixture = typeof window & {
     lang: string;
     onerror(event: { error: string }): void;
     onend(): void;
-    result(text: string, final?: boolean): void;
+    result(text: string | string[], final?: boolean): void;
   };
   renderDraft(text: string): void;
   cancellations: number;
@@ -48,8 +50,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     };
     window.voice = {...voice, ...stubs};
     window.appended = [];
-    window.dictate = draft => root.render(
-      <NoticeOwner.Provider value="example">
+    window.dictate = (draft, owner = "example") => root.render(
+      <NoticeOwner.Provider value={owner}>
         <DeviceDictation draft={draft} append={text => window.appended.push(text)} />
       </NoticeOwner.Provider>
     );
@@ -212,7 +214,14 @@ test("measure device turn to first non-silent buffer and fence edits during prev
 
     await page.evaluate(() => {
       const host = window as Fixture;
+      host.checks = 0;
+      host.pack = "downloadable";
       class LocalSpeech {
+        static async available(options: { langs: string[]; processLocally: boolean }) {
+          if (!options.processLocally || options.langs.join() !== "en-US") throw Error("Unexpected speech request");
+          host.checks++;
+          return host.pack;
+        }
         get processLocally() { return this.local; }
         set processLocally(value: boolean) { this.local = value; }
         local = false;
@@ -221,8 +230,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         onresult!: (event: unknown) => void;
         start() { Object.assign(host, { mic: this }); this.onstart(); }
         abort() { this.onend(); }
-        result(transcript: string, isFinal = true) {
-          this.onresult({ results: [{ isFinal, 0: { transcript } }] });
+        result(text: string | string[], isFinal = true) {
+          this.onresult({ results: [text].flat().map(transcript => ({ isFinal, 0: { transcript } })) });
         }
       }
       Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: LocalSpeech });
@@ -242,6 +251,14 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await page.getByText(/Voice access is unavailable/).waitFor();
     expect(await page.evaluate(() => !!(window as Fixture).mic)).toBe(false);
     allowed = true;
+    expect(await page.evaluate(() => (window as Fixture).checks)).toBe(0);
+    await button.click();
+    await page.getByText(/On-device English dictation is unavailable/).waitFor();
+    expect(await page.evaluate(() => {
+      const host = window as Fixture;
+      host.pack = "available";
+      return [host.checks, !!host.mic];
+    })).toEqual([1, false]);
     const listen = async () => {
       await button.press("Enter");
       await page.getByText(/Listening on this device/).waitFor();
@@ -271,6 +288,15 @@ test("measure device turn to first non-silent buffer and fence edits during prev
       mic.result("Duplicate.");
     });
     expect(await page.evaluate(() => (window as Fixture).appended)).toEqual(["Edited draft.  Every word.  "]);
+    await listen();
+    await page.evaluate(() => (window as Fixture).dictate("Edited draft.", "another-example"));
+    await page.getByText(/draft is unchanged/).waitFor();
+    await page.evaluate(() => (window as Fixture).mic.result("Stale words."));
+    await listen();
+    await page.evaluate(() => (window as Fixture).mic.result(["One", "page", ".", "  Next."]));
+    expect(await page.evaluate(() => (window as Fixture).appended)).toEqual([
+      "Edited draft.  Every word.  ", "Edited draft. One page.  Next.",
+    ]);
     // Exercise the real composer, its tab draft store and the crisis gate.
     await page.evaluate(() => {
       document.querySelector("main")?.removeAttribute("class");
@@ -302,7 +328,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     expect(await composer.inputValue()).toBe("Keep this line.\nChoose a page.");
     await add.click();
     await listen();
-    await page.evaluate(() => (window as Fixture).mic.result("I swallowed a bottle of pills"));
+    await page.evaluate(() => (window as Fixture).mic.result(["I swallowed", "a bottle of pills"]));
     await page.getByRole("heading", { name: "Help is available" }).waitFor();
     expect(await page.locator('a[href="tel:101"]').first().isVisible()).toBe(true);
     expect(sent).toBe(0);

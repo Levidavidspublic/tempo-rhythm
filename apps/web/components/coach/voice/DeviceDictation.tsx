@@ -14,9 +14,19 @@ interface Recognition {
   abort(): void;
 }
 
+interface LocalRecognition {
+  new (): Recognition;
+  available?(options: { langs: string[]; processLocally: true }): Promise<string>;
+}
+
 function localSpeech() {
-  const { SpeechRecognition } = window as Window & { SpeechRecognition?: new () => Recognition };
+  const { SpeechRecognition } = window as Window & { SpeechRecognition?: LocalRecognition };
   return SpeechRecognition && "processLocally" in SpeechRecognition.prototype ? SpeechRecognition : null;
+}
+
+function appendWords(draft: string, words: string) {
+  const separate = draft && !/\s$/.test(draft) && !/^[\s,.!?:;]/.test(words);
+  return draft + (separate ? " " : "") + words;
 }
 
 const unavailable = "On-device English dictation is unavailable. You can still type.";
@@ -37,12 +47,12 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
     report(message);
   }, []);
 
-  const previousDraft = useRef(draft);
+  const previous = useRef({ draft, check });
   useLayoutEffect(() => {
-    if (previousDraft.current !== draft) cancel();
-    previousDraft.current = draft;
+    if (previous.current.draft !== draft || previous.current.check !== check) cancel();
+    previous.current = { draft, check };
     return () => { current.current?.abort(); };
-  }, [draft, cancel]);
+  }, [draft, check, cancel]);
 
   useEffect(() => {
     support(!!localSpeech());
@@ -71,6 +81,12 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
       const allowed = await check();
       if (turn.signal.aborted) return;
       if (!allowed) return cancel("Voice access is unavailable. You can still type.");
+      // Never install a language pack or fall back to remote recognition.
+      if (Speech.available) {
+        const state = await Speech.available({ langs: ["en-US"], processLocally: true });
+        if (turn.signal.aborted) return;
+        if (state !== "available") return cancel(unavailable);
+      }
       const mic = new Speech();
       mic.processLocally = true;
       if (!mic.processLocally) return cancel(unavailable);
@@ -78,16 +94,16 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
       const timeout = window.setTimeout(() => cancel("Dictation timed out. Try again or type."), 30000);
       turn.signal.addEventListener("abort", () => {
         window.clearTimeout(timeout);
-        mic.abort();
+        try { mic.abort(); } catch { /* Already stopped by the browser. */ }
       }, { once: true });
       report("Waiting for the microphone…");
       mic.onstart = () => { if (!turn.signal.aborted) report("Listening on this device…"); };
       mic.onresult = ({ results }) => {
         if (turn.signal.aborted) return;
-        const words = Array.from(results).filter(r => r.isFinal).map(r => r[0].transcript).join("");
-        if (!words.trim()) return;
+        const parts = Array.from(results).filter(r => r.isFinal).map(r => r[0].transcript);
+        if (!parts.some(part => part.trim())) return;
         cancel("Added to your draft. Review before sending.");
-        append(draft + (draft && !/\s$/.test(draft) && !/^\s/.test(words) ? " " : "") + words);
+        append(parts.reduce(appendWords, draft));
       };
       mic.onend = () => { if (!turn.signal.aborted) cancel("No speech detected. Try again or type."); };
       mic.onerror = ({ error }) => {
