@@ -32,15 +32,12 @@ async function checksum(bytes: Uint8Array, stop: AbortSignal, prior = 0) {
   return (crc ^ -1) >>> 0;
 }
 
-// Keep link labels and the rest of the text, without a route back into the old account.
+// Strip relative account routes only. Keep this pattern in sync with my_things.
 function portable(row: Item): Item {
   return JSON.parse(JSON.stringify(row, (name, value) => {
     if (/^(?:id|_id|.*_id|.*_token|token|password|api_key|authorization)$/i.test(name)) return undefined;
-    if (typeof value !== "string") return value;
-    return value
-      .replace(/\/(notes|tasks|rooms|conversations|habits|goals)\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/gi, "/$1")
-      .replace(/([?&](?:access_token|refresh_token|token|api_key|signature|code)=)[^\s&#)]+/gi, "$1[removed]");
-  }));
+    return value;
+  }).replace(/(["\s(<]|\\[nrt])\/(notes|tasks|rooms|conversations|habits|goals)\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b/gi, "$1/$2"));
 }
 
 function heading(row: Item) {

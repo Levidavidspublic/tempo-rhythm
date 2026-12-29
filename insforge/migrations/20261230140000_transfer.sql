@@ -27,6 +27,9 @@ declare
   data jsonb;
   item jsonb := options->'item';
   child jsonb;
+  ignored text[] := array['created_at','updated_at','history'];
+  -- Same relative routes as portable() in Transfer.tsx, including links inside nested text.
+  route constant text := $re$(["\s(<]|\\[nrt])/(notes|tasks|rooms|conversations|habits|goals)/[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\M$re$;
   fresh uuid := gen_random_uuid();
   singleton boolean := false;
   n integer;
@@ -125,14 +128,19 @@ begin
       (kind='Memories' or (kind='Pages' and item->>'page_type'='journal'))) then raise invalid_parameter_value; end if;
   perform pg_advisory_xact_lock(hashtextextended('transfer:'||u,0));
   -- Compare portable fields, never destination IDs. Existing preferences always win.
-  if not singleton then
-    -- Avoid building the full message or habit history for unrelated candidates.
+  -- A due day has a zone-dependent timestamp. A timed task still needs its exact instant.
+  if kind='Tasks' and item->>'due_on' is not null then
+    ignored:=array_append(ignored,'due_at');
+  end if;
+  -- Skip the exact prefilter if the first field itself may have lost a link address.
+  if not singleton and position('/' in coalesce(item->>split_part(names,',',1),''))=0 then
     query:=query||format(' and t.%I::text is not distinct from ($3->>%L)',
       split_part(names,',',1),split_part(names,',',1));
   end if;
   execute 'select 1 from ('||query||') r where $2 or
-    (to_jsonb(r)-''created_at''-''updated_at''-''history'')=($3-''created_at''-''updated_at''-''history'') limit 1'
-    into n using u,singleton,item;
+    (to_jsonb(r)-$4)=($3-$4) or
+    regexp_replace((to_jsonb(r)-$4)::text,$5,$6,''gi'')::jsonb=($3-$4) limit 1'
+    into n using u,singleton,item,ignored,route,$sub$\1/\2$sub$;
   if n=1 then return '{"added":false}'; end if;
   if kind='Tasks' then
     names:=names||',checklist';
