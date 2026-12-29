@@ -1,4 +1,4 @@
-import { build, file } from "bun";
+import { file, spawnSync } from "bun";
 import { expect, test } from "bun:test";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
@@ -21,58 +21,63 @@ type Fixture = typeof window & {
 // ../heavy bun test apps/web/lib/voice-playback.test.ts
 // The worklet observes rendered samples in Chromium. It cannot measure a physical speaker.
 test("measure device turn to first non-silent buffer and fence edits during preview", async () => {
-  const bundle = await build({
-    entrypoints: [import.meta.path],
-    target: "browser",
-    loader: { ".css": "text" },
-    define: { "process.env": '{"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_DEVICE_VOICE":"1"}' },
-    plugins: [{
-      name: "voice-playback",
-      setup(builder) {
-        builder.onLoad({ filter: /voice-playback\.test\.ts$/ }, () => ({
-          loader: "tsx",
-          contents: `
-            import * as voice from "./voice-device";
-            import {createRoot} from "react-dom/client";
-            import {NoticeOwner} from "./first-words-client";
-            import {DeviceVoice} from "../components/coach/voice/DeviceVoice";
-            import {Coach} from "../components/flow/Coach";
-            import {Context} from "../components/flow/ui";
-            import {Drafts, openDrafts} from "../components/flow/Pages";
-            import {calendar} from "./insforge/flow/dates";
-            import * as stubs from "./voice-stubs";
-            import {DeviceDictation} from "../components/coach/voice/DeviceDictation";
-            const root = createRoot(document.querySelector("main"));
-            window.coach = () => {
-              const cal = calendar("UTC");
-              const view = { uid: "example", mock: false, id: "", rows: {coach_settings: []}, cal, day: cal.date() };
-              root.render(
-                <Context.Provider value={view}>
-                  <Drafts.Provider value={openDrafts(view.uid)}>
-                    <NoticeOwner.Provider value={view.uid}><Coach /></NoticeOwner.Provider>
-                  </Drafts.Provider>
-                </Context.Provider>
-              );
-            };
-            window.voice = {...voice, ...stubs};
-            window.appended = [];
-            window.dictate = draft => root.render(
-              <NoticeOwner.Provider value="example">
-                <DeviceDictation draft={draft} append={text => window.appended.push(text)} />
-              </NoticeOwner.Provider>
-            );
-            window.renderDraft = draft => root.render(
-              <NoticeOwner.Provider value="example">
-                <DeviceVoice draft={draft} earlier={[]} />
-              </NoticeOwner.Provider>
-            );
-            window.renderDraft("Choose a page.");
-          `,
-        }));
-      },
-    }],
-  });
-  if (!bundle.success) throw Error(bundle.logs.join("\n"));
+  // Bun 1.3.9 can misread dependencies after other browser suites close their pipes.
+  // Keep the bundler in a fresh process. Propagate every build error to the test.
+  const fixture = `
+    import * as voice from "./voice-device";
+    import {createRoot} from "react-dom/client";
+    import {NoticeOwner} from "./first-words-client";
+    import {DeviceVoice} from "../components/coach/voice/DeviceVoice";
+    import {Coach} from "../components/flow/Coach";
+    import {Context} from "../components/flow/ui";
+    import {Drafts, openDrafts} from "../components/flow/Pages";
+    import {calendar} from "./insforge/flow/dates";
+    import * as stubs from "./voice-stubs";
+    import {DeviceDictation} from "../components/coach/voice/DeviceDictation";
+    const root = createRoot(document.querySelector("main"));
+    window.coach = () => {
+      const cal = calendar("UTC");
+      const view = { uid: "example", mock: false, id: "", rows: {coach_settings: []}, cal, day: cal.date() };
+      root.render(
+        <Context.Provider value={view}>
+          <Drafts.Provider value={openDrafts(view.uid)}>
+            <NoticeOwner.Provider value={view.uid}><Coach /></NoticeOwner.Provider>
+          </Drafts.Provider>
+        </Context.Provider>
+      );
+    };
+    window.voice = {...voice, ...stubs};
+    window.appended = [];
+    window.dictate = draft => root.render(
+      <NoticeOwner.Provider value="example">
+        <DeviceDictation draft={draft} append={text => window.appended.push(text)} />
+      </NoticeOwner.Provider>
+    );
+    window.renderDraft = draft => root.render(
+      <NoticeOwner.Provider value="example">
+        <DeviceVoice draft={draft} earlier={[]} />
+      </NoticeOwner.Provider>
+    );
+    window.renderDraft("Choose a page.");
+  `;
+  const bundle = spawnSync([process.execPath, "-e", String.raw`
+    const contents = await Bun.stdin.text();
+    const result = await Bun.build({
+      entrypoints: ["./voice-playback.test.ts"],
+      target: "browser",
+      loader: { ".css": "text" },
+      define: { "process.env": '{"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_DEVICE_VOICE":"1"}' },
+      plugins: [{
+        name: "voice-playback",
+        setup(builder) {
+          builder.onLoad({ filter: /voice-playback\.test\.ts$/ }, () => ({loader: "tsx", contents}));
+        },
+      }],
+    });
+    if (!result.success) throw Error(result.logs.join("\n"));
+    await Bun.write(Bun.stdout, result.outputs[0]);
+  `], { cwd: import.meta.dir, stdin: Buffer.from(fixture) });
+  if (!bundle.success) throw Error(bundle.stderr.toString());
   const browser = await launchChrome({ args: ["--no-sandbox"] });
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -93,7 +98,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
       return route.abort();
     });
     await page.goto("https://voice.invalid/");
-    await page.addScriptTag({ content: await bundle.outputs[0].text(), type: "module" });
+    await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
     await page.getByText("Enable preview").click();
 
     const { samples, setupMs } = await page.evaluate(async () => {
