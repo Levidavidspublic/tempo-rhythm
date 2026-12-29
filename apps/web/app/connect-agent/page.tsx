@@ -251,7 +251,7 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   function compose(question?: Letter) {
     return (
       <Composer
-        draftKey={`tempo:agent-draft:${link.id}:${question?.id ?? "task"}`}
+        draftKey={`tempo:tasks:agent-draft:${link.id}:${question?.id ?? "task"}`}
         active={active && (!question || latest.includes(question))}
         busy={busy}
         reply={!!question}
