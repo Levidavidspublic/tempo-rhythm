@@ -87,7 +87,12 @@ begin
     else
       -- Keep the visit, account switch and agent limit. Replace the daily site ceiling.
       result := public.ai_daily_budget(op,a || jsonb_build_object('cap',1e15,'usd',cost));
-      if result->>'ok'='true' then
+      -- The daily helper can wait behind a visit or account change.
+      if result->>'ok'='true' and clock_timestamp()>=p.ends_at then
+        perform public.ai_daily_budget('release',result);
+        result := '{"ok":false,"period":true}';
+        stopped := true;
+      elsif result->>'ok'='true' then
         update public.ai_holds set period_start=p.starts_at,feature=coalesce(a->>'feature','coach')
           where id=(result->>'hold')::uuid;
       end if;

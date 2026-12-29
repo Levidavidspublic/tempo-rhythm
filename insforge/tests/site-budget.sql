@@ -18,6 +18,9 @@ begin
   s := public.ai_budget('record',r || '{"provider":"stub","model":"test","exact_usd":0.009999}');
   assert jsonb_array_length(s->'alerts')=0;
   assert public.ai_budget('release',r)->>'ok'='false';
+  assert public.ai_budget('record',r || '{"provider":"stub","model":"test","exact_usd":0.001}')->>'ok'='false';
+  -- A UTC day change never replenishes the pool.
+  update public.ai_holds set day=day-1 where id=(r->>'hold')::uuid;
   r := public.ai_budget('reserve',req || '{"app":"two","feature":"jobs"}');
   assert public.ai_budget('summary','{}') @> '{"budget":{"spent":0.009999,"reserved":0.01,"left":0.000001}}';
   update public.ai_holds set created_at=created_at-901000 where id=(r->>'hold')::uuid;
