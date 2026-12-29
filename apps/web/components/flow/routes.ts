@@ -99,6 +99,10 @@ export const routes = {
   approvals: route("/admin/approvals", "Approvals", "אישור חשבונות"),
 };
 export type Screen = keyof typeof routes;
+// Standalone browser bundles can load this catalogue without a process global.
+export const calmEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1";
+export const focusEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1";
+
 // Keep the route catalogue and its old search terms stable across menu renames.
 const names: Partial<Record<Screen, string>> = {
   notifications: "Inbox",
@@ -106,10 +110,10 @@ const names: Partial<Record<Screen, string>> = {
   rooms: "Agent rooms",
   needsYou: "Needs your yes",
   command: "More",
-  ...(process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1" ? { breathwork: "Calm and breathing" } : {}),
+  ...(calmEnabled ? { breathwork: "Calm and breathing" } : {}),
 };
 export const screenName = (key: Screen) => names[key] ?? routes[key].en;
-export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1");
+export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || focusEnabled);
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
   const normalized = path.replace(/^\/p\//, "/notes/");
@@ -178,7 +182,7 @@ export const betaScreens = new Set<Screen>([
   "goals",
   "goal",
   "progress",
-  ...(process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1" ? ["beside" as const] : []),
+  ...(focusEnabled ? ["beside" as const] : []),
   "tracking",
   "movement",
   "breathwork",

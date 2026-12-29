@@ -11,12 +11,11 @@ import { Chat, Coach } from "./Coach";
 import { Explore } from "./Explore";
 import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
-
 import { Memories } from "./Memory";
 import { Pages } from "./Pages";
 import { Personal } from "./Personal";
 import { Nags, Notifications } from "./Reach";
-import type { Screen } from "./routes";
+import { calmEnabled, focusEnabled, type Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
@@ -28,7 +27,7 @@ import "./areas/keys.css";
 import "./areas/guide.css";
 import "./areas/self.css";
 
-const Beside = process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1" ? lazy(() => import("../parts/focus/Focus")) : null;
+const Beside = focusEnabled ? lazy(() => import("../parts/focus/Focus")) : null;
 
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
@@ -39,7 +38,7 @@ function Rooms() {
 }
 
 const Life = lazy(() => import("./Life").then(m => ({ default: m.Life })));
-const Calm = process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1"
+const Calm = calmEnabled
   ? lazy(() => import("../parts/calm/Corner")) : null;
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
