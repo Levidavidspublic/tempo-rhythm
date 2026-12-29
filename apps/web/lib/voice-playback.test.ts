@@ -9,6 +9,7 @@ type Fixture = typeof window & {
   dictate(text: string, owner?: string): void;
   pack: string;
   checks: number;
+  installs: number;
   coach(): void;
   appended: string[];
   mic: {
@@ -16,6 +17,7 @@ type Fixture = typeof window & {
     lang: string;
     onerror(event: { error: string }): void;
     onend(): void;
+    stopped: boolean;
     result(text: string | string[], final?: boolean): void;
   };
   renderDraft(text: string, owner?: string): void;
@@ -308,8 +310,14 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await page.evaluate(() => {
       const host = window as Fixture;
       host.checks = 0;
+      host.installs = 0;
       host.pack = "downloadable";
       class LocalSpeech {
+        static async install(options: { langs: string[]; processLocally: boolean }) {
+          if (!options.processLocally || options.langs.join() !== "en-US") throw Error("Unexpected pack");
+          host.installs++;
+          return true;
+        }
         static async available(options: { langs: string[]; processLocally: boolean }) {
           if (!options.processLocally || options.langs.join() !== "en-US") throw Error("Unexpected speech request");
           host.checks++;
@@ -323,6 +331,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         onend!: () => void;
         onresult!: (event: unknown) => void;
         start() { Object.assign(host, { mic: this }); this.onstart(); }
+        stopped = false;
+        stop() { this.stopped = true; }
         abort() { this.onend(); }
         result(text: string | string[], isFinal = true) {
           this.onresult({ results: [text].flat().map(transcript => ({ isFinal, 0: { transcript } })) });
@@ -347,7 +357,11 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     allowed = true;
     expect(await page.evaluate(() => (window as Fixture).checks)).toBe(0);
     await button.click();
-    await page.getByText(/On-device English dictation is unavailable/).waitFor();
+    await page.getByText(/needs the English .* speech recognition pack/).waitFor();
+    expect(await page.evaluate(() => (window as Fixture).installs)).toBe(0);
+    await page.getByRole("button", { name: /Download and install/ }).click();
+    await page.getByText(/installed. Select Dictate/).waitFor();
+    expect(await page.evaluate(() => (window as Fixture).installs)).toBe(1);
     expect(await page.evaluate(() => {
       const host = window as Fixture;
       host.pack = "available";
@@ -360,7 +374,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await button.click();
     await page.getByText(/Checking on-device English/).waitFor();
     await page.clock.fastForward(31000);
-    await page.getByText(/Dictation timed out/).waitFor();
+    expect(await page.getByText(/Checking on-device English/).isVisible()).toBe(true);
+    await page.getByRole("button", { name: "Cancel dictation" }).click();
     await page.evaluate(() => { (window as Fixture).pack = "available"; });
     const listen = async () => {
       await button.press("Enter");
@@ -449,6 +464,8 @@ test("measure device turn to first non-silent buffer and fence edits during prev
       }
     }
     await listen();
+    await page.clock.fastForward(31000);
+    expect(await page.evaluate(() => (window as Fixture).mic.stopped)).toBe(true);
     await page.evaluate(() => (window as Fixture).mic.result("Choose a page."));
     await page.getByText("Dictate a sentence").waitFor({ state: "hidden" });
     expect(await composer.inputValue()).toBe("Keep this line.\nChoose a page.");
