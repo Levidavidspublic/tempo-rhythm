@@ -36,6 +36,25 @@ export const steps: AreaStep[] = [
       await page.reload();
       for (const _template of templates) await button("Next dashboard").click();
       await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+
+      // The first save reaches Postgres, but the reply never reaches the editor.
+      const copy = "Orchard notes " + width;
+      await button("Make a copy").click();
+      await page.getByRole("textbox", { name: "Name", exact: true }).fill(copy);
+      await page.route("**/api/flow/dashboards", async (route) => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.abort();
+      }, { times: 1 });
+      await button("Save dashboard").click();
+      await expect(page.getByText(/Couldn’t confirm the dashboard save/)).toBeVisible();
+      await purpose.fill("Count the apple trees");
+      await button("Save dashboard").click();
+      await expect(button("Delete dashboard")).toBeVisible();
+      const copies = await rows`select definition from public.saved_dashboards
+        where user_id=${user.id} and deleted_at is null and definition->>'name'=${copy}`;
+      expect(copies).toHaveLength(1);
+      expect(copies[0].definition.purpose).toBe("Count the apple trees");
     },
   },
 ];

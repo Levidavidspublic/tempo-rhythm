@@ -426,7 +426,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
   const [extra, loaded] = useState<Extra>();
   const [lib, library] = useState<Library>(empty);
   const draft = usePlannerText("dashboard", "", "", {
-    selected: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "",
+    selected: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "", requestId: "", attempted: "",
   });
   const [selected, select] = useState(draft.fields.selected || "0");
   const [edit, showEdit] = useState<Edit | undefined>(() => {
@@ -449,8 +449,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     if (!next) {
       draft.clear();
       reportSave("");
-    }
-    else {
+    } else {
       const { name, purpose, layout, blocks } = next.current;
       draft.change({
         selected, name, purpose, layout, blocks: JSON.stringify(blocks),
@@ -541,6 +540,26 @@ export function Dashboards({ children }: { children: ReactNode }) {
       wait(false);
     }
   }
+  async function createCopy(definition: Dashboard): Promise<Saved> {
+    // Keep one identity through edits and reloads. A changed retry can conflict
+    // only with a committed copy, so confirm that exact receipt before updating.
+    const requestId = draft.fields.requestId || crypto.randomUUID();
+    const attempted = draft.fields.attempted || JSON.stringify(definition);
+    draft.change({ requestId, attempted });
+    try {
+      return await callFlow<Saved>("dashboards", "save", { definition, requestId });
+    } catch (failure) {
+      if (reason(failure) !== "stale" || attempted === JSON.stringify(definition)) throw failure;
+      const original = checked(JSON.parse(attempted));
+      if (!original) throw failure;
+      const receipt = await callFlow<Saved>("dashboards", "save", { definition: original, requestId });
+      if (!receipt.id || receipt.version !== 1 ||
+          JSON.stringify(checked(receipt.definition)) !== JSON.stringify(original)) throw failure;
+      return callFlow<Saved>("dashboards", "save", {
+        id: receipt.id, version: receipt.version, definition,
+      });
+    }
+  }
   function write(
     op: "save" | "accept" | "undo" | "delete" | "restore",
     old?: Saved,
@@ -562,7 +581,9 @@ export function Dashboards({ children }: { children: ReactNode }) {
             version: (old?.version ?? 0) + 1,
             definition: op === "undo" && old ? old.definition : definition,
           }
-        : await callFlow<Saved>("dashboards", op, args);
+        : op === "save" && !old
+          ? await createCopy(definition)
+          : await callFlow<Saved>("dashboards", op, args);
       const boards = lib.boards.filter((b) => b.id !== row.id);
       if (op !== "delete") boards.unshift(row);
       library({ ...lib, boards, pending: lib.pending.filter((p) => p.id !== edit?.proposal?.id) });

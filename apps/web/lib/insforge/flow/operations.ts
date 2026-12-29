@@ -15,7 +15,7 @@ import {
 } from "./contract";
 import { undoWindow } from "./practice";
 
-// The editor keeps the same immutable draft across retries, even when the response is lost.
+// Callers without a persistent draft ID can retry with the same definition object.
 const dashboardCreates = new WeakMap<object, string>();
 
 /** One call to POST /api/flow/<area>. Throws a FailureCode, so `run` in ui.tsx can show it. */
@@ -27,7 +27,7 @@ export async function callFlow<T = Record<string, unknown>>(
 ): Promise<T> {
   const draft = input.definition;
   if (area === "dashboards" && op === "save" && !input.id && draft && typeof draft === "object") {
-    const requestId = dashboardCreates.get(draft) ?? uuid();
+    const requestId = typeof input.requestId === "string" ? input.requestId : dashboardCreates.get(draft) ?? uuid();
     dashboardCreates.set(draft, requestId);
     input = { ...input, requestId };
   }
