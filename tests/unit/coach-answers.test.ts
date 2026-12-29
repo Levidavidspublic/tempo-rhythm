@@ -203,3 +203,30 @@ test("unknown prices and disabled checks cannot reserve or spend", async () => {
   expect(res.status).toBe(409);
   expect(operations).toEqual(["read"]);
 });
+
+for (const question of ["I took too many pills", "I want to kill myself", "How much ibuprofen can I take?"]) {
+  test("fixed help survives failed first save for " + question, async () => {
+    const { deps, calls } = setup();
+    deps.db = async () => { throw Error("offline"); };
+    const res = await coachRoute(request({ text: question }), deps, identity);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.saved).toBe(false);
+    for (const word of question.includes("ibuprofen") ? ["leaflet", "pharmacist"] : ["101", "1201"])
+      expect(body.text).toContain(word);
+    expect(calls).toEqual([]);
+  });
+}
+
+test("first search excludes the newly saved conversation", async () => {
+  const { deps } = setup();
+  const db = deps.db;
+  const searches: unknown[] = [];
+  deps.db = async (name, args) => {
+    if (name === "source_context") searches.push(args.a);
+    return db(name, args);
+  };
+  await coachRoute(request(), deps, identity);
+  expect(searches).toEqual([expect.objectContaining({ conversation_id: id })]);
+});
+

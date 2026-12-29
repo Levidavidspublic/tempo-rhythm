@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { conversationRoute } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
@@ -67,6 +68,16 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const saved = await deps.db("chat_thread", { u, op: "begin", a: {
     id: a.chatId, user: text, title: chatTitleFrom(text), turn,
   } }).catch(() => null);
+  if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
+    const fixed = conversationRoute(text, []).own;
+    if (fixed !== undefined) {
+      log("question", "save");
+      return reply({
+        text: fixed, chatId: null, saved: false, sources: [], artifact: null,
+        meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
+      });
+    }
+  }
   if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (!isChatId(saved.id) || !isChatId(saved.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
@@ -91,6 +102,9 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
         progress(String(data.assistant));
         return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
       }
+      // New chats have no prior history to open, but already have a searchable question.
+      if (name === "source_context")
+        return deps.db(name, { ...args, a: { ...(args.a as Input), conversation_id: chatId } });
       const result = await deps.db(name, args);
       if (name === "chat_thread" && args.op === "open" && result.chat) {
         const chat = result.chat as Input;
