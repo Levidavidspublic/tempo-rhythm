@@ -742,6 +742,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           op: "ask",
           text,
           model,
+          ...(models.some(m => m.id === model && m.byok) && { ownOnly: true }),
           intensity,
           history,
           chatId,
@@ -791,7 +792,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         void loadChats(query);
       } else {
         session?.completed(false);
-        setPhase("Answer failed.");
+        setPhase(out.code === "budget" ? "Your question is still here." : "Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
         setFailureCode(typeof out.code === "string" ? out.code : "");
         // The server uses the same provider code for missing setup and temporary failures.
@@ -799,7 +800,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           ? "Live replies are off, but you can still draft an action from Add."
           : "";
         setError(
-          coach
+          coach && out.code !== "budget"
             ? [reason, guidance, "Your message is still here."].filter(Boolean).join(" ")
             : reason || t("uc.sendError")
         );

@@ -175,11 +175,12 @@ export function CoachThread({
   }, []);
   const inThread = compact && failed && !panel;
   const retryable = !["budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
+  const budgetText = failureCode === "budget" ? { fontSize: "max(18px, 1em)" } : undefined;
   const feedback = (
     <>
-      {phase && <output aria-live="polite">{phase}</output>}
+      {phase && <output style={budgetText} aria-live="polite">{phase}</output>}
       {props.error && (
-        <div className="line" role="alert">
+        <div className="line" role="alert" style={budgetText}>
           {props.error}
           {phase && failureCode === "first_words" && <a href="#first-words">Review how AI works</a>}
           {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
