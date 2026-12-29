@@ -1,3 +1,4 @@
+import { DumpReview } from "./DumpReview";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
@@ -227,6 +228,10 @@ export function QuickAdd({ project, primary = !project, reload }: {
     text.change({ doOn: next });
   };
   return (
+    <>
+    {!project && !mock && <div className="line text-lg">
+      <DumpReview />
+    </div>}
     <form className="line quick-add" onSubmit={(event) => {
       event.preventDefault();
       void submit();
@@ -262,6 +267,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
         </div>
       )}
     </form>
+    </>
   );
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
