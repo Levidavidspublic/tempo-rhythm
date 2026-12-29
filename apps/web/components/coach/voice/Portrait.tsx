@@ -1,5 +1,7 @@
 "use client";
 import { useId, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { compositor } from "./puppet";
+export { compositor };
 import Aron from "./characters/Aron.json";
 import Liora from "./characters/Liora.json";
 import Juno from "./characters/Juno.json";
@@ -15,142 +17,165 @@ import Marit from "./characters/Marit.json";
 import Dalia from "./characters/Dalia.json";
 
 const guides = [
-  { guide: Aron, caption: "Calm and steady" },
-  { guide: Liora, caption: "Quiet wit" },
-  { guide: Juno, caption: "Quick and playful" },
-  { guide: Tavi, caption: "Lively rhythm" },
-  { guide: Idris, caption: "Patient and exact" },
-  { guide: Nilo, caption: "Sleepy humour" },
-  { guide: Bram, caption: "Warm and gentle" },
-  { guide: Emil, caption: "Brisk and clear" },
-  { guide: Tamsin, caption: "Always curious" },
-  { guide: Ayo, caption: "Dry humour" },
-  { guide: Marit, caption: "Steady hand" },
-  { guide: Dalia, caption: "Warm and direct" },
+  {
+    guide: Aron,
+    caption: "X marks it",
+    object: "lantern",
+    idle: "Best spot? Here. X.",
+    card: "I have an opinion on every rock. I marked the good ones with an X. And the bad ones.",
+  },
+  {
+    guide: Liora,
+    caption: "Rules first",
+    object: "book",
+    idle: "May I check the rules first?",
+    card: "You are absolutely right — the rules say one dash per page. This is a new page — luckily.",
+  },
+  {
+    guide: Juno,
+    caption: "Great question!",
+    object: "microphone",
+    idle: "Great question! Even the weather report.",
+    card: "Great question! Yes, we’re on the air. Would you like me to also announce it?",
+  },
+  {
+    guide: Tavi,
+    caption: "Two beats at once",
+    object: "drumstick",
+    idle: "I can drum and count you in!",
+    card: "Two beats, two jacket colours, one happy drummer. Ayo has the same jacket. Give her an hour.",
+  },
+  {
+    guide: Idris,
+    caption: "Why? And when?",
+    object: "watch",
+    idle: "What time is it? On which clock?",
+    card: "You asked one question. I have a thousand. Shall we start with the short ones?",
+  },
+  {
+    guide: Nilo,
+    caption: "Reads to the end",
+    object: "pastry",
+    idle: "Page 900. Still waiting for the oven.",
+    card: "I read the whole recipe. The last line says to let it rise. How far is the moon?",
+  },
+  {
+    guide: Bram,
+    caption: "Free weights",
+    object: "ruler",
+    idle: "Need a lift? No charge.",
+    card: "My weights are out in the open. Anyone can take them. I’ll even carry them home for free.",
+  },
+  {
+    guide: Emil,
+    caption: "Already done",
+    object: "glove",
+    idle: "Done! What was the question?",
+    card: "Small wheels, fast answer. I finished before you asked. Oh. You asked something else.",
+  },
+  {
+    guide: Tamsin,
+    caption: "Seeds for all",
+    object: "seed packet",
+    idle: "Take a seed. Tell me what grows!",
+    card: "I gave everyone the same seeds. Mine grew peas. How did you get a pear tree?",
+  },
+  {
+    guide: Ayo,
+    caption: "An hour later",
+    object: "circuit board",
+    idle: "What Tavi said. Give me an hour.",
+    card: "Same two colours. Same jacket. Same answer as Tavi, one hour later — but the Pro version.",
+  },
+  {
+    guide: Marit,
+    caption: "Thinks out loud",
+    object: "compass",
+    idle: "Let me think. First, how deep is deep?",
+    card: "One penny for the crossing. I’ll talk you through every deep thought on the way. Halfway there? Lunch.",
+  },
+  {
+    guide: Dalia,
+    caption: "Brief as a gust",
+    object: "paintbrush",
+    idle: "Cold wind. Clean lines.",
+    card: "I came from the south of France on a fierce cold wind. Two strokes. Voilà.",
+  },
 ];
-export const cast = guides.map(({ guide }) => guide);
-export type Guide = typeof Aron;
+export const cast: Guide[] = guides.map(({ guide }) => guide);
+type Art = { eyes: number[]; lips: number[]; target: number[] };
+export type Guide = Omit<typeof Aron, "art"> & { art?: Art };
 export const poses = ["Idle", "Listening", "Thinking", "Speaking", "Glad", "Calm"] as const;
 export type Pose = (typeof poses)[number];
 type Ink = CanvasRenderingContext2D;
-const paths = new Map<string, Path2D>();
 
-// Each layer uses palette indices, paper (w), fine cuts (p) or a contour (n).
-function layer(c: Ink, g: Guide, lines: string[]) {
-  for (const line of lines) {
-    const code = line[0];
-    let path = paths.get(line);
-    if (!path) {
-      path = new Path2D(line.slice(1));
-      paths.set(line, path);
-    }
-    c.fillStyle = g.palette[+code] ?? "white";
-    if (code !== "n" && code !== "p") c.fill(path);
-    c.strokeStyle = code === "p" ? "white" : g.palette[0];
-    c.lineWidth = code === "p" ? 1 : 1.55;
-    c.globalAlpha = code === "p" ? 0.6 : 1;
-    c.stroke(path);
-    c.globalAlpha = 1;
-  }
+function image(name: string, part: string) {
+  const img = new Image();
+  img.src = `/portraits/${name}-${part}.webp`;
+  return img.decode().then(() => img);
 }
 
-// Deterministic short cuts in the ink, with no external texture.
-const grain = Array.from({ length: 680 }, (_, i) => [(i * 73.37) % 200, (i * i * 1.173) % 200, 1 + (i % 6)]);
-export function draw(c: Ink, g: Guide, state: Pose, t: number, volume: number) {
-  const [lean, width, height, build] = g.pose;
-  const { breath, tilt, sway } = g.idle;
-  const wave = Math.sin(t * 1.65);
-  const nod = state === "Listening" ? 6 : state === "Thinking" ? -8 : state === "Glad" ? -4 : 0;
-  const smile = state === "Glad";
-  const closed = state === "Calm" || (t + 1) % 4.1 < 0.14;
-  c.save();
-  c.scale(c.canvas.width / 200, c.canvas.height / 200);
-  c.clearRect(0, 0, 200, 200);
-  // Leave room for tilted hats, wide coats and breathing on the 200-unit sheet.
-  c.translate(14, 14);
-  c.scale(0.86, 0.86);
-  c.lineCap = c.lineJoin = "round";
-  const ink = (...lines: string[]) => layer(c, g, lines);
-  c.translate(sway * Math.sin(t * 0.92), wave * breath);
-  ink(...g.back);
-  c.save();
-  c.translate(100, 0);
-  c.scale(build, 1);
-  c.translate(-100, 0);
-  ink(
-    "1M81 93L79 130L62 145L104 177L135 135L117 125L117 96Z",
-    "0M81 102L118 100L116 121L94 131L79 119Z",
-    ...g.coat,
-  );
-  c.restore();
-  c.save();
-  c.translate(100, 114 + nod * 0.55);
-  c.rotate(((lean + nod + tilt * wave) * Math.PI) / 180);
-  c.scale(width, height);
-  c.translate(-100, -114);
-  ink(
-    "1M72 74Q57 64 63 84L74 96L129 95Q149 66 128 74Z",
-    "1M67 63Q70 28 103 31Q139 33 132 75L126 98Q120 111 103 119L95 119Q78 111 73 97Z",
-  );
-  c.fillStyle = g.palette[0];
-  c.globalAlpha = 0.22;
-  c.fill(
-    new Path2D(
-      "M69 68L83 75L76 87L96 115L103 118L94 118L74 100Z M109 67L126 66L128 73L111 73Z M99 79L93 94L104 96Z",
-    ),
-  );
-  c.globalAlpha = 0.25;
-  c.fill(new Path2D("M74 89L84 97L94 116L78 104Z M97 87L94 94L99 92Z"));
-  c.globalAlpha = 1;
-  ink("nM98 81L95 92L100 94L104 92M78 90l5 -2M113 88l5 2", ...g.hair, ...g.details);
-  for (const side of [-1, 1]) {
-    c.save();
-    c.translate(100 + side * 15, 79);
-    c.scale(side, 1);
-    if (closed || smile) ink(smile ? "0M-8 1Q1 -10 11 0Q1 -5 -8 1" : "nM-8 0Q1 6 10 -1");
-    else {
-      ink("wM-8 1Q0 -7 10 -2Q4 6 -8 1Z", "0M-8 1Q-1 -8 12 -4L9 -2Q0 -5 -8 1");
-      c.save();
-      c.translate(
-        state === "Thinking" ? -2 * side : 0,
-        state === "Listening" ? 1 : state === "Thinking" ? -1 : 0,
-      );
-      ink("0M-3 -3Q4 -6 3 1Q1 6 -3 2Z");
-      c.fillStyle = "white";
-      c.fillRect(-2, -2, 1.8, 1.8);
-      c.restore();
-    }
-    c.translate(0, smile ? -3 : state === "Thinking" ? side * 3 : state === "Listening" ? -2 : 0);
-    ink("0M-9 -9Q2 -14 12 -9L3 -11L-8 -8Z");
-    c.restore();
+type Sheet = { base: HTMLImageElement; faces: HTMLImageElement; ink: Ink; key: string };
+const sheets = new WeakMap<Ink, Sheet>();
+export async function loadPortrait(c: Ink, guide: Guide) {
+  const [base, faces] = await Promise.all([image(guide.name, "base"), image(guide.name, "faces")]);
+  const sheet = document.createElement("canvas");
+  sheet.width = sheet.height = 768;
+  const ink = sheet.getContext("2d");
+  if (!ink) throw Error("No 2D context");
+  sheets.set(c, { base, faces, ink, key: "" });
+}
+
+function expression(sheet: Sheet, art: Art, eyes: number, lips: number, opacity: number) {
+  const key = [eyes, lips, opacity].join("/");
+  if (key === sheet.key) return;
+  const { ink, base, faces } = sheet;
+  ink.clearRect(0, 0, 768, 768);
+  ink.drawImage(base, 0, 0);
+  ink.globalAlpha = opacity;
+  function patch([x, y, w, h]: number[], row: number, offset: number) {
+    if (row >= 0) ink.drawImage(faces, 0, offset + row * h, w, h, x, y, w, h);
   }
-  c.translate(100, 104);
-  const gap = state === "Speaking" ? volume * 10 : smile ? 4 : 0;
-  const bend = smile ? 7 : state === "Thinking" ? -2 : 3;
-  c.fillStyle = g.palette[0];
-  c.strokeStyle = c.fillStyle;
-  c.beginPath();
-  c.moveTo(-10, 0);
-  c.quadraticCurveTo(0, bend - gap, 10, 0);
-  c.quadraticCurveTo(0, bend + gap, -10, 0);
-  c.fill();
-  c.stroke();
-  if (gap > 3) ink("pM-4 0L4 0");
-  c.restore();
-  ink(...g.prop);
-  c.restore();
+  patch(art.eyes, eyes, 0);
+  patch(art.lips, lips, 3 * art.eyes[3]);
+  ink.globalAlpha = 1;
+  sheet.key = key;
+}
+
+export function draw(
+  c: Ink,
+  g: Guide,
+  state: Pose,
+  t: number,
+  volume: number,
+  blink = false,
+  opacity = 1,
+  lean = state === "Listening" ? 1 : 0,
+) {
+  const sheet = sheets.get(c);
+  if (!sheet || !g.art) return;
+  const glad = state === "Glad",
+    thinking = state === "Thinking";
+  const mouth = volume > 0.36 ? 1 : volume > 0.025 ? 0 : -1;
+  expression(
+    sheet,
+    g.art,
+    glad ? 1 : blink ? 0 : thinking ? 2 : -1,
+    glad ? 2 : thinking ? 3 : state === "Speaking" ? mouth : -1,
+    opacity,
+  );
+  const calm = state === "Calm";
+  const wave = calm ? 0 : Math.sin(t * 1.65) * (0.6 + g.idle.breath * 0.25);
+  const sway = calm ? 0 : Math.sin(t * 0.87) * Math.sign(g.idle.sway);
+  const size = c.canvas.width;
+  const scale = 0.875 + 0.033 * lean - (calm ? 0.045 : 0);
+  c.clearRect(0, 0, size, size);
   c.save();
-  c.scale(c.canvas.width / 200, c.canvas.height / 200);
-  c.beginPath();
-  for (const [x, y, length] of grain) {
-    c.moveTo(x, y);
-    c.lineTo(x + length, y - 0.55);
-  }
-  c.lineWidth = 0.48;
-  c.globalCompositeOperation = "source-atop";
-  c.strokeStyle = "white";
-  c.globalAlpha = 0.22;
-  c.stroke();
+  c.scale(size, size);
+  c.translate(0.5 + sway * 0.009, 0.5 - wave * 0.005 + 0.006 * lean);
+  c.rotate(sway * (0.014 + 0.005 * g.idle.tilt) + 0.014 * lean - (thinking ? 0.034 * opacity : 0));
+  c.scale(scale, scale + wave * 0.006);
+  c.drawImage(sheet.ink.canvas, -0.5, -0.5, 1, 1);
   c.restore();
 }
 
@@ -162,126 +187,6 @@ export function meter(node: AnalyserNode) {
     let sum = 0;
     for (const v of samples) sum += v * v;
     return Math.min(1, Math.sqrt(sum / samples.length) * 32);
-  };
-}
-
-// Keep a single 2D master for the paths. Present the same frame through the
-// best available compositor, reverting to the master on device loss.
-type Device = {
-  queue: {
-    writeTexture(
-      target: { texture: unknown },
-      data: Uint8ClampedArray,
-      layout: { bytesPerRow: number },
-      size: number[],
-    ): void;
-    copyExternalImageToTexture(
-      source: { source: HTMLCanvasElement },
-      target: { texture: unknown },
-      size: number[],
-    ): void;
-  };
-  lost: Promise<unknown>;
-  destroy(): void;
-};
-type Surface = {
-  configure(options: { device: Device; format: string; usage: number; alphaMode: string }): void;
-  getCurrentTexture(): unknown;
-};
-type GPU = {
-  requestAdapter(): Promise<{ requestDevice(): Promise<Device> } | null>;
-};
-
-export async function compositor(source: HTMLCanvasElement, signal: AbortSignal, onLoss: () => void) {
-  const size = source.width;
-  function target() {
-    const node = source.cloneNode(false) as HTMLCanvasElement;
-    node.width = node.height = size;
-    return node;
-  }
-  const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
-  if (gpu) {
-    let device: Device | undefined;
-    try {
-      const adapter = await gpu.requestAdapter();
-      if (adapter && !signal.aborted) {
-        device = await adapter.requestDevice();
-        if (signal.aborted) {
-          device.destroy();
-          return;
-        }
-        const canvas = target();
-        const ctx = canvas.getContext("webgpu") as unknown as Surface | null;
-        if (!ctx) throw Error("No GPU surface");
-        // COPY_DST | RENDER_ATTACHMENT
-        ctx.configure({ device, format: "rgba8unorm", usage: 18, alphaMode: "premultiplied" });
-        void device.lost.then(() => {
-          if (!signal.aborted) onLoss();
-        });
-        signal.addEventListener("abort", () => device?.destroy(), { once: true });
-        const queue = device.queue;
-        let direct = true;
-        return {
-          canvas,
-          kind: "WebGPU",
-          present() {
-            const target = { texture: ctx.getCurrentTexture(), premultipliedAlpha: true };
-            if (direct) {
-              try {
-                queue.copyExternalImageToTexture({ source }, target, [size, size]);
-                return;
-              } catch {
-                // Some software adapters cannot import an accelerated canvas.
-                direct = false;
-              }
-            }
-            const pixels = source.getContext("2d")?.getImageData(0, 0, size, size);
-            if (!pixels) throw Error("No source frame");
-            // getImageData returns straight alpha. The surface expects premultiplied RGB.
-            const data = pixels.data;
-            for (let i = 0; i < data.length; i += 4) {
-              const a = data[i + 3] / 255;
-              if (a === 1) continue;
-              data[i] *= a;
-              data[i + 1] *= a;
-              data[i + 2] *= a;
-            }
-            queue.writeTexture(target, pixels.data, { bytesPerRow: size * 4 }, [size, size]);
-          },
-        };
-      }
-    } catch {
-      device?.destroy();
-    }
-  }
-  if (signal.aborted) return;
-  const canvas = target();
-  const gl = canvas.getContext("webgl2", { alpha: true, antialias: false });
-  if (!gl) return;
-  const texture = gl.createTexture(),
-    buffer = gl.createFramebuffer();
-  signal.addEventListener(
-    "abort",
-    () => {
-      gl.deleteFramebuffer(buffer);
-      gl.deleteTexture(texture);
-    },
-    { once: true },
-  );
-  canvas.addEventListener("webglcontextlost", onLoss, { signal });
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, size);
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer);
-  gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-  if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return;
-  return {
-    canvas,
-    kind: "WebGL2",
-    present() {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      gl.blitFramebuffer(0, 0, size, size, 0, size, size, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    },
   };
 }
 
@@ -297,6 +202,14 @@ export function Portrait({
   drawFrame?: typeof draw;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const current = useRef<{ state: Pose; monitor?: AnalyserNode; level?: () => number }>({ state });
+  const refresh = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    current.current.state = state;
+    if (current.current.monitor !== monitor)
+      current.current = { state, monitor, level: monitor && meter(monitor) };
+    refresh.current();
+  }, [state, monitor]);
   useEffect(() => {
     const host = ref.current;
     if (!host) return;
@@ -304,57 +217,94 @@ export function Portrait({
     canvas.width = canvas.height = 480;
     canvas.style.cssText = "width:100%;height:auto;display:block";
     host.replaceChildren(canvas);
-    const c = canvas.getContext("2d", { willReadFrequently: true });
+    const c = canvas.getContext("2d");
     if (!c) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const level = monitor && meter(monitor);
     const controller = new AbortController();
+    const { signal } = controller;
     let output: Awaited<ReturnType<typeof compositor>>;
     function fallback() {
       output = undefined;
-      if (!controller.signal.aborted) host?.replaceChildren(canvas);
+      if (!signal.aborted) host?.replaceChildren(canvas);
     }
-    if (!motion.matches)
-      void compositor(canvas, controller.signal, fallback)
-        .then((surface) => {
-          if (!surface || controller.signal.aborted) return;
-          output = surface;
-        })
-        .catch(fallback);
     let id = 0,
-      last = -Infinity;
+      last = -Infinity,
+      nextBlink = performance.now() + 1800 + Math.random() * 2200;
+    let face: Pose = "Idle",
+      opacity = 0,
+      lean = 0;
     function frame(ms: number) {
-      if (document.hidden || !c) return;
-      const t = motion.matches ? 0 : ms / 1000;
-      if (ms - last >= 1000 / 30) {
-        drawFrame(c, guide, state, t, motion.matches ? 0.5 : (level?.() ?? 0.5 + 0.45 * Math.sin(24 * t)));
+      if (document.hidden || signal.aborted || !c) return;
+      const { state, level } = current.current;
+      const still = motion.matches || state === "Calm";
+      const t = still ? 0 : ms / 1000;
+      if (ms - last >= 1000 / 30 - 0.5) {
+        const step = still ? 1 : Math.min(1, (ms - last) / 165);
+        if (ms > nextBlink + 130) nextBlink = ms + 2300 + Math.random() * 3800;
+        const target = state === "Glad" || state === "Thinking" ? state : "Idle";
+        if (still || state === "Speaking") {
+          face = target;
+          opacity = 1;
+        } else if (target !== face && face !== "Idle" && opacity > 0) {
+          opacity = Math.max(0, opacity - step);
+        } else {
+          opacity = Math.min(1, (face === target ? opacity : 0) + step);
+          face = target;
+        }
+        lean += ((state === "Listening" ? 1 : 0) - lean) * step;
+        const volume = still ? 0.3 : (level?.() ?? 0.3 + 0.29 * Math.sin(24 * t));
+        drawFrame(
+          c,
+          guide,
+          face === "Idle" ? state : face,
+          t,
+          volume,
+          !still && ms >= nextBlink,
+          face === "Idle" ? 1 : opacity,
+          lean,
+        );
         try {
-          if (output) {
-            output.present();
+          if (output && !still) {
+            output.present(t, (guide.art?.lips[1] ?? 320) / 768 + 0.14);
             if (output.canvas.parentElement !== host) host?.replaceChildren(output.canvas);
-          }
+          } else if (canvas.parentElement !== host) host?.replaceChildren(canvas);
         } catch {
           fallback();
         }
         last = ms;
       }
-      if (!motion.matches) id = requestAnimationFrame(frame);
+      id = still ? 0 : requestAnimationFrame(frame);
     }
     function reset() {
       cancelAnimationFrame(id);
       last = -Infinity;
       frame(performance.now());
     }
-    reset();
-    document.addEventListener("visibilitychange", reset);
-    motion.addEventListener("change", reset);
+    void loadPortrait(c, guide)
+      .then(() => {
+        if (signal.aborted) return;
+        if (!motion.matches)
+          void compositor(canvas, signal, fallback)
+            .then((surface) => {
+              if (surface && !signal.aborted) output = surface;
+            })
+            .catch(fallback);
+        refresh.current = () => {
+          if (motion.matches || current.current.state === "Calm" || !id) reset();
+        };
+        document.addEventListener("visibilitychange", reset, { signal });
+        motion.addEventListener("change", reset, { signal });
+        reset();
+      })
+      .catch(() => {
+        if (!signal.aborted) host.replaceChildren();
+      });
     return () => {
+      refresh.current = () => {};
       controller.abort();
       cancelAnimationFrame(id);
-      document.removeEventListener("visibilitychange", reset);
-      motion.removeEventListener("change", reset);
     };
-  }, [guide, state, monitor, drawFrame]);
+  }, [guide, drawFrame]);
   return (
     <div
       aria-hidden="true"
@@ -396,9 +346,12 @@ function Thumbnail({ guide }: { guide: Guide }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const ink = ref.current?.getContext("2d");
-    if (ink) draw(ink, guide, "Idle", 0, 0);
+    if (ink)
+      void image(guide.name, "thumb")
+        .then((img) => ink.drawImage(img, 0, 0))
+        .catch(() => {});
   }, [guide]);
-  return <canvas aria-hidden ref={ref} width={192} height={192} style={{ width: "min(100%, 88px)" }} />;
+  return <canvas aria-hidden ref={ref} width={160} height={160} style={{ width: "min(100%, 88px)" }} />;
 }
 
 const options = [
@@ -412,56 +365,170 @@ function PictureChooser({ name, select }: { name: string; select(value: string):
   const panel = useRef<HTMLDetailsElement>(null);
   return (
     <details ref={panel} open>
-      <summary style={{ cursor: "pointer", paddingBlock: "0.5em" }}>Voice guide · {name || "No character"}</summary>
-      <div role="radiogroup" aria-label="Voice guide" style={{
-        display: "grid", gap: "0.5rem",
-        gridTemplateColumns: "repeat(auto-fit, minmax(min(46%, 10rem), 1fr))",
-      }} onKeyDown={event => {
-        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-        const inputs = Array.from(event.currentTarget.querySelectorAll("input"));
-        const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(" ").length;
-        const i = inputs.indexOf(event.target as HTMLInputElement);
-        const next = inputs[i + (event.key === "ArrowDown" ? columns : -columns)];
-        if (!next) return;
-        event.preventDefault();
-        next.focus();
-        next.click();
-      }}>
+      <summary style={{ cursor: "pointer", paddingBlock: "0.5em" }}>
+        Voice guide · {name || "No character"}
+      </summary>
+      <small style={{ color: "var(--tp-ink-muted)" }}>Characters are made with AI.</small>
+      <div
+        role="radiogroup"
+        aria-label="Voice guide"
+        style={{
+          display: "grid",
+          gap: "0.5rem",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(46%, 10rem), 1fr))",
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          const inputs = Array.from(event.currentTarget.querySelectorAll("input"));
+          const columns = getComputedStyle(event.currentTarget).gridTemplateColumns.split(" ").length;
+          const i = inputs.indexOf(event.target as HTMLInputElement);
+          const next = inputs[i + (event.key === "ArrowDown" ? columns : -columns)];
+          if (!next) return;
+          event.preventDefault();
+          next.focus();
+          next.click();
+        }}
+      >
         {options.map(({ name: value, caption, guide }) => (
-          <label key={value} style={{
-            display: "flex", flexDirection: "column", alignItems: "center", cursor: "pointer",
-            padding: "0.5rem", borderRadius: "0.75rem", textAlign: "center", minWidth: 0,
-            border: "1px solid var(--tp-ink-muted)", color: "var(--tp-ink)", overflowWrap: "anywhere",
-            boxShadow: name === value ? "inset 0 0 0 2px currentColor" : undefined,
-          }}>
+          <label
+            key={value}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              cursor: "pointer",
+              padding: "0.5rem",
+              borderRadius: "0.75rem",
+              textAlign: "center",
+              minWidth: 0,
+              border: "1px solid var(--tp-ink-muted)",
+              color: "var(--tp-ink)",
+              overflowWrap: "anywhere",
+              boxShadow: name === value ? "inset 0 0 0 2px currentColor" : undefined,
+            }}
+          >
             <span style={{ height: 88, display: "grid", placeItems: "center" }} aria-hidden>
-              {guide ? <Thumbnail guide={guide} /> : value ?
-                <span className="mascot" style={{ width: 44 }} /> :
-                <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2">
+              {guide ? (
+                <Thumbnail guide={guide} />
+              ) : value ? (
+                <span className="mascot" style={{ width: 44 }} />
+              ) : (
+                <svg
+                  width="48"
+                  height="48"
+                  viewBox="0 0 48 48"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
                   <path d="M6 10h36v23H20l-9 7v-7H6zM14 18h20m-20 7h12" />
-                </svg>}
+                </svg>
+              )}
             </span>
             <strong>
-              <input type="radio" name={group} value={value} checked={name === value}
+              <input
+                type="radio"
+                name={group}
+                value={value}
+                checked={name === value}
                 aria-label={guide ? `${value} · ${caption}. ${guide.character}` : undefined}
                 style={{ width: "1em", height: "1em", verticalAlign: "middle" }}
-                onChange={() => select(value)} /> {value || "No character"}
+                onChange={() => select(value)}
+              />{" "}
+              {value || "No character"}
             </strong>
             <span style={{ fontSize: "1rem", lineHeight: 1.35, fontWeight: 400 }}>{caption}</span>
           </label>
         ))}
       </div>
-      <button type="button" style={{ font: "inherit", color: "inherit", textDecoration: "underline" }}
+      <button
+        type="button"
+        style={{ font: "inherit", color: "inherit", textDecoration: "underline" }}
         onClick={() => {
           if (!panel.current) return;
           panel.current.open = false;
           panel.current.querySelector("summary")?.focus();
-        }}>Done</button>
+        }}
+      >
+        Done
+      </button>
     </details>
   );
 }
 
-export function Chooser({ name, select, state: playback, monitor, stopPlayback, stopSample }: {
+function Keepsake({ item }: { item: (typeof guides)[number] }) {
+  const [presses, press] = useState(0);
+  const [aside, show] = useState(false);
+  const [x, y] = (item.guide as Guide).art?.target ?? [384, 640];
+  const open = presses === 5;
+  useEffect(() => {
+    if (open) return;
+    let hide = 0;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      show(true);
+      hide = window.setTimeout(() => show(false), 4800);
+    }, 32000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(hide);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`${item.guide.name}’s ${item.object}`}
+        aria-expanded={open}
+        style={{
+          position: "absolute",
+          left: `${6.25 + (x * 87.5) / 768}%`,
+          top: `${Math.min(89, 6.25 + (y * 87.5) / 768)}%`,
+          transform: "translate(-50%, -50%)",
+          width: 44,
+          height: 44,
+          borderRadius: "50%",
+          border: 0,
+          padding: 0,
+          background: "transparent",
+          cursor: "pointer",
+        }}
+        onClick={() => {
+          show(false);
+          press((n) => (n === 5 ? 0 : n + 1));
+        }}
+      />
+      {(open || aside) && (
+        <output
+          style={{
+            position: "absolute",
+            insetInline: 0,
+            top: 0,
+            pointerEvents: "none",
+            padding: "0.5rem",
+            fontSize: "1rem",
+            lineHeight: 1.35,
+            borderRadius: "0.75rem",
+            color: "var(--tp-ink)",
+            background: "var(--tp-paper)",
+            border: "1px solid var(--tp-ink-muted)",
+          }}
+        >
+          {open ? item.card : item.idle}
+        </output>
+      )}
+    </>
+  );
+}
+
+export function Chooser({
+  name,
+  select,
+  state: playback,
+  monitor,
+  stopPlayback,
+  stopSample,
+}: {
   name: string;
   select(name: string): void;
   state: Pose;
@@ -474,7 +541,8 @@ export function Chooser({ name, select, state: playback, monitor, stopPlayback, 
   const state = playback === "Idle" ? sampleState : playback;
   const [message, tell] = useState("");
   const trial = useRef<AbortController | null>(null);
-  const guide = cast.find((g) => g.name === name);
+  const item = guides.find((g) => g.guide.name === name);
+  const guide = item?.guide;
   const sample = guide?.sample ?? "Choose one small step to begin.";
   const cancel = useCallback(() => {
     trial.current?.abort();
@@ -551,16 +619,22 @@ export function Chooser({ name, select, state: playback, monitor, stopPlayback, 
   }
   return (
     <div style={{ fontSize: "max(18px, 1.125rem)", lineHeight: 1.5, color: "var(--tp-accent)" }}>
-      <PictureChooser name={name} select={value => {
-        cancel();
-        select(value);
-        tell("");
-        pose("Idle");
-      }} />
+      <PictureChooser
+        name={name}
+        select={(value) => {
+          cancel();
+          select(value);
+          tell("");
+          pose("Idle");
+        }}
+      />
       {name && (
         <div style={{ display: "flex", alignItems: "center", gap: "1em", flexWrap: "wrap" }}>
           {guide ? (
-            <Portrait guide={guide} state={state} monitor={monitor} />
+            <div style={{ position: "relative", width: "min(100%, 220px)", aspectRatio: "1" }}>
+              <Portrait guide={guide} state={state} monitor={monitor} />
+              {item && state === "Idle" && <Keepsake key={name} item={item} />}
+            </div>
           ) : (
             <span
               aria-hidden
@@ -581,10 +655,12 @@ export function Chooser({ name, select, state: playback, monitor, stopPlayback, 
               {trial.current ? "Stop sample" : "Try device voice"}
             </button>
             <p aria-live="polite">{message}</p>
-            {guide && <details style={{ fontSize: "1rem", overflowWrap: "anywhere" }}>
-              <summary>Voice credit</summary>
-              {guide.voice} · {guide.license}
-            </details>}
+            {guide && (
+              <details style={{ fontSize: "1rem", overflowWrap: "anywhere" }}>
+                <summary>Voice credit</summary>
+                {guide.voice} · {guide.license}
+              </details>
+            )}
           </div>
         </div>
       )}
