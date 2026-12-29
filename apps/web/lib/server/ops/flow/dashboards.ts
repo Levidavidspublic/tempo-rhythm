@@ -22,6 +22,7 @@ const commands = z.discriminatedUnion("op", [
   }),
   z.strictObject({
     op: z.literal("save"),
+    requestId: z.uuid().optional(),
     id: key.id.optional(),
     version: key.version.optional(),
     definition: z.unknown(),

@@ -114,6 +114,7 @@ const env = {
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
 	AI_PROVIDER: "fake",
+	...(process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ? { NEXT_PUBLIC_TEMPO_CREW: "1" } : {}),
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
 };
 /** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
@@ -187,6 +188,14 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	"crew",
+	"crew_tick",
+	"executor_cleanup",
+	"crew_history",
+	"crew_limit",
+	"crew_search",
+	"crew_member",
+	"crew_journal",
 	"room",
 	"connect_job",
 	"connect_tokens",
@@ -202,6 +211,8 @@ const serviceFunctions = new Set([
 	"source_vector_search",
 	"flow_proposal",
 	"flow_access",
+	"dashboard_access",
+	"dashboard_message",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
@@ -284,8 +295,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 				([k, v]) =>
 					identifier(k) +
 					" => " +
-					bind(v) +
-					(typeof v === "object" ? "::text::jsonb" : ""),
+					(v === null ? "NULL" : bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
 			);
 			sql =
 				"select to_json(public." +

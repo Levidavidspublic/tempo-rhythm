@@ -1,3 +1,4 @@
+import { enabled, exchange } from "./crew";
 import { z } from "zod";
 import {
   generateToken,
@@ -10,12 +11,12 @@ import { checked } from "../../dashboards/definition";
 import { readBodyLimited } from "../read-body";
 import { type Rpc, rpc } from "./connect";
 
-// A2A 1.0, HTTP+JSON. One synchronous structured message, no background task.
+// A2A 1.0, HTTP+JSON. Dashboard messages remain synchronous.
 export function agentCard(origin: string) {
   return {
-    name: "Tempo dashboards",
+    name: enabled() ? "Tempo agents and dashboards" : "Tempo dashboards",
     version: "1.0.0",
-    description: "Send one data part with a skill. Only the owner can save a proposal.",
+    description: "Send one data part with a skill. Only the owner can approve a proposal.",
     supportedInterfaces: [
       {
         url: new URL("/api/a2a", origin).href,
@@ -29,6 +30,13 @@ export function agentCard(origin: string) {
     securitySchemes: { room: { httpAuthSecurityScheme: { scheme: "Bearer" } } },
     securityRequirements: [{ schemes: { room: { list: [] } } }],
     skills: [
+      ...(enabled() ? [{
+        id: "crew",
+        name: "Work together",
+        tags: ["tasks", "drafts"],
+        description:
+          "Send one data part with skill crew. Use op inbox for assigned IDs, get or cancel with id, finish with id and result, or offer with to (agent ID), goal, deliverable, minutes, optional cents and parent id. Poll tasks/{id}. The owner reviews each delivery.",
+      }] : []),
       {
         id: "read",
         name: "Read a dashboard",
@@ -127,6 +135,9 @@ export async function message(request: Request, db: Rpc = rpc, identify = creden
   } catch {
     return problem(400, "Invalid JSON");
   }
+  const candidate = value as { message?: { parts?: { data?: { skill?: unknown } }[] } };
+  if (candidate?.message?.parts?.[0]?.data?.skill === "crew")
+    return enabled() ? exchange(request, db, value) : problem(404, "Unavailable");
   const body = send.safeParse(value).data;
   if (!body) return problem(400, "Expected one dashboard data part");
   const modes = body.configuration?.acceptedOutputModes;

@@ -1,0 +1,11 @@
+import { exchange } from "@/lib/server/ops/crew";
+import { rpc } from "@/lib/server/ops/connect";
+type Context = { params: Promise<{ id: string }> };
+export async function GET(request: Request, { params }: Context) {
+  return exchange(request, rpc, undefined, (await params).id);
+}
+export async function POST(request: Request, { params }: Context) {
+  const { id } = await params;
+  if (!id.endsWith(":cancel")) return new Response(null, { status: 404 });
+  return exchange(request, rpc, undefined, id.slice(0, -7));
+}

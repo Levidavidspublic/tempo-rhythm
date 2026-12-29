@@ -39,7 +39,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Directory, entries, type Entry } from "./shell/Directory";
 
 // A pending receipt can add a task read even on screens that load tasks separately.
-const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily"]);
+const plannedTaskScreens = new Set<Screen>(["today", "plan", "tasks", "project", "board", "daily", "insights"]);
 
 const Find = lazy(() => import("./shell/Find"));
 
