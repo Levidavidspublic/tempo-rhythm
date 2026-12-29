@@ -32,10 +32,10 @@ const request = (path: string, method = "GET", headers: Record<string, string> =
   new NextRequest(origin + path, { method, headers, body });
 const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
 
-const SCREENS: [Screen, string, string][] = [
+const SCREENS: [Screen, string, string, string?][] = [
   ["rooms", "/rooms", "Rooms"],
   ["agentMap", "/agents", "Who is doing what"],
-  ["aiKeys", "/settings/ai-keys", "Who answers?"],
+  ["aiKeys", "/settings/ai-keys", "Who answers?", "מי עונה?"],
   ["guide", "/guide", "Guide"],
   ["needsYou", "/needs-you", "Needs you"],
 ];
@@ -58,8 +58,9 @@ function draw(screen: Screen, node: Parameters<typeof renderToStaticMarkup>[0], 
 }
 
 describe("the wave 3 screens", () => {
-  test.each(SCREENS)("%s opens at %s for an approved session only", async (key, path, name) => {
-    expect(routes[key]).toMatchObject({ path, en: name, he: name });
+  test.each(SCREENS)("%s opens at %s for an approved session only", async (key, path, name, he = name) => {
+    expect(routes[key]).toMatchObject({ path, en: name });
+    expect(routes[key].he).toBe(he);
     expect(resolve(path)?.screen).toBe(key);
     expect(betaRoute(path)?.screen).toBe(key);
     expect(betaScreens.has(key)).toBe(true);
