@@ -18,7 +18,15 @@ export type Change =
 
 export type Manage = (request?: { change: Change; revision: string }) => Promise<Snapshot>;
 
-export function AccountRecovery({ manage, children }: { manage: Manage; children: ReactNode }) {
+export function AccountRecovery({
+  manage,
+  children,
+  afterImport,
+}: {
+  manage: Manage;
+  children: ReactNode;
+  afterImport?: string;
+}) {
   const [state, setState] = useState<Snapshot>();
   const [review, setReview] = useState<{ change: Change; label: string; detail: string }>();
   const [busy, setBusy] = useState(true);
@@ -28,15 +36,23 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
   const trigger = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const sequence = useRef(0);
+  const retry = useRef<HTMLButtonElement>(null);
+  const timeout = useRef<number | undefined>(undefined);
 
   const run = useCallback(
-    async (request?: Parameters<Manage>[0]) => {
+    async (request?: Parameters<Manage>[0], imported?: string) => {
       const current = ++sequence.current;
       setBusy(true);
       setError("");
       setNotice("");
       try {
-        const next = await manage(request);
+        // The hub may have completed a timed-out change. Never replay it automatically.
+        const next = await Promise.race([
+          manage(request),
+          new Promise<never>((_, reject) => {
+            timeout.current = window.setTimeout(() => reject(Error("Hub unavailable")), 15000);
+          }),
+        ]);
         if (sequence.current !== current) return;
         setState(next);
         if (request) {
@@ -48,6 +64,8 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
               forget: "Server removed from Tempo.",
             }[request.change.op]
           );
+        } else if (imported && !next.expired && next.imports.includes(imported)) {
+          setNotice("Server added.");
         }
       } catch {
         if (sequence.current !== current) return;
@@ -58,25 +76,32 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
             : "Couldn’t load your hub. Check the connection and reload."
         );
       } finally {
-        if (sequence.current === current) setBusy(false);
+        if (sequence.current === current) {
+          window.clearTimeout(timeout.current);
+          setBusy(false);
+        }
       }
     },
     [manage]
   );
 
   useEffect(() => {
-    void run();
+    if (afterImport) trigger.current = heading.current;
+    setReview(undefined);
+    setState(undefined);
+    void run(undefined, afterImport);
     return () => {
+      window.clearTimeout(timeout.current);
       sequence.current++;
     };
-  }, [run]);
+  }, [run, afterImport]);
 
   useEffect(() => {
     if (review) dialog.current?.showModal();
     else if (!busy && trigger.current) {
       // A removed import no longer has a button to return to.
       if (document.activeElement === document.body || document.activeElement === trigger.current)
-        (trigger.current.isConnected ? trigger.current : heading.current)?.focus();
+        (retry.current ?? (trigger.current.isConnected ? trigger.current : heading.current))?.focus();
       trigger.current = null;
     }
   }, [review, busy]);
@@ -109,11 +134,14 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
         <h2 id="account-hub-heading" tabIndex={-1} ref={heading}>
           {state?.hub ?? "Account hub"}
         </h2>
-        <output>{busy ? (state ? "Updating access…" : "Loading account hub…") : notice}</output>
+        <output aria-live="polite" aria-atomic="true">
+          {busy ? (state ? "Updating access…" : "Loading account hub…") : notice}
+        </output>
         {error && (
           <>
             <p role="alert">{error}</p>
             <Button
+              ref={retry}
               type="button"
               size="touch"
               onClick={(event) => {
@@ -192,6 +220,14 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
                   border: 0,
                 }}
                 onCancel={() => setReview(undefined)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Tab") return;
+                  const [cancel, confirm] = event.currentTarget.querySelectorAll("button");
+                  if (event.target === (event.shiftKey ? cancel : confirm)) {
+                    event.preventDefault();
+                    (event.shiftKey ? confirm : cancel).focus();
+                  }
+                }}
               >
                 <div className="stack">
                   <h3 id="hub-question">
@@ -228,7 +264,7 @@ export function AccountRecovery({ manage, children }: { manage: Manage; children
         )}
       </section>
       {state && !state.expired && (
-        <div inert={busy} key={state.revision}>
+        <div inert={busy} aria-busy={busy} key={state.revision}>
           {children}
         </div>
       )}
