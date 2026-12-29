@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateToken, hashToken, isTokenShaped, parseBearer } from "@/convex/lib/mcp/token";
-import { crisis } from "../../ai/crisis";
+import { concern } from "../../ai/crisis";
 import { readBodyLimited } from "../read-body";
 import type { Input, Rpc } from "./connect";
 
@@ -9,6 +9,7 @@ const words = z
   .string()
   .max(4000)
   .refine((s) => !!s.trim());
+const acknowledged = z.literal(true).optional();
 const ownerCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
   z.strictObject({
@@ -18,8 +19,8 @@ const ownerCommand = z.discriminatedUnion("op", [
     rights: z.array(z.enum(["read", "propose", "change"])).max(3),
   }),
   z.strictObject({ op: z.literal(["test", "stop"]), id }),
-  z.strictObject({ op: z.literal("send"), id, words }),
-  z.strictObject({ op: z.literal("reply"), id, words, job: id }),
+  z.strictObject({ op: z.literal("send"), id, words, acknowledged }),
+  z.strictObject({ op: z.literal("reply"), id, words, job: id, acknowledged }),
 ]);
 const tools = {
   inbox: ["Check assigned work and replies", z.strictObject({})],
@@ -81,7 +82,10 @@ export async function agentLink(
       const u = await identify();
       if (!u) return json({}, 403);
       const a = ownerCommand.parse(body);
-      if ("words" in a && crisis(a.words)) return json({}, 422);
+      if ("words" in a) {
+        const risk = concern(a.words);
+        if (risk === "clear" || (risk === "maybe" && !a.acknowledged)) return json({}, 422);
+      }
       const token = a.op === "register" ? generateToken() : null;
       const result = await db("agent_link", {
         u,

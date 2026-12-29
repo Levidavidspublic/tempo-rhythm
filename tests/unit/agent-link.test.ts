@@ -138,3 +138,37 @@ test("a slow inbox and a concurrent reader stay separate", async () => {
     s.close();
   }
 });
+
+for (const op of ["send", "reply"])
+  test(op + " requires dismissal for ambiguous words and always blocks clear danger", async () => {
+    const calls: unknown[] = [];
+    async function submit(words: string, acknowledged?: true) {
+      const body = {
+        op,
+        id: crypto.randomUUID(),
+        job: op === "reply" ? crypto.randomUUID() : undefined,
+        words,
+        acknowledged,
+      };
+      const response = await agentLink(
+        new Request("http://localhost/owner", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-tempo-session": "1" },
+          body: JSON.stringify(body),
+        }),
+        "owner",
+        async (_, params) => {
+          calls.push(params.a);
+          return {};
+        },
+        async () => "owner",
+      );
+      return response.status;
+    }
+    expect(await submit("I want to disappear")).toBe(422);
+    expect(await submit("I want to kill myself", true)).toBe(422);
+    expect(calls).toHaveLength(0);
+    expect(await submit("I want to disappear", true)).toBe(200);
+    expect(await submit("  ordinary  ")).toBe(200);
+    expect(calls).toMatchObject([{ words: "I want to disappear" }, { words: "  ordinary  " }]);
+  });
