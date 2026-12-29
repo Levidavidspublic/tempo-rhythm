@@ -28,6 +28,9 @@ const offer = {
   format: z.enum(["document", "slides", "chart"]).default("document"),
 };
 const ownerCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("morning"), journal: z.boolean().optional(), zone: z.string().max(80) }),
+  z.strictObject({ op: z.literal("schedule"), zone: z.string().max(80), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }),
+  z.strictObject({ op: z.literal("unschedule") }),
   z.strictObject({ op: z.literal(["list", "stopAll"]) }),
   z.strictObject({
     op: z.literal(["approve", "release", "cancel", "revoke", "stopRepeat"]),
