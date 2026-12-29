@@ -187,6 +187,13 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	"crew",
+	"crew_tick",
+	"crew_history",
+	"crew_limit",
+	"crew_search",
+	"crew_member",
+	"crew_journal",
 	"room",
 	"connect_job",
 	"connect_tokens",
@@ -284,8 +291,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 				([k, v]) =>
 					identifier(k) +
 					" => " +
-					bind(v) +
-					(typeof v === "object" ? "::text::jsonb" : ""),
+					(v === null ? "NULL" : bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
 			);
 			sql =
 				"select to_json(public." +
