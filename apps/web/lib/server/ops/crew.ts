@@ -5,7 +5,7 @@ import {
   isTokenShaped,
   parseBearer,
 } from "@/convex/lib/mcp/token";
-import { conversationDose, conversationRoute } from "../../ai/crisis";
+import { crisis, conversationRoute } from "../../ai/crisis";
 import { doseReply } from "../../ai/dose";
 import type { Rpc, Input } from "./connect";
 
@@ -101,7 +101,7 @@ function help(input: Input) {
   ]) {
     const s = input[field];
     if (typeof s !== "string" || !s) continue;
-    if (conversationDose(s) === "emergency") return doseReply("emergency", s);
+    if (crisis(s)) return doseReply("emergency", s);
     const own = conversationRoute(s, []).own;
     if (own) return own;
   }

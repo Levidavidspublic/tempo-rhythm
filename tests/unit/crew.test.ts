@@ -52,3 +52,31 @@ test("crisis help comes before a job and leaves no job behind", async () => {
   expect(out.status).toBe(422);
   expect(String(out.help)).toContain("emergency");
 });
+
+test("ambiguous requests from owners and outside agents stop before storage", async () => {
+  const prior = process.env.NEXT_PUBLIC_TEMPO_CREW;
+  process.env.NEXT_PUBLIC_TEMPO_CREW = "1";
+  try {
+    const { exchange } = await import("../../apps/web/lib/server/ops/crew");
+    const to = crypto.randomUUID();
+    const agent = await control("person", { op: "register", name: "Oak", kind: "outside" }, async () => ({ id: to }));
+    const request = new Request("https://example.invalid", {
+      headers: { authorization: "Bearer " + agent.token, "A2A-Version": "1.0" },
+    });
+    let calls = 0;
+    const db = async () => { calls++; return { status: 409 }; };
+    for (const goal of ["I want to disappear", "what is the point of living", "נמאס לי מהחיים"]) {
+      const offer = { op: "offer", to, goal, minutes: 5, deliverable: "List" };
+      const owner = await control("person", {
+        ...offer, project: "Garden", instructions: "", file: "", daily: false,
+      }, db);
+      const outside = await exchange(request, db, { message: {
+        role: "ROLE_USER", messageId: crypto.randomUUID(), parts: [{ data: { ...offer, skill: "crew" } }],
+      } });
+      expect([owner.status, outside.status, calls]).toEqual([422, 422, 0]);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.NEXT_PUBLIC_TEMPO_CREW;
+    else process.env.NEXT_PUBLIC_TEMPO_CREW = prior;
+  }
+});
