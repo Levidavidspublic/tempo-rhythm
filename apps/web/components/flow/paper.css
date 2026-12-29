@@ -130,3 +130,17 @@
     border: 1px solid ButtonText;
   }
 }
+
+/* Keep the small ink mark inside a full thumb target. */
+.tf[data-tempo-flow] :is([data-slot="dialog-close"], [data-slot="sheet-close"]) {
+  min-height: 48px;
+  min-width: 48px;
+}
+.tf[data-tempo-flow] .today-check [data-slot="checkbox"]::after {
+  content: "";
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}

@@ -2429,3 +2429,8 @@
     flex-basis: 100%;
   }
 }
+
+/* DayRule computes both the drag distance and the hours from the small type. */
+.tf[data-tempo-flow][data-screen="today"] .rule-day {
+  font-size: max(1.0625rem, .895em);
+}
