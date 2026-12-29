@@ -472,7 +472,8 @@ export function Artifact({
   const rows = view === "timeline" ? items.filter((i) => i.value === 0) : items;
   // A connectivity change must not reset an active clock or session control.
   const detached = !example && local.has(view);
-  if (!detached && (state !== "ready" || (!local.has(view) && !rows.length)))
+  const cached = !example && state === "offline" && rows.length > 0;
+  if (!detached && !cached && (state !== "ready" || (!local.has(view) && !rows.length)))
     return (
       <p role={state === "error" ? "alert" : "status"}>
         {messages[state === "ready" ? "empty" : state]}
@@ -614,7 +615,9 @@ export function Artifact({
   }
   return (
     <div className="art-piece art-enter">
-      {detached && state === "offline" && <output>Offline · available on this device</output>}
+      {state === "offline" && (
+        <output className="block">{detached ? "Offline · available on this device" : "Offline · showing last loaded data"}</output>
+      )}
       {content()}
       {local.has(view) && <p>For this session only</p>}
     </div>

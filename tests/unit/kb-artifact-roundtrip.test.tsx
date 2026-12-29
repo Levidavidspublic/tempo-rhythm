@@ -339,9 +339,11 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       await reopen();
       const second = layout.locator(".dash-block").nth(1);
       await exercise(view, second);
+      const loaded = await second.locator(".art-piece").count() > 0;
+      const words = await second.innerText();
       await page.context().setOffline(true);
       await layout
-        .getByText("Offline. Reconnect to load this artifact.")
+        .getByText("Offline · showing last loaded data")
         .first()
         .waitFor();
       const local = [
@@ -355,8 +357,12 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       expect(await second.innerText()).toContain(
         local.includes(view)
           ? "Offline · available on this device"
-          : "Offline. Reconnect to load this artifact.",
+          : loaded ? "Offline · showing last loaded data" : "Offline. Reconnect to load this artifact.",
       );
+      if (["note", "table", "checklist"].includes(view)) {
+        expect(loaded).toBe(true);
+        expect((await second.innerText()).replace("Offline · showing last loaded data", "").replace(/\s+/g, " ")).toBe(words.replace(/\s+/g, " "));
+      }
       if (view === "stepper") expect(await second.innerText()).toContain("2 rounds");
       if (view === "knob" || view === "mood") {
         for (const slider of await second.getByRole("slider").all())
