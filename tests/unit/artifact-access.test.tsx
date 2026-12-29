@@ -46,7 +46,11 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     ),
   });
   try {
-    // Keep the same serialized boards for every viewport. Only fixture reads are allowed.
+    // Writes are enabled only for the final keyboard sequence.
+    let editing = false;
+    let attempts = 0;
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => { resume = resolve; });
     const boards = [0, 10, 20].map((start) => ({
       id: "board-" + start,
       version: 1,
@@ -66,7 +70,7 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.clock.setFixedTime(new Date("2026-12-28T08:00:00Z"));
-    await page.route("**/*", (route) => {
+    await page.route("**/*", async (route) => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
         case "/insights":
@@ -79,6 +83,18 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
         case "/api/flow/updates":
           return route.fulfill({ json: { agents: [] } });
         case "/api/flow/dashboards":
+          if (editing && request.postDataJSON().op === "save") {
+            const { id, version, definition } = request.postDataJSON();
+            const row = boards.find((b) => b.id === id);
+            if (!row || row.version !== version) return route.fulfill({ status: 409, json: {} });
+            if (++attempts === 1) {
+              await pending;
+              return route.fulfill({ status: 503, json: {} });
+            }
+            row.definition = definition;
+            row.version++;
+            return route.fulfill({ json: row });
+          }
           if (request.postDataJSON().op !== "list")
             errors.push("Unexpected write");
           return route.fulfill({
@@ -231,20 +247,77 @@ test("keyboard and accessible states across the catalog and saved dashboard layo
       expect(await layout.locator(".art-piece").count()).toBe(
         definition.blocks.length,
       );
+      // Start immediately before the board and use real Tab order in both directions.
+      const controls = await layout.locator("button:enabled, input:enabled, select:enabled").all();
+      const summary = page.locator(".artifact-editor summary");
+      await button("Delete dashboard").focus();
+      for (const control of [...controls, summary]) {
+        await page.keyboard.press("Tab");
+        expect(await control.evaluate((el) => el === document.activeElement)).toBe(true);
+      }
+      for (const control of controls.reverse()) {
+        await page.keyboard.press("Shift+Tab");
+        expect(await control.evaluate((el) => el === document.activeElement)).toBe(true);
+      }
       for (const width of [390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect(
           await layout.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         ).toBe(true);
+        if ((process.env.ART_PREVIEW || process.env.ART_DATE_PREVIEW) && width === 390 && definition.name === "Garden 20") {
+          await layout.locator("select").screenshot({ path: "/tmp/art3-date.png" });
+        }
         if (process.env.ART_PREVIEW) {
           // Include the entire board inside the shell’s scrolling pane.
           await page.setViewportSize({width,height:3600});
           await layout.screenshot({
-            path: "/tmp/dart2-" + width + "-" + definition.name + ".png",
+            path: "/tmp/dart3-" + width + "-" + definition.name + ".png",
           });
         }
       }
     }
+    editing = true;
+    const row = boards.find((b) => b.id === "board-0")!;
+    const original = JSON.stringify(row.definition);
+    const editor = page.locator(".artifact-editor");
+    await editor.locator("summary").press("Enter");
+    await button("Add artifact from JSON").press("Space");
+    const field = editor.getByRole("textbox");
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    for (const invalid of ["{", '{"kind":"chart","kind":"chart","settings":{"limit":7,"view":"bar"},"source":"minutes"}',
+      JSON.stringify({...artifact("line"), source:"notes"}), JSON.stringify({...artifact("bar"), script:"no"})]) {
+      await field.fill(invalid);
+      await editor.getByRole("alert").waitFor();
+      expect(await button("Save artifact").count()).toBe(0);
+    }
+    const input = JSON.stringify(artifact("heat"));
+    await field.fill(input);
+    for (const width of [390,768,1440]) {
+      await page.setViewportSize({width,height:900});
+      expect(await editor.evaluate((e) => e.scrollWidth <= e.clientWidth+1)).toBe(true);
+      if (process.env.ART_PREVIEW) await editor.screenshot({path: "/tmp/art3-edit-"+width+".png"});
+    }
+    await field.press("Tab");
+    expect(await button("Save artifact").evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    await editor.getByText("Saving artifact…").waitFor();
+    resume();
+    await editor.getByRole("alert").waitFor();
+    expect(await field.inputValue()).toBe(input);
+    expect(JSON.stringify(row.definition)).toBe(original);
+    await button("Save artifact").press("Enter");
+    await button("Edit Check-in heat week at position 11").press("Enter");
+    expect(JSON.parse(await field.inputValue())).toEqual(artifact("heat"));
+    await field.fill(JSON.stringify(artifact("bar")));
+    await button("Save artifact").press("Space");
+    await button("Delete Focus bars at position 11").press("Enter");
+    await button("Cancel").press("Space");
+    expect(row.version).toBe(3);
+    await button("Delete Focus bars at position 11").press("Enter");
+    await button("Confirm deletion").press("Space");
+    await button("Add artifact from JSON").waitFor();
+    expect(row.version).toBe(4);
+    expect(JSON.stringify(row.definition)).toBe(original);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

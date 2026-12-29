@@ -241,3 +241,10 @@
   outline: 2px solid var(--tp-accent);
   outline-offset: 2px;
 }
+
+/* Let the closed picker display the complete task and date on narrow boards. */
+@supports (appearance: base-select) {
+  .tf .dash-layout .dash-block .art-piece label select {
+    appearance: base-select;
+  }
+}
