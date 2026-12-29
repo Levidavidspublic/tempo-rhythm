@@ -93,7 +93,7 @@
   padding-inline: 14px;
 }
 .tf[data-tempo-flow] button[data-variant="link"].remove { background: transparent; color: var(--tp-ink-muted); }
-.tf[data-tempo-flow] button.primary:enabled { box-shadow: var(--tp-shadow-fill); }
+.tf[data-tempo-flow] button.primary:focus-visible { outline-offset: 3px; }
 .tf[data-tempo-flow] :is(input[data-slot="input"], textarea[data-slot="textarea"], [data-slot="select-trigger"]):not([aria-invalid="true"], .today-main .quick-add *, .message-box *, [data-component="Composer"] *),
 .tp-auth .access .access-sheet [data-slot="input"] {
   min-height: 48px;
@@ -113,7 +113,7 @@
   justify-content: center;
 }
 @media (hover: hover) {
-  .tf[data-tempo-flow]:not(.auth) :is(.content, .side-coach, .rail) button[data-variant]:not(.primary, [aria-current], [aria-pressed="true"], .rule *, .cal-scroll *):enabled:hover {
+  .tf[data-tempo-flow] button:is([data-variant="link"], [data-variant="outline"], .quiet-button):hover:not(:disabled, [aria-current], [aria-pressed="true"]) {
     color: var(--tp-ink);
     background-color: var(--tp-accent-wash);
   }
@@ -121,7 +121,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .tf[data-tempo-flow]:not([data-still="true"]) button[data-variant],
   :root:not([data-still="true"]) .tp-auth .access [data-slot="button"] {
-    transition: box-shadow 240ms ease, translate 220ms ease;
+    transition: translate 220ms ease;
   }
   .tf[data-tempo-flow]:not([data-still="true"]) button.primary:active:enabled { translate: 0 2px; }
 }
