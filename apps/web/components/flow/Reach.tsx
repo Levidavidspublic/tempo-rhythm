@@ -53,9 +53,13 @@ function useReach(today = false) {
           change: { timezone: zone },
         }));
       if (mine !== turn.current) return;
-      if (!Array.isArray(items) || items.some(item => !item || !Object.hasOwn(said, item.kind)))
+      if (ScheduledReminders && (!Array.isArray(items) || items.some(item => !item || !Object.hasOwn(said, item.kind))))
         return fail("unavailable");
-      setReach({ items: items.filter(i => !reminderBatch(i) || (today && ScheduledReminders)), settings });
+      // Keep the original error boundary for malformed inboxes when the part is off.
+      const visible = Array.isArray(items) && !(today && ScheduledReminders)
+        ? items.filter(item => !item || !reminderBatch(item))
+        : items;
+      setReach({ items: visible, settings });
       setLost(false);
     } catch {
       if (mine === turn.current) setLost(true);
