@@ -131,6 +131,23 @@ export async function loadPortrait(c: Ink, guide: Guide) {
   sheets.set(c, { base, faces, ink, key: "" });
 }
 
+// Feather the original crop before rotation, on both CPU and GPU surfaces.
+function feather(ink: Ink) {
+  const size = ink.canvas.width;
+  ink.save();
+  ink.globalCompositeOperation = "destination-in";
+  for (const [x, y] of [[size, 0], [0, size]]) {
+    const fade = ink.createLinearGradient(0, 0, x, y);
+    fade.addColorStop(0, "transparent");
+    fade.addColorStop(x ? 0.06 : 0.035, "black");
+    fade.addColorStop(x ? 0.94 : 0.87, "black");
+    fade.addColorStop(1, "transparent");
+    ink.fillStyle = fade;
+    ink.fillRect(0, 0, size, size);
+  }
+  ink.restore();
+}
+
 function expression(sheet: Sheet, art: Art, eyes: number, lips: number, opacity: number) {
   const key = [eyes, lips, opacity].join("/");
   if (key === sheet.key) return;
@@ -144,6 +161,7 @@ function expression(sheet: Sheet, art: Art, eyes: number, lips: number, opacity:
   patch(art.eyes, eyes, 0);
   patch(art.lips, lips, 3 * art.eyes[3]);
   ink.globalAlpha = 1;
+  feather(ink);
   sheet.key = key;
 }
 
@@ -353,7 +371,10 @@ function Thumbnail({ guide }: { guide: Guide }) {
     const ink = ref.current?.getContext("2d");
     if (ink)
       void image(guide.name, "thumb")
-        .then((img) => ink.drawImage(img, 0, 0))
+        .then((img) => {
+          ink.drawImage(img, 0, 0);
+          feather(ink);
+        })
         .catch(() => {});
   }, [guide]);
   return <canvas aria-hidden ref={ref} width={160} height={160} style={{ width: "min(100%, 88px)" }} />;
