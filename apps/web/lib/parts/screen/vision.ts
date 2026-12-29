@@ -13,13 +13,15 @@ export interface Vision {
 export function fit(width: number, height: number) {
   if (!(width > 0 && height > 0)) throw Error("Empty picture");
   const ratio = Math.min(1, 1600 / Math.max(width, height));
-  return [width, height].map(n => Math.max(1, Math.round(n * ratio)));
+  return [width, height].map((n) => Math.max(1, Math.round(n * ratio)));
 }
 
 export async function readLocal(canvas: HTMLCanvasElement): Promise<Word[] | null> {
-  const Detector = (window as Window & {
-    TextDetector?: new () => { detect(source: HTMLCanvasElement): Promise<Word[]> };
-  }).TextDetector;
+  const Detector = (
+    window as Window & {
+      TextDetector?: new () => { detect(source: HTMLCanvasElement): Promise<Word[]> };
+    }
+  ).TextDetector;
   if (!Detector) return null;
   try {
     return await new Detector().detect(canvas);
@@ -33,7 +35,8 @@ export function privateRows(words: Word[], width: number): Box[] {
   const rows: Box[] = [];
   for (const { rawValue, boundingBox: box } of words) {
     const { y, height } = box;
-    const label = /pass(?:word|code)|security|card|\b(?:otp|pin|cvc|cvv|code)\b|סיסמ|קוד|כרטיס/i.test(rawValue);
+    const label =
+      /pass(?:word|code)|security|card|\b(?:otp|pin|cvc|cvv|code)\b|סיסמ|קוד|כרטיס/i.test(rawValue);
     if (label || /[\p{Nd}•●*]/u.test(rawValue)) {
       rows.push({ x: 0, width, y: y - 6, height: height * (label ? 4 : 1) + 12 });
     }
