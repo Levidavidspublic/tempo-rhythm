@@ -210,7 +210,7 @@ function Newest({
     return () => clearTimeout(timer);
   }, [ends]);
   const quiet = useQuiet(useFlow());
-  if (item && (!quiet.ready || bands(quiet.settings.rules, now, now+1, item.kind === "morning" ? "Morning message" : "Reminders").length)) return null;
+  if (item && ((!quiet.ready && !quiet.error) || bands(quiet.settings.rules, now, now+1, item.kind === "morning" ? "Morning message" : "Reminders").length)) return null;
   const paused = (reach?.settings.pausedUntil ?? 0) > now;
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
@@ -250,7 +250,7 @@ export function Reminders() {
   const quiet = useQuiet(flow);
   const now = Date.now();
   const pauses = bands(quiet.settings.rules, now - 86400000, now + 1, "Reminders");
-  const muted = !quiet.ready || pauses.some(span => span.end > now) ||
+  const muted = (!quiet.ready && !quiet.error) || pauses.some(span => span.end > now) ||
     (flow.screen === "today" && pauses.length > 0);
   const { reach, load } = useReach();
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.

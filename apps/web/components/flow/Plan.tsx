@@ -210,7 +210,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
   const instant = Date.now();
   const today = workDay(cal, instant, quiet.settings.edge);
   if (screen === "today") date = today;
-  const muted = !quiet.ready || bands(quiet.settings.rules, instant, instant+1, "Suggestions").length > 0;
+  const muted = (!quiet.ready && !quiet.error) || bands(quiet.settings.rules, instant, instant+1, "Suggestions").length > 0;
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [list, setList] = useState<Proposal[]>([]);
