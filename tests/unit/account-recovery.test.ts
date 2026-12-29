@@ -451,6 +451,14 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       }
       await load();
       await button(page, "Disconnect Books").waitFor();
+      const tree = await page.getByRole("main").ariaSnapshot();
+      expect(tree).toContain('heading "Connected accounts" [level=1]');
+      expect(tree).toContain('region "Executor"');
+      expect(tree).toContain('heading "Linked accounts" [level=3]');
+      expect(tree).toContain('heading "Personal MCP servers" [level=3]');
+      await button(page, "Connect Orchard").press("Enter");
+      await page.keyboard.press("Escape");
+      expect(await focused(page, "Connect Orchard")).toBe(true);
       await accept("Connect Orchard");
       await accept("Disconnect Books");
       await accept("Add mint server");
@@ -482,6 +490,17 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
         await page.screenshot({ path: "/tmp/bc8settings" + width + ".png", fullPage: true });
+      // Another view renewed the grant while the removal was being reviewed.
+      await button(page, "Remove server " + address).press("Enter");
+      await page.evaluate(() => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        sessionStorage.setItem(key, JSON.stringify({ ...saved, revision: crypto.randomUUID() }));
+      });
+      await button(page, "Confirm").press("Enter");
+      await page.getByText(/Couldn’t confirm the change/).waitFor();
+      await button(page, "Reload hub").press("Enter");
+      await button(page, "Remove server " + address).waitFor();
       await accept("Use Docker MCP Gateway");
       await accept("Reconnect Docker MCP Gateway");
       await page.getByText("No accounts connected here.").waitFor();
