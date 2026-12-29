@@ -52,6 +52,35 @@ begin
 end $$;
 revoke execute on function public.chat_thread(uuid,text,jsonb) from public,anon,authenticated;
 
+-- Receipts have no address, endpoint, content or other person's activity.
+create table public.coach_receipts (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  email_at bigint, push_at bigint
+);
+alter table public.coach_receipts enable row level security;
+revoke all on public.coach_receipts from public,anon,authenticated;
+
+create function public.coach_receipt(kind text, ref uuid) returns jsonb
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare
+  u uuid;
+  stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
+begin
+  if kind='push' then
+    select user_id into u from public.push_subscriptions where id=ref and deleted_at is null;
+  elsif kind='email' then u := ref;
+  else raise invalid_parameter_value;
+  end if;
+  if exists(select 1 from public.account_gate where user_id=u and role='admin' and approval_status='approved'
+    and is_active is not false and deleted_at is null) and not public.access_is_agent(u) then
+    insert into public.coach_receipts as r(user_id,email_at,push_at)
+      values(u,case when kind='email' then stamp end,case when kind='push' then stamp end)
+      on conflict(user_id) do update set email_at=greatest(r.email_at,excluded.email_at),push_at=greatest(r.push_at,excluded.push_at);
+  end if;
+  return '{}'::jsonb;
+end $$;
+revoke execute on function public.coach_receipt(text,uuid) from public,anon,authenticated;
+
 -- One atomic counter across all instances and admins, reset at UTC midnight.
 create table public.coach_probe (
   singleton boolean primary key default true check(singleton),
@@ -78,6 +107,8 @@ begin
   return jsonb_build_object('admin',true,'lastGood',(select last_good from public.coach_probe),
     'ok',(select last_ok from public.coach_probe),
     -- Only this admin's own history. Queued notifications are not delivery receipts.
+    'email',(select email_at from public.coach_receipts where user_id=u),
+    'push',(select push_at from public.coach_receipts where user_id=u),
     'voice',(select max(updated_at) from public.voice_leases where user_id=u and deleted_at is null and sentences>0),
     'reminder',(select max(sent_at) from public.coach_outreach where user_id=u and state in ('sent','opened','snoozed')),
     'connection',(select max(created_at) from public.connection_calls where user_id=u and deleted_at is null and outcome='ok' and kind='tool_call'));

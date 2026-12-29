@@ -1,3 +1,4 @@
+import { after } from "next/server";
 // Operations of the reach area (docs/contracts/tempo-wave.md section 6): how the coach speaks first.
 // The rules live in SQL: insforge/migrations/20261223150100_reach-functions.sql.
 import "../../../ai/fakes/reach";
@@ -44,7 +45,17 @@ export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Prom
   await Promise.all(
     sent.flatMap((item) =>
       item.subscriptions.map(async (target) => {
-        if ((await push(target, item)) === "gone") gone.push(target.id);
+        const result = await push(target, item);
+        if (result === "gone") gone.push(target.id);
+        if (result === "sent") {
+          try {
+            after(async () => {
+              await db("coach_receipt", { kind: "push", ref: target.id }).catch(() => {});
+            });
+          } catch {
+            // Standalone workers have no post-response lifecycle.
+          }
+        }
       })
     )
   );

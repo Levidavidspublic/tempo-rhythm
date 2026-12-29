@@ -35,8 +35,8 @@ export function checks(env: Env, state: Record<string, unknown>): Check[] {
     coach,
     observed("Voice", [], state.voice, "Spoken sentence recorded"),
     observed("Reminders timer", ["TEMPO_CRON_SECRET"], state.reminder, "Reminder processed"),
-    setup("Push", ["TEMPO_VAPID_PUBLIC_KEY", "TEMPO_VAPID_PRIVATE_KEY", "TEMPO_VAPID_SUBJECT"], "No delivery receipt"),
-    setup("E-mail", ["NEXT_PUBLIC_INSFORGE_URL", "NEXT_PUBLIC_INSFORGE_ANON_KEY"], "No delivery receipt"),
+    observed("Push", ["TEMPO_VAPID_PUBLIC_KEY", "TEMPO_VAPID_PRIVATE_KEY", "TEMPO_VAPID_SUBJECT"], state.push, "Push service accepted a reminder"),
+    observed("E-mail", ["NEXT_PUBLIC_INSFORGE_URL", "NEXT_PUBLIC_INSFORGE_ANON_KEY"], state.email, "Sign-in code received and verified"),
     observed("Connections", ["TEMPO_CONNECTIONS_KEY", "EXECUTOR_MCP_URL", "SITE_URL", "TEMPO_EXECUTOR_ENABLED"], state.connection, "Tool call succeeded"),
   ];
 }

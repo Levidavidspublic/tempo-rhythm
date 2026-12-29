@@ -17,6 +17,14 @@ begin
   perform public.chat_thread(u,'finish',a || '{"assistant":"Choose a park.","model":"fake","intensity":"fast","provider":"fake"}');
   assert public.chat_thread(u,'begin',a)->>'answer'='Choose a park.';
   assert public.coach_check(b,'reserve')->>'admin'='false';
+  perform public.coach_receipt('email',u);
+  perform public.coach_receipt('email',b);
+  assert not exists(select 1 from public.coach_receipts where user_id=b);
+  assert public.coach_check(u,'read')->>'email' is not null;
+  insert into public.push_subscriptions(id,user_id,endpoint,keys,created_at)
+    values((a->>'turn')::uuid,u,'https://push.example.invalid/test','{}',1);
+  perform public.coach_receipt('push',(a->>'turn')::uuid);
+  assert public.coach_check(u,'read')->>'push' is not null;
   for i in 1..10 loop
     assert public.coach_check(u,'reserve')->>'limited' is null;
   end loop;

@@ -152,3 +152,15 @@ test("a failed answer write still returns the screened reply and a save warning"
   };
   expect(await (await coachRoute(request(), deps, identity)).json()).toMatchObject({ text: "Pick a blanket.", saved: false });
 });
+
+test("owner checks distinguish recorded activity from missing setup", async () => {
+  const request = new Request("https://example.invalid/api/coach-status") as Parameters<typeof coachRoute>[0];
+  const stamp = Date.UTC(2026, 11, 1);
+  const state = { admin: true, push: stamp, voice: stamp, email: stamp, reminder: stamp, connection: stamp };
+  const res = await coachStatus(request, async () => state, identity, {});
+  const { checks } = await res.json();
+  expect(checks[3]).toMatchObject({ name: "Voice", ok: true, lastGood: new Date(stamp).toISOString() });
+  expect(checks[5]).toMatchObject({ name: "Push", ok: false, lastGood: new Date(stamp).toISOString() });
+  expect(checks[5].missing).toContain("TEMPO_VAPID_PUBLIC_KEY");
+  expect(checks[6].missing).toContain("NEXT_PUBLIC_INSFORGE_URL");
+});
