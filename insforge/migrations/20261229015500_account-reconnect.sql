@@ -23,7 +23,8 @@ begin
   end if;
   select * into g from public.tempo_account_grants where user_id=u for update;
   if op='signout_status' then return jsonb_build_object('id',g.id); end if;
-  if op='read' and g.id is null then return '{}'; end if;
+  -- A failed grant save checks for an explicit null before retiring unused credentials.
+  if op='read' and g.id is null then return '{"sealed":null}'; end if;
   if op='read' then return jsonb_build_object('id',g.id,'sealed',g.access_token_cipher,'used',g.used,'imports',g.imports); end if;
   if op='disconnect' then
     delete from public.tempo_account_grants where user_id=u;

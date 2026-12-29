@@ -42,7 +42,7 @@ begin
   perform connected_accounts(owner_id,'used',grant_data);
   perform connected_accounts(owner_id,'prepare',grant_data);
   saved:=connected_accounts(owner_id,'read','{}');
-  if connected_accounts(other_id,'read','{}') <> '{}' then raise exception 'cross-owner read'; end if;
+  if connected_accounts(other_id,'read','{}') is distinct from '{"sealed":null}'::jsonb then raise exception 'cross-owner read'; end if;
 
   next_grant:=grant_data||jsonb_build_object('id',gen_random_uuid(),'sealed','second');
   perform connected_accounts(owner_id,'start',next_grant);
@@ -52,10 +52,20 @@ begin
     raise exception 'stale refusal accepted';
   exception when invalid_parameter_value then null; end;
   perform connected_accounts(owner_id,'reauth',grant_data||'{"before":"renewed"}');
-  if connected_accounts(owner_id,'read','{}') <> '{}' then raise exception 'expired access'; end if;
+  if connected_accounts(owner_id,'read','{}') is distinct from '{"sealed":null}'::jsonb then raise exception 'expired access'; end if;
   if not exists(select from executor_retired where user_id=owner_id and sealed='renewed') then
     raise exception 'expired grant not retired';
   end if;
+  update account_gate set approval_status='revoked' where user_id=owner_id;
+  begin
+    perform connected_accounts(owner_id,'consume',next_grant);
+    raise exception 'revoked callback';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform connected_accounts(owner_id,'read','{}');
+    raise exception 'revoked read';
+  exception when insufficient_privilege then null; end;
+  update account_gate set approval_status='approved' where user_id=owner_id;
   perform connected_accounts(owner_id,'consume',next_grant);
   perform connected_accounts(owner_id,'commit',next_grant);
   if (connected_accounts(owner_id,'read','{}') - 'sealed' - 'id') is distinct from
@@ -68,6 +78,12 @@ begin
     perform connected_accounts(owner_id,'forget',grant_data||fern);
     raise exception 'old grant removed app';
   exception when invalid_parameter_value then null; end;
+  perform connected_accounts(other_id,'start',grant_data);
+  perform connected_accounts(other_id,'consume',grant_data);
+  begin
+    perform connected_accounts(other_id,'commit',grant_data);
+    raise exception 'duplicate Executor identity';
+  exception when unique_violation then null; end;
   perform connected_accounts(owner_id,'forget',next_grant||fern);
   saved:=connected_accounts(owner_id,'read','{}');
   if saved->'imports' is distinct from jsonb_build_object(mint->>'url',mint->'entry')
