@@ -26,10 +26,16 @@ export default function StudyGames() {
       await remove("flow_items", id);
     },
   }));
+  // One Help panel covers the current deck. Only dismiss matching ambiguous text.
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const warnings = cards.items.map(card => gate.read(card.back, [], card.front));
-  const warning = warnings.find(w => w && !w.hint) ?? warnings.find(Boolean);
+  const warning = warnings.find(w => w && !w.hint) ??
+    warnings.find(w => w?.hint && !dismissed.has(w.key));
+  function closeHints() {
+    setDismissed(new Set(warnings.flatMap(w => w?.hint ? [w.key] : [])));
+  }
   if (warning) return (
-    <Help hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined}>
+    <Help hint={warning.hint} close={warning.hint ? closeHints : undefined}>
       <button type="button" className="tp-btn" onClick={() => go("study")}>Back to Study</button>
     </Help>
   );
