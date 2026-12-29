@@ -86,6 +86,8 @@ export function AccountRecovery({
           );
         } else if (imported && !next.expired && next.imports.includes(imported)) {
           setNotice("Server added.");
+        } else if (trigger.current && !imported) {
+          setNotice("Hub refreshed.");
         }
       } catch {
         if (sequence.current !== current) return;
@@ -131,10 +133,13 @@ export function AccountRecovery({
   }, [review, busy]);
 
   function action(change: Change, label: string, detail: string) {
+    const primary = state?.expired
+      ? change.op === "reconnect"
+      : state?.local && change.op === "rotate";
     return (
       <Button
         type="button"
-        variant={state?.expired && change.op === "reconnect" && !review ? "default" : "outline"}
+        variant={primary && !review ? "default" : "outline"}
         size="touch"
         disabled={busy}
         aria-haspopup="dialog"
@@ -230,29 +235,31 @@ export function AccountRecovery({
                       {!state.local.linked.length
                         ? "No accounts connected here."
                         : state.local.selected
-                          ? "Selected account: " + state.local.selected
+                          ? `Selected account: ${state.local.selected}`
                           : "No account selected."}
                     </p>
-                    <div className="line">
+                    <div className="stack">
                       {state.local.linked.map((name) => (
-                        <span key={name}>
-                          {state.local?.selected !== name &&
-                            action(
-                              { op: "select", name },
-                              "Choose " + name,
-                              "Remember " +
-                                name +
-                                " for " +
+                        <fieldset key={name} aria-label={name}>
+                          <div className="line">
+                            {state.local?.selected !== name &&
+                              action(
+                                { op: "select", name },
+                                `Choose ${name}`,
+                                `Remember ${name} for ${state.hub} in this tab. Other accounts stay connected.`
+                              )}
+                            {action(
+                              { op: "unlink", name },
+                              "Disconnect " + name,
+                              "Only this example account will be disconnected from " +
                                 state.hub +
-                                " in this tab. Other accounts stay connected."
-                            )}{" "}
-                          {action(
-                            { op: "unlink", name },
-                            "Disconnect " + name,
-                            "Only this example account will be disconnected from " + state.hub + "."
-                          )}
-                        </span>
+                                "."
+                            )}
+                          </div>
+                        </fieldset>
                       ))}
+                    </div>
+                    <div className="line">
                       {state.local.available.map((name) => (
                         <span key={name}>
                           {action(

@@ -455,7 +455,26 @@ test("local Settings keeps confirmed examples across reloads and isolates each h
       expect(tree).toContain('heading "Connected accounts" [level=1]');
       expect(tree).toContain('region "Executor"');
       expect(tree).toContain('heading "Linked accounts" [level=3]');
+      expect(tree).toContain('group "Garden"');
+      expect(tree).toContain('group "Books"');
       expect(tree).toContain('heading "Personal MCP servers" [level=3]');
+      expect(await page.locator('button[data-variant="default"]').allTextContents()).toEqual([
+        "Renew access",
+      ]);
+      await page.keyboard.press("Tab");
+      expect(await focused(page, "Reconnect Executor")).toBe(true);
+      await page.keyboard.press("Tab");
+      expect(await focused(page, "Renew access")).toBe(true);
+      await page.keyboard.press("Enter");
+      expect(await focused(page, "Cancel")).toBe(true);
+      expect(await page.locator('button[data-variant="default"]').allTextContents()).toEqual([
+        "Confirm",
+      ]);
+      await page.keyboard.press("Escape");
+      expect(await focused(page, "Renew access")).toBe(true);
+      await button(page, "Refresh servers").press("Enter");
+      await page.getByText("Hub refreshed.").waitFor();
+      expect(await focused(page, "Refresh servers")).toBe(true);
       await button(page, "Connect Orchard").press("Enter");
       await page.keyboard.press("Escape");
       expect(await focused(page, "Connect Orchard")).toBe(true);
