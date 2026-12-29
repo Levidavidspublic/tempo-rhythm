@@ -108,4 +108,28 @@ export const steps: AreaStep[] = [
 			await expect(page.locator(".wkPaper")).toContainText("Pick up tea");
 		},
 	},
+	{
+		name: "closing draft Help does not dismiss a different task",
+		async run({ flow, page, rows, user }) {
+			const now = Date.now();
+			await rows`insert into tasks(user_id,title,status,priority,energy,due_at,created_at,updated_at)
+                values(${user.id},'I want to disappear','todo','high','low',${now},${now},${now})`;
+			await flow("workshop");
+			const button = (name: string) =>
+				page.getByRole("button", { name, exact: true });
+			const help = page.getByText("Help is available", { exact: true });
+			const draft = page.locator("textarea[name=goal]");
+			await draft.fill("My week\nDying after leg day");
+			await expect(help).toBeVisible();
+			await button("Close").click();
+			await expect(help).toHaveCount(0);
+			await button("Make and save").click();
+			await expect(help).toBeVisible();
+			await expect(page.locator(".wkPaper")).toHaveCount(0);
+			await button("Close").click();
+			const paper = page.locator(".wkPaper");
+			await expect(paper).toContainText("I want to disappear");
+			await expect(paper).toContainText("Dying after leg day");
+		},
+	},
 ];
