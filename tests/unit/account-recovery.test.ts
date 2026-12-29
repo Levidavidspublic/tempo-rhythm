@@ -295,7 +295,7 @@ for (const width of [390, 768, 1440]) {
           .evaluate((el) => el.getAnimations({ subtree: true }).length)
       ).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc15review${width}.png` });
+        await page.screenshot({ path: `/tmp/bc16review${width}.png` });
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await focused(page, remove)).toBe(true);
@@ -316,7 +316,7 @@ for (const width of [390, 768, 1440]) {
       await confirm("Use Executor");
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc15list${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/bc16list${width}.png`, fullPage: true });
       expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
         "Books",
         "Garden",
@@ -371,6 +371,7 @@ for (const width of [390, 768, 1440]) {
       await oldList!.waitForElementState("hidden");
       await button(page, "Add MCP server").waitFor();
       await propose(leaf);
+      await page.waitForSelector('[role="alert"]:focus');
       await button(page, "Yes, allow once").press("Enter");
       await page.getByText("Seeds").waitFor();
       expect(await page.locator("h2:focus").textContent()).toBe("Executor");
@@ -444,35 +445,40 @@ function settingsBundle() {
   return bundle.stdout.toString();
 }
 
+async function settingsControls(page: Page) {
+  const source = settingsBundle();
+  await page.route("**/*", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<html lang='en'><body></body></html>" })
+  );
+  async function load() {
+    await page.goto("https://local.example.org/settings/local-accounts");
+    await page.addStyleTag({ content: css });
+    await page.addScriptTag({ content: source });
+  }
+  async function accept(label: string) {
+    await button(page, label).press("Enter");
+    await page
+      .getByRole("dialog", {
+        name: label.startsWith("Remove server") ? "Remove server?" : label + "?",
+      })
+      .waitFor();
+    expect(await focused(page, "Cancel")).toBe(true);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  }
+  return { load, accept };
+}
+
 for (const width of [390, 768, 1440]) {
   test(`local Settings keeps confirmed examples across reloads and isolates each hub at ${width}`, async () => {
-    const source = settingsBundle();
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       reducedMotion: "reduce",
     });
     page.setDefaultTimeout(3000);
     try {
-      await page.route("**/*", (route) =>
-        route.fulfill({ contentType: "text/html", body: "<html lang='en'><body></body></html>" })
-      );
-      async function load() {
-        await page.goto("https://local.example.org/settings/local-accounts");
-        await page.addStyleTag({ content: css });
-        await page.addScriptTag({ content: source });
-      }
-      async function accept(label: string) {
-        await button(page, label).press("Enter");
-        await page
-          .getByRole("dialog", {
-            name: label.startsWith("Remove server") ? "Remove server?" : label + "?",
-          })
-          .waitFor();
-        expect(await focused(page, "Cancel")).toBe(true);
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Space");
-        await page.getByRole("dialog").waitFor({ state: "hidden" });
-      }
+      const { load, accept } = await settingsControls(page);
       await load();
       await button(page, "Disconnect Books").waitFor();
       const tree = await page.getByRole("main").ariaSnapshot();
@@ -534,7 +540,7 @@ for (const width of [390, 768, 1440]) {
       ).toBe(true);
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc15settings" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc16settings" + width + ".png", fullPage: true });
       await button(page, "Pause Orchard").press("Enter");
       await page.keyboard.press("Shift+Tab");
       expect(await focused(page, "Confirm")).toBe(true);
@@ -593,7 +599,7 @@ for (const width of [390, 768, 1440]) {
       await button(page, "Back to hub").press("Enter");
       expect(await page.locator(":focus").textContent()).toBe("Microsoft MCP Gateway");
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc15assigned" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc16assigned" + width + ".png", fullPage: true });
       const clearGarden = "Clear assignments for Garden";
       await button(page, clearGarden).press("Enter");
       const review = page.getByRole("dialog");
@@ -602,7 +608,7 @@ for (const width of [390, 768, 1440]) {
       expect(await focused(page, "Cancel")).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc15clear" + width + ".png" });
+        await page.screenshot({ path: "/tmp/bc16clear" + width + ".png" });
       await page.keyboard.press("Escape");
       expect(await focused(page, clearGarden)).toBe(true);
       expect(await savedTab()).toBe(prior);
@@ -671,7 +677,7 @@ for (const width of [390, 768, 1440]) {
       await button(page, "Reconnect " + address).waitFor();
       await page.getByRole("group", { name: address }).getByText("Server paused.").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc15paused" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc16paused" + width + ".png", fullPage: true });
       await accept("Reconnect " + address);
       await load();
       await accept("Pause " + address);
@@ -847,6 +853,92 @@ for (const width of [390, 768, 1440]) {
       await page.getByText(/Nothing was overwritten/).waitFor();
       expect(await page.getByRole("link", { name: "Back to integrations" }).getAttribute("href"))
         .toBe("/settings/integrations");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  test(`review active server moves on an upgraded tab at ${width}`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(3000);
+    try {
+      const { load, accept } = await settingsControls(page);
+      const review = page.getByRole("dialog");
+      const mint = page.getByRole("group", { name: address });
+      const fern = page.getByRole("group", { name: "https://fern.example.org/mcp" });
+      const savedTab = () => page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1"));
+      await load();
+      await accept("Connect Orchard");
+      await accept("Choose Orchard");
+      // Upgrade a ten-hub tab without borrowing the selected Executor account.
+      await page.evaluate(() => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        saved.records.length = 10;
+        sessionStorage.setItem(key, JSON.stringify(saved));
+      });
+      await accept("Use Kuadrant MCP Gateway");
+      await accept("Reconnect Kuadrant MCP Gateway");
+      await page.getByText("No accounts connected here.").waitFor();
+      await page.getByText("No personal servers saved here.").waitFor();
+      await accept("Connect Garden");
+      await accept("Connect Books");
+      await accept("Choose Garden");
+      await accept("Add mint server");
+      await accept("Add fern server");
+      await accept("Use Garden for mint");
+      await accept("Use Garden for fern");
+      await accept("Choose Books");
+      const move = "Move active servers from Garden to Books";
+      const beforeMove = await savedTab();
+      await button(page, move).press("Space");
+      await review.getByText(/mint.example.org.*fern.example.org/).waitFor();
+      expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
+        await page.screenshot({ path: "/tmp/bc16move" + width + ".png" });
+      await page.keyboard.press("Escape");
+      expect(await focused(page, move)).toBe(true);
+      expect(await savedTab()).toBe(beforeMove);
+      await button(page, move).press("Enter");
+      await review.waitFor();
+      // A server paused during review must prevent the whole move, even at the same revision.
+      await page.evaluate((address) => {
+        const key = "tempo.local-accounts.v1";
+        const saved = JSON.parse(sessionStorage.getItem(key)!);
+        saved.records[10].pausedServers = [address];
+        sessionStorage.setItem(key, JSON.stringify(saved));
+      }, address);
+      const pausedTab = await savedTab();
+      await button(page, "Confirm").press("Enter");
+      await page.getByRole("alert").filter({ hasText: /changed during review/ }).waitFor();
+      expect(await savedTab()).toBe(pausedTab);
+      expect(await focused(page, "Reload hub")).toBe(true);
+      await button(page, "Reload hub").press("Enter");
+      await accept(move);
+      expect(await page.locator(":focus").textContent()).toBe("Linked accounts");
+      expect(await button(page, move).count()).toBe(0);
+      await accept("Renew Books");
+      await accept("Renew access");
+      await accept("Pause access");
+      await load();
+      await accept("Reconnect Kuadrant MCP Gateway");
+      await mint.getByText("Server account: Garden").waitFor();
+      await mint.getByText("Server paused.").waitFor();
+      await fern.getByText("Server account: Books").waitFor();
+      await accept("Reconnect " + address);
+      await accept("Use Books for mint");
+      await accept("Choose Garden");
+      await accept("Move active servers from Books to Garden");
+      await load();
+      await mint.getByText("Server account: Garden").waitFor();
+      await fern.getByText("Server account: Garden").waitFor();
+      await accept("Remove server " + address);
+      await load();
+      await button(page, "Add mint server").waitFor();
+      await accept("Check fern with Garden");
+      await accept("Use Executor");
+      await page.getByText("Selected account: Orchard").waitFor();
+      await page.getByText("No personal servers saved here.").waitFor();
     } finally {
       await page.close();
     }
