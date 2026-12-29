@@ -16,7 +16,7 @@ alter table public.executor_retired enable row level security;
 revoke all on public.executor_retired from public,anon,authenticated;
 
 -- Account removal also works when the preliminary disconnect did not run.
-create or replace function public.executor_removed() returns trigger
+create function public.executor_removed() returns trigger
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 begin
   insert into public.executor_retired(user_id,sealed) values(old.user_id,old.access_token_cipher);
@@ -27,7 +27,7 @@ create trigger executor_removed after delete on public.connection_secrets
   for each row when (old.access_token_cipher is not null) execute function public.executor_removed();
 
 -- Server maintenance only. A claim schedules its own retry if the worker stops.
-create function public.executor_cleanup_mcp(op text,a jsonb) returns jsonb
+create function public.executor_cleanup(op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare stamp timestamptz := clock_timestamp(); batch jsonb;
 begin
@@ -51,16 +51,7 @@ begin
     left join public.connection_secrets s on s.connection_id=c.id and s.user_id=r.user_id and s.deleted_at is null;
   return jsonb_build_object('rows',coalesce(batch,'[]'));
 end $$;
-revoke all on function public.executor_cleanup_mcp(text,jsonb) from public,anon,authenticated;
-
--- An independent rollback of MCP can leave a newer account cleanup worker in use.
-do $$ begin
-  if to_regprocedure('public.executor_cleanup(text,jsonb)') is null then
-    alter function public.executor_cleanup_mcp(text,jsonb) rename to executor_cleanup;
-  else
-    drop function public.executor_cleanup_mcp(text,jsonb);
-  end if;
-end $$;
+revoke all on function public.executor_cleanup(text,jsonb) from public,anon,authenticated;
 
 -- Only project_admin can execute. No callback can restore a disconnected generation.
 create function public.connect_executor(u uuid,op text,a jsonb) returns jsonb
