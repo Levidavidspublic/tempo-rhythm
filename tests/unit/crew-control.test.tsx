@@ -2,7 +2,7 @@ import { chromium } from "@playwright/test";
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 
-async function controlBundle() {
+async function controlBundle(journal = false) {
   const entry = resolve(import.meta.dir, "../../apps/web/crew-fixture.tsx");
   const config = {
     target: "browser",
@@ -14,8 +14,9 @@ async function controlBundle() {
         import { createRoot } from "react-dom/client";
         import { Context } from "./components/flow/ui";
         import { AgentControl } from "./components/flow/AgentControl";
+        import { CrewJournal } from "./components/flow/CrewJournal";
         createRoot(document.querySelector("main")).render(
-          <Context.Provider value={{}}><AgentControl /></Context.Provider>
+          <Context.Provider value={{}}>${journal ? "<CrewJournal />" : "<AgentControl />"}</Context.Provider>
         );
       `,
     },
@@ -93,6 +94,12 @@ test("the agent control keeps later edits and charts only finite numeric rows", 
     await prepare.click();
     await page.getByRole("alert").waitFor();
     expect(await page.getByRole("alert").textContent()).toBe(help);
+    const accessibility = await page.context().newCDPSession(page);
+    const { nodes } = await accessibility.send("Accessibility.getFullAXTree");
+    const alert = nodes.find((node) => node.role?.value === "alert");
+    expect(alert?.properties?.find((item) => item.name === "live")?.value.value).toBe("assertive");
+    expect(nodes.some((node) => node.name?.value === help && !node.ignored)).toBe(true);
+    await accessibility.detach();
     expect(await goal.inputValue()).toBe("Help now");
     expect(await instructions.inputValue()).toBe("Preserve spacing");
 
@@ -155,6 +162,91 @@ test("keyboard review recovers from an error and shows each job phase", async ()
     await page.getByText("Conversation and activity").press("Enter");
     for (const label of ["Finished", "Time ran out", "Stopped"])
       expect(await page.getByText(label + " · Due").isVisible()).toBe(true);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+test("keyboard and accessibility tree expose project history, review and refresh failures", async () => {
+  const script = await controlBundle(true);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+    const answer = "  Keep these words\n<em>as written</em>  ";
+    const board = {
+      agents: [{ id: "ink", name: "Ink" }],
+      tasks: [
+        { id: "one", worker: "ink", state: "return", answer,
+          brief: { goal: "  Blue\nflowers  ", project: "Garden", deliverable: "Inventory", cents: 0 } },
+        { id: "two", sender: "gone", worker: "ink", state: "working",
+          brief: { goal: "Draw", project: "River", deliverable: "Map", cents: 0 } },
+      ],
+      events: ["finish", "approve", "offer"].map((action, i) => ({
+        action, seq: 3 - i, task: "one", at: "2027-01-01T10:00:00Z", actor: i ? null : "ink",
+      })),
+    };
+    let reads = 0;
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      if (request.url() === "http://127.0.0.1/")
+        return route.fulfill({ contentType: "text/html", body: "<main></main>" });
+      if (request.url() !== "http://127.0.0.1/api/connect/agents") return route.abort();
+      expect(request.postDataJSON()).toEqual({ op: "crew", command: { op: "list" } });
+      if (++reads === 2) return route.fulfill({ status: 403, json: {} });
+      return route.fulfill({ json: board });
+    });
+    await page.goto("http://127.0.0.1/");
+    await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+    await page.locator("main").evaluate((main) => {
+      main.className = "tf";
+      main.setAttribute("data-tempo-flow", "");
+    });
+    const css = resolve(import.meta.dir, "../../apps/web/components/flow/areas/crew.css");
+    await page.addStyleTag({ path: css });
+    await page.addScriptTag({ content: script });
+    const summary = page.getByText("Agent conversations by project");
+    await summary.waitFor();
+    expect(reads).toBe(0);
+    await page.keyboard.press("Tab");
+    expect(await summary.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    const filter = page.getByRole("combobox", { name: "Show project" });
+    await filter.waitFor();
+    expect(await page.getByRole("status").textContent()).toBe("2 recent · 1 awaiting your review");
+    expect(await page.getByText("Disconnected agent").isVisible()).toBe(true);
+    for (const control of [page.getByRole("button", { name: "Open agent controls" }),
+      page.getByRole("button", { name: "Refresh history" }), filter]) {
+      await page.keyboard.press("Tab");
+      expect(await control.evaluate((el) => el === document.activeElement)).toBe(true);
+    }
+    await page.keyboard.press("ArrowDown");
+    await page.getByText("1 recent · 1 awaiting your review").waitFor();
+    const article = page.getByRole("article", { name: "Inventory" });
+    expect(await article.locator("p").allTextContents()).toEqual([
+      "Garden · Review before sharing · 0¢", "  Blue\nflowers  ", answer,
+    ]);
+    const tree = await article.ariaSnapshot();
+    expect(tree).toContain('list "Recent activity"');
+    expect(tree).toContain("Unverified text");
+    expect(tree).toMatch(/proposed this job[\s\S]*approved the brief[\s\S]*Ink submitted a draft/);
+    expect(await page.getByRole("article").count()).toBe(1);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+      expect(await page.locator("summary, button, select, output, article p, li").evaluateAll(
+        (elements) => elements.every((el) => Number.parseFloat(getComputedStyle(el).fontSize) >= 18),
+      )).toBe(true);
+    }
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Space");
+    await page.getByRole("alert").waitFor();
+    expect(await page.getByRole("article").count()).toBe(0);
+    await page.keyboard.press("Enter");
+    await article.waitFor();
+    expect(await filter.inputValue()).toBe("Garden");
+    await summary.press("Space");
+    await article.waitFor({ state: "detached" });
   } finally {
     await browser.close();
   }
