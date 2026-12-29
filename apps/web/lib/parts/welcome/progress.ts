@@ -10,7 +10,7 @@ export type Progress = {
 };
 
 export function key(owner: string) {
-  return "tempo:welcome:1:" + owner;
+  return `tempo:welcome:1:${owner}`;
 }
 
 function id(value: unknown) {
