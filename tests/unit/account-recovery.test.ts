@@ -75,9 +75,13 @@ function personalStore(address: string) {
   return {
     reconnect,
     read: (): string[] => (socket ? Object.keys(rpc("read").imports) : saved),
-    forget() {
-      if (socket) rpc("forget", { url: address });
-      saved = [];
+    add(url: string) {
+      if (socket) rpc("import", { url, entry: { app: "app_leaf", publicServer: false } });
+      saved.push(url);
+    },
+    forget(url: string) {
+      if (socket) rpc("forget", { url });
+      saved = saved.filter((key) => key !== url);
     },
   };
 }
@@ -92,7 +96,7 @@ for (const width of [390, 768, 1440]) {
     const store = personalStore(address);
     const alternate = personalStore(otherAddress);
     const stores = { Executor: store, ContextForge: alternate };
-    const addresses = { Executor: address, ContextForge: otherAddress };
+    const leaf = "https://leaf.example.org/mcp";
     let hub: Hub = "Executor";
     let revision = crypto.randomUUID();
     const expired = { Executor: true, ContextForge: true };
@@ -108,8 +112,8 @@ for (const width of [390, 768, 1440]) {
         const { change } = request;
         if (change.op === "switch") hub = change.hub;
         else if (change.op === "forget") {
-          if (expired[hub] || change.address !== addresses[hub]) throw Error();
-          stores[hub].forget();
+          if (expired[hub] || !stores[hub].read().includes(change.address)) throw Error();
+          stores[hub].forget(change.address);
         } else {
           if (expired[hub] && change.op === "rotate") throw Error();
           stores[hub].reconnect();
@@ -136,35 +140,65 @@ for (const width of [390, 768, 1440]) {
       );
       await page.addStyleTag({ content: css });
       const gate = Promise.withResolvers<void>();
+      let firstRead = true;
       await page.exposeFunction("localAccountHub", async (request: Parameters<Manage>[0]) => {
-        await gate.promise;
+        if (firstRead) {
+          firstRead = false;
+          await gate.promise;
+          // A late successful response must not re-open the old account.
+          return { hub: "ContextForge", revision: "late", expired: false, imports: [otherAddress] };
+        }
         return manage(request);
       });
-      await page.exposeFunction("listAccounts", () => ({
-        services: stores[hub].read().map((key) => ({
-          key,
-          name: hub === "Executor" ? "Mint" : "Fern",
-          permissions: "Ask before each call",
-          accounts: (hub === "Executor" ? ["Garden", "Books"] : ["Woods"]).map((name) => ({
-            name,
-            id: name,
-            lastUsed: null,
-          })),
-        })),
-      }));
-      await page.evaluate(() => {
-        const fixture = window as Window & { listAccounts?: () => Promise<unknown> };
-        window.fetch = async (url, init) => {
-          if (url !== "/api/connect/executor" || JSON.parse(String(init?.body)).op !== "list")
-            throw Error();
-          return Response.json(await fixture.listAccounts!());
-        };
+      let pending: { challenge: string; revision: string } | undefined;
+      await page.exposeFunction("localExecutor", (command: Record<string, unknown>) => {
+        if (expired[hub]) throw Error();
+        const keys = stores[hub].read();
+        if (command.op === "list") {
+          return {
+            services: keys.map((key) => ({
+              key,
+              name: key === leaf ? "Leaf" : hub === "Executor" ? "Mint" : "Fern",
+              permissions: "Ask before each call",
+              accounts: (key === leaf
+                ? ["Seeds"]
+                : hub === "Executor"
+                  ? ["Garden", "Books"]
+                  : ["Woods"]
+              ).map((name) => ({ name, id: name, lastUsed: null })),
+            })),
+          };
+        }
+        // Only the invented address on this hub may be added, once per approval.
+        if (
+          hub !== "Executor" ||
+          command.op !== "import" ||
+          command.service !== leaf ||
+          keys.includes(leaf)
+        )
+          throw Error();
+        if (!command.challenge) {
+          pending = { challenge: crypto.randomUUID(), revision };
+          return { challenge: pending.challenge };
+        }
+        if (pending?.revision !== revision || command.challenge !== pending.challenge)
+          throw Error();
+        pending = undefined;
+        store.add(leaf);
+        revision = crypto.randomUUID();
+        return {};
       });
+      await page.clock.install();
       await page.addScriptTag({ content: script });
       await page.getByText("Loading account hub…").waitFor();
-      gate.resolve();
+      await page.clock.fastForward(16000);
+      await page.getByText(/Couldn’t load your hub/).waitFor();
+      await button(page, "Reload hub").press("Enter");
+      await page.waitForSelector('button:focus');
+      expect(await focused(page, "Reload hub")).toBe(true);
       await button(page, "Reload hub").press("Enter");
       await page.getByText(/Access expired/).waitFor();
+      gate.resolve();
       expect(await page.getByRole("article").count()).toBe(0);
       async function confirm(name: string) {
         await button(page, name).press("Enter");
@@ -175,6 +209,10 @@ for (const width of [390, 768, 1440]) {
           expect(await dialog.locator("bdi").textContent()).toBe(
             name.slice("Remove server ".length)
           );
+        expect(await focused(page, "Cancel")).toBe(true);
+        await page.keyboard.press("Shift+Tab");
+        expect(await focused(page, "Confirm")).toBe(true);
+        await page.keyboard.press("Tab");
         expect(await focused(page, "Cancel")).toBe(true);
         await page.keyboard.press("Tab");
         expect(await focused(page, "Confirm")).toBe(true);
@@ -209,7 +247,7 @@ for (const width of [390, 768, 1440]) {
           .evaluate((el) => el.getAnimations({ subtree: true }).length)
       ).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc6review${width}.png` });
+        await page.screenshot({ path: `/tmp/bc7review${width}.png` });
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await focused(page, remove)).toBe(true);
@@ -230,10 +268,11 @@ for (const width of [390, 768, 1440]) {
       await confirm("Use Executor");
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc6list${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/bc7list${width}.png`, fullPage: true });
       revision = crypto.randomUUID();
       await confirm(remove);
       await page.getByText(/Couldn’t confirm the change/).waitFor();
+      expect(await focused(page, "Reload hub")).toBe(true);
       expect(store.read()).toEqual([address]);
       await button(page, "Reload hub").press("Enter");
       await confirm(remove);
@@ -242,6 +281,39 @@ for (const width of [390, 768, 1440]) {
       expect(store.read()).toEqual([]);
       await confirm("Reconnect Executor");
       await page.getByText("No personal servers saved here.").waitFor();
+      await page.getByText("Reconnected.").waitFor();
+      async function propose(url: string) {
+        page.once("dialog", (dialog) => void dialog.accept(url));
+        await button(page, "Add MCP server").press("Enter");
+      }
+      await propose("https://unlisted.example.org/mcp");
+      await page.getByText(/Couldn’t verify/).waitFor();
+      expect(store.read()).toEqual([]);
+      await propose(leaf);
+      await button(page, "Cancel").press("Enter");
+      expect(store.read()).toEqual([]);
+      await propose(leaf);
+      await page.waitForSelector('[role="alert"]:focus');
+      revision = crypto.randomUUID();
+      await button(page, "Yes, allow once").press("Enter");
+      await page.getByText(/Couldn’t verify/).waitFor();
+      expect(store.read()).toEqual([]);
+      const oldList = await button(page, "Add MCP server").elementHandle();
+      await button(page, "Refresh servers").press("Enter");
+      await oldList!.waitForElementState("hidden");
+      await button(page, "Add MCP server").waitFor();
+      await propose(leaf);
+      await button(page, "Yes, allow once").press("Enter");
+      await page.getByText("Seeds").waitFor();
+      expect(await page.locator("h2:focus").textContent()).toBe("Executor");
+      await page.getByText("Server added.").waitFor();
+      expect(store.read()).toEqual([leaf]);
+      await confirm("Renew access");
+      await page.getByText("Access renewed.").waitFor();
+      await page.getByText("Seeds").waitFor();
+      await confirm(`Remove server ${leaf}`);
+      await page.getByText("No personal servers saved here.").waitFor();
+      expect(await page.getByRole("article").count()).toBe(0);
       expect(changes).toEqual([
         "reconnect",
         "rotate",
@@ -251,6 +323,8 @@ for (const width of [390, 768, 1440]) {
         "switch",
         "forget",
         "reconnect",
+        "rotate",
+        "forget",
       ]);
       expect(store.read()).toEqual([]);
     } finally {
