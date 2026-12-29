@@ -4,7 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { searchItems } from "./shell/search";
 import { ArrowUpRight, CheckSquare, FileText } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { week } from "@/lib/insforge/flow/dates";
 import { StartHere } from "@/components/help/StartHere";
 import { Prose } from "./Pages";
@@ -29,7 +29,8 @@ export function Explore() {
   const [query, set] = useState("");
   const [period, choose] = useState("week");
   if (screen === "search") return <Search />;
-  if (screen === "study") return <Study />;
+  if (screen === "study")
+    return process.env.NEXT_PUBLIC_TEMPO_PART_BOARD === "1" ? <StudyWithBoard /> : <Study />;
   if (screen === "modules" || screen === "preview") return <Modules />;
   if (screen === "empty")
     return (
@@ -275,6 +276,21 @@ function Modules() {
     </>
   );
 }
+function StudyWithBoard() {
+  const { account, mock } = useFlow();
+  const [drawing, showDrawing] = useState(false);
+  const [Board] = useState(() =>
+    process.env.NEXT_PUBLIC_TEMPO_PART_BOARD === "1" ? lazy(() => import("@/components/parts/board/Board").then(({ Board }) => ({ default: Board }))) : null
+  );
+  return <>
+    <Button onClick={() => showDrawing(!drawing)}>{drawing ? "Back to cards" : "Open board"}</Button>
+    {drawing && Board && <Suspense fallback={<p>Opening the board…</p>}>
+      <Board owner={account.user.id} practice={mock} />
+    </Suspense>}
+    <div hidden={drawing}><Study /></div>
+  </>;
+}
+
 function Study() {
   const { rows, create, update, remove } = useFlow();
   const [reveal, set] = useState("");
