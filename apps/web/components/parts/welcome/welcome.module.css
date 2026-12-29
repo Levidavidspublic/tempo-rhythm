@@ -88,3 +88,18 @@ button.point.point:enabled {
 .wrap .page > fieldset > p:first-child { color: var(--tp-ink-muted); }
 .wrap .page > fieldset > div { justify-content: center; }
 .wrap[data-welcome] .page :is(label, output, p, a, button, input) { font-size: max(18px, 1.125rem); }
+
+/* The full-page Coach shares its height with this link. Keep the composer
+   above the dock, including after the tour has been opened and closed. */
+@media (min-height: 601px) {
+  :global([data-tempo-flow]) .entry + fieldset:has(:global(.coach-space)) {
+    flex: 1;
+    min-height: 0;
+  }
+  :global([data-tempo-flow]) .entry + fieldset:has(:global(.coach-space)) > div,
+  :global([data-tempo-flow]) .entry + fieldset:has(:global(.coach-space)) > div > div,
+  :global([data-tempo-flow]) .entry + fieldset :global(.coach-space) {
+    height: 100%;
+    min-height: 0;
+  }
+}

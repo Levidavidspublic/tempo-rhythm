@@ -1,3 +1,4 @@
+import styles from "./welcome.module.css";
 import { lazy, Suspense, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import { HelpFirst } from "../../flow/JobTeam";
@@ -22,12 +23,17 @@ export type SharedFlow = ReturnType<typeof sharedFlow>;
 export function WelcomeDoor({ today, busy }: { today: boolean; busy: boolean }) {
   const [asked, ask] = useState(() => today && new URLSearchParams(location.search).get("tour") === "1");
   if (!Welcome) return null;
-  if (!today && !asked) {
-    return <Button className="link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>
-      What can I do here?
-    </Button>;
-  }
-  return <Suspense fallback={null}>
-    <Welcome busy={busy} requested={asked} flow={sharedFlow()} />
-  </Suspense>;
+  return (
+    <div className={styles.entry}>
+      {!today && !asked ? (
+        <Button className="link" style={{ fontSize: "1.125rem" }} onClick={() => ask(true)}>
+          What can I do here?
+        </Button>
+      ) : (
+        <Suspense fallback={null}>
+          <Welcome busy={busy} requested={asked} flow={sharedFlow()} />
+        </Suspense>
+      )}
+    </div>
+  );
 }
