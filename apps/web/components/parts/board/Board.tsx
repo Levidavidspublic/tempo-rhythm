@@ -180,7 +180,15 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
     if (!data) return;
     const now = live.current;
     to.current.push(now);
-    update({ ...data, note: now.note || data.note, question: now.question }, false);
+    const restored =
+      !back &&
+      data.items.some(
+        (mark) => mark.kind === "text" && mark.text === now.note && !now.items.includes(mark)
+      );
+    update(
+      { ...data, note: restored ? data.note : now.note || data.note, question: now.question },
+      false
+    );
     select(-1);
     circle(undefined);
   }
@@ -257,7 +265,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
     return [clamp(e.clientX - rect.left), clamp(e.clientY - rect.top)];
   }
   function begin(e: PointerEvent<SVGSVGElement>) {
-    if (!e.isPrimary || e.button !== 0 || drag.current) return;
+    if (warning || urgent || !e.isPrimary || e.button !== 0 || drag.current) return;
     stop();
     const p = at(e);
     const mark = (e.target as Element).closest("g[data-mark]");
@@ -334,6 +342,9 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
   const explaining = tool === "Explain this spot";
   const writing = tool === "Write";
   const draft = writing ? page.note : page.question;
+  // An urgent question needs help even before the person has circled a spot.
+  const typing = (writing || explaining) && draft ? gate.read(draft) : null;
+  const urgent = typing && !typing.hint;
   const item = page.items[selected];
   const b = book.current;
   const current = b?.current() || "1";
@@ -357,6 +368,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
           Try saving again
         </button>
       )}
+      {urgent && !warning && <Help typing />}
       {warning && (
         <Help
           hint={warning.hint}
@@ -367,7 +379,15 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
         />
       )}
       {ready && (
-        <fieldset disabled={!!warning}>
+        <fieldset
+          disabled={!!warning}
+          onSubmitCapture={(event) => {
+            if (urgent) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+        >
           <div className={styles.row}>
             {tools.map((t) => (
               <button type="button" key={t} aria-pressed={t === tool} onClick={() => switchTool(t)}>

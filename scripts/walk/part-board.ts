@@ -87,6 +87,7 @@ try {
     await expect(board.getByRole("img")).toHaveCount(2);
     await button("Write").click();
     await note.fill("I want to kill myself");
+    await expect(page.getByRole("alert")).toBeVisible();
     await button("Add words").click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(board.getByRole("img")).toHaveCount(2);
@@ -98,6 +99,9 @@ try {
     await page.screenshot({ path: report + "/board-" + width + ".png", fullPage: true });
     await button("Explain this spot").click();
     const pen = page.getByRole("button", { name: /Keyboard pen/ });
+    await page.getByLabel("Your question").fill("I want to kill myself");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await page.getByLabel("Your question").fill("");
     await pen.focus();
     await pen.press("ArrowDown");
     await pen.press("Enter");
