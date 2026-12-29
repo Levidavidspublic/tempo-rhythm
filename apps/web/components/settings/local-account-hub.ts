@@ -121,7 +121,8 @@ export const localHub: Manage = async (request) => {
   }
   let checked: { address: string; name: string } | undefined;
   if (request) {
-    if (request.revision !== state.revision) throw new StaleHubReview();
+    if (request.revision !== state.revision || request.reviewedHub !== state.hub)
+      throw new StaleHubReview();
     const { change } = request;
     const current = state.records[hubs.indexOf(state.hub)];
     if (change.op === "switch") {

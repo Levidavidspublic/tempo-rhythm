@@ -44,7 +44,11 @@ export type Change =
   | { op: "clearAssignments"; name: string; addresses: string[] }
   | { op: "forget"; address: string };
 
-export type Manage = (request?: { change: Change; revision: string }) => Promise<Snapshot>;
+export type Manage = (request?: {
+  change: Change;
+  revision: string;
+  reviewedHub?: Hub;
+}) => Promise<Snapshot>;
 
 export function AccountRecovery({
   manage,
@@ -222,14 +226,14 @@ export function AccountRecovery({
       return local.pausedServers.includes(address) ? server + " (paused)" : server;
     });
     return (
-      <div className="line">
-        <span>{name} is assigned to {servers.join(" and ")}.</span>
+      <>
+        <span style={{ width: "100%" }}>{name} is assigned to {servers.join(" and ")}.</span>
         {action(
           { op: "clearAssignments", name, addresses },
           "Clear assignments for " + name,
           `Stop using ${name} for ${servers.join(" and ")} on ${state?.hub}. Keep the account, saved servers and pause settings. No other account will take its place.`
         )}
-      </div>
+      </>
     );
   }
 
@@ -428,8 +432,8 @@ export function AccountRecovery({
                                 state.hub +
                                 ". Its server assignments will be cleared."
                             )}
+                            {state.local && accountAssignments(name, state.local)}
                           </div>
-                          {state.local && accountAssignments(name, state.local)}
                         </fieldset>
                       ))}
                     </div>
@@ -578,6 +582,7 @@ export function AccountRecovery({
                         setReview(undefined);
                         void run({
                           revision: state.revision,
+                          ...(state.local ? { reviewedHub: state.hub } : {}),
                           change: review.change,
                         });
                       }}
