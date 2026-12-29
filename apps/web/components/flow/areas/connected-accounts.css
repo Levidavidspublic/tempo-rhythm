@@ -23,6 +23,13 @@
     color: var(--tp-accent);
   }
 
+  /* Keep a long MCP address inside the flex row at high zoom. */
+  & .line > h3 {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+
   & small, & output {
     font-size: inherit;
     color: var(--tp-ink-muted);
@@ -42,6 +49,13 @@
 
   & li + li {
     margin-block-start: 0.5rem;
+  }
+
+  & fieldset:disabled + output:not(:empty) {
+    position: sticky;
+    bottom: 0;
+    padding-block: 0.5rem;
+    background: var(--tp-paper);
   }
 
   & output:not(:empty) {
@@ -98,6 +112,15 @@
   }
 
   @media (forced-colors: active) {
+    & button[data-slot] {
+      border-color: ButtonText;
+    }
+
+    & button[data-slot]:disabled {
+      color: GrayText;
+      border-color: GrayText;
+    }
+
     & :is(button:focus-visible, [role="alert"]:focus) {
       outline-color: Highlight;
     }

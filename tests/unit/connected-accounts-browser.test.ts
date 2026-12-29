@@ -77,12 +77,14 @@ for (const width of [390, 768, 1440]) {
       expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect(await region.locator("small,button,p,span,output").evaluateAll(nodes =>
         nodes.every(n => parseFloat(getComputedStyle(n).fontSize) >= 18))).toBe(true);
+      expect(await region.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
       const disconnect = button(page, "Disconnect").last();
       await disconnect.press("Enter");
       const review = page.getByRole("alert");
       await review.waitFor();
       await page.waitForSelector('[role="alert"]:focus');
       expect(await review.textContent()).toContain("Todoist · Books");
+      expect(await review.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("solid");
       expect(await disconnect.isDisabled()).toBe(true);
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
@@ -174,6 +176,7 @@ test("connect waits for Executor, recovers from failure and hands off only the s
     await connect.press("Enter");
     await page.getByText("Working…").waitFor();
     expect(await page.getByRole("status").textContent()).toBe("Working…");
+    expect(await page.getByRole("status").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
     expect(await connect.isDisabled()).toBe(true);
     expect(await button(page, "Refresh accounts").isDisabled()).toBe(true);
     release();
@@ -288,3 +291,118 @@ test("expired approval sends nothing and fresh keyboard approval delivers the ex
     expect(approval).toBeUndefined();
   } finally { await page.close(); }
 }, 15000);
+
+// Use only the keyboard from initial focus. Native prompts stand in for the
+// browser's text entry, and the same local store survives each fresh mount.
+test("keyboard MCP approval, duplicate, expiry, reconnect and selected removal", async () => {
+  const resource = "https://executor.example.org/api";
+  const env = {
+    EXECUTOR_API_URL: resource,
+    TEMPO_EXECUTOR_ENABLED: "true",
+    TEMPO_CONNECTIONS_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64"),
+    SITE_URL: "https://tempo.example.org",
+  };
+  const key = await loadConnectionsKey(env);
+  if (!key) throw Error();
+  const user = "gardener";
+  const grantFor = async (expires?: number) => ({
+    id: crypto.randomUUID(),
+    sealed: await encryptSecret(key, JSON.stringify({
+      resource, expires, tokens: { accessToken: crypto.randomUUID() },
+    }), secretAad(user, "grant")),
+  });
+  let grant: Awaited<ReturnType<typeof grantFor>> | undefined = await grantFor();
+  const imports = new Map<string, unknown>();
+  let approval: unknown;
+  const db: Rpc = async (name, { u, op, a }) => {
+    if (name === "executor_cleanup") return {};
+    if (name !== "connected_accounts" || u !== user) throw Error();
+    if (op === "read") return grant ? { ...grant, imports: Object.fromEntries(imports) } : {};
+    const fields = a as Input;
+    if (!grant || fields.id !== grant.id) throw Error();
+    if (op === "prepare") approval = fields.digest;
+    else if (op === "approve" && approval && approval === fields.digest) approval = undefined;
+    else if (op === "import") imports.set(String(fields.url), fields.entry);
+    else if (op === "forget") imports.delete(String(fields.url));
+    else if (op === "reauth" && fields.before === grant.sealed) grant = undefined;
+    else throw Error();
+    return {};
+  };
+  const fern = "https://fern.example.org/mcp";
+  const mint = "https://mint.example.org/" + "m".repeat(90);
+  const changes: string[] = [];
+  const send = async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/apps/import") && init?.method === "POST") {
+      const address = JSON.parse(String(init.body)).source.url;
+      changes.push(address);
+      return Response.json({ id: address === fern ? "app_fern" : "app_mint", requirements: { accounts: {} } });
+    }
+    if (url.endsWith("/apps/app_fern") && init?.method === "DELETE") {
+      changes.push("remove fern");
+      return Response.json({ app: "app_fern" });
+    }
+    throw Error();
+  };
+  const open = () => mount(390, command => accounts(user, command, db, { env, send }).catch(() => null));
+  let page = await open();
+  const tabTo = async (label: string) => {
+    await page.waitForSelector("fieldset:enabled");
+    for (let step = 0; step < 12; step++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate(target => document.activeElement?.textContent === target, label)) return;
+    }
+    throw Error("Unreachable control " + label);
+  };
+  const allow = async (address: string) => {
+    await page.waitForSelector('[role="alert"]:focus');
+    expect(await page.getByRole("alert").textContent()).toContain(address);
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Yes, allow once");
+    await page.keyboard.press("Space");
+    await page.waitForSelector('[role="alert"]', { state: "detached" });
+    await page.waitForSelector("fieldset:enabled");
+  };
+  const add = async (address: string) => {
+    await tabTo("Add MCP server");
+    page.once("dialog", dialog => dialog.accept(address));
+    await page.keyboard.press("Enter");
+  };
+  try {
+    for (const address of [fern, mint]) {
+      await add(address);
+      await allow(address);
+      await page.getByRole("heading", { name: "MCP · " + address }).waitFor();
+    }
+    await add(fern);
+    await page.getByText("Couldn’t verify the result. Refresh before trying again.").waitFor();
+    expect(changes).toEqual([fern, mint]);
+    grant = await grantFor(0);
+    await tabTo("Refresh accounts");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("fieldset:enabled");
+    expect(grant).toBeUndefined();
+    // Expiry currently reports a generic failure. A fresh list offers sign-in.
+    await tabTo("Refresh accounts");
+    await page.keyboard.press("Enter");
+    await button(page, "Sign in to Executor for accounts").waitFor();
+    expect(await page.getByRole("article").count()).toBe(0);
+    await tabTo("Sign in to Executor for accounts");
+    // Simulate return from a successful same-person callback.
+    await page.close();
+    grant = await grantFor();
+    page = await open();
+    await page.getByRole("heading", { name: "MCP · " + mint }).waitFor();
+    expect(await page.getByRole("region").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+    await tabTo("Disconnect");
+    expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).toBe("solid");
+    await page.keyboard.press("Enter");
+    await allow(fern);
+    await page.getByText("Account disconnected.").waitFor();
+    await page.close();
+    page = await open();
+    await page.getByRole("heading", { name: "MCP · " + mint }).waitFor();
+    expect(await page.getByRole("article").count()).toBe(1);
+    expect(changes).toEqual([fern, mint, "remove fern"]);
+  } finally { await page.close(); }
+}, 20000);
