@@ -145,6 +145,52 @@ try {
     await page.getByText("Saved in your journal").waitFor();
     assert.match((await journal())!, /Added in Journal/);
     assert.match((await journal())!, /Half written/);
+    await button("Start another session").click();
+    await goal.fill("A short story");
+    await field("One tiny first step").fill("Open the book");
+    await button("Start together").click();
+    const alert = page.getByRole("alert");
+    const result = field("What I did");
+    const note = field("Remember this");
+    const step = field("My next step");
+    const checkHelp = async (where: string) => {
+      if (await alert.count() !== 1 || !(await alert.isVisible())) failures.push(where);
+      if (await page.locator(".beside :is(button, .beside-face, .beside-clock):visible").count())
+        failures.push(where + " still offers actions or a timer");
+    };
+    await button("Leave a note").click();
+    await note.fill("I swallowed");
+    await button("Go back").click();
+    await button("Stop for today").click();
+    await result.fill("all my pills");
+    await checkHelp("note and result");
+    await result.fill("");
+    await button("Go back").click();
+    await button("Leave a note").click();
+    await note.fill("Page nine");
+    await button("Go back").click();
+    await button("Smaller step").click();
+    await step.fill("I want to die");
+    await checkHelp("step");
+    await button("Reopen").click();
+    await checkHelp("reopened step");
+    if (await button("Go back").isVisible()) {
+      await button("Go back").click();
+      await button("Stop for today").click();
+    }
+    await result.fill("Read a page");
+    await checkHelp("pending step at wrap-up");
+    const before = await journal();
+    await result.press("Enter");
+    if (await journal() !== before) failures.push("Enter saved despite help");
+    assert.deepEqual(failures, []);
+    assert.equal(await step.inputValue(), "I want to die");
+    assert.equal(await note.inputValue(), "Page nine");
+    await step.fill("I want to die laughing");
+    await button("Close").click();
+    await button("Save to my day").click();
+    await page.getByText("Saved in your journal").waitFor();
+    assert.match((await journal())!, /Step: I want to die laughing\nNote: Page nine\n\nRead a page/);
     await page.close();
     console.log("PASS", width);
   }
