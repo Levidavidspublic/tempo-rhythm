@@ -277,7 +277,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   const {mock}=useFlow();
-  const { rows, cal, update } = useFlow();
+  const { rows, cal, update, run, remove } = useFlow();
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
   const text = usePlannerText("task:" + task._id, task.title, task.description ?? "", {
@@ -293,6 +293,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   return (
     <Sheet close={close} label="Task details">
       {!mock && open(task) && <TaskReminder taskId={task._id} />}
+      <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
       {!mock && <Agents key={task._id} task={task._id} />}
       <Form
         after={() => { text.clear(); close(); }}
