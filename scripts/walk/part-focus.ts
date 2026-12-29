@@ -97,10 +97,51 @@ try {
     await field("One tiny first step").fill("Find the cover");
     await field("Quiet ·").check();
     await button("Start together").click();
+    const failures: string[] = [];
+    for (const [open, label, words, save] of [
+      ["Leave a note", "Remember this", "My note words", "Save note"],
+      ["Smaller step", "My next step", "My step words", "Use this step"],
+    ]) {
+      await button(open).click();
+      await field(label).fill(words);
+      await button(save).click();
+      await button("Undo").click();
+      if (!await field(label).isVisible()) await button(open).click();
+      if (await field(label).inputValue() !== words) failures.push("Undo " + save);
+      await field(label).fill(words);
+      await button("Go back").click();
+    }
     await button("Stop for today").click();
     await field("What I did").fill("Found it");
     await button("Save to my day").click();
     await page.getByText("Saved in your journal").waitFor();
+    const journal = () => page.locator("#journal").getAttribute("data-body");
+    for (const words of ["My note words", "My step words"]) {
+      if (!(await journal())?.includes(words)) failures.push("Finish lost " + words);
+    }
+    await button("Undo").click();
+    assert.equal(await field("What I did").inputValue(), "Found it");
+    await button("Go back").click();
+    await button("Smaller step").click();
+    if (await field("My next step").inputValue() !== "My step words") failures.push("Undo finish step");
+    await button("Go back").click();
+    await button("Leave a note").click();
+    if (await field("Remember this").inputValue() !== "My note words") failures.push("Undo finish note");
+    await field("Remember this").fill("Half written");
+    await button("Edit Journal").click();
+    await page.locator('#journal[data-body*="Added in Journal"]').waitFor({ state: "attached" });
+    if (await button("Open current timer").isVisible()) failures.push("Journal edit stranded timer");
+    assert.deepEqual(failures, []);
+    assert.equal(await field("Remember this").inputValue(), "Half written");
+    await button("Save note").click();
+    await button("Reopen").click();
+    if (await field("My next step").isVisible()) await button("Go back").click();
+    if (!await field("What I did").isVisible()) await button("Stop for today").click();
+    assert.equal(await field("What I did").inputValue(), "Found it");
+    await button("Save to my day").click();
+    await page.getByText("Saved in your journal").waitFor();
+    assert.match((await journal())!, /Added in Journal/);
+    assert.match((await journal())!, /Half written/);
     await page.close();
     console.log("PASS", width);
   }
