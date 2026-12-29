@@ -31,6 +31,7 @@
 .wk label,
 .wk summary {
   display: block;
+  font-size: max(18px, 1.15rem);
   margin-block: 1.1rem 0.5rem;
   font-weight: 600;
 }
@@ -54,6 +55,9 @@
   width: 100%;
   margin-top: 0.5rem;
   font-weight: 400;
+}
+.wk details div > span {
+  margin-inline-end: 0.65rem;
 }
 .wk button {
   cursor: pointer;
@@ -127,8 +131,11 @@
     margin: 0 !important;
     padding: 0 !important;
   }
+  .wkPaper,
+  .wkPaper * {
+    color: midnightblue !important;
+  }
   .wkPaper {
-    color: midnightblue;
     background: white;
   }
   .wkPaper[data-kind="Slides"] p + p {

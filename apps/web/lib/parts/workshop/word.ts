@@ -54,18 +54,42 @@ function archive(files: Record<string, string>) {
     ...short(0),
   ]);
 }
+export function tableRows(view: Preview) {
+  if (view.format !== "Table" && view.format !== "Comparison") return;
+  const rows = view.lines.map((s) => s.split("|").map((cell) => cell.trim()));
+  const count = Math.max(...rows.map((r) => r.length));
+  return rows.map((row) => Array.from({ length: count }, (_, i) => row[i] ?? ""));
+}
+
 export function word(view: Preview) {
   const ns = "http://schemas.openxmlformats.org";
-  const xml = [view.title, ...view.lines]
-    .map((s, i) => {
+  function paragraph(s: string, i: number, label = false) {
       const text = s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
       const rtl = /[א-ת]/.test(s);
-      const heading = i === 0 || view.headings.includes(i - 1);
+      const heading = label || i === 0 || view.headings.includes(i - 1);
       const size = i === 0 || view.format === "Sign" ? 44 : heading ? 32 : 28;
       const page = view.format === "Slides" && i > 1;
       return `<w:p><w:pPr>${page ? "<w:pageBreakBefore/>" : ""}${rtl ? "<w:bidi/>" : ""}<w:spacing w:after="240"/></w:pPr><w:r><w:rPr>${heading ? "<w:b/>" : ""}<w:color w:val="191970"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${rtl ? "<w:rtl/>" : ""}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
-    })
-    .join("");
+  }
+  const rows = tableRows(view);
+  let xml = paragraph(view.title, 0);
+  if (rows) {
+    const width = Math.floor(9026 / rows[0].length);
+    const borders = ["top", "left", "bottom", "right", "insideH", "insideV"]
+      .map((edge) => `<w:${edge} w:val="single" w:sz="6" w:color="191970"/>`).join("");
+    xml += `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>`;
+    xml += `<w:gridCol w:w="${width}"/>`.repeat(rows[0].length) + "</w:tblGrid>";
+    for (const row of rows) {
+      xml += "<w:tr><w:trPr><w:cantSplit/></w:trPr>";
+      row.forEach((cell, j) => {
+        xml += `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraph(cell, 1, j === 0)}</w:tc>`;
+      });
+      xml += "</w:tr>";
+    }
+    xml += "</w:tbl><w:p/>";
+  } else {
+    xml += view.lines.map((line, i) => paragraph(line, i + 1)).join("");
+  }
   return archive({
     "[Content_Types].xml": `<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
     "_rels/.rels": `<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,

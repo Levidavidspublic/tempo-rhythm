@@ -112,3 +112,41 @@ test("week preview accepts prices", () => {
 });
 for (const address of ["127.0.0.1", "example.COM", "2.50.example.com", "abc@host.org", "host。org", "host.love"])
 	test("reject address " + address, () => expect(() => example.propose("Letter", address)).toThrow());
+for (const format of ["Table", "Comparison"] as const) {
+	test(format + " Word cells", () => {
+		const xml = new TextDecoder().decode(word({format, title:"Size", lines:["Tea | קטן | large", "Coffee | large"],headings:[]}));
+		expect(xml).toContain("<w:tbl>");
+		expect(xml.match(/<w:tc>/g)).toHaveLength(6);
+		expect(xml).not.toContain("|");
+	});
+}
+
+import { download } from "../../apps/web/components/parts/workshop/export";
+test("picture wraps words, sizes headings and draws separate table cells", async () => {
+	const lines: {text:string; font:string}[] = [];
+	let borders = 0;
+	const context = {
+		font: "",
+		measureText: (s:string) => ({width: s.length * 20}),
+		fillRect() {},
+		strokeRect() { borders++; },
+		fillText(text:string) { lines.push({text, font:this.font}); },
+	};
+	const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+	Object.defineProperty(globalThis, "document", {configurable:true, value:{
+		createElement: () => ({ getContext: () => context, toBlob: (done:(blob:null)=>void) => done(null) })
+	}});
+	try {
+		for (const format of ["Letter","Comparison"] as const) {
+			const view = {format,title:"Visit",headings:[],lines:[format === "Letter" ? "a".repeat(49)+" screen" : "Tea | Coffee"]};
+			// Stop at the blob boundary, before triggering a browser download.
+			await expect(download(view, "Picture")).rejects.toThrow();
+		}
+		expect(lines.map(l=>l.text)).toEqual(["Visit","a".repeat(49),"screen","Visit","Tea","Coffee"]);
+		expect(lines[0].font).not.toBe(lines[1].font);
+		expect(borders).toBe(2);
+	} finally {
+		if (original) Object.defineProperty(globalThis, "document", original);
+		else Reflect.deleteProperty(globalThis, "document");
+	}
+});
