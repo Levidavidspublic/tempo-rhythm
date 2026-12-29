@@ -17,6 +17,8 @@ const built = await Bun.build({
       builder.onLoad({ filter: /\/lecture\/Lecture\.tsx$/ }, async ({ path }) => ({
         loader: "tsx",
         contents: await Bun.file(path).text() + `
+          import {forgetPerson} from "../../../lib/access/gone";
+          Object.assign(window, {forgetPerson});
           import {createRoot} from "react-dom/client";
           createRoot(document.querySelector("main")).render(<Lecture owner="example"/>);`,
       }));
@@ -38,13 +40,24 @@ try {
       if (url.endsWith(".js")) return route.fulfill({ contentType: "text/javascript", body: js });
       return route.fulfill({ contentType: "text/html", body: `<!doctype html><html dir="${width === 768 ? "rtl" : "ltr"}"><style>*{box-sizing:border-box}${css}</style><main></main><script type=module src="/app.js"></script></html>` });
     });
+    const faults: string[] = [];
+    const check = (ok: boolean, name: string) => { if (!ok) faults.push(name); };
     await page.addInitScript(() => {
       Object.assign(window, { SpeechRecognition: class {
+        static async available({ langs, processLocally }: { langs: string[]; processLocally: boolean }) {
+          if (!processLocally || langs[0] !== "en-US") return "unavailable";
+          return location.search && !sessionStorage.installed ? "downloadable" : "available";
+        }
+        static async install({ langs, processLocally }: { langs: string[]; processLocally: boolean }) {
+          if (!processLocally || langs[0] !== "en-US") return false;
+          sessionStorage.installed = "yes";
+          return true;
+        }
         processLocally = false;
         start() {
           if (!this.processLocally) throw Error("not local");
-          Object.assign(window, { speak: (text: string) => Reflect.get(this, "onresult")({
-            resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }],
+          Object.assign(window, { engine: this, speak: (text: string, final = true) => Reflect.get(this, "onresult")({
+            resultIndex: 0, results: [{ isFinal: final, 0: { transcript: text } }],
           }) });
         }
         stop() { Reflect.get(this, "onend")(); }
@@ -58,12 +71,14 @@ try {
       await page.screenshot({ path: out + "/lecture-" + width + "-" + stage + ".png", fullPage: true });
     };
     await expect(page.getByText("Start listening")).toBeEnabled();
+    check(await page.locator("option").count() === 1, "unsupported language offered");
     await picture("start");
     await click("Start listening");
     await expect(page.getByLabel("Yes, everyone agrees")).not.toBeChecked();
     await page.getByLabel("Yes, everyone agrees").check();
     await click("Start listening");
     await expect(page.getByText("Listening", { exact: true })).toBeVisible();
+    check(await page.getByText("That was important").evaluate(el => el === document.activeElement), "focus");
     await speak("Sunlight helps leaves make sugar.");
     await speak("לקרוא על אור השמש");
     await speak("Read chapter two.");
@@ -72,6 +87,12 @@ try {
     await click("That was important");
     await click("I was away for a moment");
     await picture("live");
+    for (let n = 1; n <= 12; n++) await speak("Point " + n + ".");
+    await click("I was away for a moment");
+    const recap = page.locator("div").filter({ has: page.getByText("Last two minutes") }).last();
+    const text = await recap.innerText();
+    check(["Point 1.", "Point 6.", "Point 12."].every(word => text.includes(word)) &&
+      await recap.locator("p").count() === 3, "two-minute coverage");
     await click("Stop and see notes");
     await page.getByText("Text with times").click();
     await expect(page.getByText(/★ Important/)).toBeVisible();
@@ -88,6 +109,67 @@ try {
     await speak("I want to kill myself");
     await expect(page.getByRole("alert")).toContainText("Help is available");
     await expect(page.getByText("That was important")).toHaveCount(0);
+    await click("Close");
+    const begin = async () => {
+      await page.getByLabel("Yes, everyone agrees").check();
+      await click("Start listening");
+      await expect(page.getByText("Listening", { exact: true })).toBeVisible();
+    };
+    const interim = (words: string) => page.evaluate(t => Reflect.get(window, "speak")(t, false), words);
+    const rows = () => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>(resolve => {
+        const r = indexedDB.open("tempo:lecture:example");
+        r.onsuccess = () => resolve(r.result);
+      });
+      const r = db.transaction("text").objectStore("text").getAll();
+      db.close();
+      return new Promise<string[]>(resolve => { r.onsuccess = () => resolve(r.result.map(row => row.text)); });
+    });
+    await begin();
+    await interim("first version");
+    await interim("second version");
+    await speak("final version");
+    await interim("before restart");
+    await page.evaluate(() => Reflect.get(window, "engine").onend());
+    await page.waitForTimeout(200);
+    await interim("network draft");
+    await page.evaluate(() => Reflect.get(window, "engine").onerror({ error: "network" }));
+    const saved = await rows();
+    check(saved.filter(t => t.endsWith("version")).join() === "final version", "draft replacement");
+    check(saved.includes("before restart"), "engine end");
+    check(saved.includes("network draft") && await page.getByText("network draft").isVisible(), "network");
+    await begin();
+    await interim("reload draft");
+    await page.reload();
+    check((await rows()).includes("reload draft"), "reload");
+    await begin();
+    await interim("stop draft");
+    await click("Stop and see notes");
+    check((await rows()).includes("stop draft"), "stop");
+    await click("Back to lessons");
+    await begin();
+    await speak("keep on screen");
+    if (Bun.argv.includes("--plug")) {
+      await page.evaluate(() => Reflect.get(window, "forgetPerson")("example"));
+      await page.waitForTimeout(250);
+      check(await page.evaluate(async () => !(await indexedDB.databases()).some(db => db.name === "tempo:lecture:example")), "account deletion");
+    }
+    const session = await page.context().newCDPSession(page);
+    await session.send("Storage.clearDataForOrigin", { origin: "https://lesson.invalid", storageTypes: "indexeddb" });
+    await page.waitForTimeout(150);
+    check(await page.getByRole("alert").isVisible() && !await page.getByText("That was important").isVisible(), "storage closed");
+    await page.goto("https://lesson.invalid/?fresh");
+    await page.getByText("Start listening").waitFor();
+    await page.waitForTimeout(150);
+    const download = page.getByRole("button", { name: /Download English/ });
+    check(await download.isVisible() && await page.getByText("Start listening").isDisabled() &&
+      !await page.evaluate(() => sessionStorage.installed), "download consent");
+    if (await download.isVisible()) {
+      await download.click();
+      await begin();
+      expect(await page.evaluate(() => sessionStorage.installed)).toBe("yes");
+    }
+    expect(faults).toEqual([]);
     console.log("pass", width);
     await page.close();
   }
