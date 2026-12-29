@@ -20,6 +20,9 @@ export const steps: AreaStep[] = [{
     await page.getByRole("link", {name:"Small games",exact:true}).click();
     const game = page.getByRole("region", {name:"Small games"});
     const press = (name:string) => game.getByRole("button", {name,exact:true}).click();
+    for (const control of [game.locator("label"), game.getByRole("combobox")]) {
+      assert(await control.evaluate(el => parseFloat(getComputedStyle(el).fontSize)) >= 18);
+    }
     await press("Build a line");
     await expect(game.getByRole("heading")).toContainText(title);
     await press("Show answer");
@@ -44,6 +47,17 @@ export const steps: AreaStep[] = [{
     await expect(page.getByText("Practice again",{exact:true}).first()).toBeVisible();
     await flow("study");
     await expect(page.getByText("Practice again",{exact:true}).first()).toBeVisible();
+    await page.getByRole("link", {name:"Small games",exact:true}).click();
+    await press("Sort stones");
+    const bowls = game.locator("[data-stones] bdi");
+    await expect(bowls).toHaveCount(3);
+    for (const bowl of await bowls.all()) {
+      assert.equal(await bowl.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      }), 1, "Each bowl name fits on one line");
+    }
   },
 }];
 

@@ -41,6 +41,7 @@
   inline-size: 3.2rem;
   font: 500 1.2rem var(--tp-font-sans);
 }
+.tf[data-tempo-flow] .small-games label.game-actions { font-size: inherit; }
 .tf[data-tempo-flow] .small-games .game-actions {
   display: flex;
   flex-wrap: wrap;
@@ -84,6 +85,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .tf[data-tempo-flow] .small-games [data-stones] button {
+  display: block;
   padding-inline: 0.25rem;
   border-radius: 0.5rem 0.5rem 2rem 2rem;
   border-block-end-width: 4px;
