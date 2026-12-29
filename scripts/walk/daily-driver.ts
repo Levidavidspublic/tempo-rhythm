@@ -92,22 +92,27 @@ daily.push({
     await flow("tasks");
     await expect(page.getByText(/Missed or unopened reminder/)).toBeVisible();
 
-    await rows`update tasks set description='I want to kill myself' where user_id=${user.id} and title='Studio 6'`;
+    const reminder = page.locator("details").filter({ has: page.getByLabel("Reminder time") });
+    const openReminder = async () => {
+      await flow("tasks");
+      await button("Studio 6").click();
+      await page.getByText("Remind me", { exact: true }).click();
+    };
     await rows`update outreach_settings set skips=2 where user_id=${user.id}`;
     await rows`insert into user_preferences(user_id,in_app_notifications) values(${user.id},false)
       on conflict(user_id) where deleted_at is null do update set in_app_notifications=false`;
     try {
-      await flow("tasks");
-      await button("Studio 6").click();
-      await page.getByText("Remind me", { exact: true }).click();
-      const reminder = page.locator("details").filter({ has: page.getByLabel("Reminder time") });
-      await expect.poll(async () => ({
-        emergency: await reminder.locator('a[href="tel:101"]:visible').count(),
-        support: await reminder.locator('a[href="tel:1201"]:visible').count(),
-        save: await reminder.getByText("Save reminder").count(),
-        off: await reminder.getByText(/Let the coach write first/).isVisible(),
-        slower: await reminder.getByText(/two skips/i).isVisible(),
-      })).toEqual({ emergency: 1, support: 1, save: 0, off: true, slower: true });
+      await openReminder();
+      await expect(reminder.getByText(/Let the coach write first/)).toBeVisible();
+      await expect(reminder.getByText(/two skips/i)).toBeVisible();
+      await expect(button("Save reminder")).toHaveCount(0);
+      await rows`update user_preferences set in_app_notifications=true where user_id=${user.id} and deleted_at is null`;
+      await rows`update tasks set description='I want to kill myself' where user_id=${user.id} and title='Studio 6'`;
+      await openReminder();
+      await expect(reminder.locator('a[href="tel:101"]')).toBeVisible();
+      await expect(reminder.locator('a[href="tel:1201"]')).toBeVisible();
+      await expect(button("Save reminder")).toHaveCount(0);
+      await expect(reminder.getByText(/Show notes on this lock screen/)).toHaveCount(0);
     } finally {
       await rows`update tasks set description='Bring paper' where user_id=${user.id} and title='Studio 6'`;
       await rows`update outreach_settings set skips=0 where user_id=${user.id}`;
