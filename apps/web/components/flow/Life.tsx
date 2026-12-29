@@ -3,7 +3,7 @@ import { crisis } from "@/lib/ai/crisis";
 import { line } from "@/lib/ai/dose";
 import { heldDrafts } from "@/lib/self/morning";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
-import { uuid, validId, type Fields, type Row } from "@/lib/insforge/flow/contract";
+import { reason, uuid, validId, type Fields, type Row } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { shift } from "@/lib/insforge/flow/dates";
 
@@ -600,7 +600,7 @@ function PrivatePlace() {
   const [other, compare] = useState(shift(day.slice(0, 8) + "01", -1).slice(0, 7));
   const [chosen, choose] = useState<string[]>([]);
   const [time, schedule] = useState("");
-  const [failed, retry] = useState(false);
+  const [failed, retry] = useState<"failed" | "conflict">();
   const trigger = useRef<HTMLButtonElement>(null);
   const session = useRef(0);
   const panel = useRef<HTMLDivElement>(null);
@@ -616,20 +616,24 @@ function PrivatePlace() {
       entry: PrivateEntry;
       erased: boolean;
       answer: string;
-    }>("pages", "private." + op, { ...fields, account: uid }).catch(() => {
+    }>("pages", "private." + op, { ...fields, account: uid }).catch((error) => {
+      if (op === "save" && reason(error) === "conflict") throw Error("conflict");
       throw Error(op);
     });
   }
 
   async function work(action: () => Promise<void>) {
     if (busy) return;
-    retry(false);
+    retry(undefined);
     wait(true);
     say("");
     try {
       await action();
     } catch (error) {
-      retry(true);
+      const conflict = error instanceof Error && error.message === "conflict";
+      retry(conflict ? "conflict" : "failed");
+      if (conflict)
+        return say("The saved entry changed. You can keep your edits as a new entry.");
       say(
         error instanceof Error && error.message === "move"
           ? "Couldn’t move this page. Check for links or newer edits."
@@ -711,6 +715,7 @@ function PrivatePlace() {
       // Keep the in-memory draft and unload guard if storage is full.
     }
     set(next);
+    if (patch.id) retry(undefined);
     mark(true);
     say("");
     ask(undefined);
@@ -765,6 +770,19 @@ function PrivatePlace() {
                 list([]);
                 const data = await request("open");
                 list(data.entries);
+                // The write may have committed just before reload took its reply away.
+                const saved = draft && data.entries.find((e) => e.id === draft.id);
+                if (
+                  draft && saved && pending.get(scope) === draft &&
+                  saved.rev > draft.rev && saved.kind === draft.kind && saved.day === draft.day &&
+                  saved.title === draft.title && saved.body === draft.body &&
+                  saved.tags === draft.tags && saved.score === draft.score
+                ) {
+                  clearPrivateDraft(scope);
+                  set(saved);
+                  mark(false);
+                  say("Saved.");
+                }
               });
           }}
         >
@@ -856,7 +874,7 @@ function PrivatePlace() {
                         {failed && (
                           <Button onClick={() => download([edit])}>Download my draft</Button>
                         )}
-                        {failed && !!edit.rev && (
+                        {failed && (failed === "conflict" || !!edit.rev) && (
                           <Button onClick={() => change({ id: uuid(), rev: 0 })}>
                             Keep edits as a new entry
                           </Button>
