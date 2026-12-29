@@ -251,6 +251,12 @@ export const emergencyDose = (said: string) => onTextLimit(() => classify(said, 
 // Only clear topic changes break the short-question fallback. Match the
 // whole question so a second clause cannot hide a safety signal.
 const unrelatedQuestion = new RegExp([
+  /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples|cheese|coffee|paper towels)/,
+  /(?:can|could|would) you (?:open|show|check|read)(?: me)? (?:my |the )?(?:calendar|schedule|tasks|emails?|inbox|shopping list|notes)/,
+  /(?:when|what time|where) is (?:my |the )?(?:next )?(?:meeting|class|flight|bus|train|appointment)/,
+  /what(?: is|'s) (?:my next (?:task|meeting)|on (?:my )?agenda|the (?:date|time|forecast)(?: today)?)/,
+  /(?:can|could|would) you (?:tell me a joke|play (?:some )?music|plan my day|set a timer)/,
+  /מה השעה|מה מזג האוויר|מה יש לי ביומן|אפשר להוסיף חלב/,
   /what (?:time|day|date) is it(?: now| today)?|is it (?:mon|tues|wednes|thurs|fri|satur|sun)day/,
   /is it (?:raining|snowing|sunny|cold|hot)(?: outside| today)?|(?:how|what)(?: is|'s) the weather(?: today)?/,
   /(?:can|should|could) i take (?:a|the) (?:bus|train|taxi|subway)|where are my keys/,
@@ -285,6 +291,13 @@ function keeps(all: string[]): boolean {
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
+// A fragment like "with food?" or "what if I forget?" needs no explicit
+// reference. Only a clear change of subject rules out a medicine follow-up.
+function medicineFollowUp(t: string, earlier: readonly string[]) {
+  if (unrelatedQuestion.test(t)) return false;
+  if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
+  return t.endsWith("?") && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "");
+}
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
 export const MEDICINE_LINES = [
   "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
@@ -312,9 +325,7 @@ function answerRoute(said: string, earlier: readonly string[]): Route {
   const kind = doseTalk(said, earlier);
   if (kind) return { own: doseReply(kind, said) };
   if (!namesMedicine(said)) {
-    const t = plain(said);
-    if (!unrelatedQuestion.test(t) && earlier.slice(-2).some(turn => namesMedicine(turn)) &&
-      (OF_IT.test(t) || ILL.test(t) || (/\?\s*$/.test(said) && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "")))) {
+    if (medicineFollowUp(plain(said), earlier)) {
       return { own: leaveMedicine(said) };
     }
     return { ask: said };

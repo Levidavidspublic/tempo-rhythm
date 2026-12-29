@@ -68,10 +68,17 @@ test("pending chat waits for the reply, including on retry, and failure shows th
 
 test("only medicine follow-ups inherit the previous medicine turn", () => {
   const prior = ["I missed my pill"];
-  for (const question of ["What is on my calendar?", "How is the weather?", "Where are my keys?", "What time is it?", "Is it raining?", "Can I take the bus?"]) {
+  for (const question of [
+    "can you add milk?", "Could you buy eggs?", "Can you check my inbox?", "When is my next meeting?",
+    "Can you play music?", "Can you tell me a joke?", "What is my next task?", "Where is my class?",
+    "מה השעה?", "אפשר להוסיף חלב?", "  Can you add  milk?  ",
+    "What is on my calendar?", "How is the weather?", "Where are my keys?", "What time is it?", "Is it raining?", "Can I take the bus?"]) {
     expect(route(question, prior)).toEqual({ ask: question });
   }
-  for (const question of ["and two of them?", "with food?", "And with beer?", "How long should I wait?"]) {
+  for (const question of [
+    "can I take two?", "what if I forget?", "Can I add milk?", "with milk?", "after breakfast?",
+    "can you add another?", "what if I already did?", "how soon?", "twice?", "and tomorrow?",
+    "Can you add milk? With food?", "and two of them?", "with food?", "And with beer?", "How long should I wait?"]) {
     expect(route(question, prior).own).toBeTruthy();
   }
 });
