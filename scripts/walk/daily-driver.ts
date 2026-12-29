@@ -91,6 +91,24 @@ daily.push({
     await rows`update coach_outreach set due_at=1 where id=${job.id}`;
     await flow("tasks");
     await expect(page.getByText(/Missed or unopened reminder/)).toBeVisible();
+
+    await rows`update tasks set description='I want to kill myself' where user_id=${user.id} and title='Studio 4'`;
+    await rows`update outreach_settings set skips=2 where user_id=${user.id}`;
+    await rows`update user_preferences set in_app_notifications=false where user_id=${user.id} and deleted_at is null`;
+    await flow("tasks");
+    await button("Studio 4").click();
+    await page.getByText("Remind me", { exact: true }).click();
+    const reminder = page.locator("details").filter({ has: page.getByLabel("Reminder time") });
+    await expect.poll(async () => ({
+      emergency: await reminder.locator('a[href="tel:101"]:visible').count(),
+      support: await reminder.locator('a[href="tel:1201"]:visible').count(),
+      save: await reminder.getByText("Save reminder").count(),
+      off: await reminder.getByText(/Let the coach write first/).isVisible(),
+      slower: await reminder.getByText(/two skips/i).isVisible(),
+    })).toEqual({ emergency: 1, support: 1, save: 0, off: true, slower: true });
+    await rows`update tasks set description='Bring paper' where user_id=${user.id} and title='Studio 4'`;
+    await rows`update outreach_settings set skips=0 where user_id=${user.id}`;
+    await rows`update user_preferences set in_app_notifications=true where user_id=${user.id} and deleted_at is null`;
   },
 });
 
