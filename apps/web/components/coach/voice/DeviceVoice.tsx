@@ -7,7 +7,7 @@ import { speechApi } from "../../chat/ReadAloudButton";
 import { Button } from "../../flow/ui";
 import { useVoiceCheck } from "../../../lib/first-words-client";
 import { offlineInfron } from "../../../lib/voice-stubs";
-import { devicePlan, prepareVoice, voiceModels, voiceTurn, type DevicePlan, type VoiceEngine } from "../../../lib/voice-device";
+import { devicePlan, prepareVoice, voiceTurn, type DevicePlan, type VoiceEngine } from "../../../lib/voice-device";
 
 // Preview uses an installed English system voice only. Never fall through to a network voice.
 const previewSpeak: VoiceEngine["speak"] = (text, signal, started) => new Promise((resolve, reject) => {
@@ -166,9 +166,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
       </h2>
       <p style={{ color: "var(--tp-ink-muted)" }}>Hear an example in your device’s English voice. This preview uses text only. Your microphone stays off and nothing downloads.</p>
       {!ready && plan && <>
-        <p>Planned download · {voiceModels.speak.name} about {voiceModels.speak.size}.
-          {plan.hear === "webgpu" ? ` ${voiceModels.hear.name} about ${voiceModels.hear.size}.` :
-            " Recognition would need Tempo’s server and separate permission."}</p>
+        {plan.hear !== "webgpu" && <p>Speech recognition would need Tempo’s server and separate permission.</p>}
         <Button className="text" style={control} onClick={() => void run(true)}>Enable preview</Button>
       </>}
       {ready && <>
