@@ -1,4 +1,4 @@
-import { file, spawnSync } from "bun";
+import { file, spawnSync, Transpiler } from "bun";
 import { expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
 import { launchChrome } from "../../../../../tests/unit/launch-chrome";
@@ -667,7 +667,7 @@ test("all four edges fade before the portrait leans", async () => {
 }, 30000);
 
 test("Coach does not statically load optional voice tools or portraits", async () => {
-  const parser = new Bun.Transpiler({ loader: "tsx" });
+  const parser = new Transpiler({ loader: "tsx" });
   for (const path of ["../../flow/Coach.tsx", "../../chat/UniversalChat.tsx", "../../chat/CoachThread.tsx"]) {
     const source = await file(`${import.meta.dir}/${path}`).text();
     const eager = parser.scanImports(source).filter(({ kind, path }) =>
