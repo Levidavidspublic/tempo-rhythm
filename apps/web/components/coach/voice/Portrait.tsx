@@ -4,7 +4,17 @@ import Aron from "./characters/Aron.json";
 import Liora from "./characters/Liora.json";
 import Juno from "./characters/Juno.json";
 
-export const cast = [Aron, Liora, Juno];
+import Tavi from "./characters/Tavi.json";
+import Idris from "./characters/Idris.json";
+import Nilo from "./characters/Nilo.json";
+import Bram from "./characters/Bram.json";
+import Emil from "./characters/Emil.json";
+import Tamsin from "./characters/Tamsin.json";
+import Ayo from "./characters/Ayo.json";
+import Marit from "./characters/Marit.json";
+import Dalia from "./characters/Dalia.json";
+
+export const cast = [Aron, Liora, Juno, Tavi, Idris, Nilo, Bram, Emil, Tamsin, Ayo, Marit, Dalia];
 export type Guide = typeof Aron;
 export const poses = ["Idle","Listening","Thinking","Speaking","Glad","Calm"] as const;
 type Pose = typeof poses[number];

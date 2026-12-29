@@ -1,0 +1,50 @@
+{
+  "name": "Emil",
+  "age": 30,
+  "character": "A wheelchair racer and trainer who sets a brisk pace.",
+  "sample": "Set a short timer. Start when you’re ready.",
+  "tone": "Brisk and clear.",
+  "rate": 1.09,
+  "voice": "bill_boerst",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#7b4836",
+    "#292944",
+    "#355891",
+    "#5ebbb7"
+  ],
+  "pose": [
+    10,
+    0.96,
+    1,
+    0.96
+  ],
+  "idle": {
+    "breath": 2,
+    "tilt": 2,
+    "sway": 2
+  },
+  "back": [
+    "0M20 196L15 111Q13 98 34 100L54 159L155 165L167 198Z",
+    "pM24 111L28 141"
+  ],
+  "coat": [
+    "3M42 198L37 155Q41 140 77 127L102 146L121 121L158 132L190 163L182 198Z",
+    "4M44 145L96 163L153 131L165 140L99 183Z",
+    "0M57 131L77 118L99 140L121 117L136 126L104 158Z",
+    "pM114 160l31 -17M118 165l30 -18"
+  ],
+  "hair": [
+    "2M62 65L70 30L113 18L106 26L134 25L138 44L131 72L124 48L82 53L72 74Z",
+    "pM74 37L98 30M75 41L91 37"
+  ],
+  "prop": [
+    "0M2 194Q31 102 104 195L94 197Q36 125 12 197Z",
+    "pM10 184Q39 125 94 190",
+    "3M32 177L23 155L28 138L37 140L42 129L53 131L56 137L65 135L76 150L87 149L84 162L62 181Z",
+    "4M33 176L58 165L70 176L44 188Z M34 148L60 142L69 153L42 160Z",
+    "nM40 137l3 9M56 137l2 5"
+  ],
+  "details": []
+}

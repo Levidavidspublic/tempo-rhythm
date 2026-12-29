@@ -1,0 +1,48 @@
+{
+  "name": "Tavi",
+  "age": 27,
+  "character": "A street drummer with a lively beat.",
+  "sample": "Pick a task. Count to three. Go.",
+  "tone": "Lively. Use short phrases.",
+  "rate": 1.12,
+  "voice": "stuart_bell",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#a96340",
+    "#322842",
+    "#3c6791",
+    "#e5ac50"
+  ],
+  "pose": [
+    7,
+    0.98,
+    0.98,
+    0.9
+  ],
+  "idle": {
+    "breath": 2,
+    "tilt": 4,
+    "sway": 3
+  },
+  "back": [
+    "2M63 84Q39 77 48 53Q27 29 60 26Q61 5 78 15Q91 0 110 16Q138 3 143 32Q171 34 153 66Q153 94 125 96Z"
+  ],
+  "coat": [
+    "3M19 198L24 165L68 136L58 124L81 125L104 150L121 124L158 126L141 141L171 158L189 198Z",
+    "4M54 129Q110 135 143 157L106 170Z",
+    "0M105 168L148 128L165 134L132 173Z",
+    "pM91 165l-4 28M116 169l6 23"
+  ],
+  "hair": [
+    "2M64 73Q51 38 76 40Q91 25 103 41Q133 30 134 63L119 55Q108 73 96 53Q82 68 78 55Z",
+    "4M54 71Q44 19 96 19Q151 13 145 77H140Q143 25 98 25Q49 25 60 72Z",
+    "3M45 62L59 57L68 87L53 93Q39 85 45 62Z M142 58L154 64L149 95L133 90Z",
+    "pM52 67L57 85M148 68L143 88"
+  ],
+  "prop": [
+    "4M16 104Q9 94 20 95L76 193L69 196Z M85 109Q91 97 94 109L35 197L27 193Z",
+    "nM45 153l6 -3M47 157l6 -3M53 156l5 4"
+  ],
+  "details": []
+}

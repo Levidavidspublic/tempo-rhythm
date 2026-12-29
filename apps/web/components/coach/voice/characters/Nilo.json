@@ -1,0 +1,50 @@
+{
+  "name": "Nilo",
+  "age": 33,
+  "character": "A night baker who watches the stars between batches.",
+  "sample": "Start with the easy part. Let the rest rise.",
+  "tone": "Sleepy humour. Pause often.",
+  "rate": 0.86,
+  "voice": "stuart_bell",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#e7ac83",
+    "#613932",
+    "#3d6282",
+    "#e4b852"
+  ],
+  "pose": [
+    -5,
+    1.12,
+    0.98,
+    1.12
+  ],
+  "idle": {
+    "breath": 2,
+    "tilt": 1.4,
+    "sway": -1
+  },
+  "back": [
+    "2M66 89Q47 75 58 51L144 48L140 85Z"
+  ],
+  "coat": [
+    "wM12 198Q6 148 77 127Q101 156 123 127Q189 142 188 198Z",
+    "3M48 198L55 135L66 130L67 155H128L127 129L140 135L151 198Z",
+    "pM66 162Q96 169 135 162M74 171l12 9 -10 3 17 4M108 173l8 3M131 183l-11 7",
+    "wM83 171l9 4 -11 1Z M97 183l8 -2 -5 5Z M125 170l5 1 -2 2Z"
+  ],
+  "hair": [
+    "2M66 71L60 46L132 46L133 72L119 55Q112 68 103 58L98 64L84 59Z",
+    "wM56 52Q23 27 58 22Q81 -1 109 19Q155 3 148 45L137 60Z",
+    "3M58 48Q94 39 139 50L135 61Q102 51 60 60Z",
+    "4M117 19L120 29L130 31L121 34L116 43L114 34L106 30L115 28Z"
+  ],
+  "prop": [
+    "4M14 174Q9 142 45 123Q67 120 65 141L39 183Q19 197 14 174Z",
+    "wM34 134L47 143Q30 142 34 134 M25 146L40 157Q21 156 25 146 M19 159L33 171Q17 169 19 159"
+  ],
+  "details": [
+    "nM80 86l9 1M111 87l9 -2M92 113l6 1"
+  ]
+}
