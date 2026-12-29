@@ -127,7 +127,7 @@ for (const width of [390, 768, 1440]) {
     const alternate = personalStore(otherAddress);
     const stores = { Executor: store, ContextForge: alternate };
     const leaf = "https://leaf.example.org/mcp";
-    let hub: Hub = "Executor";
+    let hub: Exclude<Hub, "Docker MCP Gateway"> = "Executor";
     let revision = crypto.randomUUID();
     const expired = { Executor: true, ContextForge: true };
     let fail = true;
@@ -140,8 +140,10 @@ for (const width of [390, 768, 1440]) {
       if (request) {
         if (request.revision !== revision) throw Error("Stale");
         const { change } = request;
-        if (change.op === "switch") hub = change.hub;
-        else if (change.op === "forget") {
+        if (change.op === "switch") {
+          if (change.hub === "Docker MCP Gateway") throw Error();
+          hub = change.hub;
+        } else if (change.op === "forget") {
           if (expired[hub] || !stores[hub].read().includes(change.address)) throw Error();
           stores[hub].forget(change.address);
         } else {
@@ -392,3 +394,116 @@ for (const width of [390, 768, 1440]) {
     }
   }, 20000);
 }
+
+test("local Settings keeps confirmed examples across reloads and isolates each hub", async () => {
+  // Bundle in the web workspace, isolated from other suites' module mocks.
+  const bundle = spawnSync(
+    [
+      process.execPath,
+      "-e",
+      `
+    const result = await Bun.build({
+      entrypoints: ["./components/settings/account-recovery.fixture.tsx"],
+      define: {"process.env.NODE_ENV": '"production"'},
+      plugins: [{
+        name: "local-settings",
+        setup(builder) {
+          builder.onLoad({filter: /account-recovery[.]fixture[.]tsx$/}, () => ({
+            loader: "tsx",
+            contents: 'import {createRoot} from "react-dom/client"; import {LocalAccountSettings} from "./AccountRecovery"; createRoot(document.body).render(<LocalAccountSettings/>);',
+          }));
+        }
+      }]
+    });
+    await Bun.write(Bun.stdout, result.outputs[0]);
+  `,
+    ],
+    { cwd: web }
+  );
+  if (!bundle.success) throw Error(bundle.stderr.toString());
+  const source = bundle.stdout.toString();
+  for (const width of [390, 768, 1440]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.route("**/*", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<html lang='en'><body></body></html>" })
+      );
+      async function load() {
+        await page.goto("https://local.example.org/settings/local-accounts");
+        await page.addStyleTag({ content: css });
+        await page.addScriptTag({ content: source });
+      }
+      async function accept(label: string) {
+        await button(page, label).press("Enter");
+        await page
+          .getByRole("dialog", {
+            name: label.startsWith("Remove server") ? "Remove server?" : label + "?",
+          })
+          .waitFor();
+        expect(await focused(page, "Cancel")).toBe(true);
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Space");
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+      }
+      await load();
+      await button(page, "Disconnect Books").waitFor();
+      await accept("Connect Orchard");
+      await accept("Disconnect Books");
+      await accept("Add mint server");
+      await accept("Renew access");
+      await load();
+      await button(page, "Connect Books").waitFor();
+      const gap = await page
+        .locator("main")
+        .evaluate(
+          (main) =>
+            main.querySelector("h2")!.getBoundingClientRect().top -
+            main.querySelector("p")!.getBoundingClientRect().bottom
+        );
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(80);
+      await button(page, "Disconnect Orchard").waitFor();
+      await button(page, "Disconnect Garden").waitFor();
+      await button(page, "Remove server " + address).waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true
+      );
+      expect(
+        await page
+          .locator("main button, main p, main bdi, main output")
+          .evaluateAll((nodes) =>
+            nodes.every((n) => parseFloat(getComputedStyle(n).fontSize) >= 18)
+          )
+      ).toBe(true);
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+      if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
+        await page.screenshot({ path: "/tmp/bc8settings" + width + ".png", fullPage: true });
+      await accept("Use Docker MCP Gateway");
+      await accept("Reconnect Docker MCP Gateway");
+      await page.getByText("No accounts connected here.").waitFor();
+      await page.getByText("No personal servers saved here.").waitFor();
+      await accept("Connect Books");
+      await accept("Use Executor");
+      await accept("Remove server " + address);
+      await load();
+      await page.getByText("No personal servers saved here.").waitFor();
+      await button(page, "Connect Books").waitFor();
+      await button(page, "Disconnect Orchard").press("Enter");
+      await page.evaluate(() => {
+        Storage.prototype.setItem = () => {
+          throw Error("Unavailable");
+        };
+      });
+      await button(page, "Confirm").press("Enter");
+      await page.getByText(/Couldn’t confirm the change/).waitFor();
+      await button(page, "Reload hub").press("Enter");
+      await button(page, "Disconnect Orchard").waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+}, 30000);
