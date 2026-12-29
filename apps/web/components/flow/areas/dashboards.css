@@ -206,3 +206,17 @@
     display: block;
   }
 }
+
+.tf .dashboards .art-piece label:has(select) {
+  min-width: 0;
+}
+.tf .dashboards .art-piece label select {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 44px;
+}
+.tf .dashboards :is(.art-piece, .art-gallery, .dash-tools, .dash-switch, .dash-strip) :focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+}
