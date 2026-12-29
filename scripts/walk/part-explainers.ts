@@ -197,7 +197,7 @@ try {
       assert.equal(html.match(/<img/g)?.length, 4);
       assert(html.includes(scenes[0].steps[3].words));
       const movie = page.waitForEvent("download", { timeout: 90000 });
-      await button("Save WebM").click();
+      await button("Save video").click();
       const blob = await movie;
       const path = await blob.path();
       assert(bunFile(path).size > 5000);

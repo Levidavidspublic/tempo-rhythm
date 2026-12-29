@@ -216,7 +216,7 @@ function Lesson({ scene }: { scene: Scene }) {
             Save page
           </button>
           <button type="button" onClick={() => (saving ? job.current?.abort() : record())}>
-            {saving ? "Cancel video" : "Save WebM"}
+            {saving ? "Cancel video" : "Save video"}
           </button>
         </div>
         <output>{message}</output>
