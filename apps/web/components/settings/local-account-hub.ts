@@ -3,7 +3,14 @@ import type { Hub, Manage } from "./AccountRecovery";
 // Only catalog entries can be saved. No URLs, account names or credentials from the user.
 const accounts = ["Garden", "Books", "Orchard"];
 const servers = ["https://mint.example.org/mcp", "https://fern.example.org/mcp"];
-const hubs: Hub[] = ["Executor", "ContextForge", "Docker MCP Gateway", "ToolHive", "MCPJungle"];
+const hubs: Hub[] = [
+  "Executor",
+  "ContextForge",
+  "Docker MCP Gateway",
+  "ToolHive",
+  "MCPJungle",
+  "Envoy AI Gateway",
+];
 const key = "tempo.local-accounts.v1";
 function initial() {
   return {
@@ -14,6 +21,7 @@ function initial() {
       linked: index === 0 ? accounts.slice(0, 2) : [],
       paused: [] as string[],
       imports: [] as string[],
+      pausedServers: [] as string[],
       selected: null as string | null,
     })),
   };
@@ -26,6 +34,9 @@ function valid(items: string[], catalog: string[]) {
     items.length === new Set(items).size
   );
 }
+
+export class StaleHubReview extends Error {}
+export class HubStorageWriteError extends Error {}
 
 // A synchronous read/check/write within one tab. A stale review cannot change another hub.
 export const localHub: Manage = async (request) => {
@@ -43,19 +54,31 @@ export const localHub: Manage = async (request) => {
       (record) =>
         valid(record.linked, accounts) &&
         valid(record.imports, servers) &&
+        (record.pausedServers === undefined || valid(record.pausedServers, record.imports)) &&
         (record.paused === undefined || valid(record.paused, record.linked)) &&
         !record.paused?.includes(record.selected ?? "") &&
         (record.selected == null || record.linked.includes(record.selected)) &&
-        (record.grant === null || typeof record.grant === "string")
+        (record.grant === null ||
+          (typeof record.grant === "string" && record.grant.trim().length > 0))
     )
   )
     throw Error("Invalid local data");
-  for (const record of state.records) record.paused ??= [];
+  for (const record of state.records) {
+    record.paused ??= [];
+    record.pausedServers ??= [];
+  }
   while (state.records.length < hubs.length) {
-    state.records.push({ grant: null, linked: [], imports: [], selected: null, paused: [] });
+    state.records.push({
+      grant: null,
+      linked: [],
+      imports: [],
+      pausedServers: [],
+      selected: null,
+      paused: [],
+    });
   }
   if (request) {
-    if (request.revision !== state.revision) throw Error("Refresh before changing hubs");
+    if (request.revision !== state.revision) throw new StaleHubReview();
     const { change } = request;
     const current = state.records[hubs.indexOf(state.hub)];
     if (change.op === "switch") {
@@ -70,6 +93,10 @@ export const localHub: Manage = async (request) => {
           break;
         case "pause":
           current.grant = null;
+          break;
+        case "clear":
+          if (current.selected !== change.name) throw Error();
+          current.selected = null;
           break;
         case "resume":
           if (!current.paused.includes(change.name)) throw Error();
@@ -102,15 +129,38 @@ export const localHub: Manage = async (request) => {
             throw Error();
           current.imports.push(change.address);
           break;
+        case "pauseServer":
+          if (
+            !current.imports.includes(change.address) ||
+            current.pausedServers.includes(change.address)
+          )
+            throw Error();
+          current.pausedServers.push(change.address);
+          break;
+        case "resumeServer":
+          if (!current.pausedServers.includes(change.address)) throw Error();
+          current.pausedServers = current.pausedServers.filter(
+            (address) => address !== change.address
+          );
+          break;
         case "forget":
           if (!current.imports.includes(change.address)) throw Error();
+          current.pausedServers = current.pausedServers.filter(
+            (address) => address !== change.address
+          );
           current.imports = current.imports.filter((address) => address !== change.address);
           break;
       }
     }
     state.revision = crypto.randomUUID();
   }
-  if (request || saved === null) sessionStorage.setItem(key, JSON.stringify(state));
+  if (request || saved === null) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      throw new HubStorageWriteError();
+    }
+  }
   const record = state.records[hubs.indexOf(state.hub)];
   return {
     hub: state.hub,
@@ -119,6 +169,7 @@ export const localHub: Manage = async (request) => {
     imports: record.grant ? record.imports : [],
     local: {
       hubs,
+      pausedServers: record.grant ? record.pausedServers : [],
       paused: record.grant ? record.paused : [],
       selected: record.grant ? (record.selected ?? null) : null,
       linked: record.grant ? record.linked : [],
