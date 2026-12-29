@@ -269,7 +269,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
           {!locked && <Button onClick={text.clear}>Discard draft</Button>}
         </div>
       ) : !locked && text.notice}
-      {!busy && (id || message) && <output>{message || unconfirmedMessage}</output>}
+      {!busy && (id || message) && <output style={domains ? { flexBasis: "100%", order: 1, overflowWrap: "anywhere" } : undefined}>{message || unconfirmedMessage}</output>}
       <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
         {id && !busy ? "Check" : "Add task"}
       </Button>

@@ -48,6 +48,12 @@ const enabledSteps: AreaStep[] = [
       await tabs.getByRole("button", { name: "Domains", exact: true }).click();
       const input = tabs.getByLabel("Domain name");
       await input.fill("Glasswork");
+      await tabs.getByRole("button", { name: "Graph", exact: true }).click();
+      await tabs.getByRole("button", { name: "Domains", exact: true }).click();
+      await expect(input).toHaveValue("Glasswork");
+      await page.reload();
+      await tabs.getByRole("button", { name: "Domains", exact: true }).click();
+      await expect(input).toHaveValue("Glasswork");
       const [other] = await rows`update life_domains set revision=revision+1
         where user_id=${user.id} returning revision,choices`;
       await tabs.getByRole("button", { name: "Create domain" }).click();
@@ -99,6 +105,7 @@ const enabledSteps: AreaStep[] = [
       await button("Add task").click();
       await expect(page.getByText(title, { exact: true })).toBeVisible();
       await expect(page.getByText(/(?:filed|saved|added).*Workshop/i)).toBeVisible();
+      expect(await page.locator("input[name=task]").first().evaluate((field) => field.clientWidth)).toBeGreaterThan(100);
       const saved = await rows`select choices->'assigned'->>('task:'||t.id) as domain
         from tasks t join life_domains d using(user_id) where t.user_id=${user.id} and title=${title}`;
       expect(saved.map((row: { domain: string }) => row.domain)).toEqual([id]);
@@ -129,6 +136,7 @@ const enabledSteps: AreaStep[] = [
       await section.getByLabel("Topic or name").fill("Paper kites");
       await section.getByRole("button", { name: /Links to West wind/ }).press("Enter");
       await expect(section.getByRole("heading", { name: /West wind/ })).toBeVisible();
+      await expect(section.getByLabel("Topic or name")).toHaveValue("Paper kites");
       await focused();
     },
   },

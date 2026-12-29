@@ -3,7 +3,7 @@ import { parseTempoBlocks } from "@tempo/utils/src/blocks";
 import { projectPageText } from "@tempo/utils";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { HelpFirst } from "./JobTeam";
+import { usePlannerText } from "./Pages";
 import getInsforgeClient from "@/lib/insforge/client";
 import { uuid, type Tables } from "@/lib/insforge/flow/contract";
 import { Button, Context, Field, Select, To, useFlow } from "./ui";
@@ -279,16 +279,12 @@ function Manager({ store }: { store: Store }) {
   const { domains } = choices;
   const gate = useHelpGate();
   const nameInput = useRef<HTMLInputElement>(null);
-  const [typing, setTyping] = useState(false);
-  const [name, type] = useState("");
-  const [editing, edit] = useState("");
-  const [color, paint] = useState<Domain["color"]>("Indigo");
+  const draft = usePlannerText("domain-name", "", "", { name: "", editing: "", color: "Indigo" });
+  const { name, editing } = draft.fields;
+  const color = draft.fields.color as Domain["color"];
+  const warning = gate.read(name, [name], name);
   const duplicate = domains.some((d) => d.id !== editing && titleKey(d.name) === titleKey(name));
-  function reset() {
-    edit("");
-    type("");
-    paint("Indigo");
-  }
+  const reset = draft.clear;
   function move(i: number, by: number) {
     const next = domains.slice();
     next.splice(i + by, 0, ...next.splice(i, 1));
@@ -309,11 +305,9 @@ function Manager({ store }: { store: Store }) {
           </h3>
           <div className="line">
             <Button
-              onClick={() => {
-                edit(d.id);
-                type(d.name);
-                paint(d.color);
-              }}
+              disabled={!!name || !!editing}
+              disabledReason="Finish this name or discard the draft first."
+              onClick={() => draft.change({ editing: d.id, name: d.name, color: d.color })}
             >
               Edit
             </Button>
@@ -340,51 +334,43 @@ function Manager({ store }: { store: Store }) {
           </div>
         </div>
       ))}
-      <div onSubmitCapture={() => setTyping(false)}>
-        <HelpFirst goal="domainName">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!name.trim() || duplicate) return;
-              const next = editing
-                ? domains.map((d) => (d.id === editing ? { ...d, name, color } : d))
-                : [...domains, { id: uuid(), name, color, paused: false }];
-              const form = e.currentTarget;
-              if (await save({ ...choices, domains: next })) {
-                if (form.contains(document.activeElement)) nameInput.current?.focus();
-                reset();
-              }
-            }}
-          >
-            <Field
-              label="Domain name"
-              name="domainName"
-              ref={nameInput}
-              readOnly={store.busy}
-              maxLength={100}
-              required
-              value={name}
-              onChange={(e) => {
-                type(e.target.value);
-                setTyping(true);
-              }}
-            />
-            {typing && gate.read(name) && <Help typing />}
-            {duplicate && <p role="alert">That name is already in use.</p>}
-            <Select
-              label="Colour"
-              items={Object.fromEntries(Object.keys(colors).map((c) => [c, c]))}
-              value={color}
-              onChange={(e) => paint(e.target.value as Domain["color"])}
-            />
-            <Button className="primary" type="submit" disabled={duplicate || !name.trim()}
-              disabledReason={duplicate ? "Choose another name." : "Enter a name first."}>
-              {editing ? "Save changes" : "Create domain"}
-            </Button>
-            {editing && <Button onClick={reset}>Cancel</Button>}
-          </form>
-        </HelpFirst>
-      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (warning || !name.trim() || duplicate || store.busy) return;
+          const next = editing
+            ? domains.map((d) => (d.id === editing ? { ...d, name, color } : d))
+            : [...domains, { id: uuid(), name, color, paused: false }];
+          const form = e.currentTarget;
+          if (await save({ ...choices, domains: next })) {
+            if (form.contains(document.activeElement)) nameInput.current?.focus();
+            reset();
+          }
+        }}
+      >
+        <Field
+          label="Domain name"
+          name="domainName"
+          ref={nameInput}
+          readOnly={store.busy}
+          maxLength={100}
+          required
+          {...draft.field("name")}
+        />
+        {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+        {duplicate && <p role="alert">That name is already in use.</p>}
+        <Select
+          label="Colour"
+          items={Object.fromEntries(Object.keys(colors).map((c) => [c, c]))}
+          value={color}
+          onChange={(e) => draft.change({ color: e.target.value })}
+        />
+        <Button className="primary" type="submit" disabled={duplicate || !name.trim()}
+          disabledReason={duplicate ? "Choose another name." : "Enter a name first."}>
+          {editing ? "Save changes" : "Create domain"}
+        </Button>
+        {(editing || name) && <Button onClick={reset}>Discard draft</Button>}
+      </form>
     </>
   );
 }
@@ -398,7 +384,10 @@ function Library({ store }: { store: Store }) {
   }>();
   const [failed, fail] = useState(false);
   const gate = useHelpGate();
-  const [query, ask] = useState("");
+  const draft = usePlannerText("graph-topic");
+  const query = draft.title.value;
+  const warning = gate.read(query);
+  const [browsing, browse] = useState(false);
   const [mode, choose] = useState("all");
   const [focus, show] = useState("");
   const [list, toggle] = useState(false);
@@ -438,7 +427,7 @@ function Library({ store }: { store: Store }) {
     (item.kind === "domain"
       ? item.id === current.id
       : assigned[item.parent ?? item.key] === current.id);
-  const term = titleKey(query);
+  const term = browsing ? "" : titleKey(query);
   function mentions(item: Thing) {
     return !term || titleKey(item.title).includes(term) || item.text?.toLowerCase().includes(term);
   }
@@ -465,6 +454,7 @@ function Library({ store }: { store: Store }) {
     slide(0);
   }
   function reset() {
+    browse(false);
     pick("");
     turn(0);
   }
@@ -478,7 +468,7 @@ function Library({ store }: { store: Store }) {
   }, [item?.key]);
   function follow(key: string) {
     following.current = key;
-    ask("");
+    browse(true);
     choose("all");
     const index = Array.from(things.values())
       .filter(belongs)
@@ -525,11 +515,12 @@ function Library({ store }: { store: Store }) {
         type="search"
         value={query}
         onChange={(e) => {
-          ask(e.target.value);
+          draft.title.onChange(e);
           reset();
         }}
       />
-      {gate.read(query) && <Help typing />}
+      {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+      {browsing && query && <Button onClick={reset}>Back to matches</Button>}
       {mode === "sort" && (
         <p>Suggestions match a domain name in the title. Nothing moves until you agree.</p>
       )}
@@ -612,6 +603,7 @@ function Library({ store }: { store: Store }) {
             item.kind !== "person" && (
               <Select
                 label="File in domain"
+                disabled={store.busy}
                 items={Object.fromEntries([
                   ["none", "Unassigned"],
                   ...domains
@@ -641,7 +633,8 @@ function Library({ store }: { store: Store }) {
             <Button
               onClick={() => {
                 turn(start - 10);
-                pick("");
+                browse(false);
+    pick("");
               }}
             >
               Previous
@@ -651,7 +644,8 @@ function Library({ store }: { store: Store }) {
             <Button
               onClick={() => {
                 turn(start + 10);
-                pick("");
+                browse(false);
+    pick("");
               }}
             >
               Next
@@ -779,12 +773,13 @@ function RelatedSearch() {
   const [query, search] = useState("");
   const searchArea = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLElement>(null);
-  const urgent = useMemo(() => !!query.trim() && coachGuard(query) === "help", [query]);
+  const gate = useHelpGate();
+  const urgent = gate.read(query);
   return (
     <>
-      {urgent && <Help typing />}
+      {urgent && <Help typing hint={urgent.hint} close={urgent.hint ? () => gate.close(urgent) : undefined} />}
       <details
-        hidden={urgent}
+        hidden={!!urgent}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
           event.currentTarget.open = false;
