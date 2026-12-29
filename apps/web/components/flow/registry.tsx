@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -11,7 +11,7 @@ import { Chat, Coach } from "./Coach";
 import { Explore } from "./Explore";
 import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
-import { Life } from "./Life";
+
 import { Memories } from "./Memory";
 import { Pages } from "./Pages";
 import { Personal } from "./Personal";
@@ -35,6 +35,10 @@ function Rooms() {
   if (screen === "needsYou") return <NeedsYouScreen />;
   return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
 }
+
+const Life = lazy(() => import("./Life").then(m => ({ default: m.Life })));
+const Calm = process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1"
+  ? lazy(() => import("../parts/calm/Corner")) : null;
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
@@ -76,7 +80,9 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "tracking":
     case "movement":
     case "breathwork":
-      return <Life />;
+      return <Suspense fallback="Opening…">
+        {screen === "breathwork" && Calm ? <Calm><Life /></Calm> : <Life />}
+      </Suspense>;
     case "coach":
       return <Coach />;
     case "chat":
