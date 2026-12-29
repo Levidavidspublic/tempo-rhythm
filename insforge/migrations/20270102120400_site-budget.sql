@@ -16,10 +16,37 @@ alter table public.ai_holds
   add column charge numeric;
 create index ai_holds_period on public.ai_holds(period_start) where period_start is not null;
 
+-- Optional personal ceilings. A null ceiling leaves that window uncapped.
+create table public.ai_own_limits (
+  user_id uuid primary key references public.account_gate(user_id) on delete cascade,
+  day_cents integer check(day_cents>=0),
+  month_cents integer check(month_cents>=0)
+);
+alter table public.ai_own_limits enable row level security;
+revoke all on public.ai_own_limits from public,anon,authenticated;
+
+-- Personal estimates can be smaller than the daily ledger's rounding unit.
+-- A pending row counts at its maximum even if the connection disappears.
+alter table public.ai_usage
+  alter column cost_usd type numeric,
+  alter column cost_usd drop not null,
+  add column own_state text check(own_state in ('held','settled','released'));
+update public.ai_usage set cost_usd=null,price_known=false where byok and cost_usd=0;
+alter table public.ai_usage add constraint ai_usage_cost_kind check (
+  case when byok then (cost_usd is null and not price_known) or (cost_usd is not null and cost_usd>0 and price_known)
+       else cost_usd is not null end
+);
+
 alter function public.ai_budget(text,jsonb) rename to ai_daily_budget;
 create function public.ai_budget(op text,a jsonb) returns jsonb
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare
+  who uuid := nullif(a->>'user_id','')::uuid;
+  limits public.ai_own_limits;
+  utc_day date;
+  day_used numeric;
+  month_used numeric;
+  reservation uuid;
   p public.ai_period;
   h public.ai_holds;
   at_time timestamptz;
@@ -34,6 +61,52 @@ declare
   level integer;
   stopped boolean := false;
 begin
+  -- Personal calls never take the site lock or enter the site's holds.
+  if op='reserve_own' then
+    if who is null then return '{"ok":false}'; end if;
+    insert into public.ai_own_limits(user_id) values(who) on conflict do nothing;
+    select * into strict limits from public.ai_own_limits where user_id=who for update;
+    utc_day := (clock_timestamp() at time zone 'UTC')::date;
+    cost := (a->>'maximum')::numeric;
+    if cost<=0 then cost := null; end if;
+    if limits.day_cents is not null or limits.month_cents is not null then
+      if cost is null then return '{"ok":false}'; end if;
+      select coalesce(sum(cost_usd) filter(where day=utc_day),0),coalesce(sum(cost_usd),0)
+        into day_used,month_used from public.ai_usage
+        where user_id=who and byok and own_state in ('held','settled')
+          and day between date_trunc('month',utc_day::timestamp)::date and utc_day;
+      if day_used+cost>limits.day_cents/100.0 or month_used+cost>limits.month_cents/100.0 then
+        return '{"ok":false}';
+      end if;
+    end if;
+    insert into public.ai_usage(user_id,app,day,provider,model,byok,price_known,cost_usd,own_state)
+      values(who,coalesce(a->>'app','tempo'),utc_day,a->>'provider',a->>'model',true,cost is not null,cost,'held')
+      returning id into reservation;
+    return jsonb_build_object('ok',true,'hold',reservation);
+  elsif op='release_own' then
+    update public.ai_usage set own_state='released',cost_usd=null,price_known=false
+      where id=(a->>'hold')::uuid and byok and own_state='held'
+        and created_at>clock_timestamp()-interval '15 minutes';
+    return jsonb_build_object('ok',found);
+  elsif op='record' and (a->>'byok')::boolean then
+    cost := (a->>'own_estimate_usd')::numeric;
+    if cost<=0 then cost := null; end if;
+    if a->>'hold' is null then
+      -- Older servers have no personal reservation. Preserve their counts.
+      if exists(select from public.ai_own_limits where user_id=who
+        and (day_cents is not null or month_cents is not null)) then return '{"ok":false}'; end if;
+      cost := coalesce(cost,(a->>'exact_usd')::numeric);
+      insert into public.ai_usage(user_id,app,provider,model,tokens_in,tokens_out,byok,price_known,cost_usd,own_state)
+        values(who,coalesce(a->>'app','tempo'),a->>'provider',a->>'model',coalesce((a->>'tokens_in')::int,0),
+          coalesce((a->>'tokens_out')::int,0),true,cost is not null,cost,'settled');
+    else
+      update public.ai_usage set own_state='settled',cost_usd=coalesce(cost,cost_usd),
+        tokens_in=coalesce((a->>'tokens_in')::int,0),tokens_out=coalesce((a->>'tokens_out')::int,0)
+        where id=(a->>'hold')::uuid and user_id=who and byok and own_state='held'
+          and created_at>clock_timestamp()-interval '15 minutes';
+    end if;
+    return jsonb_build_object('ok',found);
+  end if;
   if op not in ('reserve','record','release','summary','enabled') then
     return public.ai_daily_budget(op,a);
   end if;
@@ -51,7 +124,7 @@ begin
   cap := p.total_cents/100.0;
   if op in ('record','release') then
     if a->>'hold' is null then
-      if op='record' and ((a->>'byok')::boolean or a->>'provider'='fake') then
+      if op='record' and a->>'provider'='fake' then
         return public.ai_daily_budget(op,a);
       end if;
       return '{"ok":false}';
