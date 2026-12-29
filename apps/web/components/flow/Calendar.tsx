@@ -19,7 +19,7 @@ import { Drafts, usePlannerText } from "./Pages";
 import { callToday, BlockEditor, Plan, useDay } from "./Plan";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
 import { calendar, shift, validDay } from "@/lib/insforge/flow/dates";
-import { Button, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
+import { Button, Context, Empty, Field, Form, Sheet, To, useFlow, value } from "./ui";
 
 type EventRow = Row<"calendar_events">;
 type Block = Row<"time_blocks">;
@@ -195,8 +195,18 @@ function DayPlan({ day, children }: { day: string; children: ReactNode }) {
 }
 
 export function Calendar() {
-  const { screen, uid } = useFlow();
-  return screen === "plan" ? <PlanScreen /> : <Planner key={uid} EventEditor={EventEditor} />;
+  const flow = useFlow();
+  const { settings, ready, error } = useQuiet(flow);
+  if (flow.screen === "plan") return <PlanScreen />;
+  // Planner captures its starting date on mount. Wait for the owner's edge
+  // once, then leave any manual navigation and drafts in place.
+  if (!ready && !error) return null;
+  const day = workDay(flow.cal, Date.now(), settings.edge);
+  return (
+    <Context.Provider value={{ ...flow, day }}>
+      <Planner key={flow.uid} EventEditor={EventEditor} />
+    </Context.Provider>
+  );
 }
 function PlanScreen() {
   const flow = useFlow();

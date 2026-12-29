@@ -21,6 +21,7 @@ const result = Bun.spawnSync([
 ]);
 if (!result.success) throw Error(result.stderr.toString());
 const browser = await chromium.launch();
+const shownDates: (string | null)[] = [];
 try {
   for (const width of [390, 1280]) {
     const page = await browser.newPage({
@@ -66,6 +67,13 @@ try {
       });
       await page.addScriptTag({ content: result.stdout.toString() });
       await page.waitForFunction(() => window.reviewFixture);
+      await page.clock.setFixedTime(new Date("2026-03-06T15:00Z"));
+      await page.evaluate(() => window.reviewFixture.open("/habits"));
+      await input("Habit").fill("Water");
+      await button("Add habit").click();
+      await button("Water Did it").click();
+      await expect(button("Water Undo")).toBeVisible();
+      await page.clock.setFixedTime(new Date("2026-03-06T21:15Z"));
       await page.evaluate(() => window.reviewFixture.open("/today"));
       await button("Quiet times").click();
       await button("Add quiet time").click();
@@ -171,7 +179,29 @@ try {
         .allTextContents();
       expect(entries[1].slice(19, 24)).not.toBe(entries[30].slice(19, 24));
       await button("Close").click();
+      await page.clock.setFixedTime(new Date("2026-03-08T15:00Z"));
+      // The workspace refreshes its calendar day every 15 seconds.
+      await page.waitForTimeout(15100);
+      await page.evaluate(() => window.reviewFixture.open("/habits"));
+      await page.getByRole("tab", { name: "Progress" }).click();
+      const history = await page.locator(".habit-progress p").first().innerText();
+      await page.clock.setFixedTime(new Date("2026-03-13T14:00Z"));
+      await page.evaluate(() => window.reviewFixture.open("/today"));
+      await expect(button("Quiet times")).toBeVisible();
+      const available = await button("Water Did it").isVisible();
       await page.clock.setFixedTime(new Date("2026-03-10T11:59Z"));
+      await page.waitForTimeout(15100);
+      await page.evaluate(() => window.reviewFixture.open("/calendar"));
+      await expect(button("New")).toBeVisible();
+      const heading = await page.locator("h2").allInnerTexts();
+      await page.evaluate(() => window.reviewFixture.open("/today"));
+      await expect(button("Quiet times")).toBeVisible();
+      const date = await page.locator("time.display").getAttribute("datetime");
+      console.log({ history, available, heading, date });
+      expect(history).toMatch(/^1 of/);
+      expect(available).toBe(true);
+      expect(heading.join(" ")).toContain("9 Mar");
+      shownDates.push(date);
       await page.evaluate(() => window.reviewFixture.open("/plan"));
       await expect(input("Date")).toHaveValue("2026-03-09");
       await page.clock.setFixedTime(new Date("2026-03-10T12:00Z"));
@@ -180,7 +210,7 @@ try {
       await page.evaluate(() => window.reviewFixture.open("/plan"));
       await expect(input("Date")).toHaveValue("2026-03-10");
       expect(errors).toEqual([]);
-      console.log(width, "PASS");
+      console.log(width, "Today at 07:59", date);
     } catch (e) {
       console.error(
         errors,
@@ -191,6 +221,7 @@ try {
       await page.close();
     }
   }
+  expect(shownDates).toEqual(["2026-03-09", "2026-03-09"]);
 } finally {
   await browser.close();
 }
