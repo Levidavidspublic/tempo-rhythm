@@ -92,14 +92,13 @@ export function PersonalSettings() {
   const nameDraft = useSettingText("settings:name", account.profile?.name ?? "");
   const shownZone = presentZone(cal.timeZone) ?? cal.timeZone;
   const zoneDraft = useSettingText("settings:zone", shownZone);
-  const [zoneInfo, setZoneInfo] = useState<SavedZone>();
-  const note = zoneInfo && zoneNote(zoneInfo, shownZone);
+  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (mock) return;
     let active = true;
     callFlow<SavedZone>("reach", "seen", { timeZone: deviceZone() }).then(
-      (info) => { if (active) setZoneInfo(info); },
-      () => { if (active) setZoneInfo(undefined); }
+      (info) => { if (active) setNote(zoneNote(info, shownZone)); },
+      () => { if (active) setNote(null); }
     );
     return () => { active = false; };
   }, [mock, shownZone]);
