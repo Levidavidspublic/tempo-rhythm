@@ -57,7 +57,7 @@ export const steps: AreaStep[] = [{
     await press("Start lesson");
     await expect(area).toContainText("line 1");
     await press("Yes");
-    await answer.fill("water");
+    await answer.fill("Roots");
     await press("Make my path");
     await expect(area).toContainText("line 2");
     await press("Break");
