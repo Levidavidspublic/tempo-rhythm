@@ -1,0 +1,116 @@
+.screen {
+  box-sizing: border-box;
+  width: min(100%, 840px);
+  margin-inline: auto;
+  padding: clamp(18px, 4vw, 48px) clamp(18px, 4vw, 48px) 140px;
+  background-color: var(--tp-paper);
+  background-image: url("../../flow/art/mountains.svg");
+  background-position: bottom center;
+  background-size: 100% 120px;
+  background-repeat: no-repeat;
+  color: var(--tp-ink);
+  font: 400 19px / 1.5 var(--tp-font-sans, system-ui);
+  overflow-wrap: anywhere;
+}
+.screen h2 {
+  font: 600 clamp(32px, 4vw, 46px) / 1.14 var(--tp-font-serif, Georgia);
+  margin: 0 0 18px;
+  text-wrap: balance;
+}
+.screen p {
+  font-size: 19px;
+  max-width: 46ch;
+  margin-block: 16px;
+}
+.screen p:empty,
+.actions:empty,
+.screen [hidden] {
+  display: none;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 24px;
+}
+.screen button {
+  background: var(--tp-paper);
+  color: var(--tp-accent);
+  border: 1px solid var(--tp-line-control);
+  padding: 11px 18px;
+  min-height: 48px;
+  border-radius: 12px;
+  font: 600 18px / 1.35 var(--tp-font-sans, system-ui);
+  cursor: pointer;
+}
+.screen button.main,
+.screen button.main:enabled:hover {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.screen button:focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.screen button:disabled {
+  cursor: default;
+  color: var(--tp-ink-muted);
+  background: var(--tp-sunken);
+}
+.frame,
+.screen video {
+  display: block;
+  position: relative;
+  width: 100%;
+  outline: 3px solid var(--tp-accent);
+}
+.screen video {
+  max-height: 55vh;
+}
+.frame canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.mark,
+.screen button.brush {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 5px solid var(--tp-accent);
+  box-shadow:
+    0 0 0 3px var(--tp-paper),
+    inset 0 0 0 3px var(--tp-paper);
+  border-radius: 50%;
+  width: 22%;
+  height: 21%;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: transparent;
+}
+.screen button.brush {
+  opacity: 0;
+  border-radius: 2px;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+}
+.screen button.brush:focus-visible {
+  opacity: 1;
+}
+@media (max-width: 580px) {
+  .actions button {
+    width: 100%;
+  }
+}
+.screen h2:focus {
+  outline: none;
+}
+.screen :is(h2, p) {
+  text-align: start;
+}
+.screen:dir(rtl) :is(h2, p) {
+  text-align: right;
+  margin-inline-start: auto;
+}
