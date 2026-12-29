@@ -2,7 +2,7 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
@@ -17,7 +17,7 @@ import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
 import { usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
-import { TaskDomains } from "./Knowledge";
+import type { useDomains } from "./Knowledge";
 import { Today } from "./Today";
 import {
   Area,
@@ -147,6 +147,8 @@ export function TaskRow({
     </div>
   );
 }
+export const TaskDomains = createContext<ReturnType<typeof useDomains> | undefined>(undefined);
+
 export function QuickAdd({ project, primary = !project, reload }: {
   project?: Note;
   primary?: boolean;
