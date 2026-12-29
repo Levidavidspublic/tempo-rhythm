@@ -1,59 +1,87 @@
 import { voiceModels, type VoiceEngine } from "./voice-device";
 
-// Offline bindings for the measured run. No client credentials, model download or network.
-export const infronStub: VoiceEngine["think"] = async function* (words, setting, signal) {
-  signal.throwIfAborted();
-  if (setting.provider !== "Infron" || setting.model !== voiceModels.think.model) {
-    throw Error("Unexpected preview model");
-  }
-  if (!words.trim()) throw Error("No transcript");
-  // Simulate deltas that cross a sentence boundary. Never echo the transcript.
-  let pending = "";
-  for (const delta of ["Choose one", " page. Read", " one line", "."]) {
-    await Promise.resolve();
+// Offline bindings only. A delta may contain several sentences or part of one.
+// Require an explicit finish before releasing the last unterminated phrase.
+type Chunk = { content: string; finish?: "stop" | "length" };
+export function offlineInfron(chunks: readonly Chunk[]): VoiceEngine["think"] {
+  return async function* (words, setting, signal) {
     signal.throwIfAborted();
-    pending += delta;
-    const end = pending.indexOf(".");
-    if (end < 0) continue;
-    yield pending.slice(0, end + 1).trim();
-    pending = pending.slice(end + 1);
-  }
-};
+    if (setting.provider !== "Infron" || setting.model !== voiceModels.think.model) {
+      throw Error("Unexpected preview model");
+    }
+    if (!words.trim()) throw Error("No transcript");
+    let pending = "";
+    for (const { content, finish } of chunks) {
+      await Promise.resolve();
+      signal.throwIfAborted();
+      pending += content;
+      // Wait for whitespace or completion so a decimal split across deltas stays intact.
+      let boundary;
+      while ((boundary = /[.!?]+(?=\s)/.exec(pending))) {
+        const end = boundary.index + boundary[0].length;
+        yield pending.slice(0, end).trim();
+        signal.throwIfAborted();
+        pending = pending.slice(end);
+      }
+      if (finish === "length") break;
+      if (finish === "stop") {
+        if (pending.trim()) yield pending.trim();
+        return;
+      }
+    }
+    throw Error("Incomplete preview stream");
+  };
+}
 
-// The monitor must report a rendered, non-silent buffer, not source.start().
+export const infronStub = offlineInfron([
+  { content: "Choose one" }, { content: " page. Read" },
+  { content: " one line" }, { content: ".", finish: "stop" },
+]);
+
+// Simulate Pocket output at 24 kHz. Web Audio resamples to the device rate.
+// Schedule adjacent 20 ms frames, keeping phase and taper across boundaries.
+const rate = 24000;
+const size = rate / 50;
 export function pocketStub(audio: AudioContext, monitor: AudioNode, onset: () => Promise<void>): VoiceEngine["speak"] {
   return async (text, signal, started) => {
     signal.throwIfAborted();
     if (!text.trim()) throw Error("No sentence");
-    const source = audio.createBufferSource();
-    const length = Math.ceil(audio.sampleRate * 0.02);
-    // Lead with silence, then render a short tapered tone instead of a DC step.
-    const frames = length * Math.min(6, text.trim().split(/\s+/).length);
-    source.buffer = audio.createBuffer(1, length + frames, audio.sampleRate);
-    const pcm = source.buffer.getChannelData(0);
-    for (let i = 0; i < frames; i++) {
-      const envelope = Math.min(1, i / 64, (frames - i) / 64);
-      pcm[length + i] = 0.02 * envelope * Math.sin(2 * Math.PI * 330 * i / audio.sampleRate);
-    }
-    source.connect(monitor);
-    const ended = new Promise<void>(resolve => { source.onended = () => resolve(); });
+    const count = Math.min(6, text.trim().split(/\s+/).length);
+    const sources: AudioBufferSourceNode[] = [];
     let cancel!: () => void;
     const interrupted = new Promise<never>((_, reject) => {
       cancel = () => reject(signal.reason);
       signal.addEventListener("abort", cancel, { once: true });
     });
     try {
+      for (let frame = 0; frame < count; frame++) {
+        const source = audio.createBufferSource();
+        sources.push(source);
+        source.buffer = audio.createBuffer(1, size, rate);
+        const pcm = source.buffer.getChannelData(0);
+        for (let i = 0; i < size; i++) {
+          const index = frame * size + i;
+          const envelope = Math.min(1, index / 64, (count * size - index) / 64);
+          pcm[i] = 0.02 * envelope * Math.sin(2 * Math.PI * 330 * index / rate);
+        }
+        source.connect(monitor);
+      }
+      const ended = new Promise<void>(resolve => { sources[count - 1].onended = () => resolve(); });
+      // Leave one silent frame before playback. Only the monitor can report sound.
+      const start = audio.currentTime + size / rate;
       const rendered = onset();
-      source.start();
+      sources.forEach((source, i) => source.start(start + i * size / rate));
       await Promise.race([rendered, interrupted]);
       signal.throwIfAborted();
       started();
       await Promise.race([ended, interrupted]);
     } finally {
       signal.removeEventListener("abort", cancel);
-      source.onended = null;
-      source.disconnect();
-      if (signal.aborted) source.stop();
+      for (const source of sources) {
+        source.onended = null;
+        source.disconnect();
+        if (signal.aborted) source.stop();
+      }
     }
   };
 }

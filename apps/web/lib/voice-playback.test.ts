@@ -1,6 +1,6 @@
 import { file, spawnSync } from "bun";
 import { expect, test } from "bun:test";
-import { infronStub } from "./voice-stubs";
+import { infronStub, offlineInfron } from "./voice-stubs";
 import { localModel, voiceModels } from "./voice-device";
 import { launchChrome } from "../../../tests/unit/launch-chrome";
 
@@ -30,6 +30,25 @@ test("offline fast stream rejects other routes and stops between sentences", asy
   await expect(stream(voiceModels.think, "  ").next()).rejects.toThrow("No transcript");
   const reply = stream(voiceModels.think);
   expect((await reply.next()).value).toBe("Choose one page.");
+  turn.abort();
+  await expect(reply.next()).rejects.toHaveProperty("name", "AbortError");
+});
+
+test("offline Infron preserves decimal splits and rejects incomplete streams", async () => {
+  const turn = new AbortController();
+  const stream = (chunks: Parameters<typeof offlineInfron>[0]) =>
+    offlineInfron(chunks)("An example", voiceModels.think, turn.signal);
+  const sentences = [];
+  for await (const sentence of stream([
+    { content: "Try 1." }, { content: "5 minutes. Ready? Go!" }, { content: " End", finish: "stop" },
+  ])) sentences.push(sentence);
+  expect(sentences).toEqual(["Try 1.5 minutes.", "Ready?", "Go!", "End"]);
+  for (const finish of [undefined, "length"] as const) {
+    const reply = stream([{ content: "Unfinished", finish }]);
+    await expect(reply[Symbol.asyncIterator]().next()).rejects.toThrow("Incomplete preview stream");
+  }
+  const reply = stream([{ content: "First. Second. Third.", finish: "stop" }])[Symbol.asyncIterator]();
+  expect((await reply.next()).value).toBe("First.");
   turn.abort();
   await expect(reply.next()).rejects.toHaveProperty("name", "AbortError");
 });
@@ -117,7 +136,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
     await page.getByText("Enable preview").click();
 
-    const { samples, setupMs, contextMs } = await page.evaluate(async () => {
+    const { samples, setupMs, contextMs, outputReadyMs } = await page.evaluate(async () => {
       const { deviceEngine, voiceTurn, infronStub, pocketStub } = (window as Fixture).voice;
       const setup = performance.now();
       const audio = new AudioContext({ latencyHint: "interactive" });
@@ -132,6 +151,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
               this.port.postMessage("ready");
             }
             const channel = inputs[0][0];
+            if (!channel) this.playing = false;
             if (channel) {
               outputs[0][0].set(channel);
               const audible = channel.some(sample => Math.abs(sample) > 0.001);
@@ -158,8 +178,10 @@ test("measure device turn to first non-silent buffer and fence edits during prev
             };
           });
         }
+        const ready = waitFor("ready");
         monitor.connect(audio.destination);
-        await waitFor("ready");
+        await ready;
+        const outputReadyMs = performance.now() - setup;
         const unavailable = async () => { throw Error("Unexpected fallback"); };
         const spoken: string[] = [];
         const speak = pocketStub(audio, monitor, () => waitFor("sound"));
@@ -190,6 +212,16 @@ test("measure device turn to first non-silent buffer and fence edits during prev
             displayed !== spoken.join(" ")) throw Error("Incomplete or out-of-order playback");
           runs.push(timing);
         }
+        // Stop an active sentence while the remaining frames are scheduled.
+        const mid = new AbortController();
+        let starts = 0;
+        const active = speak("One two three four five six", mid.signal, () => {
+          starts++;
+          mid.abort();
+        });
+        if (await active.then(() => true, error => error !== mid.signal.reason) || starts !== 1) {
+          throw Error("Active interruption failed");
+        }
         // Interrupt before the first rendered sample. A late monitor callback must stay silent.
         const turn = new AbortController();
         let late = false;
@@ -203,7 +235,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         }
         monitor.port.close();
         monitor.disconnect();
-        return { samples: runs, setupMs, contextMs };
+        return { samples: runs, setupMs, contextMs, outputReadyMs };
       } finally {
         URL.revokeObjectURL(url);
         await audio.close();
@@ -212,7 +244,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     const sorted = samples.map(run => run.firstSoundMs).sort((a, b) => a - b);
     const maxMs = sorted[sorted.length - 1];
     process.stdout.write(JSON.stringify({
-      kind: "stub-rendered-pcm", runs: samples.length, contextMs, setupMs, first: samples[0],
+      kind: "stub-rendered-pcm", runs: samples.length, contextMs, outputReadyMs, setupMs, first: samples[0],
       coldTotalMs: setupMs + samples[0].firstSoundMs, coldWithinTarget: setupMs + samples[0].firstSoundMs <= 1200,
       medianMs: (sorted[4] + sorted[5]) / 2, maxMs, targetMs: 1200, withinTarget: maxMs <= 1200,
     }) + "\n");
