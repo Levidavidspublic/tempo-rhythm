@@ -7,7 +7,7 @@ import { DashboardAccess } from "./DashboardAccess";
 import { accessWords } from "../../lib/dashboards/words";
 import { Label } from "../ui/label";
 import { ChevronLeft, ChevronRight, Copy, Sparkles, Check } from "lucide-react";
-import { useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { dayWords, gallery } from "../../lib/dashboards/words";
 import "./areas/dashboards.css";
 import { type ReactNode, useId, useEffect, useState } from "react";
@@ -427,7 +427,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
   const [extra, loaded] = useState<Extra>();
   const [lib, library] = useState<Library>(empty);
   const draft = usePlannerText("dashboard", "", "", {
-    selected: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "", requestId: "", attempted: "",
+    selected: "", style: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "", requestId: "", attempted: "",
   });
   const [selected, select] = useState(draft.fields.selected || "0");
   const [edit, showEdit] = useState<Edit | undefined>(() => {
@@ -435,7 +435,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     if (!f.blocks) return;
     try {
       // The text may still be incomplete. Validate the structure separately.
-      const shape = checked({ name: "Draft", purpose: "Draft", layout: f.layout, blocks: JSON.parse(f.blocks) });
+      const shape = checked({ name: "Draft", purpose: "Draft", style: f.style || undefined, layout: f.layout, blocks: JSON.parse(f.blocks) });
       if (!shape) return;
       const saved = f.saved ? JSON.parse(f.saved) : undefined;
       const proposal = f.proposal ? JSON.parse(f.proposal) : undefined;
@@ -453,7 +453,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     } else {
       const { name, purpose, layout, blocks } = next.current;
       draft.change({
-        selected, name, purpose, layout, blocks: JSON.stringify(blocks),
+        selected, style: next.current.style ?? "", name, purpose, layout, blocks: JSON.stringify(blocks),
         saved: next.saved ? JSON.stringify(next.saved) : "",
         proposal: next.proposal ? JSON.stringify(next.proposal) : "",
       });
@@ -500,7 +500,29 @@ export function Dashboards({ children }: { children: ReactNode }) {
     };
   }, [uid, client, mock, rev]);
   const saved = lib.boards.find((b) => b.id === selected);
-  const current = saved?.definition ?? templates[Number(selected)] ?? templates[0];
+  const base = saved?.definition ?? templates[Number(selected)] ?? templates[0];
+  const [preview, previewStyle] = useState<{ id: string; style: Dashboard["style"] }>();
+  const current = preview?.id === selected ? { ...base, style: preview.style } : base;
+  const style = (edit?.current ?? current).style ?? "indigo";
+  const root = useRef<HTMLDivElement>(null);
+  const changeStyle = useEffectEvent((next: Dashboard["style"]) => {
+    if (edit) set({ ...edit, current: { ...edit.current, style: next } });
+    else previewStyle({ id: selected, style: next });
+  });
+  // The gallery owns the picker. Bind only the control above this board,
+  // restoring its selection when a saved layout or unfinished draft opens.
+  useLayoutEffect(() => {
+    const picker = root.current?.closest(".dash-gallery")
+      ?.querySelector<HTMLSelectElement>(":scope > label select");
+    if (!picker) return;
+    if (picker.value !== style) {
+      picker.value = style;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    const change = () => changeStyle(picker.value as Dashboard["style"]);
+    picker.addEventListener("change", change);
+    return () => picker.removeEventListener("change", change);
+  }, [style, browse]);
   const choices = [...templates.map((d, i) => ({ id: String(i), definition: d })), ...lib.boards];
   const index = Math.max(
     0,
@@ -566,7 +588,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
     old?: Saved,
     reverting = false
   ) {
-    const definition = edit?.current ?? old?.definition;
+    const definition = edit?.current ?? old?.definition ?? (op === "save" ? current : undefined);
     if (!definition) return;
     const input = old ? { id: old.id, version: old.version } : {};
     const args =
@@ -588,6 +610,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
       const boards = lib.boards.filter((b) => b.id !== row.id);
       if (op !== "delete") boards.unshift(row);
       library({ ...lib, boards, pending: lib.pending.filter((p) => p.id !== edit?.proposal?.id) });
+      previewStyle(undefined);
       select(op === "delete" ? "0" : row.id);
       set(undefined);
       remember(
@@ -633,7 +656,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
       </div>
     );
   return (
-    <div className="dashboards" lang="en">
+    <div ref={root} className="dashboards" lang="en">
       {saveError && <div role="alert">{saveError}</div>}
       {error && (
         <div role="alert">
@@ -672,8 +695,11 @@ export function Dashboards({ children }: { children: ReactNode }) {
               </div>
               <div className="dash-tools">
                 {libraryOn && <Button onClick={() => openGallery(true)}>Artifact gallery</Button>}
+                {!saved && (
+                  <Button className="primary" onClick={() => write("save")}>Add dashboard</Button>
+                )}
                 <Button
-                  className="primary"
+                  className={saved ? "primary" : undefined}
                   onClick={() =>
                     set({ current: { ...current, name: w.copied(current.name) }, past: [] })
                   }
