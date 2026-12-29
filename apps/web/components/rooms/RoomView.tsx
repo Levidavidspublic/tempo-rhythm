@@ -191,7 +191,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
             </ol>
           )}
         </section>
-        {props.retries?.map(handle => <button key={handle} disabled={props.busy} style={{ fontSize: 18 }}
+        {props.retries?.map(handle => <button type="button" key={handle} disabled={props.busy} style={{ fontSize: 18 }}
           onClick={() => props.onRetryTempo?.(handle)}>Use Tempo this time · @{handle}</button>)}
         {props.approvals && props.approvals.length > 0 && props.onDecide ? (
           <section
