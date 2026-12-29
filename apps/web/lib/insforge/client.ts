@@ -137,7 +137,7 @@ function makeInsforgeSessionReader(fetchSession: typeof fetch = fetch) {
   return () => {
     // Take the lock before fetch snapshots the cookies. A waiting tab verifies
     // the newly issued cookie instead of rotating the same refresh token.
-    const read = pending.then(() =>
+    const read = pending.then(async () =>
       globalThis.navigator?.locks
         ? navigator.locks.request("tempo:session-refresh", readSession)
         : readSession()

@@ -301,7 +301,7 @@ export function LiveFlow({ path }: { path: string }) {
   return (
     <div>
       {connecting && (
-        <div>
+        <div className="flex items-center justify-center gap-2 text-sm">
           <output>Connecting again...</output>
           <Button size="touch" variant="link" onClick={retry}>Retry</Button>
         </div>

@@ -6,6 +6,7 @@ import { GONE_HEADER } from "./client";
 import { allowed, limits } from "./attempts";
 import { startSession } from "./renew";
 import { handoff } from "./handoff";
+import { AGENT_COOKIE, readBetaIdentity } from "./session";
 
 const origin = "https://local.example.invalid";
 const user = { id: "local", email: "local@example.invalid", emailVerified: true };
@@ -302,3 +303,20 @@ test("a replacement process can deliver a lost rotation only for the original se
     expect(await restarted.read()).toEqual(reply);
     expect(await handoff(crypto.randomUUID(), db).read()).toBeNull();
   }));
+
+test("an owner-closed visit and an unavailable visit check both deny access, but only one ends it", async () => {
+  for (const closed of [false, true]) {
+    const req = new NextRequest(origin + "/api/auth/insforge/refresh", { method: "POST", headers });
+    req.cookies.set("insforge_access_token", crypto.randomUUID());
+    req.cookies.set(AGENT_COOKIE, crypto.randomUUID());
+    const response = await betaProxy(req, (r) => readBetaIdentity(r,
+      async () => ({ user, gate: { ...gate, legacy_convex_id: "agent:reader" } }),
+      async () => {
+        if (!closed) throw new Error("Offline");
+        return { ok: false };
+      }
+    ));
+    expect(response.status).toBe(403);
+    expect(response.headers.has("x-tempo-session-ended")).toBe(closed);
+  }
+});

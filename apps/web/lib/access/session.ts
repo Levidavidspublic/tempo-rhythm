@@ -78,6 +78,11 @@ export async function tellAdmins(visit: Visit, db: Rpc = accessRpc, push?: typeo
   await Promise.race([work, new Promise((done) => setTimeout(done, 3000))]);
 }
 
+// Only an explicit database refusal ends an agent visit. A failed RPC still
+// denies this request, without telling the browser that the owner revoked it.
+const refused = new WeakSet<NextRequest>();
+export const visitRefused = (request: NextRequest) => refused.has(request);
+
 /**
  * The session, and for an agent account also: did it come through the password, and is it still open? If not, or if
  * the database cannot say, nobody is signed in.
@@ -100,6 +105,7 @@ export async function readBetaIdentity(
       // Row security lets this token read the account's data from now on, until the session ends.
       token: tokenClaims(request.cookies.get(getAccessTokenCookieName())?.value),
     });
+    if (out.ok === false) refused.add(request);
     if (out.ok !== true) return null;
     if (out.visit) await tell(out.visit as Visit, db);
     return identity;

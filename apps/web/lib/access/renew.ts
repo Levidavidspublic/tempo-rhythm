@@ -12,6 +12,7 @@ import { accessRejected } from "../insforge/server-session";
 import { sameOriginSignOut } from "../surface";
 import { keyed } from "./db";
 import { handoff, type Rotation } from "./handoff";
+import { visitRefused } from "./session";
 
 const lifetime = 30 * 86400000;
 export const deadlineCookie = "tempo_session_until";
@@ -112,6 +113,7 @@ export async function sessionForRequest(
     return null;
   }
   function checked(identity: BetaIdentity) {
+    if (visitRefused(request)) return ended();
     if (identity?.gate && (betaAccess(identity) === "revoked" ||
         identity.gate.deleted_at != null || identity.gate.is_active === false)) {
       ended();
@@ -139,6 +141,7 @@ export async function sessionForRequest(
           renewed((response) => persist(response.cookies, token, nextEnd));
         return checked(identity);
       }
+      if (visitRefused(request)) return ended();
       if (!accessRejected(request)) return null;
     }
     const reading = request.method === "GET" || request.method === "HEAD";
