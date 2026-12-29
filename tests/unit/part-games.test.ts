@@ -74,9 +74,22 @@ test("Study keeps original words, does not duplicate examples and only undoes it
   await cards.practiceAgain(old);
   await cards.undo(old);
   const added = { front: "Q2", back: "A2" };
-  await cards.practiceAgain(added);
-  await cards.practiceAgain(added);
+  expect(await cards.practiceAgain(added)).toBe(true);
+  expect(await cards.practiceAgain(added)).toBe(false);
   await cards.undo(added);
   expect(calls).toEqual(["onetrue", "onefalse", "add", "remove new"]);
   expect(cards.items).toEqual([{ id: "one", front: "Q", back: " A ", review: false }]);
+});
+
+test("separators inside cards cannot make a changed label correct", async () => {
+  const make = (await games[3].load()).default;
+  const deck = [{front:"x",back:"original"}, {front:"other",back:"y — z"}, {front:"x — y",back:"z"}];
+  const random = Math.random;
+  try {
+    Math.random = () => 0.99;
+    const good = deck.map(c => c.front + " — " + c.back);
+    for (const move of make(deck).moves) {
+      expect(move.choices.filter(label => !good.includes(label))).toEqual([move.answer]);
+    }
+  } finally { Math.random = random; }
 });

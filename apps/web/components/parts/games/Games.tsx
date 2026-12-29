@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Card, Cards, Move } from "../../../lib/parts/games/cards";
+import { studyRow, type Card, type Cards, type Move } from "../../../lib/parts/games/cards";
 import { first, games, play, stopAfter } from "../../../lib/parts/games/round";
 import "./games.css";
 
@@ -38,8 +38,9 @@ function Review({ cards, hard }: { cards: Cards; hard: Card[] }) {
     setBusy(true);
     setError(false);
     try {
-      if (value) await cards.practiceAgain(card);
-      else await cards.undo(card);
+      if (value) {
+        if (!await cards.practiceAgain(card)) return;
+      } else await cards.undo(card);
       set(new Map(changes).set(card, value));
     } catch {
       setError(true);
@@ -50,11 +51,11 @@ function Review({ cards, hard }: { cards: Cards; hard: Card[] }) {
   return <>
     <h3>For another day</h3>
     {hard.map(card => {
-      const marked = changes.get(card) ?? card.review;
+      const marked = studyRow(cards.items, card)?.review;
       return <div key={card.id ?? card.front} className="game-actions">
         <bdi>{card.front}</bdi>
         {marked && <output>In Study for practice</output>}
-        {(!card.review || changes.has(card)) && <button type="button" disabled={busy} onClick={() => mark(card, !marked)}>
+        {(!marked || changes.get(card)) && <button type="button" disabled={busy} onClick={() => mark(card, !marked)}>
           {marked ? "Undo save" : "Practice again in Study"}
         </button>}
       </div>;

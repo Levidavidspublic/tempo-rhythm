@@ -1,4 +1,4 @@
-import type { Card, Cards } from "./cards";
+import { studyRow, type Card, type Cards } from "./cards";
 
 type Study = {
   add: (card: Card) => Promise<string>;
@@ -12,10 +12,9 @@ export function studyCards(items: Card[], study: Study): Cards {
   return {
     items,
     async practiceAgain(card) {
-      const row = items.find(c => card.id ? c.id === card.id :
-        c.front === card.front && c.back === card.back);
+      const row = studyRow(items, card);
       if (row?.id) {
-        if (row.review) return;
+        if (row.review) return false;
         const id = row.id;
         await study.mark(id, true);
         row.review = true;
@@ -32,6 +31,7 @@ export function studyCards(items: Card[], study: Study): Cards {
           items.splice(items.indexOf(added), 1);
         });
       } else throw new Error("Missing card");
+      return true;
     },
     async undo(card) {
       await changes.get(card)?.();

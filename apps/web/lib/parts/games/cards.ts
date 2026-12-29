@@ -1,8 +1,13 @@
 export type Card = { id?: string; front: string; back: string; review?: boolean };
 export interface Cards {
   items: Card[];
-  practiceAgain(card: Card): Promise<void>;
+  practiceAgain(card: Card): Promise<boolean>;
   undo(card: Card): Promise<void>;
+}
+
+export function studyRow(items: Card[], card: Card) {
+  return items.find(c => card.id ? c.id === card.id :
+    c.front === card.front && c.back === card.back);
 }
 
 export const pairs: Card[] = [
@@ -15,7 +20,11 @@ export function exampleCards(): Cards {
   const items = pairs.map(card => ({ ...card }));
   return {
     items,
-    async practiceAgain(card) { card.review = true; },
+    async practiceAgain(card) {
+      if (card.review) return false;
+      card.review = true;
+      return true;
+    },
     async undo(card) { card.review = false; },
   };
 }
