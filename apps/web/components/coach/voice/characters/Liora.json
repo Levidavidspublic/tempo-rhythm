@@ -1,0 +1,51 @@
+{
+  "name": "Liora",
+  "age": 38,
+  "character": "A night librarian with a quiet wit.",
+  "sample": "One page is enough. The rest can wait.",
+  "tone": "Quiet and wry. Speak slowly.",
+  "rate": 0.91,
+  "voice": "caro_davy",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#c58668",
+    "#243e72",
+    "#547c98",
+    "#e6b875"
+  ],
+  "pose": [
+    5,
+    0.93,
+    1,
+    0.92
+  ],
+  "idle": {
+    "breath": 1.6,
+    "tilt": 2,
+    "sway": -2
+  },
+  "back": [
+    "2M97 20C38 18 65 105 32 144L54 138L35 165L135 178Q161 164 161 143L169 150C137 104 161 21 97 20Z",
+    "pM72 41Q51 132 51 129M134 52Q135 117 154 139"
+  ],
+  "coat": [
+    "3M28 198Q29 149 64 142L79 124L100 151L119 124L131 142Q166 143 172 198Z",
+    "2M52 142L72 134L120 198H91Z",
+    "0M140 145L124 133L79 198H109Z",
+    "4M126 136L80 198H73L121 131Z",
+    "pM43 161L39 183M48 157L45 172M130 178l9 -12 8 12 -8 12Z"
+  ],
+  "hair": [
+    "2M117 35Q110 56 71 68Q60 107 77 137L56 118Q40 52 73 32Q97 13 119 28Q151 29 141 108L126 126Q141 77 117 35Z",
+    "3M69 58Q80 34 107 32Q84 39 69 58",
+    "pM61 82Q59 52 87 36M122 37Q140 59 136 87",
+    "4M126 46l17 12 -3 4Z M130 42l18 11 -3 4Z"
+  ],
+  "prop": [
+    "4M42 117L10 93L13 118L32 124L20 137L37 134L44 124L56 133L65 123L53 119L63 97Z",
+    "wM42 117L14 98L31 119Z M42 117L60 101L48 120Z",
+    "nM44 127L40 111L34 105M40 111L44 101"
+  ],
+  "details": []
+}
