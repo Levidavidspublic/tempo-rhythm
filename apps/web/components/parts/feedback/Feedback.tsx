@@ -44,13 +44,17 @@ function Info({ data }: { data: Details }) {
     </details>
   );
 }
-export default function Feedback({ uid, page, transport = tempo }: Props) {
+export default function Feedback(props: Props) {
+  return <AccountFeedback key={props.uid} {...props} />;
+}
+
+function AccountFeedback({ uid, page, transport = tempo }: Props) {
   const [ready, mount] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const speech = useRef<Speech | null>(null);
   const [listening, listen] = useState(false);
   const [kind, pick] = useState<Report["kind"]>("off");
-  const [words, write] = useState("");
+  const [words, setWords] = useState("");
   const [consent, agree] = useState(false);
   const [picture, draw] = useState<Block[]>([]);
   const [meta, details] = useState<Details>();
@@ -68,6 +72,26 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
   const error = useRef<Report["error"]>("none");
   const sending = useRef(false);
   const key = "feedback-days:" + uid;
+  const draftKey = "feedback-draft:" + uid;
+  function draft(id = "") {
+    try {
+      return sessionStorage.getItem(draftKey + ":" + id);
+    } catch {
+      return null;
+    }
+  }
+  function remember(value: string | null, id = "") {
+    try {
+      if (value === null) sessionStorage.removeItem(draftKey + ":" + id);
+      else sessionStorage.setItem(draftKey + ":" + id, value);
+    } catch {
+      say("Device storage is off. Keep this page open.");
+    }
+  }
+  function write(value: string) {
+    setWords(value);
+    remember(value || null);
+  }
   const call = (data: Parameters<Transport>[1]) => transport(uid, data);
 
   const latest = useRef(0);
@@ -120,6 +144,7 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
 
   const retryPending = useEffectEvent(flush);
   useEffect(() => {
+    setWords(draft() ?? "");
     mount(true);
     const script = () => {
       error.current = "script";
@@ -413,10 +438,12 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
                             e.preventDefault();
                             const data = new FormData(e.currentTarget);
                             const state = String(data.get("state")) as State;
-                            const answer = String(data.get("answer")).trim();
+                            const original = String(data.get("answer"));
+                            const answer = original.trim();
                             try {
                               if (!(await call({ op: "answer", id: item.id, state, answer })).ok)
                                 throw Error();
+                              if (draft(item.id) === original) remember(null, item.id);
                               say("Saved.");
                               await load(true);
                             } catch {
@@ -438,7 +465,8 @@ export default function Feedback({ uid, page, transport = tempo }: Props) {
                               dir="auto"
                               name="answer"
                               maxLength={1000}
-                              defaultValue={item.answer}
+                              defaultValue={draft(item.id) ?? item.answer}
+                              onChange={(e) => remember(e.target.value, item.id)}
                             />
                           </label>
                           <button type="submit">Save answer</button>
