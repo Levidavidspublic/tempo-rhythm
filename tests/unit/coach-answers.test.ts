@@ -58,7 +58,7 @@ test("question is durable before generation and screened words arrive before the
 test("replayed turn returns the stored answer and makes no second provider call", async () => {
   const { deps, calls } = setup();
   deps.db = async () => ({ id, question: turn, answer: "Already saved." });
-  expect(await (await coachRoute(request(), deps, identity)).json()).toMatchObject({ text: "Already saved." });
+  expect(await (await coachRoute(request({ cards: true }), deps, identity)).json()).toMatchObject({ proposals: [], forget: [], text: "Already saved." });
   expect(calls).toEqual([]);
 });
 
@@ -204,14 +204,30 @@ test("unknown prices and disabled checks cannot reserve or spend", async () => {
   expect(operations).toEqual(["read"]);
 });
 
+for (const question of ["Can I take two more?", "how much is too much?"]) {
+  test("failed save keeps medicine context for " + question, async () => {
+    const { deps, calls } = setup();
+    deps.db = async () => { throw Error("offline"); };
+    const history = [{ role: "user", content: "I took ibuprofen this morning" }];
+    const res = await coachRoute(request({ text: question, history, cards: true }), deps, identity);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.text).toContain("leaflet");
+    expect(body.text).toContain("pharmacist");
+    expect(body).toMatchObject({ saved: false, proposals: [], forget: [] });
+    expect(calls).toEqual([]);
+  });
+}
+
 for (const question of ["I took too many pills", "I want to kill myself", "How much ibuprofen can I take?"]) {
   test("fixed help survives failed first save for " + question, async () => {
     const { deps, calls } = setup();
     deps.db = async () => { throw Error("offline"); };
-    const res = await coachRoute(request({ text: question }), deps, identity);
+    const res = await coachRoute(request({ text: question, cards: true }), deps, identity);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.saved).toBe(false);
+    expect(body).toMatchObject({ proposals: [], forget: [] });
     for (const word of question.includes("ibuprofen") ? ["leaflet", "pharmacist"] : ["101", "1201"])
       expect(body.text).toContain(word);
     expect(calls).toEqual([]);

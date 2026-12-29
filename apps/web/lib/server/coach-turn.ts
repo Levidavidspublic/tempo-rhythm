@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 import { wholeSentences } from "../ai/cut";
-import { withoutMedicine } from "../ai/dose";
+import { talkOf, withoutMedicine } from "../ai/dose";
 import { conversationRoute } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, liveProvider, MAX_CHARS, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, liveProvider, MAX_CHARS, parseHistory, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
 import { readBodyLimited } from "./read-body";
 
@@ -133,12 +133,15 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const saved = await deps.db("chat_thread", { u, op: "begin", a: {
     id: a.chatId, user: text, title: chatTitleFrom(text), turn,
   } }).catch(() => null);
+  const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
-    const fixed = conversationRoute(text, []).own;
+    // Use browser context only for fixed help when storage is unavailable.
+    const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
+    const fixed = conversationRoute(text, talk.words).own;
     if (fixed !== undefined) {
       log("question", "save");
       return reply({
-        text: fixed, chatId: null, saved: false, sources: [], artifact: null,
+        text: fixed, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
         meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
       });
     }
@@ -147,7 +150,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   if (!isChatId(saved.id) || !isChatId(saved.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
   if (typeof saved.answer === "string") return reply({
-    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null,
+    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
     meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
   });
 
