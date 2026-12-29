@@ -324,7 +324,7 @@ import { useVoiceCheck } from "../../../lib/first-words-client";
 
 // Coach owns this slot and removes it when the draft needs help.
 export function VoiceGuides() {
-  return <div data-voice-guides />;
+  return process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1" ? <div data-voice-guides /> : null;
 }
 
 export function useGuideSlot(section: React.RefObject<HTMLElement | null>, enabled: boolean) {
