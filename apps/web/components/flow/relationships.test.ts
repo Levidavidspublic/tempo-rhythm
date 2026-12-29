@@ -138,3 +138,22 @@ test("linked page text can block a step and help takes priority across both reco
   expect(coachGuard("Read", urgent, { title: medicine })).toBe("help");
   expect(coachGuard("Read", "", { title: "Plan", text: "Fold paper" })).toBe("ready");
 });
+
+test("keywords restrict starts, targets and intermediate records using Search semantics", () => {
+  const tasks = [task("Red kite", "[[Pattern]]"), task("Fold", "red paper [[Pattern]]")];
+  const notes = [note("a", "Pattern"), note("b", "Red string")];
+  const view = relationships({ tasks, notes }, "  RED ");
+  expect([...view.records.keys()]).toEqual(["note:b", "task:Red kite", "task:Fold"]);
+  expect(view.related("task:Fold")).toEqual([]);
+  expect(view.related("note:a")).toEqual([]);
+  expect(relationships({ tasks, notes }, "wind").records.size).toBe(0);
+  expect(relationships({ tasks, notes }, "  ").related("task:Fold")).toHaveLength(2);
+});
+
+test("keyword filtering cannot disambiguate duplicate titles or expose an excluded coach page", () => {
+  const tasks = [task("Read", "[[Pattern]] [[Plan]]")];
+  const notes = [note("a", "Pattern", "Read"), note("b", "Pattern"), note("c", "Plan")];
+  const view = relationships({ tasks, notes }, "read");
+  expect(view.records.size).toBe(2);
+  expect(view.related("task:Read")).toEqual([]);
+});

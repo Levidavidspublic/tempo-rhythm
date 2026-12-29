@@ -1,10 +1,20 @@
 import { findWikiLinks, titleKey } from "@tempo/utils/src/wiki-links";
 import type { Tables } from "@/lib/insforge/flow/contract";
+import { searchItems } from "./shell/search";
 import { graph } from "./Knowledge";
 
 // The caller supplies only the rows visible in Search, after domain filtering.
 // Nothing derived from a title, label or description goes into saved choices.
-export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">) {
+export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">, query = "") {
+  // Resolve names before narrowing by keyword. A query must never turn an
+  // ambiguous wiki link into a link to the wrong page.
+  const matches = query.trim()
+    ? new Set(
+        searchItems({ tasks, notes })
+          .filter((item) => item.matches(query))
+          .map((item) => (item.screen === "tasks" ? "task:" : "note:") + item.id)
+      )
+    : undefined;
   const { things, links } = graph({ tasks, notes });
   const targets = new Map<string, string | null>();
   for (const note of notes) {
@@ -31,13 +41,14 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">)
   // quadratic table of record pairs. Direct links take precedence.
   function related(key: string) {
     const result = new Map<string, { reason: string; via?: string }>();
-    const direct = links.get(key) ?? [];
+    const direct = records.has(key) ? links.get(key) ?? [] : [];
     for (const edge of direct) {
       if (records.has(edge.key)) result.set(edge.key, { reason: edge.why });
     }
     for (const edge of direct) {
       const via = things.get(edge.key);
       if (!via || !["note", "project", "notebook", "source", "task"].includes(via.kind)) continue;
+      if (via.kind !== "source" && via.kind !== "notebook" && !records.has(edge.key)) continue;
       for (const other of links.get(edge.key) ?? []) {
         if (other.key === key || result.has(other.key) || !records.has(other.key)) continue;
         result.set(other.key, {
@@ -55,7 +66,10 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">)
     }));
   }
   const records = new Map(
-    Array.from(things).filter(([, item]) => ["task", "note", "project"].includes(item.kind))
+    Array.from(things).filter(
+      ([key, item]) =>
+        ["task", "note", "project"].includes(item.kind) && (!matches || matches.has(key))
+    )
   );
   return { records, related };
 }
