@@ -571,7 +571,7 @@ export function Chooser({
   const preview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // Keep the radio group open and focused for further arrow-key choices.
-    preview.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    if (name) preview.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [name]);
   const item = guides.find((g) => g.guide.name === name);
   const guide = item?.guide;
