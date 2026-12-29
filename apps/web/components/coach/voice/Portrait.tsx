@@ -675,7 +675,7 @@ export function Chooser({
           )}
           <div style={{ flex: "1 1 11em" }}>
             <strong>
-              {name} · {state}
+              {name} · {state === "Idle" || state === "Calm" ? "Ready" : state}
             </strong>
             <p>{guide?.character ?? "Tempo’s metronome keeps a steady pace."}</p>
             <button
