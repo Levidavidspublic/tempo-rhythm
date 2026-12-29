@@ -71,5 +71,29 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">,
         ["task", "note", "project"].includes(item.kind) && (!matches || matches.has(key))
     )
   );
-  return { records, related };
+  // Breadth-first traversal over explicit links only. Shared labels can
+  // explain suggestions, but cannot stand in for a saved task or page.
+  function pathBetween(start: string, end: string) {
+    if (!records.has(start) || !records.has(end) || start === end) return [];
+    const queue = [start];
+    const parents = new Map<string, { key: string; reason: string }>();
+    for (const key of queue) {
+      for (const edge of links.get(key) ?? []) {
+        if (edge.key === start || parents.has(edge.key) || !records.has(edge.key)) continue;
+        parents.set(edge.key, { key, reason: edge.why });
+        if (edge.key === end) {
+          const steps = [];
+          for (let cursor = end; cursor !== start; ) {
+            const parent = parents.get(cursor)!;
+            steps.push({ item: records.get(cursor)!, reason: parent.reason });
+            cursor = parent.key;
+          }
+          return steps.reverse();
+        }
+        queue.push(edge.key);
+      }
+    }
+    return [];
+  }
+  return { records, related, pathBetween };
 }

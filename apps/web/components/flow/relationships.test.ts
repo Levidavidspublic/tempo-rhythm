@@ -157,3 +157,30 @@ test("keyword filtering cannot disambiguate duplicate titles or expose an exclud
   expect(view.records.size).toBe(2);
   expect(view.related("task:Read")).toEqual([]);
 });
+
+test("shortest path follows explicit links in either direction within the current results", () => {
+  const tasks = [task("Red fold", "[[Red plan]]")];
+  const notes = [
+    note("a", "Red plan", "[[Paper]] [[Red draft]]"),
+    note("b", "Paper"),
+    note("c", "Red end", "[[Paper]]\nNotebook: Flight"),
+    note("d", "Red draft", "[[Paper]]"),
+    note("e", "Red label", "Notebook: Flight"),
+  ];
+  const rows = { tasks, notes };
+  const { pathBetween } = relationships(rows);
+  expect(pathBetween("task:Red fold", "note:c").map(({ item, reason }) => [item.key, reason])).toEqual([
+    ["note:a", "References page"],
+    ["note:b", "Links to"],
+    ["note:c", "Linked from"],
+  ]);
+  expect(pathBetween("note:c", "task:Red fold").map(({ item }) => item.key)).toEqual([
+    "note:b", "note:a", "task:Red fold",
+  ]);
+  expect(pathBetween("note:c", "note:e")).toEqual([]);
+  expect(pathBetween("note:c", "note:c")).toEqual([]);
+  expect(relationships(rows, "Red").pathBetween("task:Red fold", "note:c")).toEqual([]);
+  const limited = relationships({ tasks, notes: notes.filter((n) => n._id !== "b") });
+  expect(limited.pathBetween("task:Red fold", "note:c")).toEqual([]);
+  expect(limited.pathBetween("note:b", "note:c")).toEqual([]);
+});
