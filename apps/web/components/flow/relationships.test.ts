@@ -251,3 +251,29 @@ test("smaller coach actions treat the first step as too big, never as completed"
   }, "smaller");
   expect(answer.firstStep).not.toBe("Open the task.");
 });
+
+test("actionable filters count only direct pages and open tasks still in this domain and search", () => {
+  const tasks = [
+    task("red fold", "[[Pattern]]"),
+    { ...task("red child"), parentTaskId: "red fold" },
+    { ...task("red paint"), projectId: "p" },
+    { ...task("red cut", "[[Red sketch]]"), status: "done" as const },
+  ];
+  const notes = [
+    note("a", "Pattern"),
+    note("b", "Red sketch", "[[Pattern]]"),
+    { ...note("p", "Red studio"), pageType: "project" as const },
+  ];
+  const all = relationships({ tasks, notes });
+  expect(all.starts("withPage").map((x) => x.title)).toEqual(["red fold", "red paint"]);
+  expect(all.starts("withoutPage").map((x) => x.title)).toEqual(["red child"]);
+  expect(all.starts("actionable").map((x) => x.title)).toEqual(["Pattern", "Red studio"]);
+  for (const index of [
+    relationships({ tasks, notes }, "Red"),
+    relationships({ tasks, notes: notes.slice(1) }),
+  ]) {
+    expect(index.starts("withPage").map((x) => x.title)).toEqual(["red paint"]);
+    expect(index.starts("withoutPage").map((x) => x.title)).toEqual(["red fold", "red child"]);
+    expect(index.starts("actionable").map((x) => x.title)).toEqual(["Red studio"]);
+  }
+});

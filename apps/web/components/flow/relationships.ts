@@ -7,6 +7,9 @@ export const startingFilters = {
   all: "All tasks and pages",
   open: "Open tasks",
   pages: "Pages and projects",
+  withPage: "Open tasks with a page",
+  withoutPage: "Open tasks without a page",
+  actionable: "Pages with open tasks",
   linked: "With saved links",
   isolated: "Without saved links",
 };
@@ -87,7 +90,18 @@ export function relationships({ tasks, notes }: Pick<Tables, "tasks" | "notes">,
       if (filter === "all") return true;
       if (filter === "open") return item.open;
       if (filter === "pages") return item.kind !== "task";
-      const linked = links.get(item.key)?.some((edge) => records.has(edge.key)) ?? false;
+      const edges = links.get(item.key) ?? [];
+      if (filter === "actionable")
+        return item.kind !== "task" && edges.some(({ key }) => records.get(key)?.open);
+      if (filter === "withPage" || filter === "withoutPage") {
+        if (!item.open) return false;
+        const hasPage = edges.some(({ key }) => {
+          const target = records.get(key);
+          return target && target.kind !== "task";
+        });
+        return hasPage === (filter === "withPage");
+      }
+      const linked = edges.some((edge) => records.has(edge.key));
       return filter === "linked" ? linked : !linked;
     });
   }
