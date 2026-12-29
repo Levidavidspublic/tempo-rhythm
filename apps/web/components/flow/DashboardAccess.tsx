@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { ArtifactEditor } from "./ArtifactEditor";
+import { libraryOn } from "./Artifacts";
+import { useRef, useState } from "react";
 import { callFlow } from "../../lib/insforge/flow/operations";
 import type { Saved } from "../../lib/dashboards/definition";
 import { accessWords as w, words } from "../../lib/dashboards/words";
@@ -8,7 +10,20 @@ type Access = {
   agents: { id: string; name: string }[];
   grants: { id: string; agent: string; board: string; lastUsed: number | null }[];
 };
-export function DashboardAccess({ board, boards }: { board?: Saved; boards: Saved[] }) {
+type Props = { board?: Saved; boards: Saved[]; onSaved: (row: Saved) => void };
+
+export function DashboardAccess(props: Props) {
+  const { board } = props;
+  return (
+    <>
+      {libraryOn && board && <ArtifactEditor key={board.id} board={board} onSaved={props.onSaved} />}
+      <AgentAccess {...props} />
+    </>
+  );
+}
+
+function AgentAccess({ board, boards }: Props) {
+  const panel = useRef<HTMLDetailsElement>(null);
   const [access, set] = useState<Access>();
   const [choice, choose] = useState("");
   const [busy, wait] = useState(false);
@@ -25,6 +40,7 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
     }
   }
   async function request(op: "access" | "issue" | "revoke", input = {}) {
+    if (busy) return;
     wait(true);
     say("");
     retry("");
@@ -34,9 +50,11 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
         op,
         input
       );
+      if (!panel.current?.open) return;
       set({ agents, grants });
       if (token) await copy(token);
     } catch {
+      set(undefined);
       say(w.failed);
     } finally {
       wait(false);
@@ -46,9 +64,20 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
   const agent = agents[choice] ? choice : access?.agents[0]?.id;
   return (
     <details
+      ref={panel}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
       onToggle={(e) => {
         if (e.currentTarget.open) void request("access");
-        else retry("");
+        else {
+          retry("");
+          set(undefined);
+          say("");
+        }
       }}
     >
       <summary>{w.title}</summary>
@@ -91,7 +120,7 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
             })}
           </>
         )}
-        <output>{notice}</output>
+        <output>{busy ? "Checking dashboard access…" : notice}</output>
         {uncopied && <Button onClick={() => copy(uncopied)}>{w.copy}</Button>}
         {notice === w.failed && <Button onClick={() => request("access")}>{words.retry}</Button>}
       </fieldset>

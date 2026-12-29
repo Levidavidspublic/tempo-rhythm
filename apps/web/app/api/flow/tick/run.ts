@@ -1,3 +1,4 @@
+import { enabled } from "@/lib/server/ops/crew";
 import { rpc, type Rpc } from "@/lib/server/ops/connect";
 import { executor } from "@/lib/server/ops/executor";
 import { jobsTick } from "@/lib/server/ops/flow/jobs";
@@ -25,7 +26,15 @@ export async function runTick(
     )
   );
   await cleanup;
-  return { ok: [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
+  let crewOk = true;
+  if (enabled()) {
+    try {
+      await db("crew_tick", {});
+    } catch {
+      crewOk = false;
+    }
+  }
+  return { ok: crewOk && [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
 }
 
 /** Tests can move the clock with {"now": ms}. That works only with the fake AI provider. */

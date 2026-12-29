@@ -174,6 +174,16 @@ export async function betaProxy(
   if (action)
     return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
 
+  // Match only the two crew task operations. The handler requires an agent
+  // bearer and verifies task membership, independently of browser sessions.
+  if (pathname.startsWith("/api/a2a/tasks/")) {
+    const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+    const task = /^\/api\/a2a\/tasks\/[\da-fA-F]{8}-[\da-fA-F]{4}-4[\da-fA-F]{3}-[89abAB][\da-fA-F]{3}-[\da-fA-F]{12}(:cancel)?$/.exec(pathname);
+    if (!crew || !task || method !== (task[1] ? "POST" : "GET") ||
+        headers.has("origin") || headers.has("cookie")) return closed();
+    return NextResponse.next();
+  }
+
   // No session here. The route checks the same secret again.
   if (pathname === TICK_PATH)
     return method === "POST" && cronAllowed(headers.get(CRON_HEADER))

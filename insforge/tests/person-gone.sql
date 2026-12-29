@@ -20,6 +20,10 @@ where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
   and c.relname not in ('executor_retired','executor_retired_undo')
   and not exists (select from person_links l where l.relation=c.oid and l.col=a.attname);
 
+insert into person_links(relation,col,action,width)
+select conrelid::regclass,'uid',confdeltype,cardinality(conkey) from pg_constraint
+where contype='f' and confrelid='public.crew_people'::regclass;
+
 -- These server-only revokes must survive even a successful cascade.
 create function pg_temp.check_direct_deletes(person uuid) returns void language plpgsql as $$
 declare
@@ -194,6 +198,13 @@ begin
       values(u,'sign-in',repeat('a',64),'fixture',1,1);
     insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
       values(u,repeat('a',64),'fixture1',2);
+    insert into public.crew_people(uid) values(u);
+    insert into public.crew_agents(uid,id,name,kind,delegate) values(u,u,'Fern','outside',false);
+    insert into public.crew_projects(uid,worker,brief,next_run) values(u,u,'{"project":"Garden"}',now());
+    insert into public.crew_tasks(uid,worker,path,brief,due) values(u,u,array[u],'{}',now());
+    insert into public.crew_events(uid,action) values(u,'offer');
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Garden","purpose":"Plan","layout":"stack","blocks":[{"kind":"number","source":"open","settings":{"limit":5}}]}',1,1);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;

@@ -1,3 +1,8 @@
+import { reason } from "../../lib/insforge/flow/contract";
+import { HelpFirst } from "./JobTeam";
+import { usePlannerText } from "./Pages";
+import { Artifact, Gallery, libraryOn } from "./Artifacts";
+import { views } from "../../lib/dashboards/definition";
 import { DashboardAccess } from "./DashboardAccess";
 import { accessWords } from "../../lib/dashboards/words";
 import { Label } from "../ui/label";
@@ -200,37 +205,66 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
   }
 }
 
-export function Board({ board, data }: { board: Dashboard; data: Data }) {
+export function Board({
+  board,
+  data,
+  preview = false,
+  failed = false,
+  offline = false,
+}: {
+  board: Dashboard;
+  data: Data;
+  preview?: boolean;
+  failed?: boolean;
+  offline?: boolean;
+}) {
   const { go } = useFlow();
   const first = board.blocks[0].source;
-  const visible = board.blocks.filter((b) => data[b.source].length || b.kind === "needs");
+  const visible = board.blocks.filter(
+    (b) => (libraryOn && b.settings.view) || data[b.source].length || b.kind === "needs"
+  );
   return (
     <div lang="en" className="dash-board">
       <h2 className="sr-only" aria-live="polite">
         {board.name}
       </h2>
-      {!board.blocks.some((b) => data[b.source].length) ? (
+      {!board.blocks.some((b) => (libraryOn && b.settings.view) || data[b.source].length) ? (
         <div>
-          <Button className="primary" onClick={() => go(screens[first])}>
+          <Button onClick={() => go(screens[first])}>
             {steps[first]}
           </Button>
         </div>
       ) : (
         <div className={"dash-layout " + board.layout}>
           {visible.map((block, i) => (
-            <div className="dash-block" data-kind={block.kind} key={i + block.source}>
+            <div
+              className="dash-block"
+              data-kind={block.kind}
+              key={i + block.source + (block.settings.view ?? "")}
+            >
               <h3>
-                {block.kind === "progress" && block.source === "week"
-                  ? gallery.weekProgress
-                  : block.kind === "progress" && block.source === "launch"
-                    ? gallery.launchProgress
-                    : block.kind === "checklist" && block.source === "late"
-                      ? gallery.lateTasks
-                      : block.kind === "chart" && block.source === "minutes"
-                        ? gallery.dailyFocus
-                        : labels[block.source]}
+                {libraryOn && block.settings.view
+                  ? views[block.settings.view][0]
+                  : block.kind === "progress" && block.source === "week"
+                    ? gallery.weekProgress
+                    : block.kind === "progress" && block.source === "launch"
+                      ? gallery.launchProgress
+                      : block.kind === "checklist" && block.source === "late"
+                        ? gallery.lateTasks
+                        : block.kind === "chart" && block.source === "minutes"
+                          ? gallery.dailyFocus
+                          : labels[block.source]}
               </h3>
-              {data[block.source].length ? (
+              {libraryOn && block.settings.view ? (
+                <Artifact
+                  preview={preview}
+                  view={block.settings.view}
+                  items={data[block.source]}
+                  state={
+                    offline ? "offline" : failed && !data[block.source].length ? "error" : "ready"
+                  }
+                />
+              ) : data[block.source].length ? (
                 <Contents block={block} items={data[block.source]} />
               ) : (
                 <p>{w.none}</p>
@@ -254,6 +288,7 @@ const choices = Object.entries(sources).flatMap(([kind, list]) =>
   )
 );
 function blockName(b: Block) {
+  if (libraryOn && b.settings.view) return views[b.settings.view][0];
   return kinds[b.kind] + " · " + labels[b.source];
 }
 type Edit = Draft & { saved?: Saved; proposal?: Pending };
@@ -270,6 +305,7 @@ function Editor({
   save: () => void;
   close: (reject: boolean) => void;
 }) {
+  const form = useId();
   const [choice, pick] = useState("0");
   const { current: d, past } = edit;
   const change = (fields: Partial<Dashboard>) =>
@@ -280,18 +316,25 @@ function Editor({
       {edit.proposal && (
         <legend>{edit.proposal.origin === "coach" ? w.suggested : w.external}</legend>
       )}
-      <Field
-        label={w.name}
-        value={d.name}
-        maxLength={60}
-        onChange={(e) => change({ name: e.target.value })}
-      />
-      <Field
-        label={w.purpose}
-        value={d.purpose}
-        maxLength={150}
-        onChange={(e) => change({ purpose: e.target.value })}
-      />
+      <HelpFirst>
+        <form id={form} className="grid gap-4" onSubmit={(event) => {
+          event.preventDefault();
+          if (valid && !busy) save();
+        }}>
+          <Field
+            name="goal" label={w.name}
+            value={d.name}
+            maxLength={60}
+            onChange={(e) => change({ name: e.target.value })}
+          />
+          <Field
+            name="doneWhen" label={w.purpose}
+            value={d.purpose}
+            maxLength={150}
+            onChange={(e) => change({ purpose: e.target.value })}
+          />
+        </form>
+      </HelpFirst>
       <Select
         label={w.layout}
         value={d.layout}
@@ -350,7 +393,7 @@ function Editor({
       {!valid && <p role="alert">{w.invalid}</p>}
       <div className="flex flex-wrap gap-2">
         {valid && (
-          <Button className="primary" onClick={save}>
+          <Button className="primary" type="submit" form={form}>
             {edit.proposal ? w.accept : w.save}
           </Button>
         )}
@@ -369,11 +412,56 @@ type Extra = Pick<Inputs, "calendar_events" | "flow_items" | "agents" | "approva
 const empty: Library = { boards: [], pending: [], artifacts: [] };
 export function Dashboards({ children }: { children: ReactNode }) {
   const { uid, client, rows, cal, day, prefs, mock } = useFlow();
+  const [browse, openGallery] = useState(false);
+  const [offline, disconnect] = useState(false);
+  useEffect(() => {
+    const change = () => disconnect(!navigator.onLine);
+    change();
+    window.addEventListener("online", change);
+    window.addEventListener("offline", change);
+    return () => {
+      window.removeEventListener("online", change);
+      window.removeEventListener("offline", change);
+    };
+  }, []);
   const [extra, loaded] = useState<Extra>();
   const [lib, library] = useState<Library>(empty);
-  const [selected, select] = useState("0");
-  const [edit, set] = useState<Edit>();
+  const draft = usePlannerText("dashboard", "", "", {
+    selected: "", name: "", purpose: "", layout: "", blocks: "", saved: "", proposal: "", requestId: "", attempted: "",
+  });
+  const [selected, select] = useState(draft.fields.selected || "0");
+  const [edit, showEdit] = useState<Edit | undefined>(() => {
+    const f = draft.fields;
+    if (!f.blocks) return;
+    try {
+      // The text may still be incomplete. Validate the structure separately.
+      const shape = checked({ name: "Draft", purpose: "Draft", layout: f.layout, blocks: JSON.parse(f.blocks) });
+      if (!shape) return;
+      const saved = f.saved ? JSON.parse(f.saved) : undefined;
+      const proposal = f.proposal ? JSON.parse(f.proposal) : undefined;
+      if (saved && !checked(saved.definition)) return;
+      if (proposal && !checked(proposal.definition)) return;
+      return { current: { ...shape, name: f.name, purpose: f.purpose }, past: [], saved, proposal };
+    } catch {
+      return;
+    }
+  });
+  function set(next?: Edit) {
+    if (!next) {
+      draft.clear();
+      reportSave("");
+    } else {
+      const { name, purpose, layout, blocks } = next.current;
+      draft.change({
+        selected, name, purpose, layout, blocks: JSON.stringify(blocks),
+        saved: next.saved ? JSON.stringify(next.saved) : "",
+        proposal: next.proposal ? JSON.stringify(next.proposal) : "",
+      });
+    }
+    showEdit(next);
+  }
   const [busy, wait] = useState(false);
+  const [saveError, reportSave] = useState("");
   const [error, warn] = useState(false);
   const [rev, refresh] = useState(0);
   const [undo, remember] = useState<{ op: "delete" | "restore" | "undo"; row: Saved }>();
@@ -422,26 +510,55 @@ export function Dashboards({ children }: { children: ReactNode }) {
   const [count, resize] = useState(1);
   useEffect(() => {
     const node = strip.current;
-    if (!node || !extra || edit) return;
+    if (!node || !extra || edit || browse) return;
     const observer = new ResizeObserver(([entry]) =>
       resize(Math.min(3, Math.max(1, Math.floor(entry.contentRect.width / 270))))
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [extra, edit]);
+  }, [extra, edit, browse]);
   const start = Math.min(Math.floor(index / count) * count, choices.length - count);
   function turn(by: number) {
     select(choices[(index + by + choices.length) % choices.length].id);
   }
   async function act(work: () => Promise<void>) {
     wait(true);
+    reportSave("");
     warn(false);
     try {
       await work();
-    } catch {
-      warn(true);
+    } catch (failure) {
+      const code = reason(failure);
+      if (!edit) warn(true);
+      else if (code === "stale" || code === "conflict" || code === "missing")
+        reportSave("Dashboard not saved. The saved version changed. Copy your draft before reopening it.");
+      else if (code === "validation")
+        reportSave("Dashboard not saved. Check the name, purpose and blocks.");
+      else if (code === "forbidden" || code === "session" || code === "approval")
+        reportSave("Dashboard not saved. Check your sign-in and access.");
+      else reportSave("Couldn’t confirm the dashboard save. Check your connection. Your draft is still here.");
     } finally {
       wait(false);
+    }
+  }
+  async function createCopy(definition: Dashboard): Promise<Saved> {
+    // Keep one identity through edits and reloads. A changed retry can conflict
+    // only with a committed copy, so confirm that exact receipt before updating.
+    const requestId = draft.fields.requestId || crypto.randomUUID();
+    const attempted = draft.fields.attempted || JSON.stringify(definition);
+    draft.change({ requestId, attempted });
+    try {
+      return await callFlow<Saved>("dashboards", "save", { definition, requestId });
+    } catch (failure) {
+      if (reason(failure) !== "stale" || attempted === JSON.stringify(definition)) throw failure;
+      const original = checked(JSON.parse(attempted));
+      if (!original) throw failure;
+      const receipt = await callFlow<Saved>("dashboards", "save", { definition: original, requestId });
+      if (!receipt.id || receipt.version !== 1 ||
+          JSON.stringify(checked(receipt.definition)) !== JSON.stringify(original)) throw failure;
+      return callFlow<Saved>("dashboards", "save", {
+        id: receipt.id, version: receipt.version, definition,
+      });
     }
   }
   function write(
@@ -465,7 +582,9 @@ export function Dashboards({ children }: { children: ReactNode }) {
             version: (old?.version ?? 0) + 1,
             definition: op === "undo" && old ? old.definition : definition,
           }
-        : await callFlow<Saved>("dashboards", op, args);
+        : op === "save" && !old
+          ? await createCopy(definition)
+          : await callFlow<Saved>("dashboards", op, args);
       const boards = lib.boards.filter((b) => b.id !== row.id);
       if (op !== "delete") boards.unshift(row);
       library({ ...lib, boards, pending: lib.pending.filter((p) => p.id !== edit?.proposal?.id) });
@@ -495,8 +614,27 @@ export function Dashboards({ children }: { children: ReactNode }) {
       set(undefined);
     });
   }
+  if (libraryOn && browse)
+    return (
+      <div className="dashboards" lang="en">
+        <Gallery
+          name={current.name}
+          full={current.blocks.length >= 12}
+          close={() => openGallery(false)}
+          add={(block) => {
+            const base = saved ? current : { ...current, name: w.copied(current.name) };
+            set({
+              ...revise({ current: base, past: [] }, { ...base, blocks: [...base.blocks, block] }),
+              saved,
+            });
+            openGallery(false);
+          }}
+        />
+      </div>
+    );
   return (
     <div className="dashboards" lang="en">
+      {saveError && <div role="alert">{saveError}</div>}
       {error && (
         <div role="alert">
           {w.error} <Button onClick={() => refresh((n) => n + 1)}>{w.retry}</Button>
@@ -533,6 +671,7 @@ export function Dashboards({ children }: { children: ReactNode }) {
                 ))}
               </div>
               <div className="dash-tools">
+                {libraryOn && <Button onClick={() => openGallery(true)}>Artifact gallery</Button>}
                 <Button
                   className="primary"
                   onClick={() =>
@@ -606,6 +745,10 @@ export function Dashboards({ children }: { children: ReactNode }) {
             />
           )}
           <Board
+            key={selected}
+            preview={!!edit}
+            failed={error}
+            offline={offline}
             board={edit?.current ?? current}
             data={collect(
               {
@@ -627,8 +770,21 @@ export function Dashboards({ children }: { children: ReactNode }) {
           />
         </>
       )}
-      {!mock && !edit && <DashboardAccess key={selected} board={saved} boards={lib.boards} />}
-      <details>
+      {!mock && !edit && (
+        <DashboardAccess
+          key={selected}
+          board={saved}
+          boards={lib.boards}
+          onSaved={(row) => {
+            library((last) => ({
+              ...last,
+              boards: last.boards.map((b) => b.id === row.id && b.version < row.version ? row : b),
+            }));
+            remember((last) => last?.row.id === row.id ? undefined : last);
+          }}
+        />
+      )}
+      <details open>
         <summary>{w.stats}</summary>
         {children}
       </details>
