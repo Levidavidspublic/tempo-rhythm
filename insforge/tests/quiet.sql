@@ -45,6 +45,19 @@ begin
  assert public.flow_quiet(b,'quiet_summary',jsonb_build_object('owner',a,'start',ms,'end',ms+1))->>'error'='forbidden';
  assert public.reach_person(a,ms+91860000)='[]'::jsonb;
  assert not exists(select from public.coach_outreach where user_id=a and kind='job' and sent_at<>ms+91800000);
+ -- Tuesday 07:59 in New York. Only the owner with an 08:00 edge still has Monday.
+ execute replace(pg_get_functiondef('public.flow_habits(uuid,text,jsonb)'::regprocedure),
+    'statement_timestamp()', $clock$timestamptz '2026-03-10 11:59:00+00'$clock$);
+ x:='{"browserZone":"America/New_York"}';
+ assert public.flow_habits(a,'list',x)->>'day'='2026-03-09';
+ assert public.flow_habits(b,'list',x)->>'day'='2026-03-10';
+ insert into public.habits(id,user_id,name,cadence,created_at,updated_at) values(gen_random_uuid(),a,'Water','daily',1,1);
+ perform public.flow_habits(a,'add',x || jsonb_build_object('id',(select id from public.habits where user_id=a),
+   'version',1,'request',gen_random_uuid(),'date','2026-03-09','today',true));
+ assert exists(select from public.habit_check_ins where user_id=a and local_date='2026-03-09');
+ execute replace(pg_get_functiondef('public.flow_habits(uuid,text,jsonb)'::regprocedure),
+    '11:59:00+00','12:00:00+00');
+ assert public.flow_habits(a,'list',x)->>'day'='2026-03-10';
  -- Exercise the real slot finder and its pending cards across the work stop.
  execute replace(pg_get_functiondef('public.flow_today(uuid,text,jsonb)'::regprocedure),
     'clock_timestamp()', $clock$timestamptz '2026-03-13 19:28:00+00'$clock$);

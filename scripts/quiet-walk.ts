@@ -65,6 +65,8 @@ try {
           css +
           readFileSync("apps/web/components/flow/areas/quiet.css", "utf8"),
       });
+      // Seed the fixture’s planned tasks on Monday.
+      await page.clock.setFixedTime(new Date("2026-03-09T15:00Z"));
       await page.addScriptTag({ content: result.stdout.toString() });
       await page.waitForFunction(() => window.reviewFixture);
       await page.clock.setFixedTime(new Date("2026-03-06T15:00Z"));
@@ -189,6 +191,11 @@ try {
       await page.evaluate(() => window.reviewFixture.open("/today"));
       await expect(button("Quiet times")).toBeVisible();
       const available = await button("Water Did it").isVisible();
+      await page.clock.setFixedTime(new Date("2026-03-09T15:00Z"));
+      await page.waitForTimeout(15100);
+      await button("Water Did it").click();
+      await expect(button("Water Undo")).toBeVisible();
+      await expect(page.locator(".today-three")).toContainText("One");
       await page.clock.setFixedTime(new Date("2026-03-10T11:59Z"));
       await page.waitForTimeout(15100);
       await page.evaluate(() => window.reviewFixture.open("/calendar"));
@@ -201,6 +208,14 @@ try {
       expect(history).toMatch(/^1 of/);
       expect(available).toBe(true);
       expect(heading.join(" ")).toContain("9 Mar");
+      const tasks = await page.locator(".today-three").innerText();
+      await input("Quick add").fill("Keep this draft");
+      await page.evaluate(() => window.reviewFixture.open("/habits"));
+      await expect(page.getByRole("tab", { name: "Progress" })).toBeVisible();
+      const mondayTick = await button("Water Undo").isVisible();
+      console.log({ tasks, mondayTick });
+      expect(mondayTick).toBe(true);
+      expect(tasks).toContain("One");
       shownDates.push(date);
       await page.evaluate(() => window.reviewFixture.open("/plan"));
       await expect(input("Date")).toHaveValue("2026-03-09");
@@ -209,6 +224,10 @@ try {
       await expect(button("Quiet times")).toBeVisible();
       await page.evaluate(() => window.reviewFixture.open("/plan"));
       await expect(input("Date")).toHaveValue("2026-03-10");
+      await page.evaluate(() => window.reviewFixture.open("/today"));
+      await expect(page.locator("time.display")).toHaveAttribute("datetime", "2026-03-10");
+      await expect(input("Quick add")).toHaveValue("Keep this draft");
+      await expect(button("Water Did it")).toBeVisible();
       expect(errors).toEqual([]);
       console.log(width, "Today at 07:59", date);
     } catch (e) {
