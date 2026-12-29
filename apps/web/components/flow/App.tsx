@@ -28,6 +28,7 @@ import { watchTyped } from "@/lib/self/draft";
 import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
+import { hasPrivateDraft } from "./Life";
 import { Drafts, openDrafts } from "./Pages";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
@@ -52,7 +53,7 @@ type Props = {
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
-  if (drafts.focus || drafts.capture) return true;
+  if (drafts.focus || drafts.capture || hasPrivateDraft(drafts)) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
 }
 

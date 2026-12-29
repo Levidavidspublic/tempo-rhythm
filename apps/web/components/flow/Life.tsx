@@ -538,6 +538,12 @@ function counts(entries: PrivateEntry[], month: string) {
 // No private text in URL, navigation state, app drafts, or browser storage.
 const pending = new WeakMap<object, PrivateEntry>();
 
+const saving = new WeakMap<object, Promise<void>>();
+
+export function hasPrivateDraft(scope: object) {
+  return pending.has(scope);
+}
+
 function PrivatePlace() {
   const { day, uid, client, mock } = useFlow();
   const drafts = useContext(Drafts);
@@ -596,7 +602,8 @@ function PrivatePlace() {
 
   function save() {
     if (!edit || !edit.day || edit.day > day) return say("Choose today or an earlier date.");
-    void work(async () => {
+    if (busy) return;
+    const task = work(async () => {
       const { entry } = await request("save", edit);
       if (pending.get(scope) === edit) pending.delete(scope);
       list((old) => [entry, ...old.filter((e) => e.id !== edit.id)]);
@@ -605,6 +612,8 @@ function PrivatePlace() {
       mark(false);
       say("Saved.");
     });
+    saving.set(scope, task);
+    void task.finally(() => saving.delete(scope));
   }
 
   function cover() {
@@ -612,12 +621,12 @@ function PrivatePlace() {
     show(false);
     ask(undefined);
     offer([]);
-    list([]);
+    // A quick reopen must keep the whole list until the write completes.
+    if (!busy && !dirty) list([]);
     choose([]);
     say("");
     if (dirty && !busy) save();
     else if (!dirty) set(undefined);
-    trigger.current?.focus();
   }
 
   useEffect(() => {
@@ -684,11 +693,12 @@ function PrivatePlace() {
       </p>
     );
   }
-  const text = open && edit && [edit.title, edit.body, edit.tags].join("\n");
   if (mock) return null;
   const visible = entries
     .filter((e) => e.kind === "page" || e.day.startsWith(month))
     .sort((a, b) => b.day.localeCompare(a.day));
+  const words = (e: PrivateEntry) => [e.title, e.body, e.tags].join("\n");
+  const text = open && (edit ? words(edit) : visible.map(words).find((value) => crisis(value)));
   return (
     <>
       <div className="line">
@@ -699,6 +709,13 @@ function PrivatePlace() {
             show(true);
             if (!busy)
               void work(async () => {
+                // A save can outlive the tracking screen. Wait for its revision.
+                await saving.get(scope);
+                const draft = pending.get(scope);
+                set(draft);
+                mark(!!draft);
+                if (draft && (!draft.day || draft.day > day)) say("Choose today or an earlier date.");
+                else if (draft) say("Something is not saved yet.");
                 list([]);
                 const data = await request("open");
                 list(data.entries);
@@ -707,6 +724,7 @@ function PrivatePlace() {
         >
           Private pages and log
         </Button>
+        {!open && dirty && <p role="status">Something is not saved yet.</p>}
       </div>
       {open && (
         <Dialog
@@ -717,6 +735,10 @@ function PrivatePlace() {
         >
           <DialogContent
             showCloseButton={false}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              trigger.current?.focus();
+            }}
             aria-describedby={undefined}
             onInteractOutside={(e) => e.preventDefault()}
             className="data-[state=open]:animate-none overflow-hidden grid-rows-[auto_minmax(0,1fr)] text-lg [&_*]:text-lg! [overflow-wrap:anywhere]"
@@ -853,7 +875,7 @@ function PrivatePlace() {
                     </Button>
                     <Button onClick={() => start("page")}>New private page</Button>
                     <details>
-                      <summary>Make a saved page or journal entry private</summary>
+                      <summary className="min-h-11">Make a saved page or journal entry private</summary>
                       <p>
                         Save your edits first. Linked pages can’t move. Copies already shared stay
                         shared.
@@ -906,7 +928,7 @@ function PrivatePlace() {
                       onChange={(e) => view(e.target.value)}
                     />
                     <details>
-                      <summary>Compare months</summary>
+                      <summary className="min-h-11">Compare months</summary>
                       <Field
                         label="Compare with"
                         type="month"
