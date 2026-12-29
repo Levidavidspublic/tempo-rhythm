@@ -64,7 +64,8 @@ export async function paintedContrast(page: Page) {
     async ({ at, pictures }) => {
       const [full, bare] = await Promise.all(
         pictures.map(async (data) => {
-          const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+          // Chromium decodes directly into bytes without a JS callback per PNG byte.
+          const bytes = (Uint8Array as typeof Uint8Array & { fromBase64(s: string): Uint8Array<ArrayBuffer> }).fromBase64(data);
           const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
           const paint = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true });
           if (!paint) throw new Error("no canvas");
@@ -81,25 +82,34 @@ export async function paintedContrast(page: Page) {
         }, 0);
       return at.map((line) => {
         const strokes: { letter: number; ground: number }[] = [];
-        const changed = (x: number, y: number) => {
-          const i = (y * full.width + x) * 4;
-          return [0, 1, 2].reduce((n, c) => n + Math.abs((full.data[i + c] ?? 0) - (bare.data[i + c] ?? 0)), 0);
-        };
         const [left, right] = [Math.ceil(line.x * scale) + 1, Math.floor((line.x + line.w) * scale) - 1];
         const [top, bottom] = [Math.ceil(line.y * scale) + 1, Math.floor((line.y + line.h) * scale) - 1];
+        // Cache RGB differences including the one-pixel border used by the stroke test.
+        const stride = right - left + 2;
+        const delta = new Uint16Array(stride * Math.max(0, bottom - top + 2));
+        const index = (x: number, y: number) => (y - top + 1) * stride + x - left + 1;
         let most = 0;
-        for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) most = Math.max(most, changed(x, y));
+        for (let y = top - 1; y <= bottom; y++)
+          for (let x = left - 1; x <= right; x++) {
+            const i = (y * full.width + x) * 4;
+            let change = 0;
+            for (let c = 0; c < 3; c++) change += Math.abs((full.data[i + c] ?? 0) - (bare.data[i + c] ?? 0));
+            delta[index(x, y)] = change;
+            if (x >= left && x < right && y >= top && y < bottom) most = Math.max(most, change);
+          }
+        const offsets = [0, 1, -1, stride, -stride];
         for (let y = top; y < bottom; y++)
           for (let x = left; x < right; x++) {
             // The heart of a stroke, not its soft edge.
-            if ([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a = 0, b = 0]) => changed(x + a, y + b) < most * 0.6)) continue;
+            const pixel = index(x, y);
+            if (offsets.some((offset) => (delta[pixel + offset] ?? 0) < most * 0.6)) continue;
             const i = (y * full.width + x) * 4;
             strokes.push({ letter: light(full.data, i), ground: light(bare.data, i) });
           }
         const thin = strokes.length === 0;
         for (let y = top; thin && most > 0 && y < bottom; y++)
           for (let x = left; x < right; x++) {
-            if (changed(x, y) < most * 0.9) continue;
+            if ((delta[index(x, y)] ?? 0) < most * 0.9) continue;
             const i = (y * full.width + x) * 4;
             strokes.push({ letter: light(full.data, i), ground: light(bare.data, i) });
           }
