@@ -154,7 +154,9 @@ try {
     const note = field("Remember this");
     const step = field("My next step");
     const checkHelp = async (where: string) => {
-      if (await alert.count() !== 1 || !(await alert.isVisible())) failures.push(where);
+      const box = await alert.first().boundingBox({ timeout: 500 }).catch(() => null);
+      if (await alert.count() !== 1 || !box || box.y < 0 || box.y + box.height > page.viewportSize()!.height)
+        failures.push(where);
       if (await page.locator(".beside :is(button, .beside-face, .beside-clock):visible").count())
         failures.push(where + " still offers actions or a timer");
     };
@@ -186,11 +188,25 @@ try {
     assert.deepEqual(failures, []);
     assert.equal(await step.inputValue(), "I want to die");
     assert.equal(await note.inputValue(), "Page nine");
+    await picture("help");
+    await step.fill("");
+    assert(await step.isVisible(), "Keep the field available while replacing the draft");
     await step.fill("I want to die laughing");
     await button("Close").click();
     await button("Save to my day").click();
     await page.getByText("Saved in your journal").waitFor();
     assert.match((await journal())!, /Step: I want to die laughing\nNote: Page nine\n\nRead a page/);
+    await button("Undo").click();
+    await step.fill("Read once more");
+    await note.fill("I swallowed");
+    await result.fill("");
+    await button("Go back").click();
+    await page.clock.fastForward(26 * 60000);
+    await result.fill("all my pills");
+    await checkHelp("timer wrap-up");
+    assert.deepEqual(failures, []);
+    await note.fill("Page ten");
+    assert(await button("Save to my day").isVisible());
     await page.close();
     console.log("PASS", width);
   }

@@ -39,6 +39,15 @@ function clock(ms: number) {
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
 
+function PendingFields({ draft }: { draft: ReturnType<typeof usePlannerText> }) {
+  // Keep the input mounted even when someone clears it to type a replacement.
+  const [initial] = useState(draft.fields);
+  return <>
+    {initial.smaller && <label>My next step<input dir="auto" maxLength={240} {...draft.field("smaller")} /></label>}
+    {initial.note && <label>Remember this<input dir="auto" maxLength={240} {...draft.field("note")} /></label>}
+  </>;
+}
+
 export default function Focus({ face: Face = Metronome, sound = softAir }: Ports) {
   const { rows, cal, client, uid, mock, create, update, run, focus, setFocus } = useFlow();
   const [saved, save] = useState<Saved | undefined>(() => {
@@ -57,22 +66,39 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   const [every, pace] = useState(10);
   const draft = usePlannerText("beside:" + (saved?.note._id ?? "new"), "", "", { smaller: "", note: "", result: "" });
   const { smaller, note: memo, result } = draft.fields;
-  const [mode, show] = useState<"normal" | "smaller" | "stop" | "return" | "note">(
-    memo ? "note" : smaller ? "smaller" : result ? "stop" : "normal"
-  );
-  const [attempt, renew] = useState(uuid);
   const current = saved?.session;
+  const gate = useHelpGate();
+
+  function withDrafts(session: Session) {
+    return {
+      ...session,
+      steps: smaller ? [...session.steps, smaller] : session.steps,
+      notes: memo ? [...session.notes, memo] : session.notes,
+    };
+  }
+
+  function readSession(session: Session, text: string) {
+    return gate.read(text, [], [session.goal, ...session.steps, ...session.notes].join("\n"));
+  }
+
+  const [mode, show] = useState<"normal" | "smaller" | "stop" | "return" | "note">(() => {
+    // Reopen all contributing fields together if the first draft would hide help.
+    if (current && [memo, smaller, result].filter(Boolean).length > 1 &&
+        readSession(withDrafts(current), result)) return "stop";
+    return memo ? "note" : smaller ? "smaller" : result ? "stop" : "normal";
+  });
+  const [attempt, renew] = useState(uuid);
   const completed = useRef("");
   const now = useNow(!!current && !finished);
-  const gate = useHelpGate();
   const editing = mode === "smaller" || mode === "note";
-  const text = mode === "note" ? memo : mode === "smaller" ? smaller : current ? result : step;
-  const warning = gate.read(text, [], current
-    ? [current.goal, ...current.steps, ...current.notes].join("\n") : goal);
   const conflict = focus && focus.startedAt !== current?.timer.startedAt;
   const live = current && focus && !conflict ? { ...current, timer: focus } : current;
   const timing = live && phase(live, elapsed(live.timer, now));
   const ending = (timing?.state === "end" && !editing) || mode === "stop";
+  const text = mode === "note" ? memo : mode === "smaller" ? smaller : result;
+  const warning = current
+    ? readSession(ending ? withDrafts(current) : current, text)
+    : gate.read(step, [], goal);
   const checking = timing?.state === "check";
   const paused = timing?.state === "break";
   const stage = finished ? "saved" : ending ? "end" : mode !== "normal" ? mode : timing?.state ?? "start";
@@ -103,11 +129,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     if (!saved || warning || conflict) return;
     const { note } = saved;
     const done = action === "done";
-    const body = done ? entry({
-      ...next,
-      steps: smaller ? [...next.steps, smaller] : next.steps,
-      notes: memo ? [...next.notes, memo] : next.notes,
-    }, result) : entry(next);
+    const body = done ? entry(withDrafts(next), result) : entry(next);
     run(async () => {
       const latest = (await client.list(uid, "notes")).find(n => n._id === note._id);
       if (!latest || latest.title !== note.title || latest.body !== note.body) return fail("stale");
@@ -174,16 +196,15 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     const still = live.quiet || paused || ending || !!warning;
     return <>
       <Face still={still} looking={checking} />
-      <p dir="auto">{live.goal}</p>
+      {!warning && <p dir="auto">{live.goal}</p>}
       <strong className="beside-clock" role="timer" dir="ltr">{clock(timing.remaining)}</strong>
       <h2 ref={heading} tabIndex={-1} aria-live="polite" dir="auto">
         {ending ? "Time to wrap up" : mode === "return" ? "Welcome back" : mode === "smaller" ? "One smaller step" : mode === "note" ? "A note for later" : message}
       </h2>
-      {(mode === "return" || ending || checking || paused) && <p dir="auto">{last}</p>}
-      {lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
+      {!warning && (mode === "return" || ending || checking || paused) && <p dir="auto">{last}</p>}
+      {!warning && lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
       {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim()) write(live, "done"); }}>
-        {smaller && <p dir="auto">Step: {smaller}</p>}
-        {memo && <p dir="auto">Note: {memo}</p>}
+        <PendingFields draft={draft} />
         <label>What I did<input required dir="auto" maxLength={500} {...draft.field("result")} /></label>
         <Button type="submit" className="primary">Save to my day</Button>
         {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
