@@ -748,6 +748,11 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
 		await expect(page.locator(".tf [role=alert]")).toHaveCount(0);
 	}
+	async function pauseGuide() {
+		const guide = page.locator("[data-welcome] dialog");
+		await guide.getByRole("button", { name: "Later", exact: true }).click();
+		await expect(guide).toBeHidden();
+	}
 	async function flow(path: string) {
 		await open(path);
 		await ready();
@@ -783,6 +788,12 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			await submit(page, await request(page, tester));
 			await firstUse(page);
 			await ready();
+			// A second person on this browser can have their own unpaused first visit.
+			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && await page.locator(".tf[data-screen=today]").count()) {
+				const guide = page.locator("[data-welcome] dialog");
+				await guide.waitFor({ state: "attached" });
+				if (await guide.locator("#welcome-title").count()) await pauseGuide();
+			}
 		},
 		flow,
 		navigate,
@@ -916,11 +927,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			await page.locator(".tf input[name=name]").fill("Walk");
 			await button("Start my day").click();
 			await page.locator("[data-screen=today] .content > fieldset").waitFor();
-			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1") {
-				const guide = page.locator("[data-welcome] dialog");
-				await guide.getByRole("button", { name: "Later", exact: true }).click();
-				await expect(guide).toBeHidden();
-			}
+			if (env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1") await pauseGuide();
 		},
 		"login",
 	);
