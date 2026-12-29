@@ -98,3 +98,22 @@ daily.push({
     assert(!JSON.stringify(coach.context).includes("Studio 3"));
   },
 });
+
+daily.push({
+  name: "completed task opens from its dated summary",
+  async run({ flow, rows, user, page, button }) {
+    await flow("tasks");
+    const checkbox = page.getByRole("checkbox", { name: "Studio 1", exact: true });
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
+    await expect.poll(async () => (await rows`select status from tasks where user_id=${user.id} and title='Studio 1'`)[0].status).toBe("done");
+    await flow("tasks");
+    await button("Catch me up").click();
+    const link = page.getByRole("link", { name: "Studio 1" });
+    if (!await link.isVisible()) await page.getByText("More steps").click();
+    await expect(link.locator("..")).toContainText(/Done .*\d\d:\d\d/);
+    await inspect(page, "summary");
+    await link.click();
+    await expect(page.getByRole("dialog").locator('input[name="title"]')).toHaveValue("Studio 1");
+  },
+});
