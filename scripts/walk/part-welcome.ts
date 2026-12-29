@@ -51,6 +51,18 @@ try {
         : route.abort());
     await page.goto("http://localhost/today");
     await page.addStyleTag({content:css});
+    await page.addScriptTag({content:`
+      const getStored = Storage.prototype.getItem;
+      Storage.prototype.getItem = function(key) {
+        const value = getStored.call(this, key);
+        if (value === null && key.startsWith("tempo:welcome:")) {
+          document.body.dataset.restored = "attempted";
+          if (innerWidth === 390) throw new Error("storage blocked");
+          return "{";
+        }
+        return value;
+      };
+    `});
     await page.addScriptTag({content:js});
     await page.waitForFunction(() => window.reviewFixture);
     const open = (path: string) => page.evaluate(path => window.reviewFixture.open(path), path);
@@ -64,6 +76,8 @@ try {
     };
     await expect(dialog).toBeVisible();
     expect(await dialog.getByRole("heading").evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(28);
+    await expect(page.locator("body")).toHaveAttribute("data-restored", "attempted");
+    await expect(dialog).toContainText("This browser can’t keep your place.");
     await picture("start");
     await click("Try an example day");
     await dialog.getByRole("checkbox").first().check();

@@ -690,3 +690,13 @@ test("a day plan keeps its original time zone when preferences change", async ()
     "validation"
   );
 });
+
+test("a checklist update cannot replace a newer task after the read", async () => {
+  const { api, state, calls } = fixture();
+  const checklist = [{ id: "step", text: "Open", completed: false }];
+  state.write = ({ filters }) => ok(filters.updated_at === "2" ? [] : [{ user_id: uid, id: key }]);
+  await failure(api.update(uid, "tasks", key, { checklist }, 2), "stale");
+  expect(calls.find(c => c.method === "update")?.filters).toEqual({
+    user_id: uid, id: key, deleted_at: null, updated_at: "2",
+  });
+});

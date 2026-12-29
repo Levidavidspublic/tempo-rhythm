@@ -19,7 +19,7 @@ function id(value: unknown) {
 }
 
 // Only opaque pointers and fixed choices. Drafts belong to the planner.
-export function decode(raw: string | null): Progress {
+export function decode(raw: string | null, damaged?: () => void): Progress {
   try {
     const p = JSON.parse(raw ?? "null");
     if (p && stages.includes(p.stage)) {
@@ -35,6 +35,7 @@ export function decode(raw: string | null): Progress {
       };
     }
   } catch { /* Start again if browser data was damaged. */ }
+  if (raw !== null) damaged?.();
   return { stage: "voice" };
 }
 

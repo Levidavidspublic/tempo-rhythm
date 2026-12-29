@@ -57,17 +57,22 @@ export default function Welcome({ requested, busy, flow }: {
 }) {
   const { useFlow, usePlannerText, Help, HelpFirst, useHelpGate, Button,
     addTask, liveStore, readTask, settleQuickAdd, isPractice, fail, uuid } = flow;
-  const { uid, screen, rows, day, device, toggle, create, update, run, client, failure, go, mock, refreshAccount } = useFlow();
+  const { uid, screen, rows, day, device, toggle, create, run, client, failure, go, mock, refreshAccount } = useFlow();
   const storage = key(uid);
-  const [progress, set] = useState<Progress>(() => {
-    try { return decode(localStorage.getItem(storage)); }
-    catch { return { stage: "voice" }; }
+  const [initial] = useState(() => {
+    let damaged = false;
+    try {
+      const raw = typeof window === "undefined" ? null : localStorage.getItem(storage);
+      const progress = decode(raw, () => { damaged = true; });
+      return { progress, damaged };
+    } catch { return { progress: decode(null), damaged: true }; }
   });
+  const [progress, set] = useState(initial.progress);
   const { stage, direct, sound } = progress;
   const [panel, show] = useState<Panel>(requested ? "menu" :
     progress.paused || stage === "done" || screen !== "today" ? "closed" : "guide");
   const [previous, remember] = useState<Panel>("guide");
-  const [temporary, warn] = useState(false);
+  const [temporary, warn] = useState(initial.damaged);
   const [index, point] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
@@ -159,10 +164,14 @@ export default function Welcome({ requested, busy, flow }: {
       ...(stage === "sound" && { sound: second }) });
   }
 
-  async function checklist() {
+  type Steps = NonNullable<NonNullable<typeof task>["checklist"]>;
+  async function changeSteps(change: (steps: Steps) => Steps) {
     const latest = (await client.list(uid, "tasks")).find(row => row._id === task?._id);
     if (!latest || latest.updatedAt !== task?.updatedAt) return fail("stale");
-    return latest.checklist ?? [];
+    // The persistent client checks the version on the UPDATE itself.
+    const write: (...args: [...Parameters<typeof client.update<"tasks">>, number]) => Promise<string> =
+      client.update;
+    return write(uid, "tasks", latest._id, { checklist: change(latest.checklist ?? []) }, latest.updatedAt);
   }
 
   function submit() {
@@ -186,17 +195,13 @@ export default function Welcome({ requested, busy, flow }: {
         save({ task: send.id, step: undefined, stage: "step" });
       });
     } else if (task) {
-      run(async () => update("tasks", task._id, {
-        checklist: [...await checklist(), { id, text, completed: false }],
-      }), () => { action.clear(); save({ step: id, stage: "try" }); });
+      run(() => changeSteps(steps => [...steps, { id, text, completed: false }]), () => { action.clear(); save({ step: id, stage: "try" }); });
     }
   }
 
   function tick(completed: boolean) {
     if (!task || !step) return;
-    run(async () => update("tasks", task._id, {
-      checklist: (await checklist()).map(s => s.id === step.id ? { ...s, completed } : s),
-    }), () => {
+    run(() => changeSteps(steps => steps.map(s => s.id === step.id ? { ...s, completed } : s)), () => {
       if (completed && sound) chime();
       save({ stage: completed ? "done" : "try" });
     });

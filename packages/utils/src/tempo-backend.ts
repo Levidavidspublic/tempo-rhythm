@@ -603,7 +603,7 @@ export function createTempoBackend(client: TempoClient) {
     if (!given.every(([name, value]) => same(row[name], value))) fail("conflict");
     return key;
   }
-  async function save(uid: string, table: Writable, input: unknown, key?: string) {
+  async function save(uid: string, table: Writable, input: unknown, key?: string, version?: number) {
     if (!Object.hasOwn(writable, table) || (key !== undefined && table === "focus_blocks"))
       fail("validation");
     const schema = writable[table];
@@ -624,11 +624,16 @@ export function createTempoBackend(client: TempoClient) {
     }
     if ((patch && !Object.keys(fields).length) || !checkFields(table, data, patch))
       fail("validation");
+    if (version !== undefined) {
+      if (!patch || table !== "tasks" || !Array.isArray(fields.checklist) || Object.keys(fields).length !== 1)
+        fail("validation");
+      parse(ms, version);
+    }
     const ticket = epoch;
     await authorize(uid, table, ticket);
     const values = { ...fields };
     if (table !== "user_preferences") {
-      values.updated_at = Date.now();
+      values.updated_at = version === undefined ? Date.now() : Math.max(Date.now(), version + 1);
       if (!patch) values.created_at = values.updated_at;
     }
     if (table === "tasks" && fields.status !== undefined) {
@@ -656,10 +661,10 @@ export function createTempoBackend(client: TempoClient) {
         }
         result = await request(() => {
           const builder = from(table);
-          const query =
-            key === undefined
-              ? builder.insert({ ...values, user_id: uid, ...(expected ? { id: expected } : {}) })
-              : builder.update(values).eq("user_id", uid).eq("id", key).is("deleted_at", null);
+          if (key === undefined)
+            return builder.insert({ ...values, user_id: uid, ...(expected ? { id: expected } : {}) }).select("id,user_id");
+          let query = builder.update(values).eq("user_id", uid).eq("id", key).is("deleted_at", null);
+          if (version !== undefined) query = query.eq("updated_at", String(version));
           return query.select("id,user_id");
         }, "write");
       } catch (error) {
@@ -667,7 +672,7 @@ export function createTempoBackend(client: TempoClient) {
           return reconcile(uid, table, fields, expected);
         throw error;
       }
-      if (patch && Array.isArray(result) && result.length === 0) fail("missing");
+      if (patch && Array.isArray(result) && result.length === 0) fail(version === undefined ? "missing" : "stale");
       const ack = z.tuple([z.strictObject({ id, user_id: z.literal(uid) })]).safeParse(result);
       if (!ack.success || (expected && ack.data[0].id !== expected)) unconfirmed(uid, table, ids);
       if (!expected) ids.push(ack.data[0].id);
@@ -827,8 +832,8 @@ export function createTempoBackend(client: TempoClient) {
     create<K extends Writable>(uid: string, table: K, fields: Create<K>) {
       return save(uid, table, fields);
     },
-    async update<K extends Editable>(uid: string, table: K, key: string, patch: Patch<K>) {
-      return save(uid, table, patch, parse(id, key));
+    async update<K extends Editable>(uid: string, table: K, key: string, patch: Patch<K>, version?: number) {
+      return save(uid, table, patch, parse(id, key), version);
     },
     async archive(
       uid: string,

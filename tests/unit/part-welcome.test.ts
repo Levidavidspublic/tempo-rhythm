@@ -17,3 +17,13 @@ test("resume only known choices and valid references", () => {
 test("the local prompt changes with the chosen voice", () => {
   expect(exampleHint.prompt(true).length).toBeLessThan(exampleHint.prompt(false).length);
 });
+
+test("missing progress is quiet, unreadable progress warns before saving", () => {
+  let warnings = 0;
+  const warn = () => { warnings++; };
+  expect(decode(null, warn)).toEqual({stage:"voice"});
+  expect(decode('{"stage":"sound"}', warn).stage).toBe("sound");
+  expect(warnings).toBe(0);
+  expect(decode("{", warn)).toEqual({stage:"voice"});
+  expect(warnings).toBe(1);
+});
