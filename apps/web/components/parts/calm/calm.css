@@ -12,6 +12,7 @@
   padding-block: 1rem 3rem;
   font-size: max(18px, 1.125rem);
 }
+.tf[data-tempo-flow] .calm label:not([data-slot]),
 .tf .calm :is(button, input, select, textarea, label, p) {
   font-size: inherit;
   line-height: 1.5;

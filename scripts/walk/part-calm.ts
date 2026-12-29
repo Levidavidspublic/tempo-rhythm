@@ -23,6 +23,12 @@ export const steps: AreaStep[] = [{
     });
     await button("Guided pause").focus();
     await page.keyboard.press("Enter");
+    const checkSize = async () => {
+      const sizes = await corner.locator("label, select, textarea").evaluateAll(nodes =>
+        nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(18);
+    };
+    await checkSize();
     await corner.getByRole("combobox").selectOption("Cannot start");
     await click("3 min");
     await click("Read aloud");
@@ -42,6 +48,8 @@ export const steps: AreaStep[] = [{
     const helps = corner.getByLabel("What helps me");
     await expect(button("Stop sounds")).toBeVisible();
     await helps.fill("I want to kill myself");
+    await checkSize();
+    await expect(button("Close")).toHaveCount(0);
     await expect(corner.locator('a[href="tel:101"]')).toBeVisible();
     await expect(button("Stop sounds")).toHaveCount(0);
     await expect(button("Save plan")).toHaveCount(0);
