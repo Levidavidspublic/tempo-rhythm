@@ -125,6 +125,8 @@
   body *:has(.wkPaper) {
     display: block !important;
     position: static !important;
+    border: 0 !important;
+    box-shadow: none !important;
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;

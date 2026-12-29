@@ -96,7 +96,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
       await work();
     } catch {
       say(
-        "Could not save this step. Your words are still here. Check your connection or reopen the page."
+        "Could not save this step. Your words are still here. Reopen the page or check your connection."
       );
     } finally {
       wait(false);
@@ -145,7 +145,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
   }
   function submit() {
     if (warning || busy) return;
-    const lines = words.split(/\r?\n/);
+    const lines = words.trimEnd().split(/\r?\n/);
     const bad = lines.findIndex((s) => s.trim() && !line.safeParse(s).success);
     if (bad >= 0) {
       say(

@@ -18,6 +18,9 @@ export async function tour(page: Page, width: number, folder?: string) {
 	await expect(draft).toHaveValue("Dying after leg day");
 	await button("Make and save").click();
 	await expect(page.locator(".wkPaper")).toContainText("Dying after leg day");
+	await draft.fill("Change 1 to Tea\n");
+	await button("Save change").click();
+	await expect(page.locator(".wkPaper")).toContainText("Tea");
 	await button("Back to workshop").click();
 	await draft.fill("Tea\nexample.org");
 	await button("Make and save").click();
