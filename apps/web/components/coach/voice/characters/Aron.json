@@ -1,0 +1,46 @@
+{
+  "name": "Aron",
+  "age": 60,
+  "character": "A lighthouse keeper with a steady voice.",
+  "sample": "Take your time. Choose one small task.",
+  "tone": "Very calm. Leave room between phrases.",
+  "rate": 0.81,
+  "voice": "peter_yearsley",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#dba47b",
+    "#c9d4cd",
+    "#284368",
+    "#f0b54c"
+  ],
+  "pose": [
+    -3,
+    1.08,
+    1.06,
+    1.09
+  ],
+  "idle": {
+    "breath": 1,
+    "tilt": 1,
+    "sway": 1
+  },
+  "art": {
+    "eyes": [
+      239,
+      150,
+      249,
+      136
+    ],
+    "lips": [
+      296,
+      255,
+      152,
+      116
+    ],
+    "target": [
+      141,
+      627
+    ]
+  }
+}
