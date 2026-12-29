@@ -1,0 +1,46 @@
+{
+  "name": "Marit",
+  "age": 58,
+  "character": "A ferry captain with a steady hand in rough weather.",
+  "sample": "Check your direction. Then take the next step.",
+  "tone": "Steady. Give one direction at a time.",
+  "rate": 0.87,
+  "voice": "caro_davy",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#cb8863",
+    "#c9c8b9",
+    "#2c436b",
+    "#e8b454"
+  ],
+  "pose": [
+    2,
+    1.02,
+    1.05,
+    1.08
+  ],
+  "idle": {
+    "breath": 1.2,
+    "tilt": 1,
+    "sway": -1
+  },
+  "art": {
+    "eyes": [
+      243,
+      239,
+      290,
+      124
+    ],
+    "lips": [
+      308,
+      352,
+      152,
+      116
+    ],
+    "target": [
+      453,
+      639
+    ]
+  }
+}

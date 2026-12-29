@@ -1,7 +1,9 @@
+import { crisis } from "@/lib/ai/crisis";
+import { talkOf } from "@/lib/ai/dose";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -13,6 +15,10 @@ import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+
+const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1" || process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1" ? lazy(async () => ({
+  default: (await import("../coach/voice/DeviceVoice")).DeviceVoice,
+})) : null;
 
 export type CoachTools = {
   storageKey: string;
@@ -55,6 +61,9 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const voiceEnabled = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1";
+  const avatars = process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1";
+  const voice = (voiceEnabled || avatars) && !mock && !busy && !props.uploading && !props.help && !inlineHelp;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -250,6 +259,16 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
+            {panel === "voice" && voice && DeviceVoice && (
+              <Suspense fallback={null}>
+                {avatars && !crisis(input, []) && <div><div data-voice-guides /></div>}
+                <DeviceVoice
+                  key={JSON.stringify([coach.storageKey, last?.id])}
+                  draft={input}
+                  earlier={talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words}
+                />
+              </Suspense>
+            )}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -269,6 +288,9 @@ export function CoachThread({
               <div className="stack">
                 {!mock && (
                   <>
+                    {voice && <Button className="text" style={{ fontSize: "1.125rem" }} onClick={() => show("voice")}>
+                      Voice preview
+                    </Button>}
                     <Button
                       onClick={() => file.current?.click()}
                       disabled={busy || props.uploading}

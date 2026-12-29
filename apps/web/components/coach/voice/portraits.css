@@ -1,0 +1,40 @@
+/* Next resolves these to hashed static media. Custom properties alone
+   never fetch anything. The chooser requests thumbnails on first use. */
+:root {
+  --portrait-Aron-base: url("../../../public/portraits/Aron-base.webp");
+  --portrait-Aron-faces: url("../../../public/portraits/Aron-faces.webp");
+  --portrait-Aron-thumb: url("../../../public/portraits/Aron-thumb.webp");
+  --portrait-Ayo-base: url("../../../public/portraits/Ayo-base.webp");
+  --portrait-Ayo-faces: url("../../../public/portraits/Ayo-faces.webp");
+  --portrait-Ayo-thumb: url("../../../public/portraits/Ayo-thumb.webp");
+  --portrait-Bram-base: url("../../../public/portraits/Bram-base.webp");
+  --portrait-Bram-faces: url("../../../public/portraits/Bram-faces.webp");
+  --portrait-Bram-thumb: url("../../../public/portraits/Bram-thumb.webp");
+  --portrait-Dalia-base: url("../../../public/portraits/Dalia-base.webp");
+  --portrait-Dalia-faces: url("../../../public/portraits/Dalia-faces.webp");
+  --portrait-Dalia-thumb: url("../../../public/portraits/Dalia-thumb.webp");
+  --portrait-Emil-base: url("../../../public/portraits/Emil-base.webp");
+  --portrait-Emil-faces: url("../../../public/portraits/Emil-faces.webp");
+  --portrait-Emil-thumb: url("../../../public/portraits/Emil-thumb.webp");
+  --portrait-Idris-base: url("../../../public/portraits/Idris-base.webp");
+  --portrait-Idris-faces: url("../../../public/portraits/Idris-faces.webp");
+  --portrait-Idris-thumb: url("../../../public/portraits/Idris-thumb.webp");
+  --portrait-Juno-base: url("../../../public/portraits/Juno-base.webp");
+  --portrait-Juno-faces: url("../../../public/portraits/Juno-faces.webp");
+  --portrait-Juno-thumb: url("../../../public/portraits/Juno-thumb.webp");
+  --portrait-Liora-base: url("../../../public/portraits/Liora-base.webp");
+  --portrait-Liora-faces: url("../../../public/portraits/Liora-faces.webp");
+  --portrait-Liora-thumb: url("../../../public/portraits/Liora-thumb.webp");
+  --portrait-Marit-base: url("../../../public/portraits/Marit-base.webp");
+  --portrait-Marit-faces: url("../../../public/portraits/Marit-faces.webp");
+  --portrait-Marit-thumb: url("../../../public/portraits/Marit-thumb.webp");
+  --portrait-Nilo-base: url("../../../public/portraits/Nilo-base.webp");
+  --portrait-Nilo-faces: url("../../../public/portraits/Nilo-faces.webp");
+  --portrait-Nilo-thumb: url("../../../public/portraits/Nilo-thumb.webp");
+  --portrait-Tamsin-base: url("../../../public/portraits/Tamsin-base.webp");
+  --portrait-Tamsin-faces: url("../../../public/portraits/Tamsin-faces.webp");
+  --portrait-Tamsin-thumb: url("../../../public/portraits/Tamsin-thumb.webp");
+  --portrait-Tavi-base: url("../../../public/portraits/Tavi-base.webp");
+  --portrait-Tavi-faces: url("../../../public/portraits/Tavi-faces.webp");
+  --portrait-Tavi-thumb: url("../../../public/portraits/Tavi-thumb.webp");
+}

@@ -9,7 +9,7 @@
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { talkOf } from "@/lib/ai/dose";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -470,6 +470,10 @@ export type UniversalChatProps = {
   help?: (text: string, clear: () => void) => ReactNode;
 };
 
+const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1" ? lazy(async () => ({
+  default: (await import("../coach/voice/DeviceDictation")).DeviceDictation,
+})) : null;
+
 export function UniversalChat({ embedded, cards, help, coach }: UniversalChatProps = {}) {
   const { t } = useLocale();
   const [opened, setOpened] = useState<string | null>(null);
@@ -825,10 +829,31 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setPhase("Answer stopped.");
     setError("Your message is still here.");
   };
+  function editDraft(value: string, fromMessage?: boolean) {
+    setTyping(Math.abs(value.length - input.length) === 1);
+    gate.reset();
+    dismiss(undefined);
+    coach?.write(value, fromMessage);
+    setError(null);
+    if (!busy) setPhase("");
+  }
+  const flag = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE;
+  const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried &&
+    flag === "1";
   if (coach)
     return (
       <CoachThread
-        coach={coach}
+        coach={{
+          ...coach,
+          tools: (...args) => <>
+            {coach.tools(...args)}
+            {dictate && DeviceDictation && <Suspense fallback={null}><DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
+              draft={input} append={value => {
+                editDraft(value);
+                coach.show("");
+              }} /></Suspense>}
+          </>,
+        }}
         stopForHelp={stopForHelp}
         phase={phase}
         announcement={announcement}
@@ -863,13 +888,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         notice={notice}
         onModel={setModel}
         onIntensity={setIntensity}
-        onInput={(value, fromMessage) => {
-          setTyping(Math.abs(value.length - input.length) === 1);
-          gate.reset(); dismiss(undefined);
-          coach.write(value, fromMessage);
-          setError(null);
-          if (!busy) setPhase("");
-        }}
+        onInput={editDraft}
         onSend={() => void send()}
         uploads={uploads}
         uploading={uploading}
