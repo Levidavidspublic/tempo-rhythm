@@ -107,6 +107,7 @@ const cronSecret = crypto.randomUUID();
 const env = {
 	PATH: process.env.PATH,
 	NEXT_PUBLIC_TEMPO_PART_CALM: process.env.NEXT_PUBLIC_TEMPO_PART_CALM,
+	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",

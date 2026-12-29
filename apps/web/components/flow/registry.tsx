@@ -28,6 +28,8 @@ import "./areas/keys.css";
 import "./areas/guide.css";
 import "./areas/self.css";
 
+const Beside = process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1" ? lazy(() => import("../parts/focus/Focus")) : null;
+
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
   const { screen, id, mock } = useFlow();
@@ -43,6 +45,8 @@ const Calm = process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1"
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
+    case "beside":
+      return Beside && <Suspense fallback={<output>Loading…</output>}><Beside /></Suspense>;
     case "today":
       return <Today />;
     case "dump":

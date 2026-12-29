@@ -60,6 +60,7 @@ export const routes = {
   goals: route("/goals", "Goals", "מטרות", "goals"),
   goal: route("/goals/:id", "Goal", "מטרה", "goals"),
   progress: route("/goals/progress", "Goal progress", "התקדמות במטרות", "goals"),
+  beside: route("/focus", "Work beside me", "לעבוד יחד", "notes"),
   tracking: route("/tracking", "Focus & time", "מיקוד וזמן", "focus_blocks", "tasks"),
   movement: route("/movement", "Movement", "תנועה"),
   breathwork: route("/breathwork", "Breathwork", "תרגול נשימה"),
@@ -107,7 +108,7 @@ const names: Partial<Record<Screen, string>> = {
   command: "More",
 };
 export const screenName = (key: Screen) => names[key] ?? routes[key].en;
-export const screens = Object.keys(routes) as Screen[];
+export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1");
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
   const normalized = path.replace(/^\/p\//, "/notes/");
@@ -176,6 +177,7 @@ export const betaScreens = new Set<Screen>([
   "goals",
   "goal",
   "progress",
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1" ? ["beside" as const] : []),
   "tracking",
   "movement",
   "breathwork",
