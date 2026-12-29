@@ -8,8 +8,11 @@ export const steps: AreaStep[] = [
     async run({ page, width, user, rows, flow, button }) {
       const task = "Water the seedlings " + width;
       const day = new Date().toISOString().slice(0, 10);
-      await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
-        values(${user.id},${task},'todo','medium',${day},${Date.now()},${Date.now()})`;
+      // Today may already have filled both five-item checklists. The backend
+      // reads tasks by ascending UUID, so give each width a stable early ID.
+      const id = `00000000-0000-4000-8000-${String(width).padStart(12, "0")}`;
+      await rows`insert into tasks(id,user_id,title,status,priority,do_on,created_at,updated_at)
+        values(${id},${user.id},${task},'todo','medium',${day},${Date.now()},${Date.now()})`;
       await flow("today");
       await expect(page.getByText(task, { exact: true }).first()).toBeVisible();
       const name = "Garden plan " + width;
