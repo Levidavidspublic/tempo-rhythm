@@ -16,8 +16,9 @@ export function offlineInfron(chunks: readonly Chunk[]): VoiceEngine["think"] {
       signal.throwIfAborted();
       pending += content;
       // Wait for whitespace or completion so a decimal split across deltas stays intact.
-      let boundary;
-      while ((boundary = /[.!?]+(?=\s)/.exec(pending))) {
+      while (true) {
+        const boundary = /[.!?]+(?=\s)/.exec(pending);
+        if (!boundary) break;
         const end = boundary.index + boundary[0].length;
         yield pending.slice(0, end).trim();
         signal.throwIfAborted();
@@ -70,7 +71,7 @@ export function pocketStub(audio: AudioContext, monitor: AudioNode, onset: () =>
       // Leave one silent frame before playback. Only the monitor can report sound.
       const start = audio.currentTime + size / rate;
       const rendered = onset();
-      sources.forEach((source, i) => source.start(start + i * size / rate));
+      for (const [i, source] of sources.entries()) source.start(start + i * size / rate);
       await Promise.race([rendered, interrupted]);
       signal.throwIfAborted();
       started();
