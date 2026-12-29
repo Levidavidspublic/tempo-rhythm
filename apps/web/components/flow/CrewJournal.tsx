@@ -48,7 +48,7 @@ const actions: Record<string, string> = {
 export function CrewJournal() {
   const [open, setOpen] = useState(false);
   return (
-    <details className="crew" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="crew" style={{ background: "transparent", padding: 0 }} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Agent conversations by project</summary>
       {open && <History />}
     </details>

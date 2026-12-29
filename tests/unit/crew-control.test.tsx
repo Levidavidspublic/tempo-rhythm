@@ -482,3 +482,23 @@ test("owner confirms each recipient edit and browses permission changes by keybo
     await browser.close();
   }
 }, 30000);
+
+test("the open Jobs journal leaves the page background visible", async () => {
+  const script = await controlBundle(true);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main class="tf" data-tempo-flow style="--tp-paper:white"></main>');
+    await page.addStyleTag({ path: resolve(import.meta.dir, "../../apps/web/components/flow/areas/crew.css") });
+    await page.addScriptTag({ content: script });
+    await page.getByText("Agent conversations by project").click();
+    for (const width of [390, 768, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.locator("details.crew[open]").evaluate((el) =>
+        getComputedStyle(el).backgroundColor,
+      )).toBe("rgba(0, 0, 0, 0)");
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30000);
