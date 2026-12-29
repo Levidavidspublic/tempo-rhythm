@@ -2108,6 +2108,10 @@
     padding-inline: 10px;
   }
   .tf[data-tempo-flow][data-screen="today"] .today-main { gap: 4px; }
+  .tf[data-tempo-flow][data-screen="today"] .today-main .coach-says p {
+    font-size: var(--paper-small);
+    line-height: 1.58;
+  }
   .tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) { padding-block: 4px 8px; }
 }
 @container today-page (width < 440px) {
