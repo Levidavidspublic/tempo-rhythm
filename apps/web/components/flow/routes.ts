@@ -60,6 +60,7 @@ export const routes = {
   goals: route("/goals", "Goals", "מטרות", "goals"),
   goal: route("/goals/:id", "Goal", "מטרה", "goals"),
   progress: route("/goals/progress", "Goal progress", "התקדמות במטרות", "goals"),
+  beside: route("/focus", "Work beside me", "לעבוד יחד", "notes"),
   tracking: route("/tracking", "Focus & time", "מיקוד וזמן", "focus_blocks", "tasks"),
   movement: route("/movement", "Movement", "תנועה"),
   breathwork: route("/breathwork", "Breathwork", "תרגול נשימה"),
@@ -98,6 +99,10 @@ export const routes = {
   approvals: route("/admin/approvals", "Approvals", "אישור חשבונות"),
 };
 export type Screen = keyof typeof routes;
+// Standalone browser bundles can load this catalogue without a process global.
+export const calmEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1";
+export const focusEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS === "1";
+
 // Keep the route catalogue and its old search terms stable across menu renames.
 const names: Partial<Record<Screen, string>> = {
   notifications: "Inbox",
@@ -105,9 +110,10 @@ const names: Partial<Record<Screen, string>> = {
   rooms: "Agent rooms",
   needsYou: "Needs your yes",
   command: "More",
+  ...(calmEnabled ? { breathwork: "Calm and breathing" } : {}),
 };
 export const screenName = (key: Screen) => names[key] ?? routes[key].en;
-export const screens = Object.keys(routes) as Screen[];
+export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || focusEnabled);
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
@@ -178,6 +184,7 @@ export const betaScreens = new Set<Screen>([
   "goals",
   "goal",
   "progress",
+  ...(focusEnabled ? ["beside" as const] : []),
   "tracking",
   "movement",
   "breathwork",
