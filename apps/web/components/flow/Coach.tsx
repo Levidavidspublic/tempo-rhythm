@@ -1,4 +1,3 @@
-import { VoiceGuides } from "../coach/voice/Portrait";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -325,7 +324,6 @@ function Conversation({ storageKey }: { storageKey: string }) {
         </Button>
         {unread && <span>New answer</span>}
       </div>
-      {!mock && panel === "voice" && process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1" && !crisis(text, []) && <VoiceGuides key={storageKey} />}
       {!mock && (panel === "step" || returnToStep) && (
         <div hidden={panel !== "step"}><Stuck /></div>
       )}

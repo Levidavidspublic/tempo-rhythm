@@ -261,8 +261,7 @@ export function CoachThread({
             {tools(unread, stopForHelp)}
             {panel === "voice" && voice && DeviceVoice && (
               <Suspense fallback={null}>
-                {/* The voice tools supply the guide slot when device voice is enabled. */}
-                {!voiceEnabled && avatars && !crisis(input, []) && <div><div data-voice-guides /></div>}
+                {avatars && !crisis(input, []) && <div><div data-voice-guides /></div>}
                 <DeviceVoice
                   key={JSON.stringify([coach.storageKey, last?.id])}
                   draft={input}
