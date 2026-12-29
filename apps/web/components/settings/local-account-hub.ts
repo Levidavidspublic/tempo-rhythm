@@ -13,6 +13,7 @@ const hubs: Hub[] = [
   "Microsoft MCP Gateway",
   "AgentGateway",
   "Apache APISIX",
+  "Apache ShenYu",
 ];
 const key = "tempo.local-accounts.v1";
 function initial() {
@@ -136,6 +137,20 @@ export const localHub: Manage = async (request) => {
         }
       }
       switch (change.op) {
+        case "clearAssignments": {
+          // A new assignment must never be swept into an earlier review.
+          const assigned = current.imports.filter(
+            (address) => current.assignments[address] === change.name
+          );
+          if (
+            !assigned.length ||
+            !valid(change.addresses, assigned) ||
+            assigned.length !== change.addresses.length
+          )
+            throw new StaleHubReview();
+          for (const address of assigned) delete current.assignments[address];
+          break;
+        }
         case "checkServer":
           // Resolve the reviewed assignment again. Selection is never a fallback.
           if (

@@ -14,7 +14,8 @@ export type Hub =
   | "Envoy AI Gateway"
   | "Microsoft MCP Gateway"
   | "AgentGateway"
-  | "Apache APISIX";
+  | "Apache APISIX"
+  | "Apache ShenYu";
 export type Snapshot = {
   hub: Hub;
   revision: string;
@@ -40,6 +41,7 @@ export type Change =
   | { op: "renewAccount" | "link" | "unlink" | "select" | "clear" | "suspend" | "resume"; name: string }
   | { op: "import" | "pauseServer" | "resumeServer"; address: string }
   | { op: "assign" | "unassign" | "checkServer"; address: string; name: string }
+  | { op: "clearAssignments"; name: string; addresses: string[] }
   | { op: "forget"; address: string };
 
 export type Manage = (request?: { change: Change; revision: string }) => Promise<Snapshot>;
@@ -89,7 +91,7 @@ export function AccountRecovery({
         setState(next);
         if (next.local && request) {
           const op = request.change.op;
-          if (["renewAccount", "link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
+          if (["clearAssignments", "renewAccount", "link", "unlink", "select", "clear", "suspend", "resume"].includes(op))
             trigger.current = accountsHeading.current;
           if (["assign", "unassign", "import", "forget", "pauseServer", "resumeServer"].includes(op))
             trigger.current = serversHeading.current;
@@ -103,6 +105,7 @@ export function AccountRecovery({
               renewAccount: "Account access renewed. Server choices are unchanged.",
               resume: "Account reconnected. Your selection hasn’t changed.",
               select: "Account selected.",
+              clearAssignments: "Assignments cleared. Accounts and servers are still saved.",
               clear: "Selection cleared. Your accounts are still connected.",
               checkServer: next.local?.checked
                 ? `Local check passed. ${next.local.checked.address} would use ${next.local.checked.name} on ${next.hub}.`
@@ -209,6 +212,27 @@ export function AccountRecovery({
       </Button>
     );
   }
+  function accountAssignments(name: string, local: NonNullable<Snapshot["local"]>) {
+    const addresses = Object.keys(local.assignments).filter(
+      (address) => local.assignments[address] === name
+    );
+    if (!addresses.length) return null;
+    const servers = addresses.map((address) => {
+      const server = new URL(address).hostname.split(".")[0];
+      return local.pausedServers.includes(address) ? server + " (paused)" : server;
+    });
+    return (
+      <div className="line">
+        <span>{name} is assigned to {servers.join(" and ")}.</span>
+        {action(
+          { op: "clearAssignments", name, addresses },
+          "Clear assignments for " + name,
+          `Stop using ${name} for ${servers.join(" and ")} on ${state?.hub}. Keep the account, saved servers and pause settings. No other account will take its place.`
+        )}
+      </div>
+    );
+  }
+
   function serverAccount(address: string, local: NonNullable<Snapshot["local"]>) {
     const assigned = local.assignments[address];
     const selected = local.selected;
@@ -405,6 +429,7 @@ export function AccountRecovery({
                                 ". Its server assignments will be cleared."
                             )}
                           </div>
+                          {state.local && accountAssignments(name, state.local)}
                         </fieldset>
                       ))}
                     </div>
