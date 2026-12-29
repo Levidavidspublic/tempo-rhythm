@@ -33,14 +33,19 @@ if (!build.success) throw new AggregateError(build.logs);
 if (process.argv.includes("--real-tab")) {
   const profile = mkdtempSync(resolve(tmpdir(), "screen-walk-"));
   const js = await build.outputs.find((file) => file.path.endsWith(".js"))!.text();
+  let painted = false;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/painted") {
+        painted = true;
+        return new Response(null, { status: 204 });
+      }
       if (path === "/screen.js") return new Response(js, { headers: { "Content-Type": "text/javascript" } });
       const html = path === "/garden"
-        ? "<title>GardenFixture</title><body style='background:aliceblue'>Garden"
+        ? "<title>GardenFixture</title><body style='background:aliceblue'>Garden<script>requestAnimationFrame(() => requestAnimationFrame(() => fetch('/painted')))</script>"
         : "<meta charset=utf-8><title>Tempo</title><body><script src='/screen.js'></script>";
       return new Response(html, { headers: { "Content-Type": "text/html" } });
     },
@@ -63,6 +68,9 @@ if (process.argv.includes("--real-tab")) {
       if (!garden) await Bun.sleep(100);
     }
     assert(garden, "the capture fixture opened");
+    // Chrome can leave a newly backgrounded tab without any painted surface.
+    for (let i = 0; i < 100 && !painted; i++) await Bun.sleep(100);
+    assert(painted, "the static garden page painted before the picker opened");
     const tempo = await fetch(debug + "/new?" + server.url, { method: "PUT" }).then((r) => r.json()) as Tab;
     const socket = new WebSocket(tempo.webSocketDebuggerUrl);
     await new Promise<void>((resolve, reject) => {
