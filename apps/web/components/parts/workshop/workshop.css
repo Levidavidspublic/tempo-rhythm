@@ -10,6 +10,18 @@
     sans-serif;
   overflow-wrap: anywhere;
 }
+/* The signed-in shell already supplies the page title and paper. */
+.tf .wk {
+  font-family: var(--tp-font-sans);
+  background: transparent;
+  padding-block-start: 0;
+}
+.tf .wk > header {
+  display: none;
+}
+.tf .wk h2 {
+  font-family: var(--tp-font-serif);
+}
 .wk * {
   box-sizing: border-box;
 }
