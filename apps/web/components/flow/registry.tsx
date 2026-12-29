@@ -1,4 +1,4 @@
-import { useRef, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useRef, useMemo, useState, type ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -121,12 +121,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "history":
       return <Personal />;
     case "search":
-      return (
-        <>
-          <RelatedSearch />
-          <Explore />
-        </>
-      );
+      return <RelatedSearch />;
     case "activity":
     case "insights":
     case "marketplace":
@@ -151,6 +146,8 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
 function RelatedSearch() {
   const { rows, mock } = useFlow();
   const [expanded, expand] = useState(false);
+  const [query, search] = useState("");
+  const summary = useRef<HTMLElement>(null);
   const flag = process.env.NEXT_PUBLIC_DOMAINS;
   if (
     flag === "off" ||
@@ -161,25 +158,78 @@ function RelatedSearch() {
           window.location.hostname
         )))
   )
-    return null;
-  if (!rows.tasks.length && !rows.notes.length) return null;
+    return <Explore />;
   return (
-    <details
-      className="knowledge"
-      style={{ fontSize: "max(18px, 1.125rem)", overflowWrap: "anywhere" }}
-      onToggle={(event) => expand(event.currentTarget.open)}
-    >
-      <summary style={{ cursor: "pointer", paddingBlock: 10 }}>
-        Explore related tasks and pages
-      </summary>
-      {expanded && <Connections />}
-    </details>
+    <>
+      <details
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
+          event.currentTarget.open = false;
+          summary.current?.focus();
+        }}
+        className="knowledge"
+        style={{ fontSize: "max(18px, 1.125rem)", overflowWrap: "anywhere" }}
+        onToggle={(event) => expand(event.currentTarget.open)}
+      >
+        <summary ref={summary} style={{ cursor: "pointer", paddingBlock: 10 }}>
+          Explore related tasks and pages
+        </summary>
+        {expanded &&
+          (!rows.tasks.length && !rows.notes.length ? (
+            <output>No tasks or pages here. Check the domain filter or create a page.</output>
+          ) : (
+            <ConnectionResults key={query} query={query} />
+          ))}
+      </details>
+      {/* Explore owns its search field. Its Clear search button also changes
+        the value programmatically, without emitting an input event. */}
+      <div
+        style={{ display: "contents" }}
+        onChangeCapture={(event) => {
+          const input = event.target;
+          if (input instanceof HTMLInputElement && input.type === "search") search(input.value);
+        }}
+        onFocusCapture={(event) => {
+          const input = event.target;
+          if (input instanceof HTMLInputElement && input.type === "search")
+            queueMicrotask(() => search(input.value));
+        }}
+      >
+        <Explore />
+      </div>
+    </>
   );
 }
 
-function Connections() {
+function ConnectionResults({ query }: { query: string }) {
   const { rows } = useFlow();
-  const index = useMemo(() => relationships(rows), [rows]);
+  const [ready, start] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => start(true), 0);
+    return () => clearTimeout(timer);
+  }, [ready]);
+  const index = useMemo(() => {
+    if (!ready) return;
+    try {
+      return relationships(rows, query);
+    } catch {
+      return null;
+    }
+  }, [ready, rows, query]);
+  if (!ready) return <output>Finding connections…</output>;
+  if (!index)
+    return (
+      <p role="alert">
+        Could not load connections. <Button onClick={() => start(false)}>Try again</Button>
+      </p>
+    );
+  if (!index.records.size)
+    return <output>No matching tasks or pages. Change or clear Search.</output>;
+  return <Connections index={index} />;
+}
+
+function Connections({ index }: { index: ReturnType<typeof relationships> }) {
   const [trail, visit] = useState<string[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
   const path = trail.filter((key) => index.records.has(key));
