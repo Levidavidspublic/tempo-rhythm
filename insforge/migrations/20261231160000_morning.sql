@@ -72,6 +72,9 @@ begin
       end if;
     end if;
     reply:=public.crew_base(u,h,op,a);
+    if op='finish' and reply->>'state'='return' then
+      update public.crew_tasks set due='infinity' where id=k and reading_for is not null and state='return';
+    end if;
     if op in ('finish','cancel') and not reply ? 'status' then
       update public.harness_runs r set lease_until=null from public.crew_tasks root
         where root.run_id=r.id and r.completed=1 and r.lease is null
@@ -168,7 +171,7 @@ begin
     if reply ? 'error' then return reply; end if;
     return jsonb_build_object('work',array(select item||case when x.id is null then '{}'::jsonb
       else jsonb_build_object('crewBrief',x.brief,'outside',array(
-        select jsonb_build_object('source',g.name,'text',case when y.state in ('return','completed') then left(y.answer,180) end)
+        select jsonb_build_object('source',g.name,'text',case when y.state in ('return','completed') then y.answer end)
         from public.crew_tasks y join public.crew_agents g on g.uid=y.uid and g.id=y.worker
         where y.uid=x.uid and y.reading_for=x.id order by g.name)) end
       from jsonb_array_elements(reply->'work') item left join public.crew_tasks x
@@ -191,16 +194,18 @@ begin
       then return '{"error":"stale"}'; end if;
     today:=(now() at time zone (t.brief->>'zone'))::date;
     if source='Tasks' then
-      items:=to_jsonb(array(select left(title,120) from public.tasks where user_id=u and deleted_at is null
+      items:=to_jsonb(array(select title from public.tasks where user_id=u and deleted_at is null
         and status in ('todo','in_progress') order by (priority='high') desc,due_at,id limit 4));
     elsif source='Calendar' then
-      items:=to_jsonb(array(select left(title,120) from public.calendar_events where user_id=u and deleted_at is null
+      items:=to_jsonb(array(select title from public.calendar_events where user_id=u and deleted_at is null
         and (today>=start_date and today<end_date or
           (to_timestamp(starts_at_ms/1000.0) at time zone (t.brief->>'zone'))::date=today)
         order by starts_at_ms,id limit 4));
     elsif source='Jobs' and (t.brief->>'journal')::boolean then
-      items:=to_jsonb(array(select left(body,120) from public.agent_updates where user_id=u and deleted_at is null
-        and who_kind='job' and who_id<>t.run_id and at>=stamp-86400000 and kind in ('done','needs_yes')
+      items:=to_jsonb(array(select body from public.agent_updates where user_id=u and deleted_at is null
+        and who_kind='job' and who_id<>t.run_id
+        and not exists(select from public.crew_tasks prior where prior.uid=u and prior.run_id=agent_updates.who_id and prior.brief ? 'morning')
+        and at>=stamp-86400000 and kind in ('done','needs_yes')
         order by seq desc limit 4));
     else return '{"error":"validation"}'; end if;
     return jsonb_build_object('items',items);
@@ -219,7 +224,7 @@ begin
         where reading_for=t.id and state='working') where id=t.run_id;
     end if;
   elsif op='_finish' then
-    update public.crew_tasks set state='return',answer=a->>'body' where id=t.id;
+    update public.crew_tasks set state='return',due='infinity',answer=a->>'body' where id=t.id;
     insert into public.crew_events(uid,task,action) values(u,t.id,'finish');
   end if;
   return reply;
