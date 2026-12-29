@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { callFlow } from "./insforge/flow/operations";
 import { initial, validSettings, type Settings } from "./quiet";
 import type { Backend } from "./insforge/flow/contract";
@@ -65,12 +65,17 @@ export function useQuiet({
   uid: string;
   mock: boolean;
 }) {
-  const owners =
-    clients.get(client) ?? new Map<string, ReturnType<typeof store>>();
-  clients.set(client, owners);
-  const key = String(mock) + uid;
-  const current = owners.get(key) ?? store(uid, mock);
-  owners.set(key, current);
+  const current = useMemo(() => {
+    // A standalone view can have a journal without a workspace client.
+    if (!client) return store(uid, mock);
+    const owners =
+      clients.get(client) ?? new Map<string, ReturnType<typeof store>>();
+    clients.set(client, owners);
+    const key = String(mock) + uid;
+    const owner = owners.get(key) ?? store(uid, mock);
+    owners.set(key, owner);
+    return owner;
+  }, [client, uid, mock]);
   const state = useSyncExternalStore(
     current.subscribe,
     current.get,

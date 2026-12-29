@@ -66,7 +66,7 @@ function Detail({ habit, data, record, simple, touch, choose }: {
 }) {
   const { go, run, remove, cal } = useFlow();
   const { settings } = useQuiet(useFlow());
-  const rest = useMemo(() => restDays(settings, data.day, cal), [settings, data.day, cal]);
+  const rest = useMemo(() => cal ? restDays(settings, data.day, cal) : new Set<string>(), [settings, data.day, cal]);
   const [draft, setEdit] = useState<{date:string; amount:string; seen?:string}>();
   const latest = draft && habit.history[draft.date];
   const changed = draft && draft.seen !== latest?.seen;
@@ -134,7 +134,7 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
 }) {
   const { prefs, screen, id, cal } = useFlow();
   const { settings } = useQuiet(useFlow());
-  const rest = useMemo(() => restDays(settings, data.day, cal), [settings, data.day, cal]);
+  const rest = useMemo(() => cal ? restDays(settings, data.day, cal) : new Set<string>(), [settings, data.day, cal]);
   const [adding, add] = useState(false);
   const [picking, pick] = useState(false);
   const [selected, select] = useState("");
@@ -361,8 +361,8 @@ export function Habits() {
   const flow = useFlow();
   const { mock, uid, cal } = flow;
   const { settings } = useQuiet(flow);
-  const day = workDay(cal, Date.now(), settings.edge);
-  if (rests(settings, day, cal)) return <p className="text-[17px]">Habits rest today. Your progress stays as it is.</p>;
+  const day = cal && settings.edge !== "00:00" ? workDay(cal, Date.now(), settings.edge) : flow.day;
+  if (cal && rests(settings, day, cal)) return <p className="text-[17px]">Habits rest today. Your progress stays as it is.</p>;
   return mock ? <Practice /> : <JournalScreen key={uid + day} />;
 }
 export { Habits as HabitStrip };
