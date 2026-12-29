@@ -10,6 +10,7 @@ const root = createRoot(document.querySelector("main")!);
 let draft = "Keep this line.\n";
 let mic: LocalSpeech | undefined;
 let starts = 0;
+let previousMic: LocalSpeech | undefined;
 class LocalSpeech {
   static async available(options: { processLocally: boolean; langs: string[] }) {
     return options.processLocally && options.langs.join() === "en-US" ? "available" : "unavailable";
@@ -24,6 +25,7 @@ class LocalSpeech {
   start() {
     if (!this.local || this.lang !== "en-US") throw Error("Local English required");
     starts++;
+    previousMic = mic;
     mic = this;
     this.onstart();
   }
@@ -38,6 +40,10 @@ root.render(createElement(NoticeOwner.Provider, { value: "example" },
 const processor = `
 registerProcessor("probe", class extends AudioWorkletProcessor {
   process(inputs, outputs) {
+    if (!this.ready) {
+      this.ready = true;
+      this.port.postMessage("ready");
+    }
     const samples = inputs[0][0];
     if (samples) {
       outputs[0][0].set(samples);
@@ -65,15 +71,31 @@ async function measure() {
     const runs = [];
     for (let i = 0; i < 11; i++) {
       const rendered: number[] = [];
+      let firstQuantumMs: number | undefined;
+      let firstPcmMs: number | undefined;
+      let finishMs: number | undefined;
+      // Hold the final sentence until playback of the first has actually begun.
+      let release!: () => void;
+      const playing = new Promise<void>(resolve => { release = resolve; });
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
+      controller.signal.addEventListener("abort", release, { once: true });
       let reply = "";
       try {
         const timing = await voiceTurn({
           async hear() { return words; },
-          think: offlineInfron([
-            { content: "Try 1." }, { content: "5 minutes.\nThen" }, { content: " pause.", finish: "stop" },
-          ]),
+          async *think(input, setting, signal) {
+            if (input !== words) throw Error("Unexpected model input");
+            const stream = offlineInfron([
+              { content: "Try 1." }, { content: "5 minutes.\nThen" }, { content: " pause.", finish: "stop" },
+            ]);
+            for await (const sentence of stream(input, setting, signal)) {
+              yield sentence;
+              await playing;
+              signal.throwIfAborted();
+            }
+            finishMs = performance.now() - cold;
+          },
           async speak(sentence, signal, started) {
             const monitor = new AudioWorkletNode(audio, "probe");
             // onended and worklet messages travel on separate queues. Wait for
@@ -82,14 +104,20 @@ async function measure() {
             const onset = new Promise<void>(resolve => { startedRendering = resolve; });
             const complete = new Promise<number>(resolve => {
               monitor.port.onmessage = ({ data }) => {
-                if (data === "start") startedRendering();
-                else resolve(data);
+                if (data === "ready") firstQuantumMs ??= performance.now() - cold;
+                else if (data === "start") {
+                  firstPcmMs ??= performance.now() - cold;
+                  startedRendering();
+                } else resolve(data);
               };
               signal.addEventListener("abort", () => resolve(0), { once: true });
             });
             monitor.connect(audio.destination);
             try {
-              await pocketStub(audio, monitor, () => onset)(sentence, signal, started);
+              await pocketStub(audio, monitor, () => onset)(sentence, signal, () => {
+                started();
+                release();
+              });
               rendered.push(await complete / audio.sampleRate * 1000);
             } finally {
               monitor.port.close();
@@ -101,7 +129,10 @@ async function measure() {
           reply = answer;
         });
         if (reply !== "Try 1.5 minutes. Then pause.") throw Error("Incomplete reply");
-        runs.push({ ...timing, rendered });
+        if (firstQuantumMs === undefined || firstPcmMs === undefined || finishMs === undefined) {
+          throw Error("Missing audio or stream event");
+        }
+        runs.push({ ...timing, rendered, firstQuantumMs, firstPcmMs, finishMs });
       } finally {
         clearTimeout(timer);
       }
@@ -115,6 +146,10 @@ async function measure() {
 
 export const probe = {
   state: () => ({ draft, starts }),
+  staleResult() {
+    previousMic?.onresult({ results: [{ isFinal: true, 0: { transcript: "Discard this." } }] });
+    previousMic?.onend();
+  },
   result(final: boolean) {
     mic?.onresult({ results: ["  Where", "do I start?  "].map(transcript => ({ isFinal: final, 0: { transcript } })) });
   },

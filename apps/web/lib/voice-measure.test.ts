@@ -50,6 +50,19 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     expect((await state()).draft).toBe("Keep this line.\n");
     await button.press("Space");
     await status.filter({ hasText: "Listening" }).waitFor();
+    await page.evaluate(() => (window as unknown as Host).probe.staleResult());
+    expect((await state()).draft).toBe("Keep this line.\n");
+    const cancel = page.getByRole("button", { name: "Cancel dictation" });
+    expect(await cancel.getAttribute("aria-describedby")).toBe(await status.getAttribute("id"));
+    expect(await status.getAttribute("aria-atomic")).toBe("true");
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+        document.getAnimations().length === 0)).toBe(true);
+      for (const control of [cancel, status]) {
+        expect(await control.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
+      }
+    }
     await result(true);
     await status.filter({ hasText: "Review before sending" }).waitFor();
     expect(await button.evaluate(el => el === document.activeElement)).toBe(true);
@@ -58,7 +71,7 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
 
     const { setupMs, runs } = await page.evaluate(() => (window as unknown as Host).probe.measure());
     const warm = runs.slice(1).map(run => run.firstSoundMs).sort((a, b) => a - b);
-    const coldMs = setupMs + runs[0].firstSoundMs;
+    const coldMs = runs[0].firstPcmMs;
     const targetMs = 1200;
     process.stdout.write(JSON.stringify({
       kind: "offline-rendered-pcm", setupMs, coldMs, coldWithinTarget: coldMs <= targetMs,
@@ -69,6 +82,9 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     expect(warm).toHaveLength(10);
     for (const run of runs) {
       expect(run.firstSoundMs).toBeGreaterThan(0);
+      expect(run.firstQuantumMs).toBeLessThanOrEqual(run.firstPcmMs);
+      expect(run.firstPcmMs).toBeLessThanOrEqual(run.finishMs);
+      expect(run.hearMs + run.thinkMs + run.speakMs).toBeCloseTo(run.firstSoundMs, 3);
       expect(run.rendered).toHaveLength(2);
       // Three and two words respectively, at 20 ms per frame, excluding near-zero samples.
       expect(run.rendered[0]).toBeGreaterThan(45);
