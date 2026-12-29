@@ -636,8 +636,7 @@ function Library({ store }: { store: Store }) {
             <Button
               onClick={() => {
                 turn(start - 10);
-                browse(false);
-    pick("");
+                pick("");
               }}
             >
               Previous
@@ -647,8 +646,7 @@ function Library({ store }: { store: Store }) {
             <Button
               onClick={() => {
                 turn(start + 10);
-                browse(false);
-    pick("");
+                pick("");
               }}
             >
               Next

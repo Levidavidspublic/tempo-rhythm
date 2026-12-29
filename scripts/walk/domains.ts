@@ -114,6 +114,8 @@ const enabledSteps: AreaStep[] = [
   {
     name: "domain saves and graph links keep keyboard focus",
     async run({ page, flow, rows, user }) {
+      await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+        select ${user.id},'Fold '||i,'todo','low',1,1 from generate_series(1,10) i`;
       await rows`insert into notes(user_id,title,body,created_at,updated_at) values
         (${user.id},'Paper kites','[[West wind]]',1,1),(${user.id},'West wind','Breeze',1,1)`;
       await flow("search");
@@ -138,6 +140,11 @@ const enabledSteps: AreaStep[] = [
       await expect(section.getByRole("heading", { name: /West wind/ })).toBeVisible();
       await expect(section.getByLabel("Topic or name")).toHaveValue("Paper kites");
       await focused();
+      await button("Next").click();
+      await expect(button("Back to matches")).toBeVisible();
+      await button("Previous").click();
+      await expect(button("Back to matches")).toBeVisible();
+      await expect(section.getByLabel("Topic or name")).toHaveValue("Paper kites");
     },
   },
 ];
