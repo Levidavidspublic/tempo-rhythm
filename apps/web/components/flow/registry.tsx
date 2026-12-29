@@ -194,7 +194,7 @@ function Connections() {
     requestAnimationFrame(() => heading.current?.focus());
   }
   const matches = index.related(record.key);
-  const page = matches.find(({ item, direct }) => direct && item.kind !== "task")?.item;
+  const pages = matches.filter(({ item, direct }) => direct && item.kind !== "task");
   return (
     <>
       <Select
@@ -203,7 +203,7 @@ function Connections() {
         value={record.key}
         onChange={(event) => visit([event.target.value])}
       />
-      <h3 ref={heading} tabIndex={-1} dir="auto">
+      <h3 ref={heading} tabIndex={-1} dir="auto" style={{ marginBlockStart: 16 }}>
         {record.title}
       </h3>
       {previous && (
@@ -211,14 +211,12 @@ function Connections() {
           Back to <bdi>{previous.title}</bdi>
         </Button>
       )}
+      {record.open && <CoachTarget key={record.key} task={record} pages={pages} />}
       <Neighbours
         key={record.key}
         matches={matches}
         follow={(key) => navigate([...(path.length ? path : [record.key]), key].slice(-30))}
       />
-      {record.open && (
-        <LocalStep key={JSON.stringify([record.key, page?.key])} task={record} page={page} />
-      )}
     </>
   );
 }
@@ -273,13 +271,31 @@ function Neighbours({ matches, follow }: { matches: Match[]; follow: (key: strin
   );
 }
 
+function CoachTarget({ task, pages }: { task: Match["item"]; pages: Match[] }) {
+  const [selected, choose] = useState("");
+  const page = pages.find(({ item }) => item.key === selected)?.item ?? pages[0]?.item;
+  return (
+    <section aria-label="Local coach" style={{ marginBlock: 12 }}>
+      {page && pages.length > 1 && (
+        <Select
+          label="Page for this step"
+          items={Object.fromEntries(pages.map(({ item }) => [item.key, item.title]))}
+          value={page.key}
+          onChange={(event) => choose(event.target.value)}
+        />
+      )}
+      <LocalStep key={page?.key} task={task} page={page} />
+    </section>
+  );
+}
+
 function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }) {
   const [state, set] = useState<"idle" | "busy" | "help" | "medicine" | "error" | "done">("idle");
   const [answer, save] = useState("");
-  const guard = useMemo(() => {
-    const taskGuard = coachGuard(task.title, task.text);
-    return taskGuard === "ready" && page?.title ? coachGuard(page.title) : taskGuard;
-  }, [task.title, task.text, page?.title]);
+  const guard = useMemo(
+    () => coachGuard(task.title, task.text, page),
+    [task.title, task.text, page]
+  );
   if (guard === "help" || state === "help") return <Help />;
   if (guard === "medicine" || state === "medicine")
     return (
@@ -306,14 +322,19 @@ function LocalStep({ task, page }: { task: Match["item"]; page?: Match["item"] }
   }
   return (
     <>
-      <Button onClick={preview} aria-busy={state === "busy"}>
+      <Button
+        onClick={preview}
+        aria-expanded={state === "done"}
+        aria-busy={state === "busy"}
+        aria-disabled={state === "busy"}
+      >
         {state === "done"
           ? "Hide coach step"
           : state === "error"
             ? "Retry local coach"
             : "Local coach preview"}
       </Button>
-      <output style={{ display: "block", marginBlock: 8 }}>
+      <output aria-atomic="true" style={{ display: "block", marginBlock: 8 }}>
         {state === "busy" && "Preparing a step…"}
         {state === "error" && "Could not prepare a step."}
         {state === "done" && answer}

@@ -29,9 +29,14 @@ export function domainStep(
   );
 }
 
-// Inspect only the selected record, locally. Never send its text to the stub.
-export function coachGuard(title: string, description = "") {
+// Inspect only the selected task and step target, locally. A help signal in
+// either always takes priority. Never send their words to the stub.
+export function coachGuard(title: string, description = "", page?: { title: string; text?: string }) {
   const parts = [title, description, title + "\n" + description];
+  if (page) {
+    const text = page.text ?? "";
+    parts.push(page.title, text, page.title + "\n" + text);
+  }
   if (parts.some((part) => crisis(part))) return "help";
   if (parts.some((part) => conversationDose(part))) return "medicine";
   return "ready";

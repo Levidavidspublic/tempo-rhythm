@@ -126,3 +126,12 @@ test("a direct task path wins even with a shared page and an indirect parent pat
   expect(links[0].direct).toBe(true);
   expect(links[0].via).toBeUndefined();
 });
+
+test("linked page text can block a step and help takes priority across both records", () => {
+  const medicine = "How much ibuprofen should I take?";
+  const urgent = "I want to kill myself";
+  expect(coachGuard("Read", "", { title: "Plan", text: medicine })).toBe("medicine");
+  expect(coachGuard("Read", medicine, { title: "Plan", text: urgent })).toBe("help");
+  expect(coachGuard("Read", urgent, { title: medicine })).toBe("help");
+  expect(coachGuard("Read", "", { title: "Plan", text: "Fold paper" })).toBe("ready");
+});
