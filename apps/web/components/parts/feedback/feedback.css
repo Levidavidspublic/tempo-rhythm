@@ -1,3 +1,4 @@
+@import "./launcher.css";
 [data-feedback] {
   color: var(--tp-ink);
   font: 400 max(18px, 1.125rem) / 1.5 var(--tp-font-sans, sans-serif);
@@ -38,27 +39,6 @@
 [data-feedback] button:disabled {
   opacity: 0.6;
   cursor: default;
-}
-[data-feedback] .feedback-launch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 46px;
-  border-color: var(--tp-accent);
-  border-radius: 24px;
-}
-@media (max-width: 640px) {
-  [data-feedback] .feedback-launch {
-    padding: 6px;
-  }
-  [data-feedback] .feedback-launch bdi {
-    display: none;
-  }
-  .tf .topbar:has(.feedback-launch) .brand {
-    font-size: 0;
-    gap: 0;
-  }
 }
 [data-feedback] output {
   display: block;

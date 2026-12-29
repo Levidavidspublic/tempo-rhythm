@@ -31,7 +31,7 @@ type Speech = {
   onerror: () => void;
   onend: () => void;
 };
-type Props = { uid: string; page: string; transport?: Transport; requested?: boolean; onOpen?: () => void };
+type Props = { uid: string; page: string; transport?: Transport; requested?: boolean; onOpen?: () => void; priorError?: { current: Report["error"] } };
 type Details = Pick<Report, "width" | "height" | "page" | "error" | "version">;
 
 function Info({ data }: { data: Details }) {
@@ -49,7 +49,7 @@ export default function Feedback(props: Props) {
   return <AccountFeedback key={props.uid} {...props} />;
 }
 
-function AccountFeedback({ uid, page, requested, onOpen, transport = tempo }: Props) {
+function AccountFeedback({ uid, page, requested, onOpen, priorError, transport = tempo }: Props) {
   const [ready, mount] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const speech = useRef<Speech | null>(null);
@@ -70,7 +70,8 @@ function AccountFeedback({ uid, page, requested, onOpen, transport = tempo }: Pr
   const [busy, wait] = useState(false);
   const [warning, warn] = useState<(Warning & { typing?: boolean }) | null>(null);
   const gate = useHelpGate();
-  const error = useRef<Report["error"]>("none");
+  const localError = useRef<Report["error"]>("none");
+  const error = priorError ?? localError;
   const sending = useRef(false);
   const key = "feedback-days:" + uid;
   const draftKey = "feedback-draft:" + uid;
@@ -182,7 +183,7 @@ function AccountFeedback({ uid, page, requested, onOpen, transport = tempo }: Pr
       window.removeEventListener("error", script);
       window.removeEventListener("unhandledrejection", promise);
     };
-  }, [key]);
+  }, [key, error]);
 
   const openFromMenu = useEffectEvent(() => {
     open();
