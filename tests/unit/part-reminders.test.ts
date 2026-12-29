@@ -38,3 +38,30 @@ test("one bundle hands off once, records provider acceptance separately from ema
   expect(sent).toBe(1);
   expect(receipts).toEqual([{ id, phone: "accepted", mail: "preview" }]);
 });
+
+test("the switch defaults to a closed route for reads and writes", async () => {
+  const prior = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS;
+  delete process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS;
+  try {
+    const { GET, POST } = await import("../../apps/web/app/api/flow/reminders/route");
+    const request = new Request(origin) as Parameters<typeof GET>[0];
+    expect((await GET(request)).status).toBe(404);
+    expect((await POST(request)).status).toBe(404);
+  } finally {
+    if (prior !== undefined) process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS = prior;
+  }
+});
+
+test("a draft cannot change its owner and a missing provider never claims arrival", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const db: Rpc = async (_, args) => {
+    calls.push(args);
+    return args.op === "tick" ? { work: [{ id, targets: [], phone: true, mail: true, to: null, token: null }] } : {};
+  };
+  await reminders({ db, u: id, op: "add", input: {
+    u: "someone-else", step: "Open the notebook", channel: "app", follow: "once", due: Date.now() + 60000,
+  } });
+  expect(calls[0].u).toBe(id);
+  await reminderTick(123, db);
+  expect(calls.at(-1)?.a).toEqual({ id, phone: "failed", mail: "unavailable" });
+});

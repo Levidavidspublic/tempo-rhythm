@@ -57,6 +57,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
     return () => clearInterval(timer);
   }, [busy, request]);
   useEffect(() => {
+    if (!undo) return;
     const timer = setTimeout(() => remember(undefined), 60000);
     return () => clearTimeout(timer);
   }, [undo]);
@@ -76,7 +77,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
       <h2>My reminders</h2>
       <p>Quiet from {settings.quietFrom} to {settings.quietTo}. Up to {settings.maxPerDay} messages a day, including the coach.</p>
       {(settings.pausedUntil ?? 0) > Date.now() && <p>Paused for today.</p>}
-      <div role="status">{message}</div>
+      <output>{message}</output>
       {undo && <Button disabled={busy} onClick={() => change("undo", undo)}>Undo</Button>}
       {data?.items.map(item => (
         <article key={item.id}>

@@ -6,6 +6,10 @@ export const steps: AreaStep[] = [{
   async run({ page, width, flow, rows, user, tick }) {
     await flow("notifications");
     const step = page.getByLabel("First small step");
+    await step.fill("I want to kill myself");
+    await page.getByRole("button", { name: "Save reminder" }).click();
+    await expect(page.locator('a[href="tel:101"]').first()).toBeVisible();
+    expect(await rows`select id from part_reminders where user_id=${user.id}`).toHaveLength(0);
     await step.fill("Open the green notebook");
     const when = new Date(Date.now() + 3600000);
     const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000);
@@ -28,6 +32,16 @@ export const steps: AreaStep[] = [{
     await page.getByRole("button", { name: "Undo", exact: true }).first().click();
     await expect(article).toContainText("Ready now");
     await page.getByText("Delivery history").click();
+    if (folder && width === 1280) {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.locator(".tf").first().evaluate(el => el.setAttribute("dir", "rtl"));
+      await step.fill("לפתוח את המחברת");
+      await page.screenshot({ path: folder + "/reminders-768.png" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (size) await page.setViewportSize(size);
+    }
     await expect(page.getByText(/In Tempo ·/).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   },

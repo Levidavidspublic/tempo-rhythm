@@ -7,7 +7,7 @@ create table public.part_reminders (
  follow text not null check(follow in ('once','small','tonight','stop')),
  repeated boolean not null default false,
  state text not null default 'waiting' check(state in ('waiting','sent','done','expired')),
- previous jsonb, changed bigint not null
+ batch_id uuid, previous jsonb, changed bigint not null
 );
 create index part_due on public.part_reminders(due) where due is not null;
 create index part_owner on public.part_reminders(user_id);
@@ -56,7 +56,7 @@ begin
   -- Same per-person lock and daily ledger as reach_person. Claim before network I/O.
   for s in select o.* from public.outreach_settings o where o.timezone is not null
    and exists(select from public.part_reminders p where p.user_id=o.user_id and due<=stamp)
-   order by o.user_id limit 100 for update skip locked loop
+   order by (select min(due) from public.part_reminders where user_id=o.user_id),o.user_id for update skip locked loop
    u:=s.user_id;
    wall:=to_timestamp(stamp/1000.0) at time zone s.timezone;
    update public.part_reminders set due=null,state=case when state='waiting' then 'expired' else state end
@@ -72,10 +72,14 @@ begin
    continue when ids is null;
    batch:=gen_random_uuid();
    evening:=public.reach_ms((wall::date+s.evening_at) at time zone s.timezone);
-   insert into public.coach_outreach(id,user_id,kind,due_at,sent_at,body,state,once_key,created_at,updated_at)
+   insert into public.coach_outreach(id,user_id,kind,due_at,sent_at,body,target_id,state,once_key,created_at,updated_at)
     values(batch,u,'job',stamp,stamp,case when length(line)>1000 then 'Open Notifications for your first steps.' else line end,
-     'opened','reminder:'||batch,stamp,stamp);
-   update public.part_reminders set state='sent',previous=null,changed=stamp,repeated=true,
+     batch,'sent','reminder:'||batch,stamp,stamp);
+   update public.coach_outreach set state='opened' where user_id=u
+    and id in (select batch_id from public.part_reminders where user_id=u and id=any(ids))
+    and not exists(select from public.part_reminders p where p.batch_id=coach_outreach.id
+      and p.state='sent' and not (p.id=any(ids)));
+   update public.part_reminders set state='sent',batch_id=batch,previous=null,changed=stamp,repeated=true,
     due=case when repeated or follow='stop' then null when follow='tonight' then
      case when evening>stamp then evening end else stamp+600000 end
     where user_id=u and id=any(ids);
@@ -111,6 +115,10 @@ begin
      public.reach_ms(((wall::date+1)+s.morning_at) at time zone s.timezone)
      when a->>'delay'='hour' then stamp+3600000 else stamp+600000 end where id=r.id;
   end if;
+  -- Keep the shared Today card until the last step of this bundle is answered.
+  update public.coach_outreach set state=case when exists(
+    select from public.part_reminders where user_id=u and batch_id=r.batch_id and state='sent'
+  ) then 'sent' else 'opened' end where user_id=u and id=r.batch_id;
  elsif op<>'list' then return '{"error":"validation"}'; end if;
  return jsonb_build_object('items',coalesce((select jsonb_agg(jsonb_build_object('id',id,'step',step,'due',due,
   'channel',channel,'follow',follow,'state',state) order by (state='sent') desc,due) from public.part_reminders
