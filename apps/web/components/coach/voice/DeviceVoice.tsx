@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnswerText, ReplyHelp } from "../../coach-crisis/Help";
+import { emergencyAnswer } from "../../../lib/ai/crisis";
 import { speechApi } from "../../chat/ReadAloudButton";
 import { Button } from "../../flow/ui";
 import { useVoiceCheck } from "../../../lib/first-words-client";
@@ -49,12 +51,20 @@ const control = {
 };
 const sample = "I have ten minutes. Where do I start?";
 
+function focusControl(node: HTMLElement | null) {
+  node?.focus();
+}
+
 export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readonly string[] }) {
   const check = useVoiceCheck();
   const [plan, setPlan] = useState<DevicePlan>();
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("");
   const [reply, setReply] = useState("");
+  const answer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (emergencyAnswer(reply)) answer.current?.scrollIntoView({ block: "start" });
+  }, [reply]);
   const active = useRef<AbortController | null>(null);
   const holding = useRef(false);
   const text = draft.trim() ? draft : sample;
@@ -100,7 +110,6 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
     active.current = controller;
     const { signal } = controller;
     setStatus("Checking voice access…");
-    setReply("");
     try {
       const allowed = await check();
       if (signal.aborted) return;
@@ -126,7 +135,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
           }
         },
         speak: previewSpeak,
-      }, signal, earlier, (_, answer) => setReply(answer));
+      }, signal, earlier, (_, text) => { if (text) setReply(text); });
       setStatus(`Preview · browser reported speech start in ${Math.round(setupMs + times.firstSoundMs)} ms`);
     } catch {
       if (!signal.aborted) setStatus("Audio unavailable. You can keep reading and typing.");
@@ -149,7 +158,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
       fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5, maxWidth: "56ch",
       color: "var(--tp-ink)", paddingBlock: "var(--tp-space-3)",
     }}>
-      <h2 style={{ color: "var(--tp-accent)", display: "flex", alignItems: "center", gap: "0.4em" }}>
+      <h2 tabIndex={-1} ref={focusControl} style={{ color: "var(--tp-accent)", display: "flex", alignItems: "center", gap: "0.4em" }}>
         <svg width="48" height="32" viewBox="0 0 48 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
           <path d="M2 17h4M11 12v10m6-16v20m7-23v26m7-19v12m6-9v7m5-3h4" />
         </svg>
@@ -165,7 +174,7 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
       {ready && <>
         <p dir="auto" style={{ whiteSpace: "pre-wrap", borderInlineStart: "3px solid var(--tp-wave)", paddingInlineStart: "0.8em" }}>{text}</p>
         <div className="coach-row" style={{ fontSize: "inherit" }}>
-          <Button className="text" style={{ ...control, touchAction: "none" }}
+          <Button ref={focusControl} className="text" style={{ ...control, touchAction: "none" }}
             onPointerDown={event => {
               if (event.button !== 0 || !event.isPrimary) return;
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -187,7 +196,10 @@ export function DeviceVoice({ draft, earlier }: { draft: string; earlier: readon
         </div>
       </>}
       <output aria-atomic="true" style={{ color: "var(--tp-ink-muted)" }}>{status}</output>
-      {reply && <p dir="auto">{reply}</p>}
+      {reply && <div ref={answer}>
+        <p dir="auto"><AnswerText text={reply} /></p>
+        <ReplyHelp text={reply} />
+      </div>}
     </section>
   );
 }

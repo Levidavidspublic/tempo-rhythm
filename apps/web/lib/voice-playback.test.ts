@@ -478,6 +478,25 @@ test("measure device turn to first non-silent buffer and fence edits during prev
     await page.evaluate(() => (window as Fixture).mic.result(["I swallowed", "a bottle of pills"]));
     await page.getByRole("heading", { name: "Help is available" }).waitFor();
     expect(await page.locator('a[href="tel:101"]').first().isVisible()).toBe(true);
+    await page.setViewportSize({ width: 390, height: 820 });
+    await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+    await add.click();
+    await page.getByRole("button", { name: "Voice preview" }).press("Enter");
+    const preview = page.getByRole("region", { name: "Voice preview" });
+    const heading = preview.getByRole("heading", { name: "Voice preview" });
+    expect(await heading.evaluate(el => document.activeElement === el)).toBe(true);
+    await preview.getByText("Enable preview").press("Enter");
+    expect(await preview.getByText("Hold to talk").evaluate(el => document.activeElement === el)).toBe(true);
+    await play.press("Enter");
+    await preview.getByRole("heading", { name: "Help is available" }).waitFor();
+    for (const number of ["101", "1201"]) {
+      const links = preview.locator('a[href="tel:' + number + '"]');
+      expect(await links.count()).toBe(2);
+      expect(await links.first().evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === el;
+      })).toBe(true);
+    }
     expect(sent).toBe(0);
     await page.evaluate(() => (window as Fixture).renderDraft(""));
     await page.getByText("Enable preview").waitFor();
