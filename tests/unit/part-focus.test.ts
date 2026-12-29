@@ -18,6 +18,7 @@ test("reopen during a break, then exclude the entire pause", () => {
   const s = session();
   s.timer.pausedAt = 31000;
   s.steps.push("Find page 8");
+  s.notes.push("Next: page 9");
   const saved = restore(page(entry(s)))!;
   expect(saved).toEqual(s);
   expect(phase(saved, 30000).state).toBe("break");

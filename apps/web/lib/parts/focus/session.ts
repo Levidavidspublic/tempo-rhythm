@@ -6,6 +6,7 @@ export type Session = {
   timer: Timer;
   goal: string;
   steps: string[];
+  notes: string[];
   minutes: number;
   every: number;
   answered: number;
@@ -15,7 +16,7 @@ export type Session = {
 export function begin(goal: string, step: string, minutes: number, every: number, quiet: boolean, now: number): Session {
   return {
     timer: { startedAt: now, pausedAt: null, pausedMs: 0, label: goal, taskId: null },
-    goal, steps: [step], minutes, every, quiet, answered: 0,
+    goal, steps: [step], notes: [], minutes, every, quiet, answered: 0,
   };
 }
 
@@ -39,7 +40,7 @@ export function resume(s: Session, now: number, slot: number): Session {
 // Single-line fields cannot introduce a fenced task or a second footer.
 export function entry(s: Session, result?: string) {
   const { startedAt, pausedAt, pausedMs } = s.timer;
-  const lines = [s.goal, ...s.steps.map(step => "Step: " + step)];
+  const lines = [s.goal, ...s.steps.map(step => "Step: " + step), ...s.notes.map(note => "Note: " + note)];
   if (result !== undefined) return [...lines, "", result].join("\n");
   return [...lines, `Focus · ${s.minutes} min · ${s.every} · ${+s.quiet} · ${s.answered} · ${startedAt} · ${pausedAt ?? 0} · ${pausedMs}`].join("\n");
 }
@@ -49,8 +50,9 @@ export function restore(note: Pick<Row<"notes">, "body" | "pageType" | "title">)
   const [goal, ...lines] = note.body.split("\n");
   const footer = lines.pop();
   if (!goal?.trim() || goal.length > 120 || !lines.length || !footer) return;
-  const steps = lines.map(line => line.slice(6));
-  if (steps.some(step => !step.trim() || step.length > 240)) return;
+  const steps = lines.filter(line => line.startsWith("Step: ")).map(line => line.slice(6));
+  const notes = lines.filter(line => line.startsWith("Note: ")).map(line => line.slice(6));
+  if (!steps.length || [...steps, ...notes].some(text => !text.trim() || text.length > 240)) return;
   const nums = footer.match(/\d+/g)?.map(Number);
   if (!nums || nums.length !== 7 || !nums.every(Number.isSafeInteger)) return;
   const [minutes, every, quiet, answered, start, pause, pausedMs] = nums;
@@ -58,6 +60,7 @@ export function restore(note: Pick<Row<"notes">, "body" | "pageType" | "title">)
     (pause && pause < start + pausedMs) || answered > minutes) return;
   const s = begin(goal, steps[0], minutes, every, !!quiet, start);
   s.steps = steps;
+  s.notes = notes;
   s.answered = answered;
   s.timer.pausedAt = pause || null;
   s.timer.pausedMs = pausedMs;

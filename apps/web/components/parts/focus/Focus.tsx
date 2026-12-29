@@ -1,0 +1,214 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Help, useHelpGate } from "../../coach-crisis/Help";
+import { usePlannerText } from "../../flow/Pages";
+import { elapsed } from "../../flow/Life";
+import { Button, To, useFlow } from "../../flow/ui";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { fail, uuid, type Row } from "@/lib/insforge/flow/contract";
+import { begin, entry, phase, restore, resume, type Session } from "@/lib/parts/focus/session";
+import { Metronome, SmallWindow, softAir, Sound, type CalmSound, type Face } from "./Companion";
+import "./focus.css";
+
+type Note = Row<"notes">;
+type Saved = { note: Note; session: Session };
+type Ports = { face?: Face; sound?: CalmSound };
+
+function useNow(active: boolean) {
+  const [now, set] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return;
+    const wake = () => set(Date.now());
+    wake();
+    const id = setInterval(wake, 1000);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("pageshow", wake);
+    };
+  }, [active]);
+  return now;
+}
+
+function clock(ms: number) {
+  const seconds = Math.ceil(ms / 1000);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+export default function Focus({ face: Face = Metronome, sound = softAir }: Ports) {
+  const { rows, cal, client, uid, mock, create, update, run, focus, setFocus } = useFlow();
+  const [saved, save] = useState<Saved | undefined>(() => {
+    for (const note of rows.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const session = restore(note);
+      if (session) return { note, session };
+    }
+  });
+  const [undo, remember] = useState<Saved>();
+  const [finished, finish] = useState(false);
+  const setup = usePlannerText("work-beside-me", "", "", { step: "" });
+  const goal = setup.title.value;
+  const step = setup.fields.step;
+  const [quiet, hush] = useState(false);
+  const [minutes, duration] = useState("25");
+  const [every, pace] = useState(10);
+  const draft = usePlannerText("beside:" + (saved?.note._id ?? "new"), "", "", { smaller: "", note: "", result: "" });
+  const { smaller, note: memo, result } = draft.fields;
+  const [mode, show] = useState<"normal" | "smaller" | "stop" | "return" | "note">(
+    memo ? "note" : smaller ? "smaller" : result ? "stop" : "normal"
+  );
+  const [attempt, renew] = useState(uuid);
+  const current = saved?.session;
+  const completed = useRef("");
+  const now = useNow(!!current && !finished);
+  const gate = useHelpGate();
+  const editing = mode === "smaller" || mode === "note";
+  const text = mode === "note" ? memo : mode === "smaller" ? smaller : current ? result : step;
+  const warning = gate.read(text, [], current
+    ? [current.goal, ...current.steps, ...current.notes].join("\n") : goal);
+  const conflict = focus && focus.startedAt !== current?.timer.startedAt;
+  const live = current && focus && !conflict ? { ...current, timer: focus } : current;
+  const timing = live && phase(live, elapsed(live.timer, now));
+  const ending = (timing?.state === "end" && !editing) || mode === "stop";
+  const checking = timing?.state === "check";
+  const paused = timing?.state === "break";
+  const stage = finished ? "saved" : ending ? "end" : mode !== "normal" ? mode : timing?.state ?? "start";
+  const heading = useRef<HTMLHeadingElement>(null);
+  const prior = useRef(stage);
+  useEffect(() => {
+    if (prior.current !== stage && !warning) heading.current?.focus();
+    prior.current = stage;
+  }, [stage, warning]);
+
+  useEffect(() => {
+    if (current && !focus && !finished && !warning) setFocus(current.timer);
+  }, [current, focus, finished, warning, setFocus]);
+
+  function start() {
+    if (warning || !goal.trim() || !step.trim()) return;
+    const s = begin(goal, step, Number(minutes), every, quiet, Date.now());
+    const date = cal.date();
+    const note = { title: "Work beside me · " + date, date, pageType: "journal" as const, body: entry(s) };
+    run(() => create("notes", note, attempt), () => {
+      save({ session: s, note: { ...note, _id: attempt, createdAt: s.timer.startedAt, updatedAt: s.timer.startedAt } });
+      setup.clear();
+      setFocus(s.timer);
+    });
+  }
+
+  function write(next: Session, action: "done" | "undo" | "change" = "change") {
+    if (!saved || warning || conflict) return;
+    const { note } = saved;
+    const body = entry(next, action === "done" ? result : undefined);
+    run(async () => {
+      const latest = (await client.list(uid, "notes")).find(n => n._id === note._id);
+      if (!latest || latest.title !== note.title || latest.body !== note.body) return fail("stale");
+      if (mock) return update("notes", note._id, { body });
+      return callFlow("pages", "save_tasks", {
+        noteId: note._id, title: note.title, body, before: note.body, ...cal.onlyDay(cal.date()),
+      });
+    }, () => {
+      remember(action === "undo" ? undefined : saved);
+      save({ session: next, note: { ...note, body } });
+      finish(action === "done");
+      setFocus(action === "done" ? undefined : next.timer);
+      show("normal");
+      if (action === "done") {
+        completed.current = result;
+        draft.clear();
+      } else if (finished) {
+        draft.change({ result: completed.current });
+        show("stop");
+      } else if (editing) draft.change({ [mode]: "" });
+    });
+  }
+
+  function content() {
+    if (conflict) return <><h2>Another timer is open</h2><To screen="tracking">Open current timer</To></>;
+    if (finished) return <>
+      <h2 ref={heading} tabIndex={-1}>Saved in your journal</h2>
+      <p dir="auto">{completed.current}</p>
+      <To screen="journal">Open journal</To>
+      <Button onClick={() => {
+        save(undefined); remember(undefined); finish(false); renew(uuid());
+        completed.current = ""; draft.clear();
+      }}>Start another session</Button>
+    </>;
+    if (!live || !timing) return <form onSubmit={e => { e.preventDefault(); start(); }}>
+      <Face still looking={false} />
+      {setup.notice}
+      <label dir="auto">What will you work on?
+        <input dir="auto" required maxLength={120} {...setup.title} />
+      </label>
+      <label>One tiny first step
+        <input dir="auto" required maxLength={240} placeholder="Open the book" {...setup.field("step")} />
+      </label>
+      <div className="beside-row">
+        <label>Minutes<input type="number" min="1" max="480" required value={minutes} onChange={e => duration(e.target.value)} /></label>
+        {!quiet && <label>Check in<select value={every} onChange={e => pace(Number(e.target.value))}>
+          {[1, 5, 10, 15, 30].map(n => <option key={n} value={n}>Every {n} min</option>)}
+        </select></label>}
+      </div>
+      <label className="beside-toggle"><input type="checkbox" checked={quiet} onChange={e => hush(e.target.checked)} />
+        Quiet · no movement or questions</label>
+      <p>Saved in your journal as you go.</p>
+      <Button className="primary" type="submit">Start together</Button>
+    </form>;
+
+    const last = live.steps[live.steps.length - 1];
+    const lastNote = live.notes[live.notes.length - 1];
+    const message = ending ? "Time to wrap up" : paused ? "On a break" : checking ? "Still on it?" : last;
+    const go = () => write(resume(live, Date.now(), timing.slot));
+    const still = live.quiet || paused || ending || !!warning;
+    return <>
+      <Face still={still} looking={checking} />
+      <p dir="auto">{live.goal}</p>
+      <strong className="beside-clock" role="timer" dir="ltr">{clock(timing.remaining)}</strong>
+      <h2 ref={heading} tabIndex={-1} aria-live="polite" dir="auto">
+        {ending ? "Time to wrap up" : mode === "return" ? "Welcome back" : mode === "smaller" ? "One smaller step" : mode === "note" ? "A note for later" : message}
+      </h2>
+      {(mode === "return" || ending || checking || paused) && <p dir="auto">{last}</p>}
+      {lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
+      {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim()) write(live, "done"); }}>
+        {smaller && <p dir="auto">{smaller}</p>}
+        <label>What I did<input required dir="auto" maxLength={500} {...draft.field("result")} /></label>
+        <Button type="submit" className="primary">Save to my day</Button>
+        {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
+      </form> : editing ? <form onSubmit={e => {
+        e.preventDefault();
+        if (mode === "note" && memo.trim()) write({ ...live, notes: [...live.notes, memo] });
+        else if (mode === "smaller" && smaller.trim()) write({ ...resume(live, Date.now(), timing.slot), steps: [...live.steps, smaller] });
+      }}>
+        <label>{mode === "note" ? "Remember this" : "My next step"}<input required dir="auto" maxLength={240} {...draft.field(mode)} /></label>
+        <Button className="primary" type="submit">{mode === "note" ? "Save note" : "Use this step"}</Button>
+        <Button onClick={() => show("normal")}>Go back</Button>
+      </form> : <>
+        <div className="beside-row">
+          {(checking || paused || mode === "return") && <Button className="primary" onClick={go}>Go on</Button>}
+          {mode !== "return" && <Button dir="auto" onClick={() => show("return")}>Where was I?</Button>}
+          <Button onClick={() => show("smaller")}>Smaller step</Button>
+          {!paused && <Button onClick={() => write({ ...live, timer: { ...live.timer, pausedAt: Date.now() } })}>Take a break</Button>}
+          <Button onClick={() => show("stop")}>Stop for today</Button>
+        </div>
+        <div className="beside-row">
+          <Button onClick={() => show("note")}>Leave a note</Button>
+          <Button aria-pressed={live.quiet} onClick={() => write({ ...live, quiet: !live.quiet, answered: timing.slot })}>
+            {live.quiet ? "Turn quiet off" : "Quiet mode"}
+          </Button>
+          {!still && <Sound sound={sound} />}
+        </div>
+      </>}
+      {!warning && <SmallWindow Face={Face} still={still} looking={checking} time={clock(timing.remaining)} message={message} />}
+    </>;
+  }
+
+  return <section className="beside" onInput={gate.reset}>
+    {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
+    <div className="beside-body" data-help={!!warning}>
+      {content()}
+      {undo && !conflict && <Button className="link" onClick={() => write(undo.session, "undo")}>Undo</Button>}
+    </div>
+  </section>;
+}
