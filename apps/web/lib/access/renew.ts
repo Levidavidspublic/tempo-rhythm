@@ -11,7 +11,7 @@ import { betaAccess, type BetaIdentity } from "../insforge/beta-admission";
 import { sameOriginSignOut } from "../surface";
 import { keyed } from "./db";
 
-const week = 7 * 86400000;
+const lifetime = 30 * 86400000;
 export const deadlineCookie = "tempo_session_until";
 const access = getAccessTokenCookieName();
 const refresh = getRefreshTokenCookieName();
@@ -35,7 +35,7 @@ function persist(jar: Jar, token: string, end: number) {
 
 export function startSession(jar: Jar) {
   const token = jar.get(refresh)?.value;
-  if (token) persist(jar, token, Date.now() + week);
+  if (token) persist(jar, token, Date.now() + lifetime);
 }
 
 // Share the SDK rotation across tabs and a short retry after a dropped response.
@@ -81,18 +81,41 @@ export async function sessionForRequest(
   read: (request: NextRequest) => Promise<BetaIdentity>,
   renewed: (write: (response: NextResponse) => void) => void
 ): Promise<BetaIdentity> {
+  // The beta proxy deliberately answers 403 for both outages and denials.
+  // Only an explicit refusal on the session endpoint can end the browser session.
+  function ended() {
+    if (request.nextUrl.pathname === "/api/auth/insforge/refresh")
+      renewed((response) => response.headers.set("x-tempo-session-ended", "1"));
+    return null;
+  }
+  function checked(identity: BetaIdentity) {
+    if (identity?.gate && (betaAccess(identity) === "revoked" ||
+        identity.gate.deleted_at != null || identity.gate.is_active === false)) {
+      ended();
+    }
+    return identity;
+  }
   const marker = request.cookies.get(deadlineCookie)?.value;
   const token = request.cookies.get(refresh)?.value;
   // Existing sessions without a deadline can finish their current access interval.
-  if (!marker) return read(request);
+  if (!marker) {
+    if (!token && !request.cookies.has(access)) ended();
+    return checked(await read(request));
+  }
   const end = Number(marker.split(".")[0]);
   try {
-    if (!token || !Number.isSafeInteger(end) || end <= Date.now() || marker !== stamp(token, end))
-      return null;
+    if (!token || !Number.isSafeInteger(end) || marker !== stamp(token, end)) return null;
+    if (end <= Date.now()) return ended();
+    const nextEnd = Date.now() + lifetime;
     const current = request.cookies.get(access)?.value;
     if (current) {
       const identity = await read(request);
-      if (identity) return identity;
+      if (identity) {
+        // Extend on a verified visit, never on a failed or revoked lookup.
+        if (betaAccess(identity) === "approved" && nextEnd - end >= 60_000)
+          renewed((response) => persist(response.cookies, token, nextEnd));
+        return checked(identity);
+      }
     }
     const reading = request.method === "GET" || request.method === "HEAD";
     const site = request.headers.get("sec-fetch-site");
@@ -112,22 +135,23 @@ export async function sessionForRequest(
     )
       return null;
     if (!reading && !sameOriginSignOut(request)) return null;
-    const result = await rotate(token, marker);
+    const result = await rotate(token, keyed("rotation", token));
+    if (result?.error?.statusCode === 401) return ended();
     if (!result?.accessToken || !result.refreshToken || Date.now() >= end) return null;
     const tokens = { accessToken: result.accessToken, refreshToken: result.refreshToken };
     request.cookies.set(access, tokens.accessToken);
     request.cookies.set(refresh, tokens.refreshToken);
-    request.cookies.set(deadlineCookie, stamp(tokens.refreshToken, end));
+    request.cookies.set(deadlineCookie, stamp(tokens.refreshToken, nextEnd));
     const identity = await read(request);
     const state = betaAccess(identity);
-    if (state !== "approved" && state !== "pending") return identity;
+    if (state !== "approved" && state !== "pending") return checked(identity);
     renewed((response) => {
       const expiry = accessTokenCookieOptions(tokens.accessToken).expires;
-      const expires = new Date(Math.min(expiry?.getTime() ?? end, end));
+      const expires = new Date(Math.min(expiry?.getTime() ?? nextEnd, nextEnd));
       setAuthCookies(response.cookies, tokens, {
         options: { accessToken: { secure: true, expires }, refreshToken: { secure: true } },
       });
-      persist(response.cookies, tokens.refreshToken, end);
+      persist(response.cookies, tokens.refreshToken, nextEnd);
     });
     return identity;
   } catch {

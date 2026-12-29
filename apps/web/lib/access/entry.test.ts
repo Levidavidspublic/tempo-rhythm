@@ -142,7 +142,7 @@ async function afterAccessExpires(
   }
 }
 
-test("return, save, sleep and retry share a fixed week", () =>
+test("return, save, sleep and retry share a rolling 30-day deadline", () =>
   afterAccessExpires(async ({ visit, jar, advance, rotations, setAccount }) => {
     const save = () => visit("/api/flow/access", "POST");
     expect((await visit("/api/flow/access", "POST", { "x-tempo-session": "0" })).status).toBe(403);
@@ -179,7 +179,11 @@ test("return, save, sleep and retry share a fixed week", () =>
     expect(resume.headers.get("x-middleware-next")).toBe("1");
     expect(rotations()).toBe(2);
     for (const c of resume.cookies.getAll()) jar.set(c);
-    advance(2 * day);
+    advance(25 * day);
+    const active = await visit("/today");
+    expect(active.headers.get("x-middleware-next")).toBe("1");
+    for (const c of active.cookies.getAll()) jar.set(c);
+    advance(30 * day);
     expect((await visit("/today")).status).toBe(307);
     expect((await save()).status).toBe(403);
     expect(rotations()).toBe(2);
