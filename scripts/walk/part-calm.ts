@@ -148,4 +148,29 @@ steps.push({
     await button("Read aloud").click();
     await expect(button("Read aloud")).toHaveAttribute("aria-pressed", "false");
   },
+}, {
+  name: "ambiguous plan headings leave both fields editable and unsaved",
+  async run({ page, flow, rows, user }) {
+    const count = async () => (await rows`select id from notes where user_id=${user.id} and title='My sensory plan'`).length;
+    const before = await count();
+    await flow("breathwork");
+    const corner = page.locator(".calm");
+    await corner.getByRole("button", { name: "Sensory plan" }).click();
+    const yes = corner.locator('textarea[name="goal"]');
+    const no = corner.locator('textarea[name="doneWhen"]');
+    const repeated = "Quiet\n\nWhat does not help\nNoise";
+    for (const [a, b] of [[repeated, "Light"], ["Music", repeated], ["Quiet\n\nWhat does not help", "Noise"]]) {
+      await yes.fill(a);
+      await no.fill(b);
+      await corner.getByRole("button", { name: "Save plan" }).click();
+      await expect(corner.getByRole("alert")).toContainText("What does not help");
+      await expect(yes).toHaveValue(a);
+      await expect(no).toHaveValue(b);
+    }
+    await flow("breathwork");
+    await corner.getByRole("button", { name: "Sensory plan" }).click();
+    await expect(yes).toHaveValue("Quiet\n\nWhat does not help");
+    await expect(no).toHaveValue("Noise");
+    expect(await count()).toBe(before);
+  },
 });

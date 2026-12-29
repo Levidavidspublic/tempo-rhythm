@@ -24,6 +24,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
   const [step, move] = useState(plan || words.yes ? 2 : 0);
   const [loading, wait] = useState(plan);
   const [failed, fail] = useState(false);
+  const [ambiguous, setAmbiguous] = useState(false);
   const [saved, receipt] = useState("");
   const [showing, show] = useState(false);
   const first = useRef<HTMLTextAreaElement>(null);
@@ -81,6 +82,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
           gate.reset();
           lineGate.reset();
           const next = { ...words, [key]: event.target.value };
+          setAmbiguous(false);
           write(next);
           if (!check(next)) draft.change(next);
         }} />
@@ -126,6 +128,13 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
         // Recheck both forms here. A second submit gate cannot share Close.
         if (check(words)) return;
         const body = plan ? planBody(words.yes, words.no) : words.yes;
+        if (plan) {
+          const restored = readPlan(body);
+          if (restored?.yes !== words.yes || restored.no !== words.no) {
+            setAmbiguous(true);
+            return;
+          }
+        }
         let id = "";
         run(async () => { id = await create("notes", { title, body, pageType: "plain" }); }, () => {
           receipt(id);
@@ -136,6 +145,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
         {field("yes", plan ? "What helps me" : "Anything for tomorrow?")}
         {plan && field("no", "What does not help")}
         {!warning && <>
+          {ambiguous && <p role="alert">Your draft is here. To save, change the extra “What does not help” heading or remove the blank line before it.</p>}
           {mock && <p>Practice only. These notes will not be kept.</p>}
           {plan && <p>Each save makes a new copy in Notes.</p>}
           {(words.yes.trim() || words.no.trim()) &&
