@@ -27,13 +27,13 @@
 .tf[data-tempo-flow]:not(.auth, [data-plain="true"]) #workspace-coach > div::before {
   background: radial-gradient(ellipse at top left, var(--tp-paper), transparent 76%),
     linear-gradient(color-mix(in srgb, var(--tp-ground) 68%, transparent) 0 100%), url("./art/fibre.svg"), var(--tp-ground);
-  border-radius: 28px;
+  border-radius: 28px 28px 12px 12px;
   box-shadow: var(--paper-lift);
 }
 .tf[data-tempo-flow]:not(.auth) :is(.content, .side-coach) {
   border: none;
   border-block-end: 1px solid var(--tp-sheet-foot, var(--tp-edge-dark));
-  border-radius: 28px;
+  border-radius: 28px 28px 12px 12px;
   box-shadow: none;
 }
 .tf[data-tempo-flow]:not(.auth) :is(.row, section:not([aria-live]), .paper, [data-slot="item-group"], [data-slot="item-group"] > [data-slot="item"]) {
