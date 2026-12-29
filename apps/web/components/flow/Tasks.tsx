@@ -232,6 +232,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
     <>
     {!project && !mock && <div className="line text-lg">
       <DumpReview />
+      <OneStep />
       {screen === "today" && <DayPicks />}
     </div>}
     <form className="line quick-add" onSubmit={(event) => {
@@ -612,4 +613,24 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
       </Form>
     </section>
   );
+}
+
+function OneStep() {
+  const { rows, day, focus } = useFlow();
+  const [shown, show] = useState(false);
+  const preferred = rows.day_plans?.find(p => p.localDate === day)?.topTaskIds ?? [];
+  const active = rows.tasks.filter(t => open(t) && (!t.doOn || t.doOn <= day)).sort(ordered);
+  const task = active.find(t => t._id === focus?.taskId) ??
+    preferred.flatMap(id => active.filter(t => t._id === id))[0] ?? active[0];
+  const next = task?.checklist?.find(s => !s.completed)?.text;
+  return <>
+    <Button className="link" onClick={() => show(true)}>I’m overwhelmed</Button>
+    {shown && <Sheet label="Just one step" close={() => show(false)}>
+      <style>{`[data-slot="dialog-overlay"]:has(+ [role="dialog"] [data-one-step]) { background: var(--tp-ground); }`}</style>
+      <p data-one-step="" className="text-xl" dir="auto"><AnswerText text={next || (task
+        ? "Look at “" + task.title + "”. Pick one thing you need to begin."
+        : "Take one slow breath.")} /></p>
+      <HelpDoor />
+    </Sheet>}
+  </>;
 }
