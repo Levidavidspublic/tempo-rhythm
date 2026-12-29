@@ -4,6 +4,7 @@
 @import "./areas/coach.css";
 @import "./areas/reach.css";
 @import "./areas/jobs.css";
+@import "./paper.css";
 /* The web edition uses a paper reading column on a wider workspace.
    All declarations are local to the Flow entry or signed-in shell. */
 .tf[data-tempo-flow] {
