@@ -5,6 +5,7 @@ import { expect } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -73,7 +74,16 @@ function direct(w: AreaWalk) {
 			return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
 		},
 	};
-	const ledger = { spentToday: async () => 0, record: async () => {} };
+	const ledger = {
+		spentToday: async () => 0,
+		record: async () => {},
+		// Direct calls run outside Next. Check the same receipt the tester accepted in this walk.
+		readReceipt: async (u: string) => {
+			assert.equal(u, w.user.id);
+			const [row] = await w.rows`select public.first_words(${u}::uuid,'read',${VERSION}::text) as receipt`;
+			return row.receipt;
+		},
+	};
 	return { got, call, db, env, provider, ledger };
 }
 
