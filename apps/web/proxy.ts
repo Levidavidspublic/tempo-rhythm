@@ -253,6 +253,8 @@ export async function betaProxy(
     return finish(response);
   }
   if (access !== "approved") {
+    if (pathname === "/api/chat" && method === "POST")
+      console.warn(JSON.stringify({ place: "access", code: access, model: "unselected", time: Date.now() }));
     // Someone who is signed in but not approved is not told that these screens exist.
     if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
       return finish(closed());
@@ -270,9 +272,13 @@ export async function betaProxy(
   if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
   if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return finish(closed());
 
+  const statusPage = pathname === "/coach-status" && reading;
+  const statusApi = pathname === "/api/coach-status" && (reading || method === "POST");
+  if ((statusPage || statusApi) && !(await isAccessAdmin(identity))) return finish(closed());
+
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
-    (reading && betaRoute(pathname)) ||
+    statusPage || statusApi || (reading && betaRoute(pathname)) ||
     (method === "POST" && BETA_API_POSTS.has(pathname)) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
