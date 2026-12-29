@@ -6,8 +6,18 @@ export const steps: AreaStep[] = [
   {
     name: "save a dashboard copy and reopen the stored layout",
     async run({ page, width, user, rows, flow, button }) {
+      const task = "Water the seedlings " + width;
+      const day = new Date().toISOString().slice(0, 10);
+      await rows`insert into tasks(user_id,title,status,priority,do_on,created_at,updated_at)
+        values(${user.id},${task},'todo','medium',${day},${Date.now()},${Date.now()})`;
+      await flow("today");
+      await expect(page.getByText(task, { exact: true }).first()).toBeVisible();
       const name = "Garden plan " + width;
       await flow("insights");
+      await expect(page.locator(".dash-board")).toContainText(task);
+      await button("Next dashboard").click();
+      await expect(page.locator(".dash-board")).toContainText(task);
+      await button("Previous dashboard").click();
       await button("Make a copy").click();
       await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
       await button("Save dashboard").click();

@@ -218,3 +218,11 @@ test("retrying a dashboard copy after a lost response keeps its request ID", asy
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
 });
+
+test("day and week use Today's plan with a deadline today taking precedence", () => {
+  const planned = { ...full.tasks[0], dueOn: null, doOn: day };
+  const deadline = { ...planned, _id: "b", title: "Send", dueOn: day, doOn: "2027-01-11" };
+  const data = collect({ ...empty, tasks: [planned, deadline] }, day, cal);
+  for (const list of [data.today, data.week])
+    expect(list.map((item) => item.text)).toEqual(["Ship", "Send"]);
+});
