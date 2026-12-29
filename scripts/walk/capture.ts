@@ -58,7 +58,7 @@ async function ask({ page, beta }: AreaWalk, op: string, input: Record<string, u
   return { status: response.status, data: await response.json() };
 }
 
-export const steps: AreaStep[] = [
+const steps: AreaStep[] = [
   {
     name: "messy text gives cards and saves nothing",
     async run(walk) {
@@ -987,3 +987,7 @@ steps.push({
     await fits(page);
   },
 });
+
+import { daily } from "./daily-driver";
+const selected = process.env.TEMPO_DAILY_WALK === "1" ? daily : steps;
+export { selected as steps };
