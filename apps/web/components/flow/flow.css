@@ -2087,7 +2087,7 @@
   box-shadow: var(--paper-lift);
   background: var(--paper-light), var(--tp-ground);
   border-radius: 32px;
-  padding: 18px 14px;
+  padding: 16px 8px 8px 16px;
 }
 @container today-page (width < 940px) {
   .tf[data-tempo-flow][data-screen="today"] .content section.today-day {
@@ -2096,9 +2096,23 @@
     background: transparent;
   }
 }
+@container today-page (width < 650px) {
+  .tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add {
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add input {
+    border-radius: 20px;
+    background: var(--tp-sunken);
+    padding-inline: 10px;
+  }
+  .tf[data-tempo-flow][data-screen="today"] .today-main { gap: 4px; }
+  .tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) { padding-block: 4px 8px; }
+}
 @container today-page (width < 440px) {
   .tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) .today-inside { grid-column: 1 / -1; }
-  .tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add > label { flex-basis: 100%; }
+
   .tf[data-tempo-flow][data-screen="today"] .quick-add > button[type="submit"] { margin-inline-start: auto; }
 }
 
@@ -2432,5 +2446,5 @@
 
 /* DayRule computes both the drag distance and the hours from the small type. */
 .tf[data-tempo-flow][data-screen="today"] .rule-day {
-  font-size: max(1.0625rem, .895em);
+  font-size: max(1.0625rem, .8947em);
 }
