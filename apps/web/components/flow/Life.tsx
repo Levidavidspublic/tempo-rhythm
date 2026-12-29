@@ -724,7 +724,7 @@ function PrivatePlace() {
         >
           Private pages and log
         </Button>
-        {!open && dirty && <p role="status">Something is not saved yet.</p>}
+        {!open && dirty && <output>Something is not saved yet.</output>}
       </div>
       {open && (
         <Dialog
