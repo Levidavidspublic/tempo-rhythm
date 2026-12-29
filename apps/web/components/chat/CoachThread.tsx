@@ -21,6 +21,7 @@ const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
 
 export type CoachTools = {
   storageKey: string;
+  stepHelp?: ReactNode;
   mock: boolean;
   text: string;
   write: (text: string, fromMessage?: boolean) => void;
@@ -210,6 +211,8 @@ export function CoachThread({
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement && `Coach: ${announcement}`}
       </span>
+      {/* Keep the size container stable inside the workspace fieldset. */}
+      {!props.help && !inlineHelp && coach.stepHelp}
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>

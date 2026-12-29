@@ -20,11 +20,21 @@ import { Mascot } from "./Zen";
 export { crisis };
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
-function useStuck(active: boolean) {
+function useStuck(active: boolean, key: string) {
   const { client, uid, id } = useFlow();
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
   const [taskId, pick] = useState(id);
-  const [text, write] = useState("");
+  const drafts = useContext(Drafts);
+  const [text, setText] = useState(() => drafts?.pages.get(key)?.body ?? "");
+  function write(value: string) {
+    setText(value);
+    if (!drafts) return;
+    if (value) drafts.pages.set(key, {
+      title: "", body: value, inline: "", base: { title: "", body: "" },
+    });
+    else drafts.pages.delete(key);
+    drafts.flush();
+  }
   const [step, show] = useState<StuckStep>();
   const [done, setDone] = useState<string[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
@@ -233,11 +243,12 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [proposal, review] = useState("");
   // Both drafts belong to this account's conversation, even when history or
   // messages replace the entire tools subtree.
+  const stepKey = storageKey + ":step";
   const [{ panel, returnToStep }, navigate] = useState({
-    panel: id && !mock ? "step" : "",
+    panel: !mock && (id || drafts?.pages.has(stepKey)) ? "step" : "",
     returnToStep: false,
   });
-  const stuck = useStuck(panel === "step");
+  const stuck = useStuck(panel === "step", stepKey);
   const retainedHelp = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // A short screen scrolls the page to the panel. Keep crisis numbers first.
@@ -508,22 +519,20 @@ function Conversation({ storageKey }: { storageKey: string }) {
       )}
     </div>
   );
+  const stepHelp = panel !== "step" && stuck && (
+    <div ref={retainedHelp} style={{
+      position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
+      maxHeight: "40dvh", overflowY: "auto", background: "var(--tp-paper)",
+    }}>
+      {stuck}
+    </div>
+  );
   return (
-    <>
-      {panel !== "step" && stuck && (
-        <div ref={retainedHelp} style={{
-          position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
-          maxHeight: "32dvh", overflowY: "auto", background: "var(--tp-paper)",
-        }}>
-          {stuck}
-        </div>
-      )}
-      <UniversalChat
-        embedded
-        coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved }}
-        cards={(state) => <Cards {...state} />}
-      />
-    </>
+    <UniversalChat
+      embedded
+      coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
+      cards={(state) => <Cards {...state} />}
+    />
   );
 }
 
