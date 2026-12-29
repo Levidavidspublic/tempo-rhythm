@@ -168,7 +168,6 @@ type Surface = {
 };
 type GPU = {
   requestAdapter(): Promise<{ requestDevice(): Promise<Device> } | null>;
-  getPreferredCanvasFormat(): string;
 };
 
 export async function compositor(source: HTMLCanvasElement, signal: AbortSignal, onLoss: () => void) {
@@ -254,7 +253,17 @@ export async function compositor(source: HTMLCanvasElement, signal: AbortSignal,
   };
 }
 
-export function Portrait({ guide, state, monitor }: { guide: Guide; state: Pose; monitor?: AnalyserNode }) {
+export function Portrait({
+  guide,
+  state,
+  monitor,
+  drawFrame = draw,
+}: {
+  guide: Guide;
+  state: Pose;
+  monitor?: AnalyserNode;
+  drawFrame?: typeof draw;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = ref.current;
@@ -263,7 +272,7 @@ export function Portrait({ guide, state, monitor }: { guide: Guide; state: Pose;
     canvas.width = canvas.height = 480;
     canvas.style.cssText = "width:100%;height:auto;display:block";
     host.replaceChildren(canvas);
-    const c = canvas?.getContext("2d");
+    const c = canvas.getContext("2d", { willReadFrequently: true });
     if (!c) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const level = monitor && meter(monitor);
@@ -286,7 +295,7 @@ export function Portrait({ guide, state, monitor }: { guide: Guide; state: Pose;
       if (document.hidden || !c) return;
       const t = motion.matches ? 0 : ms / 1000;
       if (ms - last >= 1000 / 30) {
-        draw(c, guide, state, t, motion.matches ? 0.5 : (level?.() ?? 0.5 + 0.45 * Math.sin(24 * t)));
+        drawFrame(c, guide, state, t, motion.matches ? 0.5 : (level?.() ?? 0.5 + 0.45 * Math.sin(24 * t)));
         try {
           if (output) {
             output.present();
@@ -313,7 +322,7 @@ export function Portrait({ guide, state, monitor }: { guide: Guide; state: Pose;
       document.removeEventListener("visibilitychange", reset);
       motion.removeEventListener("change", reset);
     };
-  }, [guide, state, monitor]);
+  }, [guide, state, monitor, drawFrame]);
   return (
     <div
       aria-hidden="true"

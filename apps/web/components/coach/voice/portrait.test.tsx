@@ -39,6 +39,7 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
         ...(accelerated
           ? [
               "--use-angle=swiftshader",
+              "--enable-features=Vulkan",
               "--enable-unsafe-swiftshader",
               "--enable-unsafe-webgpu",
               "--use-vulkan=swiftshader",
@@ -62,7 +63,7 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
         const host = window as unknown as Bench;
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = 480;
-        const c = canvas.getContext("2d")!;
+        const c = canvas.getContext("2d", { willReadFrequently: true })!;
         const turn = new AbortController();
         const surface = useGPU
           ? await host.compositor(canvas, turn.signal, () => {
@@ -77,6 +78,9 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
         monitor.fftSize = 512;
         monitor.connect(audio.destination);
         const level = host.meter(monitor);
+        // Prime the device clock before measuring any single guide.
+        await host.pocketStub(audio, monitor, async () => {})("Warm up the output.", turn.signal, () => {});
+        await new Promise((resolve) => setTimeout(resolve, 80));
         const heap = () => {
           host.gc();
           return (performance as Performance & { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize;
@@ -93,6 +97,7 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
           surface?.present();
           await new Promise((resolve) => requestAnimationFrame(resolve));
           const after = heap();
+          await new Promise((resolve) => setTimeout(resolve, 150));
           let onset = 0,
             mouth = 0,
             last = -Infinity;
