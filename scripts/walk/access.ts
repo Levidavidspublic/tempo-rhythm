@@ -55,6 +55,7 @@ export const steps: AreaStep[] = [
 			await toggleSetting(page, "Larger text", true);
 			await settled(page);
 			await flow("settings/preferences");
+			await expect(page.getByLabel("Search settings")).toBeVisible();
 			await expect(setting(page, "Larger text")).toBeChecked();
 			await setting(page, "Larger text").click();
 			await strict(setting(page, "Larger text")).not.toBeChecked();
@@ -89,6 +90,7 @@ export const steps: AreaStep[] = [
 			const before = await sound.isChecked();
 			await page.getByLabel("Display name").fill("Robin Example");
 			await sound.click();
+			await expect(sound).toBeFocused();
 			await strict.poll(async () => (await rows`select name, save_sound from profiles join user_preferences using(user_id) where user_id=${user.id}`)[0])
 				.toMatchObject({ name: "Robin Example", save_sound: !before });
 		},
@@ -105,16 +107,20 @@ export const steps: AreaStep[] = [
 	},
 	{
 		name: "keyboard switch keeps focus",
-		async run({ page, flow }) {
+		async run({ page, flow, rows, user }) {
 			await flow("settings");
+			const stored = async () => (await rows`select less_motion from user_preferences where user_id=${user.id} and deleted_at is null`)[0]?.less_motion ?? null;
+			const before = await stored();
 			const motion = setting(page, "Reduce motion");
 			await motion.press("Space");
+			await expect(motion).toBeFocused();
 			await settled(page);
 			await strict(motion).toBeFocused();
 			const undo = page.locator(".content").getByRole("button", { name: "Undo", exact: true });
 			await undo.press("Enter");
 			await settled(page);
 			await expect(undo).toHaveCount(0);
+			assert.equal(await stored(), before);
 			await strict(motion).toBeFocused();
 		},
 	},
