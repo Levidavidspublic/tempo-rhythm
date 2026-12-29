@@ -295,7 +295,7 @@ for (const width of [390, 768, 1440]) {
           .evaluate((el) => el.getAnimations({ subtree: true }).length)
       ).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc14review${width}.png` });
+        await page.screenshot({ path: `/tmp/bc15review${width}.png` });
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await focused(page, remove)).toBe(true);
@@ -316,7 +316,7 @@ for (const width of [390, 768, 1440]) {
       await confirm("Use Executor");
       await page.getByText("Books").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: `/tmp/bc14list${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/bc15list${width}.png`, fullPage: true });
       expect(await page.getByRole("article").locator("strong").allTextContents()).toEqual([
         "Books",
         "Garden",
@@ -534,7 +534,7 @@ for (const width of [390, 768, 1440]) {
       ).toBe(true);
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc14settings" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc15settings" + width + ".png", fullPage: true });
       await button(page, "Pause Orchard").press("Enter");
       await page.keyboard.press("Shift+Tab");
       expect(await focused(page, "Confirm")).toBe(true);
@@ -593,7 +593,19 @@ for (const width of [390, 768, 1440]) {
       await button(page, "Back to hub").press("Enter");
       expect(await page.locator(":focus").textContent()).toBe("Microsoft MCP Gateway");
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc14assigned" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc15assigned" + width + ".png", fullPage: true });
+      const clearGarden = "Clear assignments for Garden";
+      await button(page, clearGarden).press("Enter");
+      const review = page.getByRole("dialog");
+      await review.getByText(/Stop using Garden for mint on Microsoft MCP Gateway/).waitFor();
+      expect(await review.textContent()).not.toContain("fern");
+      expect(await focused(page, "Cancel")).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
+        await page.screenshot({ path: "/tmp/bc15clear" + width + ".png" });
+      await page.keyboard.press("Escape");
+      expect(await focused(page, clearGarden)).toBe(true);
+      expect(await savedTab()).toBe(prior);
       await button(page, "Use Books for mint").press("Enter");
       await page.getByRole("dialog").getByText(/instead of Garden/).waitFor();
       await page.keyboard.press("Escape");
@@ -659,7 +671,7 @@ for (const width of [390, 768, 1440]) {
       await button(page, "Reconnect " + address).waitFor();
       await page.getByRole("group", { name: address }).getByText("Server paused.").waitFor();
       if (process.env.TEMPO_ACCOUNT_PICTURES === "1")
-        await page.screenshot({ path: "/tmp/bc14paused" + width + ".png", fullPage: true });
+        await page.screenshot({ path: "/tmp/bc15paused" + width + ".png", fullPage: true });
       await accept("Reconnect " + address);
       await load();
       await accept("Pause " + address);
@@ -952,6 +964,73 @@ test("preview Settings round trip and isolated grant renewal with the keyboard",
     await button(page, "Disconnect Books").waitFor();
     await confirm("Use Apache APISIX");
     await page.getByText("No personal servers saved here.").waitFor();
+    // A nine-hub tab gains an empty slot, without copying accounts or assignments.
+    await page.evaluate(() => {
+      const key = "tempo.local-accounts.v1";
+      const saved = JSON.parse(sessionStorage.getItem(key)!);
+      saved.records.length = 9;
+      sessionStorage.setItem(key, JSON.stringify(saved));
+    });
+    await confirm("Use Apache ShenYu");
+    await confirm("Reconnect Apache ShenYu");
+    await page.getByText("No accounts connected here.").waitFor();
+    await confirm("Connect Garden");
+    await confirm("Connect Books");
+    await confirm("Choose Garden");
+    await confirm("Add mint server");
+    await confirm("Add fern server");
+    await confirm("Use Garden for mint");
+    await confirm("Use Garden for fern");
+    await confirm("Choose Books");
+    await confirm("Pause " + address);
+    const clear = "Clear assignments for Garden";
+    await button(page, clear).press("Enter");
+    await page.getByRole("dialog").getByText(/mint \(paused\) and fern/).waitFor();
+    // Reject a changed assignment set even if a stale writer reused the revision.
+    const changed = await page.evaluate((address) => {
+      const key = "tempo.local-accounts.v1";
+      const saved = JSON.parse(sessionStorage.getItem(key)!);
+      saved.records[9].assignments[address] = "Books";
+      sessionStorage.setItem(key, JSON.stringify(saved));
+      return sessionStorage.getItem(key);
+    }, address);
+    await button(page, "Confirm").press("Space");
+    await page.getByRole("alert").filter({ hasText: /changed during review/ }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1"))).toBe(changed);
+    await button(page, "Reload hub").press("Enter");
+    await confirm(clear);
+    expect(await page.locator(":focus").textContent()).toBe("Linked accounts");
+    await page.getByText("Books is assigned to mint (paused).").waitFor();
+    await confirm("Use Books for fern");
+    await confirm("Renew Books");
+    await confirm("Clear assignments for Books");
+    await page.getByRole("link", { name: "Back to integrations" }).press("Enter");
+    await page.waitForURL("**/settings/integrations");
+    await enter();
+    await page.getByText("Selected account: Books").waitFor();
+    await page.getByText("Server paused.").waitFor();
+    expect(await page.getByText("No account assigned.").count()).toBe(2);
+    expect(await page.getByRole("button", { name: /Clear assignments/ }).count()).toBe(0);
+    await confirm("Reconnect " + address);
+    await confirm("Remove server " + address);
+    await confirm("Use Apache APISIX");
+    await button(page, "Disconnect Orchard").waitFor();
+    await confirm("Use Apache ShenYu");
+    await button(page, "Add mint server").waitFor();
+    await button(page, "Renew access").press("Space");
+    await page.getByRole("dialog").waitFor();
+    const switched = await page.evaluate(() => {
+      const key = "tempo.local-accounts.v1";
+      const saved = JSON.parse(sessionStorage.getItem(key)!);
+      saved.hub = "Apache APISIX";
+      sessionStorage.setItem(key, JSON.stringify(saved));
+      return sessionStorage.getItem(key);
+    });
+    await button(page, "Confirm").press("Enter");
+    await page.getByRole("alert").filter({ hasText: /changed during review/ }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.getItem("tempo.local-accounts.v1"))).toBe(switched);
+    await button(page, "Reload hub").press("Enter");
+    await page.getByRole("heading", { name: "Apache APISIX" }).waitFor();
     await confirm("Use Executor");
     await page.evaluate(() => {
       const saved = sessionStorage.getItem("tempo.local-accounts.v1")!;
