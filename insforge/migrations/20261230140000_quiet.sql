@@ -119,3 +119,14 @@ create trigger quiet_plan before insert or update of status on public.flow_propo
  for each row execute function public.quiet_plan();
 revoke execute on function public.flow_quiet(uuid,text,jsonb), public.quiet_overlap(uuid,bigint,bigint,text),
  public.quiet_hold(), public.quiet_plan() from public, anon, authenticated;
+
+-- Adjust the local wall clock before taking the date, including on DST days.
+-- List and write validation share this assignment. Keep the existing function grants.
+do $$
+declare src text := pg_get_functiondef('public.flow_habits(uuid,text,jsonb)'::regprocedure);
+  before_day text := $old$d := (statement_timestamp() at time zone zone)::date;$old$;
+begin
+  if strpos(src,before_day)=0 then raise exception 'Unexpected habit day calculation'; end if;
+  execute replace(src,before_day,$new$d := ((statement_timestamp() at time zone zone) -
+    coalesce((select edge - time '00:00' from public.quiet_times where user_id=u), interval '0'))::date;$new$);
+end $$;
