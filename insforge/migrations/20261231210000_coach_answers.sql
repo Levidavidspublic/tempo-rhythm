@@ -65,7 +65,7 @@ language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare today date := (now() at time zone 'UTC')::date;
 begin
   if not exists(select 1 from public.account_gate where user_id=u and role='admin' and approval_status='approved'
-    and deleted_at is null) or public.access_is_agent(u) then return jsonb_build_object('admin',false); end if;
+    and is_active is not false and deleted_at is null) or public.access_is_agent(u) then return jsonb_build_object('admin',false); end if;
   if op='reserve' then
     insert into public.coach_probe as p(day,attempts,last_ok) values(today,1,false)
       on conflict(singleton) do update set attempts=case when p.day=today then p.attempts+1 else 1 end,
@@ -76,7 +76,11 @@ begin
   elsif op is distinct from 'read' then raise invalid_parameter_value;
   end if;
   return jsonb_build_object('admin',true,'lastGood',(select last_good from public.coach_probe),
-    'ok',(select last_ok from public.coach_probe));
+    'ok',(select last_ok from public.coach_probe),
+    -- Only this admin's own history. Queued notifications are not delivery receipts.
+    'voice',(select max(updated_at) from public.voice_leases where user_id=u and deleted_at is null and sentences>0),
+    'reminder',(select max(sent_at) from public.coach_outreach where user_id=u and state in ('sent','opened','snoozed')),
+    'connection',(select max(created_at) from public.connection_calls where user_id=u and deleted_at is null and outcome='ok' and kind='tool_call'));
 end $$;
 revoke execute on function public.coach_check(uuid,text) from public,anon,authenticated;
 
