@@ -28,7 +28,35 @@
     color: var(--tp-ink-muted);
   }
 
+  /* Keep intentional spaces and line breaks in names, results and approvals. */
+  & bdi {
+    white-space: break-spaces;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  & ul {
+    padding-inline-start: 1.5em;
+    list-style: disc;
+  }
+
+  & li + li {
+    margin-block-start: 0.5rem;
+  }
+
+  & output:not(:empty) {
+    border-inline-start: 3px solid var(--tp-accent);
+    padding-inline-start: 1rem;
+    color: var(--tp-ink);
+  }
+
+  & article:focus-within > strong {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
   & button[data-slot] {
+    scroll-margin-block: 6rem;
     min-height: 44px;
     max-width: 100%;
     padding: 0.5rem 1rem;
@@ -67,6 +95,12 @@
   & [role="alert"] {
     padding: 1rem;
     scroll-margin-block: 6rem;
+  }
+
+  @media (forced-colors: active) {
+    & :is(button:focus-visible, [role="alert"]:focus) {
+      outline-color: Highlight;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

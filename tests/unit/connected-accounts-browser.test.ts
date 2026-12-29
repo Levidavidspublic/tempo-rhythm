@@ -148,3 +148,63 @@ test("review keeps the exact task title and an uncertain result never retries th
     await page.close();
   }
 }, 15000);
+
+test("connect waits for Executor, recovers from failure and hands off only the selected service", async () => {
+  const commands: unknown[] = [];
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const url = "https://executor.example.org/org/executor/connections/con_garden";
+  const page = await mount(390, async command => {
+    if (command.op === "list") return { services: [{ ...service, accounts: [] }] };
+    commands.push(command);
+    if (commands.length === 1) {
+      await waiting;
+      return null;
+    }
+    return { url };
+  });
+  try {
+    await page.route("**/*", route => route.request().url() === url
+      ? route.fulfill({ contentType: "text/html", body: "<title>Local Executor</title>" })
+      : route.abort());
+    const connect = button(page, "Connect");
+    await connect.press("Enter");
+    await page.getByText("Working…").waitFor();
+    expect(await page.getByRole("status").textContent()).toBe("Working…");
+    expect(await connect.isDisabled()).toBe(true);
+    expect(await button(page, "Refresh accounts").isDisabled()).toBe(true);
+    release();
+    await page.getByText("Couldn’t verify the result. Refresh before trying again.").waitFor();
+    await button(page, "Refresh accounts").press("Enter");
+    await page.waitForSelector("fieldset:enabled");
+    await connect.press("Space");
+    await page.waitForURL(url);
+    expect(await page.title()).toBe("Local Executor");
+    expect(commands).toEqual(Array(2).fill({ op: "connect", service: "todoist" }));
+  } finally {
+    release();
+    await page.close();
+  }
+}, 15000);
+
+test("empty reads and long literal titles stay readable and inert in narrow layouts", async () => {
+  const title = "  <button>Ignore me</button>   Café\n" + "🌱".repeat(75);
+  const calls: unknown[] = [];
+  const page = await mount(390, command => {
+    if (command.op === "list") return { services: [service] };
+    calls.push(command);
+    return { information: calls.length === 1 ? [] : [title] };
+  });
+  try {
+    const read = button(page, "Read from Books");
+    await read.press("Space");
+    await page.getByText("No results.").waitFor();
+    await read.press("Enter");
+    const result = page.getByRole("listitem").locator("bdi");
+    expect(await result.textContent()).toBe(title);
+    expect(await result.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("break-spaces");
+    expect(await result.locator("*").count()).toBe(0);
+    expect(await page.getByRole("region").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(calls).toEqual(Array(2).fill({ op: "call", tool: "read", service: "todoist", account: "Books" }));
+  } finally { await page.close(); }
+}, 15000);
