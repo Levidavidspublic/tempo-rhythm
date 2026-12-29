@@ -106,35 +106,32 @@ export async function voiceTurn(engine: VoiceEngine, signal: AbortSignal, earlie
   const accepted = reduceVoiceSession(listening, { type: "final", identity, text: words }).state;
   const own = fixedText(words, earlier);
   if (!own && accepted.acceptedText === null) throw Error("Use text for this turn");
-  let reply = "";
-  let first: number | undefined;
-  let sound: number | undefined;
-  let playback = Promise.resolve();
-  let failed = false;
-  function enqueue(text: string) {
-    first ??= performance.now();
-    reply += (reply ? " " : "") + text;
-    show(words, reply);
-    playback = playback.then(async () => {
-      if (failed || signal.aborted) return;
-      await engine.speak(text, signal, () => { sound ??= performance.now(); });
-    }).catch(() => { failed = true; });
-  }
-  if (own) enqueue(own);
+  // Later sentences can change the safety decision for the very first word.
+  let sentences: string[] = [];
+  if (own) sentences.push(own);
   else {
     for await (const sentence of engine.think(words, setting, signal)) {
       signal.throwIfAborted();
-      if (!sentence.trim()) continue;
-      const replacement = fixedText(reply + " " + sentence, [words]);
-      if (replacement) {
-        enqueue(replacement);
-        break;
-      }
-      enqueue(sentence);
+      if (sentence.trim()) sentences.push(sentence);
+    }
+    signal.throwIfAborted();
+    if (!sentences.length) throw Error("Playback unavailable");
+    const replacement = fixedText(sentences.join(" "), [words]);
+    if (replacement) sentences = [replacement];
+  }
+  const first = performance.now();
+  show(words, sentences.join(" "));
+  let sound: number | undefined;
+  for (const sentence of sentences) {
+    signal.throwIfAborted();
+    try {
+      await engine.speak(sentence, signal, () => { sound ??= performance.now(); });
+    } catch {
+      signal.throwIfAborted();
+      throw Error("Playback unavailable");
     }
   }
-  await playback;
   signal.throwIfAborted();
-  if (failed || first === undefined || sound === undefined) throw Error("Playback unavailable");
+  if (sound === undefined) throw Error("Playback unavailable");
   return { hearMs: heard - start, thinkMs: first - heard, speakMs: sound - first, firstSoundMs: sound - start };
 }

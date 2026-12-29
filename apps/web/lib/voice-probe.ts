@@ -113,12 +113,8 @@ async function measure() {
       let firstQuantumMs: number | undefined;
       let firstPcmMs: number | undefined;
       let finishMs: number | undefined;
-      // Hold the final sentence until playback of the first has actually begun.
-      let release!: () => void;
-      const playing = new Promise<void>(resolve => { release = resolve; });
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
-      controller.signal.addEventListener("abort", release, { once: true });
       let reply = "";
       try {
         const timing = await voiceTurn({
@@ -130,12 +126,12 @@ async function measure() {
             ]);
             for await (const sentence of stream(input, setting, signal)) {
               yield sentence;
-              await playing;
               signal.throwIfAborted();
             }
             finishMs = performance.now() - cold;
           },
           async speak(sentence, signal, started) {
+            if (finishMs === undefined) throw Error("Speech before complete answer");
             const monitor = new AudioWorkletNode(audio, "probe");
             // onended and worklet messages travel on separate queues. Wait for
             // the final count even if the buffer source finishes first.
@@ -153,10 +149,7 @@ async function measure() {
             });
             monitor.connect(audio.destination);
             try {
-              await pocketStub(audio, monitor, () => onset)(sentence, signal, () => {
-                started();
-                release();
-              });
+              await pocketStub(audio, monitor, () => onset)(sentence, signal, started);
               rendered.push(await complete / audio.sampleRate * 1000);
             } finally {
               monitor.port.close();

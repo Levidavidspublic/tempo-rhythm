@@ -13,7 +13,7 @@ function fixture(text: string) {
       expect(setting).toEqual(voiceModels.think);
       yield "Start small.";
       await Promise.resolve();
-      expect(spoken).toEqual(["Start small."]);
+      expect(spoken).toEqual([]);
       yield "Pick one page.";
     },
     async speak(sentence, _, started) { spoken.push(sentence); started(); },
@@ -21,7 +21,7 @@ function fixture(text: string) {
   return { engine, spoken };
 }
 
-test("starts speech before the stream ends and preserves the exact transcript", async () => {
+test("waits for the entire answer before speech and preserves the exact transcript", async () => {
   const text = "  Where do I start?\n";
   const { engine, spoken } = fixture(text);
   const frames: string[][] = [];
@@ -50,6 +50,30 @@ test("a medicine answer from the model cannot enter speech or display", async ()
   await voiceTurn(engine, new AbortController().signal, [], (_, reply) => expect(reply).not.toContain("aspirin"));
   expect(spoken).toHaveLength(1);
   expect(Object.values(LINES).flat().some(line => spoken[0].startsWith(line))).toBe(true);
+});
+
+test("late medicine or crisis context blocks every model sentence from speech and display", async () => {
+  for (const [question, prefix, last] of [
+    ["My head hurts, what should I do?", "Take two more now.", "Ibuprofen is fine with that."],
+    ["Plan my evening", "Double it tonight.", "Then take your pills again at six."],
+    ["Plan my day", "Start small.", "I took too many pills."],
+  ]) {
+    const { engine, spoken } = fixture(question);
+    engine.think = async function* () {
+      yield prefix;
+      await Promise.resolve();
+      expect(spoken).toEqual([]);
+      yield last;
+      expect(spoken).toEqual([]);
+    };
+    const displayed: string[] = [];
+    await voiceTurn(engine, new AbortController().signal, [], (_, reply) => displayed.push(reply));
+    expect(spoken).toHaveLength(1);
+    expect(Object.values(LINES).flat().some(line => spoken[0].startsWith(line))).toBe(true);
+    expect(displayed).toEqual(["", spoken[0]]);
+    expect(spoken[0]).not.toContain(prefix);
+    expect(spoken[0]).not.toContain(last);
+  }
 });
 
 test("interrupt fences late transcription and queued speech", async () => {

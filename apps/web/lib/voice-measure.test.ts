@@ -110,7 +110,7 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     for (const run of runs) {
       expect(run.firstSoundMs).toBeGreaterThan(0);
       expect(run.firstQuantumMs).toBeLessThanOrEqual(run.firstPcmMs);
-      expect(run.firstPcmMs).toBeLessThanOrEqual(run.finishMs);
+      expect(run.finishMs).toBeLessThanOrEqual(run.firstQuantumMs);
       expect(run.hearMs + run.thinkMs + run.speakMs).toBeCloseTo(run.firstSoundMs, 3);
       expect(run.rendered).toHaveLength(2);
       // Three and two words respectively, at 20 ms per frame, excluding near-zero samples.
