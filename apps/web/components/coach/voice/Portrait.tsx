@@ -526,6 +526,7 @@ function Keepsake({ item }: { item: (typeof guides)[number] }) {
       />
       {(open || aside) && (
         <output
+          aria-live={open ? "polite" : "off"}
           style={{
             position: "absolute",
             insetInline: 0,
