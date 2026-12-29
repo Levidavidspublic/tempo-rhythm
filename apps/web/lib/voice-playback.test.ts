@@ -257,6 +257,7 @@ test("measure device turn to first non-silent buffer and fence edits during prev
         static async available(options: { langs: string[]; processLocally: boolean }) {
           if (!options.processLocally || options.langs.join() !== "en-US") throw Error("Unexpected speech request");
           host.checks++;
+          if (host.pack === "pending") return new Promise<string>(() => {});
           return host.pack;
         }
         get processLocally() { return this.local; }
@@ -296,10 +297,31 @@ test("measure device turn to first non-silent buffer and fence edits during prev
       host.pack = "available";
       return [host.checks, !!host.mic];
     })).toEqual([1, false]);
+    await page.evaluate(() => { (window as Fixture).pack = "downloading"; });
+    await button.click();
+    await page.getByText(/still downloading/).waitFor();
+    await page.evaluate(() => { (window as Fixture).pack = "pending"; });
+    await page.clock.install();
+    await button.click();
+    await page.getByText(/Checking on-device English/).waitFor();
+    await page.clock.fastForward(31000);
+    await page.getByText(/Dictation timed out/).waitFor();
+    await page.evaluate(() => { (window as Fixture).pack = "available"; });
     const listen = async () => {
       await button.press("Enter");
       await page.getByText(/Listening on this device/).waitFor();
     };
+    for (const [error, message] of [
+      ["audio-capture", /No microphone/], ["service-not-allowed", /dictation is blocked/],
+      ["no-speech", /No speech detected/], ["network", /dictation is unavailable/],
+    ] as const) {
+      await listen();
+      const cancel = page.getByRole("button", { name: "Cancel dictation" });
+      expect(await cancel.evaluate(el => document.activeElement === el &&
+        document.getElementById(el.getAttribute("aria-describedby")!)?.tagName === "OUTPUT")).toBe(true);
+      await page.evaluate(code => (window as Fixture).mic.onerror({ error: code }), error);
+      await page.getByText(message).waitFor();
+    }
     await listen();
     expect(await page.evaluate(() => {
       const { mic } = window as Fixture;

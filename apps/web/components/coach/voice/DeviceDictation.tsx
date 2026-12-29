@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useVoiceCheck } from "../../../lib/first-words-client";
 
 interface Recognition {
@@ -33,6 +33,7 @@ const unavailable = "On-device English dictation is unavailable. You can still t
 const idle = "Dictate one sentence on this device. It will be added to your draft for review.";
 
 export function DeviceDictation({ draft, append }: { draft: string; append(value: string): void }) {
+  const statusId = useId();
   const check = useVoiceCheck();
   const [supported, support] = useState<boolean>();
   const [message, report] = useState(idle);
@@ -75,6 +76,9 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
     if (!Speech) return support(false);
     const turn = new AbortController();
     current.current = turn;
+    // Bound the entire request, including a stalled language-pack query.
+    const timeout = window.setTimeout(() => cancel("Dictation timed out. Try again or type."), 30000);
+    turn.signal.addEventListener("abort", () => window.clearTimeout(timeout), { once: true });
     activate(true);
     report("Checking voice access…");
     try {
@@ -83,17 +87,17 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
       if (!allowed) return cancel("Voice access is unavailable. You can still type.");
       // Never install a language pack or fall back to remote recognition.
       if (Speech.available) {
+        report("Checking on-device English…");
         const state = await Speech.available({ langs: ["en-US"], processLocally: true });
         if (turn.signal.aborted) return;
+        if (state === "downloading") return cancel("English is still downloading on this device. Try again later or type.");
         if (state !== "available") return cancel(unavailable);
       }
       const mic = new Speech();
       mic.processLocally = true;
       if (!mic.processLocally) return cancel(unavailable);
       mic.lang = "en-US";
-      const timeout = window.setTimeout(() => cancel("Dictation timed out. Try again or type."), 30000);
       turn.signal.addEventListener("abort", () => {
-        window.clearTimeout(timeout);
         try { mic.abort(); } catch { /* Already stopped by the browser. */ }
       }, { once: true });
       report("Waiting for the microphone…");
@@ -109,6 +113,8 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
       mic.onerror = ({ error }) => {
         if (turn.signal.aborted) return;
         if (error === "no-speech") return mic.onend();
+        if (error === "audio-capture") return cancel("No microphone is available. Check your device or type.");
+        if (error === "service-not-allowed") return cancel("On-device dictation is blocked. You can still type.");
         cancel(error === "not-allowed" ? "Microphone permission denied. You can still type." : unavailable);
       };
       mic.start();
@@ -120,11 +126,11 @@ export function DeviceDictation({ draft, append }: { draft: string; append(value
   if (supported === undefined) return null;
   return (
     <section aria-label="Device dictation" style={{ fontSize: "max(18px, var(--coach-body, 1.125rem))", lineHeight: 1.5 }}>
-      {supported && <button type="button" className="text" style={{
+      {supported && <button type="button" aria-describedby={statusId} className="text" style={{
         color: "var(--tp-accent)", fontSize: "inherit", textDecoration: "underline", minHeight: 48,
         background: "transparent", border: 0, paddingInline: 0, textUnderlineOffset: "0.24em",
       }} onClick={() => void dictate()}>{active ? "Cancel dictation" : "Dictate a sentence"}</button>}
-      <output style={{ display: "block", fontSize: "inherit" }}>{supported ? message : unavailable}</output>
+      <output id={statusId} aria-atomic="true" style={{ display: "block", fontSize: "inherit" }}>{supported ? message : unavailable}</output>
     </section>
   );
 }
