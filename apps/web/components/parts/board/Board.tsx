@@ -351,12 +351,13 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
   // Running HelpFirst on the question alone would require a second Close.
   const DraftGate = writing ? HelpFirst : Fragment;
   const editor = useRef<HTMLFormElement>(null);
-  function revealHelp() {
+  const revealHelp = useCallback(() => {
     editor.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }
+  }, []);
+  const helpTool = urgent && !warning ? tool : null;
   useLayoutEffect(() => {
-    if (urgent && !warning) revealHelp();
-  }, [urgent, warning, tool]);
+    if (helpTool) revealHelp();
+  }, [helpTool, revealHelp]);
   const item = page.items[selected];
   const b = book.current;
   const current = b?.current() || "1";
@@ -478,7 +479,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
                   {writing ? "Add words" : "Ask"}
                 </button>
               </form>
-              {urgent && !warning && <Help typing />}
+              {helpTool && <Help typing />}
             </DraftGate>
           )}
           {tool === "Move" && (
