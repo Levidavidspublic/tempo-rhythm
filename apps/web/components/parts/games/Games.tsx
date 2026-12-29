@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Card, Cards, Move } from "../../../lib/parts/games/cards";
 import { first, games, play, stopAfter } from "../../../lib/parts/games/round";
 import "./games.css";
@@ -27,7 +27,7 @@ function Pace({ minutes, stop }: { minutes: number; stop: () => void }) {
   return left > 0 ? <div className="game-actions">
     <span role="timer">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} left</span>
     <button type="button" onClick={stop}>Hide timer</button>
-  </div> : <p role="status">Time for a pause. You can finish at your pace.</p>;
+  </div> : <output>Time for a pause. You can finish at your pace.</output>;
 }
 
 function Review({ cards, hard }: { cards: Cards; hard: Card[] }) {
@@ -53,7 +53,7 @@ function Review({ cards, hard }: { cards: Cards; hard: Card[] }) {
       const marked = changes.get(card) ?? card.review;
       return <div key={card.id ?? card.front} className="game-actions">
         <bdi>{card.front}</bdi>
-        {marked && <span role="status">In Study for practice</span>}
+        {marked && <output>In Study for practice</output>}
         {(!card.review || changes.has(card)) && <button type="button" disabled={busy} onClick={() => mark(card, !marked)}>
           {marked ? "Undo save" : "Practice again in Study"}
         </button>}
@@ -61,6 +61,10 @@ function Review({ cards, hard }: { cards: Cards; hard: Card[] }) {
     })}
     {error && <p role="alert">Couldn’t confirm the change. Check Study before trying again.</p>}
   </>;
+}
+
+function focusHeading(node: HTMLHeadingElement | null) {
+  node?.focus();
 }
 
 export default function Games({ cards, leave }: { cards: Cards; leave: () => void }) {
@@ -71,13 +75,10 @@ export default function Games({ cards, leave }: { cards: Cards; leave: () => voi
   const [ended, end] = useState(false);
   const [loading, wait] = useState(false);
   const [error, fail] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+
   const turn = history[history.length - 1];
   const move = round?.moves[turn.index];
   const done = !!round && (!move || ended);
-  useEffect(() => {
-    heading.current?.focus();
-  }, [round, turn.index, done]);
 
   async function open(game: (typeof games)[number]) {
     wait(true);
@@ -99,7 +100,7 @@ export default function Games({ cards, leave }: { cards: Cards; leave: () => voi
   }
   return <section className="small-games" aria-label="Small games">
     {!round ? <>
-      <h2 className="game-title" tabIndex={-1} ref={heading}>Small games
+      <h2 className="game-title" tabIndex={-1} ref={focusHeading}>Small games
         <svg width="126" height="66" viewBox="0 0 126 66" aria-hidden="true">
           <circle cx="92" cy="21" r="15" fill="var(--tp-accent-wash)"/>
           <path fill="currentColor" opacity=".35" d="M2 50L28 38L37 39L70 16L84 29L89 28L125 51Z"/>
@@ -128,7 +129,7 @@ export default function Games({ cards, leave }: { cards: Cards; leave: () => voi
       </details>
       <button type="button" onClick={leave}>Back to Study</button>
     </> : done ? <>
-      <h2 ref={heading} tabIndex={-1}>{count === stopAfter ? "Three rounds. Let’s rest here." : "A good place to pause."}</h2>
+      <h2 ref={focusHeading} tabIndex={-1}>{count === stopAfter ? "Three rounds. Let’s rest here." : "A good place to pause."}</h2>
       {turn.message && <p dir="auto">{turn.message}</p>}
       {turn.hard.length > 0 && <Review cards={cards} hard={turn.hard}/>}
       <div className="game-actions">
@@ -143,7 +144,7 @@ export default function Games({ cards, leave }: { cards: Cards; leave: () => voi
       </div>
       <p dir="auto">{round.rule}</p>
       {minutes > 0 && <Pace minutes={minutes} stop={() => pace(0)}/>}
-      <h2 tabIndex={-1} ref={heading} dir="auto" data-stone={move.stone}>
+      <h2 key={turn.index} tabIndex={-1} ref={focusHeading} dir="auto" data-stone={move.stone}>
         {move.stone && <Stone shape={move.prompt}/>}
         {move.prompt}{move.stone && " stone"}
         <span className="game-reader"> · {turn.index + 1} of {round.moves.length}</span>
@@ -153,7 +154,7 @@ export default function Games({ cards, leave }: { cards: Cards; leave: () => voi
           {move.stone && <Stone shape={choice}/>}<bdi>{choice}</bdi>
         </button>)}
       </div>
-      <p role="status" dir="auto">{turn.message}</p>
+      <output dir="auto">{turn.message}</output>
       <div className="game-actions">
         {history.length > 1 && <button type="button" onClick={() => record(history.slice(0, -1))}>Undo</button>}
         {!move.stone && <button type="button" onClick={() => choose()}>Show answer</button>}
