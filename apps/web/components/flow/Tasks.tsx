@@ -1,3 +1,4 @@
+import { CallPage } from "./CallPage";
 import { DayBrief } from "./DayBrief";
 import { TaskReminder } from "./TaskReminder";
 import { DayPicks } from "./DayPicks";
@@ -298,6 +299,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   return (
     <Sheet close={close} label="Task details">
       {!mock && open(task) && <TaskReminder taskId={task._id} />}
+      <CallPage task={task} />
       <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
       {!mock && <Agents key={task._id} task={task._id} />}
       <Form
