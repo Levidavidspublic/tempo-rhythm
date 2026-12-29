@@ -5,7 +5,7 @@
 import { Empty, Loading } from "@/components/flow/ui";
 import { RoomFace } from "./RoomFace";
 import { messageWords } from "./change-words";
-import { talkOf } from "@/lib/ai/dose";
+import { medicineWords, talkOf } from "@/lib/ai/dose";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -91,6 +91,39 @@ export function RoomViewBody(props: RoomViewBodyProps) {
   const first = props.approvals?.find((item) => !isSettled(props.outcomeOf?.(item)));
   const thread = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
+  // Carry the original question through each handoff, even for late replies.
+  const questions = new Map<string, string>();
+  const pending = new Map<string | null, Map<string, string>>();
+  const unlinked = new Set<string>();
+  const legacyHelp = new Set<string>();
+  for (const m of messages) {
+    if (m.sender_kind === "agent") pending.set(m.sender_handle, new Map());
+  }
+  for (const m of messages) {
+    const parent = (m.artifact as { replyTo?: string | null } | null)?.replyTo;
+    let question = m.sender_kind === "human" ? m.body : parent ? questions.get(parent) : undefined;
+    const open = m.sender_kind === "agent" && pending.get(m.sender_handle);
+    if (open) {
+      if (parent) open.delete(parent);
+      else if (parent === undefined && open.size === 1) {
+        question = open.values().next().value;
+        open.clear();
+      } else if (parent === undefined && open.size > 1) {
+        // For old rows with no metadata, keep safety text beside the original
+        // symptom, never on a reply that could be about something else.
+        for (const [id, body] of open) if (medicineWords("", body)) legacyHelp.add(id);
+      }
+    }
+    if (parent === null || (open && question === undefined)) unlinked.add(m.id);
+    if (question === undefined) continue;
+    questions.set(m.id, question);
+    if (m.mentions?.length) {
+      for (const handle of m.mentions) pending.get(handle)?.set(m.id, question);
+    } else if (m.sender_kind === "human") {
+      for (const inbox of pending.values()) inbox.set(m.id, question);
+    }
+  }
+  const questionFor = (m: RoomMessage) => questions.get(m.id);
   // Follow new replies on a phone until the reader scrolls up to the brief or Stop.
   const following = useRef(true);
   useEffect(() => {
@@ -173,6 +206,7 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                         {m.sender_handle ? ` · @${m.sender_handle} · agent` : " · agent"}
                       </span>
                     )}
+                    {unlinked.has(m.id) && <span className="quiet text-sm" dir="ltr"> · not linked to one question</span>}
                     <p
                       className="tp-small text-base"
                       dir="auto"
@@ -180,7 +214,8 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                     >
                       {m.sender_kind === "human" ? m.body : <AnswerText text={messageWords(m)} />}
                     </p>
-                    {m.sender_kind !== "human" && <ReplyHelp text={m.body} />}
+                    {legacyHelp.has(m.id) && m.sender_kind === "human" && <AnswerText text={medicineWords("", m.body)} />}
+                    {m.sender_kind !== "human" && <ReplyHelp text={medicineWords(m.body, questionFor(m))} />}
                   </div>
                 </li>
               ))}

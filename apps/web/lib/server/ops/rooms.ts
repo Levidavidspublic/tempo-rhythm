@@ -57,6 +57,8 @@ export type Envelope = {
   roomId: string;
   to: string;
   turnId?: string;
+  /** Echo this opaque id in the signed callback, even when omitting messageId and turnId. */
+  callbackId?: string;
   from: { kind: "human" | "agent"; handle: string };
   verb: RoomVerb;
   text: string;
@@ -441,30 +443,42 @@ function newTurn(key: string): string {
 
 /**
  * The talks that a late answer may belong to: the one of the turn it names, else of the message it names. When it names
- * neither: every message that was put to this agent since its last answer. Null when there is none, or when what it
+ * neither: every still-open message put to this agent. Null when there is none, or when what it
  * names is not here: then nobody can say what was asked.
  */
-function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string): string[][] | null {
+function talksOf(snap: RoomSnapshot, handle: string, turnId?: string, messageId?: string) {
   const { messages, agents } = snap;
   const turn = turnId?.toLowerCase();
   // A named turn is found or it is not. No message beside it takes its place.
   const asked = messages.find((m) =>
     turn === undefined ? m.id === messageId : turn.slice(24) === turnMark(turn.slice(0, 24), m.request_id ?? m.id)
   );
-  if (asked) return [talkUpTo(messages, asked)];
+  if (asked) return { talks: [talkUpTo(messages, asked)], replyTo: asked.id };
   if (turnId !== undefined || messageId !== undefined) return null;
   const person = { kind: "human", handle: HUMAN } as const;
-  const toThis = messages.filter(
-    (m) =>
+  const broadcast = agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle);
+  const toThis: RoomMessage[] = [];
+  const open = new Map<string, RoomMessage>();
+  for (const m of messages) {
+    if (
       (m.mentions?.includes(handle) && m.sender_handle !== handle) ||
-      (m.sender_kind === "human" &&
-        !m.mentions?.length &&
-        (agents.length < 2 || pickTargets(snap, [], person).some((a) => a.handle === handle)))
-  );
+      (m.sender_kind === "human" && !m.mentions?.length && broadcast)
+    ) {
+      toThis.push(m);
+      open.set(m.id, m);
+    }
+    // Replies can arrive out of order. Close only the question actually answered.
+    if (m.sender_handle !== handle) continue;
+    const parent = (m.artifact as { replyTo?: string | null } | null)?.replyTo;
+    if (parent) open.delete(parent);
+    else if (parent === undefined && open.size === 1) open.clear(); // legacy
+  }
   if (!toThis.length) return null;
-  const answered = messages.reduce((at, m, i) => (m.sender_handle === handle ? i : at), -1);
-  const open = toThis.filter((m) => messages.indexOf(m) > answered);
-  return (open.length ? open : toThis).map((m) => talkUpTo(messages, m));
+  const candidates = open.size ? [...open.values()] : toThis;
+  return {
+    talks: candidates.map((m) => talkUpTo(messages, m)),
+    replyTo: candidates.length === 1 ? candidates[0].id : null,
+  };
 }
 
 /** Steps 4–7 for one agent: rule check, hop check, adapter call, save the reply. */
@@ -535,6 +549,7 @@ async function runAgent(
   const env: Envelope = {
     contract: "tempo-room/v1",
     turnId: turn.turn_id,
+    callbackId: turn.turn_id,
     roomId: room,
     to: handle,
     from: { kind: sender.kind, handle: from },
@@ -610,6 +625,7 @@ async function runAgent(
       {
         room,
         sender_kind: "agent",
+        artifact: { replyTo: message.id },
         sender_handle: handle,
         ...turn,
         verb: "report",
@@ -1199,12 +1215,16 @@ export async function agentReplyRoute(
     const answer = parseReply(raw);
     if (!answer) return json({}, 400);
     if (answer.kind === "progress") return json({ ok: true });
-    if (head.turnId !== undefined && !isUuid(head.turnId)) return json({}, 400);
+    const turnId = head.turnId === undefined ? head.callbackId : head.turnId;
+    if (turnId !== undefined && !isUuid(turnId)) return json({}, 400);
+    if (head.callbackId !== undefined && head.callbackId !== turnId) return json({}, 400);
+    // A safety marker can replace the parsed reply. Read identity from the signed envelope.
+    if (head.messageId !== undefined && typeof head.messageId !== "string") return json({}, 400);
     // Without the talk nobody knows what this answers. Nothing is posted, and the agent can send it again.
     const snap = await snapshot(found.u, room, db);
-    const talks = snap && talksOf(snap, from, head.turnId, answer.messageId);
-    if (!talks) return json({ error: "try_again" }, 503);
-    const reply = safeReply(answer, talks);
+    const context = snap && talksOf(snap, from, turnId, head.messageId);
+    if (!context) return json({ error: "try_again" }, 503);
+    const reply = safeReply(answer, context.talks);
     const error = reply.kind === "error";
     await roomCall(
       found.u,
@@ -1212,8 +1232,9 @@ export async function agentReplyRoute(
       {
         room,
         handle: from,
-        turn_id: head.turnId,
+        turn_id: turnId,
         phase: "callback",
+        artifact: { replyTo: context.replyTo },
         status: error ? "failed" : reply.kind === "needs_you" ? "waiting" : "idle",
         sender_kind: error ? "system" : "agent",
         sender_handle: error ? null : from,

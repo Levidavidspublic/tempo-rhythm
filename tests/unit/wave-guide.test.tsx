@@ -749,6 +749,31 @@ describe("the guide in a browser", () => {
     expect(looks[1].current).toBeNull();
     await p.close();
   }, 15000);
+  test("Guide voice follows an ordinary reply to a symptom question with medicine lines", async () => {
+    const { p } = await screen(1280, true, true, true, true);
+    await p.getByLabel("What do you want to do?").fill("I feel dizzy");
+    await p.route("**/api/flow/guide", r => r.fulfill({ json: { sees: "Page", step: "Open settings", sensitive: false } }));
+    await p.evaluate(() => {
+      const w = window as any;
+      const speak = w.speechSynthesis.speak;
+      w.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
+        w.lastSpeech = u;
+        speak(u);
+      };
+    });
+    await button(p, "Turn voice on").click();
+    await button(p, "Share a window").click();
+    await p.getByText("Speaking").waitFor();
+    expect(await p.evaluate(() => (window as any).lastSpeech.text)).toContain("Open settings");
+    const next = await p.evaluate(() => {
+      const w = window as any;
+      w.lastSpeech.onend();
+      return w.lastSpeech.text;
+    });
+    expect(next).toBe(MEDICINE_LINES);
+    await p.close();
+  });
+
   test("R1 blinks and a running video never trigger a look or interrupt voice", async () => {
     const { p, looks } = await shared();
     await paint(p, 10, 10, 4, 36);
@@ -1885,7 +1910,7 @@ test("Hebrew goals also get Hebrew steps from the sample form", async () => {
 });
 
 import { conversationRoute } from "../../apps/web/lib/ai/crisis";
-import { leaveMedicine, markedAnswer } from "../../apps/web/lib/ai/dose";
+import { leaveMedicine, markedAnswer, MEDICINE_LINES } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, MARK, HELP_MARK } from "../../apps/web/lib/ai/dose-lines";
 
 const ownReply = (own: string) => ({ own, step: null, finished: false });

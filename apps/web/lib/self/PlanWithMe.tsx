@@ -1,6 +1,7 @@
 // "Plan my day with me" on Today. The answer is the normal day cards below it, and nothing is saved before Accept.
 import { useContext, useEffect, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { medicineWords } from "../ai/dose";
 import { Drafts } from "@/components/flow/Pages";
 import { refreshDay } from "@/components/flow/Plan";
 import { Area, Button, useFlow } from "@/components/flow/ui";
@@ -79,7 +80,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
         lost = true;
       }
       // Tempo answers this itself. No model was asked, or it said that it should not answer.
-      if (typeof out?.own === "string" && out.own) return change({ answer: { day, is: "own", own: out.own } });
+      if (typeof out?.own === "string" && out.own) return change({ answer: { day, question: text, is: "own", own: out.own } });
       // What the answer says counts only with the cards that are really there. A lost one can have made them too.
       const cards = await refreshDay(uid, day, cal.timeZone).catch(() => []);
       const made = Array.isArray(out?.proposals) ? out.proposals : undefined;
@@ -87,12 +88,12 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
       const all = made?.flatMap((one) => (typeof one?.id === "string" && ids.includes(one.id) ? [one.id] : [])) ?? [];
       if (made?.length && all.length === made.length)
         change({
-          answer: { day, is: "plan", ids: all, cut: out?.cut },
+          answer: { day, question: text, is: "plan", ids: all, cut: out?.cut },
           // Other words that stand there by now were not sent, so they stay.
           ...(here().text === text ? { text: "", opened: false } : {}),
         });
       // Only an answer that says "none" is sure that these cards are older.
-      else change({ answer: { day, is: ids.length && made?.length !== 0 ? "waiting" : out?.full === true ? "full" : lost ? "lost" : "empty" } });
+      else change({ answer: { day, question: text, is: ids.length && made?.length !== 0 ? "waiting" : out?.full === true ? "full" : lost ? "lost" : "empty" } });
     } finally {
       change({ asking: false });
       if (live.current) setBusy(false);
@@ -143,7 +144,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
         </form>
       )}
       {note && <output dir="auto"><AnswerText text={note} /></output>}
-      <ReplyHelp text={note} />
+      {note && <ReplyHelp text={medicineWords(note, morning.answer?.question)} />}
     </section>
   );
 }

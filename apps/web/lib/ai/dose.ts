@@ -248,6 +248,20 @@ function classify(said: string, emergencyOnly: boolean): DoseTalk {
 }
 // A draft needs every emergency check but never uses the scheduling decision.
 export const emergencyDose = (said: string) => onTextLimit(() => classify(said, true) === "emergency", true);
+// Only clear topic changes break the short-question fallback. Match the
+// whole question so a second clause cannot hide a safety signal.
+const unrelatedQuestion = new RegExp([
+  /(?:can|could|would) you (?:please )?(?:add|buy|get|order|pick up) (?:some )?(?:milk|bread|eggs|groceries|bananas|apples|cheese|coffee|paper towels)/,
+  /(?:can|could|would) you (?:open|show|check|read)(?: me)? (?:my |the )?(?:calendar|schedule|tasks|emails?|inbox|shopping list|notes)/,
+  /(?:when|what time|where) is (?:my |the )?(?:next )?(?:meeting|class|flight|bus|train|appointment)/,
+  /what(?: is|'s) (?:my next (?:task|meeting)|on (?:my )?agenda|the (?:date|time|forecast)(?: today)?)/,
+  /(?:can|could|would) you (?:tell me a joke|play (?:some )?music|plan my day|set a timer)/,
+  /מה השעה|מה מזג האוויר|מה יש לי ביומן|אפשר להוסיף חלב/,
+  /what (?:time|day|date) is it(?: now| today)?|is it (?:mon|tues|wednes|thurs|fri|satur|sun)day/,
+  /is it (?:raining|snowing|sunny|cold|hot)(?: outside| today)?|(?:how|what)(?: is|'s) the weather(?: today)?/,
+  /(?:can|should|could) i take (?:a|the) (?:bus|train|taxi|subway)|where are my keys/,
+  /what(?: is|'s) on my (?:calendar|schedule)(?: today| tomorrow)?|did i finish (?:that|my) task|after lunch what(?: is|'s) next/,
+].map(pattern => `^(?:${pattern.source})\\?$`).join("|"), "u");
 const readTalk = (said: string) => classify(said, false);
 export function doseTalk(said: string, earlier: readonly string[] = []): DoseTalk {
   return onTextLimit(() => withHistory(said, earlier), "emergency" as const);
@@ -262,6 +276,7 @@ function withHistory(said: string, earlier: readonly string[]): DoseTalk {
   const kind = (["emergency", "dose"] as const).find(one => recent.includes(one)) ?? null;
   // "Now I feel dizzy", after two doses.
   if (kind && ill && last.some((turn, index) => loudReadings(turn).some((one) => TWICE.test(one)) || recent[index] === "emergency")) return "emergency";
+  if (kind !== "emergency" && unrelatedQuestion.test(t)) return null;
   if (!short || FETCHING.test(t) || keep(t)) return null;
   if (DO_IT.test(t)) return kind ?? (last.some((turn) => namesMedicine(turn)) ? "dose" : null);
   return names(t) || (BACK.test(t) && (length(t) <= 3 || t.includes("?"))) ? kind : null;
@@ -276,7 +291,32 @@ function keeps(all: string[]): boolean {
   return all.some(asks) && all.every((t) => asks(t) || !(t.endsWith("?") || PLANS.test(t)) || TIMING.test(t));
 }
 const OF_IT = words("tak(?:e|en|ing)|took|skip|double|that|had|too (?:much|many)|it(?!'s| is)|them|another|now what", "לקחתי?|לקחנו|יותר מדי|אות(?:ו|ה|ם|ן)|ממנ(?:ו|ה)|עוד אח(?:ד|ת)|ומה עכשיו|מה עכשיו");
+// A fragment like "with food?" or "what if I forget?" needs no explicit
+// reference. Only a clear change of subject rules out a medicine follow-up.
+function medicineFollowUp(t: string, earlier: readonly string[]) {
+  if (unrelatedQuestion.test(t)) return false;
+  if (OF_IT.test(t) || ILL.test(t)) return earlier.slice(-2).some(turn => namesMedicine(turn));
+  return t.endsWith("?") && length(t) <= 6 && namesMedicine(earlier.at(-1) ?? "");
+}
 export type Route = { own: string; ask?: undefined } | { own?: undefined; ask: string };
+export const MEDICINE_LINES = [
+  "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
+  "For anything else about medicine, ask your doctor or pharmacist.",
+].join("\n");
+
+const fixed = Object.values(LINES).flat();
+const symptom = (text: string) => onTextLimit(() => readings(text).some(t => ILL.test(t)), true);
+
+/** Presentation only. Never change the exact strings used for emergency history or prompts. */
+export function medicineWords(answer: string, question = "") {
+  if (answer === MEDICINE_LINES || answer.endsWith("\n" + MEDICINE_LINES)) return answer;
+  // Emergency replies (also at the end of a capture quote) already have the phone panel.
+  if (LINES.emergency.some(line => answer.trimEnd().endsWith(line))) return answer;
+  const known = fixed.some(line => answer.startsWith(line) || answer.endsWith(line));
+  if (!known && ![question, answer].some(text => text && (symptom(text) || namesMedicine(text) || doseTalk(text)))) return answer;
+  return answer ? answer + "\n" + MEDICINE_LINES : MEDICINE_LINES;
+}
+
 /** `own`: Tempo answers. `ask`: a model gets it as it is. */
 export function route(said: string, earlier: readonly string[] = []): Route {
   return onTextLimit(() => answerRoute(said, earlier), null) ?? { own: doseReply("emergency", said) };
@@ -284,7 +324,12 @@ export function route(said: string, earlier: readonly string[] = []): Route {
 function answerRoute(said: string, earlier: readonly string[]): Route {
   const kind = doseTalk(said, earlier);
   if (kind) return { own: doseReply(kind, said) };
-  if (!namesMedicine(said)) return earlier.slice(-2).some((turn) => namesMedicine(turn)) && (OF_IT.test(plain(said)) || ILL.test(plain(said)) || (/\?\s*$/.test(said) && length(plain(said)) <= 6 && namesMedicine(earlier.at(-1) ?? ""))) ? { own: leaveMedicine(said) } : { ask: said };
+  if (!namesMedicine(said)) {
+    if (medicineFollowUp(plain(said), earlier)) {
+      return { own: leaveMedicine(said) };
+    }
+    return { ask: said };
+  }
   const parts = plainParts(said);
   if (isOneOfMany(said, plain(said), parts)) return { own: line("plan", said) };
   if (keeps(parts)) return { own: line("keep", said) };

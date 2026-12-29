@@ -1612,6 +1612,22 @@ describe("Plan my day with me keeps the words", () => {
       await screen(field).toHaveCount(0);
     }, { holdPlan: true });
   }, 90_000);
+  test("a remounted plan keeps the original medicine context and the new draft", async () => {
+    await on(async (page, field) => {
+      await press(page, "Show the full day");
+      await reopen(page);
+      await field.fill("I feel dizzy");
+      await press(page, "Make a plan");
+      await asked(page);
+      await press(page, "Back to the small day");
+      await press(page, "Show the full day");
+      await field.fill("Book a dentist");
+      await answer(page, { card: "Walk at four" });
+      await page.getByText("Here is a plan for today.", { exact: false }).waitFor();
+      await screen(field).toHaveValue("Book a dentist");
+      expect(await page.getByText(/ask your doctor or pharmacist/).count()).toBe(1);
+    }, { mood: 2, card: "", holdPlan: true });
+  }, 60_000);
   test("a late success clears only the words that were sent", async () => {
     for (const other of ["Book a dentist", ""])
       await on(async (page, field) => {

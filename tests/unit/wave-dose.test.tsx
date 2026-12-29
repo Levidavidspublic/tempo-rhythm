@@ -2551,6 +2551,7 @@ describe.serial("several open turns of one agent", () => {
   const waiting = () => {
     const messages: Record<string, unknown>[] = [];
     const turns: string[] = [];
+    const callbacks: string[] = [];
     const agent = { id: "40000000-0000-4000-8000-000000000001", room_id: TASK, handle: "helper", display_name: "Helper", kind: "webhook", status: "idle", role: "", instructions: "", apps: [], timeout_s: 30 };
     const db = fakeDb((name, op, a) => {
       if (name !== "room") return undefined;
@@ -2560,17 +2561,50 @@ describe.serial("several open turns of one agent", () => {
       messages.push(message);
       return { message };
     });
-    const adapter = { kind: "webhook", send: async (env: { turnId?: string }) => (turns.push(String(env.turnId)), { kind: "progress", text: "on it" }) };
+    const adapter = { kind: "webhook", send: async (env: { turnId: string; callbackId: string }) => {
+      turns.push(env.turnId);
+      callbacks.push(env.callbackId);
+      return { kind: "progress", text: "on it" };
+    } };
     const ask = (body: string, requestId?: string) =>
       postMessage(A, { room: TASK, sender: { kind: "human", handle: "human" }, body, ...(requestId && { requestId }) }, { db, adapters: { webhook: adapter as never } });
-    const answer = async (turnId: string, text: string, kind = "final", messageId?: string) => {
-      const raw = JSON.stringify({ room: TASK, from: "helper", turnId, messageId, kind, text });
+    const answer = async (turnId: string | undefined, text: string, kind = "final", messageId?: string, callbackId?: string) => {
+      const raw = JSON.stringify({ room: TASK, from: "helper", turnId, messageId, callbackId, kind, text });
       const request = new Request("https://tempo.test/x", { method: "POST", headers: { [SIGNATURE_HEADER]: await signBody("s", raw) }, body: raw });
       const { status } = await agentReplyRoute(request as never, db, async () => ({ u: A, secret: "s" }));
       return [status, messages.at(-1)?.body];
     };
-    return { ask, answer, turns, messages };
+    return { ask, answer, turns, callbacks, messages };
   };
+  test("callback identity alone preserves both questions in reverse order", async () => {
+    const room = waiting();
+    await room.ask("I missed my pill", crypto.randomUUID());
+    await room.ask("Show my calendar.");
+    expect(room.callbacks[1]).not.toBe(room.callbacks[0]);
+    for (const index of [1, 0]) {
+      const result = await room.answer(undefined, "Meeting at 3.", "final", undefined, room.callbacks[index]);
+      expect(result).toEqual([200, index === 1 ? "Meeting at 3." : fixed]);
+      expect(room.messages.at(-1)?.artifact).toEqual({ replyTo: room.messages[index].id });
+    }
+  });
+  test("unidentified callbacks bind neither question and close neither", async () => {
+    const room = waiting();
+    await room.ask("I feel dizzy");
+    await room.ask("Show my calendar.");
+    for (const text of ["Meeting at 3.", "Here you go."]) {
+      expect(await room.answer(undefined, text)).toEqual([200, text]);
+      expect(room.messages.at(-1)?.artifact).toEqual({ replyTo: null });
+    }
+  });
+  test("late callbacks save the original question id with each answer", async () => {
+    const room = waiting();
+    await room.ask("I feel dizzy", crypto.randomUUID());
+    await room.ask("Show my calendar.");
+    for (const index of [1, 0]) {
+      await room.answer(room.turns[index], "Here you go.");
+      expect(room.messages.at(-1)?.artifact).toEqual({ replyTo: room.messages[index].id });
+    }
+  });
   // A send with its own id reserves its turn before the message is saved. One without gets it after.
   for (const keyed of [true, false])
     test(`answered in the other order, only the question about a dose gets the sentence (${keyed ? "reserved" : "plain"} turns)`, async () => {
