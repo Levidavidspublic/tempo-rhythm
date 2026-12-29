@@ -2047,3 +2047,57 @@
   border-color: var(--tp-line);
   border-block-end-color: var(--tp-line-strong);
 }
+
+/* Today. Keep the next step beside its check and give it a separate reading
+   rhythm from the remaining tasks, even in a narrow split pane. */
+.tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) {
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 4px 8px;
+  padding-block: 12px 24px;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) .today-check {
+  grid-area: 1 / 1;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) .today-name {
+  grid-area: 1 / 2;
+  max-width: 22ch;
+  font-size: var(--paper-title);
+  line-height: 1.15;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) :is(.today-inside, .today-when) {
+  grid-column: 2;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-main { gap: 12px; }
+.tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add {
+  border: none;
+  padding: 5px 8px;
+  border-radius: 28px;
+  background: var(--tp-paper);
+  box-shadow: var(--paper-lift);
+  gap: 4px;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add > button:not(.primary) {
+  padding-inline: 8px;
+  background: transparent;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add > button[type="submit"]:not(.primary) {
+  background: var(--paper-wash);
+}
+.tf[data-tempo-flow][data-screen="today"] .content section.today-day {
+  box-shadow: var(--paper-lift);
+  background: var(--paper-light), var(--tp-ground);
+  border-radius: 32px;
+  padding: 18px 14px;
+}
+@container today-page (width < 940px) {
+  .tf[data-tempo-flow][data-screen="today"] .content section.today-day {
+    padding: 14px 0;
+    box-shadow: none;
+    background: transparent;
+  }
+}
+@container today-page (width < 440px) {
+  .tf[data-tempo-flow][data-screen="today"] .today-task:has(.day-start) .today-inside { grid-column: 1 / -1; }
+  .tf[data-tempo-flow][data-screen="today"] .today-main > form.quick-add > label { flex-basis: 100%; }
+  .tf[data-tempo-flow][data-screen="today"] .quick-add > button[type="submit"] { margin-inline-start: auto; }
+}
