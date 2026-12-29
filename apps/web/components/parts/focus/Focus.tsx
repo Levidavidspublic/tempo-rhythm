@@ -13,6 +13,7 @@ import "./focus.css";
 
 type Note = Row<"notes">;
 type Saved = { note: Note; session: Session };
+type Undo = Saved & { editor?: "note" | "smaller" | "stop"; fields?: Record<string, string> };
 type Ports = { face?: Face; sound?: CalmSound };
 
 function useNow(active: boolean) {
@@ -46,7 +47,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       if (session) return { note, session };
     }
   });
-  const [undo, remember] = useState<Saved>();
+  const [undo, remember] = useState<Undo>();
   const [finished, finish] = useState(false);
   const setup = usePlannerText("work-beside-me", "", "", { step: "" });
   const goal = setup.title.value;
@@ -101,7 +102,12 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
   function write(next: Session, action: "done" | "undo" | "change" = "change") {
     if (!saved || warning || conflict) return;
     const { note } = saved;
-    const body = entry(next, action === "done" ? result : undefined);
+    const done = action === "done";
+    const body = done ? entry({
+      ...next,
+      steps: smaller ? [...next.steps, smaller] : next.steps,
+      notes: memo ? [...next.notes, memo] : next.notes,
+    }, result) : entry(next);
     run(async () => {
       const latest = (await client.list(uid, "notes")).find(n => n._id === note._id);
       if (!latest || latest.title !== note.title || latest.body !== note.body) return fail("stale");
@@ -110,17 +116,21 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
         noteId: note._id, title: note.title, body, before: note.body, ...cal.onlyDay(cal.date()),
       });
     }, () => {
-      remember(action === "undo" ? undefined : saved);
+      const editor = done ? "stop" : editing ? mode : undefined;
+      remember(action === "undo" ? undefined : {
+        ...saved, editor,
+        fields: done ? draft.fields : editing ? { [mode]: draft.fields[mode] } : undefined,
+      });
       save({ session: next, note: { ...note, body } });
-      finish(action === "done");
-      setFocus(action === "done" ? undefined : next.timer);
+      finish(done);
+      setFocus(done ? undefined : next.timer);
       show("normal");
-      if (action === "done") {
+      if (action === "undo") {
+        if (undo?.fields) draft.change(undo.fields);
+        show(undo?.editor ?? "normal");
+      } else if (done) {
         completed.current = result;
         draft.clear();
-      } else if (finished) {
-        draft.change({ result: completed.current });
-        show("stop");
       } else if (editing) draft.change({ [mode]: "" });
     });
   }
@@ -172,7 +182,8 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       {(mode === "return" || ending || checking || paused) && <p dir="auto">{last}</p>}
       {lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
       {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim()) write(live, "done"); }}>
-        {smaller && <p dir="auto">{smaller}</p>}
+        {smaller && <p dir="auto">Step: {smaller}</p>}
+        {memo && <p dir="auto">Note: {memo}</p>}
         <label>What I did<input required dir="auto" maxLength={500} {...draft.field("result")} /></label>
         <Button type="submit" className="primary">Save to my day</Button>
         {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
@@ -208,7 +219,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
     {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
     <div className="beside-body" data-help={!!warning}>
       {content()}
-      {undo && !conflict && <Button className="link" onClick={() => write(undo.session, "undo")}>Undo</Button>}
+      {undo && !conflict && (!undo.editor || finished || !draft.fields[undo.editor]) && <Button className="link" onClick={() => write(undo.session, "undo")}>Undo</Button>}
     </div>
   </section>;
 }
