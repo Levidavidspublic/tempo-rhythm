@@ -51,8 +51,7 @@ export function draw(c: Ink, g: Guide, state: Pose, t: number, volume: number) {
   const closed = state === "Calm" || (t + 1) % 4.1 < 0.14;
   c.save();
   c.scale(c.canvas.width / 200, c.canvas.height / 200);
-  c.fillStyle = "white";
-  c.fillRect(0, 0, 200, 200);
+  c.clearRect(0, 0, 200, 200);
   c.lineCap = c.lineJoin = "round";
   const ink = (...lines: string[]) => layer(c, g, lines);
   c.translate(sway * Math.sin(t * 0.92), wave * breath);
@@ -131,6 +130,7 @@ export function draw(c: Ink, g: Guide, state: Pose, t: number, volume: number) {
     c.lineTo(x + length, y - 0.55);
   }
   c.lineWidth = 0.48;
+  c.globalCompositeOperation = "source-atop";
   c.strokeStyle = "white";
   c.globalAlpha = 0.22;
   c.stroke();
@@ -197,7 +197,7 @@ export async function compositor(source: HTMLCanvasElement, signal: AbortSignal,
         const ctx = canvas.getContext("webgpu") as unknown as Surface | null;
         if (!ctx) throw Error("No GPU surface");
         // COPY_DST | RENDER_ATTACHMENT
-        ctx.configure({ device, format: "rgba8unorm", usage: 18, alphaMode: "opaque" });
+        ctx.configure({ device, format: "rgba8unorm", usage: 18, alphaMode: "premultiplied" });
         void device.lost.then(() => {
           if (!signal.aborted) onLoss();
         });
@@ -208,7 +208,7 @@ export async function compositor(source: HTMLCanvasElement, signal: AbortSignal,
           canvas,
           kind: "WebGPU",
           present() {
-            const target = { texture: ctx.getCurrentTexture() };
+            const target = { texture: ctx.getCurrentTexture(), premultipliedAlpha: true };
             if (direct) {
               try {
                 queue.copyExternalImageToTexture({ source }, target, [size, size]);
@@ -220,6 +220,15 @@ export async function compositor(source: HTMLCanvasElement, signal: AbortSignal,
             }
             const pixels = source.getContext("2d")?.getImageData(0, 0, size, size);
             if (!pixels) throw Error("No source frame");
+            // getImageData returns straight alpha. The surface expects premultiplied RGB.
+            const data = pixels.data;
+            for (let i = 0; i < data.length; i += 4) {
+              const a = data[i + 3] / 255;
+              if (a === 1) continue;
+              data[i] *= a;
+              data[i + 1] *= a;
+              data[i + 2] *= a;
+            }
             queue.writeTexture(target, pixels.data, { bytesPerRow: size * 4 }, [size, size]);
           },
         };
@@ -230,7 +239,7 @@ export async function compositor(source: HTMLCanvasElement, signal: AbortSignal,
   }
   if (signal.aborted) return;
   const canvas = target();
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+  const gl = canvas.getContext("webgl2", { alpha: true, antialias: false });
   if (!gl) return;
   const texture = gl.createTexture(),
     buffer = gl.createFramebuffer();
@@ -244,6 +253,7 @@ export async function compositor(source: HTMLCanvasElement, signal: AbortSignal,
   );
   canvas.addEventListener("webglcontextlost", onLoss, { signal });
   gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, size);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer);
   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);

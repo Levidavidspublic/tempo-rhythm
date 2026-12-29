@@ -7,8 +7,7 @@ type Bench = Window &
   typeof import("./Portrait") &
   typeof import("../../../lib/voice-stubs") & { gc(): void };
 
-// TEMPO_AVATAR_MEASURE=1 ../heavy bun test apps/web/components/coach/voice/portrait.test.tsx
-test("six poses and audio-driven frames on accelerated and CPU surfaces", async () => {
+function fixture() {
   // Keep the bundler out of the long-lived test process. Earlier browser
   // suites can leave Bun with stale descriptors for imported packages.
   const bundle = spawnSync(
@@ -32,6 +31,12 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
     { cwd: import.meta.dir },
   );
   if (!bundle.success) throw Error(bundle.stderr.toString());
+  return bundle;
+}
+
+// TEMPO_AVATAR_MEASURE=1 ../heavy bun test apps/web/components/coach/voice/portrait.test.tsx
+test("six poses and audio-driven frames on accelerated and CPU surfaces", async () => {
+  const bundle = fixture();
   for (const accelerated of [true, false]) {
     const browser = await launchChrome({
       args: [
@@ -155,3 +160,23 @@ test("six poses and audio-driven frames on accelerated and CPU surfaces", async 
     }
   }
 }, 90000);
+
+test("the paper outside the drawing stays transparent between frames", async () => {
+  const browser = await launchChrome();
+  try {
+    const page = await browser.newPage();
+    await page.addScriptTag({ content: fixture().stdout.toString() });
+    const edges = await page.evaluate(() => {
+      const host = window as unknown as Bench;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 200;
+      const c = canvas.getContext("2d", { willReadFrequently: true })!;
+      c.fillRect(0, 0, 200, 200);
+      host.draw(c, host.cast[0], "Idle", 0, 0);
+      return c.getImageData(0, 0, 30, 30).data.some((v, i) => i % 4 === 3 && v);
+    });
+    expect(edges).toBe(false);
+  } finally {
+    await browser.close();
+  }
+});
