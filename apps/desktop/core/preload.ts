@@ -7,16 +7,6 @@ function dueReminders(items: Reminder[]) {
     typeof row.body === "string" && row.state === "sent" && (row.kind === "task" || row.kind === "start"));
 }
 
-// Use the task row's details button. The reminder card may represent a different task.
-function openReminder(targetId: string) {
-  const row = Array.from(document.querySelectorAll<HTMLElement>(".row[data-task]"))
-    .find(item => item.dataset.task === targetId);
-  const button = row?.querySelector("button");
-  if (!button || button.disabled) return false;
-  button.click();
-  return true;
-}
-
 function arg(name: string): string {
   const prefix = `--${name}=`;
   const hit = process.argv.find((item) => item.startsWith(prefix));
@@ -144,83 +134,38 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     banner.textContent = "No connection right now. Tempo will try again automatically.";
     document.body.append(banner);
   });
-  // Only the id crosses a full navigation. Resolve it against the current inbox.
-  const pendingKey = "tempo.pendingReminder";
-  let pending = location.pathname === "/tasks" ? sessionStorage.getItem(pendingKey) : null;
-  sessionStorage.removeItem(pendingKey);
   let active = false;
   let generation = 0;
-  let observer: MutationObserver | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  function finish() {
-    pending = null;
-    observer?.disconnect();
-    clearTimeout(timer);
-  }
-  function unavailable() {
-    if (!pending) return;
-    finish();
-    location.replace("/today");
-  }
-  function resolveNotice(items: Reminder[]) {
-    const target = items.find(row => row?.id === pending && row.kind === "task")?.targetId;
-    if (typeof target !== "string" || !target) return unavailable();
-    const tryOpen = () => {
-      if (pending && openReminder(target)) finish();
-    };
-    observer = new MutationObserver(tryOpen);
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-    timer = setTimeout(unavailable, 10000);
-    tryOpen();
-  }
-  ipcRenderer.on("tempo:clear-reminders", () => {
-    sessionStorage.removeItem(pendingKey);
-    generation++;
-    unavailable();
-  });
+  ipcRenderer.on("tempo:clear-reminders", () => { generation++; });
   const lookReminders = async () => {
     if (active) return;
     active = true;
     const start = generation;
     try {
       const away = await ipcRenderer.invoke("tempo:window-away");
-      if (!pending && !away) return;
+      if (!away || generation !== start) return;
       const response = await fetch("/api/flow/reach", {
         method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Tempo-Session": "1" },
         body: JSON.stringify({ op: "inbox" }), signal: AbortSignal.timeout(10000)
       });
-      if (!response.ok) return unavailable();
+      if (!response.ok) return;
       const data = await response.json();
-      if (generation !== start) return;
-      if (!Array.isArray(data?.items)) return unavailable();
-      if (pending && !observer) resolveNotice(data.items);
-      if (!away) return;
+      if (generation !== start || !Array.isArray(data?.items)) return;
       const folded = Array.from(document.querySelectorAll("button")).some(button =>
         button.textContent?.trim() === "A reminder is waiting");
       for (const item of dueReminders(data.items)) {
         if (generation !== start) return;
         const title = item.kind === "task" ? "Task reminder" : "Tempo Flow";
         const action = item.kind === "task" ? "Open task" : "Do now";
-        await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action);
+        await ipcRenderer.invoke("tempo:notify", title, folded ? "A reminder is waiting" : item.body, item.id, action, item.targetId);
       }
     } catch {
-      if (generation === start) unavailable();
+      // Retry on the next regular inbox check.
     } finally {
       active = false;
     }
   };
-  ipcRenderer.on("tempo:open-reminder", (_, notice: { id: string } | string) => {
-    generation++;
-    finish();
-    if (!notice || typeof notice === "string" || !notice.id) {
-      location.assign("/today");
-      return;
-    }
-    // Reload even on Tasks to discard filters and get the current account's rows.
-    sessionStorage.setItem(pendingKey, notice.id);
-    location.assign("/tasks");
-  });
   const startReminders = () => {
     void lookReminders();
     setInterval(() => void lookReminders(), 15000);

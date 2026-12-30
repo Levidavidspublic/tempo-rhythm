@@ -42,7 +42,10 @@ describe("section 3 names", () => {
 		expect(text).toContain("A reminder is waiting");
 		expect(text).toContain("Do now");
 		expect(text).toContain("dueReminders");
-		expect(text).toContain("tempo:open-reminder");
+		expect(text).not.toContain("tempo:open-reminder");
+		expect(text).not.toContain("pendingReminder");
+		expect(text).not.toContain(".click()");
+		expect(text).toContain("item.targetId");
 		expect(text).toContain("tempo:notify");
 		expect(text).toContain("tempo:window-away");
 		expect(text).toContain("Task reminder");

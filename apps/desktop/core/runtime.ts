@@ -35,6 +35,8 @@ import {
   pathFromTempoLink,
 } from "./urls";
 
+const taskUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 let started = false;
 let tray: Tray;
 const local = (page: string) => `${LOCAL_SCHEME}://${page}/`;
@@ -245,24 +247,47 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     path = null;
     load(url);
   }
-  function canLeave() {
-    if (!dirty) return true;
-    return (
-      dialog.showMessageBoxSync(win.dialogParent, {
-        message: "Leave this page? Unsaved edits may be lost.",
-        buttons: ["Stay", "Leave"],
-        cancelId: 0,
-        defaultId: 0,
-      }) === 1
-    );
+  let asking = false;
+  let accountVersion = 0;
+  async function leavePage(proceed: () => void, fromNotice = false) {
+    if (asking || quitting || win.isDestroyed()) return;
+    if (dirty) {
+      const before = accountVersion;
+      const page = win.webContents.getURL();
+      asking = true;
+      try {
+        const answer = await dialog.showMessageBox(win.dialogParent, {
+          message: "Leave this page? Unsaved edits may be lost.",
+          buttons: ["Stay", "Leave"],
+          cancelId: 0,
+          defaultId: 0,
+        });
+        if (answer.response !== 1 || quitting || win.isDestroyed()) return;
+        if (before !== accountVersion && !fromNotice) return;
+        if (before === accountVersion && page !== win.webContents.getURL()) return;
+      } catch {
+        // A dismissed dialog never grants permission to leave.
+        return;
+      } finally {
+        asking = false;
+      }
+    }
+    proceed();
   }
-  function openWindow() {
+  function focusWindow() {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+  }
+  function openWindow() {
+    focusWindow();
     if (path && origin()) {
-      if (canLeave()) home();
-      else path = null;
+      const link = path;
+      path = null;
+      void leavePage(() => {
+        path = link;
+        home();
+      });
     }
   }
   function quickCapture() {
@@ -297,7 +322,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     capture.focus();
   }
   const notifications = new Set<Notification>();
+  // The OS can dismiss a notice during the question. Keep a separate strong
+  // reference until the asynchronous click handler finishes.
+  let openingNotice: Notification | undefined;
   function clearNotifications() {
+    accountVersion++;
     for (const notification of notifications) notification.close();
     notifications.clear();
     shownNotes.clear();
@@ -306,16 +335,17 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   }
   function changeServer() {
     if (!allowChange) return;
-    if (!canLeave()) return;
-    generation++;
-    clearNotifications();
-    notes.reset();
-    path = null;
-    target = "";
-    previousServer = origin() ?? previousServer;
-    store.serverUrl = null;
-    home();
-    openWindow();
+    void leavePage(() => {
+      generation++;
+      clearNotifications();
+      notes.reset();
+      path = null;
+      target = "";
+      previousServer = origin() ?? previousServer;
+      store.serverUrl = null;
+      home();
+      openWindow();
+    });
   }
   function shortcut() {
     globalShortcut.unregisterAll();
@@ -344,7 +374,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
   const shownNotes = new Set<string>();
-  ipcMain.handle("tempo:notify", (event, title, body, id, action) => {
+  ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId) => {
     if (
       !from(event, win) ||
       typeof title !== "string" ||
@@ -365,15 +395,36 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     });
     notifications.add(notification);
     notification.once("close", () => notifications.delete(notification));
-    const openFromNotice = () => {
-      openWindow();
-      if (win.isDestroyed() || (id && !canLeave())) return;
-      if (!shownNotes.has(key) || action === "Do now") {
-        path = "/today";
-        home();
-        return;
+    const issuedTo = accountVersion;
+    const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
+      ? targetId : null;
+    function followNotice() {
+      const server = origin();
+      if (!server) return;
+      const url = new URL("/today", server);
+      if (issuedTo === accountVersion && task) {
+        url.pathname = "/tasks";
+        // A fragment-only change does not mount Tasks again. Alternate
+        // the query when already there, even for consecutive notices.
+        const current = new URL(win.webContents.getURL() || "/", server);
+        if (current.pathname === "/tasks" && !current.search) url.search = "?notice=1";
+        url.hash = `task-${task}`;
       }
-      win.webContents.send("tempo:open-reminder", id ? { id } : body.slice(0, 500));
+      // A page can veto this navigation. Never queue it for a retry.
+      void win.loadURL(url.href).catch(() => {});
+    }
+    const openFromNotice = () => {
+      if (openingNotice || asking || quitting || win.isDestroyed()) return;
+      openingNotice = notification;
+      setImmediate(async () => {
+        try {
+          if (quitting || win.isDestroyed()) return;
+          focusWindow();
+          await leavePage(followNotice, true);
+        } finally {
+          openingNotice = undefined;
+        }
+      });
     };
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
@@ -484,8 +535,15 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     dirty = false;
     offline();
   });
+  function resumeAddress(url: string) {
+    const address = new URL(url);
+    // Reconnection restores the page, never a one-time task selection.
+    if (address.pathname !== "/tasks" || !address.hash.startsWith("#task-")) return url;
+    address.hash = "";
+    return address.href;
+  }
   web.on("did-start-navigation", (_event, url, inPlace, main) => {
-    if (main && allowed(url)) {
+    if (main && allowed(url) && resumeAddress(url) === url) {
       target = url;
       if (!inPlace) {
         down = false;
@@ -494,7 +552,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     }
   });
   web.on("did-navigate-in-page", (_, url, main) => {
-    if (main && allowed(url)) target = url;
+    if (main && allowed(url)) target = resumeAddress(url);
   });
   web.on("did-navigate", (_, url, status) => {
     if (!allowed(url)) return;
@@ -502,7 +560,8 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       offline();
       return;
     }
-    target = url;
+    target = resumeAddress(url);
+    down = false;
     dirty = false;
   });
   web.on("did-finish-load", () => {
@@ -613,11 +672,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       {
         label: "Quick capture shortcut",
         click: () => {
-          if (canLeave()) {
+          void leavePage(() => {
             target = "";
             load(local("shortcut"));
             openWindow();
-          }
+          });
         },
       },
       { label: "Quit", click: actions.quit },
