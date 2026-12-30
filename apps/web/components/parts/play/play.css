@@ -1,0 +1,212 @@
+.tf .play-page {
+  inline-size: min(100%, 38rem);
+  min-inline-size: 0;
+  padding: clamp(0.75rem, 3vw, 1.5rem);
+  background: var(--tp-paper);
+  margin-inline: auto;
+  display: grid;
+  gap: 1rem;
+  font-size: max(18px, 1.125rem);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.tf .play-page :is(p, button, label, li, summary) {
+  font-size: inherit;
+  white-space: normal;
+  block-size: auto;
+}
+.tf .play-page :is(button, label, summary) {
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  cursor: pointer;
+}
+.tf .play-page button {
+  padding-block: 0.6rem;
+}
+.tf .play-page :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.tf .play-page h2 {
+  font-family: var(--tp-font-serif);
+  font-weight: 500;
+  font-size: 2rem;
+  line-height: 1.2;
+  margin: 0;
+}
+.tf .play-print {
+  width: 100%;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+}
+.tf .play-row,
+.tf .play-page label,
+.tf .play-page ul {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.tf .play-page label {
+  justify-content: space-between;
+}
+.tf .play-page li {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  color: var(--tp-accent);
+}
+.tf .play-page ul {
+  gap: 1.2rem;
+  margin: 0;
+  padding: 0;
+}
+.tf .play-page details {
+  border-block-start: 1px solid var(--tp-line);
+  padding-block-start: 1rem;
+}
+.tf .play-page summary {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.tf .play-page :is(*, *::before, *::after) {
+  animation: none;
+  transition: none;
+}
+.tf .play-page .play-content {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+}
+.tf .play-page :is(fieldset, details) {
+  min-inline-size: 0;
+}
+.tf .play-page :is(input, select) {
+  font: inherit;
+  border: 1px solid var(--tp-line-control);
+  background: var(--tp-paper);
+  padding: 0.45rem;
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  border-radius: 0.5rem;
+}
+.tf .play-page .play-content button[role="switch"] {
+  direction: ltr;
+  padding-block: 0;
+  min-block-size: 1.75rem;
+  block-size: 1.75rem;
+}
+.tf .play-page ol {
+  padding: 0;
+}
+.tf .play-page ol li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  color: inherit;
+  padding-block: 0.75rem;
+  border-block-end: 1px solid var(--tp-line);
+}
+.tf .play-page .play-row svg {
+  flex: none;
+  color: var(--tp-accent);
+}
+@keyframes play-settle {
+  from {
+    transform: translateY(-0.35rem);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tf .play-page .play-celebrate svg {
+    animation: play-settle 2s ease-out;
+  }
+}
+@media print {
+  body:has(.play-page-print.printing) * {
+    visibility: hidden;
+  }
+  .tf .play-page .printing .play-print {
+    position: fixed;
+    inset: 0;
+  }
+  .tf .play-page .printing .play-print,
+  .tf .play-page .printing .play-print * {
+    visibility: visible;
+  }
+}
+.tf .play-page label:has([role="switch"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-block: 0.4rem;
+}
+.tf .play-page .play-content > details {
+  padding-block-start: 0.65rem;
+}
+.tf .play-page .play-content > details > summary {
+  min-block-size: 44px;
+}
+.tf .play-page .play-content > details[open] {
+  padding-block-end: 1rem;
+}
+.tf .play-page .play-content > details > .play-row {
+  margin-block-start: 1rem;
+}
+.tf .play-page {
+  inline-size: min(100%, 74rem);
+  background: transparent;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf .play-page .play-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf .play-page .play-intro,
+.tf .play-page .play-content > section {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: var(--tp-paper);
+  border-radius: 1.75rem;
+  padding: 1.3rem;
+}
+.tf .play-intro p {
+  flex: 1 1 17rem;
+}
+.tf .play-page .play-intro button {
+  border-radius: 2rem;
+}
+.tf .play-coast {
+  overflow-x: auto;
+  border-radius: 1.6rem;
+  scrollbar-width: thin;
+}
+.tf .play-coast .play-print {
+  min-width: 1060px;
+  max-width: none;
+  display: block;
+}
+.tf .play-page .play-seal {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  max-inline-size: 12rem;
+}
+.tf .play-seal svg {
+  width: 56px;
+  height: 56px;
+  transform: rotate(-6deg);
+}
+.tf .play-seal:nth-child(even) svg {
+  transform: rotate(5deg);
+}
+@media print {
+  .tf .play-coast .play-print {
+    min-width: 0;
+    print-color-adjust: exact;
+  }
+}
