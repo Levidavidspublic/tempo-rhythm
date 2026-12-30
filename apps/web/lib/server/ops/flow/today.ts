@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import "../../../ai/fakes/today";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { userEndpointResolver } from "../../../ai/byok";
+import { jobProvider, KeyFailure } from "../../../ai/job-provider";
 import { conversationDose } from "../../../ai/crisis";
 import { isMedicineTask, medicineFree, saysMedicine } from "../../../ai/dose";
 import { isFakeMode } from "../../../ai/provider";
@@ -58,17 +58,13 @@ No dates, clock times, blame or pressure.` },
       { role: "user", content: JSON.stringify(tasks.map(({ dueAt, dueOn, ...t }) => (dueOn ? t : { ...t, dueAt }))) },
     ],
   }, {
-    ledger: rpcLedger(db),
-    deps: {
-      env: process.env, fetch: (url, init) => fetch(url, init),
-      sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
-      resolveUserEndpoint: userEndpointResolver(db, process.env),
-    },
+    feature: "today", ledger: rpcLedger(db),
+    deps: jobProvider(db, process.env, "plans"),
   });
   return choices(text, tasks.map(t => t.id)).map(pick => (saysMedicine(pick.why) ? { ...pick, why: ROOM } : pick));
 }
 
-type Card = { id: string; title: string };
+type Card = { id: string; title: string; status?: string };
 
 /**
  * SQL fills free time with any open task, also "medication at 8". Such a card is taken back before
@@ -80,7 +76,7 @@ async function withoutDoses(db: Rpc, u: string, args: Input) {
     const cards = Array.isArray(out.proposals) ? (out.proposals as Card[]) : [];
     const wrong = cards.filter(card => isMedicineTask(card.title));
     for (const { id } of wrong) await flowSql(db, "flow_proposal", u, "reject", { id }).catch(() => {});
-    return { out: { ...out, proposals: cards.filter(card => !wrong.includes(card)) }, wrong };
+    return { out: { ...out, proposals: cards.filter(card => card.status !== "rejected" && !wrong.includes(card)) }, wrong };
   };
   const first = await suggest(args);
   if (!first.wrong.length || first.out.proposals.length) return first.out;
@@ -99,7 +95,7 @@ export const today: AreaHandler = async ({ u, op, input, db }) => {
   if (zone) args.browserZone = zone;
   if (op === "suggest_day" && !isFakeMode(process.env)) {
     // SQL still owns the clock, availability, pending cards and the deterministic fallback.
-    const picks = await pickTasks(db, u, args).catch(() => []);
+    const picks = await pickTasks(db, u, args).catch(error => { if (error instanceof KeyFailure) throw error; return []; });
     if (picks.length) args.picks = picks;
   }
   if (op === "suggest_day") return withoutDoses(db, u, args);

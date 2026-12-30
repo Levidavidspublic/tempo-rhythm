@@ -85,6 +85,9 @@ begin
       values(u,'Note','x',1,1) returning id into note;
     -- Exercise the history trigger for each owner before comparing the cascade.
     update public.notes set body='revised' where id=note and user_id=u;
+    insert into public.imported_history(user_id,note_id,edits) values(u,note,'[]');
+    insert into public.quiet_times(user_id,edge,rules) values(u,'00:00','[]');
+    insert into private_pages.entries(owner_id,id,kind,day,title,body,tags) values(u,gen_random_uuid(),'page',current_date,'Title','Body','');
     insert into public.page_tasks(user_id,note_id,block_id,task_id,source,start_pos)
       values(u,note,'block',task,'x',1);
     insert into public.note_blocks(user_id,note_id,type,position,block_id,v,data,created_at,updated_at)
@@ -167,10 +170,16 @@ begin
       values(gen_random_uuid(),u,'card','Title','x',true,1,1);
     insert into public.connect_skills(user_id,name,description,body) values(u,'Skill','Description','x');
     insert into public.ai_usage(user_id,provider,model) values(u,'fixture','fixture');
+    insert into public.ai_own_limits(user_id,day_cents) values(u,10);
+    insert into public.answer_choices(user_id,job,model) values(u,'chat','quick');
     insert into public.ai_keys(id,user_id,provider,label,base_url,model_list,secret_hint)
       values(gen_random_uuid(),u,'fixture','Label','https://app.invalid','["fixture"]','test');
     insert into public.flow_proposals(user_id,kind,title,payload,confidence,from_area,created_at,updated_at)
       values(u,'task','Task','{}',1,'coach',1,1);
+    if to_regclass('public.life_domains') is not null then
+      insert into public.life_domains(user_id,revision,choices)
+        values(u,1,'{"domains":[{"name":"Kites","id":"one"}],"assigned":{"task:paper":"one"}}');
+    end if;
     insert into public.today_fresh(user_id,local_date,until_ms,previous) values(u,current_date,2,'{}');
     insert into public.outreach_settings(user_id,created_at,updated_at) values(u,1,1);
     insert into public.coach_outreach(user_id,kind,due_at,body,once_key,created_at,updated_at)

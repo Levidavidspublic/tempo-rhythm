@@ -282,7 +282,7 @@ daily.push({
     assert.equal(new URL(url!).searchParams.get("body"), body);
     await inspect(page, "draft");
     await button("Save draft").click();
-    await expect(page.getByText("Draft saved in Notes.")).toBeVisible();
+    await expect(page.getByText("Draft saved in Pages.")).toBeVisible();
     assert.equal((await rows`select id from notes where user_id=${user.id} and body=${body}`).length, 1);
   },
 });

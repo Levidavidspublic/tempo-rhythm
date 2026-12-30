@@ -3,6 +3,7 @@
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";

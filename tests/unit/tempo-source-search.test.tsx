@@ -177,7 +177,7 @@ describe("chat op", () => {
     );
     expect("text" in out).toBe(true);
     if (!("text" in out)) return;
-    expect(out.text).toContain("[S1] [S2]");
+    expect(out.text).toBe("Start with one small step. Based on file [S1] and link [S2].");
     expect(out.sources.map((s) => [s.ref, s.name])).toEqual([
       ["S1", "plan.md"],
       ["S2", "Morning tips"],

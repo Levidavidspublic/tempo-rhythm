@@ -1,3 +1,4 @@
+import { domainSteps } from "./domains";
 import assert from "node:assert/strict";
 import { expect, type CDPSession, type Page } from "@playwright/test";
 import { calendar, clock, minutes, shift } from "../../apps/web/lib/insforge/flow/dates";
@@ -459,7 +460,7 @@ export const steps: AreaStep[] = [
   {
     name: "fresh and undo",
     needs: ["rest and Later"],
-    async run({ button, page, width, rows, user }) {
+    async run({ button, page, width, rows, user, flow }) {
       const due = async () =>
         (
           await rows`select due_at from tasks where user_id=${user.id} and title=${"Earlier" + width}`
@@ -470,6 +471,10 @@ export const steps: AreaStep[] = [
       assert(original);
       const [changed] = await rows`insert into tasks(user_id,title,status,priority,due_at,do_on,created_at,updated_at)
         values(${user.id},'Changed','todo','high',${before},${original},1,1) returning id`;
+      // Both tasks must be visible before testing an edit between clearing and undo.
+      await flow("today");
+      await button("Left over from before").click();
+      await expect(page.locator('[data-task="' + changed.id + '"]')).toBeVisible();
       await button("Start fresh").click();
       await button("Undo start fresh").waitFor();
       assert.equal(await planned(), null);
@@ -1665,4 +1670,5 @@ export const steps: AreaStep[] = [
       }
     },
   },
+  ...domainSteps,
 ];

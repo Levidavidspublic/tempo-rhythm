@@ -219,6 +219,8 @@ export function parseAccountGate(
   return {
     status: row.approval_status,
     isAdmin: approved && row.role === "admin",
+    // The same immutable marker as the entry check. Only pass the flag to views.
+    ...(row.legacy_convex_id?.startsWith("agent:") ? { isAgent: true } : {}),
     email: row.email ?? session.email,
     paid: approved && row.user_type === "paid",
   };

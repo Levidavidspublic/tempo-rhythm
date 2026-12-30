@@ -2,6 +2,7 @@ import { serve } from "bun";
 import { describe, expect, test } from "bun:test";
 import {
   createTempoBackend,
+  parseAccountGate,
   reconciliationIds,
   type TempoClient,
   type Failure,
@@ -699,4 +700,13 @@ test("a checklist update cannot replace a newer task after the read", async () =
   expect(calls.find(c => c.method === "update")?.filters).toEqual({
     user_id: uid, id: key, deleted_at: null, updated_at: "2",
   });
+});
+
+test("the agent marker reaches privacy settings as a flag only", () => {
+  const session = { uid, email: user.email };
+  const ordinary = parseAccountGate([gate], session);
+  expect(ordinary?.status).toBe("approved");
+  expect(ordinary?.isAgent).toBeUndefined();
+  const agent = parseAccountGate([{ ...gate, legacy_convex_id: "agent:" + uid }], session);
+  expect(agent).toEqual({ status: "approved", isAdmin: false, email: user.email, paid: true, isAgent: true });
 });

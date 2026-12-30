@@ -26,13 +26,19 @@ import {
 
 const gamesOn = process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1";
 const Games = gamesOn ? lazy(() => import("../parts/games/StudyGames")) : null;
+const Lecture = process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1"
+  ? lazy(() => import("../parts/lecture/Lecture"))
+  : null;
 
 export function Explore() {
   const { screen, id, account } = useFlow();
   const [query, set] = useState("");
   const [period, choose] = useState("week");
   if (screen === "search") return <Search />;
-  if (screen === "study") return <Study />;
+  if (screen === "study" && id === "lecture" && Lecture)
+    return <Suspense fallback={<p>Opening lesson…</p>}><Lecture key={account.user.id} owner={account.user.id} /></Suspense>;
+  if (screen === "study")
+    return process.env.NEXT_PUBLIC_TEMPO_PART_BOARD === "1" ? <StudyWithBoard /> : <Study />;
   if (screen === "modules" || screen === "preview") return <Modules />;
   if (screen === "empty")
     return (
@@ -278,6 +284,21 @@ function Modules() {
     </>
   );
 }
+function StudyWithBoard() {
+  const { account, mock } = useFlow();
+  const [drawing, showDrawing] = useState(false);
+  const [Board] = useState(() =>
+    process.env.NEXT_PUBLIC_TEMPO_PART_BOARD === "1" ? lazy(() => import("@/components/parts/board/Board").then(({ Board }) => ({ default: Board }))) : null
+  );
+  return <>
+    <Button onClick={() => showDrawing(!drawing)}>{drawing ? "Back to cards" : "Open board"}</Button>
+    {drawing && Board && <Suspense fallback={<p>Opening the board…</p>}>
+      <Board owner={account.user.id} practice={mock} />
+    </Suspense>}
+    <div hidden={drawing}><Study /></div>
+  </>;
+}
+
 function Study() {
   const { id, go, reload, rows, create, update, remove, run } = useFlow();
   const [reveal, set] = useState("");
@@ -307,6 +328,7 @@ function Study() {
         event.preventDefault();
         go("study", "games");
       }}>Small games</a>}
+      {Lecture && <a href="/study/lecture">Listen to a lesson</a>}
       {!rows.flow_items.length && <p>Write a question and answer for your first card.</p>}
       <div className={rows.flow_items.length ? "grid items-start gap-6 lg:grid-cols-2" : "stack"}>
         <Form

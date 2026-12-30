@@ -26,6 +26,7 @@ export const identity = z.object({
   user: z.object({ id, email, emailVerified: z.literal(true) }),
 });
 export const gate = z.strictObject({
+  legacy_convex_id: z.string().nullish(),
   user_id: id,
   approval_status: status,
   role: z.enum(["user", "admin"]).nullable(),
@@ -287,7 +288,7 @@ export type Ms = number;
 export type Day = string;
 export type User = z.output<typeof identity>["user"];
 export type Approval = z.output<typeof approval>;
-export type Access = { status: Approval["status"]; isAdmin: boolean; email: string; paid: boolean };
+export type Access = { status: Approval["status"]; isAdmin: boolean; isAgent?: boolean; email: string; paid: boolean };
 export type Profile = z.output<typeof profile>;
 export type Account = {
   user: User;

@@ -1,15 +1,16 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { PersonalSettings } from "./PersonalSettings";
+import { Help, useHelpGate } from "../coach-crisis/Help";
+import { HelpFirst } from "./JobTeam";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
 import { Access, AccessLink, AgentAlerts } from "./Access";
 import { AgentMap } from "./AgentMap";
-import { AiKeys } from "./AiKeys";
+import { WhoAnswers } from "./WhoAnswers";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
 import { Chat, Coach } from "./Coach";
-import { Explore } from "./Explore";
 import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
 import { Life } from "./Life";
@@ -30,6 +31,9 @@ import "./areas/guide.css";
 import "./areas/self.css";
 
 const Beside = focusEnabled ? lazy(() => import("../parts/focus/Focus")) : null;
+const Tutor = process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1" ? lazy(() => import("../parts/tutor/Tutor")) : null;
+// Search and its dashboard dependencies are only needed on Explore screens.
+const Explore = lazy(() => import("./Explore").then(({ Explore }) => ({ default: Explore })));
 
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
@@ -47,6 +51,8 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
   switch (screen) {
     case "beside":
       return Beside && <Suspense fallback={<output>Loading…</output>}><Beside /></Suspense>;
+    case "tutor":
+      return Tutor && <Suspense fallback={<p>Opening tutor…</p>}><Tutor Help={Help} HelpFirst={HelpFirst} useHelpGate={useHelpGate} /></Suspense>;
     case "today":
       return <Today />;
     case "dump":
@@ -100,7 +106,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "agentMap":
       return <AgentMap />;
     case "aiKeys":
-      return <AiKeys />;
+      return <WhoAnswers />;
     case "guide":
       return <Guide />;
     case "memory":
@@ -140,7 +146,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "study":
     case "command":
     case "empty":
-      return <Explore />;
+      return <Suspense fallback={null}><Explore /></Suspense>;
     case "onboarding":
     case "signIn":
     case "signUp":

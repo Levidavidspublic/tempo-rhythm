@@ -18,6 +18,7 @@ import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
 const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
+if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
 walkAreas.push("first-words" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
@@ -111,6 +112,10 @@ const env = {
 	NEXT_PUBLIC_TEMPO_PART_WELCOME: process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_EXPLAINERS: process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_GAMES: process.env.NEXT_PUBLIC_TEMPO_PART_GAMES ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_TUTOR: process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_BOARD: process.env.NEXT_PUBLIC_TEMPO_PART_BOARD ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_SCREEN: process.env.NEXT_PUBLIC_TEMPO_PART_SCREEN ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_LECTURE: process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE ?? "0",
 	PATH: process.env.PATH,
 	NEXT_PUBLIC_TEMPO_PART_CALM: process.env.NEXT_PUBLIC_TEMPO_PART_CALM,
 	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
@@ -119,6 +124,7 @@ const env = {
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
+	...(process.env.NEXT_PUBLIC_DOMAINS ? { NEXT_PUBLIC_DOMAINS: process.env.NEXT_PUBLIC_DOMAINS } : {}),
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
@@ -206,6 +212,10 @@ const serviceFunctions = new Set([
 	"first_words",
 	"ai_budget",
 	"ai_key",
+	"answer_settings",
+	"answer_write",
+	"flow_private",
+	"flow_quiet",
 	"chat_thread",
 	"chat_extras",
 	"source_store",
@@ -215,8 +225,10 @@ const serviceFunctions = new Set([
 	"flow_access",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
-const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
+const tables = new Set([...Object.keys(readable), "profiles", "account_gate", "life_domains"]);
 const functions = new Set([
+	"domain_labels",
+	"my_things",
 	"flow_ensure_profile",
 	"flow_add_plan",
 	"flow_save_linked",
@@ -1099,10 +1111,14 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		await expect(page.locator("[data-component=ApprovalCard]")).toHaveCount(0);
 	});
 	await step("beta settings/ai-keys", async () => {
-		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys");
+		const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/ai-keys" &&
+			r.request().postDataJSON()?.op === "list");
 		await flow("settings/ai-keys");
-		assert.equal((await answered).status(), 200);
-		await page.getByTestId("aik-empty").waitFor();
+		const response = await answered;
+		assert.equal(response.status(), 200);
+		assert.deepEqual((await response.json()).keys, []);
+		await expect(page.locator(".who-row")).toHaveCount(4);
+		await expect(page.getByText("Other saved keys", { exact: true })).toHaveCount(0);
 	});
 	await step("wave 3 unknown op", async () => {
 		await flow("today");
@@ -1182,13 +1198,14 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		},
 		"chat",
 	);
+	const practiceReply = /Start with one small step\. Based on/;
 	await step(
 		"fake answer",
 		async () => {
 			await page.locator("[data-component=Composer] textarea").fill("Cobalt outline");
 			await button("Send").click();
 			await page
-				.getByText(/From your notes: start with one small step|This is a test answer from the fake provider/)
+				.getByText(practiceReply)
 				.waitFor();
 		},
 		"chat",
@@ -1209,7 +1226,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 			await page.reload();
 			await page.locator('button[title="Cobalt outline"]').click();
 			await page
-				.getByText(/From your notes: start with one small step|This is a test answer from the fake provider/)
+				.getByText(practiceReply)
 				.waitFor();
 		},
 		"fake answer",

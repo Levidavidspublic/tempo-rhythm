@@ -1,3 +1,6 @@
+import { useQuiet } from "@/lib/quiet-store";
+import { bands } from "@/lib/quiet";
+import { QuietTimes } from "./Quiet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deviceZone, presentZone } from "@/lib/ai/now";
 import { fail, ulid } from "@/lib/insforge/flow/contract";
@@ -207,6 +210,8 @@ function Newest({
     const timer = setTimeout(() => setTick((n) => n + 1), wait + 20);
     return () => clearTimeout(timer);
   }, [ends]);
+  const quiet = useQuiet(useFlow());
+  if (item && ((!quiet.ready && !quiet.error) || bands(quiet.settings.rules, now, now+1, item.kind === "morning" ? "Morning message" : "Reminders").length)) return null;
   const paused = (reach?.settings.pausedUntil ?? 0) > now;
   return (
     // The box is always there, so a screen reader hears a message that arrives later.
@@ -241,14 +246,21 @@ function Newest({
 }
 
 export function Reminders() {
-  const { rows, answers, answer, cal, day, go } = useFlow();
+  const flow = useFlow();
+  const { rows, answers, answer, cal, day, go } = flow;
+  const quiet = useQuiet(flow);
+  const now = Date.now();
+  const pauses = bands(quiet.settings.rules, now - 86400000, now + 1, "Reminders");
+  const muted = (!quiet.ready && !quiet.error) || pauses.some(span => span.end > now) ||
+    (flow.screen === "today" && pauses.length > 0);
   const { reach, load } = useReach();
   // The coach says a reminder's words when the time comes. Do not say them twice on one screen.
   const shown = reachFocus(reach?.items ?? [], Date.now(), cal, reach?.settings.eveningAt).waiting?.body;
   return (
     <>
+      {flow.screen === "today" && <QuietTimes />}
       <Newest reach={reach} load={load} />
-      {rows.nags.map((n) => {
+      {!muted && rows.nags.map((n) => {
         const phrase = n.phrases?.find((p) => p.status === "accepted");
         if (!n.enabled || !phrase || (answers[n._id]?.until ?? 0) > Date.now()) return null;
         if (shown?.startsWith(phrase.text)) return null;
@@ -477,6 +489,7 @@ export function Notifications() {
   const when = (ms: number) => (cal.date(ms) === day ? "" : `${cal.date(ms)} `) + words(cal.timeZone).time(ms);
   return (
     <>
+      <QuietTimes />
       <Newest reach={reach} load={load} now={now} />
       {mock && <p className="quiet">The coach does not write first in practice.</p>}
       {!mock && !lost && !reach && <output>Loading the coach’s messages…</output>}

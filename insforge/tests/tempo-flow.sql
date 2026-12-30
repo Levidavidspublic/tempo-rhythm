@@ -31,6 +31,8 @@ declare
     'flow_stamp()',
     -- Wave base: server-only functions. No signed-in or anonymous caller may run them.
     $q$flow_today(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_private(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_quiet(gen_random_uuid(),'list','{}')$q$,
     $q$flow_capture(gen_random_uuid(),'list','{}')$q$,
     $q$flow_pages(gen_random_uuid(),'list','{}')$q$,
     $q$flow_pages(gen_random_uuid(),'save_tasks','{}',''::text)$q$,

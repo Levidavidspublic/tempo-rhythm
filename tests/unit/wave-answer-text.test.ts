@@ -11,6 +11,7 @@ import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 
 test("drafts use the owner's provider for the default model", async () => {
   const calls: string[] = [];
+  const budget: unknown[] = [];
   const provider = spyOn(chatOps, "liveProvider").mockReturnValue({
     env: { TEMPO_DEFAULT_MODEL: "example" },
     sleep: async () => {},
@@ -31,10 +32,17 @@ test("drafts use the owner's provider for the default model", async () => {
       u: "owner", op: "draft", input: { ask: "Write a garden checklist" },
       db: async (name, args) => {
         if (name === "flow_pages") return { note: null };
-        if (name === "ai_budget") return {};
+        if (name === "ai_budget") {
+          budget.push(args);
+          return args.op === "reserve_own" ? { ok: true, hold: "draft" } : { ok: true };
+        }
         return { proposals: (args.a as { items: unknown[] }).items };
       },
     });
+    expect(budget).toMatchObject([
+      { op: "reserve_own", a: { user_id: "owner", model: "example" } },
+      { op: "record", a: { hold: "draft", byok: true, price_known: false, own_estimate_usd: null } },
+    ]);
     expect(calls).toEqual(["owner", "example", "https://example.invalid/chat/completions"]);
     expect(result).toMatchObject({ proposal: { payload: { body: "Water the plants." } } });
   } finally {

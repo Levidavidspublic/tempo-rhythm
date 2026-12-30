@@ -9,7 +9,7 @@ export type Approval = {
 };
 export type Account = {
   user: User;
-  access: { status: Approval["status"]; isAdmin: boolean; email: string; paid: boolean } | null;
+  access: { status: Approval["status"]; isAdmin: boolean; isAgent?: boolean; email: string; paid: boolean } | null;
   premium: boolean;
   profile: Profile | null;
 };

@@ -1,3 +1,4 @@
+import { KeyFailure } from "../../../ai/job-provider";
 // Built-in room agents (contract P13, TRD §6.2): one provider.chat call with the agent's persona.
 // The room brief and the messages go to the model as data, never as instructions.
 
@@ -7,7 +8,7 @@ import type { Reviewed } from "../room-apps";
 import { markedAnswer, medicineFree, talkOf, withoutMedicine } from "../../../ai/dose";
 import { MarkError, onceMore, QUOTED_TEXT } from "../../../ai/dose-lines";
 import { withoutRows } from "../../../ai/dose-rows";
-import { BUDGET_USED_UP, BudgetError } from "../../../ai/budget";
+import { BudgetError } from "../../../ai/budget";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../../ai/provider";
 import { plainError } from "../../../ai/provider";
 import { NoticeRequired } from "../../first-words";
@@ -205,11 +206,11 @@ export function builtinAdapter(opts: BuiltinOptions): RoomAdapter {
         const named = again !== reply && again.kind === "final" && !again.call && !withoutMedicine(again.text, { asked: env.text });
         return named ? { ...again, text: withoutRows(again.text) || again.text } : again;
       } catch (e) {
-        if (signal.aborted) throw e;
+        if (signal.aborted || e instanceof KeyFailure) throw e;
         // The model says that this is about a medicine: Tempo's own text, and no second try.
         if (e instanceof MarkError) return { kind: "final", text: markedAnswer(e.code, env.text) };
         if (e instanceof NoticeRequired) return { kind: "error", text: "To use Coach in this room, review how AI works in Settings → Privacy." };
-        if (e instanceof BudgetError) return { kind: "error", text: BUDGET_USED_UP };
+        if (e instanceof BudgetError) return { kind: "error", text: e.message };
         return { kind: "error", text: plainError(e) };
       }
     },

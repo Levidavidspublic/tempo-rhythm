@@ -66,8 +66,9 @@ export function Agents({ task }: { task: string }) {
       lock(false);
     }
   }
+  if (!error && !jobs.length && !tools?.length) return null;
   return (
-    <section className="paper stack">
+    <div className="stack">
       <h2>Agents</h2>
       <p>Hand this task’s title to an agent through Executor.</p>
       {tools?.length === 0 && <p>No agent tools configured.</p>}
@@ -90,7 +91,7 @@ export function Agents({ task }: { task: string }) {
       {error && <p role="alert">Couldn’t confirm the request. Refresh before trying again.</p>}
       <div aria-live="polite">
         {jobs.map((j) => (
-          <article key={j.id} className="set-card">
+          <article key={j.id}>
             <strong>{j.state[0].toUpperCase() + j.state.slice(1)}</strong>
             <p>
               <bdi>{toolName(j.path).app}</bdi> · {toolName(j.path).action} via Executor
@@ -122,6 +123,6 @@ export function Agents({ task }: { task: string }) {
           </article>
         ))}
       </div>
-    </section>
+    </div>
   );
 }

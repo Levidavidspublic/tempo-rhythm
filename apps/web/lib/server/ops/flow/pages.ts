@@ -89,7 +89,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
         { role: "user", content: JSON.stringify({ ask: input.ask, page: note?.body }) },
       ],
     },
-    { ledger: rpcLedger(db), deps: liveProvider(db, process.env) }
+    { feature: "pages", ledger: rpcLedger(db), deps: liveProvider(db, process.env, "plans") }
   ).catch((error) => {
     if (error instanceof MarkError) return error;
     throw error;

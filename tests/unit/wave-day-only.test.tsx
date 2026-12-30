@@ -433,7 +433,7 @@ describe.skipIf(!pg)("each writer on a real local Postgres, read back on the scr
     try {
       await today({
         u: A, op: "suggest_day", input: { date: DAY },
-        db: async (name, call) => name !== "flow_today" ? { ok: true, hold: "h" } : call.op === "open_day" ? open(call.a as object) : { proposals: [] },
+        db: async (name, call) => name === "answer_settings" && call.op === "list" ? { choices: {}, fresh: [] } : name !== "flow_today" ? { ok: true, hold: "h" } : call.op === "open_day" ? open(call.a as object) : { proposals: [] },
       });
     } finally {
       globalThis.fetch = realFetch;

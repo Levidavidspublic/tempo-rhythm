@@ -32,10 +32,10 @@ const request = (path: string, method = "GET", headers: Record<string, string> =
   new NextRequest(origin + path, { method, headers, body });
 const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
 
-const SCREENS: [Screen, string, string][] = [
+const SCREENS: [Screen, string, string, string?][] = [
   ["rooms", "/rooms", "Rooms"],
   ["agentMap", "/agents", "Who is doing what"],
-  ["aiKeys", "/settings/ai-keys", "AI providers"],
+  ["aiKeys", "/settings/ai-keys", "Who answers?", "מי עונה?"],
   ["guide", "/guide", "Guide"],
   ["needsYou", "/needs-you", "Needs you"],
 ];
@@ -58,8 +58,9 @@ function draw(screen: Screen, node: Parameters<typeof renderToStaticMarkup>[0], 
 }
 
 describe("the wave 3 screens", () => {
-  test.each(SCREENS)("%s opens at %s for an approved session only", async (key, path, name) => {
-    expect(routes[key]).toMatchObject({ path, en: name, he: name });
+  test.each(SCREENS)("%s opens at %s for an approved session only", async (key, path, name, he = name) => {
+    expect(routes[key]).toMatchObject({ path, en: name });
+    expect(routes[key].he).toBe(he);
     expect(resolve(path)?.screen).toBe(key);
     expect(betaRoute(path)?.screen).toBe(key);
     expect(betaScreens.has(key)).toBe(true);
@@ -83,7 +84,7 @@ describe("the wave 3 screens", () => {
   // The live rooms list needs the Next.js router, so the walk checks that one in a browser.
   test.each([
     ["agentMap", "No agents are working"],
-    ["aiKeys", 'data-testid="aik-form"'],
+    ["aiKeys", "Loading your choices…"],
     ["guide", 'class="guide"'],
     ["needsYou", 'data-component="NeedsYou"'],
     ["room", "<output"],
@@ -93,7 +94,10 @@ describe("the wave 3 screens", () => {
   test("practice draws no rooms and no keys, so it never calls the server", () => {
     for (const key of ["rooms", "room", "needsYou"] as Screen[])
       expect(draw(key, createElement(Content, { screen: key }), true)).toContain("Rooms are off in practice.");
-    expect(draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true)).toContain(
+    const practice = draw("aiKeys", createElement(Content, { screen: "aiKeys" }), true);
+    for (const job of ["Chat", "Plans and lists", "Voice", "Agents"]) expect(practice).toContain(`>${job}<`);
+    expect(practice).not.toContain('type="password"');
+    expect(practice).toContain(
       "AI providers are off in practice."
     );
   });

@@ -989,5 +989,6 @@ steps.push({
 });
 
 import { daily } from "./daily-driver";
-const selected = process.env.TEMPO_DAILY_WALK === "1" ? daily : steps;
+import { seven } from "./seven";
+const selected = process.env.TEMPO_DAILY_WALK === "1" ? [...daily, ...seven] : steps;
 export { selected as steps };

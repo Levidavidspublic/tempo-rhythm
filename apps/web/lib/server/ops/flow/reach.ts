@@ -1,6 +1,7 @@
 // Operations of the reach area (docs/contracts/tempo-wave.md section 6): how the coach speaks first.
 // The rules live in SQL: insforge/migrations/20261223150100_reach-functions.sql.
 import "../../../ai/fakes/reach";
+import { validSettings, type Settings } from "../../../quiet";
 import { presentZone } from "../../../ai/now";
 import { fail } from "../../../insforge/flow/contract";
 import { pushService, pushTo, vapid } from "../../../reach/push";
@@ -17,6 +18,13 @@ function presentNames(op: string, input: Input): Input {
 }
 
 export const reach: AreaHandler = async ({ u, op, input, db }) => {
+  if (op === "quiet_read" || op === "quiet_save" || op === "quiet_summary") {
+    if (input.owner !== u) return fail("forbidden");
+    if (op === "quiet_summary" && (!Number.isSafeInteger(input.start) || !Number.isSafeInteger(input.end)))
+      return fail("validation");
+    if (op === "quiet_save" && !validSettings(input.settings as Settings)) return fail("validation");
+    return flowSql(db, "flow_quiet", u, op, input);
+  }
   if (op === "subscribe" && !pushService(input.endpoint)) fail("validation");
   const out = await flowSql(db, "flow_reach", u, op, presentNames(op, input));
   if (op !== "settings") return out;
@@ -43,7 +51,7 @@ export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Prom
   const gone: string[] = [];
   let receiptMissing = false;
   await Promise.all(
-    sent.flatMap((item) =>
+    sent.filter(item => String(item.state) !== "waiting").flatMap((item) =>
       item.subscriptions.map(async (target) => {
         const result = await push(target, item);
         if (result === "gone") gone.push(target.id);

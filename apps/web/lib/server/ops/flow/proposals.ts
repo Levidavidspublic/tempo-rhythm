@@ -1,6 +1,7 @@
 // The shared door for POST /api/flow/<area>, and the proposal operations every area can use
 // (docs/contracts/tempo-wave.md sections 5 and 6).
 // SQL: insforge/migrations/20261223100000_lead-proposals.sql. It checks payloads and saves in one transaction.
+import { type AnswerContext, answerRequest, KeyFailure, withSource } from "../../../ai/job-provider";
 import type { NextRequest } from "next/server";
 import {
   type FailureCode,
@@ -21,7 +22,15 @@ export type AreaHandler = (call: AreaCall) => Promise<unknown>;
 
 /** Runs one SQL function. A refusal, {error: FailureCode}, is thrown as that failure. */
 export async function flowSql(db: Rpc, name: string, u: string, op: string, a: Input) {
-  const out = await db(name, { u, op, a });
+  const context = answerRequest.getStore();
+  const write = (
+    (name === "flow_jobs" && ["start", "_team_start", "_save", "_finish"].includes(op)) ||
+    (name === "flow_proposal" && op === "propose") ||
+    (name === "flow_today" && op === "suggest_day" && a.picks) ||
+    (name === "flow_self" && op === "save_plan")
+  );
+  const call = write ? withSource(db, context?.source) : db;
+  const out = await call(name, { u, op, a });
   if ("error" in out)
     fail(failureCodes.find((code) => code === (out.error as FailureCode)) ?? "unavailable");
   return out;
@@ -118,8 +127,15 @@ export async function flowRoute(
       if (!DECISIONS.has(decision)) return refuse("validation");
       return reply(await decide(db, u, decision, input));
     }
-    return reply(await area({ u, op, input, db, request }));
+    const context: AnswerContext = { tempo: request.headers.get("x-tempo-once") === "1" };
+    const result = await answerRequest.run(context, () => area({ u, op, input, db, request }));
+    const label = context.source?.label;
+    if (label && ["split", "plan_day", "suggest_day"].includes(op) && result && typeof result === "object" &&
+        !("own" in result || "help" in result || "modelFailed" in result))
+      return reply({ ...result, answeredBy: label });
+    return reply(result, 200, label ? { "x-tempo-answer": encodeURIComponent(label) } : {});
   } catch (error) {
+    if (error instanceof KeyFailure) return reply({ error: "own_key", message: error.message }, 502);
     // Only our own codes leave the server, never a message.
     const code = reason(error);
     return refuse(failureCodes.includes(code) ? code : "unavailable");

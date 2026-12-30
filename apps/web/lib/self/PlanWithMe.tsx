@@ -9,7 +9,7 @@ import { reason } from "../insforge/flow/contract";
 import { callSelf } from "./client";
 import { type Morning, useMorning } from "./morning";
 
-type Answer = { proposals?: ({ id?: unknown } | null)[]; full?: boolean; cut?: boolean; own?: unknown };
+type Answer = { answeredBy?: string; proposals?: ({ id?: unknown } | null)[]; full?: boolean; cut?: boolean; own?: unknown };
 export const EMPTY = "No plan came back. You can change the words or try again.";
 export const NO_PLAN = "I couldn’t plan with you just now. “Suggest my day” below still works.";
 
@@ -88,7 +88,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
       const all = made?.flatMap((one) => (typeof one?.id === "string" && ids.includes(one.id) ? [one.id] : [])) ?? [];
       if (made?.length && all.length === made.length)
         change({
-          answer: { day, question: text, is: "plan", ids: all, cut: out?.cut },
+          answer: { day, question: text, is: "plan", ids: all, cut: out?.cut, answeredBy: out?.answeredBy },
           // Other words that stand there by now were not sent, so they stay.
           ...(here().text === text ? { text: "", opened: false } : {}),
         });
@@ -102,7 +102,10 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
   return (
     <section className="self-plan" aria-busy={busy}>
       {!opened ? (
-        <Button onClick={() => change({ opened: true })}>Plan my day with me</Button>
+        <div>
+          <p>Ask Coach to suggest a plan from your tasks and thoughts.</p>
+          <Button onClick={() => change({ opened: true })}>Plan my day with me</Button>
+        </div>
       ) : (
         <form
           onSubmit={(event) => {
@@ -144,6 +147,7 @@ export function PlanWithMe({ day, cards }: { day: string; cards: { id: string }[
         </form>
       )}
       {note && <output dir="auto"><AnswerText text={note} /></output>}
+      {note && morning.answer?.answeredBy && <output className="answer-label">{morning.answer.answeredBy}</output>}
       {note && <ReplyHelp text={medicineWords(note, morning.answer?.question)} />}
     </section>
   );

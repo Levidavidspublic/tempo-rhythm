@@ -3,6 +3,8 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
+import { taskDeadline } from "@/lib/ai/keep-task";
+import { shift } from "@/lib/insforge/flow/dates";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
 import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
@@ -342,7 +344,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
     const mode = taskMode ?? (fromMessage ? "one" : undefined);
     remember(value, items ? "lines" : !value || fromMessage === false ? undefined : mode, items);
   }
+  const [keepWords, setKeepWords] = useState(false);
+  const savedUndated = useRef(new Set<string>());
   function remember(value: string, mode: TaskMode, items?: string[]) {
+    setKeepWords(false);
     setTaskMode(mode);
     if (!drafts) return;
     if (value) {
@@ -356,6 +361,11 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
   const oneTask = taskMode === "one";
   const titles = picked ?? (oneTask ? [text] : lines);
+  const plans = proposal === "tasks" ? titles.map(title => {
+    const plan = taskDeadline(title, day, cal);
+    return keepWords && plan.question ? { title, day: "", time: "", question: "" } : plan;
+  }) : [];
+  const question = plans.find(plan => plan.question)?.question;
   const tooLong = proposal === "tasks" && titles.some(title => title.length > 500);
   const starters = (waiting: boolean) => (
     <div className="coach-start">
@@ -406,6 +416,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                   key={key}
                   disabled={!text.trim()}
                   onClick={() => {
+                    savedUndated.current.clear();
+                    setKeepWords(false);
                     renew(text.split("\n").map(() => uuid()));
                     review(key);
                   }}
@@ -436,30 +448,50 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     </fieldset>
                   )}
                   <ol className="coach-task-review">
-                    {titles.map((title, i) => (
+                    {plans.map(({ title, day: due, time, question }, i) => (
                       <li key={ids[i]}>
                         <p dir="auto" className="coach-review-text">{title}</p>
+                        {!due ? <small>No date</small> : !question && (
+                          <small>
+                            {due === day ? "Today" : due === shift(day, 1) ? "Tomorrow" : "Due"} · {due}
+                            {time && ` at ${time}`}
+                          </small>
+                        )}
                         {title.length > 500 && (
                           <small>This is too long for one task ({title.length} of 500 characters).</small>
                         )}
                       </li>
                     ))}
                   </ol>
+                  {question && (
+                    <>
+                      <output>{question} Edit the words below or keep unclear lines without a date.</output>
+                      <Button onClick={() => setKeepWords(true)}>No date, keep my words</Button>
+                    </>
+                  )}
                 </>
               ) : <p dir="auto" className="coach-review-text">{text}</p>}
               <Button
                 className="primary"
-                disabled={tooLong}
-                disabledReason="Shorten the long task before saving."
+                disabled={tooLong || !!question}
+                disabledReason={question ? "Check the date in your draft." : "Shorten the long task before saving."}
                 onClick={() => {
                   if (stopForHelp()) return;
                   run(
                     async () => {
-                      if (proposal === "tasks")
-                        return client.addPlan(
-                          uid,
-                          titles.map((title, i) => ({ id: ids[i], title, ...cal.onlyDay(day) }))
-                        );
+                      if (proposal === "tasks") {
+                        // The plan API requires a deadline. Keep confirmed IDs across a retry.
+                        const dated = plans.flatMap(({ title, day: due, time }, i) => due ? [{
+                          id: ids[i], title, ...(time ? { dueAt: cal.at(due, time) } : cal.onlyDay(due)),
+                        }] : []);
+                        if (dated.length) await client.addPlan(uid, dated);
+                        for (const [i, plan] of plans.entries()) {
+                          if (plan.day || savedUndated.current.has(ids[i])) continue;
+                          await create("tasks", { title: plan.title, status: "todo", priority: "medium" }, ids[i]);
+                          savedUndated.current.add(ids[i]);
+                        }
+                        return;
+                      }
                       if (proposal === "notes")
                         return create(
                           "notes",
