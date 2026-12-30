@@ -1,0 +1,182 @@
+.roadmap {
+  min-height: 100dvh;
+  background:
+    url("../../flow/art/mountains.svg") bottom center / max(100%, 850px) 140px no-repeat,
+    var(--tp-paper);
+  color: var(--tp-ink);
+  padding: clamp(20px, 5vw, 56px) max(20px, calc((100% - 720px) / 2)) 160px;
+  font:
+    1.125rem / 1.55 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.roadmap :is(header, .actions) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.roadmap header {
+  justify-content: space-between;
+  color: var(--tp-accent);
+  padding-block-end: 14px;
+  margin-block-end: 28px;
+  border-block-end: 2px solid currentColor;
+}
+.roadmap :is(h1, h2, header a) {
+  font:
+    600 2rem / 1.12 var(--font-newsreader, Georgia),
+    Georgia,
+    serif;
+  color: var(--tp-ink);
+}
+.roadmap h1 {
+  font-size: clamp(2.5rem, 7vw, 4rem);
+}
+.roadmap h2 {
+  margin-block: 12px 4px;
+}
+.roadmap p {
+  margin-block: 8px 14px;
+  white-space: pre-wrap;
+}
+.roadmap :is(h3, strong, time) {
+  font-weight: 600;
+  color: var(--tp-accent);
+}
+.roadmap a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.roadmap :is(button, input, textarea, label, small, span, a) {
+  font-size: 1.125rem;
+  line-height: 1.45;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.roadmap :is(button, input, textarea, a) {
+  min-height: 46px;
+  height: auto;
+}
+.roadmap a {
+  display: inline-flex;
+  align-items: center;
+}
+.roadmap :is(input, textarea) {
+  padding: 10px 12px;
+  border: 1px solid var(--tp-line-control);
+  background: var(--tp-paper);
+  white-space: pre-wrap;
+}
+.roadmap :is(form, fieldset:not(.actions)) {
+  border: 0;
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 16px;
+  padding: 0;
+}
+.roadmap :is(section, form, label, ol, article, .actions) {
+  width: 100%;
+}
+.roadmap :is(button.primary, button[aria-pressed="true"]) {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.roadmap button[aria-pressed="true"] {
+  background: var(--tp-accent-wash);
+  color: var(--tp-ink);
+  text-decoration: underline;
+}
+.roadmap :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 4px;
+}
+.roadmap h1:focus {
+  outline: none;
+}
+.roadmap ol {
+  list-style: none;
+  margin-block: 24px;
+  padding: 0;
+}
+.roadmap :is(article, .schedule li) {
+  border-block-start: 1px solid var(--tp-line-strong);
+  padding-block: 16px;
+}
+.roadmap .trail li {
+  position: relative;
+  padding-inline-start: 32px;
+  padding-block-end: 16px;
+  margin-inline-start: 10px;
+}
+.roadmap .trail li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-block: 12px -12px;
+  inset-inline-start: 0;
+  border-inline-start: 2px solid var(--tp-line-control);
+}
+.roadmap .trail li::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: -8px;
+  inset-block-start: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid var(--tp-accent);
+  background: var(--tp-paper);
+}
+.roadmap .trail li[aria-current]::after,
+.roadmap > .trail li:first-child::after {
+  background: var(--tp-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .roadmap * {
+    animation: none;
+    transition: none;
+  }
+}
+.roadmap .dates {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  justify-items: center;
+  align-items: center;
+  margin-block-start: 12px;
+  max-width: 420px;
+  color: var(--tp-ink-muted);
+}
+.roadmap .dates > * {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 46px;
+}
+.roadmap .dates a {
+  border-radius: 50%;
+  background: var(--tp-accent-wash);
+  color: var(--tp-ink);
+  font-weight: 700;
+}
+.roadmap fieldset.actions {
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+}
+.roadmap > section[role="alert"] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--tp-paper);
+  max-height: 48dvh;
+  overflow: auto;
+  padding-block: 4px;
+}
+.roadmap:has(> section[role="alert"]) :is(input, textarea, button) {
+  scroll-margin-block-start: 49dvh;
+}
