@@ -1,5 +1,6 @@
 -- Tempo proposals: the one path for anything the AI wants to save (docs/contracts/tempo-wave.md section 5).
 -- Additive only. Undo: insforge/undo/lead_proposals.sql
+-- The title on the card is the title that is saved.
 create table public.flow_proposals (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -16,7 +17,7 @@ create table public.flow_proposals (
   created_at bigint not null,
   updated_at bigint not null,
   check ((status in ('accepted','undone')) = (saved_id is not null and undo_until is not null)),
-  -- The title on the card is the title that is saved.
+  
   check (payload->>'title' is null or title = btrim(payload->>'title'))
 );
 create index flow_proposals_owner on public.flow_proposals(user_id, status, created_at desc);
