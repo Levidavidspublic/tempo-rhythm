@@ -1,3 +1,4 @@
+import { Glob, Transpiler } from "bun";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,4 +59,17 @@ describe("section 3 names", () => {
 		const text = readFileSync(join(root, "core/runtime.ts"), "utf8");
 		expect(text).toContain('import { autoUpdater } from "electron-updater"');
 	});
+});
+
+test("each desktop test has exactly one literal entry in the isolated suites", () => {
+	const runner = readFileSync(join(root, "../../scripts/test-suites.ts"), "utf8");
+	const js = new Transpiler({ loader: "ts" }).transformSync(runner);
+	const match = /^const BUNDLE_SUITES = (\[[^;]*\]);$/m.exec(js);
+	expect(match).not.toBeNull();
+	const paths: string[] = JSON.parse(match![1]!);
+	const desktop = paths.filter(path => path.startsWith("apps/desktop/test/")).sort();
+	const files = [...new Glob("**/*").scanSync({ cwd: import.meta.dir, onlyFiles: true })]
+		.filter(path => /[._](test|spec)\.[^./]+$/i.test(path))
+		.map(path => `apps/desktop/test/${path.replaceAll("\\", "/")}`).sort();
+	expect(desktop).toEqual(files);
 });
