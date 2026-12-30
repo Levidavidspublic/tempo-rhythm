@@ -1,5 +1,6 @@
--- Server-only companion to open_tasks. Check each requested task and every
--- other instance of its series, including archived instances and parents.
+-- One seed per task, including archived instances. One walk per series.
+-- A shared series carries its full history on the first requested member.
+-- Each path must end at a parentless task within sixteen edges.
 create function public.morning_table_links(u uuid, ids uuid[]) returns jsonb
 language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
   with recursive owned as (
@@ -16,54 +17,63 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
       and (t.repeat_cfg_id is null or exists (
         select from public.task_repeat_cfgs cfg where cfg.user_id=u and cfg.id=t.repeat_cfg_id and cfg.deleted_at is null
       ))
+  ), series as (
+    select repeat_cfg_id,array_agg(id order by id) as members
+    from owned where repeat_cfg_id is not null group by repeat_cfg_id
   ), seeds as (
-    select id as root,id,parent_task_id from owned
+    select id leader,false shared,id,parent_task_id,true requested
+    from owned where repeat_cfg_id is null
     union all
-    select o.id,t.id,t.parent_task_id from owned o
-      join public.tasks t on t.user_id=u and t.repeat_cfg_id=o.repeat_cfg_id and t.id<>o.id
-  ), walk(root,id,parent_task_id,path) as (
-    select root,id,parent_task_id,array[id] from seeds
+    select s.members[1],cardinality(s.members)>1,t.id,t.parent_task_id,t.id=any(s.members)
+    from series s join public.tasks t on t.user_id=u and t.repeat_cfg_id=s.repeat_cfg_id
+  ), walk(leader,shared,id,parent_task_id,requested,path) as (
+    select leader,shared,id,parent_task_id,requested,array[id] from seeds
     union all
-    select w.root,p.id,p.parent_task_id,w.path||p.id
-    from walk w join public.tasks p on p.user_id=u and p.id=w.parent_task_id
+    select w.leader,w.shared,p.id,p.parent_task_id,false,w.path||p.id
+    from walk w cross join lateral (select id,parent_task_id from public.tasks where user_id=u and id=w.parent_task_id offset 0) p
     where cardinality(w.path)<=16 and not p.id=any(w.path)
-  ), complete as (
-    -- Each seed must reach a parentless row within 16 edges. A missing
-    -- parent, a cycle or a longer path produces no such end for that seed.
-    select root from walk group by root
-    having count(*) filter(where cardinality(path)=1)=count(*) filter(where parent_task_id is null)
+  ), reached as (
+    select leader,id,bool_or(shared) shared,bool_or(requested) requested,
+      bool_or(cardinality(path)=1) as instance,
+      count(*) filter(where cardinality(path)=1)-count(*) filter(where parent_task_id is null) as unfinished
+    from walk group by leader,id
   ), pages as (
     select k.key,count(*) as matches,min(n.title) as title,bool_or(n.deleted_at is not null) as deleted
     from public.notes n cross join lateral (values (n.id::text),(regexp_replace(lower(btrim(n.title)),'\s+','-','g'))) k(key)
     where n.user_id=u and n.page_type='project'
     group by k.key
   ), details as (
-    select t.id,t.title,t.description,t.checklist,t.project_id,t.project_name,to_jsonb(t)->>'list_name' as list_name,
+    select w.*,t.title,t.description,t.checklist,t.parent_task_id,t.repeat_cfg_id,t.project_id,t.project_name,
+      case when exists (select from pg_attribute where attrelid='public.tasks'::regclass and attname='list_name' and not attisdropped) then to_jsonb(t)->>'list_name' end as list_name,
       case when p.matches=1 and not p.deleted then p.title
-        -- A name-based project can exist without a page. A UUID is a page reference.
         when p.matches is null and t.project_id !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
           then coalesce(t.project_name,replace(t.project_id,'-',' '))
       end as project_title
-    from public.tasks t left join pages p on p.key=lower(t.project_id)
-    where t.user_id=u and t.id in (select id from walk)
+    from reached w cross join lateral (select * from public.tasks where user_id=u and id=w.id offset 0) t
+    left join pages p on p.key=lower(t.project_id)
   ), family as (
-    select w.root,
-      json_agg(d.title order by d.id) filter(where w.id<>w.root and w.instance) as repeats,
-      json_agg(json_build_object('title',d.title,'description',d.description,'checklist',d.checklist,
-        'projectName',d.project_name,'projectTitle',d.project_title,'listName',d.list_name)
-        order by d.id) filter(where w.id<>w.root) as related
-    from (select root,id,bool_or(cardinality(path)=1) as instance from walk group by root,id) w
-    join complete c on c.root=w.root join details d on d.id=w.id
-    group by w.root
-    having bool_and(btrim(d.title)<>'' and (d.project_id is null or coalesce(btrim(d.project_title),'')<>''))
+    select leader,
+      json_agg(json_build_object('id',id,'parentTaskId',parent_task_id,
+        'parentTitle',(select p.title from public.tasks p where p.user_id=u and p.id=d.parent_task_id),
+        'repeatCfgId',repeat_cfg_id,'projectId',project_id,'projectName',project_name,
+        'projectTitle',project_title,'listName',list_name)) filter(where requested) as members,
+      json_agg(title order by id) filter(where not shared and id<>leader and instance) as repeats,
+      json_agg(case
+        when shared then json_build_object('taskId',id,'instance',instance,'title',title,'description',description,
+          'checklist',checklist,'projectName',project_name,'projectTitle',project_title,'listName',list_name)
+        when description is null and checklist is null and project_name is null and project_title is null and list_name is null
+          then json_build_object('title',title,'titleOnly',true)
+        else json_build_object('title',title,'description',description,'checklist',checklist,
+          'projectName',project_name,'projectTitle',project_title,'listName',list_name) end
+        order by id) filter(where shared or id<>leader) as related
+    from details d group by leader
+    having sum(unfinished)=0 and bool_and(btrim(title)<>'' and (project_id is null or coalesce(btrim(project_title),'')<>''))
   )
-  select json_build_object('tasks',coalesce(json_agg(json_build_object(
-    'id',o.id,'parentTaskId',o.parent_task_id,'parentTitle',p.title,
-    'repeatCfgId',o.repeat_cfg_id,'repeatTitles',case when o.repeat_cfg_id is not null then coalesce(f.repeats,'[]') end,
-    'projectId',t.project_id,'projectName',t.project_name,'projectTitle',t.project_title,
-    'listName',t.list_name,'related',coalesce(f.related,'[]')
-  )),'[]'::json))::jsonb
-  from owned o join family f on f.root=o.id join details t on t.id=o.id
-  left join details p on p.id=o.parent_task_id
+  select jsonb_build_object('tasks',coalesce(jsonb_agg(m::jsonb || jsonb_build_object(
+    'repeatTitles',case when m->>'repeatCfgId' is not null then coalesce(f.repeats,'[]') end,
+    'sharedWith',case when m->>'id'<>f.leader::text then f.leader end,
+    'related',case when m->>'id'=f.leader::text then coalesce(f.related,'[]') else '[]' end
+  )),'[]'::jsonb))
+  from family f cross join lateral json_array_elements(f.members) m
 $$;
 revoke execute on function public.morning_table_links(uuid,uuid[]) from public,anon,authenticated;

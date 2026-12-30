@@ -134,15 +134,19 @@ const relation = z
     repeatCfgId: z.uuid().nullable(),
     // An empty series is valid for its first task. A missing reading is not.
     repeatTitles: z.array(label).nullable(),
+    sharedWith: z.uuid().nullish(),
     related: z.array(
-      z.object({
-        title: label,
-        description: z.string().nullable(),
-        checklist: z.unknown(),
-        projectName: label.nullable(),
-        projectTitle: label.nullable(),
-        listName: label.nullable(),
-      })
+      z.union([
+        z.strictObject({ title: label, titleOnly: z.literal(true) }),
+        z.object({
+          title: label,
+          description: z.string().nullable(),
+          checklist: z.unknown(),
+          projectName: label.nullable(),
+          projectTitle: label.nullable(),
+          listName: label.nullable(),
+        }),
+      ])
     ),
     projectId: label.nullable(),
     projectName: label.nullable(),
@@ -267,9 +271,21 @@ export function today(
   const missing = new Set<string>();
   if (relations) {
     for (const row of rows) missing.add(row.id);
+    const histories = new Map<string, string>();
+    const references: z.infer<typeof relation>[] = [];
     for (const raw of relations) {
       const link = relation.safeParse(raw);
-      if (link.success && missing.delete(link.data.id)) allRows.push(link.data);
+      if (!link.success || !missing.delete(link.data.id)) continue;
+      const row = link.data;
+      allRows.push(row);
+      if (row.sharedWith) references.push(row);
+      else if (row.repeatCfgId && row.related.length) histories.set(row.id, row.repeatCfgId);
+    }
+    // The existing repeat edges carry the result to every member of a series.
+    // A missing or unrelated history must never look like a first repeat.
+    for (const row of references) {
+      if (!row.repeatCfgId || histories.get(row.sharedWith ?? "") !== row.repeatCfgId)
+        missing.add(row.id);
     }
   }
   const blocked = exclusions(allRows, data, missing);

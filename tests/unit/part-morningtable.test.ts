@@ -118,6 +118,7 @@ function fixture(ledger = false) {
 			return data;
 		if (name === "flow_coach" && op === "open_tasks") return { tasks: rows };
 		if (name === "morning_table_links") {
+			const series = uuid();
 			if (options.links === "error") throw Error();
 			return {
 				tasks: rows.flatMap(({ id }, index) => {
@@ -133,6 +134,23 @@ function fixture(ledger = false) {
 						projectTitle: null,
 						listName: null,
 					};
+					if (options.links.startsWith("shared")) {
+						const base = { ...link, repeatCfgId: series, repeatTitles: [] };
+						if (index) return [{ ...base, sharedWith: rows[0].id }];
+						if (options.links === "shared missing") return [];
+						return [
+							{
+								...base,
+								related: [
+									{
+										title:
+											options.links === "shared held" ? "Pill box" : "Laundry",
+										titleOnly: true,
+									},
+								],
+							},
+						];
+					}
 					if (index === 0 && options.links === "missing") return [];
 					if (index === 0 && options.links === "incomplete")
 						return [{ ...link, parentTaskId: uuid() }];
@@ -622,6 +640,21 @@ for (const mode of ["midnight", "zone", "deck"])
 		if (mode !== "deck") expect(out.step).toBeUndefined();
 		expect(f.inputs).toEqual([]);
 	});
+test("a shared repeat history covers every member, including when the history is missing", async () => {
+	for (const mode of ["shared held", "shared missing", "shared clear"]) {
+		const f = fixture();
+		f.options.links = mode;
+		const opened = await f.send("open");
+		if (mode === "shared clear") {
+			await f.send("next");
+			for (const row of f.rows) expect(f.inputs[0]).toContain(row.id);
+			expect(f.inputs[0]).not.toContain("Laundry");
+		} else {
+			expect(opened.line).toBe("Nothing on today’s list yet.");
+			expect(f.inputs).toEqual([]);
+		}
+	}
+});
 test("unreadable links never provide a step or a model input", async () => {
 	const f = fixture();
 	f.options.links = "error";

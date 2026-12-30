@@ -240,3 +240,66 @@ begin
   if links::text like '%Private body%' or links::text like '%Foreign folder%' then raise exception 'unrelated words'; end if;
 end $$;
 rollback;
+
+begin;
+set local role project_admin;
+create function pg_temp.morning_sample(n int, groups_count int, history int) returns uuid
+language plpgsql as $$
+declare
+  u uuid:=gen_random_uuid();
+  families uuid[];
+begin
+  insert into auth.users(id,email,email_verified) values(u,u::text||'@example.invalid',true);
+  update public.account_gate set approval_status='approved',is_active=true where user_id=u;
+  insert into public.task_repeat_cfgs(user_id,repeat_cycle,repeat_every,weekdays,skip_overdue,
+    wait_for_completion,repeat_from_completion_date,is_paused,created_at,updated_at)
+    select u,'DAILY',1,'{}',false,false,false,false,1,1 from generate_series(1,groups_count);
+  select array_agg(id) into families from public.task_repeat_cfgs where user_id=u;
+  insert into public.tasks(id,user_id,title,status,priority,completed_at,created_at,updated_at,parent_task_id,repeat_cfg_id)
+    select md5(u::text||i)::uuid,u,'Folder '||i,case when i<=n then 'todo' else 'done' end,
+      'medium',case when i>n then 2 end,1,2,
+      case when groups_count=0 and i<=history then md5(u::text||(i+n))::uuid end,
+      families[1+(i-1)%nullif(groups_count,0)]
+    from generate_series(1,n+history) i;
+  return u;
+end $$;
+
+create function pg_temp.morning_measure(u uuid,n int,limit_ms int) returns void
+language plpgsql as $$
+declare
+  ids uuid[];
+  started timestamptz;
+  result jsonb;
+  elapsed numeric;
+begin
+  select array_agg(id) into ids from public.tasks where user_id=u and status='todo';
+  for trial in 1..3 loop
+    started:=clock_timestamp();
+    result:=public.morning_table_links(u,ids);
+    elapsed:=extract(epoch from clock_timestamp()-started)*1000;
+    if jsonb_array_length(result->'tasks') is distinct from n then raise exception 'incomplete sample'; end if;
+    if (select sum(jsonb_array_length(x->'related')) from jsonb_array_elements(result->'tasks') x)
+      is distinct from (select count(*) from public.tasks where user_id=u and (status='done' or
+        (repeat_cfg_id is not null and n=500))) then raise exception 'missing or duplicated history'; end if;
+    if elapsed>=limit_ms then raise exception 'read % ms, limit % ms',elapsed,limit_ms; end if;
+  end loop;
+end $$;
+
+do $$
+declare
+  sample record;
+  u uuid;
+begin
+  for sample in select * from (values (500,0,8000,500),(30,30,10950,500),(500,20,2000,1000),(500,1,2000,1000)) s(n,g,h,ms) loop
+    begin
+      u:=pg_temp.morning_sample(sample.n,sample.g,sample.h);
+      perform pg_temp.morning_measure(u,sample.n,sample.ms);
+      analyze public.tasks;
+      analyze public.task_repeat_cfgs;
+      perform pg_temp.morning_measure(u,sample.n,sample.ms);
+      raise sqlstate 'Z0001';
+    exception when sqlstate 'Z0001' then null;
+    end;
+  end loop;
+end $$;
+rollback;
