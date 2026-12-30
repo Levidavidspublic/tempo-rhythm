@@ -1,0 +1,82 @@
+.tf .other-cal {
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  max-inline-size: 46rem;
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.tf .other-cal :is(button, input, label, span, p, div, strong, bdi),
+.tf .other-cal {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.45;
+}
+.tf .other-cal :is(input:not([type="checkbox"]), button) {
+  min-block-size: 46px;
+  max-inline-size: 100%;
+  white-space: normal;
+  height: auto;
+}
+.tf .other-cal :is(fieldset, form) {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 0;
+  border: none;
+}
+.tf .other-cal h3 {
+  color: var(--tp-accent);
+  font: 500 1.6rem / 1.2 var(--tp-font-serif);
+  margin: 18px 0 0;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--tp-line-strong);
+}
+.tf .other-cal p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.tf .other-cal .other-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.tf .other-cal [data-ink],
+.tf .other-cal [role="alert"] {
+  border-inline-start: 5px solid var(--tp-indigo);
+  padding-inline-start: 14px;
+  margin-block: 8px;
+}
+.tf .other-cal [data-ink] .other-actions {
+  margin-block-start: 8px;
+}
+.tf .other-cal [data-ink="Moss"] {
+  border-color: var(--tp-done);
+}
+.tf .other-cal [data-ink="Clay"],
+.tf .other-cal [role="alert"] {
+  border-color: var(--tp-caution);
+}
+.tf .other-cal [data-ink="Plum"] {
+  border-color: color-mix(in srgb, var(--tp-indigo), var(--tp-danger));
+}
+.tf .other-cal :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf .other-cal * {
+    animation: none;
+    transition: none;
+  }
+}
+
+.tf .other-cal .other-gap {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+.tf .other-cal [role="alert"] {
+  border-inline-start: 0;
+  padding-inline-start: 12px;
+}
