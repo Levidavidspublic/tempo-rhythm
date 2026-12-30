@@ -2,8 +2,12 @@ import type { Resource } from "@/lib/insforge/flow/contract";
 import { validId } from "@/lib/insforge/flow/contract";
 import { isoMonday } from "@/lib/insforge/flow/dates";
 
+// Standalone browser bundles can load routes without Node globals.
+const tutorEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1";
+const lectureEnabled = typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_LECTURE === "1";
+
 const stats: Resource[] = ["tasks", "habits", "habit_check_ins", "notes", "goals", "focus_blocks"];
-function route(path: string, en: string, he: string, ...read: Resource[]) {
+function route(path: string, en: string, he = en, ...read: Resource[]) {
   return { path, en, he, read };
 }
 export const routes = {
@@ -67,13 +71,13 @@ export const routes = {
   insights: route("/insights", "Insights", "תובנות", ...stats),
   activity: route("/activity", "Activity", "פעילות", ...stats),
   coach: route("/coach", "Coach", "אימון", "coach_settings"),
-  chat: route("/chat", "Chat", "Chat"),
-  jobs: route("/jobs", "Jobs", "Jobs"),
-  rooms: route("/rooms", "Rooms", "Rooms"),
-  room: route("/rooms/:id", "Room", "Room"),
-  needsYou: route("/needs-you", "Needs you", "Needs you"),
-  agentMap: route("/agents", "Who is doing what", "Who is doing what"),
-  guide: route("/guide", "Guide", "Guide"),
+  chat: route("/chat", "Chat"),
+  jobs: route("/jobs", "Jobs"),
+  rooms: route("/rooms", "Rooms"),
+  room: route("/rooms/:id", "Room"),
+  needsYou: route("/needs-you", "Needs you"),
+  agentMap: route("/agents", "Who is doing what"),
+  guide: route("/guide", "Guide"),
   history: route("/history", "Coach history", "שיחות קודמות", "conversations", "messages"),
   memory: route("/settings/memory", "Memory", "זיכרון", "memories"),
   importMemory: route("/settings/memory/import", "Import memory", "ייבוא זיכרונות", "memories"),
@@ -82,6 +86,9 @@ export const routes = {
   preview: route("/modules/preview/:id", "Module preview", "תצוגה מקדימה של מודול", "flow_items"),
   marketplace: route("/marketplace", "Marketplace", "קטלוג תוספים"),
   plugin: route("/marketplace/:id", "Plugin details", "פרטי התוסף"),
+  ...((tutorEnabled
+    ? { tutor: route("/tutor", "Live tutor", "מורה אישי", "notes") }
+    : {}) as { tutor: ReturnType<typeof route> }),
   study: route("/study", "Study", "למידה", "flow_items"),
   search: route("/search", "Search", "חיפוש", "notes", "tasks"),
   command: route("/command", "All destinations", "כל היעדים"),
@@ -90,7 +97,7 @@ export const routes = {
   settings: route("/settings", "Settings", "הגדרות"),
   profile: route("/settings/profile", "Profile", "פרופיל"),
   preferences: route("/settings/preferences", "Preferences", "העדפות"),
-  aiKeys: route("/settings/ai-keys", "AI providers", "AI providers"),
+  aiKeys: route("/settings/ai-keys", "Who answers?", "מי עונה?"),
   integrations: route("/settings/integrations", "Integrations", "חיבורים"),
   privacy: route("/settings/privacy", "Privacy", "פרטיות"),
   founder: route("/ask-founder", "Ask the founder", "שאלה למייסד"),
@@ -118,6 +125,8 @@ export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "
 export function resolve(path: string) {
   if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
     return { screen: "study" as Screen, id: "games", valid: true };
+  if (lectureEnabled && path === "/study/lecture")
+    return { screen: "study" as Screen, id: "lecture", valid: true };
   const normalized = path.replace(/^\/p\//, "/notes/");
   if (normalized.startsWith("/week/")) {
     const id = normalized.slice(6);
@@ -206,6 +215,7 @@ export const betaScreens = new Set<Screen>([
   "preview",
   "marketplace",
   "plugin",
+  ...(tutorEnabled ? ["tutor" as Screen] : []),
   "study",
   "search",
   "command",
@@ -228,6 +238,7 @@ export function betaRoute(path: string) {
   if (
     path === canonical ||
     (match.screen === "study" && match.id === "games") ||
+    (match.screen === "study" && match.id === "lecture" && path === "/study/lecture") ||
     (match.screen === "page" && path === `/p/${match.id}`) ||
     (match.screen === "weekly" && path === `/week/${match.id}`)
   )
