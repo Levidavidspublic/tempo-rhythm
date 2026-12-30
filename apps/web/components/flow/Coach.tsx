@@ -1,3 +1,4 @@
+import type { DraftReason } from "../chat/CoachThread";
 import { restoredItems } from "../chat/checklist";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
@@ -349,24 +350,15 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const rowHelp = useReviewHelp(proposal === "tasks"
     ? tasks.filter(row => row.sourceLine !== text || row.title !== text) : [], text);
   const issue = rowHelp.blocked ? "Check the task text before saving." : proposal === "tasks" ? invalidPlan(tasks) : "";
-  // UniversalChat calls its setter directly after Send (or Help's reset).
-  // Its editor always forwards the source slot, even for an ordinary edit.
-  function write(value: string, ...source: [fromMessage?: boolean, items?: string[]]) {
-    const [message, items] = source;
-    if (items) return updateDraft(value, "checklist", items);
-    if (message) return updateDraft(value, "message");
-    if (!source.length) return updateDraft(value, "reset");
-    updateDraft(value, "edit");
-  }
-  function updateDraft(value: string, reason: "reset" | "edit" | "message" | "checklist" | "skill", items?: string[]) {
+  function updateDraft(value: string, reason: DraftReason | "skill", items?: string[]) {
     if (reason === "message" && value === text && (plans.lines.length || plans.one.length)) return;
     savedAction("");
     setPicked(items);
     draft(value);
     review("");
     const empty = { lines: [], one: [], single: false, cleared: false };
-    if (reason === "reset") return remember(value, empty);
-    if (reason === "edit") {
+    if (reason === "sent" || reason === "reset") return remember(value, empty);
+    if (reason === "edited") {
       // A person can clear the field before choosing a message or checklist.
       // Hold edits for that choice only, until they start typing a new draft.
       if (!value) return remember(value, { ...plans, cleared: true });
@@ -601,10 +593,10 @@ function Conversation({ storageKey }: { storageKey: string }) {
   return (
     <>
     <Companion storageKey={storageKey} options={() => show("options")}
-      append={(words) => updateDraft(text + (text && !/\s$/.test(text) ? " " : "") + words, "edit")} />
+      append={(words) => updateDraft(text + (text && !/\s$/.test(text) ? " " : "") + words, "edited")} />
     <UniversalChat
       embedded
-      coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
+      coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
       cards={(state) => <Cards {...state} />}
     />
     </>

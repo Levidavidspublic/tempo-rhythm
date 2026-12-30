@@ -48,11 +48,24 @@ async function open(page: Page, path: string, allowed = true) {
     return route.fulfill({ json: { items: [], models: [], chats: [] } });
   });
   await page.goto("https://local.invalid/" + path);
+  // The field can be ready before the inbox count or the second capture read.
+  // Subscribe before mounting so even an immediate response is observed.
+  const startup: { url: string; body: { op: string; id?: null } }[] = allowed ? [{ url: "/api/rooms", body: { op: "needs_you" } }] : [];
+  if (path === "brain-dump") startup.push({ url: "/api/flow/capture", body: { op: "undoable", id: null } });
+  const responses = startup.map(({ url, body }) => page.waitForResponse(response =>
+    response.url().endsWith(url) && response.request().postDataJSON().op === body.op
+  ));
   await mount(page);
   if (allowed) {
     const screen = path === "brain-dump" ? "dump" : path;
     await expect(page.locator(`.tf[data-screen="${screen}"] fieldset[aria-busy=false]`).first()).toBeVisible();
     await page.waitForLoadState("networkidle");
+    for (const [i, response] of (await Promise.all(responses)).entries()) {
+      const { url, body } = startup[i];
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toEqual(body);
+      expect(calls.filter(call => call.endsWith(" " + body.op))).toEqual([`POST ${url} ${body.op}`]);
+    }
   }
   return calls;
 }

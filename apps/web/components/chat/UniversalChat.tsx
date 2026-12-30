@@ -238,7 +238,7 @@ export type UniversalChatViewProps = {
   notice?: string | null;
   onModel: (id: string) => void;
   onIntensity: (value: Intensity) => void;
-  onInput: (text: string, fromMessage?: boolean) => void;
+  onInput: (text: string, reason: "edited" | "message") => void;
   onSend: () => void;
   /** P07: files added to this chat. */
   uploads?: readonly UploadChip[];
@@ -387,7 +387,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             value={input}
             placeholder={t("uc.placeholder")}
             disabled={busy}
-            onChange={(event) => props.onInput(event.target.value)}
+            onChange={(event) => props.onInput(event.target.value, "edited")}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                 event.preventDefault();
@@ -551,7 +551,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [turns, setTurns] = useState<Turn[]>([]);
   const [local, setLocal] = useState("");
   const input = coach?.text ?? local;
-  const setInput = coach?.write ?? setLocal;
+  const setInput: CoachTools["write"] = coach?.write ?? ((text) => setLocal(text));
   const practice = !!coach?.mock;
   const [announcement, announce] = useState("");
   const [failureCode, setFailureCode] = useState("");
@@ -781,8 +781,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const gate = useHelpGate();
   const worried = gate.read(input, earlier);
   const helping = worried && dismissed !== input
-    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
-    : help?.(input, () => setInput(""));
+    ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput("", "reset"); }} />
+    : help?.(input, () => setInput("", "reset"));
   function stopForHelp() {
     if (!worried) return false;
     setTyping(false);
@@ -845,7 +845,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setPhase("");
         pendingTurn.current = null;
         gate.reset();
-        if (!voice) setInput("");
+        if (!voice) setInput("", "sent");
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
         const words = medicineWords(reply, text);
@@ -917,11 +917,11 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setPhase("Answer stopped.");
     setError("Your message is still here.");
   };
-  function editDraft(value: string, fromMessage?: boolean) {
+  function editDraft(value: string, reason: "edited" | "message") {
     setTyping(Math.abs(value.length - input.length) === 1);
     gate.reset();
     dismiss(undefined);
-    coach?.write(value, fromMessage);
+    coach?.write(value, reason);
     setError(null);
     if (!busy) setPhase("");
   }
@@ -945,7 +945,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
               <Suspense fallback={null}>
                 <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
                   draft={input} append={value => {
-                    editDraft(value);
+                    editDraft(value, "edited");
                     coach.show("");
                   }} />
               </Suspense>
@@ -1038,9 +1038,9 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           notice={notice}
           onModel={setModel}
           onIntensity={setIntensity}
-          onInput={(text) => {
+          onInput={(text, reason) => {
             gate.reset(); dismiss(undefined);
-            setInput(text);
+            setInput(text, reason);
             if (error) setError(null);
           }}
           onSend={() => void send()}

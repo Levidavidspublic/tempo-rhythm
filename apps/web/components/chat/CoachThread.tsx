@@ -28,12 +28,14 @@ const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
     ))
   : null;
 
+export type DraftReason = "sent" | "edited" | "message" | "checklist" | "reset";
+
 export type CoachTools = {
   storageKey: string;
   stepHelp?: ReactNode;
   mock: boolean;
   text: string;
-  write: (text: string, fromMessage?: boolean, items?: string[]) => void;
+  write: (text: string, reason: DraftReason, items?: string[]) => void;
   panel: string;
   show: (panel: string) => void;
   showMessages: () => void;
@@ -77,7 +79,7 @@ export function CoachThread({
   const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
   const editor = useRangeEditor(input, value => {
     setConflict(false);
-    onInput(value);
+    onInput(value, "edited");
   });
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -174,7 +176,7 @@ export function CoachThread({
           if (busy || props.uploading) return;
           if (input && input.trim() !== text) return setConflict(true);
           setConflict(false);
-          onInput(text, true);
+          onInput(text, "message");
           show("draft");
         }}
       >
@@ -357,7 +359,7 @@ export function CoachThread({
                       <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
                         if (input) return setConflict(true);
                         setConflict(false);
-                        coach.write(items.join("\n"), false, items);
+                        coach.write(items.join("\n"), "checklist", items);
                         show("draft");
                       }}>
                         <LazyArtifact artifact={turn.artifact} />

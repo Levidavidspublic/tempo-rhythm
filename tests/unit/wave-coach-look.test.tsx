@@ -48,7 +48,20 @@ async function launchFixture() {
     view.cal=calendar("UTC"); view.day=view.cal.date();
     const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={window.historyMessages ?? (window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
       onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
-    const Screen=({"/proposal":()=> <ProposalCard area="capture" proposal={window.proposal}/>,"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
+    import {UniversalChat} from "${web}/components/chat/UniversalChat";
+    function Reasons() {
+      const [text, setText] = React.useState("");
+      const write = (value, reason, items) => {
+        window.writes.push([value, reason, items]);
+        setText(value);
+      };
+      return <LocaleProvider><UniversalChat embedded coach={{
+        storageKey:"reasons", mock:false, text, write, panel:"", storageError:false,
+        show:()=>{}, showMessages:()=>{}, toggle:()=>{}, tools:()=>null, starters:()=>null
+      }}/></LocaleProvider>;
+    }
+    window.writes=[];
+    const Screen=({"/reasons":Reasons,"/proposal":()=> <ProposalCard area="capture" proposal={window.proposal}/>,"/chat":Chat,"/capture":Capture,"/jobs":Jobs,"/room":Room})[location.pathname] ?? Coach;
     window.kept=[];
     view.client.addPlan=async(_,rows)=>window.kept.push(...rows.map(row=>row.title));
     createRoot(document.querySelector("fieldset")).render(<Context.Provider value={view}><Drafts.Provider value={drafts}><NoticeOwner.Provider value={view.uid}><Screen/></NoticeOwner.Provider></Drafts.Provider></Context.Provider>);
@@ -84,6 +97,47 @@ function fixture() {
 afterAll(async () => {
   if (running) await (await running).browser.close();
 });
+
+test("Coach reports why each composer change was made", async () => {
+  const { browser, bundle } = await fixture();
+  const page = await browser.newPage();
+  try {
+    await page.route("**/*", route => {
+      if (route.request().isNavigationRequest())
+        return route.fulfill({ contentType: "text/html", body: "<fieldset></fieldset>" });
+      const { op } = route.request().postDataJSON();
+      return route.fulfill({ json: op === "ask" ? {
+        text: "Supplies", meta: { intensity: "fast" },
+        artifact: { kind: "openui", program: 'root = Checklist("Supplies", ["Paper", "Scissors"])' },
+      } : { chats: [], models: [] } });
+    });
+    await page.goto("http://localhost:3115/reasons");
+    await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
+    await box.fill("Add paper");
+    await button("Send").click();
+    await page.getByRole("checkbox", { name: "Paper" }).check();
+    await button("Review 1 task").click();
+    await check(box).toHaveValue("Paper");
+    await box.fill("");
+    await button("Keep as a task").click();
+    await check(box).toHaveValue("Add paper");
+    await box.fill("I want to disappear");
+    await button("Clear text").click();
+    expect(await page.evaluate(() => (window as Window & { writes: unknown[] }).writes)).toEqual([
+      ["Add paper", "edited", undefined],
+      ["", "sent", undefined],
+      ["Paper", "checklist", ["Paper"]],
+      ["", "edited", undefined],
+      ["Add paper", "message", undefined],
+      ["I want to disappear", "edited", undefined],
+      ["", "reset", undefined],
+    ]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
 
 test("Coach at page and panel widths keeps a Hebrew draft, retries once and protects practice", async () => {
   const { browser, css, bundle } = await fixture();

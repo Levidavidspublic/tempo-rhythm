@@ -1025,17 +1025,24 @@ export const steps: AreaStep[] = [
     name: "keyboard move across zones",
     needs: ["edit title on Plan"],
     async run({ page, width, user, rows, flow, button }) {
-      const { plan, preference, date, start } = suggestionClocks.get(page)!;
+      const { plan, preference, date } = suggestionClocks.get(page)!;
       assert.notEqual(plan, preference);
       await rows`update day_plans set timezone=${plan} where user_id=${user.id} and local_date=${date}`;
       await rows`update user_preferences set time_zone=${preference} where user_id=${user.id}`;
+      const start = "14:15";
       const at = calendar(plan).at(date, start);
       const title = "Two clocks" + width;
       const [made] = await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
         values(${await fixtureBlock(rows, user.id, at, at + 1500000)},${user.id},${title},${date},${minutes(start)},25,${at},${at + 1500000},'focus','planned','user',1,1) returning id`;
+      // Moving to 14:00 always overlaps the last five minutes of this appointment.
+      const target = at - 15 * 60000;
+      const from = target - 5 * 60000;
+      const until = target + 5 * 60000;
+      const appointment = await fixtureBlock(rows, user.id, from, until);
+      await rows`insert into time_blocks(id,user_id,title,local_date,start_minute,duration_minutes,starts_at_ms,ends_at_ms,kind,status,source,created_at,updated_at)
+        values(${appointment},${user.id},'Appointment',${date},${minutes("13:55")},10,${from},${until},'focus','planned','user',1,1)`;
       await flow("today");
       const person = calendar(preference);
-      const target = at - 15 * 60000;
       await button("Move " + title).press("Enter");
       const field = page.getByLabel("New start");
       // The person reads and types their own clock. The plan keeps its own.
@@ -1051,17 +1058,16 @@ export const steps: AreaStep[] = [
       const move = JSON.stringify({ key: "block:" + made.id, start: target, end: target + 1500000 });
       const [{ result }] = await rows`select flow_today(${user.id},'check_time',${move}::text::jsonb) as result`;
       await button("Move time").press("Enter");
-      if (result.overlap) {
-        const dialog = page.getByRole("dialog", { name: "Check the time", exact: true });
-        await expect(dialog).toBeVisible();
-        const lines = [];
-        for (const hit of result.overlap.hits) {
-          const time = await displayedTime(page, hit.at, preference);
-          lines.push(`today ${time} overlaps “${hit.title}” by ${hit.minutes} ${hit.minutes === 1 ? "minute" : "minutes"}.`);
-        }
-        await expect(dialog.locator("p")).toHaveText(lines);
-        await dialog.getByRole("button", { name: "Keep both", exact: true }).press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Check the time", exact: true });
+      await expect(dialog).toBeVisible();
+      const lines = [];
+      for (const hit of result.overlap.hits) {
+        const time = await displayedTime(page, hit.at, preference);
+        lines.push(`today ${time} overlaps “${hit.title}” by ${hit.minutes} ${hit.minutes === 1 ? "minute" : "minutes"}.`);
       }
+      assert(lines.includes(`today ${await displayedTime(page, target, preference)} overlaps “Appointment” by 5 minutes.`));
+      await expect(dialog.locator("p")).toHaveText(lines);
+      await dialog.getByRole("button", { name: "Keep both", exact: true }).press("Enter");
       await page.getByText("Time moved.", { exact: true }).waitFor();
       for (const reload of [false, true]) {
         if (reload) await page.reload();
@@ -1073,7 +1079,7 @@ export const steps: AreaStep[] = [
       assert.equal(saved.start_minute, minutes(start) - 15);
       assert.equal(saved.day, date);
       console.log(width, "keyboard", plan, "to", preference, start, wanted);
-      await rows`update time_blocks set deleted_at=1 where id=${made.id}`;
+      await rows`update time_blocks set deleted_at=1 where id in (${made.id},${appointment})`;
     },
   },
   {
