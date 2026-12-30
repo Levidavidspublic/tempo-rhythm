@@ -7,7 +7,7 @@ import { type AgentSignIn, signInAgentAccount } from "../../lib/access/agent";
 import { type Attempt, allowed, visitorAddress } from "../../lib/access/attempts";
 import { accessRpc, serverWork } from "../../lib/access/db";
 import { startSession, deadlineCookie } from "../../lib/access/renew";
-import { AGENT_COOKIE, deviceName, sessionHash } from "../../lib/access/session";
+import { AGENT_COOKIE, deviceName, isAccessAdmin, sessionHash } from "../../lib/access/session";
 import { DATA_BACKEND, parseDataBackend } from "../../lib/backend-flag";
 import { normalizeSignInEmail } from "../../lib/email-link-sign-in";
 import { admitPreapproved, approveBetaTester } from "../../lib/insforge/beta-admission";
@@ -66,7 +66,12 @@ export async function signInAgent(email: unknown, password: unknown): Promise<Ag
   return result;
 }
 
-export async function verifyInsforgeOtp(email: unknown, code: unknown) {
+type Verification = {
+  status: Awaited<ReturnType<typeof otpActions.verifyCode>>["status"] | "limited";
+  receiptMissing?: true;
+};
+
+export async function verifyInsforgeOtp(email: unknown, code: unknown): Promise<Verification> {
   // A code that has the wrong shape is refused without asking anyone, so only real tries are counted.
   if (getSurface() === "invite-beta" && typeof code === "string" && /^\d{6}$/.test(code.trim())) {
     try {
@@ -87,6 +92,15 @@ export async function verifyInsforgeOtp(email: unknown, code: unknown) {
       const identity = await readInsforgeEntryIdentity(session);
       await approveBetaTester(identity);
       await admitPreapproved(identity);
+      if (identity && await isAccessAdmin(identity)) {
+        try {
+          const receipt = await accessRpc("coach_receipt", { kind: "email", ref: identity.user.id });
+          if ("error" in receipt) throw Error();
+        } catch {
+          console.warn("coach_receipt email failed");
+          return { ...result, receiptMissing: true } as const;
+        }
+      }
     }
   }
   return result;

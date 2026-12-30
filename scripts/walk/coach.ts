@@ -5,6 +5,7 @@ import { expect } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -73,11 +74,90 @@ function direct(w: AreaWalk) {
 			return Response.json({ choices: [{ message: { content: "Okay." } }], usage: {} });
 		},
 	};
-	const ledger = { spentToday: async () => 0, record: async () => {} };
+	const ledger = {
+		spentToday: async () => 0,
+		record: async () => {},
+		// Direct calls run outside Next. Check the same receipt the tester accepted in this walk.
+		readReceipt: async (u: string) => {
+			assert.equal(u, w.user.id);
+			const [row] = await w.rows`select public.first_words(${u}::uuid,'read',${VERSION}::text) as receipt`;
+			return row.receipt;
+		},
+	};
 	return { got, call, db, env, provider, ledger };
 }
 
 export const steps: AreaStep[] = [
+	{
+		name: "show streamed words before the answer finishes and preserve the question on Stop",
+		async run(w) {
+			await newChat(w);
+			const box = w.page.locator("[data-component=Composer] textarea");
+			await w.page.evaluate(() => {
+				const original = window.fetch;
+				window.fetch = async (url, init) => {
+					if (url !== "/api/chat" || JSON.parse(String(init?.body)).op !== "ask") return original(url, init);
+					window.fetch = original;
+					const accept = new Headers(init?.headers).get("accept");
+					if (accept !== "application/x-ndjson") return Response.json({ error: "Expected streaming" });
+					const stream = new ReadableStream({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode('{"preview":"Start with the map."}\n'));
+							init?.signal?.addEventListener("abort", () => controller.close());
+						},
+					});
+					return new Response(stream, { headers: { "content-type": accept } });
+				};
+			});
+			await box.fill("Plan a short walk");
+			await box.press("Enter");
+			await expect(w.page.getByText("Start with the map.", { exact: true })).toBeVisible();
+			await w.button("Stop").click();
+			await expect(box).toHaveValue("Plan a short walk");
+			await w.page.reload();
+			await expect(box).toHaveValue("Plan a short walk");
+		},
+	},
+	{
+		name: "two retries keep one saved question and refresh history",
+		async run(w) {
+			await newChat(w);
+			const question = "Pack for the lighthouse " + w.width;
+			const asks: { turn?: string; chatId?: string; accept: string }[] = [];
+			const endpoint = "**/api/chat";
+			const box = w.page.locator("[data-component=Composer] textarea");
+			await w.page.route(endpoint, async route => {
+				const req = route.request();
+				const body = req.postDataJSON();
+				if (body.op !== "ask") return route.fallback();
+				asks.push({ ...body, accept: req.headers().accept });
+				const { id } = await direct(w).call("chat_thread", "begin", {
+					user: body.text, title: question, turn: body.turn ?? crypto.randomUUID(), id: body.chatId,
+				});
+				await route.fulfill({ status: 502, json: { chatId: id, code: "provider", error: "Busy" } });
+			});
+			try {
+				await box.fill(question);
+				await box.press("Enter");
+				for (let i = 1; i <= 3; i++) {
+					await expect(w.button("Try again")).toBeVisible();
+					await expect(box).toHaveValue(question);
+					if (i < 3) await w.button("Try again").click();
+				}
+				const rows = await w.rows`select conversation_id from messages where user_id = ${w.user.id} and content = ${question}`;
+				assert.equal(rows.length, 1);
+				assert.equal(asks.length, 3);
+				assert(asks.every(a => a.turn && a.turn === asks[0].turn && a.accept === "application/x-ndjson"));
+				assert(asks.slice(1).every(a => a.chatId === rows[0].conversation_id));
+				await w.button("Your chats").click();
+				await expect(w.page.locator(`button[title="${question}"]`)).toHaveCount(1);
+				await w.page.reload();
+				await expect(box).toHaveValue(question);
+			} finally {
+				await w.page.unroute(endpoint);
+			}
+		},
+	},
 	{
 		name: "open help without sending a message",
 		async run(w) {
