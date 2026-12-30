@@ -232,6 +232,7 @@ export async function keyboardGate(
 		);
 	}
 	if (gate === "sizes") {
+		await page.evaluate(() => Reflect.get(window, "renderWebHelp")());
 		await start("normal");
 		await button("Coach").click();
 		const field = page.getByLabel("Ask Coach", { exact: true });
