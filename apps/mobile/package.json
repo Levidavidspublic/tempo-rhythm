@@ -3,7 +3,7 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
-    "postinstall": "node scripts/fix-all-metro-exports.js && node scripts/prune-empty-atypes.js",
+    "postinstall": "node scripts/fix-all-metro-exports.js && node scripts/prune-empty-atypes.js && node scripts/resolve-expo.cjs",
     "dev": "node expo-start-windows.js",
     "web": "node expo-start-windows.js --web",
     "android": "expo run:android",

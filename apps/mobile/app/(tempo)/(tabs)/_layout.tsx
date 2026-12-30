@@ -1,30 +1,26 @@
-import { Tabs } from "expo-router";
-import { usePrefs } from "@/components/v3/prefs";
-import { TempoTabBar } from "@/components/v3/TabBar";
-
-/**
- * Tempo Flow bottom tab bar: Today, Tasks, Coach, Notes, and More (a sheet).
- * @source docs/design/v3/screens/mobile/today.html (tab bar, data-count="5")
- * @action navigateTab
- */
+import { Tabs } from 'expo-router';
+import { useFlow } from '@/components/flow/App';
+import { ZenTabs } from '@/components/flow/Tabs';
 export default function TabsLayout() {
-  const { colors } = usePrefs();
+  const { c } = useFlow();
   return (
     <Tabs
-      tabBar={(props) => <TempoTabBar {...props} />}
+      initialRouteName="today"
       screenOptions={{
         headerShown: false,
-        // v3 tab bar (tempo.css .tp-tab): ink when current on a hover wash, muted ink otherwise.
-        tabBarActiveTintColor: colors.ink,
-        tabBarInactiveTintColor: colors.inkMuted,
-        tabBarActiveBackgroundColor: colors.hover,
-        sceneStyle: { backgroundColor: colors.ground },
+        sceneStyle: { backgroundColor: c.ground },
+        animation: 'none',
       }}
+      tabBar={({ navigation, state }) => (
+        <ZenTabs
+          current={state.routes[state.index]?.name}
+          navigate={(key) => navigation.navigate(key)}
+        />
+      )}
     >
-      <Tabs.Screen name="today" options={{ title: "Today" }} />
-      <Tabs.Screen name="tasks" options={{ title: "Tasks" }} />
-      <Tabs.Screen name="coach" options={{ title: "Coach" }} />
-      <Tabs.Screen name="notes" options={{ title: "Notes" }} />
+      {['today', 'tasks', 'coach', 'notes'].map((name) => (
+        <Tabs.Screen key={name} name={name} />
+      ))}
     </Tabs>
   );
 }
