@@ -9,7 +9,6 @@ import { NextRequest } from "../../apps/web/node_modules/next/server";
 import { createElement, type ReactNode } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { POST } from "../../apps/web/app/sign-in/access/route";
-import { AgentSignIn } from "../../apps/web/components/auth/AgentSignIn";
 import { Access, AccessLink, AgentAlerts, AgentCard, dollars, PersonLine, VisitLine } from "../../apps/web/components/flow/Access";
 import { betaRoute, betaScreens } from "../../apps/web/components/flow/routes";
 import { Context, type View } from "../../apps/web/components/flow/ui";
@@ -641,7 +640,8 @@ describe("the screen", () => {
     expect(line("declined", id)).not.toContain(">Decline<");
   });
 
-  test("agent password fields distinguish signing in from setting a new password", () => {
+  test("agent password fields distinguish signing in from setting a new password", async () => {
+    const { AgentSignIn } = await import("../../apps/web/components/auth/AgentSignIn");
     const password = (form: ReactNode) => draw(form).match(/<input\b[^>]*\btype="password"[^>]*>/i)?.[0];
     const agent = { id, email, on: true, signedIn: false, limitUsd: 5, spentTodayUsd: 0, backgroundUsd: 0, seenAt: null };
     expect(password(createElement(AgentSignIn, { disabled: false, onBack: () => {} }))).toMatch(/autocomplete="current-password"/i);
