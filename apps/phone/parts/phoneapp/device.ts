@@ -1,3 +1,5 @@
+import { reminderLifecycle } from "./checkins";
+import { writingStore } from "../../vault";
 import { requireOptionalNativeModule } from "expo";
 import { Platform, PermissionsAndroid } from "react-native";
 import { clearDevice, forOwner, type Scheduler } from "./schedule";
@@ -22,6 +24,8 @@ export function reminders(owner: string) {
 	});
 }
 
-export const clearReminders = () => clearDevice(device);
+export const clearReminders = reminderLifecycle(device, writingStore, () =>
+	clearDevice(device),
+);
 export const restoreReminders = () =>
 	Platform.OS === "android" ? device?.restore() : undefined;

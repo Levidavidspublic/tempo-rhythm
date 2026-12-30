@@ -131,9 +131,9 @@ class DailyModule : Module() {
     }
     AsyncFunction("cancel") { id: String ->
       val c = context
-      store(c).edit().remove(id).apply()
       requireNotNull(c.getSystemService(AlarmManager::class.java)).cancel(alarm(c,id))
       c.getSystemService(NotificationManager::class.java)?.cancel(id,1)
+      store(c).edit().remove(id).apply()
     }
   }
 }

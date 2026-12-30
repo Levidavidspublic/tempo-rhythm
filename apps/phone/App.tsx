@@ -77,7 +77,10 @@ function Phone() {
 	const s = useStyles();
 	useEffect(() => {
 		void session.resume()?.then(() => {
-			if (["today", "offline", "retry"].includes(session.state().screen))
+			if (
+				!session.state().reminderWarning &&
+				["today", "offline", "retry"].includes(session.state().screen)
+			)
 				void restoreReminders()?.catch(() => {});
 		});
 	}, [session]);
@@ -254,6 +257,11 @@ function Phone() {
 					{busy && (
 						<Text accessibilityLiveRegion="polite" style={s.text}>
 							One moment…
+						</Text>
+					)}
+					{state.reminderWarning && (
+						<Text accessibilityRole="alert" style={s.text}>
+							{state.reminderWarning}
 						</Text>
 					)}
 					{!!error && (

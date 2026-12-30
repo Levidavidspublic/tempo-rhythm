@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createFlow, type Proposal } from "../../packages/core";
 import { createSession, type Phone } from "./session";
+import { reminderLifecycle } from "./parts/phoneapp/checkins";
 import { drafts } from "./drafts";
 import {
 	clearDevice,
@@ -13,16 +14,13 @@ import { LINES } from "../web/lib/ai/dose-lines";
 
 function fixture() {
 	const rows = new Map<string, string>();
-	const storage = (owner: string) =>
-		drafts(
-			{
-				get: (key) => rows.get(key) ?? null,
-				set: (key, value) => {
-					rows.set(key, value);
-				},
-			},
-			owner,
-		);
+	const store = {
+		get: (key: string) => rows.get(key) ?? null,
+		set: (key: string, value: string) => {
+			rows.set(key, value);
+		},
+	};
+	const storage = (owner: string) => drafts(store, owner);
 	function open(
 		owner: string,
 		extra: Partial<Phone> = {},
@@ -50,7 +48,7 @@ function fixture() {
 			clear,
 		);
 	}
-	return { open, storage };
+	return { open, storage, store };
 }
 
 test("cold restore recovers approved session and unsent words exactly", async () => {
@@ -379,4 +377,122 @@ test("notice precedes both AI actions, with no automatic consent or submission",
 		await session.send(mode);
 		expect(sent).toBe(1);
 	}
+});
+
+function reminderPhone() {
+	const { open, store, storage } = fixture();
+	let refused = false;
+	let signedOut = 0;
+	const rows = new Map<string, number>();
+	const device = {
+		async list() {
+			return [...rows].map(([id, at]) => ({ id, at }));
+		},
+		async schedule(id: string, at: number) {
+			rows.set(id, at);
+		},
+		async cancel(id: string) {
+			if (refused && id.endsWith(".one")) throw Error();
+			rows.delete(id);
+		},
+	};
+	function start(owner: string, extra: Partial<Phone> = {}) {
+		return open(
+			owner,
+			{
+				async signOut() {
+					signedOut++;
+				},
+				...extra,
+			},
+			reminderLifecycle(device, store, () => clearDevice(device)),
+		);
+	}
+	return {
+		start,
+		rows,
+		storage,
+		refuse: (value: boolean) => {
+			refused = value;
+		},
+		exits: () => signedOut,
+	};
+}
+
+test("a refused cancellation still signs out, explains it and retries before an offline restart", async () => {
+	const phone = reminderPhone();
+	const session = phone.start("first");
+	await session.resume();
+	session.write("coach", "Plant basil");
+	phone.rows.set("tempo.first.one", later);
+	phone.rows.set("tempo.first.task.fern", later);
+	phone.refuse(true);
+	await session.signOut();
+	expect(phone.exits()).toBe(1);
+	expect(session.state().screen).toBe("email");
+	expect(session.state().reminderWarning).toContain(
+		"couldn’t clear all reminders",
+	);
+	expect(session.state().coach).toBe("");
+	expect([...phone.rows]).toEqual([["tempo.first.one", later]]);
+	phone.refuse(false);
+	const restarted = phone.start("first", {
+		async resume() {
+			throw Error();
+		},
+	});
+	await restarted.resume();
+	expect(restarted.state().screen).toBe("offline");
+	expect(phone.rows.size).toBe(0);
+	expect(phone.storage("first").read()).toEqual({ owner: "first" });
+});
+
+test("manual check-ins survive expiry for the verified owner only, once, without stale or task alarms", async () => {
+	for (const cold of [true, false]) {
+		const phone = reminderPhone();
+		phone.rows.set("tempo.first.one", later);
+		phone.rows.set("tempo.first.past", Date.now() - 10);
+		phone.rows.set("tempo.first.task.fern", later);
+		const first = phone.start(
+			"first",
+			cold
+				? {
+						async resume() {
+							return null;
+						},
+					}
+				: {
+						async today() {
+							throw { code: "expired" };
+						},
+					},
+		);
+		await first.resume();
+		expect(phone.rows.size).toBe(0);
+		const second = phone.start("second");
+		await second.resume();
+		expect(phone.rows.size).toBe(0);
+		await second.signOut();
+		const returned = phone.start("first");
+		await returned.resume();
+		expect([...phone.rows]).toEqual([["tempo.first.one", later]]);
+		phone.rows.clear();
+		await phone.start("first").resume();
+		expect(phone.rows.size).toBe(0);
+	}
+});
+
+test("retrying a refused sign-out protects a later owner's new check-in", async () => {
+	const phone = reminderPhone();
+	const first = phone.start("first");
+	await first.resume();
+	phone.rows.set("tempo.first.one", later);
+	phone.refuse(true);
+	await first.signOut();
+	await phone.start("second").resume();
+	phone.rows.set("tempo.second.two", later);
+	phone.refuse(false);
+	await phone.start("second").resume();
+	expect([...phone.rows]).toEqual([["tempo.second.two", later]]);
+	expect(phone.storage("first").read()).toEqual({ owner: "first" });
 });

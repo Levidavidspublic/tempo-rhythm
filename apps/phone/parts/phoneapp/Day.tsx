@@ -623,6 +623,11 @@ export function Day({
 								One moment…
 							</Text>
 						)}
+						{compose.reminderWarning && (
+							<Text accessibilityRole="alert" style={s.text}>
+								{compose.reminderWarning}
+							</Text>
+						)}
 						{!!compose.error && (
 							<>
 								<Text accessibilityRole="alert" style={s.text}>

@@ -152,6 +152,7 @@ type Screen =
 	| "today"
 	| "retry";
 type State = Workspace & {
+	reminderWarning?: string;
 	screen: Screen;
 	busy: boolean;
 	name: string;
@@ -206,13 +207,26 @@ export function createSession(
 		patch(values: Record<string, unknown>): void;
 		clear(): void;
 	},
-	clearReminders?: () => Promise<void>,
+	clearReminders?: ((keep?: boolean, leaving?: string) => Promise<void>) & {
+		retry?(): Promise<void>;
+		restore?(owner: string): Promise<void>;
+	},
 ) {
 	let consent = false;
-	async function leave() {
+	let reminderWarning = "";
+	async function cleanup(action: () => Promise<void> | undefined) {
+		try {
+			await action();
+			reminderWarning = "";
+		} catch {
+			reminderWarning =
+				"This phone couldn’t clear all reminders. You may still get a check-in. We’ll try again the next time you open Tempo.";
+		}
+	}
+	async function leave(keep = true) {
 		consent = false;
 		checking.clear();
-		await clearReminders?.();
+		await cleanup(() => clearReminders?.(keep, owner));
 	}
 	async function needsNotice(mode: Mode) {
 		if (!phone.notice || consent) return false;
@@ -232,7 +246,7 @@ export function createSession(
 		| undefined;
 	const listeners = new Set<() => void>();
 	function update(patch: Partial<State>) {
-		state = { ...state, ...patch };
+		state = { ...state, ...patch, reminderWarning };
 		if (owner && storage && state.screen === "today") {
 			const {
 				capture,
@@ -327,6 +341,17 @@ export function createSession(
 		if (result !== true) {
 			update({ screen: "name", name: result.name });
 			return;
+		}
+		if (owner && clearReminders?.restore) {
+			if (reminderWarning) await cleanup(() => clearReminders.retry?.());
+			if (!reminderWarning) {
+				try {
+					await clearReminders.restore(owner);
+				} catch {
+					reminderWarning =
+						"This phone couldn’t restore your check-ins. We’ll try again the next time you open Tempo.";
+				}
+			}
 		}
 		if (owner && storage) {
 			const { compose, edits } = storage(owner).read();
@@ -594,6 +619,8 @@ export function createSession(
 			if (state.screen !== "email" && state.screen !== "offline") return;
 			return run(async () => {
 				update({ screen: "offline" });
+				if (clearReminders?.retry)
+					await cleanup(() => clearReminders.retry?.());
 				const result = await phone.resume?.();
 				if (result == null) {
 					await leave();
@@ -655,7 +682,7 @@ export function createSession(
 		},
 		signOut(preserveDrafts = false) {
 			return run(async () => {
-				await leave();
+				await leave(preserveDrafts);
 				const leaving = owner;
 				owner = held = undefined;
 				if (leaving && !preserveDrafts) storage?.(leaving).clear();

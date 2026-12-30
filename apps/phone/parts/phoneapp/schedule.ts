@@ -142,10 +142,15 @@ export function planTasks(
 // identity may still be unknown, so remove all Tempo notices and any old tap.
 export async function clearDevice(device: Scheduler | null) {
 	if (!device) return;
-	for (const row of await device.list()) {
-		if (row.id.startsWith("tempo.")) await device.cancel(row.id);
-	}
-	await device.takeTap?.();
+	const rows = await device.list();
+	const attempts = await Promise.allSettled([
+		device.takeTap?.(),
+		...rows
+			.filter((row) => row.id.startsWith("tempo."))
+			.map(async (row) => device.cancel(row.id)),
+	]);
+	if (attempts.some((result) => result.status === "rejected"))
+		throw Error("reminders");
 }
 
 export const beyondReminderWindow = (at: number, now: number) =>
