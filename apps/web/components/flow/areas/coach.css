@@ -413,3 +413,87 @@
     max-width: 32rem;
   }
 }
+
+/* Keep the entire calling sentence in its own row. The additional advice
+   and actions can scroll below it, independently of the writing controls. */
+.tf[data-tempo-flow] .coach-contacts {
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: max(calc(var(--phone-height) + 54px), 45%);
+  scroll-padding-top: var(--phone-height);
+}
+.tf[data-tempo-flow] .coach-contacts :is(div:first-child, [role="alert"]):has(> p > a[href^="tel:"]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tf[data-tempo-flow] .coach-contacts p:has(> a[href^="tel:"]) {
+  order: -1;
+  position: sticky;
+  top: 0;
+  background: var(--tp-paper);
+  width: 100%;
+  margin: 0;
+  line-height: 1.25;
+  padding-block: 4px;
+}
+/* At double text size adjacent glyph boxes can extend into a link. */
+.tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
+  position: relative;
+}
+@media (max-width: 640px) {
+  .tf[data-tempo-flow]:not(.auth) .content:has(.coach-contacts) {
+    padding: 2px;
+    margin-inline: 4px;
+    border-radius: 0;
+    overflow: clip;
+  }
+  .tf[data-tempo-flow] .coach-space:has(.coach-contacts) { gap: 2px; }
+}
+.tf[data-tempo-flow] .coach-controls {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  flex: 1;
+}
+.tf[data-tempo-flow] .coach-controls > .coach-scroll {
+  min-height: 112px;
+}
+@media (max-height: 600px) {
+  .tf[data-tempo-flow] .coach-controls > * { flex: none; }
+}
+@media (min-width: 921px) and (min-height: 800px) {
+  .tf[data-tempo-flow] .coach-controls { display: contents; }
+  .tf[data-tempo-flow] .coach-controls > .coach-head { order: -1; }
+}
+
+.tf[data-tempo-flow] .writing-phones {
+  padding: 4px 12px;
+  margin: 0;
+  background: var(--tp-paper);
+}
+.tf[data-tempo-flow] main > .writing-phones {
+  margin-bottom: var(--help-inset);
+}
+.tf[data-tempo-flow] [role="dialog"] > .writing-phones {
+  position: sticky;
+  bottom: var(--help-inset);
+  background: var(--tp-floating);
+}
+
+/* Centering a focused field must not scroll the workspace behind its sticky
+   header. The phone row and controls already own their scrolling. */
+.tf[data-tempo-flow] main:has(> .content .coach-contacts) { overflow: clip; }
+.tf[data-tempo-flow] .coach-space .coach-scroll .coach-stuck input[data-slot] { border-radius: 12px; }
+
+/* Keep the actions in the same alert as the links, with room for the editor. */
+.tf[data-tempo-flow] .writing-phones > p { margin: 0; }
+.tf[data-tempo-flow] .writing-phones > div {
+  max-height: min(96px, 16dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
