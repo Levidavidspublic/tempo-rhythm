@@ -55,7 +55,7 @@ export function FixedHelp({
 	const { line, urgent, medicine } = help;
 	const he = line && /[א-ת]/.test(line);
 	return (
-		<View style={{ paddingHorizontal: 6 }} accessibilityLiveRegion="polite">
+		<View style={{ paddingHorizontal: 6, paddingVertical: 2 }} accessibilityLiveRegion="polite">
 			{line && (
 				<Text
 					style={{

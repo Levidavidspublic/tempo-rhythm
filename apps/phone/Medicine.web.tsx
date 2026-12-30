@@ -15,6 +15,7 @@ export function Medicine({
 			style={{
 				whiteSpace: "pre-line",
 				fontSize: 19,
+				fontFamily: compact ? "sans-serif" : undefined,
 				margin: compact ? 0 : undefined,
 				lineHeight: compact ? "22px" : 1.55,
 			}}
