@@ -46,7 +46,7 @@ const answer = z.strictObject({
   kind: z.enum(["speak", "ask", "agree", "disagree", "pass"]),
   text: words,
   proposal: words.optional(),
-  nextMemberId: id.nullish(),
+  nextMemberId: id.nullish().catch(undefined),
 });
 type Answer = z.infer<typeof answer>;
 type Member = { id: string; name: string; handle: string; external: boolean; version: number };
@@ -71,12 +71,12 @@ export type Talk = {
   help?: string;
   busy?: number;
   control: number;
-  lastStateChange?: number;
 };
 export type Snapshot = {
   talk: Talk;
   revision: number;
   cards: Proposal[];
+  membersChanged?: boolean;
   views: Record<string, string>;
 };
 export type View = Omit<Snapshot, "views"> & { summary: string; waiting?: string };
@@ -127,7 +127,7 @@ export function next(t: Talk) {
     order.lastIndexOf(a.handle) <= order.lastIndexOf(b.handle) ? a : b
   );
 }
-export function view({ talk: t, revision, cards }: Snapshot): View {
+export function view({ talk: t, revision, cards, membersChanged }: Snapshot): View {
   const member = next(t);
   const brief = (m: Message) => `${m.speaker} — ${m.text.slice(0, 96)}`;
   const distinct = t.messages.filter(
@@ -146,7 +146,8 @@ export function view({ talk: t, revision, cards }: Snapshot): View {
     revision,
     cards,
     summary,
-    waiting: t.state === "open" && member.external ? member.handle : undefined,
+    membersChanged,
+    waiting: !membersChanged && t.state === "open" && member.external ? member.handle : undefined,
   };
 }
 function finish(t: Talk, line: string, help?: string) {
@@ -254,10 +255,9 @@ export async function run(p: Port, user: string, c: Action): Promise<Snapshot> {
     const urgent =
       c.op === "write" &&
       conversationRoute(c.text, [t.topic, ...t.messages.map((m) => m.text)]).own;
-    const priority =
-      c.op === "end" ||
-      urgent ||
-      (c.op === "pause" && c.revision <= r && c.revision >= (t.lastStateChange ?? 0));
+    if (c.op === "pause" && t.state !== "open") return s;
+    if (c.op === "resume" && (t.state !== "paused" || c.revision !== r)) return s;
+    const priority = c.op === "end" || c.op === "pause" || urgent;
     if (!priority && c.revision !== r && !(person && c.revision <= r && c.revision >= t.control)) {
       if (c.op === "outside") throw Error();
       return s;
@@ -288,7 +288,6 @@ export async function run(p: Port, user: string, c: Action): Promise<Snapshot> {
         delete t.line;
       }
       delete t.busy;
-      if (c.op !== "write") t.lastStateChange = r + 1;
       t.control = r + 1;
       const saved = await p.save(t, r);
       if (!saved) continue;

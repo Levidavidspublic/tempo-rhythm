@@ -49,6 +49,100 @@ const browser = await chromium.launch({
 	executablePath: process.env.CHROMIUM_PATH,
 });
 try {
+	const context = await browser.newContext();
+	const id = crypto.randomUUID();
+	const open = command.parse({
+		op: "open",
+		id,
+		room,
+		topic: "Trees",
+		members: members.map((m) => m.id),
+	});
+	if (open.op !== "open") throw Error();
+	let shared: Snapshot = {
+		revision: 1,
+		talk: start(open, dir),
+		views: {},
+		cards: [],
+	};
+	const port: Port = {
+		model: "practice",
+		read: async () => structuredClone(shared),
+		async save(talk, r) {
+			if (shared.revision !== r) return null;
+			shared = { ...shared, talk, revision: r + 1 };
+			return structuredClone(shared);
+		},
+		speak: async () => ({
+			cost: 1,
+			text: JSON.stringify({ kind: "agree", text: "More trees." }),
+		}),
+	};
+	await run(port, "garden", { op: "next", id, revision: 1 });
+	const a = await context.newPage(),
+		b = await context.newPage();
+	const requests: string[] = [];
+	const secondTab: number[] = [];
+	for (const page of [a, b]) {
+		await page.setViewportSize({ width: page === a ? 390 : 1280, height: 844 });
+		await page.route("**/*", (r) => r.abort());
+		if (page === a)
+			await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+		if (page === a) await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+		await page.exposeFunction("practice", async (body: unknown) => {
+			const c = command.parse(body);
+			requests.push(c.op);
+			if (c.op === "list") return { ...dir, recent: [{ id, topic: "Trees" }] };
+			if (c.op === "open" || (c.op === "next" && shared.membersChanged))
+				throw Error();
+			const result = view(await run(port, "garden", c));
+			if (page === b && (c.op === "pause" || c.op === "resume"))
+				secondTab.push(c.revision);
+			return result;
+		});
+		await page.setContent(`<!doctype html><style>${css}</style><main></main><script>
+  window.fetch=async (_,init)=>Response.json(await practice(JSON.parse(init.body)));
+  crypto.randomUUID=()=>"${crypto.randomUUID()}";</script>`);
+		await page.addScriptTag({ type: "module", content: js });
+		await page.getByRole("button", { name: "Trees" }).press("Enter");
+		await expect(page.locator("output")).toHaveText("Talking");
+	}
+	const tap = async (page: typeof a, name: string, expected: string) => {
+		await page.getByRole("button", { name, exact: true }).press("Enter");
+		await expect(page.locator("output")).toHaveText(expected, {
+			timeout: 2000,
+		});
+	};
+	expect(shared.revision).toBe(3);
+	await tap(a, "Pause", "Paused");
+	await tap(a, "Go on", "Talking");
+	expect(shared.revision).toBe(5);
+	await tap(b, "Pause", "Paused");
+	expect(shared.revision).toBe(6);
+	await a.clock.fastForward(1250);
+	await expect(a.locator("output")).toHaveText("Paused");
+	await tap(a, "Go on", "Talking");
+	await tap(a, "Pause", "Paused");
+	await tap(b, "Go on", "Paused");
+	await expect.poll(() => secondTab).toEqual([3, 6]);
+	expect(shared.revision).toBe(8);
+	expect(shared.talk.state).toBe("paused");
+	await tap(a, "Go on", "Talking");
+	await b.close();
+	shared.membersChanged = true;
+	await a.clock.fastForward(700);
+	const reason = "A voice changed or left. The talk has stopped.";
+	await expect(a.locator("output")).toHaveText(reason, { timeout: 2000 });
+	const before = requests.length;
+	await a.clock.runFor(4000);
+	await a.getByLabel("Join in").fill("Plant an oak.");
+	await tap(a, "Add my words", reason);
+	await expect(a.getByRole("log")).toContainText("Plant an oak.");
+	await a.clock.runFor(4000);
+	await tap(a, "End", "You ended the talk.");
+	expect(requests.slice(before)).toEqual(["write", "end"]);
+	await context.close();
+	console.log("Two tabs, stale Pause and Go on, changed voice passed");
 	for (const width of [390, 1280])
 		for (const colorScheme of ["light", "dark"] as const) {
 			const page = await browser.newPage({

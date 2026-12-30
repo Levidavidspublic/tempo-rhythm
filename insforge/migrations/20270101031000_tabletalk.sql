@@ -22,6 +22,7 @@ declare
   b jsonb := a->'talk';
   r public.table_talks;
   views jsonb := '{}';
+  changed boolean := false;
   seat jsonb;
   m public.room_agents;
   source text := 'tabletalk:'||k;
@@ -62,6 +63,15 @@ begin
       if not found or views ? m.id::text then return '{"missing":true}'; end if;
       views:=views||jsonb_build_object(m.id::text,m.role);
     end loop;
+  elsif b->>'state' is distinct from 'ended' then
+    select exists (
+      select from jsonb_array_elements(b->'members') s
+      where not exists (
+        select from public.room_agents x where x.user_id=u and x.room_id=(b->>'room')::uuid
+          and x.id=(s->>'id')::uuid and x.deleted_at is null and x.version=(s->>'version')::bigint
+          and x.handle=s->>'handle' and (x.kind<>'builtin')=(s->>'external')::boolean
+      )
+    ) into changed;
   end if;
   if a ? 'talk' then
     if expected=0 then
@@ -81,7 +91,7 @@ begin
       if result ? 'error' then raise exception 'unavailable'; end if;
     end if;
   end if;
-  return jsonb_build_object('talk',r.body,'revision',r.revision,'views',views,
+  return jsonb_build_object('talk',r.body,'revision',r.revision,'views',views,'membersChanged',changed,
     'cards',coalesce((select jsonb_agg(public.flow_proposal_json(p) order by p.created_at)
       from public.flow_proposals p where p.user_id=u and p.from_id=source and p.kind='page'),'[]'));
 end $$;

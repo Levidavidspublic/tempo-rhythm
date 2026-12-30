@@ -28,7 +28,8 @@ export default function TableTalk() {
   const t = current?.talk;
   const revision = current?.revision;
   const id = t?.id;
-  const running = t?.state === "open";
+  const stopped = current?.membersChanged && t?.state !== "ended";
+  const running = t?.state === "open" && !stopped;
   const waiting = current?.waiting;
   const busy = t?.busy;
   useEffect(() => {
@@ -39,9 +40,20 @@ export default function TableTalk() {
   }, [id]);
   const update = useCallback(async (key: string, body: object) => {
     try {
-      const result = await post<View>({ ...body, id: key });
+      const result = await post<View>({ ...body, id: key }).catch(async (error) => {
+        if (!("op" in body) || body.op !== "next") throw error;
+        const latest = await post<View>({ op: "read", id: key });
+        if (!latest.membersChanged) throw error;
+        return latest;
+      });
       if (key !== selected.current) return;
-      setCurrent((prev) => (prev && prev.revision > result.revision ? prev : result));
+      setCurrent((prev) =>
+        prev &&
+        (prev.revision > result.revision ||
+          (prev.revision === result.revision && prev.membersChanged))
+          ? prev
+          : result
+      );
       fail(false);
       return result;
     } catch {
@@ -63,10 +75,10 @@ export default function TableTalk() {
     return () => clearTimeout(timer);
   }, [id, running, waiting, revision, busy, error, update]);
   useEffect(() => {
-    if (!id || t?.state === "ended") return;
+    if (!id || stopped || t?.state === "ended") return;
     const timer = setInterval(() => void update(id, { op: "read" }), 1250);
     return () => clearInterval(timer);
-  }, [id, t?.state, update]);
+  }, [id, stopped, t?.state, update]);
   const log = useRef<HTMLDivElement>(null);
   const length = t?.messages.length;
   useEffect(() => {
@@ -100,18 +112,25 @@ export default function TableTalk() {
               used
             </p>
             <output>
-              {t.line ?? (waiting ? `Waiting for @${waiting}` : running ? "Talking" : "Paused")}
+              {stopped
+                ? "A voice changed or left. The talk has stopped."
+                : (t.line ??
+                  (waiting ? `Waiting for @${waiting}` : running ? "Talking" : "Paused"))}
             </output>
           </header>
           {t.state !== "ended" && (
             <>
               <div className="talkActions">
-                <button
-                  type="button"
-                  onClick={() => void update(t.id, { op: running ? "pause" : "resume", revision })}
-                >
-                  {running ? "Pause" : "Go on"}
-                </button>
+                {!stopped && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void update(t.id, { op: running ? "pause" : "resume", revision })
+                    }
+                  >
+                    {running ? "Pause" : "Go on"}
+                  </button>
+                )}
                 <button type="button" onClick={() => void update(t.id, { op: "end", revision })}>
                   End
                 </button>
@@ -154,24 +173,30 @@ export default function TableTalk() {
                     }}
                   />
                 </label>
-                <label>
-                  Who answers next?
-                  <select
-                    value={recipient}
-                    onChange={(e) => {
-                      pendingWord.current = null;
-                      setRecipient(e.target.value);
-                    }}
-                  >
-                    <option value="">Next in the row</option>
-                    {t.members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} · @{m.handle}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>Pick a voice or use one @name. Otherwise, whoever waited longest goes next.</p>
+                {!stopped && (
+                  <>
+                    <label>
+                      Who answers next?
+                      <select
+                        value={recipient}
+                        onChange={(e) => {
+                          pendingWord.current = null;
+                          setRecipient(e.target.value);
+                        }}
+                      >
+                        <option value="">Next in the row</option>
+                        {t.members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} · @{m.handle}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p>
+                      Pick a voice or use one @name. Otherwise, whoever waited longest goes next.
+                    </p>
+                  </>
+                )}
                 <button type="submit" disabled={!draft.trim()}>
                   Add my words
                 </button>
@@ -204,7 +229,7 @@ export default function TableTalk() {
           {current.cards.map((proposal) => (
             <ProposalCard key={proposal.id} area="rooms" proposal={proposal} />
           ))}
-          {t.state !== "open" && (
+          {(stopped || t.state !== "open") && (
             <button
               type="button"
               onClick={() => {

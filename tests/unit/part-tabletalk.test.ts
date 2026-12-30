@@ -607,3 +607,60 @@ test("joining instructions cover the shared boundaries and token creation", () =
 	])
 		expect(doc).toContain(part);
 });
+test("an older tab can pause after another tab pauses and resumes", async () => {
+	const f = fixture();
+	expect((await f.act()).revision).toBe(3);
+	await f.act("pause", 3);
+	expect((await f.act("resume", 4)).revision).toBe(5);
+	const paused = await f.act("pause", 3);
+	expect(paused.talk.state).toBe("paused");
+	expect(paused.revision).toBe(6);
+	expect(await f.act("pause")).toEqual(paused);
+	expect(await f.act("pause", 3)).toEqual(paused);
+	expect(await f.act("next")).toEqual(paused);
+	const ended = await f.act("end");
+	expect(await f.act("pause", 3)).toEqual(ended);
+});
+test("an old Go on cannot wake a later pause", async () => {
+	const f = fixture();
+	const first = await f.act("pause");
+	await f.act("resume");
+	const later = await f.act("pause");
+	expect(await f.act("resume", first.revision)).toEqual(later);
+	expect(f.get().talk.state).toBe("paused");
+});
+for (const bad of ["Ash", ""])
+	test(
+		"keep paid words with invalid next member " + JSON.stringify(bad),
+		async () => {
+			const f = fixture();
+			const speak = f.p.speak;
+			f.p.speak = async () => ({
+				cost: 1,
+				text: JSON.stringify({
+					kind: "ask",
+					text: "@ash, trees?",
+					nextMemberId: bad,
+				}),
+			});
+			const { talk } = await f.act();
+			expect(talk.messages.map((m) => m.text)).toEqual(["@ash, trees?"]);
+			expect(talk.used).toBe(1);
+			f.p.speak = speak;
+			await f.act();
+			expect(f.inputs).toEqual(["elm"]);
+		},
+	);
+test("a messageId prevents guessing a recipient from a name and comma", async () => {
+	const f = fixture();
+	await run(f.p, person, {
+		op: "write",
+		id,
+		revision: 1,
+		messageId: crypto.randomUUID(),
+		text: "Ash, what about trees?",
+	});
+	expect(f.get().talk.messages[0].nextMemberId).toBeUndefined();
+	await f.act();
+	expect(f.inputs).toEqual(["reed"]);
+});
