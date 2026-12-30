@@ -1,15 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { safeStorage, session } from "electron";
 import { Drafts, type Owner, pageRequest, same } from "./drafts";
-import { atomicWrite } from "./store";
 
 export function captureService(
   dir: string,
   origin: () => string | null,
   close: () => void,
   refresh: () => void,
-  onSignedOut: () => void = () => {}
+  onSignedOut: () => void = () => {},
+  onAccountChange: () => void = () => {}
 ) {
   let owner: Owner | null = null;
   let epoch = 0;
@@ -21,64 +20,28 @@ export function captureService(
   let saved = false;
   let storageUnavailable = false;
   let disconnected = false;
-  let heldFor: string | null = null;
-  let lastUser: string | null = null;
-  let reveal = true;
+  let box = randomUUID();
+  let version = 0;
+  // Track editor identities, never their text. An input IPC can be in flight
+  // when the account changes and the renderer receives its new version.
+  const editors = new Map<number, Owner>();
   let status = "Checking your account…";
   let controller = new AbortController();
   const keptMessage = process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.";
   const drafts = new Drafts(dir, safeStorage);
-  const heldPath = join(dir, "held-for");
-  const lastPath = join(dir, "last-owner");
   const ses = session.defaultSession;
-  function readHeldFor() {
-    try {
-      if (!existsSync(heldPath)) return null;
-      const value = safeStorage.decryptString(readFileSync(heldPath)).trim();
-      return value || null;
-    } catch {
-      return null;
-    }
-  }
-  function writeHeldFor(user: string | null) {
-    heldFor = user;
-    try {
-      atomicWrite(heldPath, safeStorage.encryptString(user ?? ""));
-    } catch {
-      storageUnavailable = true;
-    }
-  }
-  heldFor = readHeldFor();
-  function readLast() {
-    try {
-      if (!existsSync(lastPath)) return null;
-      const value = safeStorage.decryptString(readFileSync(lastPath)).trim();
-      return value || null;
-    } catch {
-      return null;
-    }
-  }
-  function writeLast(user: string | null) {
-    lastUser = user;
-    try {
-      atomicWrite(lastPath, safeStorage.encryptString(user ?? ""));
-    } catch {
-      storageUnavailable = true;
-    }
-  }
-  lastUser = readLast();
   function ready() {
     return (
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text")
     );
   }
-  function rememberHolder() {
-    if (owner && !heldFor) writeHeldFor(owner.user);
+  function rotate() {
+    box = randomUUID();
+    version++;
   }
   function pause(message = "Checking your account…") {
-    rememberHolder();
-    reveal = false;
+    rotate();
     epoch++;
     controller.abort();
     controller = new AbortController();
@@ -90,6 +53,7 @@ export function captureService(
   }
   function reset() {
     clearTimeout(renewal);
+    onAccountChange();
     close();
     owner = null;
     waiting = false;
@@ -97,8 +61,8 @@ export function captureService(
     pause();
   }
   function signedOut() {
-    writeLast(null);
-    pause(`${keptMessage} Sign in to send.`);
+    owner = null;
+    if (!paused || !status.includes("Sign in")) pause(`${keptMessage} Sign in to send.`);
     onSignedOut();
   }
   function sentToSignIn(server: string, response: Response) {
@@ -129,52 +93,62 @@ export function captureService(
     clearTimeout(renewal);
     renewal = setTimeout(() => void sync(), 0);
   });
-  function holder(): Owner | null {
-    const server = origin();
-    return server ? { server, user: "" } : null;
-  }
   function keeping() {
     return !owner || paused;
   }
-  // After a restart the account cannot be confirmed until the server answers.
-  // The last account on this device still sees its own waiting note.
   function visible(): Owner | null {
     const server = origin();
     if (!server) return null;
-    if (keeping() && reveal && lastUser) return { server, user: lastUser };
-    if (keeping()) return holder();
-    return owner;
+    if (!keeping()) return owner;
+    // A previous identity can restrict an offer, never authorize a read or send.
+    return { server, user: "", box, heldFor: owner?.server === server ? owner.user : undefined };
+  }
+  function open() {
+    editors.clear();
+    if (keeping()) rotate();
+    else pause();
+  }
+  function answer(id: string, accept: boolean) {
+    if (owner && !paused && ready()) {
+      try {
+        drafts.answer(owner, id, accept);
+        waiting = !!drafts.pending(owner);
+        version++;
+      } catch {
+        return { ...state(), message: "Could not save. Keep this window open." };
+      }
+    }
+    return state();
   }
   function state() {
-    if (keeping()) {
-      const hold = visible();
-      if (!hold) return { message: status, locked: true, privateView: true, text: undefined };
-      try {
-        storageUnavailable = !ready();
-        if (storageUnavailable)
-          return { message: "Secure storage unavailable. Check your system keyring.", locked: true };
-        const note = drafts.read(hold);
+    const target = visible();
+    if (target && !editors.has(version)) {
+      editors.set(version, {
+        server: target.server,
+        user: "",
+        box: randomUUID(),
+        heldFor: target.user || target.heldFor,
+      });
+    }
+    return { version, offer: undefined as string | undefined, ...view() };
+  }
+  function view() {
+    const target = visible();
+    if (!target) return { message: status, locked: true, privateView: true, text: undefined };
+    try {
+      storageUnavailable = !ready();
+      if (storageUnavailable)
+        return { message: "Secure storage unavailable. Check your system keyring.", locked: true };
+      const note = drafts.read(target);
+      if (!target.user) {
         return {
           message: status.startsWith(keptMessage) ? status : keptMessage,
           locked: !!note?.pending,
           text: note?.text ?? "",
           canStart: !!note?.pending,
         };
-      } catch {
-        storageUnavailable = true;
-        return {
-          message: "Stored notes could not be opened. Check your keyring and profile backup.",
-          locked: true,
-        };
       }
-    }
-    if (!owner) return { message: status, locked: true, privateView: true, text: undefined };
-    try {
-      storageUnavailable = !ready();
-      if (storageUnavailable)
-        return { message: "Secure storage unavailable. Check your system keyring.", locked: true };
-      const note = drafts.read(owner);
-      const pending = drafts.pending(owner);
+      const pending = drafts.pending(target);
       let message = "Write a note to save to Pages.";
       if (saved) message = "Saved to Pages.";
       if (note) message = "Draft saved on this device.";
@@ -186,6 +160,7 @@ export function captureService(
       if (note?.refused) message = "Tempo could not save this note. Edit it and try again.";
       return {
         message,
+        offer: drafts.offer(target),
         locked: !!note?.pending,
         text: note?.text ?? "",
         canStart: !!note?.pending,
@@ -198,7 +173,24 @@ export function captureService(
       };
     }
   }
-  function edit(text: string) {
+  function persist(text: string, expected: number) {
+    // IPC from this editor is ordered. Once its new version arrives we can
+    // forget older versions. Never replay a late keystroke into a new draft.
+    for (const key of editors.keys()) if (key < expected) editors.delete(key);
+    if (expected === version) return edit(text, expected);
+    const retired = editors.get(expected);
+    if (!retired || !text) return false;
+    try {
+      if (!ready()) return false;
+      drafts.edit(retired, text);
+      refresh();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function edit(text: string, expected = version) {
+    if (expected !== version) return false;
     const target = visible();
     if (!target) return false;
     try {
@@ -212,7 +204,8 @@ export function captureService(
   }
   function another() {
     try {
-      if (owner && !paused && ready()) drafts.setAside(owner);
+      if (keeping()) rotate();
+      else if (owner && ready()) drafts.setAside(owner);
     } catch {
       return { ...state(), message: "Could not start another note. Try again." };
     }
@@ -220,26 +213,8 @@ export function captureService(
   }
   function submit(text: string) {
     if (!text.trim()) return { ...state(), text: undefined, message: "Write a note first." };
-    if (keeping()) {
-      const hold = visible();
-      if (!hold) return state();
-      if (
-        text.includes("```json tempo") ||
-        new TextEncoder().encode(JSON.stringify(text)).length > 400000
-      )
-        return {
-          locked: false,
-          message: "Use plain text under 400 KB. Your draft has not been sent.",
-        };
-      try {
-        if (!edit(text)) throw new Error();
-        drafts.queue(hold);
-        return state();
-      } catch {
-        return { locked: false, message: "Could not save. Keep this window open." };
-      }
-    }
-    if (!owner || paused) return state();
+    const target = visible();
+    if (!target) return state();
     if (
       text.includes("```json tempo") ||
       new TextEncoder().encode(JSON.stringify(text)).length > 400000
@@ -250,9 +225,11 @@ export function captureService(
       };
     try {
       if (!edit(text)) throw new Error();
-      drafts.queue(owner);
-      waiting = true;
-      void sync();
+      drafts.queue(target);
+      if (target.user) {
+        waiting = true;
+        void sync();
+      }
       return state();
     } catch {
       return { locked: false, message: "Could not save. Keep this window open." };
@@ -276,6 +253,7 @@ export function captureService(
     });
   }
   function offline() {
+    if (!paused) pause(keptMessage);
     disconnected = true;
     status = keptMessage;
     refresh();
@@ -294,6 +272,7 @@ export function captureService(
     if (!server || busy || blocked) return;
     busy = true;
     const start = epoch;
+    let verified = false;
     try {
       const response = await post(server, "/api/auth/insforge/refresh");
       if (start !== epoch) return;
@@ -313,7 +292,6 @@ export function captureService(
       }
       const current = { user, server };
       if (owner && !same(owner, current)) {
-        rememberHolder();
         reset();
       }
       checkedAt = Date.now();
@@ -321,15 +299,12 @@ export function captureService(
       owner = current;
       paused = false;
       disconnected = false;
-      reveal = true;
-      writeLast(current.user);
-      if (restore) refresh();
-      if (!ready()) return;
-      const hold = holder();
-      if (hold && (!heldFor || heldFor === current.user)) {
-        drafts.claim(hold, current);
-        writeHeldFor(null);
+      verified = true;
+      if (restore) {
+        rotate();
+        refresh();
       }
+      if (!ready()) return;
       const note = drafts.pending(current);
       waiting = !!note;
       if (!note) return;
@@ -358,14 +333,15 @@ export function captureService(
       // Electron session.fetch cancels a manual redirect instead of returning it.
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes("Redirect was cancelled")) signedOut();
-      else offline();
+      else if (verified) {
+        disconnected = true;
+        refresh();
+      } else offline();
     } finally {
       busy = false;
     }
   }
   function signOut(server: string) {
-    rememberHolder();
-    writeLast(null);
     blocked = true;
     reset();
     void Promise.all([ses.clearStorageData({ origin: server }), ses.clearCache()]).then(
@@ -378,5 +354,5 @@ export function captureService(
       }
     );
   }
-  return { state, edit, submit, another, sync, reset, signOut, pause, signedOut, offline };
+  return { open, answer, state, persist, edit, submit, another, sync, reset, signOut, pause, signedOut, offline };
 }

@@ -19,6 +19,7 @@ import { autoUpdater } from "electron-updater";
 import { aboutDetail, aboutText } from "./build-server";
 import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
+import { installMenu } from "./menu";
 import { permissions } from "./permissions";
 import { readStore, writeStore } from "./store";
 import { createWinWindow, type ShellWindow } from "../win/window";
@@ -33,6 +34,8 @@ import {
   parseServerAddress,
   pathFromTempoLink,
 } from "./urls";
+
+const taskUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let started = false;
 let tray: Tray;
@@ -56,7 +59,7 @@ function fromBrowserWindow(window: BrowserWindow): ShellWindow {
     }) as ShellWindow["on"],
   };
 }
-export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER): Promise<void> {
+export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, allowChange = false): Promise<void> {
   if (started) return;
   started = true;
   protocol.registerSchemesAsPrivileged([
@@ -91,7 +94,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   await app.whenReady();
   const dir = app.getPath("userData"),
     store = readStore(dir);
-  store.serverUrl ??= site;
+  store.serverUrl = allowChange ? store.serverUrl ?? site : site;
   let previousServer: string | null = null;
   const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
   save();
@@ -111,6 +114,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   let probing = false;
   let generation = 0;
   const ses = session.defaultSession;
+  let prompted: string | undefined;
   const notes = captureService(
     dir,
     origin,
@@ -119,9 +123,16 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       capture = undefined;
     },
     () => {
-      capture?.webContents.send("tempo:state", notes.state());
+      const state = notes.state();
+      if (!capture && state.offer && state.offer !== prompted && !quitting) showCapture(true);
+      prompted = state.offer;
+      capture?.webContents.send("tempo:state", state);
     },
-    () => showSignIn()
+    () => {
+      clearNotifications();
+      showSignIn();
+    },
+    clearNotifications
   );
   const prefs = {
     preload: join(__dirname, "preload.js"),
@@ -232,31 +243,57 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       load(local("start"));
       return;
     }
-    const url = joinServerPath(new URL(server), path ?? "/");
+    const url = joinServerPath(new URL(server), path ?? "/today");
     path = null;
     load(url);
   }
-  function canLeave() {
-    if (!dirty) return true;
-    return (
-      dialog.showMessageBoxSync(win.dialogParent, {
-        message: "Leave this page? Unsaved edits may be lost.",
-        buttons: ["Stay", "Leave"],
-        cancelId: 0,
-        defaultId: 0,
-      }) === 1
-    );
+  let asking = false;
+  let accountVersion = 0;
+  async function leavePage(proceed: () => void, fromNotice = false) {
+    if (asking || quitting || win.isDestroyed()) return;
+    if (dirty) {
+      const before = accountVersion;
+      const page = win.webContents.getURL();
+      asking = true;
+      try {
+        const answer = await dialog.showMessageBox(win.dialogParent, {
+          message: "Leave this page? Unsaved edits may be lost.",
+          buttons: ["Stay", "Leave"],
+          cancelId: 0,
+          defaultId: 0,
+        });
+        if (answer.response !== 1 || quitting || win.isDestroyed()) return;
+        if (before !== accountVersion && !fromNotice) return;
+        if (before === accountVersion && page !== win.webContents.getURL()) return;
+      } catch {
+        // A dismissed dialog never grants permission to leave.
+        return;
+      } finally {
+        asking = false;
+      }
+    }
+    proceed();
   }
-  function openWindow() {
+  function focusWindow() {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+  }
+  function openWindow() {
+    focusWindow();
     if (path && origin()) {
-      if (canLeave()) home();
-      else path = null;
+      const link = path;
+      path = null;
+      void leavePage(() => {
+        path = link;
+        home();
+      });
     }
   }
   function quickCapture() {
+    showCapture(false);
+  }
+  function showCapture(confirmed: boolean) {
     if (!origin()) {
       openWindow();
       return;
@@ -272,34 +309,43 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
         autoHideMenuBar: true,
         webPreferences: prefs,
       });
+      if (!confirmed) notes.open();
       capture = window;
       guard(window, false);
       window.on("closed", () => {
         if (capture === window) capture = undefined;
       });
       void window.loadURL(local("capture")).catch(() => {});
-      void notes.sync();
+      if (!confirmed) void notes.sync();
     }
     capture.show();
     capture.focus();
   }
   const notifications = new Set<Notification>();
+  // The OS can dismiss a notice during the question. Keep a separate strong
+  // reference until the asynchronous click handler finishes.
+  let openingNotice: Notification | undefined;
   function clearNotifications() {
+    accountVersion++;
     for (const notification of notifications) notification.close();
     notifications.clear();
+    shownNotes.clear();
+    if (win && !win.isDestroyed()) win.webContents.send("tempo:clear-reminders");
     app.setBadgeCount(0);
   }
   function changeServer() {
-    if (!canLeave()) return;
-    generation++;
-    clearNotifications();
-    notes.reset();
-    path = null;
-    target = "";
-    previousServer = origin() ?? previousServer;
-    store.serverUrl = null;
-    home();
-    openWindow();
+    if (!allowChange) return;
+    void leavePage(() => {
+      generation++;
+      clearNotifications();
+      notes.reset();
+      path = null;
+      target = "";
+      previousServer = origin() ?? previousServer;
+      store.serverUrl = null;
+      home();
+      openWindow();
+    });
   }
   function shortcut() {
     globalShortcut.unregisterAll();
@@ -328,7 +374,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
   const shownNotes = new Set<string>();
-  ipcMain.handle("tempo:notify", (event, title, body) => {
+  ipcMain.handle("tempo:notify", (event, title, body, id, action, targetId) => {
     if (
       !from(event, win) ||
       typeof title !== "string" ||
@@ -338,20 +384,47 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       return false;
     // A reminder is for when the window is not in front, and only once.
     if (win.isFocused() && win.isVisible() && !win.isMinimized()) return false;
-    const key = `${title}\n${body}`;
+    const key = typeof id === "string" && id ? `reminder:${id}` : `${title}\n${body}`;
     if (shownNotes.has(key)) return false;
     shownNotes.add(key);
     // Linux notice servers can dismiss a body click without a click event. The Open task button still reaches the shell.
     const notification = new Notification({
       title: title.slice(0, 120),
       body: body.slice(0, 500),
-      actions: [{ type: "button", text: "Open task" }],
+      actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
     });
     notifications.add(notification);
     notification.once("close", () => notifications.delete(notification));
+    const issuedTo = accountVersion;
+    const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
+      ? targetId : null;
+    function followNotice() {
+      const server = origin();
+      if (!server) return;
+      const url = new URL("/today", server);
+      if (issuedTo === accountVersion && task) {
+        url.pathname = "/tasks";
+        // A fragment-only change does not mount Tasks again. Alternate
+        // the query when already there, even for consecutive notices.
+        const current = new URL(win.webContents.getURL() || "/", server);
+        if (current.pathname === "/tasks" && !current.search) url.search = "?notice=1";
+        url.hash = `task-${task}`;
+      }
+      // A page can veto this navigation. Never queue it for a retry.
+      void win.loadURL(url.href).catch(() => {});
+    }
     const openFromNotice = () => {
-      openWindow();
-      if (!win.isDestroyed()) win.webContents.send("tempo:open-reminder", body.slice(0, 500));
+      if (openingNotice || asking || quitting || win.isDestroyed()) return;
+      openingNotice = notification;
+      setImmediate(async () => {
+        try {
+          if (quitting || win.isDestroyed()) return;
+          focusWindow();
+          await leavePage(followNotice, true);
+        } finally {
+          openingNotice = undefined;
+        }
+      });
     };
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
@@ -370,18 +443,24 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   ipcMain.handle("tempo:dirty", (event) => {
     if (from(event, win)) dirty = true;
   });
-  ipcMain.handle("tempo:edit", (event, text) => {
+  ipcMain.handle("tempo:edit", (event, text, version) => {
     if (!from(event, capture, "capture") || typeof text !== "string") return false;
-    return notes.edit(text)
+    return typeof version === "number" && notes.persist(text, version)
       ? "Draft saved on this device."
       : "Could not save. Keep this window open.";
   });
   let error = "";
-  ipcMain.handle("tempo:local", (event, action, value) => {
+  ipcMain.handle("tempo:local", (event, action, value, version) => {
     if (typeof value !== "string") return false;
     if (from(event, capture, "capture")) {
       if (action === "read") return notes.state();
-      if (action === "send") return notes.submit(value);
+      if (version !== notes.state().version) return notes.state();
+      if (action === "yes" || action === "decline") {
+        const state = notes.answer(value, action === "yes");
+        if (action === "yes") void notes.sync();
+        return state;
+      }
+      if (action === "send") return { version, ...notes.submit(value) };
       if (action === "another") return notes.another();
     }
     if (action === "shortcut" && from(event, win, "shortcut")) {
@@ -456,9 +535,16 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     dirty = false;
     offline();
   });
+  function resumeAddress(url: string) {
+    const address = new URL(url);
+    // Reconnection restores the page, never a one-time task selection.
+    if (address.pathname !== "/tasks" || !address.hash.startsWith("#task-")) return url;
+    address.hash = "";
+    return address.href;
+  }
   web.on("did-start-navigation", (_event, url, inPlace, main) => {
     if (main && allowed(url)) {
-      target = url;
+      target = resumeAddress(url);
       if (!inPlace) {
         down = false;
         timeout();
@@ -466,16 +552,14 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     }
   });
   web.on("did-navigate-in-page", (_, url, main) => {
-    if (main && allowed(url)) target = url;
+    if (main && allowed(url)) target = resumeAddress(url);
   });
   web.on("did-navigate", (_, url, status) => {
     if (!allowed(url)) return;
-    if (status >= 400) {
-      offline();
-      return;
-    }
-    target = url;
+    target = resumeAddress(url);
+    down = false;
     dirty = false;
+    if (status >= 400) offline();
   });
   web.on("did-finish-load", () => {
     clearTimeout(loading);
@@ -483,7 +567,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     if (allowed(web.getURL()) && !down) void notes.sync();
   });
   web.on("did-fail-load", (_, code, _desc, url, main) => {
-    if (main && code !== -3 && allowed(url) && url === target) offline();
+    // A failed document replaced the editor. An aborted navigation kept it.
+    if (!main || code === -3 || !allowed(url) || resumeAddress(url) !== target) return;
+    dirty = false;
+    down = false;
+    offline();
   });
   ses.webRequest.onBeforeRequest((details, callback) => {
     if (
@@ -542,8 +630,28 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       win.hide();
     }
   });
-  app.on("before-quit", () => {
+  let confirmedQuit = false;
+  app.on("before-quit", (event) => {
+    if (dirty && !confirmedQuit && !win.isDestroyed()) {
+      event.preventDefault();
+      void leavePage(() => {
+        confirmedQuit = true;
+        try {
+          app.quit();
+        } finally {
+          confirmedQuit = false;
+        }
+      });
+      return;
+    }
     quitting = true;
+    // Another listener can cancel before-quit or close without an unload event.
+    setImmediate(() => {
+      if (!win.isDestroyed()) quitting = false;
+    });
+  });
+  web.on("will-prevent-unload", () => {
+    quitting = false;
   });
   app.on("window-all-closed", () => {
     if (platform.id !== "mac") app.quit();
@@ -552,6 +660,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     openWindow,
     quickCapture,
     changeServer,
+    allowChangeServer: allowChange,
     async showAbout() {
       const server = origin();
       let version = "unavailable";
@@ -574,7 +683,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     checkForUpdate: () => void update.check(),
     quit: () => app.quit(),
   };
-  platform.buildMenu(actions);
+  installMenu(platform, actions);
   tray = new Tray(platform.trayIcon);
   tray.setToolTip("Tempo Flow");
   tray.setContextMenu(
@@ -584,11 +693,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       {
         label: "Quick capture shortcut",
         click: () => {
-          if (canLeave()) {
+          void leavePage(() => {
             target = "";
             load(local("shortcut"));
             openWindow();
-          }
+          });
         },
       },
       { label: "Quit", click: actions.quit },

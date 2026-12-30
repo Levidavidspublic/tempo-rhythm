@@ -61,9 +61,14 @@ test("quick capture keeps words with no sign-in and no connection, then sends on
   expect(arrivals).toHaveLength(0);
 
   const second = start();
-  expect(second.state().text).toBe("milk and a quiet walk");
+  expect(second.state().text).toBe("");
   online = true;
   signedIn = true;
+  await second.sync();
+  expect(arrivals).toHaveLength(0);
+  expect(second.state().text).toBe("");
+  second.answer(second.state().offer!, true);
+  expect(second.state().text).toBe("milk and a quiet walk");
   await second.sync();
   expect(arrivals).toHaveLength(1);
   expect(saved.get(arrivals[0])).toBe("milk and a quiet walk");
@@ -72,7 +77,7 @@ test("quick capture keeps words with no sign-in and no connection, then sends on
   expect(second.state().text).toBe("");
 });
 
-test("closing the app keeps a signed-in offline note on screen", async () => {
+test("closing the app keeps a signed-in offline note for the confirmed account", async () => {
   const { captureService } = await import("../core/capture");
   const profile = mkdtempSync(join(root, "offline-restart-"));
   const start = () =>
@@ -90,12 +95,48 @@ test("closing the app keeps a signed-in offline note on screen", async () => {
   online = false;
   first.submit("tea after the walk");
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(first.state().text).toBe("tea after the walk");
+  expect(first.state().text).toBe("");
   expect(first.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
   expect(arrivals).toHaveLength(0);
 
   const second = start();
-  expect(second.state().text).toBe("tea after the walk");
+  expect(second.state().text).toBe("");
   expect(second.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
-  expect(second.state().locked).toBe(true);
+  expect(second.state().locked).toBe(false);
+  online = true;
+  const fetch = ses.fetch;
+  try {
+    ses.fetch = async (url, init) => url.endsWith("/pages") ? new Response(null, {status:503}) : fetch(url, init);
+    await second.sync();
+    expect(second.state().text).toBe("tea after the walk");
+    expect(second.state().locked).toBe(true);
+  } finally {
+    ses.fetch = fetch;
+  }
+  await second.sync();
+  expect(saved.get(arrivals[0])).toBe("tea after the walk");
+});
+
+test("a fresh offline window never resumes a previous person's open editor", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "windows-"));
+  const service = captureService(profile, () => server, () => {}, () => {});
+  online = false;
+  await service.sync();
+  service.open();
+  service.edit("one");
+  service.open();
+  expect(service.state().text).toBe("");
+  service.edit("two");
+  online = signedIn = true;
+  await service.sync();
+  expect(service.state().text).toBe("");
+  const one = service.state().offer!;
+  service.answer(one, false);
+  const two = service.state().offer!;
+  expect(two).not.toBe(one);
+  service.answer(two, true);
+  expect(service.state().text).toBe("two");
+  await service.sync();
+  expect(service.state().offer).toBeUndefined();
 });

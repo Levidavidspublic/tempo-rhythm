@@ -1,3 +1,4 @@
+import { Glob, Transpiler } from "bun";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,17 +38,19 @@ describe("section 3 names", () => {
 		expect(text).not.toContain("ipcRenderer.send");
 	});
 
-	test("preload watches reminders without a web call", () => {
+	test("preload watches reminders without a page bridge call", () => {
 		const text = readFileSync(join(root, "core/preload.ts"), "utf8");
 		expect(text).toContain("A reminder is waiting");
 		expect(text).toContain("Do now");
 		expect(text).toContain("dueReminders");
-		expect(text).toContain("tempo:open-reminder");
+		expect(text).not.toContain("tempo:open-reminder");
+		expect(text).not.toContain("pendingReminder");
+		expect(text).not.toContain(".click()");
+		expect(text).toContain("item.targetId");
 		expect(text).toContain("tempo:notify");
 		expect(text).toContain("tempo:window-away");
-		const reminders = readFileSync(join(root, "core/reminders.ts"), "utf8");
-		expect(reminders).toContain("Task reminder");
-		expect(reminders).toContain("Open task");
+		expect(text).toContain("Task reminder");
+		expect(text).toContain("Open task");
 		const runtime = readFileSync(join(root, "core/runtime.ts"), "utf8");
 		expect(runtime).toContain("tempo:window-away");
 	});
@@ -56,4 +59,17 @@ describe("section 3 names", () => {
 		const text = readFileSync(join(root, "core/runtime.ts"), "utf8");
 		expect(text).toContain('import { autoUpdater } from "electron-updater"');
 	});
+});
+
+test("each desktop test has exactly one literal entry in the isolated suites", () => {
+	const runner = readFileSync(join(root, "../../scripts/test-suites.ts"), "utf8");
+	const js = new Transpiler({ loader: "ts" }).transformSync(runner);
+	const match = /^const BUNDLE_SUITES = (\[[^;]*\]);$/m.exec(js);
+	expect(match).not.toBeNull();
+	const paths: string[] = JSON.parse(match![1]!);
+	const desktop = paths.filter(path => path.startsWith("apps/desktop/test/")).sort();
+	const files = [...new Glob("**/*").scanSync({ cwd: import.meta.dir, onlyFiles: true })]
+		.filter(path => /[._](test|spec)\.[^./]+$/i.test(path))
+		.map(path => `apps/desktop/test/${path.replaceAll("\\", "/")}`).sort();
+	expect(desktop).toEqual(files);
 });

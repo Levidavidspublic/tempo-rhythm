@@ -3,17 +3,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "./store";
 
-export type Owner = { server: string; user: string };
+export type Owner = { server: string; user: string; box?: string; heldFor?: string };
 type Draft = Owner & {
   text: string;
   id: string;
   pending: boolean;
   background?: boolean;
   refused?: boolean;
+  declined?: string[];
 };
 type Codec = { encryptString(text: string): Buffer; decryptString(data: Buffer): string };
 export function same(a: Owner, b: Owner) {
-  return a.server === b.server && a.user === b.user;
+  return a.server === b.server && a.user === b.user && a.box === b.box && a.heldFor === b.heldFor;
 }
 
 // A queued note is immutable. The same attempt ID can safely be retried after a lost reply.
@@ -39,8 +40,8 @@ export class Drafts {
   // typing, including clearing a field, must never overwrite a queued sibling.
   private promote(rows: Draft[], owner: Owner) {
     if (rows.some((row) => same(row, owner) && !row.background)) return;
-    const rejected = rows.find((row) => same(row, owner) && row.refused);
-    if (rejected) rejected.background = false;
+    const next = rows.find((row) => same(row, owner) && !row.pending);
+    if (next) next.background = false;
   }
   pending(owner: Owner) {
     return this.all().find((row) => same(row, owner) && row.pending);
@@ -79,32 +80,34 @@ export class Drafts {
     this.promote(rows, owner);
     this.write(rows);
   }
-  // Words typed with no account yet move to the account that signs in, and keep the same note id.
-  claim(from: Owner, to: Owner) {
-    if (same(from, to)) return;
+  // An offer identifies one note, including notes from earlier profile formats.
+  offer(owner: Owner) {
+    if (!owner.user) return;
+    return this.all().find(row => row.server === owner.server && !row.user &&
+      (!row.heldFor || row.heldFor === owner.user) && !row.declined?.includes(owner.user))?.id;
+  }
+  answer(owner: Owner, id: string, accept: boolean) {
+    if (!owner.user || !id || this.offer(owner) !== id) return;
     const rows = this.all();
-    const current = rows.find((row) => same(row, to) && !row.background);
-    const held = rows.filter((row) => same(row, from));
-    if (!held.length) return;
-    if (!current) {
-      for (const row of held) {
-        row.server = to.server;
-        row.user = to.user;
+    const row = rows.find(item => item.server === owner.server && !item.user && item.id === id);
+    if (!row) return;
+    if (!accept) {
+      row.declined ??= [];
+      row.declined.push(owner.user);
+    } else {
+      const current = rows.find(item => same(item, owner) && !item.background);
+      if (current && !current.pending && !row.pending) {
+        current.text += `\n\n${row.text}`;
+        rows.splice(rows.indexOf(row), 1);
+      } else {
+        row.user = owner.user;
+        delete row.box;
+        delete row.heldFor;
+        delete row.declined;
+        row.background = !!current;
       }
-      this.write(rows);
-      return;
     }
-    const kept = rows.filter((row) => !same(row, from));
-    for (const row of held) {
-      if (!row.pending && !current.pending) {
-        current.text = current.text ? `${current.text}\n\n${row.text}` : row.text;
-        continue;
-      }
-      row.server = to.server;
-      row.user = to.user;
-      kept.push(row);
-    }
-    this.write(kept);
+    this.write(rows);
   }
   confirm(owner: Owner, id: string, result: unknown) {
     if (

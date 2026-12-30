@@ -23,19 +23,23 @@ let display: (input: object, reply: (streams: unknown) => void) => void;
 const sources = [{ name: "Screen A" }, { name: "Window B" }];
 const outside: string[] = [];
 const connection: boolean[] = [];
-const openedReminders: string[] = [];
+const firstId = "4900b754-275a-44f7-b3e4-4a6fef3aee90";
+const secondId = "bc6def84-e186-4274-a098-c20228180c61";
+const blockingQuestion = mock(() => 0);
+const questions: ((response: number) => void)[] = [];
+const loads: string[] = [];
 const notesShown: Array<EventEmitter & { show: () => void; close: () => void }> = [];
 class Win extends EventEmitter {
+  popup = (_details: {url: string}) => ({action: "unset"});
   url = "";
   webContents = Object.assign(new EventEmitter(), {
     id: windows.length + 1,
     mainFrame: { url: "" },
     getURL: () => this.url,
     isLoadingMainFrame: () => false,
-    setWindowOpenHandler: noop,
-    send: (name: string, offline: boolean | string) => {
-      if (name === "tempo:connection") connection.push(offline as boolean);
-      if (name === "tempo:open-reminder") openedReminders.push(String(offline));
+    setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
+    send: (name: string, offline: boolean) => {
+      if (name === "tempo:connection") connection.push(offline);
     },
     stop: noop,
   });
@@ -43,12 +47,40 @@ class Win extends EventEmitter {
     super();
     windows.push(this);
   }
+  // Model the Tasks mount: a hash-only change never runs this a second time.
+  mountedTask: string | null = null;
+  refuse = false;
+  getBounds = () => ({ x: 0, y: 0, width: 1100, height: 760 });
+  failure = 0;
+  words = "";
   loadURL(url: string) {
+    loads.push(url);
+    if (this.failure && url.startsWith("http")) {
+      this.webContents.emit("did-start-navigation", {}, url, false, true);
+      this.words = "";
+      this.url = "";
+      if (this.failure === 503) {
+        this.webContents.emit("did-navigate", {}, url, 503);
+        return Promise.resolve();
+      }
+      this.webContents.emit("did-fail-load", {}, this.failure, "ERR_CONNECTION_REFUSED", url, true);
+      return Promise.reject(new Error("ERR_CONNECTION_REFUSED"));
+    }
+    if (this.refuse) {
+      this.webContents.emit("did-start-navigation", {}, url, false, true);
+      return Promise.reject(new Error("ERR_ABORTED"));
+    }
+    if (url.split("#")[0] !== this.url.split("#")[0]) {
+      this.words = "";
+      const address = new URL(url);
+      this.mountedTask = address.pathname === "/tasks" && address.hash.startsWith("#task-")
+        ? address.hash.slice(6) : null;
+    }
     this.url = this.webContents.mainFrame.url = url;
     return Promise.resolve();
   }
   isDestroyed() {
-    return false;
+    return this.destroyed;
   }
   focused = true;
   isFocused = () => this.focused;
@@ -70,7 +102,23 @@ class Win extends EventEmitter {
 }
 let menu: { label: string; click: () => void }[] = [];
 const handlers = new Map();
+let closeResult: "refuse" | "keep" | "quit" = "refuse";
+let closes = 0;
 const app = Object.assign(new EventEmitter(), {
+  quit() {
+    const main = windows[0]!;
+    let cancelled = false;
+    const event = { preventDefault() { cancelled = true; } };
+    app.emit("before-quit", event);
+    if (cancelled) return;
+    main.emit("close", event);
+    if (cancelled || closeResult === "keep") return;
+    if (closeResult === "refuse") main.webContents.emit("will-prevent-unload", {});
+    else {
+      closes++;
+      main.destroy();
+    }
+  },
   requestSingleInstanceLock: () => true,
   whenReady: async () => {},
   getPath: () => dir,
@@ -148,7 +196,11 @@ mock.module("electron", () => ({
   protocol: { registerSchemesAsPrivileged: noop, handle: noop },
   session: { defaultSession: ses },
   globalShortcut: { register: () => true, unregisterAll: noop },
-  dialog: { showMessageBox: async (_parent: unknown, options?: { detail?: string }) => {
+  dialog: { showMessageBoxSync: blockingQuestion, showMessageBox: async (_parent: unknown, options?: { detail?: string; message?: string; buttons?: string[] }) => {
+    if (options?.message?.startsWith("Leave this page?")) {
+      expect(options.buttons).toEqual(["Stay", "Leave"]);
+      return new Promise(resolve => questions.push(response => resolve({response})));
+    }
     if (options?.detail) about = options.detail;
     return { response: answers.shift() ?? 0 };
   } },
@@ -162,7 +214,7 @@ mock.module("electron", () => ({
     show = () => {
       notesShown.push(this);
     };
-    close = noop;
+    close = () => this.emit("close");
   },
   shell: {
     openExternal: async (url: string) => {
@@ -194,7 +246,7 @@ beforeAll(async () => {
       buildMenu: (a) => {
         actions = a;
       },
-    });
+    }, undefined, true);
   } finally {
     globalThis.setInterval = timer;
   }
@@ -202,7 +254,15 @@ beforeAll(async () => {
   windows[0]!.webContents.emit("did-finish-load");
   await settle();
 });
-test("only one notification for a due reminder when the main window loses focus", () => {
+test("the shipped window isolates the page and denies popups", () => {
+  const main = windows[0]!;
+  expect(main.url).toBe(`${server}/today`);
+  expect(main.options).toMatchObject({ webPreferences: {
+    nodeIntegration: false, sandbox: true, contextIsolation: true, webSecurity: true
+  } });
+  expect(main.popup({url: "about:blank"})).toEqual({action:"deny"});
+});
+test("only one notification for a due reminder when the main window loses focus", async () => {
   const main = windows[0]!;
   const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
   const away = handlers.get("tempo:window-away");
@@ -214,25 +274,29 @@ test("only one notification for a due reminder when the main window loses focus"
   expect(notify()).toBe(true);
   expect(notify()).toBe(false);
   const before = main.shown;
+  loads.length = 0;
   notesShown.at(-1)!.emit("click");
+  await settle();
   expect(main.shown).toBeGreaterThan(before);
-  expect(openedReminders).toEqual(["Garden"]);
+  expect(loads).toEqual([`${server}/today`]);
   main.focused = true;
 });
-test("an Open task button on the reminder notice opens that task", () => {
+test("an Open task button on the reminder notice opens that task", async () => {
   const main = windows[0]!;
   const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
   main.focused = false;
-  openedReminders.length = 0;
-  expect(handlers.get("tempo:notify")(event, "Tempo Flow", "Water the herbs")).toBe(true);
+  loads.length = 0;
+  expect(handlers.get("tempo:notify")(event, "Tempo Flow", "Water the herbs", "herbs", "Open task", firstId)).toBe(true);
   const note = notesShown.at(-1)! as EventEmitter & {
     options: { actions?: Array<{ type: string; text?: string }> };
   };
   expect(note.options.actions).toEqual([{ type: "button", text: "Open task" }]);
   const before = main.shown;
   note.emit("action");
+  await settle();
   expect(main.shown).toBeGreaterThan(before);
-  expect(openedReminders).toEqual(["Water the herbs"]);
+  expect(loads).toEqual([`${server}/tasks#task-${firstId}`]);
+  await main.loadURL(`${server}/today`);
   main.focused = true;
 });
 test("About follows a changed web build without restarting the shell", async () => {
@@ -258,7 +322,7 @@ test("reopening offline capture preserves the editor", async () => {
   const event = (w: Win) => ({ sender: w.webContents, senderFrame: w.webContents.mainFrame });
   const local = handlers.get("tempo:local");
   expect(local(event(capture), "read", "").locked).toBe(false);
-  expect(handlers.get("tempo:edit")(event(capture), words)).toContain("saved");
+  expect(handlers.get("tempo:edit")(event(capture), words, local(event(capture), "read", "").version)).toContain("saved");
   expect(local(event(capture), "read", "").text).toBe(words);
   const permit = (mediaTypes: string[]) =>
     new Promise((resolve) =>
@@ -281,22 +345,22 @@ test("reopening offline capture preserves the editor", async () => {
   online = true;
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(main.url).toBe(`${server}/`);
+  expect(main.url).toBe(`${server}/today`);
   menu.find((item) => item.label === "Quick capture shortcut")!.click();
   expect(local(event(main), "shortcut", "")).toBe(true);
   expect(readStore(dir).shortcut).toBeNull();
   actions.changeServer();
   expect(readStore(dir).serverUrl).toBe(server);
   expect(local(event(main), "cancel", "")).toBe(true);
-  expect(main.url).toBe(`${server}/`);
+  expect(main.url).toBe(`${server}/today`);
   actions.changeServer();
   const next = "http://localhost:3171";
   expect(local(event(main), "choose", next)).toBe(true);
-  main.webContents.emit("did-navigate", {}, `${next}/`, 503);
+  main.webContents.emit("did-navigate", {}, `${next}/today`, 503);
   expect(main.url).toBe("tempo-shell://offline/");
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(main.url).toBe(`${next}/`);
+  expect(main.url).toBe(`${next}/today`);
   let stopped = false;
   main.webContents.emit(
     "will-redirect",
@@ -314,7 +378,7 @@ test("reopening offline capture preserves the editor", async () => {
   online = false;
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(main.url).toBe(`${next}/`);
+  expect(main.url).toBe(`${next}/today`);
   online = true;
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
@@ -364,7 +428,7 @@ test("same-user renewal preserves the capture window and draft", async () => {
   await settle();
   const window = windows.at(-1)!;
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
-  expect(handlers.get("tempo:edit")(event, "still typing")).toContain("saved");
+  expect(handlers.get("tempo:edit")(event, "still typing", handlers.get("tempo:local")(event, "read", "").version)).toContain("saved");
   ses.cookies.emit(
     "changed",
     {},
@@ -421,4 +485,263 @@ test("confirmed sign-out closes capture and clears the selected origin", async (
   completed({ url: `${origin}/api/auth/insforge/sign-out`, method: "POST", statusCode: 204 });
   expect(capture.destroyed).toBe(true);
   expect(cleared).toBe(origin);
+});
+
+test("reminders with identical words each notify once by id", async () => {
+  const main = windows[0]!;
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  main.focused = false;
+  const notify = (id: string) => handlers.get("tempo:notify")(event, "Tempo Flow", "Read", id, "Open task", id === "a" ? firstId : secondId);
+  loads.length = 0;
+  expect(notify("a")).toBe(true);
+  const older = notesShown.at(-1)!;
+  expect(notify("a")).toBe(false);
+  expect(notify("b")).toBe(true);
+  const origin = new URL(main.url).origin;
+  older.emit("click");
+  await settle();
+  notesShown.at(-1)!.emit("action");
+  await settle();
+  expect(loads).toEqual([`${origin}/tasks#task-${firstId}`, `${origin}/tasks?notice=1#task-${secondId}`]);
+  main.focused = true;
+});
+
+let serial = 0;
+function notice(target: unknown = firstId, action = "Open task") {
+  const main = windows[0]!;
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  main.focused = false;
+  expect(handlers.get("tempo:notify")(event, "Task reminder", "Read", `notice-${++serial}`, action, target)).toBe(true);
+  main.focused = true;
+  return notesShown.at(-1)!;
+}
+
+async function pageAt(path: string, dirty = false) {
+  const main = windows[0]!;
+  const origin = readStore(dir).serverUrl!;
+  await main.loadURL(origin + path);
+  main.webContents.emit("did-navigate", {}, main.url, 200);
+  if (dirty) {
+    main.words = "unfinished memory";
+    handlers.get("tempo:dirty")({ sender: main.webContents, senderFrame: main.webContents.mainFrame });
+  }
+  loads.length = 0;
+  return { main, origin };
+}
+
+for (const path of ["/today", "/pages", "/projects", "/settings", "/notifications", "/tasks", "/tasks?notice=1#task-old"]) {
+  test(`click from ${path} loads a new Tasks document with the notice target`, async () => {
+    const {main, origin} = await pageAt(path);
+    const before = main.url.split("#")[0];
+    notice().emit("click");
+    await settle();
+    expect(loads).toHaveLength(1);
+    expect(main.url.split("#")[0]).not.toBe(before);
+    const address = new URL(main.url);
+    expect(address.origin).toBe(origin);
+    expect(address.pathname).toBe("/tasks");
+    expect(address.hash).toBe(`#task-${firstId}`);
+    expect(main.mountedTask).toBe(firstId);
+    expect(address.search).not.toContain(firstId);
+  });
+}
+
+test("Do now and invalid task ids go to Today", async () => {
+  const { origin } = await pageAt("/pages");
+  const targets = [null, "wrong", `z${firstId.slice(1)}`, firstId.slice(1), `${firstId}/next`, `${firstId}#x`, [firstId]];
+  for (const target of targets) {
+    notice(target).emit("click");
+    await settle();
+  }
+  notice(firstId, "Do now").emit("action");
+  await settle();
+  expect(loads).toEqual(Array(targets.length + 1).fill(`${origin}/today`));
+});
+
+for (const leave of [false, true]) {
+  test(`a notice closes during the nonblocking question, then ${leave ? "Leave" : "Stay"}`, async () => {
+    const {main, origin} = await pageAt("/settings", true);
+    const note = notice();
+    note.emit("click");
+    expect(blockingQuestion).not.toHaveBeenCalled();
+    expect(questions).toHaveLength(0);
+    await settle();
+    expect(questions).toHaveLength(1);
+    note.close();
+    expect(loads).toHaveLength(0);
+    questions.shift()!(leave ? 1 : 0);
+    await settle();
+    expect(loads).toEqual(leave ? [`${origin}/tasks#task-${firstId}`] : []);
+    expect(main.words).toBe(leave ? "" : "unfinished memory");
+    expect(main.url).toBe(leave ? `${origin}/tasks#task-${firstId}` : `${origin}/settings`);
+  });
+}
+
+test("two notices and a duplicate event share one question and only the first destination", async () => {
+  const { origin } = await pageAt("/pages", true);
+  const first = notice();
+  const second = notice(secondId);
+  first.emit("action");
+  first.emit("click");
+  second.emit("click");
+  await settle();
+  expect(questions).toHaveLength(1);
+  second.emit("action");
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(1);
+  await settle();
+  expect(loads).toEqual([`${origin}/tasks#task-${firstId}`]);
+});
+
+test("an answer after the window is gone does nothing", async () => {
+  const { main } = await pageAt("/pages", true);
+  notice().emit("click");
+  await settle();
+  main.destroyed = true;
+  try {
+    questions.shift()!(1);
+    await settle();
+    expect(loads).toHaveLength(0);
+  } finally {
+    main.destroyed = false;
+  }
+});
+
+test("a refused load cannot replay a task on reconnect or on the next Open", async () => {
+  const { main, origin } = await pageAt("/settings", true);
+  main.refuse = true;
+  try {
+    notice().emit("click");
+    await settle();
+    questions.shift()!(1);
+    await settle();
+    expect(loads).toEqual([`${origin}/tasks#task-${firstId}`]);
+  } finally {
+    main.refuse = false;
+  }
+  actions.openWindow();
+  online = false;
+  await ticks[0]!();
+  await settle();
+  online = true;
+  await ticks[0]!();
+  await settle();
+  expect(main.words).toBe("unfinished memory");
+  expect(main.url).toBe(`${origin}/settings`);
+  expect(loads).toHaveLength(1);
+  notice().emit("click");
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+});
+
+test("withdrawn notices and an account change during Leave go to Today", async () => {
+  const { origin } = await pageAt("/settings", true);
+  const pending = notice();
+  const withdrawn = notice(secondId);
+  pending.emit("click");
+  await settle();
+  completed({ url: `${origin}/api/auth/insforge/sign-out`, method: "POST", statusCode: 204 });
+  questions.shift()!(1);
+  await settle();
+  withdrawn.emit("action");
+  await settle();
+  expect(loads).toEqual([`${origin}/today`, `${origin}/today`]);
+});
+
+test("Stay also cancels links, shortcut settings and Change server without queuing a destination", async () => {
+  const { main, origin } = await pageAt("/settings", true);
+  for (const request of [
+    () => app.emit("second-instance", {}, ["tempo://pages"]),
+    () => menu.find(item => item.label === "Quick capture shortcut")!.click(),
+    () => actions.changeServer(),
+  ]) {
+    request();
+    expect(questions).toHaveLength(1);
+    expect(blockingQuestion).not.toHaveBeenCalled();
+    questions.shift()!(0);
+    await settle();
+    actions.openWindow();
+    expect(questions).toHaveLength(0);
+    expect(loads).toEqual([]);
+    expect(main.words).toBe("unfinished memory");
+    expect(main.url).toBe(`${origin}/settings`);
+  }
+});
+
+for (const failure of [-102, 503]) {
+  test(`Leave followed by a failed notice load (${failure}) shows offline and recovers without replay`, async () => {
+    const { main, origin } = await pageAt("/coach", true);
+    const reminder = notice();
+    online = false;
+    main.failure = failure;
+    try {
+      await ticks[0]!();
+      await settle();
+      expect(main.words).toBe("unfinished memory");
+      reminder.emit("click");
+      await settle();
+      questions.shift()!(1);
+      await settle();
+      expect(main.url).toBe("tempo-shell://offline/");
+    } finally {
+      online = true;
+      main.failure = 0;
+    }
+    await ticks[0]!();
+    await settle();
+    expect(main.url).toBe(`${origin}/tasks`);
+  });
+}
+
+test("a page refusing Quit still accepts notices, links, shortcut settings and Change server", async () => {
+  const { main, origin } = await pageAt("/journal", true);
+  const reminder = notice();
+  actions.quit();
+  if (questions.length) questions.shift()!(1);
+  await settle();
+  expect(main.words).toBe("unfinished memory");
+  reminder.emit("click");
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(1);
+  await settle();
+  expect(main.url).toBe(`${origin}/tasks#task-${firstId}`);
+  await pageAt("/journal");
+  app.emit("second-instance", {}, ["tempo://pages"]);
+  expect(main.url).toBe(`${origin}/pages`);
+  menu.find(item => item.label === "Quick capture shortcut")!.click();
+  expect(main.url).toBe("tempo-shell://shortcut/");
+  actions.changeServer();
+  expect(main.url).toBe("tempo-shell://start/");
+  expect(handlers.get("tempo:local")({ sender: main.webContents, senderFrame: main.webContents.mainFrame }, "cancel", "")).toBe(true);
+});
+
+test("a kept window still handles a notice after Quit", async () => {
+  const { main, origin } = await pageAt("/journal");
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  notice().emit("click");
+  await settle();
+  expect(main.url).toBe(`${origin}/tasks#task-${firstId}`);
+});
+
+test("Stay cancels Quit and the next Quit asks once and closes once", async () => {
+  const { main } = await pageAt("/journal", true);
+  closeResult = "quit";
+  actions.quit();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+  expect(closes).toBe(0);
+  expect(main.words).toBe("unfinished memory");
+  actions.quit();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(1);
+  await settle();
+  expect(questions).toHaveLength(0);
+  expect(closes).toBe(1);
 });

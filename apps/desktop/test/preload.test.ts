@@ -1,0 +1,180 @@
+import { Transpiler } from "bun";
+import { expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const source = readFileSync(new URL("../core/preload.ts", import.meta.url), "utf8");
+const code = new Transpiler({ loader: "ts" }).transformSync(source.replace(
+  'import { contextBridge, ipcRenderer } from "electron";', ""
+));
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+class Field extends EventEmitter {
+  value = "";
+  disabled = true;
+  hidden = false;
+  addEventListener = this.on;
+  focus() {}
+}
+const items = ["one", "two"].map(id => ({
+  id, targetId: id === "one" ? "4900b754-275a-44f7-b3e4-4a6fef3aee90" : "bc6def84-e186-4274-a098-c20228180c61", kind: "task", body: "Garden", state: "sent"
+}));
+function launch(path: string, memory = new Map<string, string>(), inbox = items, tasks = items, delay = Promise.resolve()) {
+  let requests = 0;
+  const location = { protocol: path === "capture" ? "tempo-shell:" : "https:", hostname: path,
+    pathname: path, replace: (url: string) => navigation.push(url), assign: (url: string) => navigation.push(url) };
+  const window = new Field();
+  const fields = new Map<string, Field>();
+  const field = (name: string) => {
+    if (!fields.has(name)) fields.set(name, new Field());
+    return fields.get(name)!;
+  };
+  const calls: unknown[][] = [];
+  const opened: string[] = [];
+  const cards = inbox.slice(0, 1).map(item => ({
+    querySelector: (tag: string) => ({ textContent: tag === "p" ? item.body : "Task reminder" }),
+    querySelectorAll: () => [{ textContent: "Open task", click: () => opened.push(item.id) }],
+  }));
+  const rows = tasks.map(item => ({
+    dataset: {task: item.targetId},
+    querySelector: (selector: string) => selector === "button" ? {
+      textContent: "Done", click: () => opened.push(`ticked ${item.id}`),
+    } : null,
+  }));
+  let changed = () => {};
+  let timeout = () => {};
+  const ipc = Object.assign(new EventEmitter(), {
+    async invoke(...args: unknown[]) {
+      calls.push(args);
+      if (args[1] === "read") return {version: 1, text: "", locked: false};
+      return true;
+    },
+  });
+  const navigation: string[] = [];
+  runInNewContext(code, {
+    process: { isMainFrame: true, argv: [] }, contextBridge: { exposeInMainWorld() {} },
+    ipcRenderer: ipc, window, AbortSignal, setInterval() {},
+    setTimeout(fn: () => void) { timeout = fn; }, clearTimeout() { timeout = () => {}; },
+    sessionStorage: { getItem: memory.get.bind(memory), setItem: memory.set.bind(memory),
+      removeItem: memory.delete.bind(memory), clear: memory.clear.bind(memory) },
+    location,
+    document: { readyState: "loading", getElementById: field, querySelector: field,
+      addEventListener() {}, querySelectorAll: (tag: string) => {
+        if (tag === "section" && path === "/notifications") return cards;
+        if (tag === ".row[data-task]" && ["/tasks", "/projects"].includes(location.pathname)) return rows;
+        return [];
+      } },
+    fetch: async () => { requests++; await delay; return Response.json({items: inbox}); },
+    MutationObserver: class {
+      constructor(fn: () => void) { changed = fn; }
+      observe() {}
+      disconnect() { changed = () => {}; }
+    },
+  });
+  window.emit("DOMContentLoaded");
+  return { field, ipc, calls, opened, navigation, rows, location, requests: () => requests, changed: () => changed(), expire: () => timeout() };
+}
+
+test("sign-in clears a live editor and a late reply cannot bring back its text", async () => {
+  const { field, ipc, calls } = launch("capture");
+  await settle();
+  const note = field("text");
+  note.value = "before sign-in";
+  note.emit("input");
+  expect(field("send").disabled).toBe(false);
+  ipc.emit("tempo:state", {}, { version: 2, text: "", offer: "held", locked: false });
+  ipc.emit("tempo:state", {}, { version: 1, text: "before sign-in", locked: false });
+  await settle();
+  expect(note.value).toBe("");
+  expect(field("send").disabled).toBe(true);
+  expect(field("claim").hidden).toBe(false);
+  expect(calls.at(-1)).toEqual(["tempo:edit", "before sign-in", 1]);
+  note.value = "second person";
+  note.emit("input");
+  ipc.emit("tempo:state", {}, { version: 3, text: "", locked: false });
+  expect(note.value).toBe("");
+  expect(field("send").disabled).toBe(true);
+});
+
+for (const path of ["/tasks", "/today", "/pages", "/notifications"]) {
+  for (const identical of [true, false]) {
+    for (const selected of items) {
+      test(`preload on ${path} identifies task ${selected.id} with ${identical ? "identical" : "different"} words`, async () => {
+        // Inbox order is newest first. Only the newest card is visible.
+        const inbox = items.map(item => ({...item, body: identical ? "Garden" : item.id}));
+        const memory = new Map<string, string>();
+        const page = launch(path, memory, inbox);
+        await settle();
+        const notices = page.calls.filter(args => args[0] === "tempo:notify");
+        expect(notices.map(args => args[3])).toEqual(["one", "two"]);
+        expect(notices.map(args => [args[1], args[4]])).toEqual([
+          ["Task reminder", "Open task"], ["Task reminder", "Open task"],
+        ]);
+        const notice = notices.find(args => args[3] === selected.id)!;
+        expect(notice[2]).toBe(inbox.find(item => item.id === selected.id)!.body);
+        expect(notice[5]).toBe(selected.targetId);
+        page.ipc.emit("tempo:open-reminder", {}, {id: selected.id});
+        await settle();
+        expect(memory.size).toBe(0);
+        page.changed();
+        page.expire();
+        expect(page.opened).toEqual([]);
+        expect(page.navigation).toEqual([]);
+        expect(page.requests()).toBe(1);
+      });
+    }
+  }
+}
+
+test("a new account or a dropped task leaves Tasks alone without a fallback jump", async () => {
+  for (const inbox of [items.slice(0, 1), items]) {
+    const memory = new Map<string, string>();
+    const page = launch("/pages", memory);
+    await settle();
+    page.ipc.emit("tempo:open-reminder", {}, {id: "two"});
+    const destination = launch("/tasks", memory, inbox, inbox === items ? items.slice(0, 1) : items);
+    await settle();
+    destination.expire();
+    expect(destination.navigation).toEqual([]);
+    expect(destination.opened).toEqual([]);
+    expect(memory.size).toBe(0);
+  }
+});
+
+test("a slow inbox reply after opening a project never presses Done", async () => {
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  const memory = new Map<string, string>();
+  const page = launch("/pages", memory);
+  await settle();
+  page.ipc.emit("tempo:open-reminder", {}, {id: "two"});
+  const destination = launch("/tasks", memory, items, items, slow);
+  await settle();
+  destination.location.pathname = "/projects";
+  release();
+  await settle();
+  destination.changed();
+  expect(destination.opened).toEqual([]);
+  expect(destination.navigation).toEqual([]);
+});
+
+test("no delayed jump after typing a new memory, even when task rows arrive late", async () => {
+  const memory = new Map<string, string>();
+  const source = launch("/today", memory);
+  await settle();
+  source.ipc.emit("tempo:open-reminder", {}, {id: "two"});
+  const page = launch("/tasks", memory, items, []);
+  await settle();
+  page.location.pathname = "/settings";
+  page.field("memory").value = "new words";
+  page.expire();
+  const other = launch("/tasks");
+  page.rows.push(...other.rows);
+  page.changed();
+  page.changed();
+  expect(other.opened).toEqual([]);
+  expect(page.opened).toEqual([]);
+  expect(page.navigation).toEqual([]);
+  expect(page.field("memory").value).toBe("new words");
+});

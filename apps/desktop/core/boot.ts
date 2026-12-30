@@ -16,4 +16,4 @@ async function loadPlatform(): Promise<ShellPlatform> {
 
 const site = readBuildServer(__dirname);
 if (!site) throw new Error("Missing or invalid desktop site. Rebuild Tempo Flow.");
-void loadPlatform().then((platform) => startShell(platform, site));
+void loadPlatform().then((platform) => startShell(platform, site, require("./change-server.json") === true));
