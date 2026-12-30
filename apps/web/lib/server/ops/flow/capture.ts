@@ -4,7 +4,7 @@
 // Nothing here writes a task, an event or a note. Every save is a proposal that the person accepts.
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
-import { userEndpointResolver } from "../../../ai/byok";
+import { jobProvider, KeyFailure } from "../../../ai/job-provider";
 import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
@@ -523,18 +523,14 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
       },
       {
         ledger: rpcLedger(db),
-        deps: {
-          env: process.env,
-          fetch: (url, init) => fetch(url, init),
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          resolveUserEndpoint: userEndpointResolver(db, process.env),
-        },
+        deps: jobProvider(db, process.env, "plans"),
       }
     );
     return text;
   } catch (error) {
     // The model says that this is about a medicine. That is no answer that can be read.
     if (error instanceof MarkError) return error;
+    if (error instanceof KeyFailure) throw error;
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
   }

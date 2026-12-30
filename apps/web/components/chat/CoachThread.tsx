@@ -1,14 +1,15 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
-import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Select, To } from "@/components/flow/ui";
+import { ArrowUp, Plus, Square, Settings, History, MessagesSquare, SquarePen } from "lucide-react";
+import { type ReactNode, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button, Context, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
 import { answerWords } from "@/lib/sources/search";
 import { keepTaskLabel } from "@/lib/ai/keep-task";
-import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
+import { answerName } from "@/lib/ai/answers";
+import { type Intensity } from "@/lib/ai/models";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
@@ -54,6 +55,7 @@ export function CoachThread({
   stop: () => void;
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
+  const flow = useContext(Context);
   const { turns, input, busy, onSend, onInput, onUpload } = props;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -183,6 +185,7 @@ export function CoachThread({
           {props.error}
           {phase && failureCode === "first_words" && <a href="#first-words">Review how AI works</a>}
           {phase && failureCode === "budget" && <To screen="aiKeys">Add your own key</To>}
+          {!busy && phase && props.ownFailed && <Button onClick={() => onSend(true)}>Use Tempo this time</Button>}
           {!busy && phase && retryable && (
             <Button onClick={() => {
               box.current?.focus();
@@ -204,34 +207,39 @@ export function CoachThread({
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
+        {flow ? <To className="text" screen="aiKeys" aria-label="Who answers?" title="Who answers?">
+          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+        </To> : <a href="/settings/ai-keys" aria-label="Who answers?" title="Who answers?">
+          <MessagesSquare aria-hidden="true" /><span>Who answers?</span>
+        </a>}
         {!mock && (
           <>
             <Button
-              className="text"
+              className="text" aria-label="Your chats" title="Your chats"
               disabled={busy || props.uploading}
               aria-expanded={panel === "history"}
               onClick={() => toggle("history")}
             >
-              Your chats
+              <History aria-hidden="true" /><span>Your chats</span>
             </Button>
             <Button
-              className="text"
+              className="text" aria-label="New chat" title="New chat"
               disabled={busy || props.uploading}
               onClick={() => {
                 following.current = true;
                 props.onNew();
               }}
             >
-              New chat
+              <SquarePen aria-hidden="true" /><span>New chat</span>
             </Button>
           </>
         )}
         <Button
-          className="text"
+          className="text" aria-label="Settings" title="Settings"
           aria-expanded={panel === "options"}
           onClick={() => toggle("options")}
         >
-          Settings
+          <Settings aria-hidden="true" /><span>Settings</span>
         </Button>
       </div>
       <div
@@ -250,21 +258,6 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
-            {panel === "options" && !mock && (
-              <Select
-                label="Model"
-                value={props.model}
-                disabled={busy}
-                items={Object.fromEntries(
-                  props.models.map((m) => [
-                    m.id,
-                    (m.id === DEFAULT_MODEL_ID ? "Tempo AI" : m.label) +
-                      (m.byok ? " · your key" : ""),
-                  ])
-                )}
-                onChange={(e) => props.onModel(e.target.value)}
-              />
-            )}
             {panel === "add" && (
               <div className="stack">
                 {!mock && (
@@ -306,8 +299,10 @@ export function CoachThread({
                       <span>
                         {[
                           turn.sources?.length ? "Used sources" : "",
-                          turn.meta && effort[turn.meta.intensity],
-                          turn.meta?.byok && "your key",
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
                         ].filter(Boolean).join(" · ")}
                       </span>
                       {turn.sources?.length ? <SourceChips sources={turn.sources} /> : null}

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
+import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
@@ -10,6 +10,8 @@ import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Field, Loading, To, useFlow } from "./ui";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
+
+type Proposal = CardData & { answeredBy?: string };
 
 export type CaptureDraft = {
   text: string;
@@ -297,6 +299,7 @@ function Cards({
             </div>
             {p.status === "pending" && notes[p.id] && <p>{notes[p.id]}</p>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
             <ReplyHelp text={p.why} quoted />
           </li>
         ))}
@@ -326,6 +329,7 @@ function FromBefore({
             {notes[p.id] && <p>{notes[p.id]}</p>}
             {dayWords(p, day) && <small>{dayWords(p, day)}</small>}
             <ProposalCard proposal={p} area="capture" onChange={change} />
+            {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
             <ReplyHelp text={p.why} quoted />
           </li>
         ))}
@@ -379,7 +383,7 @@ export function Capture() {
   }
   const [modelFailed, setModelFailed] = useState(false);
   const [sorting, setSorting] = useState(false);
-  const [sorted, setSorted] = useState<{ ids: string[]; later: string[] }>();
+  const [sorted, setSorted] = useState<{ ids: string[]; later: string[]; answeredBy?: string }>();
   const [result, setResult] = useState<string[] | null>(null);
   const [hold, setHold] = useState(false);
   const [pins, setPins] = useState<Record<string, CardPlace>>({});
@@ -478,7 +482,7 @@ export function Capture() {
     setSorting(true);
     setSorted(undefined);
     try {
-      const out = await callFlow<Found & { later: string[]; help?: string; modelFailed?: boolean }>("capture", "split", {
+      const out = await callFlow<Found & { later: string[]; answeredBy?: string; help?: string; modelFailed?: boolean }>("capture", "split", {
         text,
         timeZone: cal.timeZone,
       });
@@ -495,7 +499,7 @@ export function Capture() {
       add(out, entryStart);
       const ids = out.proposals.map((p) => p.id);
       setResult(ids);
-      setSorted({ ids, later: out.later });
+      setSorted({ ids, later: out.later, answeredBy: out.answeredBy });
     } catch (error) {
       setModelFailed(true);
       run(() => Promise.reject(error));
@@ -589,6 +593,7 @@ export function Capture() {
           {!showHelp && staleNote && <output>{staleSort}</output>}
           {sorting && <Loading rows={2}>Reading your words. This can take a minute.</Loading>}
           <output>{sorted && sortedWords(sorted.ids, cards)}</output>
+          {sorted?.answeredBy && !cards.some(p => sorted.ids.includes(p.id) && p.answeredBy) && <output className="answer-label">{sorted.answeredBy}</output>}
           {!!sorted?.later.length && (
             <div>
               <h2>Left as it is</h2>
@@ -641,6 +646,7 @@ export function Capture() {
               {decided.map((p) => (
                 <div key={p.id}>
                   <ProposalCard proposal={p} area="capture" onChange={change} />
+                  {p.answeredBy && <div className="answer-label">{p.answeredBy}</div>}
                   <ReplyHelp text={p.why} quoted />
                 </div>
               ))}

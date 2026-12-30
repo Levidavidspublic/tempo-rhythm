@@ -22,6 +22,7 @@ export type AiKeyRow = {
 };
 
 export const PROVIDER_IDS = [
+  "deepseek",
   "deepinfra",
   "together",
   "openai",

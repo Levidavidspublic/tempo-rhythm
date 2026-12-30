@@ -3,7 +3,7 @@ import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { HelpFirst, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
+import { HelpFirst, JobSources, JobTeam, TeamForm, type TeamJob } from "./JobTeam";
 import { ProposalCard } from "./ProposalCard";
 import { Area, Button, Empty, Field, Form, Loading, Problem, useFlow } from "./ui";
 
@@ -272,6 +272,9 @@ function JobList() {
                     </div>
                   )}
                   {status === "running" && <Button onClick={() => act("stop")}>Stop</Button>}
+                  {status === "paused" && job.pauseReason?.startsWith("Your key: ") && (
+                    <Button onClick={() => act("resume_tempo")}>Use Tempo this time</Button>
+                  )}
                   {(status === "stopped" || status === "paused") && (
                     <Button onClick={() => act("resume")}>
                       {job.deferred ? "Review plan" : "Resume"}
@@ -286,6 +289,7 @@ function JobList() {
                       </div>
                     ))}
                   {status === "done" && <JobSteps plan={plan} completed={completed} status={status} />}
+                  <JobSources answers={job.answers} />
                 </section>
               );
             })}

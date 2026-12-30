@@ -2,6 +2,7 @@
 // Every op calls `chatWithBudget`, never `chat` directly:
 // built-in calls are refused above TEMPO_AI_DAILY_BUDGET_USD (default 5),
 // BYOK calls are recorded at cost 0 and never blocked.
+import { answerRequest, KeyFailure, sourceOf } from "./job-provider";
 import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
@@ -207,6 +208,13 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   const receipt = await allowed(given.userId, options.ledger.readReceipt).catch(() => null);
   if (receipt === null) throw new ProviderError("unavailable");
   if (!receipt) throw new NoticeRequired();
+  const deps = options.deps ?? liveEnvDeps();
+  const pick = !isFakeMode(deps.env) && deps.select ? await deps.select(given.userId, given.intensity) : undefined;
+  if (pick?.model || pick?.intensity) {
+    const original = given;
+    given = { ...original, model: pick.model, intensity: pick.intensity ?? original.intensity,
+      get messages() { return original.messages; } };
+  }
   // Read the caller's current messages each time. Reuse this call's filtered
   // snapshot only while the messages are unchanged, including across awaits.
   let snapshot: ChatInput["messages"] = [];
@@ -224,7 +232,6 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
       return filtered;
     },
   };
-  const deps = options.deps ?? liveEnvDeps();
   const app = options.app ?? "tempo";
   const model = input.model ?? deps.env.TEMPO_DEFAULT_MODEL ?? "fake";
   if (isFakeMode(deps.env)) {
@@ -239,7 +246,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     if (recorded && !recorded.ok) throw new BudgetError();
     return unmarked(await chat(withRule(input), deps));
   }
-  const own = deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
+  const own = pick ? pick.endpoint ?? null : deps.resolveUserEndpoint ? await deps.resolveUserEndpoint(input.userId, model) : null;
   const most = estimateUsd(input, model);
   const paid = own ? null : payFirst(deps, options.ledger, input.userId, app, most);
   let out: ChatOutput;
@@ -247,6 +254,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
     // The own key is resolved once, so the guard and the call agree on it.
     out = await chat(withRule(input), { ...deps, resolveUserEndpoint: async () => own, ...(paid && { fetch: paid.send }) });
   } catch (error) {
+    if (pick?.endpoint && !input.signal?.aborted) throw new KeyFailure(error);
     if (paid?.state.refused) throw paid.state.refused;
     throw error;
   }
@@ -272,5 +280,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
   if (mark) throw mark;
   // Half a JSON is no answer, also when it can be read. It was paid for all the same.
   if (out.cut && input.json) throw new ProviderError("bad_response");
+  const request = answerRequest.getStore();
+  if (request) request.source = sourceOf(out, input.intensity);
   return out;
 }

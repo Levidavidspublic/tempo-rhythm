@@ -6,6 +6,7 @@ import { dialMessage, readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { conversationDose, conversationRoute } from "../../../ai/crisis";
 import { markedAnswer, medicineFree } from "../../../ai/dose";
+import { KeyFailure } from "../../../ai/job-provider";
 import { MarkError } from "../../../ai/dose-lines";
 import { withFakePlan, withFakeStep } from "../../../ai/fakes/self";
 import { type ChatMessage, isFakeMode, ProviderError } from "../../../ai/provider";
@@ -105,7 +106,7 @@ async function askPlan(db: Rpc, userId: string, messages: ChatMessage[], brief: 
   try {
     const call = chatWithBudget(
       { userId, intensity: brief ? "fast" : "think", json: true, maxTokens: PLAN_TOKENS, messages, signal },
-      { ledger: rpcLedger(db), deps: liveProvider(db, process.env), marked }
+      { ledger: rpcLedger(db), deps: liveProvider(db, process.env, "plans"), marked }
     );
     return (await Promise.race([stop, call])).text;
   } catch (error) {
@@ -199,6 +200,7 @@ export const self: AreaHandler = async ({ u, op, input, db }) => {
         return await planDay(db, u, input);
       } catch (error) {
         if (error instanceof MarkError) return { own: markedAnswer(error.code, String(input.text ?? "")) };
+        if (error instanceof KeyFailure) throw error;
         const code = reason(error);
         return fail(code === "validation" ? code : "unavailable");
       }

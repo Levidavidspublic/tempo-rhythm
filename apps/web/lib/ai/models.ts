@@ -18,7 +18,8 @@ export type ModelOption = {
 };
 
 /** What each answer carries for its small label: model · intensity · "your key". */
-export type AnswerMeta = { model: string; intensity: Intensity; byok: boolean };
+export type AnswerKey = { id: string; version?: number; label: string };
+export type AnswerMeta = { key?: AnswerKey; model: string; intensity: Intensity; byok: boolean; provider?: string };
 
 export function isIntensity(v: unknown): v is Intensity {
   return v === "fast" || v === "think" || v === "super";
@@ -69,6 +70,6 @@ export function answerLabel(meta: AnswerMeta, words: LabelWords): string {
   const model =
     meta.model === DEFAULT_MODEL_ID || !meta.model ? words.defaultModel : shortModel(meta.model);
   const parts = [model, words[meta.intensity]];
-  if (meta.byok) parts.push(words.yourKey);
+  if (meta.byok) parts.push(meta.key?.label || words.yourKey);
   return parts.join(" · ");
 }

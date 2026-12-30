@@ -145,6 +145,7 @@ function jobsDb(got: { sent: string }, zone: ZoneRow = { saved: true, timeZone: 
   return async (name, args) => {
     if (name === "flow_reach" && (args.op === "zone" || args.op === "seen")) return zone;
     if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
+    if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
     if (name === "ai_budget") return { ok: true };
     if (name === "source_context") return { hits: [] };
     return {};
@@ -246,6 +247,7 @@ describe.serial("every coach call sends the line", () => {
           input: { text: "the report", timeZone: "Asia/Jerusalem" },
           db: async (name, args) => {
             if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
+            if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
             if (name === "ai_budget") return { ok: true };
             return chatDb({ saved: true, timeZone: "Asia/Jerusalem" })(name, args);
           },
@@ -454,6 +456,7 @@ function zoneDb(zone: ZoneRow | ((u: string) => ZoneRow), extra?: (name: string,
     if (name === "chat_thread" && args.op === "save") return { id: "20000000-0000-4000-8000-000000000001" };
     if (name === "source_context") return { hits: [] };
     if (name === "ai_budget" && args.op === "reserve") return { ok: true, hold: "h" };
+    if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
     if (name === "ai_budget") return { ok: true };
     return {};
   };
@@ -930,6 +933,7 @@ describe.serial("work in the background", () => {
       if (name === "flow_jobs" && args.op === "_claim")
         return { work: [{ ...work, results, timeZone: seen ?? "UTC", zoneKnown: seen !== null }] };
       if (name === "flow_jobs" && args.op === "_save") results = [...results, String(a.result)];
+      if (name === "answer_settings" && (args.op === "list" || args.op === "claim_choice")) return { choices: {}, fresh: [] };
       if (name === "ai_budget") return { ok: true, hold: "h" };
       if (name === "source_context") return { hits: [] };
       return {};

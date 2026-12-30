@@ -9,6 +9,7 @@ export type Preset = { id: string; name: string; baseUrl: string };
 
 /** Presets with their OpenAI-compatible base URLs. "custom" takes the user's own https URL. */
 export const PRESETS: readonly Preset[] = [
+  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com" },
   { id: "deepinfra", name: "DeepInfra", baseUrl: "https://api.deepinfra.com/v1/openai" },
   { id: "together", name: "Together", baseUrl: "https://api.together.xyz/v1" },
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1" },
@@ -170,7 +171,14 @@ export async function checkAddress(baseUrl: string, resolve: Resolver = resolveH
   const host = new URL(checkBaseUrl(baseUrl)).hostname;
   let addresses: string[];
   try {
-    addresses = await resolve(host);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      addresses = await Promise.race([resolve(host), new Promise<string[]>((done) => {
+        timer = setTimeout(() => done([]), 3000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     return false;
   }
@@ -275,7 +283,7 @@ export function parseModels(input: unknown): string[] {
   return out;
 }
 
-export type StoredKey = { id: string; provider: string; base_url: string; models: string[]; sealed: string | null };
+export type StoredKey = { label?: string; id: string; provider: string; base_url: string; models: string[]; sealed: string | null };
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
@@ -296,7 +304,8 @@ export function userEndpointResolver(
     const k = out.key as StoredKey | null | undefined;
     if (!k?.sealed) return null;
     const apiKey = await open(await serverKey(env), userId, k.id, k.sealed);
-    const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true };
+    const endpoint = { provider: k.provider, baseUrl: k.base_url, apiKey, byok: true,
+      key: { id: k.id, label: k.label ?? "" } };
     if (k.provider !== "custom") return endpoint;
     // Refused: the answer fails. It never moves to Tempo's own key without a word.
     const address = await checkAddress(k.base_url, resolve);
@@ -310,7 +319,7 @@ export type TestResult = { ok: true } | { ok: false; reason: TestReason };
 
 const MOST = 64_000;
 /** The whole answer, or null when it is longer than a one-word answer can be. */
-async function whole(res: Response): Promise<string | null> {
+export async function whole(res: Response, limit = MOST): Promise<string | null> {
   const reader = res.body?.getReader();
   if (!reader) return "";
   const decoder = new TextDecoder();
@@ -319,13 +328,13 @@ async function whole(res: Response): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
     text += decoder.decode(value, { stream: true });
-    if (text.length > MOST) break;
+    if (text.length > limit) break;
   }
   await reader.cancel().catch(() => {});
   return null;
 }
 
-function reasonFor(status: number, text: string): TestReason {
+export function reasonFor(status: number, text: string): TestReason {
   if (status === 401) return "auth";
   // xAI and Google answer 400 to a wrong key.
   if (status === 400 && /api[ _-]?key|credential|unauthenticated/i.test(text)) return "auth";
@@ -378,7 +387,7 @@ export async function testEndpoint(
     const res = await send(`${ep.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${ep.apiKey}` },
-      body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], max_tokens: 1 }),
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], [ep.provider === "openai" ? "max_completion_tokens" : "max_tokens"]: 1 }),
       signal: ctrl.signal,
       redirect: "error",
       cache: "no-store",
@@ -389,5 +398,30 @@ export async function testEndpoint(
     return { ok: false, reason: "unreachable" };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Discover only public model identifiers. Never relay response bodies or redirects. */
+export async function discover(base: string, secret: string, resolve?: Resolver, stub?: Send) {
+  const address = await checkAddress(base, resolve);
+  if (!address) return { reason: "unreachable" };
+  try {
+    const response = await (stub ?? sendTo(address))(base + "/models", {
+      method: "GET", headers: { authorization: "Bearer " + secret },
+      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(6000),
+    });
+    const data = await whole(response, 512_000);
+    if (!response.ok) return { reason: reasonFor(response.status, data ?? "") };
+    const list = JSON.parse(data ?? "{}")?.data;
+    if (!Array.isArray(list)) return { reason: "address" };
+    const models = new Set<string>();
+    for (const item of list) {
+      const id = item?.id;
+      if (typeof id === "string" && /^[a-z0-9][a-z0-9_.:/@+-]{0,199}$/i.test(id) && !id.includes(secret)) models.add(id);
+      if (models.size === 50) break;
+    }
+    return models.size ? { models: [...models] } : { reason: "unclear" };
+  } catch {
+    return { reason: "unreachable" };
   }
 }

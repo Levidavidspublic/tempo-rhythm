@@ -39,6 +39,7 @@ export const en = {
   "aik.err.full": "You have 20 keys. Remove one first.",
   "aik.err.stale": "This key was changed somewhere else. Here it is as it is now.",
   "aik.err.generic": "That didn't work. Try again in a moment.",
+  "aik.provider.deepseek": "DeepSeek",
   "aik.provider.deepinfra": "DeepInfra",
   "aik.provider.together": "Together",
   "aik.provider.openai": "OpenAI",
