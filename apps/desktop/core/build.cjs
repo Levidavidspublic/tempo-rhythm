@@ -8,11 +8,13 @@ try {
   const site = buildOrigin(process.env.TEMPO_DESKTOP_SERVER);
   const host = new URL(site).hostname.replace(/\.+$/, "");
   const release = process.env.TEMPO_DESKTOP_RELEASE === "1" && process.env.TEMPO_DESKTOP_TEST_BUILD !== "1";
-  if (!release && (host === "tempoflow.dev" || host === "www.tempoflow.dev")) {
+  const regularSite = host === "tempoflow.dev" || host === "www.tempoflow.dev";
+  if (!release && regularSite) {
     throw new Error("Set TEMPO_DESKTOP_SERVER to a separate server address for a desktop test build.");
   }
   writeFileSync("dist/core/site.json", JSON.stringify(site));
   writeFileSync("dist/core/change-server.json", JSON.stringify(process.env.TEMPO_DESKTOP_CHANGE_SERVER === "1"));
+  if (regularSite) console.log(`This release build opens the regular site ${site}.`);
 } catch (error) {
   // electron-builder requires the compiled package entry even when run by hand.
   rmSync("dist/core/boot.js", { force: true });

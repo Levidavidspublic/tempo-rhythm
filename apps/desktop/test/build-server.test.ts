@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { aboutDetail, aboutText, readBuildServer } from "../core/build-server";
 import { webVersionFromHealth } from "../core/urls";
@@ -71,4 +71,17 @@ test("test packages require an explicit non-production address before writing th
     expect(build("https://test.tempoflow.dev", testBuild)).toMatchObject({ status: 0, entry: true, site: "https://test.tempoflow.dev" });
   }
   expect(build("http://localhost:3691/")).toMatchObject({ status: 0, entry: true, site: "http://localhost:3691" });
+});
+
+test("a release build announces the regular site and documents the one-build setting", () => {
+  const cwd = mkdtempSync(join(root, "release-"));
+  mkdirSync(join(cwd, "dist/core"), { recursive: true });
+  const result = spawnSync(process.execPath, [join(import.meta.dir, "../core/build.cjs")], {
+    cwd, encoding: "utf8", env: { TEMPO_DESKTOP_RELEASE: "1" },
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain("opens the regular site https://www.tempoflow.dev");
+  const readme = readFileSync(join(import.meta.dir, "../README.md"), "utf8");
+  for (const phrase of ["TEMPO_DESKTOP_RELEASE=1", "shell profile", ".env", "without an address stops"])
+    expect(readme).toContain(phrase);
 });
