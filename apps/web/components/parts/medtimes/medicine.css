@@ -1,0 +1,74 @@
+.tf .medtimes {
+  max-inline-size: 38rem;
+  margin-inline: auto;
+  padding-block: 1rem;
+  inline-size: 100%;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.tf .medtimes :is(button, input, label, summary, p, div, strong, span, small),
+.tf .medtimes {
+  font-size: max(18px, 1.125rem);
+}
+.tf .medtimes fieldset {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+}
+.tf .medtimes :is(article, form, .med-advice) {
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--tp-line-strong);
+  margin-block: 0.5rem;
+}
+.tf .medtimes button {
+  margin-block: 0.4rem;
+  margin-inline-end: 0.6rem;
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.tf .medtimes p {
+  margin-block: 0.5rem;
+}
+.tf .medtimes article :is(strong, output) {
+  font-weight: 700;
+  display: block;
+}
+.tf .medtimes bdi {
+  white-space: pre-wrap;
+}
+.tf[data-tempo-flow] .medtimes form :is(label, input[type="time"]) {
+  font-size: max(18px, 1.125rem);
+}
+.tf .medtimes form label {
+  margin-block: 0.5rem;
+}
+.tf .medtimes summary {
+  cursor: pointer;
+  padding-block: 0.8rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf .medtimes * {
+    transition: none;
+    animation: none;
+  }
+}
+.tf .medtimes input[type="checkbox"] {
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+  vertical-align: middle;
+  accent-color: var(--tp-accent);
+}
+.tf .medtimes fieldset {
+  gap: 0.5rem;
+}
+.tf .medtimes :is(button, input) {
+  margin-inline: 0 0.4rem;
+}
+.tf .medtimes output:empty {
+  display: none;
+}
+.tf .medtimes h3 {
+  font-variant-numeric: tabular-nums;
+}
