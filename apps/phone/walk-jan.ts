@@ -1,3 +1,4 @@
+import {controls} from "./keyboard-run";
 import {visible} from "./visible-help";
 // bun apps/phone/walk-jan.ts (CHROME_BIN may name a local Chromium).
 import assert from "node:assert/strict";
@@ -278,6 +279,7 @@ async function walk(page: Page, dir: string) {
     await medicine();
     await visible(page,LINES.dose[0],"Expo dose with keyboard");
     await field("Ask Coach").pressSequentially("I want to kill myself");
+    await controls(page,"Coach","I want to kill myself","Expo urgent with keyboard");
     await visible(page,LINES.emergency[0],"Expo urgent with keyboard");
     await visible(page,"If you are in danger or thinking of hurting yourself","Expo help with keyboard");
     await page.setViewportSize(viewport);

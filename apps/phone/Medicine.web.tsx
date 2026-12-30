@@ -26,6 +26,7 @@ export function Medicine({
 						key={part}
 						href={"tel:" + part}
 						style={{
+							fontSize: 20,
 							display: compact ? "inline" : "inline-flex",
 							alignItems: "center",
 							justifyContent: "center",

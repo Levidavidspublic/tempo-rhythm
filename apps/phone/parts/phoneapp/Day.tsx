@@ -1,5 +1,11 @@
 import { pendingSave } from "../../pending";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { FixedHelp, safetyFor } from "../../Safety";
 import {
 	KeyboardAvoidingView,
@@ -148,7 +154,10 @@ export function Day({
 		() => scroll.current?.scrollTo({ y: 0, animated: false }),
 		[],
 	);
+	const [editing, setEditing] = useState(false);
+	const [roomForLinks, setRoomForLinks] = useState(false);
 	function go(next: Page) {
+		setEditing(false);
 		dismiss(false);
 		setPage(next);
 		selectTask(undefined);
@@ -167,6 +176,7 @@ export function Day({
 		}
 	}
 	function change(text: string) {
+		if (pinned) setEditing(true);
 		dismiss(false);
 		gate.reset();
 		if (page === "Capture" || page === "Coach")
@@ -565,10 +575,31 @@ export function Day({
 		page === "Coach" ? "coach" : page === "Capture" ? "capture" : null;
 	const pinned =
 		mode && help === undefined && !dismissed ? safetyFor(compose, mode) : null;
-	return (
-		<KeyboardAvoidingView
-			style={[{ flex: 1 }, viewport]}
-			behavior={Platform.OS === "ios" ? "padding" : undefined}
+	// Keep the same input mounted while the alert changes the space below it.
+	const compact = !!pinned || !!(mode && editing && help === undefined);
+	const previous = useRef<
+		{ draft: string; line?: string; urgent?: boolean } | undefined
+	>(undefined);
+	useLayoutEffect(() => {
+		const last = previous.current;
+		const line = pinned?.line,
+			urgent = pinned?.urgent;
+		previous.current = compact ? { draft, line, urgent } : undefined;
+		if (
+			compact &&
+			(!last ||
+				last.draft !== draft ||
+				last.line !== line ||
+				last.urgent !== urgent)
+		)
+			top();
+	}, [compact, top, draft, pinned?.line, pinned?.urgent]);
+	const content = (
+		<View
+			style={{ flex: 1 }}
+			onLayout={({ nativeEvent }) =>
+				setRoomForLinks(nativeEvent.layout.height >= 340)
+			}
 		>
 			{!pinned && header}
 			{pinned && (
@@ -581,7 +612,7 @@ export function Day({
 					}}
 					keyboardShouldPersistTaps="handled"
 				>
-					<FixedHelp help={pinned} />
+					<FixedHelp help={pinned} roomForLinks={roomForLinks} />
 				</ScrollView>
 			)}
 			<ScrollView
@@ -591,7 +622,7 @@ export function Day({
 				contentContainerStyle={[
 					s.frame,
 					s.stack,
-					pinned && { paddingTop: 0, paddingHorizontal: 8 },
+					compact && { paddingTop: 0, paddingHorizontal: 8 },
 				]}
 			>
 				{help !== undefined ? (
@@ -599,7 +630,7 @@ export function Day({
 				) : (
 					<>
 						{page === "Today" && <Print />}
-						{!pinned && (
+						{!compact && (
 							<Text accessibilityRole="header" style={s.title}>
 								{page}
 							</Text>
@@ -611,6 +642,7 @@ export function Day({
 								change={change}
 								working={working}
 								pinned={!!pinned}
+								compact={compact}
 								onSend={() => dismiss(false)}
 							/>
 						)}
@@ -1028,6 +1060,14 @@ export function Day({
 				{pinned && navigation}
 			</ScrollView>
 			{!pinned && navigation}
+		</View>
+	);
+	return (
+		<KeyboardAvoidingView
+			style={[{ flex: 1 }, viewport]}
+			behavior={Platform.OS === "ios" ? "padding" : undefined}
+		>
+			{content}
 		</KeyboardAvoidingView>
 	);
 }

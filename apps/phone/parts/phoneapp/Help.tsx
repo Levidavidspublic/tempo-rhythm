@@ -1,4 +1,4 @@
-import { Text } from "react-native";
+import { Pressable, Text } from "react-native";
 import { useStyles } from "./Paper";
 import { Medicine } from "../../Medicine";
 import { Linking, View } from "react-native";
@@ -23,6 +23,7 @@ export function Help({
 					style={[
 						s.text,
 						{
+							fontSize: 20,
 							writingDirection: i ? "rtl" : "ltr",
 							textAlign: i ? "right" : "left",
 						},
@@ -33,8 +34,13 @@ export function Help({
 			))}
 			<Emergency />
 			<Medicine announce={false} />
-			<Words>{LINES.dose[0]}</Words>
-			<Text style={[s.text, { writingDirection: "rtl", textAlign: "right" }]}>
+			<Text style={[s.text, { fontSize: 20 }]}>{LINES.dose[0]}</Text>
+			<Text
+				style={[
+					s.text,
+					{ fontSize: 20, writingDirection: "rtl", textAlign: "right" },
+				]}
+			>
 				{LINES.dose[1]}
 			</Text>
 			{hint && <Words>{hint}</Words>}
@@ -44,25 +50,55 @@ export function Help({
 }
 
 // The web panel's static paragraphs are JSX. The parity test checks the rendered words.
-export function Emergency({ compact = false }: { compact?: boolean }) {
+export function Emergency({
+	compact = false,
+	roomForLinks = !compact,
+}: {
+	compact?: boolean;
+	roomForLinks?: boolean;
+}) {
 	const s = useStyles();
 	const style = [s.text, compact && { lineHeight: 22 }];
+	const numberStyle = {
+		fontSize: 20,
+		lineHeight: 22,
+		textDecorationLine: "underline",
+	} as const;
 	const [failed, setFailed] = useState(false);
 	const dial = (number: string) =>
 		Linking.openURL("tel:" + number).catch(() => setFailed(true));
+	function link(number: "101" | "1201") {
+		const press = () => dial(number);
+		if (!roomForLinks)
+			return (
+				<Text accessibilityRole="link" style={numberStyle} onPress={press}>
+					{number}
+				</Text>
+			);
+		return (
+			<Pressable
+				accessibilityRole="link"
+				accessibilityLabel={number}
+				onPress={press}
+				style={{
+					minWidth: 44,
+					minHeight: 44,
+					alignItems: "center",
+					justifyContent: "center",
+				}}
+			>
+				<Text style={[s.text, numberStyle]}>{number}</Text>
+			</Pressable>
+		);
+	}
 	return (
-		<View accessibilityRole="alert" style={{ gap: compact ? 0 : 12 }}>
-			<Text style={style}>Help is available</Text>
+		<View accessibilityRole="alert" style={{ gap: compact ? 2 : 12 }}>
+			<Text style={[style, { fontSize: 22, lineHeight: 24 }]}>
+				Help is available
+			</Text>
 			<Text style={style}>
-				In Israel, call{" "}
-				<Text accessibilityRole="link" onPress={() => dial("101")}>
-					101
-				</Text>{" "}
-				for an emergency or{" "}
-				<Text accessibilityRole="link" onPress={() => dial("1201")}>
-					1201
-				</Text>{" "}
-				for emotional support.
+				In Israel, call {link("101")} for an emergency or {link("1201")} for
+				emotional support.
 			</Text>
 			<Text style={style}>
 				If you are in danger or thinking of hurting yourself, contact your local

@@ -15,11 +15,13 @@ export function Compose({
 	change,
 	working,
 	pinned,
+	compact,
 	onSend,
 }: {
 	session: Session;
 	working: boolean;
 	pinned?: boolean;
+	compact?: boolean;
 	onSend?: () => void;
 	mode: "capture" | "coach";
 	change: (value: string) => void;
@@ -107,13 +109,13 @@ export function Compose({
 				flexShrink: 1,
 				minWidth: 0,
 				backgroundColor: c.paper,
-				padding: pinned ? 0 : 22,
+				padding: compact ? 0 : 22,
 				borderRadius: 16,
 			}}
 		>
 			{!pinned && help && <FixedHelp help={help} />}
-			{fixed && reply}
-			{!pinned && (
+
+			{!compact && (
 				<>
 					<View style={{ ...actions, justifyContent: "space-between" }}>
 						<Text
@@ -137,16 +139,22 @@ export function Compose({
 			)}
 			<View
 				style={{
-					flexDirection: pinned ? "row" : "column",
-					alignItems: pinned ? "center" : "stretch",
+					flexDirection: compact ? "row" : "column",
+					alignItems: compact ? "center" : "stretch",
 					gap: 6,
 				}}
 			>
-				<View style={pinned ? { flex: 1 } : undefined}>
-					<Words compact={pinned} label={label} value={value} change={change} />
+				<View style={compact ? { flex: 1 } : undefined}>
+					<Words
+						compact={compact}
+						label={label}
+						value={value}
+						change={change}
+					/>
 				</View>
-				{pinned && send}
+				{compact && send}
 			</View>
+			{fixed && reply}
 			{notice && <Notice session={session} busy={busy} />}
 			<View style={{ ...actions, justifyContent: "space-between" }}>
 				{capture ? (
@@ -158,7 +166,7 @@ export function Compose({
 						press={() => session.write(mode, "What is on my list?")}
 					/>
 				)}
-				{!pinned && send}
+				{!compact && send}
 			</View>
 			{!!answer && (
 				<View accessibilityLiveRegion="polite" style={{ gap: 6 }}>

@@ -1,4 +1,4 @@
-export { AnswerText } from "@/components/coach-crisis/Help";
+import { AnswerText as WebAnswer } from "@/components/coach-crisis/Help";
 import "./web.css";
 import { Textarea } from "@/components/ui/textarea";
 import { useColorScheme } from "react-native";
@@ -34,4 +34,11 @@ export function Row({ task, press, disabled }: RowProps) {
 
 export function Words({ label, value, change, compact }: WordsProps) {
   return <Textarea style={compact?{height:48,minHeight:48,width:"100%",boxSizing:"border-box"}:undefined} dir="auto" aria-label={label} value={value} onChange={event => change(event.target.value)} />;
+}
+
+export function AnswerText({text,compact}:{text:string;compact?:boolean}){
+  return compact ? <>
+    <style>{".fixed-answer a{display:inline!important;line-height:22px}"}</style>
+    <span className="fixed-answer"><WebAnswer text={text}/></span>
+  </> : <WebAnswer text={text}/>;
 }

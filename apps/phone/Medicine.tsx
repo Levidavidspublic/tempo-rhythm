@@ -24,7 +24,11 @@ export function Medicine({
 					<Text
 						key={part}
 						accessibilityRole="link"
-						style={{ textDecorationLine: "underline" }}
+						style={{
+							fontSize: 20,
+							lineHeight: 22,
+							textDecorationLine: "underline",
+						}}
 						onPress={() => void Linking.openURL("tel:" + part).catch(() => {})}
 					>
 						{part}

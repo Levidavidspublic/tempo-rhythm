@@ -11,6 +11,11 @@ import {createFlow} from "../../packages/core";
 import {practice} from "../web/lib/insforge/flow/practice";
 import {createSession} from "./session";
 import {Day} from "./parts/phoneapp/Day";
+import {Help as WebHelp} from "../web/components/coach-crisis/Help";
+const reference=document.body.appendChild(document.createElement("aside"));
+reference.hidden=true;
+reference.style.fontSize="19px";
+createRoot(reference).render(<WebHelp/>);
 const root=createRoot(document.getElementById("root"));
 window.start=async (scenario)=>{
  const {client,account}=practice();

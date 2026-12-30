@@ -3,7 +3,7 @@ import { concern } from "../web/lib/ai/crisis";
 import { doseSentence } from "../web/lib/ai/dose";
 import { AnswerText, usePaper } from "./controls";
 import type { createSession } from "./session";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { emergencyAnswer } from "../web/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "../web/lib/ai/dose";
 import { Emergency } from "./parts/phoneapp/Help";
@@ -48,28 +48,34 @@ export function safetyFor(
 
 export function FixedHelp({
 	help,
+	roomForLinks,
 }: {
+	roomForLinks?: boolean;
 	help: NonNullable<ReturnType<typeof safetyFor>>;
 }) {
 	const c = usePaper();
 	const { line, urgent, medicine } = help;
 	const he = line && /[א-ת]/.test(line);
 	return (
-		<View style={{ paddingHorizontal: 6, paddingVertical: 2 }} accessibilityLiveRegion="polite">
+		<View
+			style={{ paddingHorizontal: 6, paddingVertical: 2, gap: 3 }}
+			accessibilityLiveRegion="polite"
+		>
 			{line && (
 				<Text
 					style={{
 						color: c.ink,
-						fontSize: 17,
-						lineHeight: 21,
+						fontSize: 19,
+						fontFamily: Platform.OS === "web" ? "sans-serif" : undefined,
+						lineHeight: 22,
 						writingDirection: he ? "rtl" : "ltr",
 						textAlign: he ? "right" : "left",
 					}}
 				>
-					<AnswerText text={line} />
+					<AnswerText text={line} compact />
 				</Text>
 			)}
-			{urgent && <Emergency compact />}
+			{urgent && <Emergency compact roomForLinks={roomForLinks} />}
 			{medicine && <Medicine compact />}
 		</View>
 	);

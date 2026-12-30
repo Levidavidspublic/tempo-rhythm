@@ -69,6 +69,124 @@ async function boxes(page: Page, words: string[], context: string) {
 	}, words);
 	if (error) throw Error(context + " " + error);
 }
+
+// Compare rendered runs against the web panel, including its rem-sized links
+// and h3, at the Coach reading size. Fail even if the smaller words still fit.
+async function sizes(page: Page, words: string[]) {
+	const issue = await page.evaluate((words) => {
+		const style = (n: Element) => getComputedStyle(n);
+		const size = (n: Element) => parseFloat(style(n).fontSize);
+		const web = (selector: string) => {
+			const node = document.querySelector("aside " + selector);
+			if (!node) throw Error("Missing web reference " + selector);
+			return size(node);
+		};
+		const body = Math.max(19, web("p")),
+			number = Math.max(20, web("a")),
+			heading = Math.max(22, Math.floor(web("h3")));
+		const nodes = Array.from(document.querySelectorAll("#root *")).reverse();
+		const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
+		for (const word of words) {
+			const node = nodes.find((n) =>
+				normalize(n.textContent ?? "").includes(normalize(word)),
+			);
+			if (!node) return "Missing " + word;
+			const min = word === "Help is available" ? heading : body;
+			if (size(node) < min || !(parseFloat(style(node).lineHeight) >= 22))
+				return (
+					word +
+					" " +
+					style(node).fontSize +
+					"/" +
+					style(node).lineHeight +
+					" expected " +
+					min +
+					"/22"
+				);
+			for (const link of Array.from(node.querySelectorAll("a,[role=link]"))) {
+				const digits = link.firstElementChild ?? link;
+				if (size(digits) < number)
+					return (
+						link.textContent +
+						" " +
+						style(digits).fontSize +
+						" expected " +
+						number
+					);
+			}
+		}
+	}, words);
+	expect(issue).toBeUndefined();
+}
+
+export async function controls(
+	page: Page,
+	mode: string,
+	text: string,
+	context: string,
+) {
+	const issue = await page.evaluate(
+		({ mode, text }) => {
+			const field =
+				document.querySelector<HTMLTextAreaElement>("#root textarea");
+			const send = Array.from(
+				document.querySelectorAll("#root button,#root [role=button]"),
+			).find((n) => n.textContent === (mode === "Coach" ? "Send" : "Review"));
+			if (!field || !send) return "missing controls";
+			if (
+				field !== document.activeElement ||
+				field.value !== text ||
+				field.selectionStart !== text.length ||
+				field.selectionEnd !== text.length
+			)
+				return "lost caret or text";
+			for (const node of [field, send]) {
+				const r = node.getBoundingClientRect();
+				if (
+					!r.width ||
+					!r.height ||
+					r.top < 0 ||
+					r.bottom > innerHeight ||
+					r.left < 0 ||
+					r.right > innerWidth
+				)
+					return "outside " + node.tagName + " " + JSON.stringify(r);
+				for (let p = node.parentElement; p; p = p.parentElement) {
+					const box = p.getBoundingClientRect();
+					if (
+						getComputedStyle(p).overflowY !== "visible" &&
+						(r.top < box.top || r.bottom > box.bottom)
+					)
+						return "clipped " + node.tagName + " " + JSON.stringify(r);
+				}
+				for (const [x, y] of [
+					[r.x + r.width / 2, r.top + 1],
+					[r.x + r.width / 2, r.bottom - 2],
+					[r.left + 2, r.y + r.height / 2],
+					[r.right - 2, r.y + r.height / 2],
+				]) {
+					// Disabled buttons ignore pointer events. Include them in hit testing
+					// without enabling them or changing their geometry.
+					const saved = node.getAttribute("style");
+					if (getComputedStyle(node).pointerEvents === "none")
+						(node as HTMLElement).style.setProperty(
+							"pointer-events",
+							"auto",
+							"important",
+						);
+					const hit = document.elementFromPoint(x, y);
+					if (saved === null) node.removeAttribute("style");
+					else node.setAttribute("style", saved);
+					if (!hit || !node.contains(hit))
+						return "covered " + node.tagName + " " + JSON.stringify(r);
+				}
+			}
+		},
+		{ mode, text },
+	);
+	if (issue) throw Error(context + " " + text + " " + issue);
+}
+
 export async function keyboardGate(
 	page: Page,
 	variant: string,
@@ -86,11 +204,131 @@ export async function keyboardGate(
 	if (gate === "urgent" && variant === "native") {
 		await start("normal");
 		await button("Get help").click();
+		await button("Call 1201 in Israel").click();
+		expect(await page.evaluate(() => Reflect.get(window, "dial"))).toBe(
+			"tel:1201",
+		);
+		for (const name of ["101", "1201"]) {
+			const link = page.getByRole("link", { name, exact: true }).first();
+			const box = await link.boundingBox();
+			expect(box?.width).toBeGreaterThanOrEqual(44);
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+			expect(
+				await link.evaluate(
+					(n) => getComputedStyle(n.firstElementChild ?? n).textDecorationLine,
+				),
+			).toContain("underline");
+			await page.evaluate(() => Reflect.set(window, "dial", null));
+			await link.click();
+			expect(await page.evaluate(() => Reflect.get(window, "dial"))).toBe(
+				"tel:" + name,
+			);
+		}
+		await page.evaluate(() => Reflect.set(window, "dial", null));
+		await page.evaluate(() => Reflect.set(window, "dial", null));
 		await button("Call 101 in Israel").click();
 		expect(await page.evaluate(() => Reflect.get(window, "dial"))).toBe(
 			"tel:101",
 		);
 	}
+	if (gate === "sizes") {
+		await start("normal");
+		await button("Coach").click();
+		const field = page.getByLabel("Ask Coach", { exact: true });
+		await field.fill(examples[0][0]);
+		await button("Send").click();
+		await sizes(page, [LINES.dose[0], MEDICINE_LINES]);
+		await field.fill(examples[4][0]);
+		await sizes(page, [LINES.emergency[0], ...danger]);
+		if (variant === "native") {
+			const link = page
+				.getByRole("alert")
+				.getByRole("link", { name: "101", exact: true });
+			await page.evaluate(() => Reflect.set(window, "dial", null));
+			await link.click();
+			expect(await page.evaluate(() => Reflect.get(window, "dial"))).toBe(
+				"tel:101",
+			);
+		}
+		await button("Get help").click();
+		await sizes(page, [
+			...danger,
+			MEDICINE_LINES,
+			...LINES.dose,
+			...LINES.emergency,
+		]);
+		return;
+	}
+	if (gate === "caret") {
+		for (const mode of ["Coach", "Capture"])
+			for (const running of [false, true]) {
+				await page.setViewportSize({ width: 360, height: 304 });
+				await start("normal");
+				await button(mode).click();
+				const field = page.getByLabel(
+					mode === "Coach" ? "Ask Coach" : "Empty your head",
+					{ exact: true },
+				);
+				if (running) {
+					await field.fill("Plan dinner");
+					await button(mode === "Coach" ? "Send" : "Review").click();
+					await page.waitForFunction(
+						() =>
+							Reflect.get(window, "called") &&
+							!Reflect.get(window, "snapshot").busy,
+					);
+					await field.fill("");
+				}
+				await field.click();
+				for (const text of [
+					"שכחתי לקחת את התרופה",
+					"אני רוצה להתאבד",
+					"קשה לי לנשום",
+					"Cook dinner, then what, I can't breathe",
+					"I want to kill myself",
+					"I missed my pill",
+				]) {
+					await field.pressSequentially(text);
+					if (text === "I missed my pill") {
+						const suffix = " and I want to kill myself";
+						await field.pressSequentially(suffix);
+						await controls(page, mode, text + suffix, "changed help");
+						await boxes(page, [LINES.emergency[0], ...danger], "changed help");
+						await field.press("Control+a");
+						await field.pressSequentially(text);
+					}
+					for (const erase of [false, true]) {
+						if (erase) {
+							await field.press("Control+a");
+							await field.press("Backspace");
+						}
+						for (const [width, height] of [
+							[360, 640],
+							[390, 844],
+						])
+							for (const k of [336, 300, 260, 220, 0]) {
+								await page.setViewportSize({ width, height: height - k });
+								const where = [mode, running, width, k, erase].join(" ");
+								await controls(page, mode, erase ? "" : text, where);
+								if (!erase)
+									await boxes(
+										page,
+										text === examples[4][0] || text === examples[4][1]
+											? [
+													LINES.emergency[text === examples[4][0] ? 0 : 1],
+													...danger,
+												]
+											: [MEDICINE_LINES],
+										where,
+									);
+							}
+						await page.setViewportSize({ width: 360, height: 304 });
+					}
+				}
+			}
+		return;
+	}
+
 	let checks = 0;
 	for (const mode of ["Coach", "Capture"]) {
 		if (gate === "urgent" && mode === "Capture") continue;
@@ -140,6 +378,8 @@ export async function keyboardGate(
 									width,
 									height: height - keyboard,
 								});
+								if (stage === "typing")
+									await controls(page, mode, text, context);
 								await boxes(
 									page,
 									words,

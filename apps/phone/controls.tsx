@@ -54,9 +54,9 @@ export function Words({ label, value, change, compact }: WordsProps) {
       borderRadius: 10, borderWidth: 1, borderColor: c.lineControl }} />;
 }
 
-export function AnswerText({ text }: { text: string }) {
+export function AnswerText({ text }: { text: string;compact?:boolean }) {
   return text.split(/(\n)/).map(line => !phoneLine(line) ? line :
     line.split(/\b(101|1201)\b/g).map((part, index) => index % 2 ?
-      <Text key={line + part} accessibilityRole="link" style={{textDecorationLine:"underline"}}
+      <Text key={line + part} accessibilityRole="link" style={{fontSize:20,lineHeight:22,textDecorationLine:"underline"}}
         onPress={() => void Linking.openURL("tel:" + part)}>{part}</Text> : part));
 }
