@@ -1,4 +1,4 @@
-import { Linking, Pressable, Text, TextInput, useColorScheme } from "react-native";
+import { Linking, View, Pressable, Text, TextInput, useColorScheme } from "react-native";
 import { phoneLine } from "../web/lib/ai/crisis";
 import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import type { Task } from "./session";
@@ -11,7 +11,7 @@ export type FieldProps = {
   label: string; name?: boolean; code: boolean; value: string; change: (value: string) => void;
   disabled: boolean; submit: () => void; error: string;
 };
-export type RowProps = { task: Task; press: () => void; disabled: boolean };
+export type RowProps = { open: () => void; task: Task; press: () => void; disabled: boolean };
 
 export function Action({ label, press, disabled, primary }: ActionProps) {
   const c = usePaper();
@@ -34,15 +34,19 @@ export function Field({ label, name, code, value, change, disabled, submit, erro
       borderRadius: 10, paddingHorizontal: 14 }} />;
 }
 
-export function Row({ task, press, disabled }: RowProps) {
+export function Row({ task, press, open, disabled }: RowProps) {
   const c = usePaper();
-  return <Pressable accessibilityRole="checkbox" accessibilityLabel={task.title}
-    accessibilityState={{ checked: task.done, disabled }} disabled={disabled} onPress={press}
-    style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 64 }}>
-    <Text style={{ fontSize: 24, color: c.done }}>{task.done ? "☑" : "☐"}</Text>
-    <Text style={{ flex: 1, fontSize: 18, color: c.ink,
-      textDecorationLine: task.done ? "line-through" : "none" }}>{task.title}</Text>
-  </Pressable>;
+  return <View style={{flexDirection:"row",alignItems:"center"}}>
+    <Pressable accessibilityRole="checkbox" accessibilityLabel={task.title}
+      accessibilityState={{checked:task.done,disabled}} aria-checked={task.done} disabled={disabled} onPress={press}
+      style={{width:48,minHeight:48,alignItems:"center",justifyContent:"center"}}>
+      <Text style={{fontSize:24,color:c.done}}>{task.done?"☑":"☐"}</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={"Open "+task.title}
+      disabled={disabled} onPress={open} style={{flex:1,minHeight:48,justifyContent:"center"}}>
+      <Text style={{fontSize:19,color:c.ink,textDecorationLine:task.done?"line-through":"none"}}>{task.title}</Text>
+    </Pressable>
+  </View>;
 }
 
 export type WordsProps = { compact?: boolean; label: string; value: string; change: (value: string) => void };

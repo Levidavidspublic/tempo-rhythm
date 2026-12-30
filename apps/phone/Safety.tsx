@@ -1,3 +1,4 @@
+import { helpFont } from "./helpFont";
 import { LINES } from "../web/lib/ai/dose-lines";
 import { concern } from "../web/lib/ai/crisis";
 import { doseSentence } from "../web/lib/ai/dose";
@@ -49,7 +50,9 @@ export function safetyFor(
 export function FixedHelp({
 	help,
 	roomForLinks,
+	narrow,
 }: {
+	narrow?: boolean;
 	roomForLinks?: boolean;
 	help: NonNullable<ReturnType<typeof safetyFor>>;
 }) {
@@ -58,7 +61,11 @@ export function FixedHelp({
 	const he = line && /[א-ת]/.test(line);
 	return (
 		<View
-			style={{ paddingHorizontal: 6, paddingVertical: 2, gap: 3 }}
+			style={{
+				paddingHorizontal: narrow ? 2 : 6,
+				paddingVertical: narrow ? 3 : 2,
+				gap: 3,
+			}}
 			accessibilityLiveRegion="polite"
 		>
 			{line && (
@@ -66,7 +73,12 @@ export function FixedHelp({
 					style={{
 						color: c.ink,
 						fontSize: 19,
-						fontFamily: Platform.OS === "web" ? "sans-serif" : undefined,
+						letterSpacing: narrow && he ? -0.9 : undefined,
+						fontFamily: narrow
+							? helpFont
+							: Platform.OS === "web"
+								? "sans-serif"
+								: undefined,
 						lineHeight: 22,
 						writingDirection: he ? "rtl" : "ltr",
 						textAlign: he ? "right" : "left",
@@ -75,7 +87,9 @@ export function FixedHelp({
 					<AnswerText text={line} compact />
 				</Text>
 			)}
-			{urgent && <Emergency compact roomForLinks={roomForLinks} />}
+			{urgent && (
+				<Emergency compact narrow={narrow} roomForLinks={roomForLinks} />
+			)}
 			{medicine && <Medicine compact />}
 		</View>
 	);

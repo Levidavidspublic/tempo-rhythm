@@ -7,7 +7,7 @@
     "version": "0.1.0",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "plugins": ["expo-secure-store"],
+    "plugins": ["expo-secure-store", ["./help-font-plugin.js", { "fonts": ["./assets/OpenSans-CondensedLight.ttf"] }]],
     "ios": {
       "icon": "./assets/icon.png",
       "bundleIdentifier": "dev.tempoflow.phone",

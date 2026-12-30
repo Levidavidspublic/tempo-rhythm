@@ -3,7 +3,7 @@ import "./web.css";
 import { Textarea } from "@/components/ui/textarea";
 import { useColorScheme } from "react-native";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+
 import { Input } from "@/components/ui/input";
 import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import type { ActionProps, FieldProps, RowProps, WordsProps } from "./controls";
@@ -24,12 +24,17 @@ export function Field({ label, name, code, value, change, disabled, submit, erro
     onChange={(event) => change(event.target.value)}
     onKeyDown={(event) => { if (event.key === "Enter") submit(); }} />;
 }
-export function Row({ task, press, disabled }: RowProps) {
-  return <label htmlFor={task.id} className="flex min-h-16 items-center gap-4 py-3">
-    <Checkbox id={task.id} aria-label={task.title} checked={task.done} aria-disabled={disabled}
-      onCheckedChange={() => { if (!disabled) press(); }} />
-    <span dir="auto" className={task.done ? "wrap-anywhere line-through" : "wrap-anywhere"}>{task.title}</span>
-  </label>;
+export function Row({ task, press, open, disabled }: RowProps) {
+  const c = usePaper();
+  return <div style={{display:"flex",alignItems:"center"}}>
+    <label style={{display:"grid",placeItems:"center",minWidth:48,minHeight:48}}>
+      <input type="checkbox" aria-label={task.title} checked={task.done} disabled={disabled}
+        style={{width:24,height:24,accentColor:c.done}} onChange={press} />
+    </label>
+    <button type="button" dir="auto" aria-label={"Open "+task.title} disabled={disabled} onClick={open}
+      style={{flex:1,minWidth:0,minHeight:48,fontSize:19,textAlign:"start",overflowWrap:"anywhere",color:c.ink,
+        textDecoration:task.done?"line-through":"none"}}>{task.title}</button>
+  </div>;
 }
 
 export function Words({ label, value, change, compact }: WordsProps) {

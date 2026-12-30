@@ -1,3 +1,5 @@
+import { useRoom } from "./room";
+import { Row } from "../../controls";
 import { pendingSave } from "../../pending";
 import {
 	useCallback,
@@ -7,14 +9,7 @@ import {
 	useState,
 } from "react";
 import { FixedHelp, safetyFor } from "../../Safety";
-import {
-	KeyboardAvoidingView,
-	Platform,
-	AppState,
-	ScrollView,
-	Text,
-	View,
-} from "react-native";
+import { AppState, ScrollView, Text, View } from "react-native";
 import {
 	useHelpGate,
 	type Warning,
@@ -66,6 +61,7 @@ type Props = {
 	flow: ReturnType<typeof connect>["flow"];
 	lostAccess: () => void;
 	service: ReturnType<typeof workspace>;
+	safeTop?: number;
 	alarms: ReturnType<typeof reminders>;
 	initialTasks: Task[];
 	today: Phone["today"];
@@ -87,6 +83,7 @@ const display = (ms: number) =>
 	});
 
 export function Day({
+	safeTop,
 	service,
 	alarms,
 	initialTasks,
@@ -155,7 +152,9 @@ export function Day({
 		[],
 	);
 	const [editing, setEditing] = useState(false);
-	const [roomForLinks, setRoomForLinks] = useState(false);
+	const room = useRoom(safeTop);
+	const [helpHeight, setHelpHeight] = useState(0);
+	const helpScroll = useRef<ScrollView>(null);
 	function go(next: Page) {
 		setEditing(false);
 		dismiss(false);
@@ -239,12 +238,15 @@ export function Day({
 		}
 		setScheduled(await alarms.list());
 	}
+	function openTask(id: string) {
+		go("Tasks");
+		selectTask(id);
+	}
 	async function openTap(fresh: Daily) {
 		const tapped = await alarms.tap();
 		if (!tapped) return;
 		if (fresh.tasks.some((t) => t._id === tapped)) {
-			go("Tasks");
-			selectTask(tapped);
+			openTask(tapped);
 		} else setMessage("That task is no longer available.");
 	}
 	async function sync(fresh: Daily) {
@@ -410,11 +412,13 @@ export function Day({
 		return rows.length ? (
 			rows.map((task) => (
 				<View key={task._id}>
-					<Button
-						key={task._id}
-						completed={task.status === "done"}
-						checked={task.status === "done"}
-						label={task.title}
+					<Row
+						task={{
+							id: task._id,
+							title: task.title,
+							done: task.status === "done",
+						}}
+						open={() => openTask(task._id)}
 						disabled={busy}
 						press={() =>
 							run(async () => {
@@ -549,28 +553,6 @@ export function Day({
 		</View>
 	);
 
-	// Mobile browsers can pan the visual viewport without resizing the layout viewport.
-	const [viewport, resize] = useState<{ maxHeight: number; top: number }>();
-	useEffect(() => {
-		if (Platform.OS !== "web") return;
-		const v = window.visualViewport;
-		if (!v) return;
-		function measure() {
-			if (v)
-				resize(
-					v.height < window.innerHeight && v.scale === 1
-						? { maxHeight: v.height, top: v.offsetTop }
-						: undefined,
-				);
-		}
-		measure();
-		v.addEventListener("resize", measure);
-		v.addEventListener("scroll", measure);
-		return () => {
-			v.removeEventListener("resize", measure);
-			v.removeEventListener("scroll", measure);
-		};
-	}, []);
 	const mode =
 		page === "Coach" ? "coach" : page === "Capture" ? "capture" : null;
 	const pinned =
@@ -585,6 +567,8 @@ export function Day({
 		const line = pinned?.line,
 			urgent = pinned?.urgent;
 		previous.current = compact ? { draft, line, urgent } : undefined;
+		if (last?.line !== line || last?.urgent !== urgent)
+			helpScroll.current?.scrollTo({ y: 0, animated: false });
 		if (
 			compact &&
 			(!last ||
@@ -595,15 +579,13 @@ export function Day({
 			top();
 	}, [compact, top, draft, pinned?.line, pinned?.urgent]);
 	const content = (
-		<View
-			style={{ flex: 1 }}
-			onLayout={({ nativeEvent }) =>
-				setRoomForLinks(nativeEvent.layout.height >= 340)
-			}
-		>
+		<View testID="phone-room" style={[{ flex: 1 }, room.style]}>
 			{!pinned && header}
 			{pinned && (
 				<ScrollView
+					testID="help-scroll"
+					ref={helpScroll}
+					onContentSizeChange={(_, height) => setHelpHeight(height)}
 					style={{ flexGrow: 0, flexShrink: 1 }}
 					contentContainerStyle={{
 						maxWidth: 640,
@@ -612,7 +594,11 @@ export function Day({
 					}}
 					keyboardShouldPersistTaps="handled"
 				>
-					<FixedHelp help={pinned} roomForLinks={roomForLinks} />
+					<FixedHelp
+						help={pinned}
+						narrow={room.narrow}
+						roomForLinks={room.roomForLinks}
+					/>
 				</ScrollView>
 			)}
 			<ScrollView
@@ -643,6 +629,7 @@ export function Day({
 								working={working}
 								pinned={!!pinned}
 								compact={compact}
+								moreHelp={!!pinned && helpHeight > room.height - 48}
 								onSend={() => dismiss(false)}
 							/>
 						)}
@@ -735,7 +722,15 @@ export function Day({
 									})}
 								</Words>
 								{!data &&
-									now.map((item) => <Words key={item.id}>{item.title}</Words>)}
+									now.map((item) => (
+										<Row
+											key={item.id}
+											task={item}
+											disabled={busy}
+											open={() => openTask(item.id)}
+											press={() => session.tick(item.id)}
+										/>
+									))}
 								{data &&
 									taskList(
 										now.flatMap(
@@ -1063,11 +1058,13 @@ export function Day({
 		</View>
 	);
 	return (
-		<KeyboardAvoidingView
-			style={[{ flex: 1 }, viewport]}
-			behavior={Platform.OS === "ios" ? "padding" : undefined}
+		<View
+			ref={room.frame}
+			collapsable={false}
+			style={{ flex: 1 }}
+			onLayout={room.measure}
 		>
 			{content}
-		</KeyboardAvoidingView>
+		</View>
 	);
 }

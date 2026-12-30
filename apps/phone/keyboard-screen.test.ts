@@ -2,7 +2,17 @@ import { test, expect } from "bun:test";
 
 // Like check-session.mjs, isolate Playwright and its browser lifecycle in Node.
 // Compile the driver with the web's own medicineWords and fixed text.
-for (const gate of ["order", "keyboard", "urgent", "sizes", "caret"])
+for (const gate of [
+	"order",
+	"keyboard",
+	"urgent",
+	"sizes",
+	"caret",
+	"overlay",
+	"short",
+	"tasks",
+	"room",
+])
 	for (const variant of ["native", "browser"]) {
 		test(gate + " gate on " + variant + " phone screens", async () => {
 			const driver = Bun.spawnSync(

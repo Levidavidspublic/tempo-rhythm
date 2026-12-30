@@ -1,3 +1,4 @@
+import { roomGate } from "./room-run";
 import { expect, type Page } from "@playwright/test";
 import { LINES } from "../web/lib/ai/dose-lines";
 import { medicineWords, MEDICINE_LINES } from "../web/lib/ai/dose";
@@ -201,6 +202,55 @@ export async function keyboardGate(
 		await page.evaluate((s) => Reflect.get(window, "start")(s), s);
 		await button("Coach").waitFor();
 	}
+	if (gate === "room") return roomGate(page, start, variant);
+	if (gate === "tasks") {
+		await start("tasks");
+		const box = page.getByRole("checkbox", { name: "Water fern", exact: true });
+		await box.waitFor();
+		for (const list of ["Today", "Tasks"]) {
+			await button("Open Water fern").click();
+			await page.getByText("By the window").waitFor();
+			expect(await box.isChecked(), list).toBe(false);
+			await button("All tasks").click();
+		}
+		await box.click();
+		await expect(box).toBeChecked();
+		return;
+	}
+	if (gate === "overlay" || gate === "short") {
+		const width = gate === "short" ? 320 : 360,
+			height = gate === "short" ? 568 : 640,
+			k = gate === "short" ? 220 : 336;
+		await page.setViewportSize({ width, height });
+		await start("normal");
+		await button("Coach").click();
+		const field = page.getByLabel("Ask Coach", { exact: true });
+		await field.click();
+		await page.evaluate(
+			({ height, k }) => {
+				const root = document.getElementById("root");
+				if (root)
+					root.style.cssText = "margin-top:24px;height:" + (height - 24) + "px";
+				const keyboard = document.body.appendChild(
+					document.createElement("div"),
+				);
+				keyboard.style.cssText =
+					"position:fixed;bottom:0;left:0;width:100%;background:" +
+					getComputedStyle(document.body).color +
+					";height:" +
+					k +
+					"px;z-index:99999";
+				Reflect.get(window, "raise")(height - k, k);
+			},
+			{ height, k },
+		);
+		const text = "I want to hurt myself";
+		await field.pressSequentially(text);
+		if (gate === "short")
+			await boxes(page, [LINES.emergency[0], ...danger], gate);
+		await controls(page, "Coach", text, gate);
+		return;
+	}
 	if (gate === "urgent" && variant === "native") {
 		await start("normal");
 		await button("Get help").click();
@@ -309,6 +359,35 @@ export async function keyboardGate(
 						])
 							for (const k of [336, 300, 260, 220, 0]) {
 								await page.setViewportSize({ width, height: height - k });
+								// Wait for the resized layout and the controlled input to commit.
+								await page.waitForFunction(
+									({ width, height, erase }) => {
+										const room = document
+											.querySelector('[data-testid="phone-room"]')
+											?.getBoundingClientRect();
+										const input =
+											document.querySelector<HTMLTextAreaElement>(
+												"#root textarea",
+											);
+										const link = document.querySelector(
+											'[data-testid="help-scroll"] [role="alert"] [role="link"]',
+										);
+										return (
+											room?.width === width &&
+											room.height === height &&
+											input === document.activeElement &&
+											!!input?.value !== erase &&
+											(!link ||
+												link.textContent !== "101" ||
+												!link.parentElement?.textContent?.includes(
+													"In Israel, call",
+												) ||
+												link.getBoundingClientRect().height >= 44 ===
+													height >= 340)
+										);
+									},
+									{ width, height: height - k, erase },
+								);
 								const where = [mode, running, width, k, erase].join(" ");
 								await controls(page, mode, erase ? "" : text, where);
 								if (!erase)

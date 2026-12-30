@@ -1,6 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Platform, ScrollView, Text, View } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, Text, View } from "react-native";
+import {
+	SafeAreaProvider,
+	SafeAreaView,
+	useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { connect } from "./backend";
 import { createSession } from "./session";
@@ -21,18 +25,9 @@ import { writingStore } from "./vault";
 import { usePaper } from "./controls";
 const storage = (owner: string) => drafts(writingStore, owner);
 const web = process.env.EXPO_PUBLIC_TEMPO_URL;
-if (
-	!__DEV__ &&
-	Platform.OS !== "web" &&
-	(!process.env.EXPO_PUBLIC_INSFORGE_URL?.trim() || !web?.trim())
-)
-	throw Error("Missing phone service addresses in the native bundle");
-
-const endpoint =
-	process.env.EXPO_PUBLIC_INSFORGE_URL ??
-	(Platform.OS === "android"
-		? "http://10.0.2.2:7130"
-		: "http://localhost:7130");
+const endpoint = process.env.EXPO_PUBLIC_INSFORGE_URL?.trim() ?? "";
+if (!endpoint?.trim() || !web?.trim())
+	throw Error("Missing phone service addresses");
 
 export default function App() {
 	return (
@@ -45,16 +40,8 @@ export default function App() {
 	);
 }
 function Phone() {
-	const [phone] = useState(() =>
-		connect(
-			endpoint,
-			undefined,
-			web ??
-				(Platform.OS === "android"
-					? "http://10.0.2.2:3000"
-					: "http://localhost:3000"),
-		),
-	);
+	const insets = useSafeAreaInsets();
+	const [phone] = useState(() => connect(endpoint, undefined, web));
 	const [session] = useState(() =>
 		createSession(phone, storage, clearReminders),
 	);
@@ -109,6 +96,7 @@ function Phone() {
 		return (
 			<Day
 				key={owner}
+				safeTop={insets.top}
 				session={session}
 				storage={storage(owner)}
 				lostAccess={() => {

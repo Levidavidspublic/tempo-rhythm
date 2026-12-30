@@ -11,3 +11,15 @@ android {
     versionName "1.0.0"
   }
 }
+
+// Also cover local variants that reuse a bundle or bypass Metro.
+def services = ['EXPO_PUBLIC_INSFORGE_URL', 'EXPO_PUBLIC_TEMPO_URL'].collectEntries { name ->
+  [(name): providers.environmentVariable(name)]
+}
+tasks.named('preBuild').configure {
+  doFirst {
+    services.each { name, value ->
+      if (!value.orNull?.trim()) throw new GradleException("Missing ${name}. Set both phone service addresses before packing.")
+    }
+  }
+}

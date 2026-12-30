@@ -1,3 +1,4 @@
+require("./service-addresses")();
 const { getDefaultConfig } = require("expo/metro-config");
 const config = getDefaultConfig(__dirname);
 // Core is a source-only folder without a workspace manifest.

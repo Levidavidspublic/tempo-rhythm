@@ -11,7 +11,7 @@ export function Notice({
 	busy: boolean;
 }) {
 	const s = useStyles();
-	const privacy = process.env.EXPO_PUBLIC_TEMPO_URL ?? "http://localhost:3000";
+	const privacy = process.env.EXPO_PUBLIC_TEMPO_URL;
 	const open = (url: string) => void Linking.openURL(url).catch(() => {});
 	return (
 		<View style={{ gap: 12 }}>
@@ -45,7 +45,7 @@ export function Notice({
 				<Text
 					accessibilityRole="link"
 					style={{ textDecorationLine: "underline" }}
-					onPress={() => open(privacy + "/privacy")}
+					onPress={() => privacy && open(privacy + "/privacy")}
 				>
 					privacy policy
 				</Text>

@@ -39,15 +39,17 @@ export function Help({
 
 export function Emergency({
 	compact = false,
+	narrow,
 }: {
 	compact?: boolean;
 	roomForLinks?: boolean;
+	narrow?: boolean;
 }) {
 	return compact ? (
-		<div className="urgent">
+		<div className={narrow ? "urgent narrow" : "urgent"}>
 			<style>
 				{
-					".urgent :is(h3,p){font:19px/22px sans-serif;margin:0}.urgent h3{font-size:22px;line-height:24px;margin-bottom:2px}.urgent a{display:inline!important}"
+					'.urgent section{display:flex;flex-direction:column}.urgent p:first-of-type{order:-1}.urgent :is(h3,p){font:19px/22px sans-serif;margin:0}.urgent.narrow p:last-child{letter-spacing:-1.25px}.urgent.narrow p{font-family:"Open Sans Condensed Light",sans-serif}.urgent h3{font-size:22px;line-height:24px;margin:2px 0}.urgent a{display:inline!important}'
 				}
 			</style>
 			<SharedHelp />

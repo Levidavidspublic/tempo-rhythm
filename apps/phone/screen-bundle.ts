@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 // Only the device bridge and the network peer are replaced.
 const fixture = `
 import {createRoot} from "react-dom/client";
-import {Linking} from "react-native";
+import {flushSync} from "react-dom";
+import {Dimensions,Keyboard,Linking} from "react-native";
+const listeners=new Map();
+Keyboard.addListener=(event,fn)=>{listeners.set(event,fn);return {remove:()=>listeners.delete(event)}};
+// The simulated keyboard and system font change together in the same frame.
+window.raise=(y,h,scale=1)=>flushSync(()=>{Dimensions.get("window").fontScale=scale;listeners.get("keyboardDidShow")?.({endCoordinates:{screenY:y,height:h}})});
 Linking.openURL=async url=>{window.dial=url};
 import {useSyncExternalStore} from "react";
 import {createFlow} from "../../packages/core";
@@ -28,13 +33,14 @@ window.start=async (scenario)=>{
   if(scenario==="slow") await new Promise(done=>window.release=done);
   return fetch("/reply",init);
  },"UTC");
- const today=async()=>[];
+ const taskId=crypto.randomUUID(); if(scenario==="tasks")await client.create(account.user.id,"tasks",{id:taskId,title:"Water fern",description:"By the window",priority:"medium",status:"todo"});
+ const today=async()=>scenario==="tasks"?[{id:taskId,title:"Water fern",done:false}]:[];
  const session=createSession({resume:async()=>true,today,flow});
  await session.resume();
  function Screen(){
   const state=useSyncExternalStore(session.subscribe,session.state);
   window.snapshot=state;
-  return <Day initialTasks={state.tasks} session={session} current={current}
+  return <Day safeTop={window.safeTop} initialTasks={state.tasks} session={session} current={current}
    alarms={{supported:false,list:async()=>[]}} renew={fn=>fn()} today={today}
    storage={{read:()=>({}),patch:()=>{}}} flow={flow}/>;
  }

@@ -1,15 +1,19 @@
-// Both distribution profiles use the tempo-flow project's preview environment.
-module.exports = ({ config }) => {
-  const profile = process.env.EAS_BUILD_PROFILE;
-  if (profile !== "preview" && profile !== "production") return config;
+const serviceAddresses = require("./service-addresses");
 
-  // Keep both addresses in the app even when a screen only imports one of them.
-  const urls = {
-    EXPO_PUBLIC_INSFORGE_URL: process.env.EXPO_PUBLIC_INSFORGE_URL,
-    EXPO_PUBLIC_TEMPO_URL: process.env.EXPO_PUBLIC_TEMPO_URL,
-  };
-  for (const [name, value] of Object.entries(urls)) {
-    if (!value?.trim()) throw new Error(`Missing ${name} in the EAS preview environment`);
-  }
-  return { ...config, extra: { ...config.extra, ...urls } };
+module.exports = ({ config }) => {
+	const packing =
+		process.env.EAS_BUILD_PROFILE ||
+		process.env.EAS_BUILD ||
+		process.argv.some((arg) =>
+			[
+				"export",
+				"export:embed",
+				"bundle",
+				"run:android",
+				"run:ios",
+				"prebuild",
+			].includes(arg),
+		);
+	if (!packing) return config;
+	return { ...config, extra: { ...config.extra, ...serviceAddresses() } };
 };

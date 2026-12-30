@@ -1,3 +1,4 @@
+import { helpFont } from "../../helpFont";
 import { Pressable, Text } from "react-native";
 import { useStyles } from "./Paper";
 import { Medicine } from "../../Medicine";
@@ -53,12 +54,18 @@ export function Help({
 export function Emergency({
 	compact = false,
 	roomForLinks = !compact,
+	narrow,
 }: {
 	compact?: boolean;
 	roomForLinks?: boolean;
+	narrow?: boolean;
 }) {
 	const s = useStyles();
-	const style = [s.text, compact && { lineHeight: 22 }];
+	const style = [
+		s.text,
+		narrow && { fontFamily: helpFont },
+		compact && { lineHeight: 22 },
+	];
 	const numberStyle = {
 		fontSize: 20,
 		lineHeight: 22,
@@ -91,16 +98,20 @@ export function Emergency({
 			</Pressable>
 		);
 	}
+	const heading = (
+		<Text style={[style, { fontSize: 22, lineHeight: 24 }]}>
+			Help is available
+		</Text>
+	);
 	return (
 		<View accessibilityRole="alert" style={{ gap: compact ? 2 : 12 }}>
-			<Text style={[style, { fontSize: 22, lineHeight: 24 }]}>
-				Help is available
-			</Text>
+			{roomForLinks && heading}
 			<Text style={style}>
 				In Israel, call {link("101")} for an emergency or {link("1201")} for
 				emotional support.
 			</Text>
-			<Text style={style}>
+			{!roomForLinks && heading}
+			<Text style={[style, narrow && { letterSpacing: -1.25 }]}>
 				If you are in danger or thinking of hurting yourself, contact your local
 				emergency number now. Reach out to someone you trust.
 			</Text>

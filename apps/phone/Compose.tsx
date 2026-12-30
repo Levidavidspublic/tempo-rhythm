@@ -16,12 +16,14 @@ export function Compose({
 	working,
 	pinned,
 	compact,
+	moreHelp,
 	onSend,
 }: {
 	session: Session;
 	working: boolean;
 	pinned?: boolean;
 	compact?: boolean;
+	moreHelp?: boolean;
 	onSend?: () => void;
 	mode: "capture" | "coach";
 	change: (value: string) => void;
@@ -152,6 +154,15 @@ export function Compose({
 						change={change}
 					/>
 				</View>
+				{moreHelp && (
+					<Text
+						testID="help-more"
+						accessibilityLabel="Scroll help for more"
+						style={body}
+					>
+						↓
+					</Text>
+				)}
 				{compact && send}
 			</View>
 			{fixed && reply}
