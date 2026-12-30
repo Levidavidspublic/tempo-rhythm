@@ -11,6 +11,7 @@ export type Task = {
   completedAt: number | null;
   dueAt: number | null;
   dueOn: string | null;
+  waitingFor?: string | null;
   series: (Series & { move?: Series["move"] & { external?: true } }) | null;
 };
 export type Change =
@@ -103,6 +104,7 @@ export function nextTask(task: Task, now: number, done: boolean): Task {
   return {
     ...task,
     series: advance(task.series, now, done),
+    ...(done && task.waitingFor != null ? { waitingFor: null } : {}),
     steps: task.steps.map((step) => ({ ...step, completed: false })),
     status: "todo",
     completedAt: null,
@@ -135,12 +137,22 @@ export function visible(task: Task, now: number): Task {
   return { ...active, dueAt, dueOn: null };
 }
 
+// The save handler forwards the series but omits project fields. Carry
+// waitingFor through that boundary only. SQL consumes it before storing
+// the schedule, including on Undo. Omission keeps the existing hold.
+export function repeatPayload(change: Change) {
+  if (change.op !== "save" || !change.task.series || change.task.waitingFor === undefined)
+    return change;
+  const { waitingFor, ...task } = change.task;
+  return { op: change.op, task: { ...task, series: { ...task.series, waitingFor } } };
+}
+
 export function remote(uid: string): Store {
   return async (change) => {
     const response = await fetch("/api/flow/repeat", {
       method: "POST",
       headers: { "content-type": "application/json", "x-tempo-session": "1" },
-      body: JSON.stringify({ ...change, account: uid }),
+      body: JSON.stringify({ ...repeatPayload(change), account: uid }),
     });
     if (!response.ok) throw Error(String(response.status));
     const data = await response.json();

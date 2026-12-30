@@ -38,6 +38,9 @@ begin
       select u,x,n from unnest(wanted) with ordinality as items(x,n)
       on conflict(task_id) do update set position=excluded.position where repeat_slots.user_id=u;
   elsif op in ('create','save','undoCreate') then
+    if s ? 'waitingFor' and jsonb_typeof(s->'waitingFor') not in ('null','string') then
+      return '{"error":"validation"}';
+    end if;
     if op='create' then
       insert into public.tasks(user_id,id,title,status,priority,created_at,updated_at)
         values(u,k,a->>'title','todo','medium',stamp,stamp) on conflict do nothing;
@@ -52,18 +55,23 @@ begin
     if op='undoCreate' then
       update public.tasks set deleted_at=stamp,updated_at=stamp where user_id=u and id=k;
     else
+      -- A waiting tick and its Undo carry the project change with the
+      -- schedule. An ordinary save without that change keeps the hold.
       update public.tasks set title=a->>'title',status=a->>'status',
+        waiting_for=case when op='save' and s ? 'waitingFor' then s->>'waitingFor'
+                         when op='save' and t.status='done' and s is not null and a->>'status'='todo' then null
+                         else t.waiting_for end,
         checklist=nullif(a->'steps','null'),completed_at=(a->>'completedAt')::bigint,
         due_at=(a->>'dueAt')::bigint,due_on=(a->>'dueOn')::date,updated_at=stamp
         where user_id=u and id=k;
-      insert into public.repeat_slots(user_id,task_id,series) values(u,k,s)
+      insert into public.repeat_slots(user_id,task_id,series) values(u,k,s - 'waitingFor')
         on conflict(task_id) do update set series=excluded.series where repeat_slots.user_id=u;
     end if;
   elsif op<>'list' then return '{"error":"validation"}'; end if;
 
   return jsonb_build_object('tasks',coalesce((select jsonb_agg(jsonb_build_object(
     'id',task.id,'version',task.updated_at,'title',task.title,'status',task.status,
-    'steps',coalesce(task.checklist,'[]'),'completedAt',task.completed_at,
+    'waitingFor',task.waiting_for,'steps',coalesce(task.checklist,'[]'),'completedAt',task.completed_at,
     'dueAt',task.due_at,'dueOn',task.due_on,'series',r.series)
     order by r.position nulls last,task.created_at desc,task.id)
     from public.tasks task left join public.repeat_slots r on r.task_id=task.id and r.user_id=u
