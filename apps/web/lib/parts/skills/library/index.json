@@ -1,0 +1,1464 @@
+{
+ "version": 1,
+ "made": "2026-12-29",
+ "kind": "self-help and coaching, not treatment",
+ "safety": "limits.md comes before every skill. The app's own crisis help comes before everything.",
+ "evidence_levels": {
+  "strong": "Reviews of controlled studies support the main step. People or setting may differ from ours.",
+  "some": "Some controlled studies support a part of it, often in another group or led by trained people.",
+  "practice-based": "Advice from health bodies, professionals or people with lived experience. No good trial found.",
+  "unknown": "We could not find a study in our group."
+ },
+ "skills": [
+  {
+   "id": "getting-started",
+   "name": "Getting started when stuck",
+   "file": "getting-started.md",
+   "tags": [
+    "starting",
+    "attention",
+    "adhd",
+    "autism",
+    "low-energy"
+   ],
+   "for_whom": "Adults who know what they want to do and cannot begin.",
+   "when": "You keep circling one task. You feel glued to the chair or the phone.",
+   "when_not": "You are worn out and need rest. The task is not really yours. You are unsafe or in deep despair.",
+   "minutes": 10,
+   "evidence": "some",
+   "evidence_note": "If-then plans have good support in people with mental health problems. The tiny first move is mostly practice wisdom. Programmes against putting things off help a little.",
+   "sources": [
+    {
+     "id": "p-ifthen",
+     "title": "If-then plans and mental health problems (Toli and others, 2016)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/25965276/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-procr",
+     "title": "Psychological treatment of procrastination (Rozental and others, 2018)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/30214421/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-todo",
+     "title": "Tackling your to-do list",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/tackling-your-to-do-list/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-procr",
+     "title": "Procrastination",
+     "url": "https://writingcenter.unc.edu/tips-and-tools/procrastination/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-inertia2",
+     "title": "First-hand accounts of autistic inertia (Buckle and others, 2021)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/34326790/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "body-doubling",
+   "name": "Working next to someone",
+   "file": "body-doubling.md",
+   "tags": [
+    "starting",
+    "attention",
+    "company",
+    "adhd"
+   ],
+   "for_whom": "Adults who work better when another person is near.",
+   "when": "A dull or lonely task waits. You drift off when you are alone.",
+   "when_not": "Company costs you energy today. The task is private. The other person tends to judge you.",
+   "minutes": 25,
+   "evidence": "practice-based",
+   "evidence_note": "Many people report that it helps. One early lab study with 18 people points the same way. There is no solid proof yet.",
+   "sources": [
+    {
+     "id": "p-bd-survey",
+     "title": "An Investigation of Body Doubling with Neurodivergent Participants (2024)",
+     "url": "https://dl.acm.org/doi/full/10.1145/3689648",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-bd-lab",
+     "title": "Body Doubling for Adults with ADHD (Ara and others, 2025, revised 2026)",
+     "url": "https://arxiv.org/abs/2509.12153",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-bd",
+     "title": "Could a Body Double Help You Increase Your Productivity?",
+     "url": "https://chadd.org/adhd-weekly/could-a-body-double-help-you-increase-your-productivity/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "time-blindness",
+   "name": "Making time visible",
+   "file": "time-blindness.md",
+   "tags": [
+    "time",
+    "lateness",
+    "adhd",
+    "planning"
+   ],
+   "for_whom": "Adults for whom time slips away or stretches.",
+   "when": "You are often surprised by the clock. Things take longer than you guess.",
+   "when_not": "You are already late and need to leave now. Then use only the two-minute version.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "Research on time sense in adult ADHD is thin, and results differ. Clocks and alarms you can see are common sense and common practice.",
+   "sources": [
+    {
+     "id": "p-time",
+     "title": "Time perception in adult ADHD, a review (Mette, 2023)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/36833791/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-planner",
+     "title": "Time Management and ADHD: Day Planners",
+     "url": "https://chadd.org/for-adults/time-management-planner/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-work",
+     "title": "Workplace Issues",
+     "url": "https://chadd.org/for-adults/workplace-issues/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "dysc-net",
+     "title": "Strategies for Daily Living",
+     "url": "https://dyscalculianetwork.com/strategies-for-daily-living/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "breaking-down",
+   "name": "Breaking a big thing into small ones",
+   "file": "breaking-down.md",
+   "tags": [
+    "planning",
+    "starting",
+    "overwhelm",
+    "work",
+    "study"
+   ],
+   "for_whom": "Adults who see a mountain where others see a list.",
+   "when": "A task has many parts. You do not know where it starts.",
+   "when_not": "You only need one tiny start. Then use \"Getting started when stuck\".",
+   "minutes": 15,
+   "evidence": "some",
+   "evidence_note": "Learning to organise tasks is linked with better results in ADHD trials. Those trials used trained helpers, not an app.",
+   "sources": [
+    {
+     "id": "p-cbtparts",
+     "title": "Which parts of CBT help in ADHD (Matsumoto and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/39732478/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-work",
+     "title": "Workplace Issues",
+     "url": "https://chadd.org/for-adults/workplace-issues/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-home",
+     "title": "Organizing the Home and Office Space",
+     "url": "https://chadd.org/for-adults/organizing-the-home-and-office-space/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-todo",
+     "title": "Tackling your to-do list",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/tackling-your-to-do-list/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "low-energy-priorities",
+   "name": "Choosing when energy is low",
+   "file": "low-energy-priorities.md",
+   "tags": [
+    "planning",
+    "energy",
+    "low-energy",
+    "burnout"
+   ],
+   "for_whom": "Adults with more to do than strength to do it.",
+   "when": "You are tired and everything shouts at the same time.",
+   "when_not": "You feel ill in a new or worrying way. You have not slept or eaten and can do that first.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "Matching tasks to energy is advised by autism and health organisations. We found no trial of this exact method.",
+   "sources": [
+    {
+     "id": "nas-fatigue",
+     "title": "Autistic fatigue, a guide for autistic adults",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/mental-health/autistic-fatigue/autistic-adults",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-todo",
+     "title": "Tackling your to-do list",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/tackling-your-to-do-list/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "mh-debts",
+     "title": "How to prioritise your debts",
+     "url": "https://www.moneyhelper.org.uk/en/money-troubles/dealing-with-debt/how-to-prioritise-your-debts",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "transitions",
+   "name": "Moving from one thing to the next",
+   "file": "transitions.md",
+   "tags": [
+    "transitions",
+    "autism",
+    "adhd",
+    "change"
+   ],
+   "for_whom": "Adults who find it hard to stop, switch, or leave.",
+   "when": "You are deep in something and have to change. A plan has changed suddenly.",
+   "when_not": "You can stay where you are and nothing is lost. Deep focus may be good for you now.",
+   "minutes": 8,
+   "evidence": "practice-based",
+   "evidence_note": "Autistic adults describe this difficulty clearly in studies. Warnings and timers are common advice, with little testing in adults.",
+   "sources": [
+    {
+     "id": "p-inertia1",
+     "title": "Autistic adults on starting and stopping (Rapaport and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/37776056/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-inertia2",
+     "title": "First-hand accounts of autistic inertia (Buckle and others, 2021)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/34326790/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-meltdown",
+     "title": "Meltdowns, a guide for all audiences",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/behaviour/meltdowns/all-audiences",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nice-autism",
+     "title": "Autism spectrum disorder in adults (CG142), recommendations",
+     "url": "https://www.nice.org.uk/guidance/cg142/chapter/Recommendations",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "waiting-mode",
+   "name": "When something later blocks the whole day",
+   "file": "waiting-mode.md",
+   "tags": [
+    "time",
+    "waiting",
+    "adhd",
+    "autism",
+    "anxiety"
+   ],
+   "for_whom": "Adults who cannot start anything because something is planned for later.",
+   "when": "You have an appointment at three and the morning is frozen.",
+   "when_not": "The appointment itself frightens you a lot. Then first use \"When feelings are too big\".",
+   "minutes": 8,
+   "evidence": "unknown",
+   "evidence_note": "We found no study on this in ADHD or autism. Studies with the general public show that time before an appointment feels shorter, and that splitting tasks helps.",
+   "sources": [
+    {
+     "id": "p-tonietto",
+     "title": "When an hour feels shorter (Tonietto, Malkoc, Nowlis 2019)",
+     "url": "https://profiles.wustl.edu/en/publications/when-an-hour-feels-shorter-future-boundary-tasks-alter-consumptio/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "emotional-overwhelm",
+   "name": "When feelings are too big",
+   "file": "emotional-overwhelm.md",
+   "tags": [
+    "feelings",
+    "overwhelm",
+    "dbt-ideas",
+    "breathing",
+    "adhd",
+    "autism"
+   ],
+   "for_whom": "Adults whose feelings rise fast and strong.",
+   "when": "You feel flooded, tense, angry, ashamed or very sad, and you are safe.",
+   "when_not": "You are in danger, or you think of hurting yourself or someone. The app's own help comes first. Also not for old trauma.",
+   "minutes": 8,
+   "evidence": "some",
+   "evidence_note": "Calm breathing lowers stress a little in trials. Naming a feeling helps in lab studies. Acting against an urge has one small lab study: it helped with sadness and shame, not with fear or anger. Skills groups for ADHD had mixed results.",
+   "sources": [
+    {
+     "id": "p-breath",
+     "title": "Breathwork, stress and mental health (Fincham and others, 2023)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/36624160/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-breathing",
+     "title": "Breathing exercises for stress",
+     "url": "https://www.nhs.uk/mental-health/self-help/guides-tools-and-activities/breathing-exercises-for-stress/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-label",
+     "title": "Putting feelings into words (Lieberman and others, 2011)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/21534661/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-opposite",
+     "title": "Isolating the effect of opposite action (Sauer-Zavala and others, 2019)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/30366576/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "oxford-emotions",
+     "title": "Managing Strong Emotions, a guide",
+     "url": "https://www.oxfordhealth.nhs.uk/wp-content/uploads/2020/03/OH-196.20-Managing-strong-emotions.pdf",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-emotion",
+     "title": "Emotion dysregulation in adults with ADHD (Beheshti and others, 2020)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/32164655/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-dbt1",
+     "title": "Online DBT skills training in adult ADHD (Ulusoy and others, 2025)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/38359387/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-dbt2",
+     "title": "DBT skills group as add-on in adult ADHD (Moritz and others, 2021)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/32880953/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "harsh-thought",
+   "name": "Checking a harsh thought",
+   "file": "harsh-thought.md",
+   "tags": [
+    "feelings",
+    "thoughts",
+    "cbt-ideas",
+    "self-kindness"
+   ],
+   "for_whom": "Adults with a loud inner critic.",
+   "when": "A sentence like \"I ruin everything\" plays again and again.",
+   "when_not": "The thought is about dying or hurting yourself. You are flooded, so calm the body first. The thought is about old trauma.",
+   "minutes": 12,
+   "evidence": "some",
+   "evidence_note": "This idea comes from CBT. CBT has support for adults with ADHD, though the certainty was low. In phone tools the effect was small to medium.",
+   "sources": [
+    {
+     "id": "nhs-thoughts",
+     "title": "Reframing unhelpful thoughts",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/reframing-unhelpful-thoughts/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "rcpsych-cbt",
+     "title": "Cognitive behavioural therapy (CBT)",
+     "url": "https://www.rcpsych.ac.uk/mental-health/treatments-and-wellbeing/cognitive-behavioural-therapy-(cbt)",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-cochrane",
+     "title": "CBT for ADHD in adults (Lopez and others, 2018)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/29566425/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-reappraise",
+     "title": "Rethinking a thought in phone health tools (Morello and others, 2023)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/37927578/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-esteem",
+     "title": "Raising low self-esteem",
+     "url": "https://www.nhs.uk/conditions/stress-anxiety-depression/raising-low-self-esteem/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-selfcomp",
+     "title": "Self-compassion and self-criticism (Wakelin and others, 2022)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/33749936/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "problem-solving",
+   "name": "Solving one problem step by step",
+   "file": "problem-solving.md",
+   "tags": [
+    "problem",
+    "planning",
+    "cbt-ideas",
+    "decisions"
+   ],
+   "for_whom": "Adults with a real problem that keeps turning in the mind.",
+   "when": "Something can be changed, but you do not see how.",
+   "when_not": "Nothing can be done about it now, so comfort is better. It is about safety, law, health or medicine: ask a person who knows the field.",
+   "minutes": 15,
+   "evidence": "some",
+   "evidence_note": "Problem solving led by trained people probably helps with low mood. In ADHD trials it was linked with better attention. The self-led form is less tested.",
+   "sources": [
+    {
+     "id": "p-problem",
+     "title": "Problem-solving therapy for adult depression (Cuijpers and others, 2018)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/29331596/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-cbtparts",
+     "title": "Which parts of CBT help in ADHD (Matsumoto and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/39732478/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-problem",
+     "title": "Problem solving",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/problem-solving/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhsinform-problem",
+     "title": "Problem solving self-help guide",
+     "url": "https://www.nhsinform.scot/illnesses-and-conditions/mental-health/mental-health-self-help-guides/problem-solving-self-help-guide/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "asking-for-needs",
+   "name": "Asking for what I need",
+   "file": "asking-for-needs.md",
+   "tags": [
+    "social",
+    "communication",
+    "boundaries",
+    "work",
+    "dbt-ideas"
+   ],
+   "for_whom": "Adults who swallow their needs or explode later.",
+   "when": "You need help, a change, more time, or a clear no.",
+   "when_not": "The other person hurts or threatens you. Then talk to people who help with that first.",
+   "minutes": 12,
+   "evidence": "practice-based",
+   "evidence_note": "Speaking up calmly is advised by health services. We did not find a good test of short self-help scripts in our group.",
+   "sources": [
+    {
+     "id": "apohs-assert",
+     "title": "Assertiveness",
+     "url": "https://www.apohs.nhs.uk/advice/mental-health/assertiveness/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-ask",
+     "title": "Employees' Practical Guide to Requesting Accommodations",
+     "url": "https://askjan.org/publications/individuals/employee-guide.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-burnout",
+     "title": "Understanding autistic burnout",
+     "url": "https://www.autism.org.uk/advice-and-guidance/professional-practice/autistic-burnout",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "rejection-sensitivity",
+   "name": "When a no or a silence hurts a lot",
+   "file": "rejection-sensitivity.md",
+   "tags": [
+    "feelings",
+    "social",
+    "adhd",
+    "criticism"
+   ],
+   "for_whom": "Adults who feel criticism or distance very strongly.",
+   "when": "Someone did not answer, frowned, or corrected you, and it burns.",
+   "when_not": "Someone really treats you badly again and again. Then the problem is not your sensitivity.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "Adults with ADHD describe this, but the study we opened spoke with only five students. No tested method was found. The steps borrow from skills for strong feelings and fair thinking.",
+   "sources": [
+    {
+     "id": "p-reject",
+     "title": "Lived experience of rejection sensitivity in ADHD (Rowney-Smith and others, 2026)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/41564005/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-emotion",
+     "title": "Emotion dysregulation in adults with ADHD (Beheshti and others, 2020)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/32164655/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-thoughts",
+     "title": "Reframing unhelpful thoughts",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/reframing-unhelpful-thoughts/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-selfcomp",
+     "title": "Self-compassion and self-criticism (Wakelin and others, 2022)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/33749936/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "sensory-overload",
+   "name": "Too loud, too bright, too much",
+   "file": "sensory-overload.md",
+   "tags": [
+    "senses",
+    "autism",
+    "adhd",
+    "overwhelm",
+    "environment"
+   ],
+   "for_whom": "Adults whose senses fill up quickly.",
+   "when": "Noise, light, touch, smells or crowds become too much.",
+   "when_not": "You feel pain, faint, or ill in a new way. Then get medical help, and the app shows its fixed lines.",
+   "minutes": 6,
+   "evidence": "practice-based",
+   "evidence_note": "Less light and noise and a quiet place are common advice. Research on sensory therapies is mixed. The coach only helps to arrange comfort.",
+   "sources": [
+    {
+     "id": "nas-meltdown",
+     "title": "Meltdowns, a guide for all audiences",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/behaviour/meltdowns/all-audiences",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-sensory",
+     "title": "Autism and sensory processing",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/sensory-differences/sensory-differences/all-audiences",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nice-autism",
+     "title": "Autism spectrum disorder in adults (CG142), recommendations",
+     "url": "https://www.nice.org.uk/guidance/cg142/chapter/Recommendations",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "oxford-emotions",
+     "title": "Managing Strong Emotions, a guide",
+     "url": "https://www.oxfordhealth.nhs.uk/wp-content/uploads/2020/03/OH-196.20-Managing-strong-emotions.pdf",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "bending-routines",
+   "name": "Routines that bend",
+   "file": "bending-routines.md",
+   "tags": [
+    "routines",
+    "habits",
+    "autism",
+    "adhd",
+    "home"
+   ],
+   "for_whom": "Adults who need rhythm but break strict plans.",
+   "when": "Mornings or evenings feel like chaos. A routine fell apart.",
+   "when_not": "Life is in a crisis week. Then keep only food, sleep and one kind thing.",
+   "minutes": 12,
+   "evidence": "some",
+   "evidence_note": "Habits can start to form in about two months, and people differ a lot. Self-chosen and morning habits did better. The studies were about health habits, not ADHD.",
+   "sources": [
+    {
+     "id": "p-habit",
+     "title": "Time to form a habit (Singh and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/39685110/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-ifthen",
+     "title": "If-then plans and mental health problems (Toli and others, 2016)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/25965276/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-planner",
+     "title": "Time Management and ADHD: Day Planners",
+     "url": "https://chadd.org/for-adults/time-management-planner/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-meltdown",
+     "title": "Meltdowns, a guide for all audiences",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/behaviour/meltdowns/all-audiences",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "sleep-wind-down",
+   "name": "A softer landing at night",
+   "file": "sleep-wind-down.md",
+   "tags": [
+    "sleep",
+    "routines",
+    "evening",
+    "adhd"
+   ],
+   "for_whom": "Adults who go to bed late or lie awake with a busy mind.",
+   "when": "The evening gets long. You are tired but still going.",
+   "when_not": "Sleep has been bad for weeks, breathing stops at night, or you are awake for days. That is for a doctor. This is no treatment for a sleep disorder.",
+   "minutes": 10,
+   "evidence": "some",
+   "evidence_note": "Health services advise these habits. A sleep medicine guideline says that habit tips alone are not enough for long-term sleeplessness. Late sleep is common in adults with ADHD.",
+   "sources": [
+    {
+     "id": "nhs-sleep",
+     "title": "How to fall asleep faster and sleep better",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/how-to-fall-asleep-faster-and-sleep-better/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "cdc-sleep",
+     "title": "About Sleep",
+     "url": "https://www.cdc.gov/sleep/about/index.html",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-insomnia",
+     "title": "Behavioural treatment of long-term insomnia, guideline (Edinger and others, 2021)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/33164742/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-adhdsleep",
+     "title": "Late sleep onset in adult ADHD, expert agreement (Asherson and others, 2025)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/40896211/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "focus-and-breaks",
+   "name": "Holding attention and taking real breaks",
+   "file": "focus-and-breaks.md",
+   "tags": [
+    "attention",
+    "breaks",
+    "work",
+    "study",
+    "adhd"
+   ],
+   "for_whom": "Adults whose attention drifts or locks on.",
+   "when": "You read the same line again. Or you forget to eat because you are so deep in it.",
+   "when_not": "You are exhausted. More effort will not help then.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "Advice from a university learning centre. People differ a lot in what helps. We did not find a trial of one best rhythm.",
+   "sources": [
+    {
+     "id": "unc-attn",
+     "title": "Optimizing Attention, part 1",
+     "url": "https://learningcenter.unc.edu/tips-and-tools/optimizing-attention-a-guide-for-effective-study-plans-part-1/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-breaks",
+     "title": "Taking Breaks",
+     "url": "https://learningcenter.unc.edu/tips-and-tools/taking-breaks/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-hyper",
+     "title": "Hyperfocus in adult ADHD (Hupfeld and others, 2019)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/30267329/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-inertia1",
+     "title": "Autistic adults on starting and stopping (Rapaport and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/37776056/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "dyslexia-reading-writing",
+   "name": "Reading and writing with dyslexia",
+   "file": "dyslexia-reading-writing.md",
+   "tags": [
+    "reading",
+    "writing",
+    "dyslexia",
+    "work",
+    "study"
+   ],
+   "for_whom": "Adults for whom letters are hard work.",
+   "when": "A long text, an email or a report is waiting.",
+   "when_not": "Words or sight are suddenly gone, or your speech is suddenly unclear. That can be a stroke: call emergency now. If reading got slowly worse, ask a doctor.",
+   "minutes": 15,
+   "evidence": "some",
+   "evidence_note": "Read-aloud tools helped students with reading trouble in a review of studies. Most were not older adults. Help with writing is mainly based on practice.",
+   "sources": [
+    {
+     "id": "p-tts",
+     "title": "Text read aloud and understanding (Wood and others, 2018)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/28112580/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-read",
+     "title": "Reading",
+     "url": "https://askjan.org/limitations/Reading.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-write",
+     "title": "Writing/Spelling",
+     "url": "https://askjan.org/limitations/Writing-Spelling.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "bda-adjust",
+     "title": "Reasonable adjustments in the workplace",
+     "url": "https://www.bdadyslexia.org.uk/advice/employers/how-can-i-support-my-dyslexic-employees/reasonable-adjustments-in-the-workplace",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "bda-partner",
+     "title": "Living with a dyslexic partner",
+     "url": "https://www.bdadyslexia.org.uk/advice/adults/living-with-a-dyslexic-partner",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "gov-posters",
+     "title": "Dos and don'ts on designing for accessibility",
+     "url": "https://accessibility.blog.gov.uk/2016/09/02/dos-and-donts-on-designing-for-accessibility/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-reading",
+     "title": "Reading Comprehension Tips",
+     "url": "https://learningcenter.unc.edu/tips-and-tools/reading-comprehension-tips/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-stroke",
+     "title": "Symptoms of a stroke",
+     "url": "https://www.nhs.uk/conditions/stroke/symptoms/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "dyscalculia-numbers",
+   "name": "Numbers with dyscalculia",
+   "file": "dyscalculia-numbers.md",
+   "tags": [
+    "numbers",
+    "dyscalculia",
+    "money",
+    "time",
+    "daily-life"
+   ],
+   "for_whom": "Adults for whom numbers do not stay still.",
+   "when": "You face a price, a bill, a recipe, a code or a timetable.",
+   "when_not": "The number is about medicine. Then the app shows its fixed lines and a pharmacist helps.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "Studies show that number size stays slow to judge in adult life. The aids are based on advice from adults and support groups.",
+   "sources": [
+    {
+     "id": "bda-calc",
+     "title": "How does dyscalculia affect adults?",
+     "url": "https://www.bdadyslexia.org.uk/dyscalculia/how-can-i-identify-dyscalculia/how-does-dyscalculia-and-maths-learning-difficulties-affect-adults",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "dysc-net",
+     "title": "Strategies for Daily Living",
+     "url": "https://dyscalculianetwork.com/strategies-for-daily-living/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-math",
+     "title": "Mathematics",
+     "url": "https://askjan.org/limitations/Mathematics.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-math",
+     "title": "Adults with mathematical learning disability (Lepoittevin and others, 2023)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/36113204/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "handwriting-aids",
+   "name": "When writing by hand is hard",
+   "file": "handwriting-aids.md",
+   "tags": [
+    "writing",
+    "dysgraphia",
+    "dyspraxia",
+    "tools"
+   ],
+   "for_whom": "Adults with dysgraphia, or whose hand tires or cannot be read.",
+   "when": "You must fill in, sign, note or write something.",
+   "when_not": "Your hand or arm is suddenly weak or numb. That can be a stroke: call emergency now. If your hand has hurt for a while, ask a doctor.",
+   "minutes": 8,
+   "evidence": "practice-based",
+   "evidence_note": "Dictation, typing, templates and a helper are standard advice. We found no good study with adults.",
+   "sources": [
+    {
+     "id": "jan-write",
+     "title": "Writing/Spelling",
+     "url": "https://askjan.org/limitations/Writing-Spelling.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-ld",
+     "title": "Learning Disability",
+     "url": "https://askjan.org/disabilities/Learning-Disability.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "understood-dict",
+     "title": "Dictation technology",
+     "url": "https://www.understood.org/en/articles/dictation-speech-to-text-technology",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-dyspraxia",
+     "title": "Dyspraxia in adults",
+     "url": "https://www.nhs.uk/conditions/developmental-coordination-disorder-dyspraxia-in-adults/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-stroke",
+     "title": "Symptoms of a stroke",
+     "url": "https://www.nhs.uk/conditions/stroke/symptoms/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "study-and-memory",
+   "name": "Learning so that it stays",
+   "file": "study-and-memory.md",
+   "tags": [
+    "study",
+    "memory",
+    "learning",
+    "work"
+   ],
+   "for_whom": "Adults who learn for a course, a job or for joy.",
+   "when": "You read a lot and little stays. A test or talk is coming.",
+   "when_not": "It is the night before and you are worn out. Sleep first, then look at the main points.",
+   "minutes": 20,
+   "evidence": "strong",
+   "evidence_note": "Recalling from memory and spreading study over days have good support in reviews. Most studies were with students. We did not check studies with only ADHD, autism or dyslexia.",
+   "sources": [
+    {
+     "id": "p-study2",
+     "title": "Learning techniques for long-term memory (Urrizola and others, 2023)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/36306371/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-study1",
+     "title": "Spaced repetition and recall practice in medical students (Luu and others, 2026)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/42866698/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-study",
+     "title": "Studying 101",
+     "url": "https://learningcenter.unc.edu/tips-and-tools/studying-101-study-smarter-not-harder/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-memory",
+     "title": "Memorization Strategies",
+     "url": "https://learningcenter.unc.edu/tips-and-tools/enhancing-your-memory/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "forms-bureaucracy",
+   "name": "Forms and offices",
+   "file": "forms-bureaucracy.md",
+   "tags": [
+    "forms",
+    "admin",
+    "bureaucracy",
+    "writing",
+    "reading"
+   ],
+   "for_whom": "Adults who freeze when an official letter comes.",
+   "when": "A form, a letter or a claim is waiting.",
+   "when_not": "A deadline has passed, or it is about court, visa, eviction or debt. Then get human advice at once. The coach gives no legal advice.",
+   "minutes": 20,
+   "evidence": "practice-based",
+   "evidence_note": "Small parts, clear words and help from a person are common advice. We found no test of this exact way.",
+   "sources": [
+    {
+     "id": "gov-posters",
+     "title": "Dos and don'ts on designing for accessibility",
+     "url": "https://accessibility.blog.gov.uk/2016/09/02/dos-and-donts-on-designing-for-accessibility/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-write",
+     "title": "Writing/Spelling",
+     "url": "https://askjan.org/limitations/Writing-Spelling.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-work",
+     "title": "Workplace Issues",
+     "url": "https://chadd.org/for-adults/workplace-issues/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "bda-adjust",
+     "title": "Reasonable adjustments in the workplace",
+     "url": "https://www.bdadyslexia.org.uk/advice/employers/how-can-i-support-my-dyslexic-employees/reasonable-adjustments-in-the-workplace",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "mh-debts",
+     "title": "How to prioritise your debts",
+     "url": "https://www.moneyhelper.org.uk/en/money-troubles/dealing-with-debt/how-to-prioritise-your-debts",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "phone-calls",
+   "name": "Making a phone call",
+   "file": "phone-calls.md",
+   "tags": [
+    "phone",
+    "social",
+    "anxiety",
+    "admin",
+    "autism"
+   ],
+   "for_whom": "Adults who put off calls.",
+   "when": "You must call an office, a clinic, a shop or a person.",
+   "when_not": "It is an emergency. Then call at once or ask someone near you to call.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "In a study of 245 autistic adults, calls were very unpopular and email was preferred for strangers. Call scripts are common practice, not tested here.",
+   "sources": [
+    {
+     "id": "p-phone",
+     "title": "'Anything but the phone!' (Howard and Sedgewick, 2021)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/34169750/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "dysc-net",
+     "title": "Strategies for Daily Living",
+     "url": "https://dyscalculianetwork.com/strategies-for-daily-living/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-work",
+     "title": "Workplace Issues",
+     "url": "https://chadd.org/for-adults/workplace-issues/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "money-admin",
+   "name": "Money without fog",
+   "file": "money-admin.md",
+   "tags": [
+    "money",
+    "admin",
+    "numbers",
+    "adhd",
+    "dyscalculia"
+   ],
+   "for_whom": "Adults who avoid looking at bills and accounts.",
+   "when": "Bills pile up. Money is gone and you do not know where.",
+   "when_not": "You cannot pay rent, power or food, or somebody controls your money. Then a free debt adviser or a trusted person comes first. The coach gives no investment or tax advice.",
+   "minutes": 15,
+   "evidence": "practice-based",
+   "evidence_note": "Based on public money advice for neurodivergent adults. We found no trial of this routine.",
+   "sources": [
+    {
+     "id": "mh-budget",
+     "title": "Budgeting for neurodivergent adults",
+     "url": "https://www.moneyhelper.org.uk/en/blog/everyday-money/budgeting-for-neurodivergent-adults",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "mh-debts",
+     "title": "How to prioritise your debts",
+     "url": "https://www.moneyhelper.org.uk/en/money-troubles/dealing-with-debt/how-to-prioritise-your-debts",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-money",
+     "title": "Managing Money and ADHD: Expenses and Goals",
+     "url": "https://chadd.org/for-adults/managing-money-and-adhd-expenses-and-goals/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "dysc-net",
+     "title": "Strategies for Daily Living",
+     "url": "https://dyscalculianetwork.com/strategies-for-daily-living/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "home-admin",
+   "name": "Home, dishes and laundry",
+   "file": "home-admin.md",
+   "tags": [
+    "home",
+    "cleaning",
+    "admin",
+    "low-energy"
+   ],
+   "for_whom": "Adults whose home feels like too much.",
+   "when": "You do not know where to begin. You are ashamed of the mess.",
+   "when_not": "There is a danger such as gas, mould, no water, or something you cannot lift. Then call a person who can help.",
+   "minutes": 15,
+   "evidence": "practice-based",
+   "evidence_note": "Easy place first, small areas, music and company are advice from an ADHD organisation. We found no trial.",
+   "sources": [
+    {
+     "id": "chadd-home",
+     "title": "Organizing the Home and Office Space",
+     "url": "https://chadd.org/for-adults/organizing-the-home-and-office-space/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-todo",
+     "title": "Tackling your to-do list",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/tackling-your-to-do-list/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-breaks",
+     "title": "Taking Breaks",
+     "url": "https://learningcenter.unc.edu/tips-and-tools/taking-breaks/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "outside-memory",
+   "name": "A memory outside your head",
+   "file": "outside-memory.md",
+   "tags": [
+    "memory",
+    "notes",
+    "reminders",
+    "adhd",
+    "dyslexia"
+   ],
+   "for_whom": "Adults who lose thoughts, things and plans.",
+   "when": "You forget what you were told, where things are, or why you came in.",
+   "when_not": "Memory got clearly worse in a short time, or others worry about it. That is for a doctor.",
+   "minutes": 10,
+   "evidence": "some",
+   "evidence_note": "In lab studies reminders help people remember to act. We opened a study with older and younger adults, not with ADHD. One planner in one place is common ADHD advice.",
+   "sources": [
+    {
+     "id": "p-remind",
+     "title": "Reminders and remembering to act (Ball and others, 2025)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/39325414/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-planner",
+     "title": "Time Management and ADHD: Day Planners",
+     "url": "https://chadd.org/for-adults/time-management-planner/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-work",
+     "title": "Workplace Issues",
+     "url": "https://chadd.org/for-adults/workplace-issues/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "bda-adjust",
+     "title": "Reasonable adjustments in the workplace",
+     "url": "https://www.bdadyslexia.org.uk/advice/employers/how-can-i-support-my-dyslexic-employees/reasonable-adjustments-in-the-workplace",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "week-planning",
+   "name": "Planning the week",
+   "file": "week-planning.md",
+   "tags": [
+    "planning",
+    "week",
+    "time",
+    "routines"
+   ],
+   "for_whom": "Adults who want a rough shape for the week.",
+   "when": "A new week begins and it feels like fog.",
+   "when_not": "You are in a very bad week. Then plan only today.",
+   "minutes": 15,
+   "evidence": "some",
+   "evidence_note": "Organising skills were linked with better results in ADHD trials led by trained people. Watching progress also helps goals. This short form is not tested.",
+   "sources": [
+    {
+     "id": "p-cbtparts",
+     "title": "Which parts of CBT help in ADHD (Matsumoto and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/39732478/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-monitor",
+     "title": "Does watching progress help? (Harkin and others, 2016)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/26479070/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-planner",
+     "title": "Time Management and ADHD: Day Planners",
+     "url": "https://chadd.org/for-adults/time-management-planner/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-todo",
+     "title": "Tackling your to-do list",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/tackling-your-to-do-list/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-fatigue",
+     "title": "Autistic fatigue, a guide for autistic adults",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/mental-health/autistic-fatigue/autistic-adults",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "kind-review",
+   "name": "Looking back without shame",
+   "file": "kind-review.md",
+   "tags": [
+    "review",
+    "reflection",
+    "self-kindness",
+    "week",
+    "habits"
+   ],
+   "for_whom": "Adults for whom looking back turns into self-attack.",
+   "when": "A day or a week is over.",
+   "when_not": "You are very low or flooded. Then comfort comes first, not review.",
+   "minutes": 8,
+   "evidence": "some",
+   "evidence_note": "Watching progress helped people reach goals in 138 randomised studies. Self-kindness lowers self-criticism in trials. The two together in an app are not tested.",
+   "sources": [
+    {
+     "id": "p-monitor",
+     "title": "Does watching progress help? (Harkin and others, 2016)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/26479070/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-selfcomp",
+     "title": "Self-compassion and self-criticism (Wakelin and others, 2022)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/33749936/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "unc-procr",
+     "title": "Procrastination",
+     "url": "https://writingcenter.unc.edu/tips-and-tools/procrastination/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "values-and-goals",
+   "name": "What matters to me",
+   "file": "values-and-goals.md",
+   "tags": [
+    "values",
+    "goals",
+    "life-coaching",
+    "motivation"
+   ],
+   "for_whom": "Adults who are busy but unsure where they are going.",
+   "when": "You reached a goal and feel empty. You must choose between two ways.",
+   "when_not": "You are in a crisis or very low. Big life questions can wait.",
+   "minutes": 20,
+   "evidence": "practice-based",
+   "evidence_note": "Clarifying values is used in therapy and coaching. We read one health service handout that names a supportive review, but did not open that review. ADHD coaching has only early studies.",
+   "sources": [
+    {
+     "id": "va-values",
+     "title": "Values",
+     "url": "https://www.va.gov/WHOLEHEALTHLIBRARY/docs/Values.pdf",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-problem",
+     "title": "Problem solving",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/problem-solving/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-coach",
+     "title": "Coaching for adults with ADHD, six weeks later (Ahmann and others, 2026)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/42630464/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-coachus",
+     "title": "ADHD coaching in the US (Sibley and others, 2026)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/41538184/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-sdt",
+     "title": "Support for adults with ADHD built on own choice (Champ and others, 2025)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/41161339/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "icf-comp",
+     "title": "ICF Core Competencies",
+     "url": "https://coachingfederation.org/credentialing/coaching-competencies/icf-core-competencies/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "telling-others",
+   "name": "Telling others about my needs",
+   "file": "telling-others.md",
+   "tags": [
+    "disclosure",
+    "work",
+    "social",
+    "rights",
+    "communication"
+   ],
+   "for_whom": "Adults who wonder whether to tell someone how their mind works.",
+   "when": "You need a change at work, in a course, with friends or at a clinic.",
+   "when_not": "You feel pushed to tell. You fear harm or losing your job: get advice from a person who knows the law where you live.",
+   "minutes": 15,
+   "evidence": "practice-based",
+   "evidence_note": "Telling can bring support or stigma, as studies and autism groups report. Rights differ by country. The coach gives no legal advice.",
+   "sources": [
+    {
+     "id": "nas-friends",
+     "title": "Making friends, a guide for autistic adults",
+     "url": "https://www.autism.org.uk/advice-and-guidance/family-life-and-relationships/making-friends/autistic-adults",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-stigma",
+     "title": "Understanding stigma in autism (Turnock and others, 2022)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/36605561/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "jan-ask",
+     "title": "Employees' Practical Guide to Requesting Accommodations",
+     "url": "https://askjan.org/publications/individuals/employee-guide.cfm",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-dyspraxia",
+     "title": "Dyspraxia in adults",
+     "url": "https://www.nhs.uk/conditions/developmental-coordination-disorder-dyspraxia-in-adults/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "bda-adjust",
+     "title": "Reasonable adjustments in the workplace",
+     "url": "https://www.bdadyslexia.org.uk/advice/employers/how-can-i-support-my-dyslexic-employees/reasonable-adjustments-in-the-workplace",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "social-planning",
+   "name": "Social plans that suit you",
+   "file": "social-planning.md",
+   "tags": [
+    "social",
+    "autism",
+    "energy",
+    "friends"
+   ],
+   "for_whom": "Autistic adults, and anyone who finds people tiring and still wants contact.",
+   "when": "You are invited, or you would like to see someone.",
+   "when_not": "You do not want to go. A no is a full answer. Also not to train you to hide who you are.",
+   "minutes": 12,
+   "evidence": "practice-based",
+   "evidence_note": "Based on advice for autistic adults and on what autistic people say about hiding and tiredness. We found no trial of this plan.",
+   "sources": [
+    {
+     "id": "nas-friends",
+     "title": "Making friends, a guide for autistic adults",
+     "url": "https://www.autism.org.uk/advice-and-guidance/family-life-and-relationships/making-friends/autistic-adults",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-fatigue",
+     "title": "Autistic fatigue, a guide for autistic adults",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/mental-health/autistic-fatigue/autistic-adults",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-burn1",
+     "title": "Defining autistic burnout (Raymaker and others, 2020)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/32851204/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-phone",
+     "title": "'Anything but the phone!' (Howard and Sedgewick, 2021)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/34169750/",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "burnout-signs",
+   "name": "Early signs of too much for too long",
+   "file": "burnout-signs.md",
+   "tags": [
+    "burnout",
+    "energy",
+    "autism",
+    "rest",
+    "work"
+   ],
+   "for_whom": "Adults who go on until nothing works any more.",
+   "when": "You are tired for weeks. Things you could do before are suddenly hard.",
+   "when_not": "You cannot care for yourself, you feel hopeless, or you have new body symptoms. Then a doctor or a trusted person comes first.",
+   "minutes": 15,
+   "evidence": "practice-based",
+   "evidence_note": "Autistic burnout is described in interviews and reviews. Research is young. Rest, less load and support are what people say helped. This is no test for burnout.",
+   "sources": [
+    {
+     "id": "p-burn1",
+     "title": "Defining autistic burnout (Raymaker and others, 2020)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/32851204/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-burn2",
+     "title": "Burnout as experienced by autistic people, a review (Ali and others, 2025)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/41207162/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-burnout",
+     "title": "Understanding autistic burnout",
+     "url": "https://www.autism.org.uk/advice-and-guidance/professional-practice/autistic-burnout",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nas-fatigue",
+     "title": "Autistic fatigue, a guide for autistic adults",
+     "url": "https://www.autism.org.uk/advice-and-guidance/topics/mental-health/autistic-fatigue/autistic-adults",
+     "opened": "2026-12-29"
+    }
+   ]
+  },
+  {
+   "id": "interest-motivation",
+   "name": "Using interest as fuel",
+   "file": "interest-motivation.md",
+   "tags": [
+    "motivation",
+    "interest",
+    "adhd",
+    "autism",
+    "strengths",
+    "game"
+   ],
+   "for_whom": "Adults who can do almost anything when it is interesting.",
+   "when": "You want to want it, and nothing moves.",
+   "when_not": "You lost joy in everything for weeks. That is a reason to talk to a doctor or a person you trust.",
+   "minutes": 10,
+   "evidence": "practice-based",
+   "evidence_note": "Adults with more ADHD traits report more deep focus. Knowing and using strengths went together with wellbeing. We found no test of this method.",
+   "sources": [
+    {
+     "id": "p-hyper",
+     "title": "Hyperfocus in adult ADHD (Hupfeld and others, 2019)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/30267329/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-strength",
+     "title": "Strengths and life outcomes in adults with ADHD (Hargitai and others, 2025)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/41047141/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "p-inertia1",
+     "title": "Autistic adults on starting and stopping (Rapaport and others, 2024)",
+     "url": "https://pubmed.ncbi.nlm.nih.gov/37776056/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "nhs-todo",
+     "title": "Tackling your to-do list",
+     "url": "https://www.nhs.uk/every-mind-matters/mental-wellbeing-tips/self-help-cbt-techniques/tackling-your-to-do-list/",
+     "opened": "2026-12-29"
+    },
+    {
+     "id": "chadd-home",
+     "title": "Organizing the Home and Office Space",
+     "url": "https://chadd.org/for-adults/organizing-the-home-and-office-space/",
+     "opened": "2026-12-29"
+    }
+   ]
+  }
+ ]
+}
