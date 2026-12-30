@@ -106,81 +106,137 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     });
   });
 } else if (process.isMainFrame) {
-  // The page can fill a box without an input event. Keep comparisons in
-  // this document and send only the resulting boolean to the shell.
+  // The Workspace removes its tab record when its last draft clears.
+  // Its unload guard deliberately excludes Coach because it survives a
+  // reload in this tab. Quitting the desktop app also closes the tab.
+  function tabDrafts() {
+    try {
+      const flow = sessionStorage.getItem("tempo:flow:tab:v1");
+      const task = sessionStorage.getItem("tempo:tasks:draft");
+      const dump = sessionStorage.getItem("tempo:brain-dump:session");
+      const pages = flow ? JSON.parse(JSON.parse(flow).data).pages : [];
+      const coach = pages.some(([scope]: [string]) => scope.startsWith("tempo:coach:"));
+      return { flow, task, dump, coach, active: !!(flow || task || dump) };
+    } catch {
+      return undefined;
+    }
+  }
+
   const editors = 'textarea, input:not([type]), input[type="text"], [contenteditable="true"]';
-  const edits = new Set<HTMLElement>();
-  const journal = new Map<HTMLElement, string>();
-  let saved = new WeakMap<HTMLElement, string>();
+  let baseline = new WeakMap<HTMLElement, string>();
+  const edits = new Map<HTMLElement, { text: string; guarded?: string }>();
   let dirty = false;
+  let previous: ReturnType<typeof tabDrafts>;
   let blocked = false;
-  let path = "";
+  let changed: HTMLElement | undefined;
   function value(field: HTMLElement) {
     return "value" in field ? String(field.value) : field.textContent ?? "";
+  }
+  function remember(field: HTMLElement) {
+    if (!baseline.has(field)) baseline.set(field, value(field));
   }
   function report(pending: boolean) {
     if (pending === dirty) return;
     dirty = pending;
     void ipcRenderer.invoke("tempo:dirty", dirty);
   }
-  function checkEdits(force = false) {
-    for (const field of Array.from(document.querySelectorAll<HTMLElement>(editors))) {
-      if (field.matches?.(":disabled, [readonly], [hidden]")) continue;
-      const text = value(field);
-      if (saved.get(field) === text) continue;
-      saved.delete(field);
-      if (text) edits.add(field);
+  function inspect(field: HTMLElement, sent = false) {
+    // A control edited before its insertion was observed may already
+    // contain new words. Prefer its original DOM value in that case.
+    if (!baseline.has(field)) {
+      baseline.set(field, "defaultValue" in field ? String(field.defaultValue) : "");
     }
-    // A restored draft can guard any screen, including one with no editor.
-    if (force || blocked || edits.size || path !== location.pathname) {
-      path = location.pathname;
-      blocked = !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const text = value(field);
+    if (sent && !text && !edits.has(field)) baseline.set(field, "");
+    if (text === baseline.get(field)) {
+      edits.delete(field);
+      if (changed === field) changed = undefined;
+    } else if (edits.get(field)?.text !== text) {
+      changed = field;
+      edits.set(field, { text, guarded: edits.get(field)?.guarded });
     }
-    if (blocked && path === "/journal") {
-      for (const field of edits) if (field.isConnected) journal.set(field, value(field));
+  }
+  function checkEdits() {
+    const stored = tabDrafts();
+    const sent = previous?.coach && stored?.coach === false;
+    for (const field of Array.from(document.querySelectorAll<HTMLElement>(editors))) inspect(field, sent);
+    const veto = !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const pending = veto || stored?.active;
+    // An unrelated edit must not be acknowledged just because another
+    // field had an active draft. Follow writes and guard transitions.
+    const written = stored && (
+      (stored.flow && stored.flow !== previous?.flow) ||
+      (stored.task && stored.task !== previous?.task) ||
+      (stored.dump && stored.dump !== previous?.dump)
+    );
+    if (changed?.isConnected) {
+      const edit = edits.get(changed);
+      // In a practice workspace the guard is the only signal. Keep
+      // following the same field while that guard remains active.
+      if (edit && (written || (veto && (!blocked || edit.guarded !== undefined)))) {
+        edit.guarded = edit.text;
+        changed = undefined;
+      }
     }
-    if (!blocked) {
-      // Saving Journal may replace the editor or change routes before
-      // releasing the page guard. Retire only those guarded fields.
-      for (const [field, text] of journal) {
-        if (field.isConnected && value(field) !== text) continue;
-        if (field.isConnected) saved.set(field, text);
+    if (stored && !pending) {
+      for (const [field, edit] of edits) {
+        if (edit.guarded !== edit.text) continue;
+        baseline.set(field, edit.text);
         edits.delete(field);
       }
-      journal.clear();
-      for (const field of edits) {
-        if (field.isConnected && !value(field)) edits.delete(field);
-      }
     }
-    report(blocked || edits.size > 0);
+    blocked = veto;
+    if (stored) previous = stored;
+    report(!stored || !!pending || edits.size > 0);
     return dirty;
   }
-  window.addEventListener("input", (event) => {
-    if (!event.isTrusted || !event.target) return;
-    const field = event.target as HTMLElement;
-    saved.delete(field);
-    journal.delete(field);
-    edits.add(field);
-    report(true);
-    checkEdits();
-    // The page can install its guard after the capture phase of this event.
-    path = "";
+
+  function visit(root: Document | HTMLElement, action: (field: HTMLElement) => void) {
+    if ("matches" in root && root.matches(editors)) action(root);
+    for (const field of Array.from(root.querySelectorAll<HTMLElement>(editors))) action(field);
+  }
+  new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof HTMLElement) visit(node, remember);
+      }
+      for (const node of Array.from(record.removedNodes)) {
+        if (!(node instanceof HTMLElement)) continue;
+        visit(node, field => {
+          // A programmatic write can be followed immediately by unmount.
+          if (baseline.has(field) && !edits.has(field)) inspect(field);
+          if (field === changed) changed = undefined;
+        });
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+  window.addEventListener("beforeinput", event => {
+    if (event.isTrusted && event.target) remember(event.target as HTMLElement);
   }, true);
-  window.addEventListener("blur", () => checkEdits(true), true);
-  window.addEventListener("submit", () => queueMicrotask(() => checkEdits(true)), true);
-  setInterval(() => checkEdits(), 250);
+  window.addEventListener("input", event => {
+    if (!event.isTrusted || !event.target) return;
+    inspect(event.target as HTMLElement);
+    checkEdits();
+    // React writes the tab draft after the capture phase.
+    queueMicrotask(checkEdits);
+  }, true);
+  window.addEventListener("blur", checkEdits, true);
+  window.addEventListener("submit", checkEdits, true);
+  setInterval(checkEdits, 250);
   ipcRenderer.on("tempo:check", () => {
-    void ipcRenderer.invoke("tempo:checked", checkEdits(true));
+    void ipcRenderer.invoke("tempo:checked", checkEdits());
   });
   window.addEventListener("DOMContentLoaded", () => {
+    visit(document, remember);
     void ipcRenderer.invoke("tempo:watch");
-    checkEdits(true);
+    checkEdits();
   });
   ipcRenderer.on("tempo:signed-out", () => {
     sessionStorage.clear();
     edits.clear();
-    journal.clear();
-    saved = new WeakMap();
+    baseline = new WeakMap();
+    previous = undefined;
+    changed = undefined;
     blocked = false;
     report(false);
   });

@@ -1,3 +1,4 @@
+import { editCases } from "./edit-cases";
 import { beforeAll, test, expect, mock } from "bun:test";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync } from "node:fs";
@@ -942,6 +943,30 @@ test("a late clean reply cannot approve a different Quit after a timeout", async
     questions.shift()!(0);
     await settle();
   } finally {
+    main.silent = false;
+  }
+});
+
+editCases(async pending => {
+  const { main } = await pageAt("/today");
+  watch(main);
+  closeResult = "keep";
+  main.silent = true;
+  const close = mock(noop);
+  main.on("close", close);
+  try {
+    actions.quit();
+    handlers.get("tempo:checked")({ sender: main.webContents, senderFrame: main.webContents.mainFrame }, pending);
+    await settle();
+    const asked = questions.length;
+    if (asked) questions.shift()!(0);
+    await settle();
+    expect(main.destroyed).toBe(false);
+    expect(loads).toEqual([]);
+    expect(close).toHaveBeenCalledTimes(asked ? 0 : 1);
+    return asked === 1;
+  } finally {
+    main.off("close", close);
     main.silent = false;
   }
 });

@@ -73,7 +73,7 @@ function launch(path: string, memory = new Map<string, string>(), inbox = items,
       } },
     fetch: async () => { requests++; await delay; return Response.json({items: inbox}); },
     MutationObserver: class {
-      constructor(fn: () => void) { changed = fn; }
+      constructor(fn: (records: MutationRecord[]) => void) { changed = () => fn([]); }
       observe() {}
       disconnect() { changed = () => {}; }
     },
