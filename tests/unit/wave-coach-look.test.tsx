@@ -41,9 +41,10 @@ async function launchFixture() {
     import {RoomViewBody} from "${web}/components/rooms/RoomView";
     import {LocaleProvider} from "${web}/components/providers/LocaleProvider";
     import {calendar} from "${web}/lib/insforge/flow/dates";
-    const drafts=openDrafts("local");
+    const uid=location.search === "?other" ? "other" : "local";
+    const drafts=openDrafts(uid);
     window.leave=()=>drafts.clear();
-    const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid:"local",id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
+    const view={run:async(fn,ok)=>{await fn();ok?.()},create:async()=>{},go:screen=>location.hash=screen,uid,id:"",mock:location.pathname==="/practice",rows:location.pathname==="/chat"?{}:{coach_settings:[]},client:{list:async(_,table)=>table==="coach_settings"?[{dial:7}]:[]}};
     view.cal=calendar("UTC"); view.day=view.cal.date();
     const Room=()=> <LocaleProvider><RoomViewBody room={{id:"r",title:"Room"}} agents={[]} messages={window.historyMessages ?? (window.replies ?? []).map((body,id)=>({body,id:String(id),sender_kind:"agent"}))}
       onSend={()=>fetch("/room",{method:"POST",body:'{"op":"post"}'})}/></LocaleProvider>;
@@ -198,6 +199,7 @@ const budget = "Today's built-in AI budget is used up. Add your own key or try t
 const tooLong = "That message is too long. Try a shorter one.";
 const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task", "one multiline task",
   "review back", "review reload", "review list", "review skill", "skill edits 390", "skill edits 1280", "message edits", "checklist edits",
+  "sent edits", "cleared edits", "account edits",
   "review length", "review choice", "short warning"] as const;
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
@@ -221,8 +223,8 @@ for (const scenario of cases) {
       }));
       let asks = 0;
       let step = 0;
-      const open = async () => {
-        await page.goto("http://localhost:3115/coach");
+      const open = async (query = "") => {
+        await page.goto("http://localhost:3115/coach" + query);
         await page.addScriptTag({ type: "module", content: bundle.stdout.toString() });
         await box.waitFor();
       };
@@ -243,7 +245,7 @@ for (const scenario of cases) {
         if (text === "no model") return route.fulfill({
           status: 502, json: { error: "No AI model is set up yet.", code: "provider" },
         });
-        if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
+        if (text === "limit" || (scenario === "sent edits" && asks === 1)) return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
         if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
         return route.fulfill({ json: {
           ...(scenario === "checklist edits" ? {
@@ -362,6 +364,61 @@ for (const scenario of cases) {
         await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
         await button("Accept and save").click();
         expect(await kept()).toEqual([words, "First", "Second"]);
+      } else if (scenario === "sent edits" || scenario === "cleared edits" || scenario === "account edits") {
+        const rows = page.locator(".coach-task-review li");
+        const draft = async () => {
+          await button("Add").click();
+          await button("Draft an action").click();
+        };
+        const original = "tape\nglue";
+        await draft();
+        await box.fill(original);
+        await button("Plan tasks").click();
+        await rows.first().getByRole("button", { name: "Edit" }).click();
+        await rows.first().locator("textarea").fill("Wide tape");
+        await rows.first().getByLabel("Minutes").fill("25");
+        await button("Cancel").click();
+        await button("Back to messages").click();
+        if (scenario === "sent edits") {
+          await button("Send").click();
+          await check(page.getByRole("alert")).toContainText(budget);
+          await check(box).toHaveValue(original);
+          await open();
+          await draft();
+          await button("Plan tasks").click();
+          await check(rows.first()).toContainText("Wide tape");
+          await check(rows.first().getByLabel("Minutes")).toHaveValue("25");
+          await button("Cancel").click();
+          await button("Back to messages").click();
+          await button("Send").click();
+          await check(box).toHaveValue("");
+          await button("New chat").click();
+        } else if (scenario === "account edits") {
+          await open("?other");
+          await check(box).toHaveValue("");
+          await draft();
+          await box.fill(original);
+          await button("Plan tasks").click();
+          await check(rows.locator("p.coach-review-text")).toHaveText(["tape", "glue"]);
+          await check(rows.first().getByLabel("Minutes")).toHaveValue("");
+          await rows.first().getByRole("button", { name: "Edit" }).click();
+          await rows.first().locator("textarea").fill("Other tape");
+          await button("Cancel").click();
+          await button("Back to messages").click();
+          await button("Send").click();
+          await check(box).toHaveValue("");
+          await open("?other");
+        } else {
+          await box.fill("");
+        }
+        await draft();
+        await box.fill("Call the dentist");
+        await button("Plan tasks").click();
+        await check(rows).toHaveCount(1);
+        await check(rows.getByRole("checkbox")).toBeChecked();
+        await button("Accept and save").click();
+        await check(page.getByText("Action saved.", { exact: true })).toBeVisible();
+        expect(await page.evaluate(() => (window as Window & { kept: string[] }).kept)).toEqual(["Call the dentist"]);
       } else if (scenario === "skill edits 390" || scenario === "skill edits 1280" ||
         scenario === "message edits" || scenario === "checklist edits") {
         if (scenario === "skill edits 1280") await page.setViewportSize({ width: 1280, height: 844 });

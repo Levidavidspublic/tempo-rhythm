@@ -1047,7 +1047,21 @@ export const steps: AreaStep[] = [
       await page.keyboard.type((twelve ? String(hour % 12 || 12).padStart(2, "0") : wanted.slice(0, 2))
         + wanted.slice(3) + (twelve ? hour >= 12 ? "p" : "a" : ""), { delay: 90 });
       await expect(field).toHaveValue(wanted);
+      // Earlier suggestions can occupy the first minutes of the new slot.
+      const move = JSON.stringify({ key: "block:" + made.id, start: target, end: target + 1500000 });
+      const [{ result }] = await rows`select flow_today(${user.id},'check_time',${move}::text::jsonb) as result`;
       await button("Move time").press("Enter");
+      if (result.overlap) {
+        const dialog = page.getByRole("dialog", { name: "Check the time", exact: true });
+        await expect(dialog).toBeVisible();
+        const lines = [];
+        for (const hit of result.overlap.hits) {
+          const time = await displayedTime(page, hit.at, preference);
+          lines.push(`today ${time} overlaps “${hit.title}” by ${hit.minutes} ${hit.minutes === 1 ? "minute" : "minutes"}.`);
+        }
+        await expect(dialog.locator("p")).toHaveText(lines);
+        await dialog.getByRole("button", { name: "Keep both", exact: true }).press("Enter");
+      }
       await page.getByText("Time moved.", { exact: true }).waitFor();
       for (const reload of [false, true]) {
         if (reload) await page.reload();

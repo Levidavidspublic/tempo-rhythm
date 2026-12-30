@@ -340,7 +340,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const group = useId();
   const [plans, setPlans] = useState(() => {
     const fields = drafts?.pages.get(storageKey)?.fields;
-    return { one: readRows(fields?.one), lines: readRows(fields?.lines), single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message") };
+    return { cleared: fields?.cleared === "yes", one: readRows(fields?.one), lines: readRows(fields?.lines), single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message") };
   });
   const oneTask = plans.single;
   const tasks = oneTask ? plans.one : plans.lines;
@@ -349,19 +349,33 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const rowHelp = useReviewHelp(proposal === "tasks"
     ? tasks.filter(row => row.sourceLine !== text || row.title !== text) : [], text);
   const issue = rowHelp.blocked ? "Check the task text before saving." : proposal === "tasks" ? invalidPlan(tasks) : "";
-  function write(value: string, fromMessage?: boolean, items?: string[]) {
-    if (fromMessage && value === text && (plans.lines.length || plans.one.length)) return;
+  // UniversalChat calls its setter directly after Send (or Help's reset).
+  // Its editor always forwards the source slot, even for an ordinary edit.
+  function write(value: string, ...source: [fromMessage?: boolean, items?: string[]]) {
+    const [message, items] = source;
+    if (items) return updateDraft(value, "checklist", items);
+    if (message) return updateDraft(value, "message");
+    if (!source.length) return updateDraft(value, "reset");
+    updateDraft(value, "edit");
+  }
+  function updateDraft(value: string, reason: "reset" | "edit" | "message" | "checklist" | "skill", items?: string[]) {
+    if (reason === "message" && value === text && (plans.lines.length || plans.one.length)) return;
     savedAction("");
     setPicked(items);
     draft(value);
     review("");
-    // Keep an explicitly selected grouping and the protected medicine request intact.
-    const single = fromMessage ? namesMedicine(value) : fromMessage !== false && !!value && plans.single;
-    // Clearing the composer to bring in a message or checklist is not a save.
-    const next = !value || fromMessage || items
-      ? { lines: earlierRows(day, plans.lines, plans.one), one: [], single }
-      : { ...plans, single };
-    remember(value, next, items);
+    const empty = { lines: [], one: [], single: false, cleared: false };
+    if (reason === "reset") return remember(value, empty);
+    if (reason === "edit") {
+      // A person can clear the field before choosing a message or checklist.
+      // Hold edits for that choice only, until they start typing a new draft.
+      if (!value) return remember(value, { ...plans, cleared: true });
+      return remember(value, plans.cleared ? empty : plans);
+    }
+    remember(value, {
+      ...empty, lines: earlierRows(day, plans.lines, plans.one),
+      single: reason === "message" && namesMedicine(value),
+    }, items);
   }
   function remember(value: string, next: typeof plans, items?: string[]) {
     setPlans(next);
@@ -370,6 +384,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       drafts.pages.set(storageKey, {
         title: "", body: value, inline: "", base: { title: "", body: "" },
         fields: {
+          ...(next.cleared ? { cleared: "yes" } : {}),
           taskMode: next.single ? "one" : "lines", one: JSON.stringify(next.one), lines: JSON.stringify(next.lines),
           ...(items ? { items: JSON.stringify(items) } : {}),
         },
@@ -381,7 +396,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
     if (picked) {
       // A checklist item can itself contain a line break or a numbered title.
       if (plans.lines.every(row => row.earlier)) remember(text, {
-        single: false, one: [], lines: [...picked.map((title): ReviewRow => ({
+        cleared: false, single: false, one: [], lines: [...picked.map((title): ReviewRow => ({
           id: uuid(), sourceLine: title, title, day, minutes: "", decision: "keep",
         })), ...plans.lines],
       }, picked);
@@ -391,7 +406,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       ? replan(text, day, plans.one, true, plans.lines)
       : replan(text, day, plans.lines, false, plans.one);
     // Keep only one editable copy, including when reopening older two-list drafts.
-    remember(text, { single, lines: single ? [] : rows, one: single ? rows : [] });
+    remember(text, { cleared: false, single, lines: single ? [] : rows, one: single ? rows : [] });
   }
   function changeTasks(next: ReviewRow[]) {
     remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
@@ -432,7 +447,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
         <>
           <h2 tabIndex={-1} ref={focusDraft}>Draft an action</h2>
           <p>Send is off while you draft an action. Write below, then choose what to save.</p>
-          {!mock && !proposal && <SkillCoach text={text} apply={steps => write(steps, false)} />}
+          {!mock && !proposal && <SkillCoach text={text} apply={steps => updateDraft(steps, "skill")} />}
           {!proposal ? (
             <div className="line">
               {Object.entries({
@@ -508,7 +523,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       draft("");
                       review("");
                       setPicked(undefined);
-                      remember("", { lines: [], one: [], single: false });
+                      remember("", { cleared: false, lines: [], one: [], single: false });
                       const count = tasks.filter(row => row.decision === "keep").length;
                       savedAction(picked && proposal === "tasks"
                         ? count === 1 ? "1 task saved." : count + " tasks saved."
@@ -586,7 +601,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
   return (
     <>
     <Companion storageKey={storageKey} options={() => show("options")}
-      append={(words) => write(text + (text && !/\s$/.test(text) ? " " : "") + words)} />
+      append={(words) => updateDraft(text + (text && !/\s$/.test(text) ? " " : "") + words, "edit")} />
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
