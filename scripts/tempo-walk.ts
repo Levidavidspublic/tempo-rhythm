@@ -110,6 +110,7 @@ const env = {
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
+	...(process.env.NEXT_PUBLIC_DOMAINS ? { NEXT_PUBLIC_DOMAINS: process.env.NEXT_PUBLIC_DOMAINS } : {}),
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
@@ -204,8 +205,9 @@ const serviceFunctions = new Set([
 	"flow_access",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
-const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
+const tables = new Set([...Object.keys(readable), "profiles", "account_gate", "life_domains"]);
 const functions = new Set([
+	"domain_labels",
 	"flow_ensure_profile",
 	"flow_add_plan",
 	"flow_save_linked",

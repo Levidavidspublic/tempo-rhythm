@@ -51,16 +51,41 @@ type Props = {
   path: string;
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
+type GraphModule = typeof import("./Knowledge");
+
+// An unset public variable can survive compilation. Keep the whole graph
+// behind a dynamic import, including its store and related-search code.
+const GraphWorkspace = lazy(async () => {
+  const { Knowledge, domainBrief, useDomains } = await import("./Knowledge");
+  function WithDomains(props: Props) {
+    const store = useDomains(props.session.account.user.id, props.mock);
+    const brief = store.current && domainBrief(store.current, store.choices);
+    return <AccountWorkspace {...props} Knowledge={Knowledge} domains={store} brief={brief} />;
+  }
+  return { default: WithDomains };
+});
+
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
   if (drafts.focus || drafts.capture) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
 }
 
 export function Workspace(props: Props) {
+  if (process.env.NEXT_PUBLIC_DOMAINS === "on") {
+    return (
+      <Suspense fallback={null}>
+        <GraphWorkspace key={props.session.account.user.id} {...props} />
+      </Suspense>
+    );
+  }
   return <AccountWorkspace key={props.session.account.user.id} {...props} />;
 }
 
-function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
+function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, domains, brief }: Props & {
+  Knowledge?: GraphModule["Knowledge"];
+  domains?: ReturnType<GraphModule["useDomains"]>;
+  brief?: string;
+}) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
   const [drafts] = useState(() => holdDrafts(mock ? "practice" : session.account.user.id, () => openDrafts(mock ? null : session.account.user.id)));
@@ -553,6 +578,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                         <div ref={pageSlot} />
                       ) : screen === "command" ? (
                         <Directory choose={choose} />
+                      ) : Knowledge && domains ? (
+                        <Knowledge store={domains}>
+                          <Content screen={screen} />
+                        </Knowledge>
                       ) : (
                         <Content screen={screen} />
                       )}
@@ -615,6 +644,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                           return host.isConnected;
                         },
                       }}>
+                        {brief && <p>{brief}</p>}
                         <CoachContent
                           view={{ ...view, run: (write, after) => run(write, after, true) }}
                           available={!!data}

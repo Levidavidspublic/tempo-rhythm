@@ -2,7 +2,7 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
@@ -17,6 +17,7 @@ import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
 import { usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
+import type { useDomains } from "./Knowledge";
 import { Today } from "./Today";
 import {
   Area,
@@ -146,6 +147,8 @@ export function TaskRow({
     </div>
   );
 }
+export const TaskDomains = createContext<ReturnType<typeof useDomains> | undefined>(undefined);
+
 export function QuickAdd({ project, primary = !project, reload }: {
   project?: Note;
   primary?: boolean;
@@ -153,6 +156,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
 }) {
   const { create, day, uid, mock: preview, client, screen, run, refreshAccount } = useFlow();
   const mock = preview || isPractice(client);
+  const domains = useContext(TaskDomains);
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
   const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: day, projectName: "" });
@@ -182,7 +186,9 @@ export function QuickAdd({ project, primary = !project, reload }: {
       id: id || uuid(), title, doOn: planned, projectId,
       projectName: id ? projectName : project?.title ?? "",
     };
-    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName });
+    // A retry belongs to the domain chosen at submission, even after switching filters.
+    const domainId = id ? text.fields.domainId : screen === "today" ? domains?.current?.id : undefined;
+    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName, ...(domainId ? { domainId } : {}) });
     try {
       const result = await settleQuickAdd({
         send,
@@ -194,6 +200,18 @@ export function QuickAdd({ project, primary = !project, reload }: {
       if (!active.current) return;
       if (result.kind === "unknown") return setMessage(result.message);
       text.clear();
+      if (process.env.NEXT_PUBLIC_DOMAINS === "on" && domainId) {
+        const domain = domains?.choices.domains.find((d) => d.id === domainId && !d.paused);
+        const filed = domain && domains && await domains.save({
+          ...domains.choices,
+          assigned: { ...domains.choices.assigned, ["task:" + send.id]: domainId },
+        });
+        if (filed) setMessage("Filed in " + domain.name + ".");
+        else {
+          domains?.select("all");
+          setMessage("Task saved. Filing unconfirmed. Look in All domains before adding it again.");
+        }
+      }
       run(async () => { await reload?.(); });
     } catch (error) {
       // Only a denial from the account check reaches the workspace discard guard.
@@ -251,7 +269,7 @@ export function QuickAdd({ project, primary = !project, reload }: {
           {!locked && <Button onClick={text.clear}>Discard draft</Button>}
         </div>
       ) : !locked && text.notice}
-      {!busy && (id || message) && <output>{message || unconfirmedMessage}</output>}
+      {!busy && (id || message) && <output style={domains ? { flexBasis: "100%", order: 1, overflowWrap: "anywhere" } : undefined}>{message || unconfirmedMessage}</output>}
       <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
         {id && !busy ? "Check" : "Add task"}
       </Button>

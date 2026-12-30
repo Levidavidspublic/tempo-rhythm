@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -8,7 +8,6 @@ import { AiKeys } from "./AiKeys";
 import { Calendar } from "./Calendar";
 import { Capture } from "./Capture";
 import { Chat, Coach } from "./Coach";
-import { Explore } from "./Explore";
 import { Guide } from "./Guide";
 import { Jobs } from "./Jobs";
 import { Life } from "./Life";
@@ -27,6 +26,9 @@ import "./areas/updates.css";
 import "./areas/keys.css";
 import "./areas/guide.css";
 import "./areas/self.css";
+
+// Search and its dashboard dependencies are only needed on Explore screens.
+const Explore = lazy(() => import("./Explore").then(({ Explore }) => ({ default: Explore })));
 
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
@@ -126,7 +128,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "study":
     case "command":
     case "empty":
-      return <Explore />;
+      return <Suspense fallback={null}><Explore /></Suspense>;
     case "onboarding":
     case "signIn":
     case "signUp":

@@ -1,0 +1,22 @@
+begin;
+do $$
+declare
+  u uuid := gen_random_uuid();
+  shown uuid := gen_random_uuid();
+  hidden uuid := gen_random_uuid();
+  d date := (now() at time zone 'UTC')::date;
+  args jsonb := jsonb_build_object('date',d,'browserZone','UTC');
+  receipt bigint;
+begin
+  insert into auth.users(id,email) values(u,u||'@example.invalid');
+  insert into public.tasks(id,user_id,title,status,priority,created_at,updated_at,do_on)
+    values(shown,u,'Kites','todo','low',1,1,d-2),(hidden,u,'Wings','todo','low',1,1,d-3);
+  assert public.flow_today(u,'start_fresh',args||'{"visibleIds":[]}') @> '{"moved":0}';
+  assert public.flow_today(u,'start_fresh',args||jsonb_build_object('visibleIds',array[shown])) @> '{"moved":1}';
+  assert (select do_on is null from public.tasks where id=shown);
+  assert (select do_on=d-3 from public.tasks where id=hidden);
+  select until_ms into receipt from public.today_fresh where user_id=u;
+  assert public.flow_today(u,'start_fresh',args||jsonb_build_object('undo',receipt)) @> '{"moved":1}';
+  assert (select do_on=d-2 from public.tasks where id=shown);
+end $$;
+rollback;
