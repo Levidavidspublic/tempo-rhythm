@@ -1,0 +1,59 @@
+.page {
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  min-height: 100dvh;
+  font: 400 1.125rem/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.column {
+  max-width: 46rem;
+  padding: clamp(1.25rem, 5vw, 3rem) 1.25rem 5rem;
+  margin-inline: auto;
+}
+.page header {
+  padding-block: 2rem 6rem;
+  background: url("../../flow/art/mountains.svg") bottom center / 100% 5rem no-repeat;
+  margin-bottom: 1rem;
+}
+.page h1, .page h2 {
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--tp-accent);
+}
+.page h1 { font-size: clamp(3rem, 8vw, 4.5rem); }
+.page h2 { font-size: 2.125rem; }
+.page h3 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+.page fieldset { min-width: 0; border: 0; padding: 0; }
+.page p { margin-block: .4rem; }
+.page section, .page details { padding-block: 1.1rem; border-top: 1px solid var(--tp-line); }
+.page article { padding-block-start: 1.25rem; }
+.page summary { cursor: pointer; font-weight: 600; padding-block: .5rem; }
+.page a, .page summary { color: var(--tp-accent); min-height: 44px; }
+.page a { display: block; width: fit-content; padding-block: .5rem; text-decoration: underline; text-underline-offset: .22em; }
+.page button, .page input, .page label, .page form span {
+  font-size: 1.125rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.page input, .page button { min-height: 48px; height: auto; }
+.page button { margin-block: .45rem; margin-inline-end: .4rem; white-space: normal; }
+.page form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.page form button[type="submit"] { justify-self: start; }
+.page .primary { background: var(--tp-accent); color: var(--tp-on-accent); }
+.actions { display: flex; flex-wrap: wrap; }
+.page :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .page * { transition: none; animation: none; }
+}
+
+/* Keep sentence punctuation with its own script in a Hebrew shell. */
+.page p { unicode-bidi: plaintext; }
+.page:dir(rtl) p { text-align: right; }

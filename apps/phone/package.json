@@ -1,6 +1,7 @@
 {
   "name": "tempo-phone",
   "version": "0.1.0",
+  "expo": { "autolinking": { "nativeModulesDir": "./.expo/phoneapp-modules" } },
   "main": "index.ts",
   "scripts": {
     "start": "expo start",

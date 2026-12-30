@@ -4,7 +4,7 @@ import { createTempoBackend, type Session } from "../../packages/utils/src/tempo
 import type { Phone } from "./session";
 
 // The device supplies a local address, never an account ID or a service credential.
-export function connect(baseUrl: string): Phone {
+export function connect(baseUrl: string): Phone & { current(): Session } {
   const sdk = createClient({
     // Server mode skips the SDK’s in-memory user, so restore would lose a valid login.
     baseUrl, retryCount: 0,
@@ -27,6 +27,7 @@ export function connect(baseUrl: string): Phone {
   let shown: Task[] = [];
   let previousDay = "";
   return {
+    current: () => active,
     async request(email) {
       await auth.requestCode(email);
     },
