@@ -1,6 +1,21 @@
 import { z } from "zod";
 import { conversationRoute, emergencyAnswer } from "../../ai/crisis";
-import { medicineFree, saysMedicine } from "../../ai/dose";
+import {
+  emergencyDose,
+  isMedicineTask,
+  isStrong,
+  isTaking,
+  medicineFree,
+  saysMedicine,
+  tookTooMuch,
+  withoutMedicine,
+  withoutMedicineIn,
+} from "../../ai/dose";
+import { withoutRows } from "../../ai/dose-rows";
+import { medicineSentences } from "../../ai/dose-sentences";
+import { BOX } from "../../ai/dose-words";
+import { stuckRoute, stuckTask } from "../../ai/stuck-dose";
+import { normalizeText } from "../../ai/text-normalization";
 import { calendar } from "../../insforge/flow/dates";
 import { type Listed, todayLists } from "../../today/order";
 
@@ -38,7 +53,7 @@ export type Result = {
   talk?: import("../tabletalk/talk").Talk;
   step?: { id: string; title: string; fallback: boolean };
 };
-const task = z.object({
+const task = z.looseObject({
   id: z.uuid(),
   title: z.string().min(1),
   status: z.enum(["todo", "in_progress", "done"]),
@@ -52,15 +67,20 @@ const task = z.object({
   description: z.string().nullish(),
   checklist: z.unknown(),
 });
+const details = z.array(z.looseObject({ id: z.string() })).optional();
 const plan = z.object({
+  projects: details,
+  lists: details,
+  repeats: details,
+  later: details,
   plan: z.object({
     date: z.iso.date(),
     topTaskIds: z.array(z.uuid()).nullable(),
     mode: z.string(),
   }),
-  tasks: z.array(z.object({ id: z.uuid() })),
+  tasks: z.array(z.looseObject({ id: z.uuid() })),
   blocks: z.array(
-    z.object({
+    z.looseObject({
       taskId: z.uuid().nullable(),
       startsAtMs: z.number(),
       status: z.string(),
@@ -70,49 +90,197 @@ const plan = z.object({
   ),
 });
 
+// Keep every reading local. Only the projected items below can enter a prompt.
+function clearReading(text: string) {
+  return (
+    text.toLowerCase().search(BOX) === -1 &&
+    !isTaking(text) &&
+    !isStrong(text) &&
+    !saysMedicine(text) &&
+    !isMedicineTask(text) &&
+    !tookTooMuch(text) &&
+    !emergencyDose(text) &&
+    !conversationRoute(text, []).own &&
+    !stuckRoute(text, null).own &&
+    !medicineSentences(text).length &&
+    withoutMedicine(text) === text &&
+    withoutRows(text) === text.trim() &&
+    withoutMedicineIn([{ role: "user", content: text }])[0]?.content === text
+  );
+}
+
+export function clearWords(text: string) {
+  try {
+    const normalized = normalizeText(text)
+      .toLowerCase()
+      .replace(/[\p{M}\p{Cf}]/gu, "");
+    const letters = normalized.replace(/[^\p{L}\p{N}]+/gu, "");
+    const joined = normalized.replace(/(?<!\p{L})(?:\p{L}[^\p{L}\p{N}]+)+\p{L}(?!\p{L})/gu, (run) =>
+      run.replace(/[^\p{L}\p{N}]+/gu, "")
+    );
+    return [...new Set([text, joined, letters])].every(clearReading);
+  } catch {
+    return false;
+  }
+}
+
+type Detail = Record<string, unknown>;
+function exclusions(rows: Detail[], data: z.infer<typeof plan>) {
+  const held = new Set<string>();
+  const links = new Map<string, Set<string>>();
+  const readings = new Map<string, boolean>();
+  function link(a: string, b: unknown) {
+    if (typeof b !== "string") return;
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ]) {
+      if (!links.has(from)) links.set(from, new Set());
+      links.get(from)?.add(to);
+    }
+  }
+  function clear(value: unknown): boolean {
+    if (typeof value === "string") {
+      if (!readings.has(value)) readings.set(value, clearWords(value));
+      return readings.get(value) === true;
+    }
+    if (!value || typeof value !== "object") return true;
+    return Object.entries(value).every(([key, part]) => {
+      if (key === "id" || key.endsWith("Id") || key.endsWith("Ids") || key.endsWith("_id"))
+        return true;
+      if (
+        (key === "description" || key === "note") &&
+        typeof part === "string" &&
+        !stuckTask({ title: "", description: part })
+      )
+        return false;
+      return clear(part);
+    });
+  }
+  function inspect(id: string, row: Detail) {
+    try {
+      if (
+        !clear(row) ||
+        !medicineFree([row]).length ||
+        (typeof row.title === "string" &&
+          stuckRoute("", {
+            title: row.title,
+            description: typeof row.description === "string" ? row.description : null,
+            checklist: row.checklist,
+          }).own)
+      )
+        held.add(id);
+    } catch {
+      held.add(id);
+    }
+  }
+  const projects = new Map(data.projects?.map((r) => [r.id, r]));
+  const lists = new Map(data.lists?.map((r) => [r.id, r]));
+  const repeats = new Map(data.repeats?.map((r) => [r.id, r]));
+  for (const row of rows) {
+    const id = String(row.id);
+    inspect(id, row);
+    for (const detail of [
+      projects.get(String(row.projectId)),
+      lists.get(String(row.listId)),
+      repeats.get(String(row.repeatCfgId ?? row.repeatId)),
+    ]) {
+      if (detail) inspect(id, detail);
+    }
+    for (const other of [
+      row.parentTaskId,
+      row.parentId,
+      row.parent_task_id,
+      row.repeatOf,
+      row.repeatOfId,
+      row.repeatTaskId,
+      row.repeatCfgId,
+      row.repeat_cfg_id,
+      row.repeatId,
+      row.seriesId,
+      row.parent,
+      row.parentTask,
+      row.repeats,
+      row.repeat,
+      row.repeatCfg,
+      row.parts,
+      row.partTaskIds,
+      row.partIds,
+      row.children,
+      row.childTaskIds,
+    ]) {
+      for (const part of Array.isArray(other) ? other : [other])
+        link(id, part && typeof part === "object" ? part.id : part);
+    }
+  }
+  for (const block of data.blocks)
+    if (typeof block.taskId === "string") inspect(block.taskId, block);
+  // Set iteration visits newly reached parents, siblings and repeats, even in cycles.
+  for (const id of held) for (const next of links.get(id) ?? []) held.add(next);
+  return held;
+}
+
 export function today(raw: unknown, all: unknown, day: string, zone: string, now = Date.now()) {
   const cal = calendar(zone);
   const data = plan.parse(raw);
   if (data.plan.date !== day || cal.date(now) !== day) throw Error();
   const rows = z.array(task).parse(all);
-  const tasks = rows.map((t) => ({
-    ...t,
-    _id: t.id,
-    dueAt: t.dueOn ? cal.startOfDay(t.dueOn) : t.dueAt,
-  })) satisfies Listed[];
-  const lists = todayLists({ tasks, top: data.plan.topTaskIds ?? [], day, cal, opened: now });
+  const allRows = [...rows, ...data.tasks, ...(data.later ?? [])];
+  const blocked = exclusions(allRows, data);
+  const omitted = allRows.filter((t) => blocked.has(t.id));
+  // Match quoted titles as words, so a short title cannot erase part of an unrelated word.
+  const phrase = (s: string) =>
+    ` ${s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()} `;
+  const titles = new Set(
+    omitted.flatMap((t) => (typeof t.title === "string" ? [phrase(t.title)] : []))
+  );
+  titles.delete("  ");
+  const tasks = rows
+    .filter((t) => !blocked.has(t.id))
+    .map((t) => ({
+      ...t,
+      _id: t.id,
+      dueAt: t.dueOn ? cal.startOfDay(t.dueOn) : t.dueAt,
+    })) satisfies Listed[];
+  const lists = todayLists({
+    tasks,
+    top: data.plan.topTaskIds?.filter((id) => !blocked.has(id)) ?? [],
+    day,
+    cal,
+    opened: now,
+  });
   const ordered = [...lists.three, ...lists.fresh, ...lists.rest].filter(
     (t) => t.status !== "done"
   );
-  const blocked = new Set(
-    data.blocks.filter((b) => !medicineFree([b]).length).map((b) => b.taskId)
-  );
-  const visible =
-    data.plan.mode === "small" ? ordered.filter((t) => t.id === data.tasks[0]?.id) : ordered;
-  const items: Item[] = medicineFree([...visible, ...lists.finished])
-    .filter(
-      (t) => !blocked.has(t.id) && !saysMedicine(t.title) && !conversationRoute(t.title, []).own
-    )
-    .map((t) => {
-      const block = data.blocks.find(
-        (b) => b.taskId === t.id && b.status !== "skipped" && cal.date(b.startsAtMs) === day
-      );
-      const ms = block?.startsAtMs ?? (!t.dueOn ? t.dueAt : null);
-      return {
-        id: t.id,
-        title: t.title,
-        done: t.status === "done",
-        time: ms != null && cal.date(ms) === day ? cal.time(ms) : undefined,
-      };
-    });
+  const first = data.tasks.find((t) => !blocked.has(t.id));
+  const visible = data.plan.mode === "small" ? ordered.filter((t) => t.id === first?.id) : ordered;
+  const items: Item[] = [...visible, ...lists.finished].map((t) => {
+    const block = data.blocks.find(
+      (b) => b.taskId === t.id && b.status !== "skipped" && cal.date(b.startsAtMs) === day
+    );
+    const ms = block?.startsAtMs ?? (!t.dueOn ? t.dueAt : null);
+    return {
+      id: t.id,
+      title: t.title,
+      done: t.status === "done",
+      time: ms != null && cal.date(ms) === day ? cal.time(ms) : undefined,
+    };
+  });
   return {
     items,
     open: items.filter((t) => !t.done),
-    line: ordered.length
-      ? "Nothing to discuss right now."
-      : lists.finished.length
-        ? finished
-        : empty,
+    line: lists.finished.length ? finished : empty,
+    mentionsHeld(text: string) {
+      const lower = text.toLowerCase();
+      const words = phrase(text);
+      return (
+        omitted.some((t) => lower.includes(t.id)) ||
+        [...titles].some((title) => words.includes(title))
+      );
+    },
   };
 }
 export function firstStep(open: Item[], id?: string) {

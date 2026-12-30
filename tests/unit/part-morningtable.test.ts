@@ -1,31 +1,31 @@
 import {
-	chromium,
-	expect as check,
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "bun:test";
+import {
 	type Browser,
+	expect as check,
+	chromium,
 	type Page,
 } from "@playwright/test";
-import {
-	test,
-	expect,
-	beforeEach,
-	afterEach,
-	describe,
-	beforeAll,
-	afterAll,
-} from "bun:test";
 import type { NextRequest } from "next/server";
 import { POST } from "../../apps/web/app/api/flow/morningtable/route";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
 import {
+	type Result,
 	seats,
 	today,
-	type Result,
 } from "../../apps/web/lib/parts/morningtable/plan";
-import { morningTable } from "../../apps/web/lib/server/ops/parts/morningtable";
-import type { Rpc } from "../../apps/web/lib/server/ops/connect";
 import type { Talk } from "../../apps/web/lib/parts/tabletalk/talk";
+import type { Rpc } from "../../apps/web/lib/server/ops/connect";
+import { morningTable } from "../../apps/web/lib/server/ops/parts/morningtable";
 
 const flags = [
 	"NEXT_PUBLIC_TEMPO_PART_TABLETALK",
@@ -598,6 +598,211 @@ for (const mode of ["midnight", "zone", "deck"])
 		if (mode !== "deck") expect(out.step).toBeUndefined();
 		expect(f.inputs).toEqual([]);
 	});
+test("only certain tasks reach the ordered plan, prompt, talk and step", async () => {
+	const f = fixture();
+	const parent = task("Pill box");
+	const series = uuid();
+	const timed = task("Teal folder");
+	const blocked = [
+		parent,
+		task("i n s u l i n"),
+		task("Take one after breakfast"),
+		{ ...task("Orange folder"), note: "Pill box" },
+		{ ...task("White folder"), checklist: [{ text: "i n s u l i n" }] },
+		{ ...task("Green folder"), parentTaskId: parent.id, repeatCfgId: series },
+		{ ...task("Pink folder"), repeatCfgId: series },
+		{ ...task("Gold folder"), projectName: "Pill box" },
+		{ ...task("Grey folder"), list: { name: "Take one after breakfast" } },
+		{ ...task("Red folder"), description: "a".repeat(2000) },
+		{ ...task("Purple folder"), note: "x".repeat(262145) },
+		{ ...task("Black folder"), description: `a${"\u0301".repeat(31)}` },
+		timed,
+	];
+	const expected = today(f.data, f.rows, date, zone).items;
+	f.rows.unshift(...blocked);
+	f.plan.topTaskIds.unshift(parent.id);
+	Object.assign(f.data, {
+		blocks: [
+			{
+				taskId: timed.id,
+				title: "Pill box",
+				status: "planned",
+				startsAtMs: Date.now(),
+			},
+		],
+	});
+	expect(today(f.data, f.rows, date, zone).items).toEqual(expected);
+	f.options.suggestion = parent.id;
+	const replies = [
+		await f.send("open"),
+		await f.send("next"),
+		await f.send("end"),
+	];
+	expect(replies.at(-1)?.step).toEqual({
+		id: expected[0].id,
+		title: expected[0].title,
+		fallback: true,
+	});
+	const seen = JSON.stringify([f.inputs, replies, f.state()]);
+	for (const t of blocked) {
+		expect(seen).not.toContain(t.title);
+		expect(seen).not.toContain(t.id);
+	}
+});
+test("a held row cannot fill a small day, change counts or change empty and finished lines", async () => {
+	const f = fixture();
+	const hidden = task("Pill box");
+	f.plan.mode = "small";
+	f.rows.unshift(hidden);
+	expect(today(f.data, f.rows, date, zone).items.map((t) => t.id)).toEqual([
+		f.rows[1].id,
+	]);
+	f.rows.splice(1);
+	const empty = await f.send("open");
+	f.rows.pop();
+	expect(empty).toEqual(await f.send("open"));
+	f.rows.push({ ...task("Laundry"), status: "done", completedAt: Date.now() });
+	const done = await f.send("open");
+	f.rows.push(hidden);
+	expect(await f.send("open")).toEqual(done);
+	expect(f.inputs).toEqual([]);
+});
+test("shared readings alone decide ordinary titles", () => {
+	const f = fixture();
+	f.rows.splice(
+		0,
+		2,
+		...["Laundry", "Call the bank", "Take the bins out", "Box up books"].map(
+			task,
+		),
+	);
+	expect(
+		today(f.data, f.rows, date, zone)
+			.items.map((t) => t.title)
+			.sort(),
+	).toEqual(["Box up books", "Call the bank", "Laundry"]);
+});
+test("refresh while paused forgets the renamed suggestion and end uses the next task", async () => {
+	const f = fixture();
+	await f.send("open");
+	await f.send("next");
+	await f.send("pause");
+	const first = f.rows[0];
+	first.title = "Pill box";
+	const read = await f.send("read");
+	expect(read.talk?.state).toBe("paused");
+	expect(JSON.stringify([read, f.state()])).not.toContain(first.id);
+	const end = await f.send("end");
+	expect(end.step).toEqual({
+		id: f.rows[1].id,
+		title: f.rows[1].title,
+		fallback: true,
+	});
+	f.rows[1].title = "i n s u l i n";
+	const again = await f.send("read");
+	expect(again.step).toBeUndefined();
+	expect(again.line).toBe("Nothing on today’s list yet.");
+	expect(JSON.stringify([end, again, f.state()])).not.toContain(first.title);
+});
+test("an answer cannot carry a newly held task into storage or a later prompt", async () => {
+	const f = fixture();
+	const t = f.rows[0];
+	f.options.entered = () => {
+		t.title = "Pill box";
+		f.options.answer = `Maybe Pill box ${t.id}`;
+	};
+	await f.send("open");
+	const next = await f.send("next");
+	await f.send("next");
+	const end = await f.send("end");
+	expect(end.step?.id).toBe(f.rows[1].id);
+	const seen = JSON.stringify([next, end, f.state(), f.inputs.slice(1)]);
+	expect(seen).not.toContain(t.id);
+	expect(seen).not.toContain(t.title);
+});
+test("a new project name removes an earlier task reference from the talk and prompt", async () => {
+	const f = fixture();
+	f.options.answer = "Maybe Read a page together?";
+	await f.send("open");
+	await f.send("next");
+	Object.assign(f.rows[0], { projectName: "Pill box" });
+	const refreshed = await f.send("read");
+	f.options.answer = "A map sounds nice.";
+	const next = await f.send("next");
+	const seen = JSON.stringify([refreshed, next, f.state(), f.inputs.slice(1)]);
+	expect(seen).not.toContain(f.rows[0].title);
+	expect(seen).not.toContain(f.rows[0].id);
+});
+test("a held suggestion is indistinguishable from a missing task, even in a character's words", async () => {
+	const f = fixture();
+	const held = { ...task("Garden gate"), description: "Pill box" };
+	f.rows.push(held);
+	f.options.suggestion = held.id;
+	f.options.answer = "Maybe Garden gate first?";
+	await f.send("open");
+	const answer = await f.send("next");
+	const end = await f.send("end");
+	expect(end.step?.fallback).toBe(true);
+	const seen = JSON.stringify([answer, end, f.state(), f.inputs]);
+	expect(seen).not.toContain(held.title);
+	expect(seen).not.toContain(held.id);
+	f.rows.pop();
+	expect((await f.send("read")).step).toEqual(end.step);
+});
+test("linked details from either reader hold the entire family before ranking", () => {
+	const f = fixture();
+	const projectId = uuid(),
+		listId = uuid(),
+		repeatId = uuid();
+	const part = task("Hang curtains");
+	const other = task("Buy string");
+	const relatives = [
+		{ ...task("Sew curtains"), parts: [part], projectId },
+		part,
+		{ ...task("Print label"), listId },
+		{ ...task("Write address"), repeatId },
+		other,
+	];
+	const expected = today(f.data, f.rows, date, zone).items;
+	const raw = {
+		...f.data,
+		projects: [{ id: projectId, name: "Pill box" }],
+		lists: [{ id: listId, name: "i n s u l i n" }],
+		repeats: [{ id: repeatId, title: "Take one after breakfast" }],
+		tasks: [...f.rows, { ...other, title: "Pill box" }],
+	};
+	expect(today(raw, [...relatives, ...f.rows], date, zone).items).toEqual(
+		expected,
+	);
+});
+test("budget stop rechecks a task changed during the last request", async () => {
+	const f = fixture();
+	await f.send("open");
+	await f.send("next");
+	f.options.limit = 1;
+	f.options.entered = () => {
+		f.rows[0].title = "Pill box";
+	};
+	const end = await f.send("next");
+	expect(end.talk?.line).toContain("Money limit");
+	expect(end.step?.id).toBe(f.rows[1].id);
+	expect(JSON.stringify([end, f.state()])).not.toContain(f.rows[0].id);
+});
+test("an answer may only select an id offered in that turn and still open", async () => {
+	const f = fixture();
+	f.rows[0].title = "Pill box";
+	f.options.entered = () => {
+		f.rows[0].title = "Laundry";
+	};
+	await f.send("open");
+	await f.send("next");
+	const end = await f.send("end");
+	expect(end.step).toEqual({
+		id: f.rows[1].id,
+		title: f.rows[1].title,
+		fallback: true,
+	});
+});
 test("only earlier open tasks leave today's own list empty", async () => {
 	const f = fixture();
 	for (const t of f.rows) t.doOn = "2001-01-01";

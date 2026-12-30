@@ -200,12 +200,14 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
       {talk && !talk.help && (
         <>
           <div ref={log} role="log" aria-label="Conversation">
-            {talk.messages.map((m, i) => (
-              <p key={m.messageId ?? `${m.turn}-${i}`} dir="auto">
-                <strong>{talk.members.find((x) => x.handle === m.speaker)?.name ?? "You"}</strong>{" "}
-                {m.text}
-              </p>
-            ))}
+            {talk.messages
+              .filter((m) => m.text)
+              .map((m, i) => (
+                <p key={m.messageId ?? `${m.turn}-${i}`} dir="auto">
+                  <strong>{talk.members.find((x) => x.handle === m.speaker)?.name ?? "You"}</strong>{" "}
+                  {m.text}
+                </p>
+              ))}
           </div>
           {talk.line && <output>{talk.line}</output>}
           {talk.state !== "ended" && (

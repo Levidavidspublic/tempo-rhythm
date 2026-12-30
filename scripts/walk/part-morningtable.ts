@@ -1,10 +1,12 @@
 // In-memory document and fake database only. No web server.
-import { chromium, expect, type Page } from "@playwright/test";
+
 import { resolve } from "node:path";
+import { chromium, expect, type Page } from "@playwright/test";
 import type { NextRequest } from "next/server";
-import { morningTable } from "../../apps/web/lib/server/ops/parts/morningtable";
-import type { Rpc } from "../../apps/web/lib/server/ops/connect";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import type { Rpc } from "../../apps/web/lib/server/ops/connect";
+import { morningTable } from "../../apps/web/lib/server/ops/parts/morningtable";
+
 process.env.NEXT_PUBLIC_TEMPO_PART_MORNINGTABLE = "1";
 process.env.NEXT_PUBLIC_TEMPO_PART_TABLETALK = "1";
 const file = resolve("apps/web/components/parts/morningtable/MorningTable.tsx");
@@ -59,6 +61,7 @@ try {
 				offline = false,
 				loseReply = false,
 				earlier = false,
+				renamed = false,
 				removed = false,
 				reads = 0;
 			const writes: { text: string; messageId: string }[] = [];
@@ -90,7 +93,7 @@ try {
 						tasks: [
 							{
 								id,
-								title: "Draw a tree",
+								title: renamed ? "Pill box" : "Draw a tree",
 								status: "todo",
 								priority: "low",
 								createdAt: 1,
@@ -332,6 +335,20 @@ try {
 					);
 					await expect(button("Open task")).toBeVisible();
 				}
+				renamed = true;
+				await button("Open task").press("Enter");
+				await expect(button("Open task")).toHaveCount(0);
+				await expect(
+					page.getByText("Nothing on today’s list yet."),
+				).toBeVisible();
+				await expect(page.locator("body")).not.toContainText("Pill box");
+				await expect(page).not.toHaveTitle(id);
+				expect(JSON.stringify(talk)).not.toContain("Pill box");
+				renamed = false;
+				await page.evaluate(() =>
+					(window as Window & { remount?: () => void }).remount?.(),
+				);
+				await expect(button("Open task")).toBeVisible();
 				const lastRead = reads;
 				await button("Open task").press("Enter");
 				await expect(page).toHaveTitle(id);

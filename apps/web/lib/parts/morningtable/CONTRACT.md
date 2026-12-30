@@ -19,7 +19,7 @@ Only names and zero-based picks cross the client boundary.
   or foreign id. The client shows the same fixed text offline. Table Talk
   ends an owned talk by id even after midnight or a change of seats.
 * Use the saved clock, then the browser clock. Read open_day and open_tasks,
-  using Today's own lists and order. Hold medicine rows whole. Only task ids,
+  using Today's own lists and order. Only task ids,
   titles, times and completion go into quoted plan data. No other context
   beyond the seated character and this talk. Empty, finished and unreadable
   plans have separate replies and require no generation.
@@ -31,3 +31,5 @@ Only names and zero-based picks cross the client boundary.
   real room agents. It retains the talk and suggested id, never the plan.
   Account deletion cascades. Only one open or paused talk can exist across
   all zones. An earlier talk can be ended but cannot resume on a new date.
+
+Before ordering or counting, leave a task out if any shared medicine check flags its words, fails or reaches a reading limit. Check the original and normalized, joined text of the title and all loaded details, including notes, checklists, blocks, parents, parts, repeats and project or list names. Leave the whole linked task family out silently, as if it were absent. Recheck before sharing the plan, accepting an answer or showing or opening a step. Use the next eligible task in plan order or the ordinary empty or finished line. Emergency help still comes first.
