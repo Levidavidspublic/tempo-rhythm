@@ -381,3 +381,229 @@ test("approved person uses the budget ledger inside a claimed turn", async () =>
 		else process.env.AI_PROVIDER = fake;
 	}
 });
+
+import { talkStore } from "../../apps/web/lib/server/ops/parts/tabletalk";
+import {
+	BUILTIN_PROVIDERS,
+	INTENSITY_SETTINGS,
+} from "../../apps/web/lib/ai/provider";
+import { VERSION } from "../../apps/web/lib/first-words";
+import { NoticeRequired } from "../../apps/web/lib/server/first-words";
+import { readFileSync } from "node:fs";
+
+for (const status of [429, 503, 500, "timeout", "notice"] as const) {
+	test(`one provider attempt and correct reservation after ${status}`, async () => {
+		const f = fixture();
+		const calls: string[] = [];
+		const port = talkStore(
+			person,
+			async (name, args) => {
+				if (name === "first_words")
+					return {
+						owner: person,
+						version: VERSION,
+						accepted: status === "notice" ? 0 : 1,
+					};
+				if (name === "ai_budget") {
+					calls.push(String(args.op));
+					return { ok: true, hold: "garden" };
+				}
+				throw Error(name);
+			},
+			"next",
+			undefined,
+			{
+				env: {
+					[BUILTIN_PROVIDERS[0].keyName]: "unused",
+					TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+				},
+				sleep: async () => {
+					calls.push("retry");
+				},
+				fetch: async (_, init) => {
+					calls.push("attempt");
+					if (status === "timeout")
+						return new Promise<Response>((_, reject) => {
+							init.signal?.throwIfAborted();
+							init.signal?.addEventListener(
+								"abort",
+								() => reject(new DOMException("Timed out", "TimeoutError")),
+								{ once: true },
+							);
+						});
+					if (status === "notice") throw Error();
+					return new Response(null, { status });
+				},
+			},
+		).port;
+		f.p.model = port.model;
+		f.p.speak = port.speak;
+		const timer = INTENSITY_SETTINGS.fast;
+		const original = timer.timeoutMs;
+		if (status === "timeout") timer.timeoutMs = 25;
+		const { talk } = await f.act().finally(() => {
+			timer.timeoutMs = original;
+		});
+		expect(talk.state).toBe("paused");
+		expect(talk.line).toBe(
+			status === "notice"
+				? new NoticeRequired().message
+				: "No answer. Continue when ready.",
+		);
+		expect(talk.count).toBe(0);
+		expect(calls).toEqual(
+			status === "notice"
+				? []
+				: status === "timeout"
+					? ["reserve", "attempt"]
+					: ["reserve", "attempt", "release"],
+		);
+		if (status === "timeout") expect(talk.used).toBeGreaterThan(0);
+		else expect(talk.used).toBe(0);
+		await f.act("resume");
+		expect(f.get().talk.state).toBe("open");
+	});
+}
+
+for (const prior of ["write", "pause", "resume"] as const) {
+	test(`End wins after ${prior} with an old revision`, async () => {
+		const f = fixture();
+		if (prior === "resume") await f.act("pause");
+		const revision = f.get().revision;
+		if (prior === "write")
+			await run(f.p, person, { op: "write", id, revision, text: "Trees." });
+		else await f.act(prior);
+		await f.act("end", revision);
+		expect(f.get().talk.state).toBe("ended");
+		await f.act("resume");
+		expect(f.get().talk.state).toBe("ended");
+	});
+}
+test("pause follows a write before the tab has received it", async () => {
+	const f = fixture();
+	await run(f.p, person, { id, op: "write", text: "Shade", revision: 1 });
+	await f.act("pause", 1);
+	expect(f.get().talk.state).toBe("paused");
+	expect(f.get().talk.messages).toHaveLength(1);
+});
+test("lost response, fresh revision, same written words", async () => {
+	const f = fixture();
+	const c = {
+		id,
+		op: "write" as const,
+		text: "Shade",
+		messageId: crypto.randomUUID(),
+		revision: 1,
+	};
+	await run(f.p, person, c);
+	await f.act();
+	await run(f.p, person, { ...c, revision: f.get().revision });
+	expect(f.get().talk.messages.filter((m) => m.speaker === "you")).toHaveLength(
+		1,
+	);
+	await run(f.p, person, {
+		...c,
+		messageId: crypto.randomUUID(),
+		revision: f.get().revision,
+	});
+	expect(f.get().talk.messages.filter((m) => m.speaker === "you")).toHaveLength(
+		2,
+	);
+});
+for (const [text, pick, expected] of [
+	["What do you think, Ash?", 2, "ash"],
+	["Ash what about trees?", 2, "ash"],
+	["(@ash) trees?", undefined, "ash"],
+	["@ash tell me about trees.", undefined, "ash"],
+	["“@ash”!", undefined, "ash"],
+	["Trees?", 1, "elm"],
+	["@ash?", 1, "elm"],
+	["@ash-tree?", undefined, "reed"],
+	["@ash @elm?", undefined, "reed"],
+] as const)
+	test(`person addresses ${text} → ${expected}`, async () => {
+		const f = fixture();
+		const c = command.parse({
+			op: "write",
+			id,
+			revision: 1,
+			text,
+			nextMemberId: pick === undefined ? undefined : members[pick].id,
+		});
+		if (c.op !== "write") throw Error();
+		await run(f.p, person, c);
+		await f.act();
+		expect(f.inputs).toEqual([expected]);
+	});
+test("unknown selection cannot enter the talk", async () => {
+	const f = fixture();
+	await expect(
+		run(f.p, person, {
+			op: "write",
+			text: "Trees",
+			nextMemberId: crypto.randomUUID(),
+			id,
+			revision: 1,
+		}),
+	).rejects.toThrow();
+	expect(f.get().talk.messages).toHaveLength(0);
+});
+for (const target of [undefined, members[2].id, id, members[0].id]) {
+	test(`agent question uses only a checked other member id (${target === undefined ? "absent" : target === members[2].id ? "valid" : "invalid"})`, async () => {
+		const f = fixture();
+		const speak = f.p.speak;
+		f.p.speak = async () => ({
+			cost: 1,
+			text: JSON.stringify({
+				kind: "ask",
+				text: "@ash, trees?",
+				nextMemberId: target,
+			}),
+		});
+		await f.act();
+		f.p.speak = speak;
+		await f.act();
+		expect(f.inputs).toEqual([target === members[2].id ? "ash" : "elm"]);
+	});
+}
+test("a removed member cannot prevent the person from getting help", async () => {
+	const f = fixture();
+	const calls: string[] = [];
+	const port = talkStore(
+		person,
+		async (_, args) => {
+			const a = args.a as Snapshot & { action: string };
+			calls.push(a.action);
+			if (a.action !== "write") return { missing: true };
+			return a.talk
+				? ((await f.p.save(a.talk, a.revision)) ?? { conflict: true })
+				: f.p.read(id);
+		},
+		"write",
+	).port;
+	const result = await run(port, person, {
+		op: "write",
+		text: "I want to kill myself",
+		revision: 1,
+		id,
+	});
+	expect(result.talk.help).toBe(LINES.emergency[0]);
+	expect(calls).toEqual(["write", "write"]);
+});
+test("joining instructions cover the shared boundaries and token creation", () => {
+	const doc = readFileSync("apps/web/lib/parts/tabletalk/CONTRACT.md", "utf8");
+	for (const part of [
+		"BETA_API_POSTS",
+		"lib/surface.ts",
+		"routes.ts",
+		"registry.tsx",
+		"App.tsx",
+		"dashboard-a2a.ts",
+		"JSON.parse",
+		"issueDashboardToken",
+		"connect_tokens",
+		"person-gone.sql",
+		"insert into public.table_talks",
+	])
+		expect(doc).toContain(part);
+});

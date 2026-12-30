@@ -2,7 +2,12 @@ import type { NextRequest } from "next/server";
 import { isAgent } from "../../../access/session";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { priceFor } from "../../../ai/prices";
-import { isFakeMode } from "../../../ai/provider";
+import {
+  builtinEndpoints,
+  isFakeMode,
+  type ProviderDeps,
+  ProviderError,
+} from "../../../ai/provider";
 import { VERSION } from "../../../first-words";
 import { betaAccess } from "../../../insforge/beta-admission";
 import { readInsforgeEntryIdentity } from "../../../insforge/server-session";
@@ -19,46 +24,68 @@ import {
 import { readBodyLimited } from "../../read-body";
 import { type Rpc, reply, rpc } from "../connect";
 
-function store(u: string, db: Rpc, proof?: { grantId: string; member: string }) {
+export function talkStore(
+  u: string,
+  db: Rpc,
+  action: string,
+  proof?: { grantId: string; member: string },
+  deps?: Omit<ProviderDeps, "resolveUserEndpoint">
+) {
+  const env = deps?.env ?? process.env;
   async function call(a: object) {
-    const result = await db("table_talk", { u, a: { ...a, ...proof } });
+    const result = await db("table_talk", { u, a: { ...a, ...proof, action } });
     if (result.missing || result.error) throw Error();
     return result;
   }
   const port: Port = {
-    model: isFakeMode(process.env) ? "fake" : process.env.TEMPO_DEFAULT_MODEL || "",
+    model: isFakeMode(env) ? "fake" : env.TEMPO_DEFAULT_MODEL || "",
     read: async (id) => (await call({ id })) as Snapshot,
     save: async (talk, revision, proposal) => {
       const result = await call({ id: talk.id, talk, revision, proposal });
       return result.conflict ? null : (result as Snapshot);
     },
-    async speak(input, ceiling) {
+    async speak(input, ceiling, settle) {
+      settle?.(0);
       if (
-        !isFakeMode(process.env) &&
+        !isFakeMode(env) &&
         (!input.model || input.model === "fake" || !priceFor(input.model).known)
       )
         throw new BudgetError();
       const ledger = rpcLedger(db);
       let sent = false;
       let cost = ceiling;
-      const out = await chatWithBudget(input, {
-        ledger: {
-          ...ledger,
-          readReceipt: (person) => db("first_words", { u: person, op: "read", v: VERSION }),
-          async reserve(person, usd, site) {
-            input.signal?.throwIfAborted();
-            // One claim covers one provider attempt, including on retry paths.
-            if (sent || Math.ceil(usd * 1e6) > ceiling) throw new BudgetError();
-            sent = true;
-            return ledger.reserve!(person, usd, site);
+      const endpoint = builtinEndpoints(env)[0];
+      const once = endpoint ? { provider: endpoint.provider, intensityApplied: true } : undefined;
+      const out = await chatWithBudget(
+        { ...input, once },
+        {
+          deps,
+          ledger: {
+            ...ledger,
+            readReceipt: (person) => db("first_words", { u: person, op: "read", v: VERSION }),
+            async reserve(person, usd, site) {
+              input.signal?.throwIfAborted();
+              // One claim covers one provider attempt, including on retry paths.
+              if (sent) throw new ProviderError("unavailable");
+              if (Math.ceil(usd * 1e6) > ceiling) throw new BudgetError();
+              sent = true;
+              const hold = await ledger.reserve!(person, usd, site);
+              if (hold.ok) settle?.(Math.ceil(usd * 1e6));
+              return hold;
+            },
+            async release(hold) {
+              await ledger.release!(hold);
+              settle?.(0);
+            },
+            async record(row, extra) {
+              const result = await ledger.record(row, extra);
+              cost = Math.ceil(row.costUsd * 1e6);
+              settle?.(cost);
+              return result;
+            },
           },
-          async record(row, extra) {
-            const result = await ledger.record(row, extra);
-            cost = Math.ceil(row.costUsd * 1e6);
-            return result;
-          },
-        },
-      });
+        }
+      );
       return {
         cost,
         text:
@@ -89,7 +116,7 @@ export async function tableTalk(
     if (!who || isAgent(who) || betaAccess(who) !== "approved") return missing();
     const c = command.parse(JSON.parse((await readBodyLimited(request, 16000)) ?? ""));
     const u = who.user.id;
-    const { port, list } = store(u, db);
+    const { port, list } = talkStore(u, db, c.op);
     if (c.op === "list") return reply(await list());
     if (c.op === "open") {
       const t = start(c, await list());
@@ -111,7 +138,7 @@ export async function outsideWord(
   try {
     const c = outside.parse({ ...word, room: grant.room, member: grant.member });
     await run(
-      store(grant.person, db, { grantId: grant.grantId, member: grant.member }).port,
+      talkStore(grant.person, db, "outside", { grantId: grant.grantId, member: grant.member }).port,
       grant.person,
       { ...c, op: "outside" }
     );

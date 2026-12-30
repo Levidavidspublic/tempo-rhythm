@@ -22,6 +22,8 @@ export default function TableTalk() {
   const [error, fail] = useState(false);
   const [pending, setPending] = useState(false);
   const selected = useRef("");
+  const [recipient, setRecipient] = useState("");
+  const pendingWord = useRef<{ id: string; text: string; recipient: string } | null>(null);
   const [draft, write] = useState("");
   const t = current?.talk;
   const revision = current?.revision;
@@ -118,13 +120,27 @@ export default function TableTalk() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!draft.trim()) return;
-                  const result = await update(t.id, { op: "write", revision, text: draft });
+                  const previous = pendingWord.current;
+                  const word =
+                    previous && previous.text === draft && previous.recipient === recipient
+                      ? previous
+                      : { id: crypto.randomUUID(), text: draft, recipient };
+                  pendingWord.current = word;
+                  const result = await update(t.id, {
+                    op: "write",
+                    revision,
+                    text: draft,
+                    messageId: word.id,
+                    nextMemberId: recipient || undefined,
+                  });
                   if (
-                    result?.talk.messages.some(
-                      (m) => m.speaker === "you" && m.text === draft.trim()
-                    )
-                  )
-                    write((old) => (old === draft ? "" : old));
+                    pendingWord.current === word &&
+                    result?.talk.messages.some((m) => m.messageId === word.id)
+                  ) {
+                    pendingWord.current = null;
+                    write("");
+                    setRecipient("");
+                  }
                 }}
               >
                 <label>
@@ -132,9 +148,30 @@ export default function TableTalk() {
                   <textarea
                     value={draft}
                     maxLength={1200}
-                    onChange={(e) => write(e.target.value)}
+                    onChange={(e) => {
+                      pendingWord.current = null;
+                      write(e.target.value);
+                    }}
                   />
                 </label>
+                <label>
+                  Who answers next?
+                  <select
+                    value={recipient}
+                    onChange={(e) => {
+                      pendingWord.current = null;
+                      setRecipient(e.target.value);
+                    }}
+                  >
+                    <option value="">Next in the row</option>
+                    {t.members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} · @{m.handle}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>Pick a voice or use one @name. Otherwise, whoever waited longest goes next.</p>
                 <button type="submit" disabled={!draft.trim()}>
                   Add my words
                 </button>
@@ -173,6 +210,8 @@ export default function TableTalk() {
               onClick={() => {
                 selected.current = "";
                 setCurrent(undefined);
+                pendingWord.current = null;
+                setRecipient("");
                 write("");
               }}
             >

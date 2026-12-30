@@ -54,13 +54,15 @@ begin
   end if;
   perform 1 from public.rooms where user_id=u and id=(b->>'room')::uuid and archived_at is null for share;
   if not found then return '{"missing":true}'; end if;
-  for seat in select value from jsonb_array_elements(b->'members') loop
-    select * into m from public.room_agents where user_id=u and room_id=(b->>'room')::uuid
-      and id=(seat->>'id')::uuid and deleted_at is null and version=(seat->>'version')::bigint
-      and handle=seat->>'handle' and (kind<>'builtin')=(seat->>'external')::boolean for share;
-    if not found or views ? m.id::text then return '{"missing":true}'; end if;
-    views:=views||jsonb_build_object(m.id::text,m.role);
-  end loop;
+  if expected=0 or a->>'action' in ('open','next','outside') or a ? 'grantId' or a->>'proposal' is not null then
+    for seat in select value from jsonb_array_elements(b->'members') loop
+      select * into m from public.room_agents where user_id=u and room_id=(b->>'room')::uuid
+        and id=(seat->>'id')::uuid and deleted_at is null and version=(seat->>'version')::bigint
+        and handle=seat->>'handle' and (kind<>'builtin')=(seat->>'external')::boolean for share;
+      if not found or views ? m.id::text then return '{"missing":true}'; end if;
+      views:=views||jsonb_build_object(m.id::text,m.role);
+    end loop;
+  end if;
   if a ? 'talk' then
     if expected=0 then
       insert into public.table_talks(person,id,body) values(u,k,b)

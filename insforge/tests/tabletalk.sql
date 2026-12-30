@@ -1,8 +1,16 @@
--- Run in a disposable database with two invented accounts.
 begin;
+insert into auth.users(id,email,email_verified) values
+  ('c0ffee00-0000-4000-8000-000000000310','table-one@example.invalid',true),
+  ('c0ffee00-0000-4000-8000-000000000311','table-two@example.invalid',true);
+update public.account_gate set approval_status='approved',is_active=true
+  where user_id in ('c0ffee00-0000-4000-8000-000000000310','c0ffee00-0000-4000-8000-000000000311');
+set local role project_admin;
 do $$
 declare
-  u uuid; stranger uuid; room uuid:=gen_random_uuid(); k uuid:=gen_random_uuid();
+  u uuid:='c0ffee00-0000-4000-8000-000000000310';
+  stranger uuid:='c0ffee00-0000-4000-8000-000000000311';
+  action text;
+   room uuid:=gen_random_uuid(); k uuid:=gen_random_uuid();
   seats jsonb; input jsonb; first_read jsonb; saved jsonb;
 begin
   if has_function_privilege('authenticated','public.table_talk_guest(text,uuid)','execute') or
@@ -11,11 +19,6 @@ begin
      has_function_privilege('anon','public.table_talk(uuid,jsonb)','execute') or
      has_function_privilege('authenticated','public.table_talk(uuid,jsonb)','execute')
     then raise exception 'unexpected access'; end if;
-  select id into u from auth.users where email='reed@example.invalid';
-  select id into stranger from auth.users where email='elm@example.invalid';
-  if u is null or stranger is null then raise exception 'missing fixtures'; end if;
-  update auth.users set email_verified=true where id in (u,stranger);
-  update public.account_gate set approval_status='approved',is_active=true where user_id in (u,stranger);
   insert into public.rooms(id,user_id,title,answer_rule) values(room,u,'Garden','none');
   insert into public.room_agents(user_id,room_id,handle,display_name,kind)
     values(u,room,'reed','Reed','builtin'),(u,room,'elm','Elm','builtin');
@@ -37,6 +40,22 @@ begin
   if jsonb_array_length(public.table_talk(u,jsonb_build_object('id',k))->'cards')<>1 then raise exception 'duplicate'; end if;
   if public.table_talk(u,jsonb_build_object('id',k,'grantId',gen_random_uuid(),'member',seats#>>'{0,id}'))->>'missing'
     is distinct from 'true' then raise exception 'unknown grant'; end if;
+  update public.room_agents set version=version+1 where id=(seats#>>'{0,id}')::uuid;
+  if public.table_talk(u,jsonb_build_object('id',k,'action','read'))->>'revision' is distinct from '2'
+    then raise exception 'changed member blocked history'; end if;
+  if public.table_talk(u,jsonb_build_object('id',k,'action','next'))->>'missing' is distinct from 'true'
+    then raise exception 'changed member can speak'; end if;
+  update public.room_agents set deleted_at=now() where id=(seats#>>'{1,id}')::uuid;
+  foreach action in array array['next','outside'] loop
+    if public.table_talk(u,jsonb_build_object('id',k,'action',action))->>'missing' is distinct from 'true'
+      then raise exception 'missing member can speak'; end if;
+  end loop;
+  foreach action in array array['write','pause','resume','end'] loop
+    saved:=public.table_talk(u,jsonb_build_object('id',k,'action','read'));
+    if saved->'views' is distinct from '{}'::jsonb then raise exception 'read after removal'; end if;
+    input:=jsonb_build_object('id',k,'action',action,'revision',saved->'revision','talk',saved->'talk');
+    if public.table_talk(u,input)->'revision' is null then raise exception 'lost control %',action; end if;
+  end loop;
   update public.rooms set archived_at=now() where id=room;
   if public.table_talk(u,jsonb_build_object('id',k))->>'missing' is distinct from 'true' then raise exception 'archived'; end if;
   update public.rooms set archived_at=null where id=room;
