@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { Action, AnswerText, Words, usePaper } from "./controls";
 import { Safety, original } from "./Safety";
+import { Notice } from "./Notice";
 import { phoneLine } from "../web/lib/ai/crisis";
 import { details } from "./details";
 import { duplicate, expiresAt, type createSession } from "./session";
@@ -32,6 +33,7 @@ export function Compose({
 		? captureReply
 		: (session.state().verbatim ?? coachReply);
 	const state = session.state();
+	const notice = state.notice === mode;
 	const unchanged = capture && value.trim() === reviewed;
 	const [, refreshClock] = useState(0);
 	const now = Date.now();
@@ -117,6 +119,7 @@ export function Compose({
 					: "Ask about your day or pick a place to start."}
 			</Text>
 			<Words label={label} value={value} change={change} />
+			{notice && <Notice session={session} busy={busy} />}
 			<View style={{ ...actions, justifyContent: "space-between" }}>
 				{capture ? (
 					<Text style={hint}>You choose what to save.</Text>
@@ -130,7 +133,7 @@ export function Compose({
 				<Action
 					label={capture ? "Review" : "Send"}
 					primary={!first}
-					disabled={busy || unchanged || !value.trim()}
+					disabled={notice || busy || unchanged || !value.trim()}
 					press={() => session.send(mode)}
 				/>
 			</View>

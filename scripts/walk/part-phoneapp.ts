@@ -1,3 +1,4 @@
+import { VERSION, TERMS } from "../../apps/web/lib/first-words";
 import { strict as assert } from "node:assert";
 import { resolve } from "node:path";
 import { chromium, expect } from "@playwright/test";
@@ -12,6 +13,9 @@ try {
     const user = { id: crypto.randomUUID(), email: "river@example.test", emailVerified: true };
     const items = new Map<string, Record<string, unknown>[]>();
     let approved = false;
+    let accepted = false;
+    let acceptances = 0;
+    let failedId: string | undefined;
     let failToday = false;
     let writes = 0;
     let fail = false;
@@ -33,8 +37,22 @@ try {
       if (denial === 401)
         return route.fulfill({ status: 401, json: { error: "AUTH_UNAUTHORIZED", message: "expired", statusCode: 401 } });
       if (!request.headers().authorization) return reject();
+      if(pathname === "/api/flow/coach") {
+        const {op,owner,version} = request.postDataJSON();
+        if (op === "first_words" || op === "accept_first_words") {
+          assert.equal(owner, user.id);
+          assert.equal(version, VERSION);
+          assert.equal(request.headers()["x-tempo-session"],"1");
+          if(op === "accept_first_words") {
+            accepted = true;
+            acceptances++;
+          }
+          return ok({owner,version,allowed:accepted});
+        }
+      }
       if(pathname.startsWith("/api/flow/")) return ok({proposals:[]});
       if(pathname==="/api/chat"){
+        assert(accepted);
         assert.equal(request.postDataJSON().text,"Start the dishes");
         return ok({text:"What could you do in two minutes?",chatId:null});
       }
@@ -71,6 +89,8 @@ try {
       if (denial === 403)
         return route.fulfill({ status: 403, json: { code: "42501", message: "denied" } });
       if (fail) {
+        failedId = request.postDataJSON().id;
+        assert(failedId);
         fail = false;
         return route.abort();
       }
@@ -151,6 +171,7 @@ try {
     await click("Save note");
     await ready();
     assert.equal(items.get("notes")?.[0].body, words);
+    assert.equal(items.get("notes")?.[0].id,failedId);
     const before = writes;
     await field("Empty your head").fill("I want to kill myself");
     await page.locator("a[href='tel:101']").first().waitFor();
@@ -162,7 +183,18 @@ try {
     await click("Coach");
     await field("Ask Coach").fill("Start the dishes");
     await click("Send");
+    await page.getByText("Before you use AI").waitFor();
+    await expect(page.getByText(TERMS)).toBeVisible();
+    await click("Continue without AI");
+    assert.equal(acceptances,0);
+    await expect(field("Ask Coach")).toHaveValue("Start the dishes");
+    await click("Send");
+    await click("I understand");
+    await expect(field("Ask Coach")).toHaveValue("Start the dishes");
+    await click("Send");
     await page.getByText(/two minutes/).waitFor();
+    assert.equal(acceptances,1);
+    console.log("PASS",width,"new tester accepted the notice on the phone");
     await ready();
     await shot("coach");
     await click("More");

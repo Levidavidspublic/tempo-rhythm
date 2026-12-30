@@ -177,6 +177,7 @@ export function connect(
 	return {
 		owner,
 		flow,
+		notice: flow.notice,
 		resume,
 		current: () => active,
 		withRenewal,

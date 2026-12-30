@@ -7,21 +7,60 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.UUID
+import java.io.File
 
 private const val channel = "tempo.checkin"
 private const val speech = 4839
-private fun store(c: Context) = c.getSharedPreferences(channel, Context.MODE_PRIVATE)
+// A restored preferences file is not evidence of a scheduled alarm.
+// Keep the installation marker outside Android backups.
+@Synchronized private fun store(c: Context): SharedPreferences {
+  val prefs = c.getSharedPreferences(channel, Context.MODE_PRIVATE)
+  val marker = File(c.noBackupFilesDir, channel)
+  if (!marker.exists()) {
+    check(prefs.edit().clear().commit())
+    check(marker.createNewFile())
+  }
+  return prefs
+}
 private fun alarm(c: Context, id: String) = PendingIntent.getBroadcast(
   c, 0, Intent(c, DailyAlarm::class.java).setAction(id), PendingIntent.FLAG_IMMUTABLE
 )
 
+private const val lateLimit = 75L * 60 * 1000
+
+private fun schedule(c: Context, id: String, due: Long) {
+  val manager = requireNotNull(c.getSystemService(NotificationManager::class.java))
+  if (android.os.Build.VERSION.SDK_INT >= 26) {
+    manager.createNotificationChannel(NotificationChannel(channel, "Check-ins", NotificationManager.IMPORTANCE_DEFAULT))
+    check(requireNotNull(manager.getNotificationChannel(channel)).importance != NotificationManager.IMPORTANCE_NONE)
+  }
+  check(manager.areNotificationsEnabled())
+  requireNotNull(c.getSystemService(AlarmManager::class.java))
+    .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm(c, id))
+}
+
+// Reusing the PendingIntent replaces the old alarm. Never replay a backlog.
+@Synchronized private fun restoreAlarms(c: Context) {
+  val now = System.currentTimeMillis()
+  for ((id, value) in store(c).all) {
+    if (!id.startsWith("tempo.") || value !is Long || value <= now) continue
+    runCatching { schedule(c, id, value) }
+  }
+}
+
+class DailyBoot : BroadcastReceiver() {
+  override fun onReceive(c: Context, intent: Intent) {
+    if (intent.action == Intent.ACTION_BOOT_COMPLETED) restoreAlarms(c)
+  }
+}
+
 class DailyAlarm : BroadcastReceiver() {
   override fun onReceive(c: Context, intent: Intent) {
     val id = intent.action ?: return
-    val due = store(c).getLong(id, 0L)
+    val due = store(c).all[id] as? Long ?: return
     val age = System.currentTimeMillis() - due
     if (due <= 0 || age < 0) return
-    if (age > 300000) {
+    if (age > lateLimit) {
       store(c).edit().remove(id).apply()
       return
     }
@@ -78,19 +117,17 @@ class DailyModule : Module() {
         pending = null
       }
     }
+    AsyncFunction("restore") { restoreAlarms(context) }
     AsyncFunction("schedule") { id: String, at: Double ->
       val c = context
-      val manager = requireNotNull(c.getSystemService(NotificationManager::class.java))
-      check(manager.areNotificationsEnabled())
-      if (android.os.Build.VERSION.SDK_INT >= 26) {
-        manager.createNotificationChannel(NotificationChannel(channel, "Check-ins", NotificationManager.IMPORTANCE_DEFAULT))
-        check(requireNotNull(manager.getNotificationChannel(channel)).importance != NotificationManager.IMPORTANCE_NONE)
-      }
-      requireNotNull(c.getSystemService(AlarmManager::class.java)).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toLong(), alarm(c, id))
-      store(c).edit().putLong(id, at.toLong()).apply()
+      val prefs = store(c)
+      schedule(c, id, at.toLong())
+      prefs.edit().putLong(id, at.toLong()).apply()
     }
     AsyncFunction("list") {
-      store(context).all.map { (id, value) -> mapOf("id" to id, "at" to value) }
+      store(context).all.mapNotNull { (id, value) ->
+        if (id.startsWith("tempo.") && value is Long) mapOf("id" to id, "at" to value) else null
+      }
     }
     AsyncFunction("cancel") { id: String ->
       val c = context

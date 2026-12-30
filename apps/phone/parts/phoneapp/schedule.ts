@@ -137,3 +137,16 @@ export function planTasks(
 	}
 	return planned;
 }
+
+// There is one active account on the phone. On an offline cold start its
+// identity may still be unknown, so remove all Tempo notices and any old tap.
+export async function clearDevice(device: Scheduler | null) {
+	if (!device) return;
+	for (const row of await device.list()) {
+		if (row.id.startsWith("tempo.")) await device.cancel(row.id);
+	}
+	await device.takeTap?.();
+}
+
+export const beyondReminderWindow = (at: number, now: number) =>
+	at - now > 48 * 60 * 60 * 1000;

@@ -38,9 +38,10 @@ export function Safety({
 		!!medicineWords("", draft) ||
 		!!medicineWords("", pending);
 	// Reveal fixed lines again after pressing Send or Review scrolls the field.
+	const visibleTurn = urgent || medicine ? (busy ? null : answer) : undefined;
 	useLayoutEffect(() => {
-		if (urgent || medicine) reveal?.();
-	}, [urgent, medicine, reveal, busy, answer]);
+		if (visibleTurn !== undefined) reveal?.();
+	}, [visibleTurn, reveal]);
 	if (!urgent && !medicine) return null;
 	return (
 		<View style={{ gap: 12 }}>

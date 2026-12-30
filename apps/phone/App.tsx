@@ -6,7 +6,12 @@ import { connect } from "./backend";
 import { createSession } from "./session";
 import { useHelpGate, type Warning } from "../web/components/coach-crisis/Help";
 import { workspace } from "./parts/phoneapp/daily";
-import { uuid, reminders } from "./parts/phoneapp/device";
+import {
+	uuid,
+	reminders,
+	clearReminders,
+	restoreReminders,
+} from "./parts/phoneapp/device";
 import { Help } from "./parts/phoneapp/Help";
 import { Button, Field, Print, useStyles, Words } from "./parts/phoneapp/Paper";
 import { Day } from "./parts/phoneapp/Day";
@@ -50,7 +55,9 @@ function Phone() {
 					: "http://localhost:3000"),
 		),
 	);
-	const [session] = useState(() => createSession(phone, storage));
+	const [session] = useState(() =>
+		createSession(phone, storage, clearReminders),
+	);
 	const state = useSyncExternalStore(session.subscribe, session.state);
 	const { screen, busy, error, email, name } = state;
 	const [address, setAddress] = useState("");
@@ -69,7 +76,10 @@ function Phone() {
 
 	const s = useStyles();
 	useEffect(() => {
-		void session.resume();
+		void session.resume()?.then(() => {
+			if (["today", "offline", "retry"].includes(session.state().screen))
+				void restoreReminders()?.catch(() => {});
+		});
 	}, [session]);
 	useEffect(() => {
 		if (busy || (screen !== "offline" && screen !== "retry")) return;
@@ -83,11 +93,6 @@ function Phone() {
 	const owner =
 		current.status !== "signedOut" ? current.account.user.id : undefined;
 	function signOut() {
-		if (owner) {
-			void reminders(owner)
-				.clear()
-				.catch(() => {});
-		}
 		setHeld(undefined);
 		exit(false);
 	}
@@ -260,7 +265,9 @@ function Phone() {
 						<Button
 							label="Sign out"
 							disabled={busy}
-							press={() => exit(!!held)}
+							press={() =>
+								exit(!!held || screen === "offline" || screen === "retry")
+							}
 						/>
 					)}
 				</>

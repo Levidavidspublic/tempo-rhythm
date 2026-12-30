@@ -3,6 +3,7 @@ import { createFlow, type Proposal } from "../../packages/core";
 import { createSession, type Phone } from "./session";
 import { drafts } from "./drafts";
 import {
+	clearDevice,
 	forOwner,
 	planTasks,
 	type Alarm,
@@ -22,7 +23,11 @@ function fixture() {
 			},
 			owner,
 		);
-	function open(owner: string, extra: Partial<Phone> = {}) {
+	function open(
+		owner: string,
+		extra: Partial<Phone> = {},
+		clear?: () => Promise<void>,
+	) {
 		return createSession(
 			{
 				owner: () => owner,
@@ -42,6 +47,7 @@ function fixture() {
 				...extra,
 			},
 			storage,
+			clear,
 		);
 	}
 	return { open, storage };
@@ -224,4 +230,153 @@ test("explicit sign-out removes all writing even after the busy transition", asy
 	const next = open("first");
 	await next.resume();
 	expect(next.state().capture).toBe("");
+});
+
+test("all sign-out paths clear scheduled and delivered reminders, even before an owner is known", async () => {
+	for (const path of [
+		"today",
+		"retry",
+		"offline",
+		"expired",
+		"invalid refresh",
+		"approval",
+	]) {
+		const { open } = fixture();
+		const rows = [
+			{ id: "tempo.first.task.fern", at: later },
+			{ id: "tempo.first.one", at: 0 },
+		];
+		let tap = true;
+		const s = open(
+			"first",
+			{
+				async resume() {
+					if (path === "offline") throw Error();
+					if (path === "invalid refresh") return null;
+					return path !== "approval";
+				},
+				async today() {
+					if (path === "expired") throw { code: "expired" };
+					if (path === "retry") throw Error();
+					return [];
+				},
+			},
+			() =>
+				clearDevice({
+					async list() {
+						return [...rows];
+					},
+					async cancel(id) {
+						rows.splice(
+							rows.findIndex((r) => r.id === id),
+							1,
+						);
+					},
+					async schedule() {
+						throw Error();
+					},
+					async takeTap() {
+						tap = false;
+						return null;
+					},
+				}),
+		);
+		await s.resume();
+		if (["today", "offline", "retry"].includes(path))
+			await s.signOut(path !== "today");
+		expect(rows, path).toEqual([]);
+		expect(tap, path).toBe(false);
+	}
+});
+test("offline sign out retains a queued save and draft only for the verified returning owner", async () => {
+	const { open, storage } = fixture();
+	const first = open("first");
+	await first.resume();
+	first.write("coach", "unfinished thought");
+	storage("first").patch({
+		writing: { pending: { id: "old", words: "Water the fern" } },
+	});
+	let owner = "second";
+	const next = open("unknown", {
+		async signOut() {
+			throw { code: "unconfirmed" };
+		},
+		owner: () => owner,
+		async resume() {
+			throw Error();
+		},
+	});
+	await next.resume();
+	expect(next.state().screen).toBe("offline");
+	await next.signOut(true);
+	expect(next.state().screen).toBe("email");
+	expect(next.state().error).toContain("Signed out on this phone");
+	await next.request("second@example.invalid");
+	await next.verify("123456");
+	expect(next.state().coach).toBe("");
+	expect(storage(owner).read().writing).toBeUndefined();
+	await next.signOut();
+	owner = "first";
+	await next.request("first@example.invalid");
+	await next.verify("123456");
+	expect(next.state().coach).toBe("unfinished thought");
+	expect(storage(owner).read().writing.pending).toEqual({
+		id: "old",
+		words: "Water the fern",
+	});
+});
+test("quiet hours use local time across midnight and stop at the exact boundary", () => {
+	for (const [quietFrom, quietTo, hours] of [
+		["22:00", "07:00", [21, 7]],
+		["09:00", "12:00", [8, 12]],
+	] as const) {
+		for (const hour of [0, 7, 8, 9, 11, 12, 21, 22, 23]) {
+			const dueAt = Date.UTC(2030, 0, 1, hour);
+			const plan = planTasks(
+				tasks,
+				{
+					...reach,
+					settings: { ...reach.settings, quietFrom, quietTo },
+					reminders: [{ taskId: "fern", dueAt }],
+				},
+				0,
+			);
+			const quiet =
+				quietFrom === "22:00" ? hour >= 22 || hour < 7 : hour >= 9 && hour < 12;
+			expect(plan.has("fern")).toBe(!quiet);
+			if (hours.some((h) => h === hour)) expect(plan.get("fern")).toBe(dueAt);
+		}
+	}
+});
+test("notice precedes both AI actions, with no automatic consent or submission", async () => {
+	for (const mode of ["capture", "coach"] as const) {
+		let accepted = 0,
+			sent = 0;
+		const session = fixture().open("first", {
+			async notice(accept) {
+				if (accept) accepted++;
+				return !!accepted;
+			},
+			flow: createFlow(async () => {
+				sent++;
+				return {
+					ok: true,
+					json: async () => ({ text: "Hello", proposals: [], later: [] }),
+				};
+			}, "UTC"),
+		});
+		await session.resume();
+		session.write(mode, "Tidy the kitchen");
+		await session.send(mode);
+		expect(session.state().notice).toBe(mode);
+		session.dismissNotice();
+		expect(accepted).toBe(0);
+		await session.send(mode);
+		await Promise.all([session.acceptNotice(), session.acceptNotice()]);
+		expect(accepted).toBe(1);
+		expect(sent).toBe(0);
+		expect(session.state()[mode]).toBe("Tidy the kitchen");
+		await session.send(mode);
+		expect(sent).toBe(1);
+	}
 });

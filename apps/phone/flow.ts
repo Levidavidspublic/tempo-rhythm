@@ -1,3 +1,4 @@
+import { VERSION } from "../web/lib/first-words";
 import {
 	createFlow,
 	fail,
@@ -82,6 +83,37 @@ export function phoneFlow(
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	return {
 		...createFlow(transport, zone),
+		async notice(accept = false) {
+			const session = current();
+			if (session.status !== "approved") return fail("session");
+			const owner = session.account.user.id;
+			const response = await transport("/api/flow/coach", {
+				method: "POST",
+				headers: { "content-type": "application/json", "x-tempo-session": "1" },
+				body: JSON.stringify({
+					op: accept ? "accept_first_words" : "first_words",
+					owner,
+					version: VERSION,
+				}),
+			});
+			const data = (await response.json()) as {
+				owner?: string;
+				version?: string;
+				allowed?: boolean;
+				error?: unknown;
+			} | null;
+			if (!response.ok)
+				return fail(
+					failureCodes.find((code) => data?.error === code) ?? "unavailable",
+				);
+			if (
+				data?.owner !== owner ||
+				data.version !== VERSION ||
+				typeof data.allowed !== "boolean"
+			)
+				throw Error("notice");
+			return data.allowed;
+		},
 		async reach<T>(
 			op: "settings" | "remind",
 			input: Record<string, unknown> = {},
@@ -91,7 +123,12 @@ export function phoneFlow(
 				headers: { "content-type": "application/json", "x-tempo-session": "1" },
 				body: JSON.stringify({ op, ...input }),
 			});
-			if (!response.ok) throw Error("reminders");
+			if (!response.ok) {
+				const data = (await response.json()) as { error?: unknown } | null;
+				return fail(
+					failureCodes.find((code) => data?.error === code) ?? "unavailable",
+				);
+			}
 			return (await response.json()) as T;
 		},
 		// Check this decision again after renewal, without sharing state across requests.

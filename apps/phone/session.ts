@@ -113,6 +113,7 @@ type Workspace = {
 	later: string[];
 	verbatim?: string;
 	sending?: { mode: Mode; text: string };
+	notice?: Mode;
 	warning?: Mode;
 	allowed?: Mode;
 	reviewed: string;
@@ -124,6 +125,7 @@ type Workspace = {
 };
 const blank: Workspace = {
 	verbatim: undefined,
+	notice: undefined,
 	sending: undefined,
 	warning: undefined,
 	allowed: undefined,
@@ -158,6 +160,7 @@ type State = Workspace & {
 	tasks: Task[];
 };
 export type Phone = {
+	notice?(accept?: boolean): Promise<boolean>;
 	owner?(): string | undefined;
 	waiting?(): Promise<Waiting>;
 	coachWaiting?(): Promise<Waiting>;
@@ -203,7 +206,20 @@ export function createSession(
 		patch(values: Record<string, unknown>): void;
 		clear(): void;
 	},
+	clearReminders?: () => Promise<void>,
 ) {
+	let consent = false;
+	async function leave() {
+		consent = false;
+		checking.clear();
+		await clearReminders?.();
+	}
+	async function needsNotice(mode: Mode) {
+		if (!phone.notice || consent) return false;
+		consent = await phone.notice();
+		if (!consent) update({ notice: mode });
+		return !consent;
+	}
 	let state = initial;
 	let owner: string | undefined;
 	let held:
@@ -254,9 +270,11 @@ export function createSession(
 		}
 		for (const notify of listeners) notify();
 	}
-	function handleFailure(error: unknown, message: string) {
+	async function handleFailure(error: unknown, message: string) {
 		const code =
 			error && typeof error === "object" && "code" in error ? error.code : null;
+		if (code === "approval" || code === "session" || code === "expired")
+			await leave();
 		if (code === "approval") {
 			owner = held = undefined;
 			update({ ...initial, screen: "waiting" });
@@ -285,7 +303,7 @@ export function createSession(
 		try {
 			await action();
 		} catch (error) {
-			handleFailure(error, message);
+			await handleFailure(error, message);
 		} finally {
 			update({ busy: false, sending: undefined });
 		}
@@ -295,13 +313,14 @@ export function createSession(
 			update({ screen: "today", tasks: await phone.today() });
 		} catch (error) {
 			update({ screen: "retry", tasks: [] });
-			handleFailure(error, "We couldn’t open Today. Try again.");
+			await handleFailure(error, "We couldn’t open Today. Try again.");
 		}
 	}
 	async function enter(result: boolean | { name: string }) {
 		owner = phone.owner?.();
 		if (held?.owner !== owner || result === false) held = undefined;
 		if (result === false) {
+			await leave();
 			update({ ...initial, screen: "waiting" });
 			return;
 		}
@@ -353,7 +372,7 @@ export function createSession(
 				update({ cards });
 			} catch (error) {
 				failed = true;
-				handleFailure(
+				await handleFailure(
 					error,
 					"We couldn’t load your waiting cards. Reload Today to try again.",
 				);
@@ -377,6 +396,17 @@ export function createSession(
 					...(mode === "capture" ? { captureReply: "" } : { coachReply: "" }),
 				});
 			}
+		},
+		dismissNotice() {
+			if (!state.busy) update({ notice: undefined, error: "" });
+		},
+		acceptNotice() {
+			if (!state.notice || state.screen !== "today") return;
+			return run(async () => {
+				if (!(await phone.notice?.(true))) throw Error("notice");
+				consent = true;
+				update({ notice: undefined });
+			}, "We couldn’t confirm your choice. Reload this page or try again.");
 		},
 		send(mode: Mode) {
 			const flow = phone.flow;
@@ -430,6 +460,7 @@ export function createSession(
 						)
 							return;
 					}
+					if (await needsNotice(mode)) return;
 					const result = await flow.split(text);
 					const answer =
 						fixed ||
@@ -447,10 +478,18 @@ export function createSession(
 					return;
 				}
 				const fixed = conversationRoute(text, state.earlier).own;
+				if (!fixed && (await needsNotice(mode))) return;
 				const result = fixed
 					? null
 					: await flow.ask({ text, cards: true, chatId: state.chatId });
-				if (result && "error" in result) throw Error();
+				if (result && "error" in result) {
+					if (String(result.code) === "first_words") {
+						consent = false;
+						update({ notice: mode });
+						return;
+					}
+					throw Error();
+				}
 				const verbatim = fixed ?? result?.text ?? "";
 				const answer = phoneReply(verbatim);
 				update({
@@ -556,8 +595,10 @@ export function createSession(
 			return run(async () => {
 				update({ screen: "offline" });
 				const result = await phone.resume?.();
-				if (result == null) update(initial);
-				else await enter(result);
+				if (result == null) {
+					await leave();
+					update(initial);
+				} else await enter(result);
 			}, "We couldn’t reconnect. Check your connection and try again.");
 		},
 		state: () => state,
@@ -614,13 +655,31 @@ export function createSession(
 		},
 		signOut(preserveDrafts = false) {
 			return run(async () => {
+				await leave();
 				const leaving = owner;
 				owner = held = undefined;
-				checking.clear();
 				if (leaving && !preserveDrafts) storage?.(leaving).clear();
 				update({ ...blank, tasks: [], screen: "retry" });
-				await phone.signOut();
-				update(initial);
+				try {
+					await phone.signOut();
+					update(initial);
+				} catch (error) {
+					// The local session has already been removed before contacting the server.
+					if (
+						error &&
+						typeof error === "object" &&
+						"code" in error &&
+						error.code === "unconfirmed"
+					) {
+						update({
+							...initial,
+							error:
+								"Signed out on this phone. We couldn’t confirm sign-out with the server.",
+						});
+						return;
+					}
+					throw error;
+				}
 			}, "We couldn’t sign out. Try again.");
 		},
 	};

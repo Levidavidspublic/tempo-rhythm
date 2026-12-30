@@ -6,7 +6,7 @@ import { chromium } from "@playwright/test";
 
 const browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
 const origin = "http://127.0.0.1";
-const modules = /^\/(apps\/phone\/(session|flow)|packages\/core\/(index|contract)|apps\/web\/lib\/ai\/(crisis|self-harm|dose|dose-lines|dose-words|sentences|word-scan|text-normalization|dose-sentences))$/;
+const modules = /^\/(apps\/phone\/(session|flow)|packages\/core\/(index|contract)|apps\/web\/lib\/first-words|apps\/web\/lib\/ai\/(crisis|self-harm|dose|dose-lines|dose-words|sentences|word-scan|text-normalization|dose-sentences))$/;
 try {
   for (const width of [390,1280]) {
     const page = await browser.newPage({viewport:{width,height:844},serviceWorkers:"block"});

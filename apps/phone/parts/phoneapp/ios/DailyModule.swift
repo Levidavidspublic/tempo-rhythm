@@ -1,9 +1,57 @@
+import Security
 import ExpoModulesCore
 import UserNotifications
 
 import UIKit
 
 private let tapKey = "tempo.pendingTap"
+
+// The sandbox marker disappears on uninstall and is excluded from backups.
+// Only remove our own SecureStore records. Complete the marker last, so a
+// locked keychain or interrupted cleanup can be retried before any reads.
+private func prepareInstallation() throws {
+  let files = FileManager.default
+  let root = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                           appropriateFor: nil, create: true)
+  var folder = root.appendingPathComponent("TempoInstallation", isDirectory: true)
+  let marker = folder.appendingPathComponent("ready")
+  if files.fileExists(atPath: marker.path) { return }
+  try files.createDirectory(at: folder, withIntermediateDirectories: true)
+  var values = URLResourceValues()
+  values.isExcludedFromBackup = true
+  try folder.setResourceValues(values)
+  for service in ["app", "app:no-auth"] {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecReturnAttributes as String: true,
+      kSecMatchLimit as String: kSecMatchLimitAll
+    ]
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status == errSecItemNotFound { continue }
+    guard status == errSecSuccess, let rows = result as? [[String: Any]] else {
+      throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+    }
+    for row in rows {
+      guard let data = row[kSecAttrGeneric as String] as? Data,
+            let key = String(data: data, encoding: .utf8),
+            key == "tempo.phone.refresh" || key.hasPrefix("tempo.writing.") else { continue }
+      let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrGeneric as String: data,
+        kSecAttrAccount as String: data
+      ]
+      let removed = SecItemDelete(item as CFDictionary)
+      guard removed == errSecSuccess || removed == errSecItemNotFound else {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(removed))
+      }
+    }
+  }
+  UserDefaults.standard.removeObject(forKey: tapKey)
+  try Data().write(to: marker, options: .atomic)
+}
 
 public final class DailySubscriber: ExpoAppDelegateSubscriber, UNUserNotificationCenterDelegate {
   public func application(_ application: UIApplication,
@@ -30,6 +78,7 @@ public final class DailySubscriber: ExpoAppDelegateSubscriber, UNUserNotificatio
 public class DailyModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TempoDaily")
+    Function("prepareInstallation") { () throws -> Void in try prepareInstallation() }
     Function("uuid") { UUID().uuidString.lowercased() }
     AsyncFunction("takeTap") { () -> String? in
       defer { UserDefaults.standard.removeObject(forKey: tapKey) }

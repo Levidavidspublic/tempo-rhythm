@@ -5,11 +5,11 @@ import { useColorScheme } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { tempoV3Colors, tempoV3ColorsDark } from "../../packages/ui/src/theme/tokens";
+import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
 import type { ActionProps, FieldProps, RowProps, WordsProps } from "./controls";
 
 export function usePaper() {
-  return useColorScheme() === "dark" ? tempoV3ColorsDark : tempoV3Colors;
+  return useColorScheme() === "dark" ? tempoWaveColorsDark : tempoWaveColors;
 }
 export function Action({ label, press, disabled, primary }: ActionProps) {
   return <Button variant={primary ? "default" : "ghost"} size="touch" disabled={disabled} onClick={press}>

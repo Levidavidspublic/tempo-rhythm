@@ -105,3 +105,27 @@ test("a time that passes during sign-in renewal cannot be accepted on replay", a
     expect(s.state().cards).toEqual([]);
   } finally {setSystemTime();server.stop(true);}
 });
+
+test("the current owner must explicitly accept the current web notice", async()=>{
+ const {VERSION}=await import("../web/lib/first-words");
+ const session={status:"approved",account:{user:{id:"one"},profile:{onboardedAt:1}}} as Session;
+ const requests:string[]=[];
+ const server=Bun.serve({hostname:"127.0.0.1",port:0,async fetch(request){
+ const {op,owner,version}=await request.json();
+ if(new URL(request.url).pathname!=="/api/flow/coach" || request.method!=="POST" ||
+ request.headers.get("x-tempo-session")!=="1" || owner!=="one" || version!==VERSION) return new Response(null,{status:400});
+ requests.push(op);
+ return Response.json({allowed:op==="accept_first_words",owner:requests.length===2?"other":owner,version:requests.length===3?"old":version});
+ }});
+ try{
+ const flow=phoneFlow(()=>session,()=>"Bearer "+crypto.randomUUID(),true,server.url.origin);
+ const bearer="Bearer "+crypto.randomUUID();
+ const fixed=phoneFlow(()=>session,()=>bearer,true,server.url.origin);
+ expect(await fixed.notice()).toBe(false);
+ await expect(fixed.notice(true)).rejects.toThrow();
+ await expect(fixed.notice(true)).rejects.toThrow();
+ expect(await fixed.notice(true)).toBe(true);
+ expect(requests).toEqual(["first_words","accept_first_words","accept_first_words","accept_first_words"]);
+ await expect(flow.notice()).rejects.toBeDefined();
+ }finally{server.stop(true)}
+});

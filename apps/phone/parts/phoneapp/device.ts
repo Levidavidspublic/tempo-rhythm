@@ -1,8 +1,9 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform, PermissionsAndroid } from "react-native";
-import { forOwner, type Scheduler } from "./schedule";
+import { clearDevice, forOwner, type Scheduler } from "./schedule";
 
 interface Device extends Scheduler {
+	restore(): Promise<void>;
 	uuid(): string;
 	listen(): Promise<string>;
 }
@@ -20,3 +21,7 @@ export function reminders(owner: string) {
 		);
 	});
 }
+
+export const clearReminders = () => clearDevice(device);
+export const restoreReminders = () =>
+	Platform.OS === "android" ? device?.restore() : undefined;

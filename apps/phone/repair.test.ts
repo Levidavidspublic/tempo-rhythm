@@ -5,6 +5,10 @@ import ts from "typescript";
 import { createElement } from "react";
 import { MEDICINE_LINES } from "../web/lib/ai/dose";
 import { LINES } from "../web/lib/ai/dose-lines";
+import { TERMS } from "../web/lib/first-words";
+import { build } from "./eas.json";
+import { beyondReminderWindow } from "./parts/phoneapp/schedule";
+import { pendingSave } from "./pending";
 const read = (path: string) =>
 	readFileSync(resolve(import.meta.dir, path), "utf8");
 
@@ -131,4 +135,141 @@ test("both composers show the shared lines before a reply and preserve exact Coa
 			}),
 		).toContain(verbatim);
 	}
+});
+test("the phone notice matches the web paragraphs", () => {
+	const notice = renderFile("Notice.tsx", "Notice", {
+		session: {},
+		busy: false,
+	});
+	const source = read("../web/components/flow/FirstWords.tsx");
+	const paragraphs = [...source.matchAll(/<(?:p|h1)>(.*?)<\/(?:p|h1)>/g)].map(
+		(match) => match[1].replace(/<[^>]+>/g, "").replace("{TERMS}", TERMS),
+	);
+	expect(paragraphs.length).toBe(7);
+	for (const words of paragraphs) expect(notice).toContain(words);
+});
+test("only the exact generic words appear on the lock screen", () => {
+	const android = read(
+		"parts/phoneapp/android/src/main/java/dev/tempo/phone/DailyModule.kt",
+	);
+	const ios = read("parts/phoneapp/ios/DailyModule.swift");
+	expect(android.match(/\.setContent(?:Title|Text)\(.*?\)/g)).toEqual([
+		'.setContentTitle("Tempo")',
+		'.setContentText("Time to check in.")',
+	]);
+	expect(ios.match(/content\.(?:title|body|subtitle) = .*/g)).toEqual([
+		'content.title = "Tempo"',
+		'content.body = "Time to check in."',
+	]);
+});
+test("both hosted profiles retain the original service addresses", () => {
+	for (const profile of [build.preview, build.production])
+		expect(profile.env).toEqual({
+			EXPO_PUBLIC_TEMPO_URL:
+				"https://fast-lightcyan-mosquito-53.hostingersite.com",
+			EXPO_PUBLIC_INSFORGE_URL: "https://x6g5k3tt.eu-central.insforge.app",
+		});
+});
+test("pending save keeps the original id after serialization and retry", () => {
+	const first = pendingSave(
+		undefined,
+		{ page: "Tasks", words: "Fern", kind: "tasks" },
+		() => "first",
+	);
+	const retry = pendingSave(
+		JSON.parse(JSON.stringify(first)),
+		{ page: "Tasks", words: "Fern", kind: "tasks" },
+		() => "second",
+	);
+	expect(retry.id).toBe("first");
+});
+test("48 hours is the last valid time", () => {
+	expect(beyondReminderWindow(172800001, 1)).toBe(false);
+	expect(beyondReminderWindow(172800002, 1)).toBe(true);
+});
+
+test("the application wires alarm cleanup to session loss and restores Android alarms at startup and boot", () => {
+	const app = read("App.tsx");
+	const device = read("parts/phoneapp/device.ts");
+	expect(app).toContain("createSession(phone, storage, clearReminders)");
+	expect(device).toContain("clearDevice(device)");
+	expect(app).toContain("restoreReminders()");
+	expect(device).toContain("device?.restore()");
+	const manifest = read("parts/phoneapp/android/src/main/AndroidManifest.xml");
+	expect(manifest).toContain("android.permission.RECEIVE_BOOT_COMPLETED");
+	expect(manifest).toContain("android.intent.action.BOOT_COMPLETED");
+	const android = read(
+		"parts/phoneapp/android/src/main/java/dev/tempo/phone/DailyModule.kt",
+	);
+	expect(android).toContain("Intent.ACTION_BOOT_COMPLETED) restoreAlarms(c)");
+	expect(android).toContain(
+		'AsyncFunction("restore") { restoreAlarms(context) }',
+	);
+	expect(android).toContain("value <= now");
+	expect(android).toContain("noBackupFilesDir");
+	expect(android).toContain("lateLimit = 75L * 60 * 1000");
+	expect(android).toContain("age > lateLimit");
+});
+
+test("iOS checks installation before private reads and never repeats cleanup within a launch", async () => {
+	const events: string[] = [];
+	const values = new Map([
+		["tempo.phone.refresh", "old"],
+		["tempo.writing.first", "old words"],
+	]);
+	const vaultCode = ts.transpileModule(read("vault.native.ts"), {
+		compilerOptions: {
+			module: ts.ModuleKind.CommonJS,
+			target: ts.ScriptTarget.ES2022,
+		},
+	}).outputText;
+	const exports = {} as typeof import("./vault.native");
+	const get = (key: string) => {
+		events.push("read");
+		return values.get(key) ?? null;
+	};
+	const set = (key: string, value: string) => {
+		values.set(key, value);
+	};
+	new Function("exports", "require", vaultCode)(exports, (name: string) => {
+		if (name === "react-native") return { Platform: { OS: "ios" } };
+		if (name === "expo")
+			return {
+				requireNativeModule: () => ({
+					prepareInstallation() {
+						events.push("prepare");
+						values.clear();
+					},
+				}),
+			};
+		if (name === "expo-secure-store")
+			return {
+				getItem: get,
+				getItemAsync: get,
+				setItem: set,
+				setItemAsync: set,
+			};
+		throw Error(name);
+	});
+	expect(await exports.vault.read()).toBeNull();
+	expect(exports.writingStore.get("tempo.writing.first")).toBeNull();
+	await exports.vault.write("new");
+	exports.writingStore.set("tempo.writing.first", "new words");
+	expect(await exports.vault.read()).toBe("new");
+	expect(exports.writingStore.get("tempo.writing.first")).toBe("new words");
+	expect(events).toEqual(["prepare", "read", "read", "read", "read"]);
+	const swift = read("parts/phoneapp/ios/DailyModule.swift");
+	expect(swift).toContain(
+		"if files.fileExists(atPath: marker.path) { return }",
+	);
+	expect(swift).toContain("values.isExcludedFromBackup = true");
+	expect(swift).toContain(
+		'key == "tempo.phone.refresh" || key.hasPrefix("tempo.writing.")',
+	);
+	expect(swift.indexOf("SecItemDelete")).toBeGreaterThan(
+		swift.indexOf("if files.fileExists"),
+	);
+	expect(swift.indexOf("write(to: marker")).toBeGreaterThan(
+		swift.indexOf("SecItemDelete"),
+	);
 });

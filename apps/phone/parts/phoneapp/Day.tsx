@@ -1,3 +1,4 @@
+import { pendingSave } from "../../pending";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
 import {
@@ -21,7 +22,12 @@ import { Compose } from "../../Compose";
 import type { createSession } from "../../session";
 import type { connect } from "../../backend";
 import type { drafts } from "../../drafts";
-import { planTasks, type Reach, type Reminder } from "./schedule";
+import {
+	beyondReminderWindow,
+	planTasks,
+	type Reach,
+	type Reminder,
+} from "./schedule";
 
 const more = [
 	"Notes",
@@ -239,7 +245,16 @@ export function Day({
 					? ""
 					: "This phone can only confirm reminders set here.",
 			);
-		} catch {
+		} catch (error) {
+			if (
+				error &&
+				typeof error === "object" &&
+				"code" in error &&
+				["session", "expired", "approval", "forbidden"].includes(
+					String(error.code),
+				)
+			)
+				throw error;
 			setReachError("Couldn’t check reminder settings. Try again.");
 			if (!cached) return;
 			reach = cached;
@@ -353,7 +368,7 @@ export function Day({
 				setError("Finish the earlier save first.");
 				return;
 			}
-			const item = pending ?? { id: uuid(), kind, words: draft, at, page };
+			const item = pendingSave(pending, { kind, words: draft, at, page }, uuid);
 			edit({ pending: item });
 			await deliver(item);
 		});
@@ -402,9 +417,17 @@ export function Day({
 							{reminding === task._id && (
 								<>
 									{times}
+									{valid && beyondReminderWindow(valid, Date.now()) ? (
+										<Words>Choose a reminder within the next 48 hours.</Words>
+									) : null}
 									<Button
 										label="Save reminder"
-										disabled={busy || !valid || valid <= Date.now()}
+										disabled={
+											busy ||
+											!valid ||
+											valid <= Date.now() ||
+											beyondReminderWindow(valid, Date.now())
+										}
 										press={() =>
 											run(async () => {
 												if (!valid || !data) return;

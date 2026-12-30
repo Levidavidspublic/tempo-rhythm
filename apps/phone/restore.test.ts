@@ -44,7 +44,9 @@ test("native OTP, cold restart, rotation, offline retry, pending and logout use 
         return Response.json({user, accessToken:access, refreshToken:refresh});
       }
       if (pathname === "/api/flow/coach") {
-        const {op,status,from} = await req.json();
+        const {op,status,from,owner,version} = await req.json();
+        if(op === "first_words" && owner === user.id && req.headers.get("cookie") === "insforge_access_token=" + access)
+          return Response.json({owner, version, allowed:true});
         if (op !== "proposals.list" || status !== "pending" || from?.area !== "coach" ||
           req.headers.get("cookie") !== "insforge_access_token=" + access) return new Response(null,{status:403});
         return Response.json({proposals:rotations >= 3 ? [{...proposal,id:"coach",from:{area:"coach",id:null}}] : []});

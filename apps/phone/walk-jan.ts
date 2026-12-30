@@ -1,3 +1,4 @@
+import {visible} from "./visible-help";
 // bun apps/phone/walk-jan.ts (CHROME_BIN may name a local Chromium).
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
@@ -5,6 +6,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { chromium, expect as check, type Page } from "@playwright/test";
+import {VERSION} from "../web/lib/first-words";
 import { operations } from "../web/lib/insforge/flow/operations";
 import {LINES} from "../web/lib/ai/dose-lines";
 import {MEDICINE_LINES} from "../web/lib/ai/dose";
@@ -14,7 +16,7 @@ import { forOwner, type Alarm } from "./parts/phoneapp/schedule";
 const expect = check.configure({ timeout: 20000 });
 const origin = "http://localhost:7130";
 async function bundle(dir: string) {
-  const result = Bun.spawn(["bunx", "expo", "export", "-p", "all", "-s", "--max-workers", "2", "--output-dir", dir], {
+  const result = Bun.spawn(["bunx", "expo", "export", "-c", "-p", "all", "-s", "--max-workers", "2", "--output-dir", dir], {
     cwd: import.meta.dir, stdout: "inherit", stderr: "inherit",
     env: { ...process.env, CI: "1", EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1", EXPO_NO_DOTENV: "1",
       EXPO_PUBLIC_INSFORGE_URL: origin, EXPO_PUBLIC_TEMPO_URL: origin },
@@ -64,6 +66,9 @@ async function walk(page: Page, dir: string) {
   let code = "";
   let signedIn = false;
   let offline = false;
+  let accepted = false;
+  let started = false;
+  const release = Promise.withResolvers<void>();
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.name));
 
@@ -97,6 +102,24 @@ async function walk(page: Page, dir: string) {
       return ok({ user, accessToken: token });
     }
     if (!signedIn || request.headers().authorization !== `Bearer ${token}`) return deny();
+    if (path === "/api/flow/coach") {
+      const {op,owner,version} = request.postDataJSON();
+      if (op === "first_words" || op === "accept_first_words") {
+        assert(owner===uid && version===VERSION);
+        if(op==="accept_first_words") accepted=true;
+        return ok({owner,version,allowed:accepted});
+      }
+    }
+    if(path === "/api/flow/capture" && request.postDataJSON().op === "split") {
+      assert(accepted);
+      started = true;
+      await release.promise;
+      return route.abort();
+    }
+    if(path === "/api/chat") {
+      assert(accepted);
+      return ok({text:"One step at a time.",chatId:null});
+    }
     if (path.startsWith("/api/flow/")) return ok({proposals:[]});
     if (path.endsWith("/current")) return ok({ user });
     if (path.endsWith("/logout")) {
@@ -220,6 +243,37 @@ async function walk(page: Page, dir: string) {
   assert.equal((await client.list(uid,"tasks")).filter(row=>row.title===queued).length,1);
   assert.deepEqual(errors,[]);
   console.log("PASS one queued task after two reloads");
+  const lines = MEDICINE_LINES.split("\n");
+  async function medicine() {
+    await expect(page.getByRole("alert").filter({hasText:lines[1]})).toContainText(MEDICINE_LINES);
+    await expect(page.locator("a[href='tel:101']").first()).toBeVisible();
+    await visible(page,MEDICINE_LINES,"Expo help");
+  }
+  await click("Capture");
+  const mixed = "My chest hurts and I have to clean the kitchen";
+  await field("Empty your head").fill(mixed);
+  await medicine();
+  await click("Review");
+  await click("I understand");
+  await expect(field("Empty your head")).toHaveValue(mixed);
+  await click("Review");
+  await expect.poll(()=>started).toBe(true);
+  await medicine();
+  release.resolve();
+  await expect(page.getByText(/Check your connection/)).toBeVisible();
+  await medicine();
+  await click("Coach");
+  for(const text of ["I can't breathe well, what now",mixed,"קשה לי לנשום","I missed my pill"]) {
+    await field("Ask Coach").fill(text);
+    await medicine();
+    await click("Send");
+    await expect(field("Ask Coach")).toHaveValue("");
+    await medicine();
+  }
+  await expect(page.getByText(/I can't judge a late or missed dose/)).toBeVisible();
+  await visible(page,LINES.dose[0],"Expo dose");
+  assert.deepEqual(errors,[]);
+  console.log("PASS immediate, pending, failed and answered help",page.viewportSize()?.width);
 }
 
 const root = mkdtempSync(join(tmpdir(), "jan-"));
