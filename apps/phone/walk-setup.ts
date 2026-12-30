@@ -86,6 +86,8 @@ export async function walkSetup(page: Page, email: string, inbox: () => string |
     assert.equal(writes, 1);
     assert(reads > 0);
     await pictures("first-today");
+    await button("More").click();
+    await button("Settings").click();
     await button("Sign out").click();
     await login(false);
     await today.waitFor();

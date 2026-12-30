@@ -1,0 +1,8 @@
+{
+	"platforms": ["android", "apple"],
+	"android": { "modules": ["dev.tempo.phone.DailyModule"] },
+	"apple": {
+		"appDelegateSubscribers": ["DailySubscriber"],
+		"modules": ["DailyModule"]
+	}
+}

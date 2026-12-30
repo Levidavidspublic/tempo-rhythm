@@ -60,6 +60,9 @@ export async function walkPhone({ page, beta, width, user, flow }: Fixture,
       await phone.screenshot({path: output + "/" + label + "-" + width + "-" + colorScheme + ".png"});
     }
   };
+  function codeForRejection(actual:string|undefined) {
+    return actual==="111111"?"222222":"111111";
+  }
   async function login(email: string) {
     await phone.getByLabel("Email address").fill(email);
     await button("Send code").click();
@@ -69,7 +72,7 @@ export async function walkPhone({ page, beta, width, user, flow }: Fixture,
       throw error;
     });
     if (email === pending) {
-      await field.fill("wrong");
+      await field.fill(codeForRejection(inbox(email)));
       await button("Sign in").click();
       await phone.getByRole("alert").waitFor();
       await expect(phone.getByRole("checkbox")).toHaveCount(0);

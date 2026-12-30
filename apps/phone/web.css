@@ -2,6 +2,7 @@
 @source "../web/components/ui/button.tsx";
 @source "../web/components/ui/input.tsx";
 @source "../web/components/ui/checkbox.tsx";
+@source "../web/components/ui/textarea.tsx";
 
 @font-face {
   font-family: Newsreader;
@@ -9,3 +10,7 @@
   font-display: swap;
 }
 :root { --font-newsreader: Newsreader; }
+
+@media (prefers-reduced-motion: reduce) {
+  #root * { transition: none !important; animation: none !important; }
+}

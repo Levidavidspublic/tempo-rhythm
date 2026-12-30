@@ -1,13 +1,15 @@
+export { AnswerText } from "@/components/coach-crisis/Help";
 import "./web.css";
+import { Textarea } from "@/components/ui/textarea";
 import { useColorScheme } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { tempoWaveColors, tempoWaveColorsDark } from "../../packages/ui/src/theme/tokens";
-import type { ActionProps, FieldProps, RowProps } from "./controls";
+import { tempoV3Colors, tempoV3ColorsDark } from "../../packages/ui/src/theme/tokens";
+import type { ActionProps, FieldProps, RowProps, WordsProps } from "./controls";
 
 export function usePaper() {
-  return useColorScheme() === "dark" ? tempoWaveColorsDark : tempoWaveColors;
+  return useColorScheme() === "dark" ? tempoV3ColorsDark : tempoV3Colors;
 }
 export function Action({ label, press, disabled, primary }: ActionProps) {
   return <Button variant={primary ? "default" : "ghost"} size="touch" disabled={disabled} onClick={press}>
@@ -28,4 +30,8 @@ export function Row({ task, press, disabled }: RowProps) {
       onCheckedChange={() => { if (!disabled) press(); }} />
     <span dir="auto" className={task.done ? "wrap-anywhere line-through" : "wrap-anywhere"}>{task.title}</span>
   </label>;
+}
+
+export function Words({ label, value, change }: WordsProps) {
+  return <Textarea dir="auto" aria-label={label} value={value} onChange={event => change(event.target.value)} />;
 }

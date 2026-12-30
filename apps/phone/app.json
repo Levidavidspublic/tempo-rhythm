@@ -1,10 +1,18 @@
 {
   "expo": {
     "name": "Tempo",
-    "slug": "tempo-phone",
+    "owner": "tempo-flow",
+    "slug": "tempo-flow",
+    "extra": { "eas": { "projectId": "c8536a48-b07a-46f5-ad99-900d635ddb56" } },
     "version": "0.1.0",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "plugins": ["expo-secure-store"],
+    "ios": {
+      "icon": "./assets/icon.png",
+      "bundleIdentifier": "dev.tempoflow.phone",
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
     "android": { "package": "dev.tempoflow.phone", "edgeToEdgeEnabled": true },
     "web": { "bundler": "metro" }
   }

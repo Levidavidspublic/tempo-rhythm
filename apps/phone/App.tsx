@@ -1,91 +1,270 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { selectionAsync } from "expo-haptics";
 import { connect } from "./backend";
-import { Action, Field, Row, usePaper } from "./controls";
 import { createSession } from "./session";
+import { useHelpGate, type Warning } from "../web/components/coach-crisis/Help";
+import { workspace } from "./parts/phoneapp/daily";
+import { uuid, reminders } from "./parts/phoneapp/device";
+import { Help } from "./parts/phoneapp/Help";
+import { Button, Field, Print, useStyles, Words } from "./parts/phoneapp/Paper";
+import { Day } from "./parts/phoneapp/Day";
 
-const endpoint = process.env.EXPO_PUBLIC_INSFORGE_URL ??
-  (Platform.OS === "android" ? "http://10.0.2.2:7130" : "http://localhost:7130");
+import { drafts } from "./drafts";
+import { writingStore } from "./vault";
+import { usePaper } from "./controls";
+const storage = (owner: string) => drafts(writingStore, owner);
+const web = process.env.EXPO_PUBLIC_TEMPO_URL;
+if (
+	!__DEV__ &&
+	Platform.OS !== "web" &&
+	(!process.env.EXPO_PUBLIC_INSFORGE_URL?.trim() || !web?.trim())
+)
+	throw Error("Missing phone service addresses in the native bundle");
+
+const endpoint =
+	process.env.EXPO_PUBLIC_INSFORGE_URL ??
+	(Platform.OS === "android"
+		? "http://10.0.2.2:7130"
+		: "http://localhost:7130");
 
 export default function App() {
-  const [session] = useState(() => createSession(connect(endpoint)));
-  const { screen, email, name, busy, error, tasks } = useSyncExternalStore(session.subscribe, session.state);
-  const [address, setAddress] = useState("");
-  const [code, setCode] = useState("");
-  const c = usePaper();
-  const enteringCode = screen === "code";
-  const signingIn = screen === "email" || enteringCode;
-  const firstTime = screen === "name";
-  const waiting = screen === "waiting";
-  const label = enteringCode ? "Six-digit code" : "Email address";
-  const title = signingIn ? enteringCode ? "Check your email" : "Sign in"
-    : firstTime ? "Welcome" : waiting ? "Waiting for approval" : "Today";
-  const submit = async () => {
-    if (enteringCode) {
-      await session.verify(code);
-      if (session.state().screen !== "code") setCode("");
-    } else void session.request(address);
-  };
-  const body = { fontFamily: Platform.OS === "web" ? '"Source Sans 3", sans-serif' : undefined, fontSize: 17, lineHeight: 25, color: c.ink };
-  const hint = { ...body, color: c.inkMuted };
-  const done = tasks.filter((task) => task.done).length;
-  return <SafeAreaProvider>
-    <SafeAreaView style={{ flex: 1, backgroundColor: c.ground }}>
-      <StatusBar style="auto" />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{ alignItems: "center", padding: 20, paddingTop: 60 }}>
-        <View style={{ width: "100%", maxWidth: signingIn || firstTime || waiting ? 460 : 680, gap: 20 }}>
-          <Text style={{ ...body, color: c.accent, fontWeight: "700" }}>Tempo</Text>
-          <View style={{ backgroundColor: c.paper, padding: 24, borderRadius: 16, gap: 18 }}>
-            <Text accessibilityRole="header" style={{ fontFamily: Platform.OS === "web" ? "Newsreader, serif" : "serif", fontSize: 36, color: c.ink }}>{title}</Text>
-            {signingIn ? <>
-              <Text style={hint}>{enteringCode ? "Enter the code we sent to " + email + "." :
-                "We’ll send you a code to open your day."}</Text>
-              <View style={{ gap: 8 }}>
-                <Text style={body}>{label}</Text>
-                <Field key={label} label={label} code={enteringCode} disabled={busy} error={error}
-                  value={enteringCode ? code : address} change={enteringCode ? setCode : setAddress} submit={submit} />
-              </View>
-              <Action primary label={enteringCode ? "Sign in" : "Send code"} press={submit}
-                disabled={busy || !(enteringCode ? code : address).trim()} />
-              {enteringCode && <>
-                <Action label="Send another code" disabled={busy} press={async () => { await session.request(email); if (!session.state().error) setCode(""); }} />
-                <Action label="Change email" disabled={busy} press={() => { setCode(""); session.back(); }} />
-              </>}
-            </> : firstTime ? <>
-              <View style={{ gap: 8 }}>
-                <Text style={body}>What should we call you?</Text>
-                <Field label="What should we call you?" name code={false} disabled={busy} error={error}
-                  value={name} change={session.rename} submit={session.start} />
-              </View>
-              <Action primary label="Start my day" disabled={busy || !name.trim()} press={session.start} />
-            </> : waiting ?
-              <Text style={hint}>Your email is confirmed. Sign in again once your account is approved.</Text>
-            : <>
-              {screen === "today" && <>
-                <Text style={hint} accessibilityLiveRegion="polite">{tasks.length ?
-                  done + " of " + tasks.length + " done" : "Add a task on the web, then reload here."}</Text>
-                {tasks.map((task) => <View key={task.id} style={{ borderTopWidth: 1, borderColor: c.line }}>
-                  <Row task={task} disabled={busy} press={async () => {
-                    await session.tick(task.id);
-                    if (Platform.OS !== "web" && !task.done && session.state().tasks.some((t) => t.id === task.id && t.done))
-                      void selectionAsync().catch(() => {});
-                  }} />
-                </View>)}
-              </>}
-              <Action label="Reload" disabled={busy} press={session.refresh} />
-            </>}
-            {busy && <Text accessibilityLiveRegion="polite" style={hint}>One moment…</Text>}
-            {!!error && <Text nativeID="problem" accessibilityRole="alert" style={body}>{error}</Text>}
-            {!signingIn && <Action label="Sign out" disabled={busy} press={() => {
-              setAddress(""); setCode(""); void session.signOut();
-            }} />}
-          </View>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
-  </SafeAreaProvider>;
+	return (
+		<SafeAreaProvider>
+			<SafeAreaView style={{ flex: 1, backgroundColor: usePaper().paper }}>
+				<StatusBar style="auto" />
+				<Phone />
+			</SafeAreaView>
+		</SafeAreaProvider>
+	);
+}
+function Phone() {
+	const [phone] = useState(() =>
+		connect(
+			endpoint,
+			undefined,
+			web ??
+				(Platform.OS === "android"
+					? "http://10.0.2.2:3000"
+					: "http://localhost:3000"),
+		),
+	);
+	const [session] = useState(() => createSession(phone, storage));
+	const state = useSyncExternalStore(session.subscribe, session.state);
+	const { screen, busy, error, email, name } = state;
+	const [address, setAddress] = useState("");
+	const [digits, setDigits] = useState("");
+	const [help, setHelp] = useState<Warning | null>();
+	const gate = useHelpGate();
+	const [held, setHeld] = useState<string>();
+
+	useEffect(() => {
+		if (screen !== "code") setDigits("");
+		if (screen === "today") {
+			setAddress("");
+			setHeld(undefined);
+		}
+	}, [screen]);
+
+	const s = useStyles();
+	useEffect(() => {
+		void session.resume();
+	}, [session]);
+	useEffect(() => {
+		if (busy || (screen !== "offline" && screen !== "retry")) return;
+		const timer = setTimeout(
+			() => void (screen === "offline" ? session.resume() : session.refresh()),
+			10000,
+		);
+		return () => clearTimeout(timer);
+	}, [session, busy, screen]);
+	const current = phone.current();
+	const owner =
+		current.status !== "signedOut" ? current.account.user.id : undefined;
+	function signOut() {
+		if (owner) {
+			void reminders(owner)
+				.clear()
+				.catch(() => {});
+		}
+		setHeld(undefined);
+		exit(false);
+	}
+	function exit(preserveDrafts: boolean) {
+		setAddress("");
+		setDigits("");
+		gate.reset();
+		void session.signOut(preserveDrafts);
+	}
+	if (screen === "today" && current.status === "approved" && owner)
+		return (
+			<Day
+				key={owner}
+				session={session}
+				storage={storage(owner)}
+				lostAccess={() => {
+					setHeld(owner);
+					exit(true);
+				}}
+				service={workspace(current, uuid)}
+				renew={phone.withRenewal}
+				current={phone.current}
+				flow={phone.flow}
+				alarms={reminders(current.account.user.id)}
+				initialTasks={state.tasks}
+				today={phone.today}
+				signOut={signOut}
+			/>
+		);
+	const code = screen === "code";
+	const title = {
+		offline: "Open Tempo",
+		email: "Sign in",
+		code: "Check your email",
+		name: "Welcome",
+		waiting: "Waiting for approval",
+		retry: "Try again",
+		today: "Sign in",
+	}[screen];
+	const ready = code ? /^[0-9]{6}$/.test(digits) : !!address.trim();
+	const submit = () => {
+		if (!ready || busy) return;
+		if (code) void session.verify(digits);
+		else void session.request(address);
+	};
+	function start() {
+		const issue = gate.read(name);
+		if (issue) setHelp(issue);
+		else void session.start();
+	}
+	return (
+		<ScrollView
+			keyboardShouldPersistTaps="handled"
+			automaticallyAdjustKeyboardInsets
+			contentContainerStyle={[s.frame, s.stack]}
+		>
+			<View style={s.row}>
+				<Words>Tempo</Words>
+				<Button label="Get help" press={() => setHelp(null)} />
+			</View>
+			{help !== undefined ? (
+				<Help
+					he={/[א-ת]/.test(name)}
+					hint={help?.hint}
+					close={() => {
+						gate.close(help);
+						setHelp(undefined);
+					}}
+				/>
+			) : (
+				<>
+					<Print />
+					<Text accessibilityRole="header" style={s.title}>
+						{title}
+					</Text>
+					{!code && held && (!owner || held === owner) && (
+						<Words>
+							{screen === "email"
+								? "Your words are still here. Sign in again."
+								: "Your words are still here. Signing out will keep them for you."}
+						</Words>
+					)}
+					{(screen === "email" || code) && (
+						<>
+							<Words muted>
+								{code
+									? "Enter the six digits sent to " + email + "."
+									: "We’ll email you a code to open your day."}
+							</Words>
+							<Field
+								key={screen}
+								label={code ? "Six-digit code" : "Email address"}
+								busy={busy}
+								value={code ? digits : address}
+								change={code ? setDigits : setAddress}
+								submit={submit}
+							/>
+							<Button
+								lit
+								disabled={busy || !ready}
+								press={submit}
+								label={code ? "Sign in" : "Send code"}
+							/>
+							{code && (
+								<>
+									<Button
+										label="Send another code"
+										disabled={busy}
+										press={async () => {
+											await session.request(email);
+											if (!session.state().error) setDigits("");
+										}}
+									/>
+									<Button
+										label="Change email"
+										disabled={busy}
+										press={session.back}
+									/>
+								</>
+							)}
+						</>
+					)}
+					{screen === "name" && (
+						<>
+							<Field
+								label="What should we call you?"
+								busy={busy}
+								change={(v) => {
+									gate.reset();
+									session.rename(v);
+									const issue = gate.read(v);
+									if (issue && !issue.hint) setHelp(issue);
+								}}
+								value={name}
+								submit={start}
+							/>
+							<Button
+								label="Start my day"
+								lit
+								disabled={busy || !name.trim()}
+								press={start}
+							/>
+						</>
+					)}
+					{screen === "waiting" && (
+						<Words>
+							Your email is confirmed. Sign in again once your account is
+							approved.
+						</Words>
+					)}
+					{(screen === "retry" || screen === "offline") && (
+						<Button
+							label={screen === "offline" ? "Try again" : "Reload"}
+							lit
+							disabled={busy}
+							press={screen === "offline" ? session.resume : session.refresh}
+						/>
+					)}
+					{busy && (
+						<Text accessibilityLiveRegion="polite" style={s.text}>
+							One moment…
+						</Text>
+					)}
+					{!!error && (
+						<Text accessibilityRole="alert" style={s.text}>
+							{error}
+						</Text>
+					)}
+					{!code && screen !== "email" && (
+						<Button
+							label="Sign out"
+							disabled={busy}
+							press={() => exit(!!held)}
+						/>
+					)}
+				</>
+			)}
+		</ScrollView>
+	);
 }

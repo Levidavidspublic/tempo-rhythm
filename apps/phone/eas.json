@@ -1,0 +1,37 @@
+{
+  "cli": { "appVersionSource": "remote" },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": { "image": "ubuntu-24.04-jdk-17-ndk-r27b" },
+      "ios": { "image": "macos-sequoia-15.6-xcode-26.0" }
+    },
+    "preview": {
+      "environment": "preview",
+      "autoIncrement": true,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_TEMPO_URL": "https://fast-lightcyan-mosquito-53.hostingersite.com",
+        "EXPO_PUBLIC_INSFORGE_URL": "https://x6g5k3tt.eu-central.insforge.app"
+      },
+      "android": { "image": "ubuntu-24.04-jdk-17-ndk-r27b" },
+      "ios": { "image": "macos-sequoia-15.6-xcode-26.0" }
+    },
+    "production": {
+      "environment": "preview",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_TEMPO_URL": "https://fast-lightcyan-mosquito-53.hostingersite.com",
+        "EXPO_PUBLIC_INSFORGE_URL": "https://x6g5k3tt.eu-central.insforge.app"
+      },
+      "android": { "image": "ubuntu-24.04-jdk-17-ndk-r27b" },
+      "ios": { "image": "macos-sequoia-15.6-xcode-26.0" }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": { "ascAppId": "6853061693" }
+    }
+  }
+}
