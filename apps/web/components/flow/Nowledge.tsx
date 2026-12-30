@@ -3,7 +3,7 @@ import { Button, Field, To } from "./ui";
 import { requestConnection } from "./Connections";
 
 type Result = { matches?: { text: string; source: string }[]; saved?: boolean; canSave: boolean };
-export function Nowledge() {
+export function useNowledge() {
   const [query, edit] = useState("");
   const [result, set] = useState<Result>();
   const [busy, lock] = useState(false);
