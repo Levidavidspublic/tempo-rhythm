@@ -2,37 +2,46 @@
 -- (docs/specs/tempo-wave/wave3.md, updates, U1 to U7). Additive only. Undo: insforge/undo/updates_agents.sql
 -- Server only: u is the owner the server read from the session. The all-zero id stands for the server itself.
 -- Jobs, rooms and proposals are only read here, without a lock, so a tick never makes the jobs worker wait.
+-- 0: no updates in between. Start, needs a yes and done still come.
+-- What was already over by then gets no update.
+-- Room agents: how many answers each had given at the last tick, {agent: count}. What came before the first
+-- tick that saw an agent is no news.
 create table public.update_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  -- 0: no updates in between. Start, needs a yes and done still come.
+  
   every_minutes smallint not null default 15 check (every_minutes in (0,15,30,60)),
   version integer not null default 1,
-  -- What was already over by then gets no update.
+  
   since bigint not null default 0,
-  -- Room agents: how many answers each had given at the last tick, {agent: count}. What came before the first
-  -- tick that saw an agent is no news.
+  
+  
   heard jsonb not null default '{}',
   created_at bigint not null,
   updated_at bigint not null
 );
 
+-- The order in which they were written. A tick that comes late can carry an older moment.
+-- The job or the room that a tap opens. No foreign key: its lock would make the jobs worker skip a turn.
+-- One job, or one agent in one room.
+-- The moment that was due. It can be earlier than "at", when Tempo was off.
+-- Rooms only: how many answers the agent had given, and how it ended.
 create table public.agent_updates (
   id uuid primary key default pg_catalog.gen_random_uuid(),
-  -- The order in which they were written. A tick that comes late can carry an older moment.
+  
   seq bigint generated always as identity,
   user_id uuid not null references auth.users(id) on delete cascade,
   who_kind text not null check (who_kind in ('job','room')),
-  -- The job or the room that a tap opens. No foreign key: its lock would make the jobs worker skip a turn.
+  
   who_id uuid not null,
-  -- One job, or one agent in one room.
+  
   who_key text not null,
   handle text,
   name text not null,
   kind text not null check (kind in ('start','working','needs_yes','done')),
   run text not null,
-  -- The moment that was due. It can be earlier than "at", when Tempo was off.
+  
   moment bigint not null default 0,
-  -- Rooms only: how many answers the agent had given, and how it ended.
+  
   turn bigint,
   ended text,
   body text not null check (length(body) between 1 and 280),

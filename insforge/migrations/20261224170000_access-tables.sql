@@ -21,9 +21,10 @@ create table public.access_attempts (
 create index access_attempts_old on public.access_attempts(starts_at);
 
 -- An account an outside agent drives with an email and a password. An account is born as one and stays one.
+-- scrypt with its own salt, made on the server. Never sent to a browser.
 create table public.agent_accounts (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  -- scrypt with its own salt, made on the server. Never sent to a browser.
+  
   password_hash text not null check (password_hash ~ '^scrypt\$[0-9]+\$[0-9]+\$[0-9]+\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$'),
   switched_on boolean not null default true,
   limit_usd numeric(10,4) not null default 5 check (limit_usd between 0 and 5),
@@ -32,15 +33,17 @@ create table public.agent_accounts (
   updated_at bigint not null
 );
 
+-- 'again' is the same sign-in, used after 30 minutes of quiet.
+-- What the account had spent that day when the visit began.
 create table public.agent_visits (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references public.agent_accounts(user_id) on delete cascade,
-  -- 'again' is the same sign-in, used after 30 minutes of quiet.
+  
   kind text not null check (kind in ('sign-in','again')),
   session_hash text not null check (session_hash ~ '^[0-9a-f]{64}$'),
   is_open boolean not null default true,
   device text not null check (length(device) between 1 and 80),
-  -- What the account had spent that day when the visit began.
+  
   spent_usd numeric(10,4) not null default 0,
   started_at bigint not null,
   seen_at bigint not null
@@ -50,10 +53,11 @@ create index agent_visits_session on public.agent_visits(session_hash) where is_
 
 -- The InsForge tokens an open session showed to Tempo's own door. Row security lets an agent account's token read data
 -- only when it is one of these, so a token from an emailed code, or from before a sign-out, reads nothing.
+-- The token's own id, its jti. Never the token.
 create table public.agent_tokens (
   user_id uuid not null references public.agent_accounts(user_id) on delete cascade,
   session_hash text not null check (session_hash ~ '^[0-9a-f]{64}$'),
-  -- The token's own id, its jti. Never the token.
+  
   token_key text not null check (length(token_key) between 8 and 200),
   expires_at bigint not null,
   primary key (user_id,token_key,session_hash)
