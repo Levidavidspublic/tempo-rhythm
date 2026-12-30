@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,4 +34,24 @@ test("Mac About names the desktop and web versions", () => {
 
 test("Windows About names the desktop and web versions", () => {
   expect(aboutDetail("0.0.4", "abc1234")).toBe("Desktop 0.0.4\nWeb abc1234");
+});
+
+test("test packages require an explicit non-production address before writing the site", () => {
+  const build = (address?: string) => {
+    const cwd = mkdtempSync(join(root, "package-"));
+    mkdirSync(join(cwd, "dist/core"), { recursive: true });
+    const result = spawnSync(process.execPath, [join(import.meta.dir, "../core/build.cjs")], {
+      cwd,
+      encoding: "utf8",
+      env: { TEMPO_DESKTOP_TEST_BUILD: "1", TEMPO_DESKTOP_SERVER: address },
+    });
+    return { status: result.status, error: result.stderr, site: readBuildServer(join(cwd, "dist/core")) };
+  };
+  for (const address of [undefined, "", "  ", "https://www.tempoflow.dev/"]) {
+    const result = build(address);
+    expect(result.status).not.toBe(0);
+    expect(result.error).toContain("TEMPO_DESKTOP_SERVER");
+    expect(result.site).toBeNull();
+  }
+  expect(build("http://localhost:3691/")).toMatchObject({ status: 0, site: "http://localhost:3691" });
 });

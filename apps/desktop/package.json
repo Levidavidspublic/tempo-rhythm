@@ -13,9 +13,9 @@
     "test": "bun -e \"const {spawnSync}=require('child_process'); for (const file of require('fs').readdirSync('test').filter(f=>f.endsWith('.test.ts'))) { const result=spawnSync('bun',['test','test/'+file],{stdio:'inherit'}); if (result.status!==0) process.exitCode=1; }\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome lint .",
-    "dist:win": "bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never && electron-builder --win nsis --arm64 --config win/electron-builder.yml --publish never",
-    "dist:mac": "bun run build && electron-builder --mac --config mac/electron-builder.yml --publish never",
-    "dist:linux": "bun run build && electron-builder --linux AppImage deb --x64 --arm64 --config linux/electron-builder.yml --publish never"
+    "dist:win": "TEMPO_DESKTOP_TEST_BUILD=1 bun run build && electron-builder --win nsis --x64 --config win/electron-builder.yml --publish never && electron-builder --win nsis --arm64 --config win/electron-builder.yml --publish never",
+    "dist:mac": "TEMPO_DESKTOP_TEST_BUILD=1 bun run build && electron-builder --mac --config mac/electron-builder.yml --publish never",
+    "dist:linux": "TEMPO_DESKTOP_TEST_BUILD=1 bun run build && electron-builder --linux AppImage deb --x64 --arm64 --config linux/electron-builder.yml --publish never"
   },
   "dependencies": {
     "electron-updater": "6.8.11"

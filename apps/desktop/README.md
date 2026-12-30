@@ -33,7 +33,12 @@ With Bun 1.3.9, run `bun install --frozen-lockfile` at the repository root.
 In `apps/desktop`, run `bun run test`, `bun run typecheck` and `bun run lint`.
 
 Set **TEMPO_DESKTOP_SERVER** in the build environment to an HTTPS origin or an HTTP
-loopback origin. Leave it unset for a release (`https://www.tempoflow.dev`).
+loopback origin. The three test package commands (`bun run dist:linux`, `bun run dist:mac`,
+and `bun run dist:win`) set `TEMPO_DESKTOP_TEST_BUILD=1` for the build. Set
+`TEMPO_DESKTOP_SERVER` in each job before running its command. A missing or
+production address stops packaging. For a test build without packaging,
+set both variables before `bun run build`. An ordinary release build without
+either variable uses `https://www.tempoflow.dev`.
 The build writes the public origin into `dist/core/site.json`. The installed app
 does not read the environment to choose a site. Each test origin gets its own
 profile. The address is fixed unless the build sets **TEMPO_DESKTOP_CHANGE_SERVER=1** to enable Change server.

@@ -16,6 +16,7 @@ for (const platform of ["linux", "mac", "win"]) {
     await validateConfiguration(config, { isEnabled: false });
     expect(manifest.scripts[`dist:${platform}`]).toContain(`--config ${path} --publish never`);
     expect(manifest.scripts[`dist:${platform}`]).toContain("bun run build");
+    expect(manifest.scripts[`dist:${platform}`]).toStartWith("TEMPO_DESKTOP_TEST_BUILD=1 bun run build && ");
     expect(manifest.scripts.build).toContain("core/build.cjs");
     expect(config.files).toContain("dist/**/*");
     expect(config.publish).toEqual({
