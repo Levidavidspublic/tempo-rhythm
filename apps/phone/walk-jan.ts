@@ -157,9 +157,12 @@ async function walk(page: Page, dir: string) {
     await expect(line).toHaveAttribute("dir","rtl");
   }
   for (const number of ["101", "1201"]) {
-    const link = help.getByRole("link", { name: number, exact: true });
-    await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute("href", `tel:${number}`);
+    const links = help.getByRole("link", { name: number, exact: true });
+    await expect(links).toHaveCount(number === "101" ? 2 : 1);
+    for (const link of await links.all()) {
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", `tel:${number}`);
+    }
   }
   await click("Close");
   await page.context().setOffline(false);

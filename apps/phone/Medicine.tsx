@@ -1,0 +1,28 @@
+import { Linking, Text } from "react-native";
+import { MEDICINE_LINES } from "../web/lib/ai/dose";
+import { useStyles } from "./parts/phoneapp/Paper";
+
+export function Medicine({ announce = true }: { announce?: boolean }) {
+	const s = useStyles();
+	return (
+		<Text
+			accessibilityRole={announce ? "alert" : undefined}
+			style={[s.text, { writingDirection: "ltr", textAlign: "left" }]}
+		>
+			{MEDICINE_LINES.split(/\b(101)\b/).map((part, i) =>
+				i % 2 ? (
+					<Text
+						key={part}
+						accessibilityRole="link"
+						style={{ textDecorationLine: "underline" }}
+						onPress={() => void Linking.openURL("tel:" + part).catch(() => {})}
+					>
+						{part}
+					</Text>
+				) : (
+					part
+				),
+			)}
+		</Text>
+	);
+}

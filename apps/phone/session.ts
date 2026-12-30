@@ -112,6 +112,7 @@ type Workspace = {
 	cards: Draft[];
 	later: string[];
 	verbatim?: string;
+	sending?: { mode: Mode; text: string };
 	warning?: Mode;
 	allowed?: Mode;
 	reviewed: string;
@@ -123,6 +124,7 @@ type Workspace = {
 };
 const blank: Workspace = {
 	verbatim: undefined,
+	sending: undefined,
 	warning: undefined,
 	allowed: undefined,
 	reviewed: "",
@@ -285,7 +287,7 @@ export function createSession(
 		} catch (error) {
 			handleFailure(error, message);
 		} finally {
-			update({ busy: false });
+			update({ busy: false, sending: undefined });
 		}
 	}
 	async function load() {
@@ -409,7 +411,11 @@ export function createSession(
 					});
 					return;
 				}
-				update({ warning: undefined, allowed: undefined });
+				update({
+					warning: undefined,
+					allowed: undefined,
+					sending: { mode, text },
+				});
 				if (mode === "capture") {
 					const kind = conversationDose(text);
 					const fixed = kind && doseSentence(kind, text);

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { Action, AnswerText, Words, usePaper } from "./controls";
+import { Safety, original } from "./Safety";
+import { phoneLine } from "../web/lib/ai/crisis";
 import { details } from "./details";
 import { duplicate, expiresAt, type createSession } from "./session";
 
@@ -11,9 +13,11 @@ export function Compose({
 	mode,
 	change,
 	working,
+	showHelp,
 }: {
 	session: Session;
 	working: boolean;
+	showHelp?: () => void;
 	mode: "capture" | "coach";
 	change: (value: string) => void;
 }) {
@@ -27,6 +31,7 @@ export function Compose({
 	const answer = capture
 		? captureReply
 		: (session.state().verbatim ?? coachReply);
+	const state = session.state();
 	const unchanged = capture && value.trim() === reviewed;
 	const [, refreshClock] = useState(0);
 	const now = Date.now();
@@ -52,6 +57,20 @@ export function Compose({
 		lineHeight: 25,
 		color: c.ink,
 	};
+	const fixed = phoneLine(original(answer).split("\n")[0]);
+	const reply = (
+		<Text
+			style={[
+				body,
+				/[א-ת]/.test(answer) && {
+					writingDirection: "rtl",
+					textAlign: "right",
+				},
+			]}
+		>
+			<AnswerText text={original(answer)} />
+		</Text>
+	);
 	const hint = { ...body, color: c.inkMuted, fontSize: 16 };
 	const actions = {
 		flexDirection: "row",
@@ -71,6 +90,15 @@ export function Compose({
 				borderRadius: 16,
 			}}
 		>
+			<Safety
+				reveal={showHelp}
+				busy={busy}
+				answer={answer}
+				question={capture ? reviewed : question}
+				draft={value}
+				pending={state.sending?.mode === mode ? state.sending.text : ""}
+			/>
+			{fixed && reply}
 			<View style={{ ...actions, justifyContent: "space-between" }}>
 				<Text
 					accessibilityRole="header"
@@ -109,17 +137,7 @@ export function Compose({
 			{!!answer && (
 				<View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
 					{!capture && !!question && <Text style={hint}>{question}</Text>}
-					<Text
-						style={[
-							body,
-							/[א-ת]/.test(answer) && {
-								writingDirection: "rtl",
-								textAlign: "right",
-							},
-						]}
-					>
-						<AnswerText text={answer} />
-					</Text>
+					{!fixed && reply}
 					{session.state().warning === mode && (
 						<>
 							<Text style={hint}>
@@ -192,7 +210,14 @@ export function Compose({
 								card.
 							</Text>
 						)}
-						{!!card.why && pending && <Text style={hint}>{card.why}</Text>}
+						{!!card.why && pending && (
+							<>
+								<Text style={hint}>
+									<AnswerText text={original(card.why)} />
+								</Text>
+								<Safety answer={card.why} quoted />
+							</>
+						)}
 						{pending ? (
 							<View style={actions}>
 								{!passed && (

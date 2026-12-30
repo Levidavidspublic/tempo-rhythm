@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
 import {
 	useHelpGate,
@@ -129,7 +129,10 @@ export function Day({
 	const gate = useHelpGate();
 	const [help, setHelp] = useState<Warning | null>();
 	const earlier = page === "Coach" ? compose.earlier : [];
-	const top = () => scroll.current?.scrollTo({ y: 0, animated: false });
+	const top = useCallback(
+		() => scroll.current?.scrollTo({ y: 0, animated: false }),
+		[],
+	);
 	function go(next: Page) {
 		setPage(next);
 		selectTask(undefined);
@@ -502,6 +505,15 @@ export function Day({
 						<Text accessibilityRole="header" style={s.title}>
 							{page}
 						</Text>
+						{(page === "Capture" || page === "Coach") && (
+							<Compose
+								session={session}
+								mode={page === "Coach" ? "coach" : "capture"}
+								change={change}
+								working={working}
+								showHelp={top}
+							/>
+						)}
 						{busy && (
 							<Text style={s.text} accessibilityLiveRegion="polite">
 								One moment…
@@ -627,14 +639,6 @@ export function Day({
 										data.tasks.filter((t) => !selected || t._id === selected),
 									)}
 							</>
-						)}
-						{(page === "Capture" || page === "Coach") && (
-							<Compose
-								session={session}
-								mode={page === "Coach" ? "coach" : "capture"}
-								change={change}
-								working={working}
-							/>
 						)}
 						{(page === "Capture" || page === "Notes") && (
 							<>

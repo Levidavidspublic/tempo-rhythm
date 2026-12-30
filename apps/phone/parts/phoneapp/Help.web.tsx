@@ -1,4 +1,4 @@
-import { MEDICINE_LINES } from "../../../web/lib/ai/dose";
+import { Medicine } from "../../Medicine.web";
 import { Help as SharedHelp } from "../../../web/components/coach-crisis/Help";
 import { LINES } from "../../../web/lib/ai/dose-lines";
 export function Help({
@@ -21,7 +21,7 @@ export function Help({
 				<p dir="rtl" lang="he">
 					{LINES.emergency[1]}
 				</p>
-				<p style={{ whiteSpace: "pre-line" }}>{MEDICINE_LINES}</p>
+				<Medicine announce={false} />
 				<p>{LINES.dose[0]}</p>
 				<p dir="rtl" lang="he">
 					{LINES.dose[1]}
@@ -30,3 +30,5 @@ export function Help({
 		</div>
 	);
 }
+
+export const Emergency = SharedHelp;

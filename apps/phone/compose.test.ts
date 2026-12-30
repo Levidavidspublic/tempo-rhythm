@@ -218,6 +218,7 @@ test("both reminder languages use phone controls and keep the alarm and emergenc
     session.write("coach",text);
     await session.send("coach");
     const reply = session.state().coachReply;
+    expect(session.state().verbatim).toBe(LINES.keep[index]);
     expect(reply).toContain("Capture");
     expect(reply).toContain("Review");
     expect(reply).not.toMatch(/Quick add|Add task/);

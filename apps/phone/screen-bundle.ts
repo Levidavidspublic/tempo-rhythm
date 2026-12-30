@@ -1,0 +1,87 @@
+import { resolve } from "node:path";
+// Exercise Day's real navigation, scroll container, Compose and session.
+// Chromium supplies layout via RN Web for both native and browser component trees.
+// Only the device bridge and the network peer are replaced.
+const fixture = `
+import {createRoot} from "react-dom/client";
+import {Linking} from "react-native";
+Linking.openURL=async url=>{window.dial=url};
+import {useSyncExternalStore} from "react";
+import {createFlow} from "../../packages/core";
+import {practice} from "../web/lib/insforge/flow/practice";
+import {createSession} from "./session";
+import {Day} from "./parts/phoneapp/Day";
+const root=createRoot(document.getElementById("root"));
+window.start=async (scenario)=>{
+ const {client,account}=practice();
+ account.profile.onboardedAt=1;
+ const current=()=>({client,account,status:"approved"});
+ const flow=createFlow(async(path,init)=>{
+  window.called=true;
+  if(scenario==="slow") await new Promise(done=>window.release=done);
+  return fetch("/reply",init);
+ },"UTC");
+ const today=async()=>[];
+ const session=createSession({resume:async()=>true,today,flow});
+ await session.resume();
+ function Screen(){
+  const state=useSyncExternalStore(session.subscribe,session.state);
+  window.snapshot=state;
+  return <Day initialTasks={state.tasks} session={session} current={current}
+   alarms={{supported:false,list:async()=>[]}} renew={fn=>fn()} today={today}
+   storage={{read:()=>({}),patch:()=>{}}} flow={flow}/>;
+ }
+ window.called=false;
+ root.render(<Screen/>);
+};
+`;
+async function bundle(browser: boolean) {
+	const result = await Bun.build({
+		entrypoints: [resolve(import.meta.dir, "index.ts")],
+		target: "browser",
+		define: { "process.env.NODE_ENV": '"production"', __DEV__: "false" },
+		plugins: [
+			{
+				name: "phone-screen",
+				setup(build) {
+					build.onLoad({ filter: /phone\/index\.ts$/ }, () => ({
+						loader: "tsx",
+						contents: fixture,
+					}));
+					build.onResolve({ filter: /^react-native$/ }, () => ({
+						path: require.resolve("react-native-web"),
+					}));
+					build.onResolve({ filter: /^react(-dom)?(\/.*)?$/ }, ({ path }) => ({
+						path: require.resolve(path),
+					}));
+					build.onResolve({ filter: /^@\// }, ({ path }) => ({
+						path: require.resolve("../web/" + path.slice(2)),
+					}));
+					build.onLoad({ filter: /\.css$/ }, () => ({
+						loader: "js",
+						contents: "",
+					}));
+					build.onLoad({ filter: /phoneapp\/device\.ts$/ }, () => ({
+						loader: "js",
+						contents:
+							"export const uuid=()=>crypto.randomUUID(),listen=undefined;",
+					}));
+					if (browser)
+						build.onResolve(
+							{ filter: /\/(controls|Medicine|Help)$/ },
+							({ path, importer }) => {
+								const web = resolve(importer, "..", path + ".web.tsx");
+								if (Bun.file(web).size) return { path: web };
+							},
+						);
+				},
+			},
+		],
+	});
+	if (!result.success)
+		throw Error(result.logs.map((log) => log.message).join("\n"));
+	return result.outputs[0].text();
+}
+
+if (import.meta.main)
+	await Bun.write(Bun.stdout, await bundle(process.argv[2] === "browser"));
