@@ -270,6 +270,12 @@ export async function betaProxy(
   if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
   if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return finish(closed());
 
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1") {
+    if (reading && pathname === "/rooms/life")
+      return finish(NextResponse.redirect(new URL("/rooms?life=1", request.url)));
+    if (method === "POST" && pathname === "/api/rooms/life")
+      return finish(NextResponse.next(forward()));
+  }
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && betaRoute(pathname)) ||
