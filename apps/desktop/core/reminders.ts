@@ -32,17 +32,14 @@ function clickNamed(root: ParentNode, name: string): boolean {
   return true;
 }
 
-/** Open the task for this reminder text. A folded small-day card is opened first. */
-export function openReminder(root: ParentNode, text: string): boolean {
-  for (const section of Array.from(root.querySelectorAll("section"))) {
-    if (paragraph(section) !== text) continue;
-    const open = Array.from(section.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Open task");
-    if (open) {
-      open.click();
-      return true;
-    }
-  }
-  if (text !== "A reminder is waiting") return false;
-  if (!clickNamed(root, "A reminder is waiting")) return false;
-  return clickNamed(root, "Open task") || true;
+/** A folded card may be expanded, but only the requested row can open a task. */
+export function openReminder(root: ParentNode, taskId: string): boolean {
+  if (!taskId) return false;
+  clickNamed(root, "A reminder is waiting");
+  const row = Array.from(root.querySelectorAll<HTMLElement>(".row[data-task]"))
+    .find(item => item.dataset.task === taskId);
+  const button = row?.querySelector("button");
+  if (!button || button.disabled) return false;
+  button.click();
+  return true;
 }

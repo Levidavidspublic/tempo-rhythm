@@ -29,7 +29,7 @@ export const platform: ShellPlatform = {
     const template: MenuItemConstructorOptions[] = [
       { label: "Open", click: () => actions.openWindow() },
       { label: "Quick capture", click: () => actions.quickCapture() },
-      { label: "Change server", click: () => actions.changeServer() },
+      ...(actions.allowChangeServer ? [{ label: "Change server", click: () => actions.changeServer() }] : []),
       { label: "About Tempo Flow", click: () => actions.showAbout() },
       { label: "Check for update", click: () => actions.checkForUpdate() },
       { type: "separator" },

@@ -23,7 +23,7 @@ let display: (input: object, reply: (streams: unknown) => void) => void;
 const sources = [{ name: "Screen A" }, { name: "Window B" }];
 const outside: string[] = [];
 const connection: boolean[] = [];
-const openedReminders: string[] = [];
+const openedReminders: (string | { id: string })[] = [];
 const notesShown: Array<EventEmitter & { show: () => void; close: () => void }> = [];
 class Win extends EventEmitter {
   popup = (_details: {url: string}) => ({action: "unset"});
@@ -34,9 +34,9 @@ class Win extends EventEmitter {
     getURL: () => this.url,
     isLoadingMainFrame: () => false,
     setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
-    send: (name: string, offline: boolean | string) => {
+    send: (name: string, offline: boolean | string | { id: string }) => {
       if (name === "tempo:connection") connection.push(offline as boolean);
-      if (name === "tempo:open-reminder") openedReminders.push(String(offline));
+      if (name === "tempo:open-reminder") openedReminders.push(offline as string | { id: string });
     },
     stop: noop,
   });
@@ -437,8 +437,13 @@ test("reminders with identical words each notify once by id", () => {
   const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
   main.focused = false;
   const notify = (id: string) => handlers.get("tempo:notify")(event, "Tempo Flow", "Read", id);
+  openedReminders.length = 0;
   expect(notify("a")).toBe(true);
+  const older = notesShown.at(-1)!;
   expect(notify("a")).toBe(false);
   expect(notify("b")).toBe(true);
+  older.emit("click");
+  notesShown.at(-1)!.emit("action");
+  expect(openedReminders).toEqual([{ id: "a" }, { id: "b" }]);
   main.focused = true;
 });

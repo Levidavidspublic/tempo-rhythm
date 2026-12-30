@@ -3,6 +3,7 @@ import { dueReminders, openReminder } from "../core/reminders";
 
 class Node {
   children: Node[] = [];
+  dataset: { task?: string } = {};
   textContent = "";
   clicked = 0;
   constructor(
@@ -40,15 +41,21 @@ function taskCard(body: string) {
   section.append(new Node("h2", "Task reminder"), new Node("p", body));
   const open = new Node("button", "Open task");
   section.append(open, new Node("button", "In an hour"), new Node("button", "Skip this one"));
-  return { section, open };
+  const row = new Node(".row[data-task]");
+  row.dataset.task = "task-one";
+  const details = new Node("button", body);
+  row.append(details);
+  return { section, row, open: details, cardButton: open };
 }
 
 test("a train-1 task reminder is due, and a click opens that task", () => {
   const root = new Node("main");
-  const { section, open } = taskCard("Water the herbs");
-  root.append(section);
+  const { section, open, row, cardButton } = taskCard("Water the herbs");
+  root.append(section, row);
   expect(dueReminders(root)).toEqual([{ text: "Water the herbs", task: true }]);
-  expect(openReminder(root, "Water the herbs")).toBe(true);
+  expect(openReminder(root, "Water the herbs")).toBe(false);
+  expect(openReminder(root, "task-one")).toBe(true);
+  expect(cardButton.clicked).toBe(0);
   expect(open.clicked).toBe(1);
   expect(openReminder(root, "Something else")).toBe(false);
   expect(open.clicked).toBe(1);
@@ -57,10 +64,11 @@ test("a train-1 task reminder is due, and a click opens that task", () => {
 test("a folded small-day reminder opens the waiting card and then the task", () => {
   const root = new Node("main");
   const waiting = new Node("button", "A reminder is waiting");
-  const { section, open } = taskCard("Call the clinic");
-  root.append(waiting, section);
+  const { section, open, row, cardButton } = taskCard("Call the clinic");
+  root.append(waiting, section, row);
   expect(dueReminders(root).map((item) => item.text)).toEqual(["Call the clinic", "A reminder is waiting"]);
-  expect(openReminder(root, "A reminder is waiting")).toBe(true);
+  expect(openReminder(root, "task-one")).toBe(true);
+  expect(cardButton.clicked).toBe(0);
   expect(waiting.clicked).toBe(1);
   expect(open.clicked).toBe(1);
 });

@@ -19,6 +19,7 @@ import { autoUpdater } from "electron-updater";
 import { aboutDetail, aboutText } from "./build-server";
 import { captureService } from "./capture";
 import { capturePage, firstStartPage, offlinePage, shortcutPage } from "./pages";
+import { installMenu } from "./menu";
 import { permissions } from "./permissions";
 import { readStore, writeStore } from "./store";
 import { createWinWindow, type ShellWindow } from "../win/window";
@@ -343,7 +344,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
   const shownNotes = new Set<string>();
-  ipcMain.handle("tempo:notify", (event, title, body, id) => {
+  ipcMain.handle("tempo:notify", (event, title, body, id, action) => {
     if (
       !from(event, win) ||
       typeof title !== "string" ||
@@ -360,16 +361,19 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     const notification = new Notification({
       title: title.slice(0, 120),
       body: body.slice(0, 500),
-      actions: [{ type: "button", text: "Open task" }],
+      actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
     });
     notifications.add(notification);
     notification.once("close", () => notifications.delete(notification));
     const openFromNotice = () => {
       openWindow();
-      if (!win.isDestroyed() && shownNotes.has(key)) {
-        if (id && !canLeave()) return;
-        win.webContents.send("tempo:open-reminder", id ? { id } : body.slice(0, 500));
+      if (win.isDestroyed() || (id && !canLeave())) return;
+      if (!shownNotes.has(key) || action === "Do now") {
+        path = "/today";
+        home();
+        return;
       }
+      win.webContents.send("tempo:open-reminder", id ? { id } : body.slice(0, 500));
     };
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
@@ -599,16 +603,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     checkForUpdate: () => void update.check(),
     quit: () => app.quit(),
   };
-  platform.buildMenu(actions);
-  if (!allowChange) {
-    const menu = Menu.getApplicationMenu();
-    for (const group of menu?.items ?? []) {
-      for (const item of group.submenu?.items ?? []) {
-        if (item.label === "Change server") item.visible = false;
-      }
-    }
-    if (menu) Menu.setApplicationMenu(menu);
-  }
+  installMenu(platform, actions);
   tray = new Tray(platform.trayIcon);
   tray.setToolTip("Tempo Flow");
   tray.setContextMenu(
