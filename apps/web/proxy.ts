@@ -197,8 +197,11 @@ export async function betaProxy(
   }
 
   let apply: ((response: NextResponse) => void) | undefined;
+  let reconnect = false;
   const session = () => sessionForRequest(request, read, (write) => {
     apply = write;
+  }, () => {
+    reconnect = true;
   });
   const forward = () => apply ? { request: { headers: request.headers } } : undefined;
   const finish = (response: NextResponse) => {
@@ -238,6 +241,20 @@ export async function betaProxy(
 
   const apiRequest = /^\/(?:api|trpc)(?:\/|$)/.test(pathname);
   const identity = await session();
+  // Document and Next router requests must keep the original URL. Serve no
+  // private content until a fresh request passes admission.
+  if (reconnect && method === "GET" && !apiRequest && betaRoute(pathname) &&
+      (headers.get("sec-fetch-dest") === "document" || headers.get("rsc") === "1")) {
+    return new NextResponse("Connecting again...", {
+      status: 503,
+      headers: {
+        "cache-control": "private, no-store",
+        "content-type": "text/plain; charset=utf-8",
+        "retry-after": "5",
+        refresh: "5",
+      },
+    });
+  }
   const access = betaAccess(identity);
   if (
     (pathname === ACCESS_PATH || pathname === ACCESS_ROUTE) &&

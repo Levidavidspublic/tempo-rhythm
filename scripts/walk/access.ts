@@ -939,7 +939,15 @@ async function main() {
 			// The other person's tab heard it too, and it is not about them.
 			assert(await words(guest));
 			assert.equal(await guest.getByText("Your account is deleted.").count(), 0);
+			// This browser no longer has the guest's cookies. Only the guest can resume.
+			await guest.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await expect(guest.locator(".tp-auth").getByRole("alert")).toContainText("Your session ended");
+			await expect(composer(guest)).toHaveCount(0);
+			assert(await words(guest));
+			await code(guest, mail("guest"), "/sign-in");
+			await guest.goto(beta + "/coach");
 			await expect(composer(guest)).toHaveValue("Nobody else may read this");
+			await guest.context().clearCookies();
 			keep.delete(guest);
 			await shot(leaver, "done-light");
 			await leaver.locator(".tf").evaluate((node) => node.setAttribute("data-zen-theme", "dark"));
@@ -949,7 +957,9 @@ async function main() {
 			assert.equal(await deleteOf(device), 403);
 			// The token still counts for InsForge here. The data gives it nothing.
 			for (const [table, column] of [["tasks", "id"], ["notes", "id"], ["profiles", "user_id"]]) assert.deepEqual(await reads(token, table, column), []);
-			assert(await words(device));
+			// Leave the device alone through a session check, with no navigation or focus event.
+			await device.getByRole("heading", { name: "Your account is deleted." }).waitFor({ timeout: 60_000 });
+			assert.deepEqual(await device.evaluate(() => Object.keys(sessionStorage)), []);
 			for (const page of [device, twin]) {
 				await page.goto(beta + "/tasks");
 				await page.locator("#sign-in-email").waitFor();
@@ -1005,6 +1015,7 @@ async function main() {
 			await named(removed, "Removed");
 			const { id } = local.users.get(email)!;
 			await fill(id);
+			await removed.clock.install();
 			await drafts(removed);
 			await refused(removed, "/api/flow/access", "delete_person", { id: boss.id });
 			await refused(admin, "/api/flow/access", "delete_person", { id: boss.id });
@@ -1016,6 +1027,8 @@ async function main() {
 			await expect(ask).toContainText(email);
 			await expect(ask.getByRole("button", { name: "Keep the account" })).toBeFocused();
 			await shot(admin, "admin-question");
+			// Model a suspended tab so the sign-out message arrives before its next session check.
+			await removed.clock.pauseAt(new Date(Date.now() + 1000));
 			await ask.getByRole("button", { name: "Delete the account" }).click();
 			await admin.getByRole("status").filter({ hasText: "The account is deleted." }).waitFor();
 			await expect(admin.locator("#access-people")).toBeFocused();
@@ -1024,11 +1037,11 @@ async function main() {
 			// A yes for the address is kept, and the line says so.
 			await expect(line(email)).toContainText("Gets in at sign-up");
 			assert.deepEqual(await deleted(admin, id, true), { status: 200, data: { state: "deleted" } });
-			// Their open tab was told nothing. It finds out when they come back to it, and keeps none of their words.
-			assert(await removed.evaluate(() => JSON.stringify(sessionStorage).includes("Nobody else may read this")));
+			assert(await words(removed));
 			// A sign-out from another tab arrives as well. It says less, and does not hide what happened.
 			await removed.evaluate((who) => new BroadcastChannel("tempo:flow:sign-out").postMessage(who), id);
 			await removed.getByText("We couldn’t verify access.").waitFor();
+			await removed.clock.resume();
 			await removed.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 			await removed.getByRole("heading", { name: "Your account is deleted." }).waitFor();
 			assert.deepEqual(await removed.evaluate(() => Object.keys(sessionStorage)), []);

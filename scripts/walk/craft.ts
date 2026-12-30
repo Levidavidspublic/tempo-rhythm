@@ -138,15 +138,26 @@ export const steps: AreaStep[] = [
         const response = tab.waitForResponse("**/api/auth/insforge/refresh");
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
         expect((await response).status()).toBe(403);
-        await expect(tab.locator(".tp-auth").getByRole("alert")).toHaveText("We couldn’t verify access.");
-        await expect(tab.locator(".tf")).toHaveCount(0);
+        if (expired) {
+          await expect(tab.locator(".tp-auth").getByRole("alert")).toContainText("Your session ended");
+          await expect(tab.locator(".tf")).toHaveCount(0);
+        } else {
+          await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
+          await expect(text).toHaveValue(words);
+          await expect(text).toBeFocused();
+          const cold = await tab.reload();
+          expect(cold?.status()).toBe(503);
+          await expect(tab).toHaveURL(beta + "/coach");
+          await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
+          await expect(text).toHaveCount(0);
+        }
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
         failInsforge(null);
         if (expired) {
           await signedInTab(tab);
           await tab.goto(beta + "/coach");
-        } else await tab.getByRole("button", { name: "Retry" }).click();
-        await expect(text).toHaveValue(words);
+        }
+        await expect(text).toHaveValue(words, { timeout: 20000 });
         expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);
         expect(stored).toContain(words);
       } finally {
@@ -169,12 +180,15 @@ export const steps: AreaStep[] = [
         if (fault === "offline") await tab.context().setOffline(true);
         else await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await expect(tab.locator(".tp-auth").getByRole("alert")).toHaveText("We couldn’t verify access.");
-        await expect(tab.locator(".tf")).toHaveCount(0);
+        const connecting = tab.getByText("Connecting again...", { exact: true });
+        await expect(connecting).toBeVisible();
+        await expect(text).toHaveValue(words);
+        await expect(text).toBeFocused();
+        await tab.getByRole("button", { name: "Retry" }).click();
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
         await tab.context().setOffline(false);
         await tab.unroute(refresh);
-        await tab.getByRole("button", { name: "Retry" }).click();
+        await expect(connecting).toHaveCount(0, { timeout: 25000 });
         await expect(text).toHaveValue(words);
         expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);
         expect(stored).toContain(words);
