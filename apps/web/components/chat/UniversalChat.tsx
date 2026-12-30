@@ -9,7 +9,7 @@
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -35,7 +35,7 @@ import { type ChatArtifact, parseArtifact } from "@/lib/openui/chat-artifact";
 import { MAX_UPLOAD_BYTES, type SourceStatus, type UploadErrorCode } from "@/lib/sources/extract";
 import { answerWords, parseChips, type SourceChip } from "@/lib/sources/search";
 import { LazyArtifact } from "./LazyArtifact";
-import { CoachThread, type CoachTools } from "./CoachThread";
+import { CoachThread, type CoachTools, VoiceUnavailable } from "./CoachThread";
 import { ChatHistory } from "./ChatHistory";
 import {
   maybeAutoRead,
@@ -46,6 +46,13 @@ import {
   useStopReadingOnLeave,
 } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
+
+const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
+  ? lazy(() => import("../coach/voice/DeviceDictation").then(
+      module => ({ default: module.DeviceDictation }),
+      () => ({ default: VoiceUnavailable }),
+    ))
+  : null;
 
 const WORD = { fast: "uc.fast", think: "uc.think", super: "uc.super" } as const;
 
@@ -430,15 +437,36 @@ export function UniversalChatView(props: UniversalChatViewProps) {
 async function call(
   input: Record<string, unknown>,
   signal?: AbortSignal,
-  answering?: () => void
+  answering?: () => void,
+  progress?: (frame: { chatId?: string; preview?: string }) => void
 ): Promise<Record<string, unknown>> {
   const res = await fetch("/api/chat", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tempo-session": "1" },
+    headers: {
+      "content-type": "application/json",
+      "x-tempo-session": "1",
+      ...(progress ? { accept: "application/x-ndjson" } : {}),
+    },
     body: JSON.stringify(input),
     signal,
   });
   if (res.ok) answering?.();
+  if (progress && res.body && res.headers.get("content-type")?.includes("application/x-ndjson")) {
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw Error("Incomplete answer");
+      buffer += value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const frame = JSON.parse(line);
+        if (frame.result) return frame.result;
+        progress(frame);
+      }
+    }
+  }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok && typeof data.error !== "string") throw new Error(String(res.status));
   return data;
@@ -511,6 +539,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [phase, setPhase] = useState("");
   const session = useContext(CoachSession);
   const managed = !!session;
+  const pendingTurn = useRef<{ id: string; text: string; chatId: string | null } | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -739,18 +768,27 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     gate.reset(); dismiss(undefined);
     return true;
   }
-  const send = async () => {
+  const send = async (voice?: AbortSignal) => {
     const text = input.trim();
     if (stopForHelp() || !text || busy || helping || practice || uploading || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     session?.pending(stop);
-    show?.("");
+    voice?.addEventListener("abort", stop, { once: true });
+    if (!voice) show?.("");
     announce("");
     setFailureCode("");
     setPhase("Waiting for Coach…");
     const previous = turns.at(-1);
     const retry = previous?.role === "user" && previous.content === text;
+    if (!retry || pendingTurn.current?.text !== text || pendingTurn.current.chatId !== chatId)
+      pendingTurn.current = { id: crypto.randomUUID(), text, chatId };
+    const pending = pendingTurn.current;
+    const savedIn = (id: unknown) => {
+      if (typeof id !== "string" || !id) return;
+      pending.chatId = id;
+      setChatId(id);
+    };
     const history = (retry ? turns.slice(0, -1) : turns)
       .slice(-20)
       .map(({ role, content }) => ({ role, content }));
@@ -761,6 +799,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       const out = await call(
         {
           op: "ask",
+          turn: pending.id,
           text,
           model,
           intensity,
@@ -772,13 +811,20 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         controller.signal,
         () => {
           if (request.current === controller) setPhase("Answering…");
+        },
+        frame => {
+          if (request.current !== controller) return;
+          savedIn(frame.chatId);
+          if (frame.preview) setPhase(frame.preview);
         }
       );
       if (request.current !== controller) return;
+      savedIn(out.chatId);
       if (typeof out.text === "string" && out.text.trim() && out.meta) {
         setPhase("");
+        pendingTurn.current = null;
         gate.reset();
-        setInput("");
+        if (!voice) setInput("");
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
         const words = medicineWords(reply, text);
@@ -806,16 +852,15 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
               forget: Array.isArray(out.forget) ? (out.forget as Fact[]) : [],
             },
           ]);
-        if ((!session || session.completed(true)) && readAloud)
+        if ((!session || session.completed(true)) && !voice && readAloud)
           void checkVoice().then((yes) => { if (yes) maybeAutoRead(readAloud, answerId, words, speechLang); });
-        if (typeof out.chatId === "string") setChatId(out.chatId);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
-        void loadChats(query);
+        return words;
       } else {
         session?.completed(false);
         setPhase("Answer failed.");
         const reason = typeof out.error === "string" ? out.error : "";
-        setFailureCode(typeof out.code === "string" ? out.code : "");
+        setFailureCode(out.retryable === false ? "setup" : typeof out.code === "string" ? out.code : "");
         // The server uses the same provider code for missing setup and temporary failures.
         const guidance = out.code === "provider" && reason === "No AI model is set up yet."
           ? "Live replies are off, but you can still draft an action from Add."
@@ -832,8 +877,10 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
       setPhase("Answer failed.");
       setError("Your message is still here.");
     } finally {
+      voice?.removeEventListener("abort", stop);
       if (request.current === controller) {
         request.current = null;
+        void loadChats(query);
         session?.pending(null);
         setBusy(false);
       }
@@ -844,13 +891,38 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     request.current = null;
     session?.pending(null);
     setBusy(false);
+    void loadChats(query);
     setPhase("Answer stopped.");
     setError("Your message is still here.");
   };
+  function editDraft(value: string, fromMessage?: boolean) {
+    setTyping(Math.abs(value.length - input.length) === 1);
+    gate.reset();
+    dismiss(undefined);
+    coach?.write(value, fromMessage);
+    setError(null);
+    if (!busy) setPhase("");
+  }
+  const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
       <CoachThread
-        coach={coach}
+        coach={{
+          ...coach,
+          tools: (...args) => <>
+            {coach.tools(...args)}
+            {dictate && DeviceDictation && (
+              <Suspense fallback={null}>
+                <DeviceDictation key={JSON.stringify([confirmed, chatId, turns.at(-1)?.id])}
+                  draft={input} append={value => {
+                    editDraft(value);
+                    coach.show("");
+                  }} />
+              </Suspense>
+            )}
+          </>,
+        }}
+        askVoice={send}
         stopForHelp={stopForHelp}
         phase={phase}
         announcement={announcement}
@@ -879,19 +951,13 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         model={model}
         intensity={intensity}
         turns={visible}
-        input={busy && phase ? "" : input}
+        input={busy && phase && coach.panel !== "voice" ? "" : input}
         busy={busy}
         error={error}
         notice={notice}
         onModel={setModel}
         onIntensity={setIntensity}
-        onInput={(value, fromMessage) => {
-          setTyping(Math.abs(value.length - input.length) === 1);
-          gate.reset(); dismiss(undefined);
-          coach.write(value, fromMessage);
-          setError(null);
-          if (!busy) setPhase("");
-        }}
+        onInput={editDraft}
         onSend={() => void send()}
         uploads={uploads}
         uploading={uploading}

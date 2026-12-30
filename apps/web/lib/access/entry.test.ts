@@ -5,6 +5,8 @@ import { owner, connect } from "../server/ops/connect";
 import { GONE_HEADER } from "./client";
 import { allowed, limits } from "./attempts";
 import { startSession } from "./renew";
+import { handoff } from "./handoff";
+import { AGENT_COOKIE, readBetaIdentity } from "./session";
 
 const origin = "https://local.example.invalid";
 const user = { id: "local", email: "local@example.invalid", emailVerified: true };
@@ -67,6 +69,7 @@ async function afterAccessExpires(
     jar: NextResponse["cookies"];
     advance: (ms: number) => void;
     rotations: () => number;
+    setStatus: (status: number) => void;
     setAccount: (state: Record<string, unknown> | null) => void;
   }) => Promise<void>
 ) {
@@ -84,6 +87,7 @@ async function afterAccessExpires(
 
   let now = realNow();
   let refreshed = 0;
+  let status = 200;
   let account: Record<string, unknown> | null = gate;
   try {
     process.env.TEMPO_SURFACE = "invite-beta";
@@ -96,6 +100,8 @@ async function afterAccessExpires(
     globalThis.fetch = Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        if (path === "/api/auth/sessions/current" && status !== 200)
+          return Response.json({ statusCode: status }, { status });
         if (path === "/api/auth/sessions/current")
           return account ? Response.json({ user }) : Response.json({}, { status: 401 });
         if (path.endsWith("/account_gate")) return Response.json(account);
@@ -128,6 +134,9 @@ async function afterAccessExpires(
         now += ms;
       },
       rotations: () => refreshed,
+      setStatus: (next) => {
+        status = next;
+      },
       setAccount: (state) => {
         account = state;
       },
@@ -142,7 +151,7 @@ async function afterAccessExpires(
   }
 }
 
-test("return, save, sleep and retry share a fixed week", () =>
+test("return, save, sleep and retry share a rolling 30-day deadline", () =>
   afterAccessExpires(async ({ visit, jar, advance, rotations, setAccount }) => {
     const save = () => visit("/api/flow/access", "POST");
     expect((await visit("/api/flow/access", "POST", { "x-tempo-session": "0" })).status).toBe(403);
@@ -179,7 +188,11 @@ test("return, save, sleep and retry share a fixed week", () =>
     expect(resume.headers.get("x-middleware-next")).toBe("1");
     expect(rotations()).toBe(2);
     for (const c of resume.cookies.getAll()) jar.set(c);
-    advance(2 * day);
+    advance(25 * day);
+    const active = await visit("/today");
+    expect(active.headers.get("x-middleware-next")).toBe("1");
+    for (const c of active.cookies.getAll()) jar.set(c);
+    advance(30 * day);
     expect((await visit("/today")).status).toBe(307);
     expect((await save()).status).toBe(403);
     expect(rotations()).toBe(2);
@@ -253,3 +266,106 @@ test("a missing page keeps the renewed session for the next visit", () =>
     expect((await visit("/today")).headers.get("x-middleware-next")).toBe("1");
     expect(rotations()).toBe(1);
   }));
+
+test("an outage denies access without rotating, while revocation ends the session", () =>
+  afterAccessExpires(async ({ visit, jar, rotations, setAccount, setStatus }) => {
+    const probe = () => visit("/api/auth/insforge/refresh", "POST");
+    jar.set("insforge_access_token", crypto.randomUUID());
+    for (const status of [500, 502, 503]) {
+      setStatus(status);
+      const response = await probe();
+      expect(response.status).toBe(403);
+      expect(response.headers.has("x-tempo-session-ended")).toBe(false);
+      expect(rotations()).toBe(0);
+    }
+    setStatus(200);
+    setAccount({ ...gate, approval_status: "revoked" });
+    const denied = await probe();
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("x-tempo-session-ended")).toBe("1");
+    expect(denied.cookies.getAll()).toHaveLength(0);
+  }));
+
+test("a replacement process can deliver a lost rotation only for the original session", () =>
+  afterAccessExpires(async () => {
+    const rows = new Map<string, string>();
+    const db = async (_name: string, a: Record<string, unknown>) => {
+      if (typeof a.v === "string") rows.set(String(a.k), a.v);
+      return { sealed: rows.get(String(a.k)) };
+    };
+    const previous = crypto.randomUUID();
+    const reply = { accessToken: crypto.randomUUID(), refreshToken: crypto.randomUUID() };
+    await handoff(previous, db).save(user.id, reply);
+    const stored = JSON.stringify([...rows]);
+    for (const value of [previous, reply.accessToken, reply.refreshToken])
+      expect(stored.includes(value)).toBe(false);
+    const restarted = handoff(previous, db);
+    expect(await restarted.read()).toEqual(reply);
+    expect(await handoff(crypto.randomUUID(), db).read()).toBeNull();
+  }));
+
+test("an owner-closed visit and an unavailable visit check both deny access, but only one ends it", async () => {
+  for (const closed of [false, true]) {
+    const req = new NextRequest(origin + "/api/auth/insforge/refresh", { method: "POST", headers });
+    req.cookies.set("insforge_access_token", crypto.randomUUID());
+    req.cookies.set(AGENT_COOKIE, crypto.randomUUID());
+    const response = await betaProxy(req, (r) => readBetaIdentity(r,
+      async () => ({ user, gate: { ...gate, legacy_convex_id: "agent:reader" } }),
+      async () => {
+        if (!closed) throw new Error("Offline");
+        return { ok: false };
+      }
+    ));
+    expect(response.status).toBe(403);
+    expect(response.headers.has("x-tempo-session-ended")).toBe(closed);
+  }
+});
+
+for (const path of ["/today", "/coach"]) {
+  test(`a cold visit retries at the same address during a service outage on ${path}`, () =>
+    afterAccessExpires(async ({ visit, jar, setStatus }) => {
+      jar.set("insforge_access_token", crypto.randomUUID());
+      setStatus(503);
+      const cold = await visit(path, "GET", navigation);
+      expect(cold.status).toBe(503);
+      expect(cold.headers.get("refresh")).toBe("5");
+      expect(cold.headers.get("cache-control")).toContain("no-store");
+      expect(cold.cookies.getAll()).toHaveLength(0);
+      expect(cold.headers.has("location")).toBe(false);
+      expect(await cold.text()).toContain("Connecting again...");
+      setStatus(200);
+      expect((await visit(path, "GET", navigation)).status).toBe(200);
+    }));
+}
+
+test("a verified response delivered after rotation cannot restore either old cookie", () =>
+  afterAccessExpires(async ({ visit, jar, rotations }) => {
+    jar.set("insforge_access_token", crypto.randomUUID());
+    const late = await visit("/today");
+    expect(late.status).toBe(200);
+    jar.delete("insforge_access_token");
+    const rotate = () => visit("/api/auth/insforge/refresh", "POST");
+    for (const c of (await rotate()).cookies.getAll()) jar.set(c);
+    const fresh = jar.get("insforge_refresh_token")?.value;
+    for (const c of late.cookies.getAll()) jar.set(c);
+    expect(jar.get("insforge_refresh_token")?.value).toBe(fresh);
+    expect(late.cookies.getAll()).toHaveLength(0);
+    jar.delete("insforge_access_token");
+    expect((await rotate()).status).toBe(200);
+    expect(rotations()).toBe(2);
+  }));
+
+for (const missing of [true, false]) {
+  test(`two HTTP refusals end access even with sparse JSON, missing retry RPC = ${missing}`, () =>
+    afterAccessExpires(async ({ visit, jar }) => {
+      jar.set("insforge_access_token", crypto.randomUUID());
+      globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        if (path.endsWith("session_retry")) return Response.json({}, { status: missing ? 404 : 200 });
+        return Response.json(path.endsWith("refresh") ? { message: "signed out" } : {}, { status: 401 });
+      }, { preconnect: fetch.preconnect });
+      const reply = await visit("/api/auth/insforge/refresh", "POST");
+      expect(reply.status).toBe(403);
+      expect(reply.headers.get("x-tempo-session-ended")).toBe("1");
+    }));
+}

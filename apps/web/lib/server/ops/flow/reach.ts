@@ -35,22 +35,34 @@ async function work(db: Rpc, op: "tick" | "job" | "gone", a: Record<string, unkn
  * Called by POST /api/flow/tick, about once a minute. Running twice for one moment changes nothing:
  * SQL saves a message as sent before it is handed over here, so a crash loses a browser message and never doubles it.
  */
-export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Promise<void> {
+export async function reachTick(now: number, db: Rpc = rpc, push = pushTo): Promise<{ receiptMissing: true } | void> {
   // A server with no database at all has nobody to write to. With only half of the settings it must fail aloud.
   if (db === rpc && !process.env.NEXT_PUBLIC_INSFORGE_URL && !process.env.INSFORGE_API_KEY) return;
   const out = await work(db, "tick", { now });
   const sent = out.sent as (ReachItem & { subscriptions: PushTarget[] })[];
   const gone: string[] = [];
+  let receiptMissing = false;
   await Promise.all(
     sent.flatMap((item) =>
       item.subscriptions.map(async (target) => {
-        if ((await push(target, item)) === "gone") gone.push(target.id);
+        const result = await push(target, item);
+        if (result === "gone") gone.push(target.id);
+        if (result === "sent") {
+          try {
+            const receipt = await db("coach_receipt", { kind: "push", ref: target.id });
+            if ("error" in receipt) throw Error();
+          } catch {
+            console.warn("coach_receipt push failed");
+            receiptMissing = true;
+          }
+        }
       })
     )
   );
   if (gone.length) await work(db, "gone", { ids: gone });
   // Everyone else got their messages. The tick still says that something is wrong.
   if (out.failed) throw Error("reach tick");
+  if (receiptMissing) return { receiptMissing: true };
 }
 
 /**

@@ -20,7 +20,7 @@ const root = `${import.meta.dir}/..`;
 const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[mc]?[jt]s|[jt]sx)$/i;
 // Anything that looks like a test file; used to fail loudly if TEST_FILE ever misses one.
 const TEST_LIKE = /(?:\.test|\.spec|_test|_spec)\.[^/.]+$/i;
-const BROWSER_SUITE = /^tests\/unit\/(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx$/;
+const BROWSER_SUITE = /^tests\/unit\/(?:(?:kb-[^/]*|tempo-habit-goal-templates)\.test\.tsx|(?:account-recovery|connected-accounts-browser)\.test\.ts)$/;
 
 // Browser suites that live beside their component. Bun does not discover the .browser.ts name, so list them.
 const COMPONENT_BROWSER_SUITES = [

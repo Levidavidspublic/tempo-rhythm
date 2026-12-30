@@ -500,21 +500,22 @@ export const steps: AreaStep[] = [
 					await expect(field).toHaveValue("Asia/Kathmandu");
 					await note.waitFor();
 				};
-				const save = async () => {
-					await tab.locator("form").filter({ has: field }).getByRole("button", { name: "Save", exact: true }).click();
+				const theme = async (name: string) => {
+					await tab.getByRole("combobox", { name: "Theme" }).click();
+					await tab.getByRole("option", { name, exact: true }).click();
+					await expect(tab.getByRole("combobox", { name: "Theme" })).toContainText(name);
 				};
 				// The first save, with UTC typed over the shown zone, is a choice.
 				await open();
 				assert.equal((await live()).length, 0);
 				await field.fill("UTC");
-				await save();
+				await field.blur();
 				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "UTC", zone_chosen: true, theme: "system" }]);
 				await expect(note).toHaveCount(0);
 				await rows`delete from user_preferences where user_id = ${user.id} and deleted_at is null`;
 				// The first save of only a theme is none, and the clock of the screens stays.
 				await open();
-				await tab.locator("select[name=theme]").selectOption("dark");
-				await save();
+				await theme("Dark");
 				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kathmandu", zone_chosen: false, theme: "dark" }]);
 				// The device saves its choice after the database reply. Let that finish before navigating.
 				await expect.poll(() => tab.evaluate(() => localStorage.getItem("tempo-theme"))).toBe("dark");
@@ -525,16 +526,15 @@ export const steps: AreaStep[] = [
 				// A name that is no zone is refused in words, and nothing changes.
 				await open();
 				await field.fill("Mars/Olympus");
-				await save();
+				await field.blur();
 				await tab.getByText("Tempo doesn’t know this time zone.").waitFor();
 				assert.equal((await live())[0].time_zone, "Asia/Kathmandu");
 				// An old name is saved under its present one. After that, a theme keeps the choice.
 				await field.fill("Asia/Calcutta");
-				await save();
+				await field.blur();
 				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kolkata", zone_chosen: true, theme: "dark" }]);
 				await expect(field).toHaveValue("Asia/Kolkata");
-				await tab.locator("select[name=theme]").selectOption("light");
-				await save();
+				await theme("Light");
 				await expect.poll(async () => [...(await live())]).toEqual([{ time_zone: "Asia/Kolkata", zone_chosen: true, theme: "light" }]);
 			} finally {
 				await tab.close();

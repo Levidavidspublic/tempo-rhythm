@@ -1,5 +1,6 @@
 "use client";
 
+import { ConnectedAccounts } from "./ConnectedAccounts";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { Component, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -447,6 +448,7 @@ export function ExecutorConnection() {
         </h2>
         <p className="tp-settings-section__desc">{t("exec.hub.description")}</p>
       </div>
+      <ConnectedAccounts />
       <ExecutorNoticeLine notice={notice} onRetry={retryConfirm} />
       <ExecutorBoundary
         fallback={(retry) => (

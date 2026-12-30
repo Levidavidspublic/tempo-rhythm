@@ -38,6 +38,7 @@ declare
     $q$flow_pages(gen_random_uuid(),'from_template','{}','',gen_random_uuid())$q$,
     $q$flow_coach(gen_random_uuid(),'list','{}')$q$,
     $q$flow_reach(gen_random_uuid(),'list','{}')$q$,
+    $q$flow_dashboards(gen_random_uuid(),'list','{}')$q$,
     $q$flow_jobs(gen_random_uuid(),'list','{}')$q$,
     $q$flow_rooms(gen_random_uuid(),'list','{}')$q$,
     $q$flow_updates(gen_random_uuid(),'list','{}')$q$,

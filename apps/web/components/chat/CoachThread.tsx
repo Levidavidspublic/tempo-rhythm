@@ -1,7 +1,8 @@
+import { talkOf } from "@/lib/ai/dose";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -14,13 +15,26 @@ import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
+export function VoiceUnavailable() {
+  return <output>Voice is unavailable. You can still type.</output>;
+}
+
+const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
+  ? lazy(() => import("../coach/voice/DeviceVoice").then(
+      module => ({ default: module.DeviceVoice }),
+      () => ({ default: VoiceUnavailable }),
+    ))
+  : null;
+
 export type CoachTools = {
   storageKey: string;
+  stepHelp?: ReactNode;
   mock: boolean;
   text: string;
   write: (text: string, fromMessage?: boolean) => void;
   panel: string;
   show: (panel: string) => void;
+  showMessages: () => void;
   toggle: (panel: string) => void;
   tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
@@ -34,6 +48,7 @@ export function CoachThread({
   coach,
   history,
   inlineHelp,
+  askVoice,
   stopForHelp,
   phase,
   announcement,
@@ -45,6 +60,7 @@ export function CoachThread({
   coach: CoachTools;
   history: ReactNode;
   inlineHelp?: ReactNode;
+  askVoice: (signal: AbortSignal) => Promise<string | undefined>;
   stopForHelp: () => boolean;
   onNew: () => void;
   phase: string;
@@ -55,6 +71,7 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -97,6 +114,9 @@ export function CoachThread({
     if (panel) {
       el.scrollTop = 0;
       if (getComputedStyle(el).overflowY === "visible") el.scrollIntoView({ block: "start" });
+      // Returning from Add can put the crisis numbers behind the composer.
+      if (panel === "step")
+        el.querySelector('.coach-stuck [role="alert"] a[href^="tel:"]')?.scrollIntoView({ block: "center" });
       if (panel === "history") following.current = true;
     } else setUnread(false);
   }, [panel]);
@@ -127,6 +147,7 @@ export function CoachThread({
   function send() {
     box.current?.focus();
     following.current = true;
+    coach.showMessages();
     onSend();
   }
   const [conflict, setConflict] = useState(false);
@@ -174,7 +195,7 @@ export function CoachThread({
     return () => phone.removeEventListener("change", resize);
   }, []);
   const inThread = compact && failed && !panel;
-  const retryable = !["budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
+  const retryable = !["setup", "budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
   const feedback = (
     <>
       {phase && <output aria-live="polite">{phase}</output>}
@@ -186,12 +207,19 @@ export function CoachThread({
           {!busy && phase && retryable && (
             <Button onClick={() => {
               box.current?.focus();
+              coach.showMessages();
               onSend();
             }}>Try again</Button>
           )}
         </div>
       )}
-      {failed && panel !== "step" && <div className="line"><HelpDoor failure /></div>}
+      {failed && panel !== "step" && (
+        <div className="line">
+          <HelpDoor failure />
+          <Button onClick={() => show("step")}>I’m stuck</Button>
+          <Button onClick={() => show("ground")}>Grounding exercise</Button>
+        </div>
+      )}
     </>
   );
   return (
@@ -201,6 +229,8 @@ export function CoachThread({
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement && `Coach: ${announcement}`}
       </span>
+      {/* Keep the size container stable inside the workspace fieldset. */}
+      {!props.help && !inlineHelp && coach.stepHelp}
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
@@ -219,6 +249,7 @@ export function CoachThread({
               disabled={busy || props.uploading}
               onClick={() => {
                 following.current = true;
+                coach.showMessages();
                 props.onNew();
               }}
             >
@@ -250,6 +281,16 @@ export function CoachThread({
         ) : panel ? (
           <>
             {tools(unread, stopForHelp)}
+            {panel === "voice" && voice && DeviceVoice && (
+              <Suspense fallback={null}>
+                <DeviceVoice
+                  key={coach.storageKey}
+                  ask={askVoice}
+                  draft={input}
+                  earlier={talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words}
+                />
+              </Suspense>
+            )}
             {panel === "options" && !mock && (
               <Select
                 label="Model"
@@ -269,6 +310,9 @@ export function CoachThread({
               <div className="stack">
                 {!mock && (
                   <>
+                    {voice && <Button className="text" style={{ fontSize: "1.125rem" }} onClick={() => show("voice")}>
+                      Voice preview
+                    </Button>}
                     <Button
                       onClick={() => file.current?.click()}
                       disabled={busy || props.uploading}

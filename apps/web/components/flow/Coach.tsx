@@ -1,5 +1,5 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
-import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { ReadAloudSetting } from "@/components/chat/ReadAloudButton";
 import { type ChatCards, UniversalChat } from "@/components/chat/UniversalChat";
@@ -10,7 +10,7 @@ import { callFlow } from "@/lib/insforge/flow/operations";
 import { doseSentence, medicineWords } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
-import { Nowledge } from "./Nowledge";
+import { useNowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
@@ -20,11 +20,28 @@ import { Mascot } from "./Zen";
 export { crisis };
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
-function Stuck() {
+function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
   const { client, uid, id } = useFlow();
   const [tasks, setTasks] = useState<Row<"tasks">[]>([]);
   const [taskId, pick] = useState(id);
-  const [text, write] = useState("");
+  const drafts = useContext(Drafts);
+  const [text, setText] = useState(() => drafts?.pages.get(key)?.body ?? "");
+  const revision = useRef(0);
+  function invalidate() {
+    revision.current++;
+    setBusy(false);
+    warn("");
+  }
+  function write(value: string) {
+    invalidate();
+    setText(value);
+    if (!drafts) return;
+    if (value) drafts.pages.set(key, {
+      title: "", body: value, inline: "", base: { title: "", body: "" },
+    });
+    else drafts.pages.delete(key);
+    persist(key, value);
+  }
   const [step, show] = useState<StuckStep & { question?: string }>();
   const [done, setDone] = useState<string[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
@@ -32,6 +49,7 @@ function Stuck() {
   const [problem, warn] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (!active) return;
     let live = true;
     client.list(uid, "tasks").then(
       (rows) => {
@@ -52,11 +70,11 @@ function Stuck() {
     return () => {
       live = false;
     };
-  }, [client, uid]);
+  }, [active, client, uid]);
   // The step takes the place of the button that asked for it, so the focus goes to the step.
   useEffect(() => {
-    if (step) heading.current?.focus();
-  }, [step]);
+    if (active && step) heading.current?.focus();
+  }, [active, step]);
 
   const title = tasks.find((task) => task._id === taskId)?.title ?? "";
   const gate = useHelpGate();
@@ -71,6 +89,7 @@ function Stuck() {
       show({ firstStep: doseSentence("emergency", text || title), minutes: 1, alone: true, askNext: "" });
       return;
     }
+    const submitted = revision.current;
     setBusy(true);
     warn("");
     try {
@@ -84,25 +103,27 @@ function Stuck() {
           tooBig: nextTooBig,
         }),
       });
+      if (submitted !== revision.current) return;
       if (typeof next.firstStep !== "string" || !next.firstStep.trim()) throw Error("Missing step");
       setDone(nextDone);
       setTooBig(nextTooBig);
       show({ ...next, question: [title, text].filter(Boolean).join("\n") });
     } catch (e) {
+      if (submitted !== revision.current) return;
       warn(
         reason(e) === "missing"
           ? "That task is not there anymore. Pick another one."
           : "That didn’t work. Try again in a moment."
       );
     } finally {
-      setBusy(false);
+      if (submitted === revision.current) setBusy(false);
     }
   }
   function restart() {
     show(undefined);
     setDone([]);
     setTooBig([]);
-    write("");
+    invalidate();
   }
   const begin = (event: FormEvent) => {
     event.preventDefault();
@@ -116,6 +137,10 @@ function Stuck() {
     show(undefined);
   }
   const naming = step?.askNext === ASK_NAME;
+  const help = (emergency || (worried && !closed && (!step || naming))) && (
+    <Help hint={worried?.hint} close={closeHelp} typing />
+  );
+  if (!active) return help;
   return (
     <>
     <section className="coach-stuck" aria-busy={busy}>
@@ -140,7 +165,7 @@ function Stuck() {
             <Select
               label="Which task?"
               value={tasks.some((t) => t._id === taskId) ? taskId : ""}
-              onChange={(e) => { gate.reset(); close(false); pick(e.target.value); }}
+              onChange={(e) => { gate.reset(); close(false); invalidate(); pick(e.target.value); }}
               items={{
                 "": "Something else",
                 ...Object.fromEntries(tasks.map((t) => [t._id, t.title])),
@@ -154,7 +179,7 @@ function Stuck() {
             maxLength={1000}
             onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
-          {worried && !closed && <Help hint={worried.hint} close={closeHelp} typing />}
+          {help}
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>
@@ -226,19 +251,56 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [text, draft] = useState(() => drafts?.pages.get(storageKey)?.body ?? "");
   const [actionSaved, savedAction] = useState(false);
   const [proposal, review] = useState("");
-  const [panel, setPanel] = useState(id && !mock ? "step" : "");
-  const [returnToStep, resume] = useState(false);
-  const show = useCallback((name: string) => {
-    resume(false);
-    setPanel(name);
-  }, []);
-  function toggle(name: string) {
-    if (panel === name || !name) {
-      show(returnToStep ? "step" : "");
-    } else {
-      resume((panel === "step" || returnToStep) && (name === "add" || name === "options"));
-      setPanel(name);
+  // Both drafts belong to this account's conversation, even when history or
+  // messages replace the entire tools subtree.
+  const stepKey = storageKey + ":step";
+  const [{ panel, returnToStep }, navigate] = useState({
+    panel: !mock && (id || drafts?.pages.has(stepKey)) ? "step" : "",
+    returnToStep: false,
+  });
+  const [storageError, warn] = useState(false);
+  function persist(key: string, value: string) {
+    drafts?.flush();
+    if (mock || !value) return;
+    try {
+      // A failed write can leave a valid but older tab backup in place.
+      const saved = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "null");
+      const pages = new Map<string, { body: string }>(JSON.parse(saved.data).pages);
+      if (saved.owner !== uid || pages.get(key)?.body !== value) warn(true);
+    } catch {
+      warn(true);
     }
+  }
+  const stuck = useStuck(panel === "step", stepKey, persist);
+  const retainedHelp = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A short screen scrolls the page to the panel. Keep crisis numbers first.
+    const help = retainedHelp.current;
+    if (panel !== "step" && help && help.getBoundingClientRect().top < 0) help.scrollIntoView({ block: "start" });
+  }, [panel]);
+  const memory = useNowledge();
+  const show = useCallback((name: string) => {
+    navigate(current => {
+      // Dictation and file selection close Add. Closing history opens the thread.
+      if (!name) return {
+        panel: current.panel === "add" && current.returnToStep ? "step" : "",
+        returnToStep: false,
+      };
+      return {
+        panel: name,
+        returnToStep: name !== "step" && (current.panel === "step" || current.returnToStep),
+      };
+    });
+  }, []);
+  function showMessages() {
+    navigate({ panel: "", returnToStep: false });
+  }
+  function back() {
+    navigate(current => ({ panel: current.returnToStep ? "step" : "", returnToStep: false }));
+  }
+  function toggle(name: string) {
+    if (panel === name) back();
+    else show(name);
   }
   useEffect(() => {
     if (rows.coach_settings || loadedId !== undefined || panel !== "options") return;
@@ -257,7 +319,6 @@ function Conversation({ storageKey }: { storageKey: string }) {
     };
   }, [client, uid, panel, rows.coach_settings, loadedId]);
   const [ids, renew] = useState<string[]>([]);
-  const [storageError, warn] = useState(false);
   const draftHeading = useRef<HTMLHeadingElement>(null);
   const focusDraft = useCallback((node: HTMLHeadingElement | null) => {
     draftHeading.current = node;
@@ -287,14 +348,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
         fields: mode ? { taskMode: mode } : undefined,
       });
     } else drafts.pages.delete(storageKey);
-    drafts.flush();
-    if (!mock && value) {
-      try {
-        if (!sessionStorage.getItem("tempo:flow:tab:v1")) warn(true);
-      } catch {
-        warn(true);
-      }
-    }
+    persist(storageKey, value);
   }
   const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
   const oneTask = taskMode === "one";
@@ -319,14 +373,12 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const tools = (unread: boolean, stopForHelp: () => boolean) => panel && (
     <div className="stack coach-tools">
       <div className="line">
-        <Button className="link" onClick={() => toggle("")}>
+        <Button className="link" onClick={back}>
           {panel === "ground" ? "Return" : returnToStep ? "Back to step" : "Back to messages"}
         </Button>
         {unread && <span>New answer</span>}
       </div>
-      {!mock && (panel === "step" || returnToStep) && (
-        <div hidden={panel !== "step"}><Stuck /></div>
-      )}
+      {panel === "step" && stuck}
       {panel === "ground" && (
         <div>
           <Mascot pose="resting" />
@@ -420,7 +472,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     () => {
                       write("");
                       savedAction(true);
-                      show("");
+                      back();
                     }
                   );
                 }}
@@ -477,15 +529,23 @@ function Conversation({ storageKey }: { storageKey: string }) {
               </div>
             </>
           )}
-          {!mock && <Nowledge />}
+          {!mock && memory}
         </>
       )}
+    </div>
+  );
+  const stepHelp = panel !== "step" && stuck && (
+    <div ref={retainedHelp} style={{
+      position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
+      maxHeight: "40dvh", overflowY: "auto", background: "var(--tp-paper)",
+    }}>
+      {stuck}
     </div>
   );
   return (
     <UniversalChat
       embedded
-      coach={{ storageKey, mock, text, write, panel, show, toggle, tools, starters, storageError, actionSaved }}
+      coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
       cards={(state) => <Cards {...state} />}
     />
   );

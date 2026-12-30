@@ -1762,8 +1762,8 @@ describe("Plan my day with me keeps the words", () => {
       await field.fill(said);
       await set(page, { down: true });
       await checkAgain(page);
-      await page.getByText("We couldn’t verify access.").waitFor();
-      await screen(field).toHaveCount(0);
+      await page.getByText("Connecting again...").waitFor();
+      await screen(field).toHaveValue(said);
       expect(await asks(page)).toBe(true);
       await set(page, { down: false });
       await press(page, "Retry");
@@ -1777,7 +1777,7 @@ describe("Plan my day with me keeps the words", () => {
       // Someone else comes back instead.
       await set(page, { down: true });
       await checkAgain(page);
-      await page.getByText("We couldn’t verify access.").waitFor();
+      await page.getByText("Connecting again...").waitFor();
       await set(page, { down: false, who: "Noa" });
       await press(page, "Retry");
       await plan(page).waitFor();

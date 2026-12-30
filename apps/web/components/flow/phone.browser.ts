@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
 
-test("the dock reserves a row and keeps tap targets clear on a phone", async () => {
+test("phone layout keeps dock targets clear, Calendar titles unclipped and crisis help free of artwork", async () => {
   const built = spawnSync([
     process.execPath, "build", import.meta.dir + "/review.fixture.tsx",
     "--target", "browser", "--define", 'process.env={"NODE_ENV":"production"}',
@@ -68,6 +68,34 @@ test("the dock reserves a row and keeps tap targets clear on a phone", async () 
         expect(clear).toBe(true);
       }
     }
+
+    // The last screen is Calendar. Exercise actual time-grid buttons with a saved event.
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("New").click();
+    await button("Add event").click();
+    await page.locator('input[name="title"]').fill("Lunch outside");
+    await page.locator('input[name="startTime"]').fill("13:00");
+    await page.locator('input[name="endTime"]').fill("14:00");
+    await button("Save").click();
+    const event = page.locator(".cal-scroll .cal-move").filter({ hasText: "Lunch outside" });
+    const free = page.locator(".cal-scroll .cal-free").first();
+    for (const control of [event, free]) {
+      const radius = await control.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius));
+      expect(radius).toBeLessThanOrEqual(16);
+    }
+
+    // A paste opens full-page help. Typing keeps the composer and opening text together.
+    await page.evaluate(() => window.reviewFixture.open("/coach"));
+    const start = page.locator(".coach-space .coach-start");
+    const display = () => start.evaluate((el) => getComputedStyle(el, "::before").display);
+    expect(await display()).toBe("block");
+    const box = page.locator("[data-component=Composer] textarea");
+    const text = "I want to kill myself";
+    await box.click();
+    await box.pressSequentially(text, { delay: 15 });
+    expect(await box.inputValue()).toBe(text);
+    await page.getByRole("alert").filter({ hasText: "Help is available" }).waitFor({ timeout: 5000 });
+    expect(await display()).toBe("none");
   } finally {
     await browser.close();
   }

@@ -79,7 +79,7 @@ export function toSql(url: URL, method: string, body: Record<string, unknown>) {
 	if (url.pathname.startsWith("/api/database/rpc/")) {
 		assert(method === "POST");
 		const args = Object.entries(body).map(
-			([key, value]) => `${identifier(key)} => ${bind(value)}${typeof value === "object" ? "::text::jsonb" : ""}`,
+			([key, value]) => `${identifier(key)} => ${value === null ? "NULL" : bind(value)}${value !== null && typeof value === "object" ? "::text::jsonb" : ""}`,
 		);
 		return { sql: `select to_json(public.${name}(${args.join(",")})) as result`, params };
 	}

@@ -130,11 +130,9 @@ export async function exercisePlan(
 	const changeZone = async (zone: string) => {
 		await open("/settings/preferences");
 		await field("zone").fill(zone);
-		await field("zone")
-			.locator("xpath=ancestor::form")
-			.getByRole("button", { name: "Save" })
-			.click();
-		await expect(page.locator(".saved")).toHaveText("Saved");
+		await field("zone").blur();
+		await expect(page.locator("[data-setting]").filter({ has: field("zone") }).locator("output")).toHaveText("Saved");
+		await expect(field("zone")).toHaveValue(zone);
 		await ready();
 	};
 	await changeZone("America/Los_Angeles");
