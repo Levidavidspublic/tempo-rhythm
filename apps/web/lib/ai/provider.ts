@@ -340,10 +340,13 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   // The endpoint refused the intensity field: drop it once and say so on the answer.
   if (!input.once && !sent.ok && withReasoning && sent.error.code === "bad_request" && /reasoning/i.test(sent.detail)) {
     withReasoning = false;
-    sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, false), timeoutMs, input.signal);
+    delete body.reasoning_effort;
+    sent = await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
   }
-  if (!sent.ok && input.tool && !input.once && sent.error.code === "bad_request")
-    sent = await postOnce(deps, ep, "/chat/completions", buildChatBody({ ...input, tool: undefined }, model, withReasoning), timeoutMs, input.signal);
+  if (!sent.ok && input.tool && !input.once && sent.error.code === "bad_request") {
+    delete body.tools;
+    sent = await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
+  }
   if (!sent.ok) throw sent.error;
   const out = readCompletion(sent.json, input.tool?.name);
   return {

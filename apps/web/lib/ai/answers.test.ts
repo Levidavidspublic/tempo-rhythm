@@ -150,3 +150,20 @@ test("only generated rows get a source, never a browser-supplied label or an unr
       .toEqual({ name: target, args: { u: owner, op: "list", a: {} } });
   }
 });
+
+test("a calendar request keeps the chosen provider's token limit on the plain answer", async () => {
+  const deps = jobProvider(db, env, "chat");
+  const calls: Record<string, unknown>[] = [];
+  deps.fetch = async (_, init) => {
+    calls.push(JSON.parse(String(init.body)));
+    return calls.length === 1 ? new Response(null, { status: 400 })
+      : Response.json({ choices: [{ message: { content: "Ready" } }] });
+  };
+  const tool = { name: "calendar", description: "Read a day", parameters: { type: "object" } };
+  await chatWithBudget({ ...input, tool }, { deps, ledger });
+  expect(calls).toHaveLength(2);
+  expect(calls[0].tools).toBeDefined();
+  expect(calls[1].tools).toBeUndefined();
+  expect(calls[1].max_completion_tokens).toBeGreaterThan(0);
+  expect(calls[1].max_completion_tokens).toBe(calls[0].max_completion_tokens);
+});
