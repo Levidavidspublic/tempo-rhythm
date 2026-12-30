@@ -272,6 +272,17 @@ async function walk(page: Page, dir: string) {
   }
   await expect(page.getByText(/I can't judge a late or missed dose/)).toBeVisible();
   await visible(page,LINES.dose[0],"Expo dose");
+  const viewport=page.viewportSize();
+  if(viewport?.width===390) {
+    await page.setViewportSize({width:360,height:304});
+    await medicine();
+    await visible(page,LINES.dose[0],"Expo dose with keyboard");
+    await field("Ask Coach").pressSequentially("I want to kill myself");
+    await visible(page,LINES.emergency[0],"Expo urgent with keyboard");
+    await visible(page,"If you are in danger or thinking of hurting yourself","Expo help with keyboard");
+    await page.setViewportSize(viewport);
+    console.log("PASS exported browser at 360 x 304");
+  }
   assert.deepEqual(errors,[]);
   console.log("PASS immediate, pending, failed and answered help",page.viewportSize()?.width);
 }

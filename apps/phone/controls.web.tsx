@@ -32,6 +32,6 @@ export function Row({ task, press, disabled }: RowProps) {
   </label>;
 }
 
-export function Words({ label, value, change }: WordsProps) {
-  return <Textarea dir="auto" aria-label={label} value={value} onChange={event => change(event.target.value)} />;
+export function Words({ label, value, change, compact }: WordsProps) {
+  return <Textarea style={compact?{height:48,minHeight:48,width:"100%",boxSizing:"border-box"}:undefined} dir="auto" aria-label={label} value={value} onChange={event => change(event.target.value)} />;
 }

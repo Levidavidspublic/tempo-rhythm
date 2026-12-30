@@ -31,4 +31,17 @@ export function Help({
 	);
 }
 
-export const Emergency = SharedHelp;
+export function Emergency({ compact = false }: { compact?: boolean }) {
+	return compact ? (
+		<div className="urgent">
+			<style>
+				{
+					".urgent :is(h3,p){font:19px/22px sans-serif;margin:0}.urgent a{display:inline!important}"
+				}
+			</style>
+			<SharedHelp />
+		</div>
+	) : (
+		<SharedHelp />
+	);
+}

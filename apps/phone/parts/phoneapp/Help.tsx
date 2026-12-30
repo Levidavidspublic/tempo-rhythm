@@ -44,14 +44,16 @@ export function Help({
 }
 
 // The web panel's static paragraphs are JSX. The parity test checks the rendered words.
-export function Emergency() {
+export function Emergency({ compact = false }: { compact?: boolean }) {
+	const s = useStyles();
+	const style = [s.text, compact && { lineHeight: 22 }];
 	const [failed, setFailed] = useState(false);
 	const dial = (number: string) =>
 		Linking.openURL("tel:" + number).catch(() => setFailed(true));
 	return (
-		<View accessibilityRole="alert" style={{ gap: 12 }}>
-			<Words>Help is available</Words>
-			<Words>
+		<View accessibilityRole="alert" style={{ gap: compact ? 0 : 12 }}>
+			<Text style={style}>Help is available</Text>
+			<Text style={style}>
 				In Israel, call{" "}
 				<Text accessibilityRole="link" onPress={() => dial("101")}>
 					101
@@ -61,14 +63,18 @@ export function Emergency() {
 					1201
 				</Text>{" "}
 				for emotional support.
-			</Words>
-			<Words>
+			</Text>
+			<Text style={style}>
 				If you are in danger or thinking of hurting yourself, contact your local
 				emergency number now. Reach out to someone you trust.
-			</Words>
-			<Button label="Call 101 in Israel" press={() => dial("101")} lit />
-			<Button label="Call 1201 in Israel" press={() => dial("1201")} />
-			{failed && <Words>Use your phone to dial the number.</Words>}
+			</Text>
+			{!compact && (
+				<>
+					<Button label="Call 101 in Israel" press={() => dial("101")} lit />
+					<Button label="Call 1201 in Israel" press={() => dial("1201")} />
+				</>
+			)}
+			{failed && <Text style={style}>Use your phone to dial the number.</Text>}
 		</View>
 	);
 }

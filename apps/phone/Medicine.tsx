@@ -2,12 +2,22 @@ import { Linking, Text } from "react-native";
 import { MEDICINE_LINES } from "../web/lib/ai/dose";
 import { useStyles } from "./parts/phoneapp/Paper";
 
-export function Medicine({ announce = true }: { announce?: boolean }) {
+export function Medicine({
+	announce = true,
+	compact = false,
+}: {
+	compact?: boolean;
+	announce?: boolean;
+}) {
 	const s = useStyles();
 	return (
 		<Text
 			accessibilityRole={announce ? "alert" : undefined}
-			style={[s.text, { writingDirection: "ltr", textAlign: "left" }]}
+			style={[
+				s.text,
+				compact && { lineHeight: 22 },
+				{ writingDirection: "ltr", textAlign: "left" },
+			]}
 		>
 			{MEDICINE_LINES.split(/\b(101)\b/).map((part, i) =>
 				i % 2 ? (

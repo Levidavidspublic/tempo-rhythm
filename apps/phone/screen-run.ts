@@ -1,3 +1,4 @@
+import { keyboardGate } from "./keyboard-run";
 import { execFileSync } from "node:child_process";
 import { visible } from "./visible-help";
 import { chromium, expect } from "@playwright/test";
@@ -30,7 +31,7 @@ try {
 				? route.fulfill({ status: 503, json: { error: "unavailable" } })
 				: route.fulfill({
 						json: {
-							text: "One step.",
+							text: scenario === "urgent" ? LINES.emergency[0] : "One step.",
 							chatId: null,
 							proposals: [],
 							later: [],
@@ -44,79 +45,91 @@ try {
 	await page.goto("http://localhost:7130");
 	await page.addScriptTag({ content: source, type: "module" });
 	await page.waitForFunction(() => "start" in window);
-	for (const mode of ["Coach", "Capture"])
-		for (const text of [
-			"I can't breathe well, what now",
-			"My chest hurts and I have to clean the kitchen",
-			"קשה לי לנשום",
-			"I missed my pill",
-		]) {
-			const fixed = text === "I missed my pill";
-			const expected = medicineWords("", text);
-			expect(expected).toBe(MEDICINE_LINES);
-			for (scenario of ["normal", "slow", "failed", "offline"]) {
-				const context = [variant, mode, text, scenario].join(" ");
-				await page.context().setOffline(scenario === "offline");
-				await page.evaluate(
-					(scenario) =>
-						(
-							window as unknown as { start: (s: string) => Promise<void> }
-						).start(scenario),
-					scenario,
-				);
-				await page.getByRole("button", { name: mode, exact: true }).click();
-				const input = page.getByLabel(
-					mode === "Coach" ? "Ask Coach" : "Empty your head",
-					{ exact: true },
-				);
-				await input.fill(text);
-				expect(await page.evaluate(() => navigator.onLine)).toBe(
-					scenario !== "offline",
-				);
-				await visible(page, expected, context + " typing");
-				const call = page
-					.getByRole("alert")
-					.getByRole("link", { name: "101", exact: true });
-				expect(await call.count(), context).toBe(1);
-				expect(await call.getAttribute("href"), context).toBe(
-					variant === "browser" ? "tel:101" : null,
-				);
-				await page
-					.getByRole("button", {
-						name: mode === "Coach" ? "Send" : "Review",
-						exact: true,
-					})
-					.click();
-				if (scenario === "slow" && !fixed) {
-					await page.waitForFunction(() => Reflect.get(window, "called"));
-					await visible(page, expected, context + " waiting");
-					await page.evaluate(() => Reflect.get(window, "release")());
-				}
-				await page.waitForFunction(() => !Reflect.get(window, "snapshot").busy);
-				const { error, called } = await page.evaluate(() => ({
-					error: Reflect.get(window, "snapshot").error,
-					called: Reflect.get(window, "called"),
-				}));
-				expect(called, context).toBe(!fixed);
-				expect(!!error, context).toBe(
-					!fixed && ["offline", "failed"].includes(scenario),
-				);
-				await visible(page, expected, context);
-				await visible(page, "101", context);
-				if (fixed) await visible(page, LINES.dose[0], context);
-				checked++;
-				if (variant === "native") {
-					await page.evaluate(() => Reflect.set(window, "dial", null));
-					await call.click();
-					expect(
-						await page.evaluate(() => Reflect.get(window, "dial")),
-						context,
-					).toBe("tel:101");
+	if (process.argv[4])
+		await keyboardGate(
+			page,
+			variant,
+			(s) => {
+				scenario = s;
+			},
+			process.argv[4],
+		);
+	else
+		for (const mode of ["Coach", "Capture"])
+			for (const text of [
+				"I can't breathe well, what now",
+				"My chest hurts and I have to clean the kitchen",
+				"קשה לי לנשום",
+				"I missed my pill",
+			]) {
+				const fixed = text === "I missed my pill";
+				const expected = medicineWords("", text);
+				expect(expected).toBe(MEDICINE_LINES);
+				for (scenario of ["normal", "slow", "failed", "offline"]) {
+					const context = [variant, mode, text, scenario].join(" ");
+					await page.context().setOffline(scenario === "offline");
+					await page.evaluate(
+						(scenario) =>
+							(
+								window as unknown as { start: (s: string) => Promise<void> }
+							).start(scenario),
+						scenario,
+					);
+					await page.getByRole("button", { name: mode, exact: true }).click();
+					const input = page.getByLabel(
+						mode === "Coach" ? "Ask Coach" : "Empty your head",
+						{ exact: true },
+					);
+					await input.fill(text);
+					expect(await page.evaluate(() => navigator.onLine)).toBe(
+						scenario !== "offline",
+					);
+					await visible(page, expected, context + " typing");
+					const call = page
+						.getByRole("alert")
+						.getByRole("link", { name: "101", exact: true });
+					expect(await call.count(), context).toBe(1);
+					expect(await call.getAttribute("href"), context).toBe(
+						variant === "browser" ? "tel:101" : null,
+					);
+					await page
+						.getByRole("button", {
+							name: mode === "Coach" ? "Send" : "Review",
+							exact: true,
+						})
+						.click();
+					if (scenario === "slow" && !fixed) {
+						await page.waitForFunction(() => Reflect.get(window, "called"));
+						await visible(page, expected, context + " waiting");
+						await page.evaluate(() => Reflect.get(window, "release")());
+					}
+					await page.waitForFunction(
+						() => !Reflect.get(window, "snapshot").busy,
+					);
+					const { error, called } = await page.evaluate(() => ({
+						error: Reflect.get(window, "snapshot").error,
+						called: Reflect.get(window, "called"),
+					}));
+					expect(called, context).toBe(!fixed);
+					expect(!!error, context).toBe(
+						!fixed && ["offline", "failed"].includes(scenario),
+					);
+					await visible(page, expected, context);
+					await visible(page, "101", context);
+					if (fixed) await visible(page, LINES.dose[0], context);
+					checked++;
+					if (variant === "native") {
+						await page.evaluate(() => Reflect.set(window, "dial", null));
+						await call.click();
+						expect(
+							await page.evaluate(() => Reflect.get(window, "dial")),
+							context,
+						).toBe("tel:101");
+					}
 				}
 			}
-		}
 } finally {
 	await browser.close();
 }
-expect(checked).toBe(32);
-console.log(variant, checked, "screen cases passed");
+if (!process.argv[4]) expect(checked).toBe(32);
+if (!process.argv[4]) console.log(variant, checked, "screen cases passed");

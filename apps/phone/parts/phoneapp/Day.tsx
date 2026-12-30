@@ -1,6 +1,14 @@
 import { pendingSave } from "../../pending";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, ScrollView, Text, View } from "react-native";
+import { FixedHelp, safetyFor } from "../../Safety";
+import {
+	KeyboardAvoidingView,
+	Platform,
+	AppState,
+	ScrollView,
+	Text,
+	View,
+} from "react-native";
 import {
 	useHelpGate,
 	type Warning,
@@ -133,6 +141,7 @@ export function Day({
 	const busy = working || compose.busy;
 	const scroll = useRef<ScrollView>(null);
 	const gate = useHelpGate();
+	const [dismissed, dismiss] = useState(false);
 	const [help, setHelp] = useState<Warning | null>();
 	const earlier = page === "Coach" ? compose.earlier : [];
 	const top = useCallback(
@@ -140,6 +149,7 @@ export function Day({
 		[],
 	);
 	function go(next: Page) {
+		dismiss(false);
 		setPage(next);
 		selectTask(undefined);
 		setReminding(undefined);
@@ -157,10 +167,12 @@ export function Day({
 		}
 	}
 	function change(text: string) {
+		dismiss(false);
 		gate.reset();
 		if (page === "Capture" || page === "Coach")
 			session.write(page === "Coach" ? "coach" : "capture", text);
 		else edit({ [page]: text });
+		if (page === "Coach" || page === "Capture") return;
 		const warning = check(text);
 		if (warning && !warning.hint) {
 			setHelp(warning);
@@ -502,41 +514,110 @@ export function Day({
 		gate.close(help ?? null);
 		setHelp(undefined);
 	};
-	return (
-		<>
-			<View style={[s.frame, s.row]}>
-				<Words>Tempo</Words>
+	const navigation = help === undefined && (
+		<View style={[s.frame, s.row, s.nav]}>
+			{bar.map((label) => (
 				<Button
-					label="Get help"
-					press={() => {
-						setHelp(null);
-						top();
-					}}
+					key={label}
+					label={label}
+					lit={page === label}
+					press={() => go(label)}
 				/>
-			</View>
+			))}
+		</View>
+	);
+	const header = (
+		<View style={[s.frame, s.row]}>
+			<Words>Tempo</Words>
+			<Button
+				label="Get help"
+				press={() => {
+					setHelp(null);
+					top();
+				}}
+			/>
+		</View>
+	);
+
+	// Mobile browsers can pan the visual viewport without resizing the layout viewport.
+	const [viewport, resize] = useState<{ maxHeight: number; top: number }>();
+	useEffect(() => {
+		if (Platform.OS !== "web") return;
+		const v = window.visualViewport;
+		if (!v) return;
+		function measure() {
+			if (v)
+				resize(
+					v.height < window.innerHeight && v.scale === 1
+						? { maxHeight: v.height, top: v.offsetTop }
+						: undefined,
+				);
+		}
+		measure();
+		v.addEventListener("resize", measure);
+		v.addEventListener("scroll", measure);
+		return () => {
+			v.removeEventListener("resize", measure);
+			v.removeEventListener("scroll", measure);
+		};
+	}, []);
+	const mode =
+		page === "Coach" ? "coach" : page === "Capture" ? "capture" : null;
+	const pinned =
+		mode && help === undefined && !dismissed ? safetyFor(compose, mode) : null;
+	return (
+		<KeyboardAvoidingView
+			style={[{ flex: 1 }, viewport]}
+			behavior={Platform.OS === "ios" ? "padding" : undefined}
+		>
+			{!pinned && header}
+			{pinned && (
+				<ScrollView
+					style={{ flexGrow: 0, flexShrink: 1 }}
+					contentContainerStyle={{
+						maxWidth: 640,
+						width: "100%",
+						alignSelf: "center",
+					}}
+					keyboardShouldPersistTaps="handled"
+				>
+					<FixedHelp help={pinned} />
+				</ScrollView>
+			)}
 			<ScrollView
 				ref={scroll}
 				keyboardShouldPersistTaps="handled"
-				automaticallyAdjustKeyboardInsets
-				contentContainerStyle={[s.frame, s.stack]}
+				style={{ flexBasis: 0, flexGrow: 1, minHeight: 48 }}
+				contentContainerStyle={[
+					s.frame,
+					s.stack,
+					pinned && { paddingTop: 0, paddingHorizontal: 8 },
+				]}
 			>
 				{help !== undefined ? (
 					<Help hint={help?.hint} he={/[א-ת]/.test(draft)} close={close} />
 				) : (
 					<>
 						{page === "Today" && <Print />}
-						<Text accessibilityRole="header" style={s.title}>
-							{page}
-						</Text>
+						{!pinned && (
+							<Text accessibilityRole="header" style={s.title}>
+								{page}
+							</Text>
+						)}
 						{(page === "Capture" || page === "Coach") && (
 							<Compose
 								session={session}
 								mode={page === "Coach" ? "coach" : "capture"}
 								change={change}
 								working={working}
-								showHelp={top}
+								pinned={!!pinned}
+								onSend={() => dismiss(false)}
 							/>
 						)}
+						{pinned?.immediate && !compose.warning && (
+							<Button label="Close" press={() => dismiss(true)} />
+						)}
+						{pinned && header}
 						{busy && (
 							<Text style={s.text} accessibilityLiveRegion="polite">
 								One moment…
@@ -939,19 +1020,9 @@ export function Day({
 						)}
 					</>
 				)}
+				{pinned && navigation}
 			</ScrollView>
-			{help === undefined && (
-				<View style={[s.frame, s.row, s.nav]}>
-					{bar.map((label) => (
-						<Button
-							key={label}
-							label={label}
-							lit={page === label}
-							press={() => go(label)}
-						/>
-					))}
-				</View>
-			)}
-		</>
+			{!pinned && navigation}
+		</KeyboardAvoidingView>
 	);
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { Action, AnswerText, Words, usePaper } from "./controls";
-import { Safety, original } from "./Safety";
+import { Safety, original, safetyFor, FixedHelp } from "./Safety";
 import { Notice } from "./Notice";
 import { phoneLine } from "../web/lib/ai/crisis";
 import { details } from "./details";
@@ -14,11 +14,13 @@ export function Compose({
 	mode,
 	change,
 	working,
-	showHelp,
+	pinned,
+	onSend,
 }: {
 	session: Session;
 	working: boolean;
-	showHelp?: () => void;
+	pinned?: boolean;
+	onSend?: () => void;
 	mode: "capture" | "coach";
 	change: (value: string) => void;
 }) {
@@ -59,7 +61,13 @@ export function Compose({
 		lineHeight: 25,
 		color: c.ink,
 	};
-	const fixed = phoneLine(original(answer).split("\n")[0]);
+	const help = safetyFor(state, mode);
+	const full = original(answer);
+	const remaining =
+		help?.line && full.startsWith(help.line)
+			? full.slice(help.line.length).trimStart()
+			: full;
+	const fixed = phoneLine(remaining.split("\n")[0]);
 	const reply = (
 		<Text
 			style={[
@@ -70,7 +78,7 @@ export function Compose({
 				},
 			]}
 		>
-			<AnswerText text={original(answer)} />
+			<AnswerText text={remaining} />
 		</Text>
 	);
 	const hint = { ...body, color: c.inkMuted, fontSize: 16 };
@@ -80,6 +88,17 @@ export function Compose({
 		alignItems: "center",
 		gap: 6,
 	} as const;
+	const send = (
+		<Action
+			label={capture ? "Review" : "Send"}
+			primary={!first}
+			disabled={notice || busy || unchanged || !value.trim()}
+			press={() => {
+				onSend?.();
+				return session.send(mode);
+			}}
+		/>
+	);
 	return (
 		<View
 			style={{
@@ -88,37 +107,46 @@ export function Compose({
 				flexShrink: 1,
 				minWidth: 0,
 				backgroundColor: c.paper,
-				padding: 22,
+				padding: pinned ? 0 : 22,
 				borderRadius: 16,
 			}}
 		>
-			<Safety
-				reveal={showHelp}
-				busy={busy}
-				answer={answer}
-				question={capture ? reviewed : question}
-				draft={value}
-				pending={state.sending?.mode === mode ? state.sending.text : ""}
-			/>
+			{!pinned && help && <FixedHelp help={help} />}
 			{fixed && reply}
-			<View style={{ ...actions, justifyContent: "space-between" }}>
-				<Text
-					accessibilityRole="header"
-					style={{
-						fontFamily: Platform.OS === "web" ? "Newsreader, serif" : "serif",
-						fontSize: 28,
-						color: c.ink,
-					}}
-				>
-					{label}
-				</Text>
+			{!pinned && (
+				<>
+					<View style={{ ...actions, justifyContent: "space-between" }}>
+						<Text
+							accessibilityRole="header"
+							style={{
+								fontFamily:
+									Platform.OS === "web" ? "Newsreader, serif" : "serif",
+								fontSize: 28,
+								color: c.ink,
+							}}
+						>
+							{label}
+						</Text>
+					</View>
+					<Text style={hint}>
+						{capture
+							? "Write it as it comes. Review one idea at a time."
+							: "Ask about your day or pick a place to start."}
+					</Text>
+				</>
+			)}
+			<View
+				style={{
+					flexDirection: pinned ? "row" : "column",
+					alignItems: pinned ? "center" : "stretch",
+					gap: 6,
+				}}
+			>
+				<View style={pinned ? { flex: 1 } : undefined}>
+					<Words compact={pinned} label={label} value={value} change={change} />
+				</View>
+				{pinned && send}
 			</View>
-			<Text style={hint}>
-				{capture
-					? "Write it as it comes. Review one idea at a time."
-					: "Ask about your day or pick a place to start."}
-			</Text>
-			<Words label={label} value={value} change={change} />
 			{notice && <Notice session={session} busy={busy} />}
 			<View style={{ ...actions, justifyContent: "space-between" }}>
 				{capture ? (
@@ -130,12 +158,7 @@ export function Compose({
 						press={() => session.write(mode, "What is on my list?")}
 					/>
 				)}
-				<Action
-					label={capture ? "Review" : "Send"}
-					primary={!first}
-					disabled={notice || busy || unchanged || !value.trim()}
-					press={() => session.send(mode)}
-				/>
+				{!pinned && send}
 			</View>
 			{!!answer && (
 				<View accessibilityLiveRegion="polite" style={{ gap: 6 }}>

@@ -1,5 +1,9 @@
-import { useLayoutEffect } from "react";
-import { View } from "react-native";
+import { LINES } from "../web/lib/ai/dose-lines";
+import { concern } from "../web/lib/ai/crisis";
+import { doseSentence } from "../web/lib/ai/dose";
+import { AnswerText, usePaper } from "./controls";
+import type { createSession } from "./session";
+import { Text, View } from "react-native";
 import { emergencyAnswer } from "../web/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "../web/lib/ai/dose";
 import { Emergency } from "./parts/phoneapp/Help";
@@ -13,35 +17,74 @@ export function original(text: string) {
 			: text;
 }
 
-// Evaluate the draft independently of the last turn, even before a request starts.
+export function safetyFor(
+	state: ReturnType<ReturnType<typeof createSession>["state"]>,
+	mode: "coach" | "capture",
+) {
+	const coach = mode === "coach";
+	const answer = coach
+		? (state.verbatim ?? state.coachReply)
+		: state.captureReply;
+	const draft = state[mode];
+	const pending = state.sending?.mode === mode ? state.sending.text : "";
+	const question = coach ? state.question : state.reviewed;
+	const reply = original(answer);
+	const immediate =
+		draft && concern(draft, coach ? state.earlier : []) === "clear";
+	const urgent = immediate || emergencyAnswer(reply);
+	const line = immediate
+		? doseSentence("emergency", draft)
+		: urgent
+			? reply
+			: LINES.dose.find((d) => reply.startsWith(d));
+	const medicine =
+		!urgent &&
+		(reply !== answer ||
+			medicineWords(answer, question) !== answer ||
+			!!medicineWords("", draft) ||
+			!!medicineWords("", pending));
+	return urgent || medicine ? { line, urgent, medicine, immediate } : null;
+}
+
+export function FixedHelp({
+	help,
+}: {
+	help: NonNullable<ReturnType<typeof safetyFor>>;
+}) {
+	const c = usePaper();
+	const { line, urgent, medicine } = help;
+	const he = line && /[א-ת]/.test(line);
+	return (
+		<View style={{ paddingHorizontal: 6 }} accessibilityLiveRegion="polite">
+			{line && (
+				<Text
+					style={{
+						color: c.ink,
+						fontSize: 17,
+						lineHeight: 21,
+						writingDirection: he ? "rtl" : "ltr",
+						textAlign: he ? "right" : "left",
+					}}
+				>
+					<AnswerText text={line} />
+				</Text>
+			)}
+			{urgent && <Emergency compact />}
+			{medicine && <Medicine compact />}
+		</View>
+	);
+}
+
 export function Safety({
 	answer,
-	question = "",
-	draft = "",
-	pending = "",
-	quoted = false,
-	reveal,
-	busy,
+	quoted,
 }: {
 	answer: string;
-	question?: string;
-	draft?: string;
-	pending?: string;
-	quoted?: boolean;
-	reveal?: () => void;
-	busy?: boolean;
+	quoted: boolean;
 }) {
 	const urgent = emergencyAnswer(original(answer), quoted);
 	const medicine =
-		original(answer) !== answer ||
-		medicineWords(answer, question) !== answer ||
-		!!medicineWords("", draft) ||
-		!!medicineWords("", pending);
-	// Reveal fixed lines again after pressing Send or Review scrolls the field.
-	const visibleTurn = urgent || medicine ? (busy ? null : answer) : undefined;
-	useLayoutEffect(() => {
-		if (visibleTurn !== undefined) reveal?.();
-	}, [visibleTurn, reveal]);
+		original(answer) !== answer || medicineWords(answer) !== answer;
 	if (!urgent && !medicine) return null;
 	return (
 		<View style={{ gap: 12 }}>
