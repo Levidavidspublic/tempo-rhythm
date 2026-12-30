@@ -14,6 +14,11 @@ declare
   phone text := 'https://phone.example.invalid';
   laptop text := 'https://laptop.example.invalid';
   old_job uuid;
+  scenario record;
+  test_task uuid;
+  next_due bigint;
+  preview uuid;
+  failures text[] := '{}';
   expected jsonb;
 begin
   insert into auth.users(id,email,email_verified) values(a,a||'@example.invalid',true),(b,b||'@example.invalid',true);
@@ -43,17 +48,54 @@ begin
   assert (select count(*)=1 and min(due_at)=due from public.coach_outreach
     where user_id=a and target_id=first_task and state='sent'), 'only replacement sent';
 
+  -- Each pair starts with its own task so one failure cannot mask another.
+  for scenario in select * from (values
+    ('preview off',laptop,null,false),
+    ('preview on',null,laptop,false),
+    ('different device',laptop,phone,false),
+    ('resubscribed',laptop,laptop,false),
+    ('same time',laptop,null,true)
+  ) as cases(label,initial,latest,same_time) loop
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+      values(a,scenario.label,'todo','high',1,1) returning id into test_task;
+    assert public.flow_reach(a,'remind',jsonb_strip_nulls(jsonb_build_object(
+      'taskId',test_task,'dueAt',due,'previewEndpoint',scenario.initial))) ? 'dueAt';
+    select id into strict old_job from public.coach_outreach where target_id=test_task;
+    if scenario.label='resubscribed' then
+      update public.push_subscriptions set deleted_at=2 where endpoint=laptop and deleted_at is null;
+      insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(a,laptop,'{}',3);
+    end if;
+    next_due := case when scenario.same_time then due else due+60000 end;
+    select id into preview from public.push_subscriptions where endpoint=scenario.latest and deleted_at is null;
+    assert public.flow_reach(a,'remind',jsonb_strip_nulls(jsonb_build_object(
+      'taskId',test_task,'dueAt',next_due,'previewEndpoint',scenario.latest))) ? 'dueAt';
+    if not exists(select from public.coach_outreach where id=old_job and held and sent_at is null)
+      or not (select count(*)=1 and min(once_key)=concat('task:',test_task,':',next_due,':',preview)
+        from public.coach_outreach where target_id=test_task and state='waiting' and not held)
+    then failures := array_append(failures,scenario.label); end if;
+    update public.tasks set status='done' where id=test_task;
+  end loop;
+  assert cardinality(failures)=0, failures::text;
+
   args := jsonb_build_object('taskId',first_task,'dueAt',due+300000);
   assert public.flow_reach(a,'remind',args || jsonb_build_object('previewEndpoint',laptop)) ? 'dueAt';
   assert public.flow_reach(a,'remind',args || jsonb_build_object('previewEndpoint',phone)) ? 'dueAt';
-  update public.coach_outreach set created_at=1 where user_id=a and due_at=due+300000;
-  assert public.flow_reach(a,'remind',jsonb_build_object('taskId',first_task,'dueAt',due+200000,
-    'previewEndpoint',phone)) ? 'dueAt';
-  assert (select count(*)=1 from public.coach_outreach o join public.push_subscriptions s
-    on split_part(o.once_key,':',4)=s.id::text where o.user_id=a and o.due_at=due+300000
-    and s.endpoint=laptop and not o.held), 'other device';
-  assert (select count(*)=2 from public.coach_outreach where user_id=a and state='waiting' and not held), 'one per device';
+  args := jsonb_build_object('taskId',first_task,'dueAt',due+200000,'previewEndpoint',phone);
+  assert public.flow_reach(a,'remind',args) ? 'dueAt';
+  assert public.flow_reach(a,'remind',args) ? 'dueAt', 'identical retry';
+  assert public.flow_reach(a,'remind',jsonb_build_object('taskId',first_task,'dueAt',1)) ? 'error';
+  assert public.flow_reach(a,'remind',jsonb_build_object('taskId',first_task,'dueAt',due)) ? 'error', 'already sent';
+  assert (select state='sent' and not held and sent_at is not null from public.coach_outreach
+    where user_id=a and once_key=concat('task:',first_task,':',due,':')), 'sent row preserved';
+  assert (select count(*)=2 and bool_and(held) from public.coach_outreach
+    where target_id=first_task and due_at=due+300000), 'both previous saves held';
   assert public.flow_reach(a,'remind',jsonb_build_object('taskId',second_task,'dueAt',due+100000)) ? 'dueAt';
+  assert (select count(*)=2 and count(distinct target_id)=2 from public.coach_outreach
+    where user_id=a and target_id in (first_task,second_task) and state='waiting' and not held), 'one per task';
+
+  -- Existing data can still contain duplicates from before the migration.
+  insert into public.coach_outreach(user_id,kind,due_at,body,target_id,once_key,created_at,updated_at)
+    values(a,'job',due+300000,'Paper',first_task,concat('task:',first_task,':',due+300000,':'),1,1);
   expected := jsonb_build_array(jsonb_build_object('taskId',second_task,'dueAt',due+100000),
     jsonb_build_object('taskId',first_task,'dueAt',due+200000));
   assert public.flow_reach(a,'settings',opts)->'reminders'=expected, 'newest per task, ordered and minimal';

@@ -6,6 +6,7 @@ declare
   due bigint;
   task public.tasks;
   device uuid;
+  saved_job uuid;
   reply jsonb;
   coach_off boolean;
 begin
@@ -32,14 +33,14 @@ begin
       values(u,'job',due,left(concat_ws(E'\n',task.title,task.description),1000),task.id,
         concat('task:',task.id,':',due,':',device),stamp,stamp)
       on conflict (user_id,once_key) do update set held=false,body=excluded.body,updated_at=stamp
-        where coach_outreach.state='waiting';
+        where coach_outreach.state='waiting'
+      returning id into saved_job;
     if not found then return '{"error":"validation"}'; end if;
-    -- The task row is locked. Retire only this device's other times, including
-    -- temporary holds. Tick retries task: keys, and a later save can reuse the time.
+    -- The device selects the preview. All subscriptions receive the same job.
+    -- Retire every other waiting key under the task lock so tick cannot retry it.
     update public.coach_outreach o set held=true,once_key=concat('replaced:',o.id,':',o.once_key),updated_at=stamp
       where o.user_id=u and o.target_id=task.id and o.kind='job' and o.state='waiting'
-        and o.once_key like 'task:%' and split_part(o.once_key,':',4)=coalesce(device::text,'')
-        and o.due_at<>due;
+        and o.once_key like 'task:%' and o.id<>saved_job;
     return jsonb_build_object('dueAt',due);
   end if;
   if op='tick' and u=server then
