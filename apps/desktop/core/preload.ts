@@ -106,54 +106,83 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     });
   });
 } else if (process.isMainFrame) {
-  // Keep only field references in this document. A submit or a request
-  // completing does not mean that the user's current edit was saved.
+  // The page can fill a box without an input event. Keep comparisons in
+  // this document and send only the resulting boolean to the shell.
+  const editors = 'textarea, input:not([type]), input[type="text"], [contenteditable="true"]';
   const edits = new Set<HTMLElement>();
+  const journal = new Map<HTMLElement, string>();
+  let saved = new WeakMap<HTMLElement, string>();
   let dirty = false;
-  let guarded: HTMLElement | undefined;
-  function report() {
-    const pending = edits.size > 0;
-    if (dirty === pending) return;
+  let blocked = false;
+  let path = "";
+  function value(field: HTMLElement) {
+    return "value" in field ? String(field.value) : field.textContent ?? "";
+  }
+  function report(pending: boolean) {
+    if (pending === dirty) return;
     dirty = pending;
     void ipcRenderer.invoke("tempo:dirty", dirty);
   }
-  function checkEdits() {
-    if (!edits.size) return;
-    // Journal can keep the saved text. Only trust a guard we saw for
-    // this edit being released, never the mere absence of a guard.
-    if (location.pathname === "/journal") {
-      const blocked = !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-      if (blocked) {
-        if (edits.size === 1) guarded = edits.values().next().value;
-        return;
+  function checkEdits(force = false) {
+    for (const field of Array.from(document.querySelectorAll<HTMLElement>(editors))) {
+      if (field.matches?.(":disabled, [readonly], [hidden]")) continue;
+      const text = value(field);
+      if (saved.get(field) === text) continue;
+      saved.delete(field);
+      if (text) edits.add(field);
+    }
+    // A restored draft can guard any screen, including one with no editor.
+    if (force || blocked || edits.size || path !== location.pathname) {
+      path = location.pathname;
+      blocked = !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    }
+    if (blocked && path === "/journal") {
+      for (const field of edits) if (field.isConnected) journal.set(field, value(field));
+    }
+    if (!blocked) {
+      // Saving Journal may replace the editor or change routes before
+      // releasing the page guard. Retire only those guarded fields.
+      for (const [field, text] of journal) {
+        if (field.isConnected && value(field) !== text) continue;
+        if (field.isConnected) saved.set(field, text);
+        edits.delete(field);
       }
-      if (guarded?.isConnected) edits.delete(guarded);
-      guarded = undefined;
+      journal.clear();
+      for (const field of edits) {
+        if (field.isConnected && !value(field)) edits.delete(field);
+      }
     }
-    for (const field of edits) {
-      if (!field.isConnected) continue;
-      if (("value" in field && field.value === "") ||
-          (field.isContentEditable && field.textContent === "")) edits.delete(field);
-    }
-    if (!edits.size) guarded = undefined;
-    report();
+    report(blocked || edits.size > 0);
+    return dirty;
   }
   window.addEventListener("input", (event) => {
     if (!event.isTrusted || !event.target) return;
-    guarded = undefined;
-    edits.add(event.target as HTMLElement);
-    report();
+    const field = event.target as HTMLElement;
+    saved.delete(field);
+    journal.delete(field);
+    edits.add(field);
+    report(true);
     checkEdits();
+    // The page can install its guard after the capture phase of this event.
+    path = "";
   }, true);
-  // Controlled fields can be cleared without an input event.
-  window.addEventListener("blur", checkEdits, true);
-  window.addEventListener("submit", () => queueMicrotask(checkEdits), true);
-  setInterval(checkEdits, 250);
+  window.addEventListener("blur", () => checkEdits(true), true);
+  window.addEventListener("submit", () => queueMicrotask(() => checkEdits(true)), true);
+  setInterval(() => checkEdits(), 250);
+  ipcRenderer.on("tempo:check", () => {
+    void ipcRenderer.invoke("tempo:checked", checkEdits(true));
+  });
+  window.addEventListener("DOMContentLoaded", () => {
+    void ipcRenderer.invoke("tempo:watch");
+    checkEdits(true);
+  });
   ipcRenderer.on("tempo:signed-out", () => {
     sessionStorage.clear();
     edits.clear();
-    guarded = undefined;
-    report();
+    journal.clear();
+    saved = new WeakMap();
+    blocked = false;
+    report(false);
   });
   let banner: HTMLElement | undefined;
   ipcRenderer.on("tempo:connection", (_, offline: boolean) => {

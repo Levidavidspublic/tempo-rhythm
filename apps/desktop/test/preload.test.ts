@@ -68,6 +68,7 @@ function launch(path: string, memory = new Map<string, string>(), inbox = items,
       addEventListener() {}, querySelectorAll: (tag: string) => {
         if (tag === "section" && path === "/notifications") return cards;
         if (tag === ".row[data-task]" && ["/tasks", "/projects"].includes(location.pathname)) return rows;
+        if (tag.includes("textarea")) return [...fields.values()].filter(f => f.isConnected);
         return [];
       } },
     fetch: async () => { requests++; await delay; return Response.json({items: inbox}); },
@@ -244,4 +245,71 @@ test("Journal still asking to stay takes priority over an empty editor", () => {
   page.guard(false);
   page.tick();
   expect(page.calls.filter(([name]) => name === "tempo:dirty").at(-1)).toEqual(["tempo:dirty", false]);
+});
+
+const reports = (page: ReturnType<typeof launch>) => page.calls.filter(([name]) => name === "tempo:dirty");
+
+test("a saved Journal releases its replaced fields on the next screen", () => {
+  const page = launch("/journal");
+  page.guard(true);
+  const target = page.field("entry");
+  target.value = "write";
+  page.window.emit("input", { isTrusted: true, target });
+  target.isConnected = false;
+  page.location.pathname = "/today";
+  page.tick();
+  expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
+  page.guard(false);
+  page.tick();
+  expect(reports(page).at(-1)).toEqual(["tempo:dirty", false]);
+});
+
+test("an emptied saved title and a guard restored on another screen still ask", () => {
+  const page = launch("/tasks");
+  const target = page.field("title");
+  target.value = "existing";
+  page.window.emit("beforeinput", { isTrusted: true, target });
+  target.value = "";
+  page.window.emit("input", { isTrusted: true, target });
+  page.guard(true);
+  page.tick();
+  expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
+  page.guard(false);
+  page.tick();
+  expect(reports(page).at(-1)).toEqual(["tempo:dirty", false]);
+  page.location.pathname = "/today";
+  page.guard(true);
+  page.tick();
+  expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
+});
+
+for (const route of ["/coach", "/tasks", "/journal"]) {
+  test(`${route} detects restored and dictated words without sending them`, () => {
+    const page = launch(route);
+    const target = page.field("editor");
+    target.value = "restored words";
+    page.tick();
+    expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
+    target.value = "";
+    page.window.emit("input", { isTrusted: true, target });
+    expect(reports(page).at(-1)).toEqual(["tempo:dirty", false]);
+    target.value = "dictated words";
+    page.tick();
+    expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
+    page.ipc.emit("tempo:check");
+    expect(page.calls.at(-1)).toEqual(["tempo:checked", true]);
+    expect(JSON.stringify(page.calls)).not.toContain("words");
+  });
+}
+
+test("a late Journal save does not acknowledge replacement dictation", () => {
+  const page = launch("/journal");
+  const field = page.field("editor");
+  field.value = "first";
+  page.guard(true);
+  page.tick();
+  field.value = "new dictation";
+  page.guard(false);
+  page.tick();
+  expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
 });

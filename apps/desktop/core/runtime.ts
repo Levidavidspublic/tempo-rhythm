@@ -113,10 +113,13 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let dirty = false;
   let captureDirty = false;
   let accepted: symbol | undefined;
+  let onVeto: (() => void) | undefined;
   function navigate(url: string) {
+    const attempt = onVeto;
     const permission = accepted;
     return win.loadURL(url).finally(() => {
       if (accepted === permission) accepted = undefined;
+      if (onVeto === attempt) onVeto = undefined;
     });
   }
   let probing = false;
@@ -180,11 +183,13 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     clearTimeout(loading);
     dirty = false;
     down = false;
+    notFound = false;
     if (allowed(url)) {
       target = url;
       timeout();
     }
-    void navigate(url).catch(() => {
+    void navigate(url).catch((error) => {
+      if (error?.errno === -3 || error?.code === "ERR_ABORTED" || error?.message === "ERR_ABORTED") return;
       if (target === url && allowed(url)) offline();
     });
   }
@@ -255,32 +260,71 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     path = null;
     load(url);
   }
+  let notFound = false;
+  let watching = false;
+  let checked: ((pending: boolean) => void) | undefined;
+  function refreshEdits() {
+    return new Promise<void>((resolve) => {
+      // Replies carry only a boolean. Drain a timed-out reply before
+      // sending another request so it cannot approve a later action.
+      if (checked) {
+        dirty = true;
+        resolve();
+        return;
+      }
+      const timer = setTimeout(() => {
+        checked = () => { checked = undefined; };
+        dirty = true;
+        resolve();
+      }, 1000);
+      checked = (pending) => {
+        clearTimeout(timer);
+        checked = undefined;
+        dirty = pending;
+        resolve();
+      };
+      try {
+        win.webContents.send("tempo:check");
+      } catch {
+        checked(true);
+      }
+    });
+  }
   let asking = false;
   let accountVersion = 0;
-  async function leavePage(proceed: () => void, fromNotice = false, closing = false) {
+  async function leavePage(proceed: () => void, action: "notice" | "quit" | "link" = "link", refused = false) {
     if (asking || quitting || win.isDestroyed()) return;
-    if (dirty || (closing && captureDirty)) {
-      const before = accountVersion;
-      const page = win.webContents.getURL();
-      asking = true;
-      try {
+    const before = accountVersion;
+    const page = win.webContents.getURL();
+    const current = () => !quitting && !win.isDestroyed() &&
+      (before !== accountVersion ? action === "notice" : page === win.webContents.getURL());
+    asking = true;
+    try {
+      if (watching && !refused) await refreshEdits();
+      if (!current()) return;
+      if (refused || dirty || (action === "quit" && captureDirty)) {
         const answer = await dialog.showMessageBox(win.dialogParent, {
           message: "Leave this page? Unsaved edits may be lost.",
           buttons: ["Stay", "Leave"],
           cancelId: 0,
           defaultId: 0,
         });
-        if (answer.response !== 1 || quitting || win.isDestroyed()) return;
-        if (before !== accountVersion && !fromNotice) return;
-        if (before === accountVersion && page !== win.webContents.getURL()) return;
-        if (dirty) accepted = Symbol();
-      } catch {
-        // A dismissed dialog never grants permission to leave.
-        return;
-      } finally {
-        asking = false;
+        if (answer.response !== 1 || !current()) return;
+        if (refused || dirty) accepted = Symbol();
       }
+    } catch {
+      // A dismissed dialog never grants permission to leave.
+      return;
+    } finally {
+      asking = false;
     }
+    // A page may start refusing after the check. Keep the action only for
+    // this attempt, and retry it only after an explicit Leave.
+    onVeto = accepted ? undefined : () => {
+      setImmediate(() => {
+        if (current()) void leavePage(proceed, action, true);
+      });
+    };
     proceed();
   }
   function focusWindow() {
@@ -290,8 +334,8 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   }
   function openWindow() {
     focusWindow();
-    if (path && origin()) {
-      const link = path;
+    if ((path || notFound) && origin()) {
+      const link = path ?? "/today";
       path = null;
       void leavePage(() => {
         path = link;
@@ -429,7 +473,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         try {
           if (quitting || win.isDestroyed()) return;
           focusWindow();
-          await leavePage(followNotice, true);
+          await leavePage(followNotice, "notice");
         } finally {
           openingNotice = undefined;
         }
@@ -448,6 +492,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     if (!from(event, win) || typeof count !== "number" || !Number.isFinite(count)) return false;
     app.setBadgeCount(Math.max(0, Math.floor(count)));
     return true;
+  });
+  ipcMain.handle("tempo:watch", (event) => {
+    if (from(event, win)) watching = true;
+  });
+  ipcMain.handle("tempo:checked", (event, value) => {
+    if (from(event, win)) checked?.(value !== false);
   });
   ipcMain.handle("tempo:dirty", (event, value) => {
     if (!from(event, win)) return;
@@ -566,6 +616,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   });
   web.on("did-navigate", (_, url, status) => {
     accepted = undefined;
+    onVeto = undefined;
+    watching = false;
+    checked?.(true);
+    notFound = status === 404 && allowed(url);
     if (!allowed(url)) return;
     target = resumeAddress(url);
     down = false;
@@ -639,6 +693,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     queueMicrotask(() => {
       if ("defaultPrevented" in event && event.defaultPrevented && permission === accepted) {
         accepted = undefined;
+        onVeto = undefined;
         quitting = false;
       }
     });
@@ -652,7 +707,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   });
   let confirmedQuit = false;
   app.on("before-quit", (event) => {
-    if ((dirty || captureDirty) && !confirmedQuit && !win.isDestroyed()) {
+    if ((watching || dirty || captureDirty) && !confirmedQuit && !win.isDestroyed()) {
       event.preventDefault();
       void leavePage(() => {
         confirmedQuit = true;
@@ -661,7 +716,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         } finally {
           confirmedQuit = false;
         }
-      }, false, true);
+      }, "quit");
       return;
     }
     quitting = true;
@@ -676,7 +731,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     if (accepted) {
       accepted = undefined;
       event.preventDefault();
+    } else {
+      dirty = true;
+      onVeto?.();
     }
+    onVeto = undefined;
     quitting = false;
   });
   app.on("window-all-closed", () => {

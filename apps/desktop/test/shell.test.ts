@@ -40,6 +40,10 @@ class Win extends EventEmitter {
     setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
     send: (name: string, offline: boolean) => {
       if (name === "tempo:connection") connection.push(offline);
+      if (name === "tempo:check" && !this.silent) {
+        handlers.get("tempo:checked")({ sender: this.webContents, senderFrame: this.webContents.mainFrame },
+          (this.veto && !this.lateVeto) || !!this.words);
+      }
     },
     stop: noop,
   });
@@ -50,6 +54,8 @@ class Win extends EventEmitter {
   // Model the Tasks mount: a hash-only change never runs this a second time.
   mountedTask: string | null = null;
   veto = false;
+  lateVeto = false;
+  silent = false;
   unload() {
     let allowed = false;
     this.webContents.emit("will-prevent-unload", { preventDefault() { allowed = true; } });
@@ -811,6 +817,132 @@ test("Journal Stay keeps the field and Leave overrides exactly one page veto", a
     expect(main.unload()).toBe(false);
   } finally {
     main.veto = false;
+  }
+});
+
+function watch(main: Win) {
+  handlers.get("tempo:watch")?.({ sender: main.webContents, senderFrame: main.webContents.mainFrame });
+}
+
+test("Open takes a bare 404 back to Today only once", async () => {
+  const { main, origin } = await pageAt("/pages");
+  main.webContents.emit("did-navigate", {}, main.url, 404);
+  actions.openWindow();
+  expect(main.url).toBe(`${origin}/today`);
+  main.webContents.emit("did-navigate", {}, main.url, 200);
+  actions.openWindow();
+  expect(loads).toEqual([`${origin}/today`]);
+});
+
+for (const route of ["/journal", "/tasks"]) {
+  test(`after Leave from ${route} another notice, link and Quit still handle a page veto`, async () => {
+    const { main, origin } = await pageAt(route, true);
+    main.veto = true;
+    closeResult = "keep";
+    try {
+      for (const id of [firstId, secondId]) {
+        watch(main);
+        notice(id).emit("click");
+        await settle();
+        expect(questions).toHaveLength(1);
+        questions.shift()!(1);
+        await settle();
+        expect(main.mountedTask).toBe(id);
+        main.webContents.emit("did-navigate", {}, main.url, 200);
+      }
+      watch(main);
+      app.emit("second-instance", {}, ["tempo://today"]);
+      await settle();
+      expect(questions).toHaveLength(1);
+      questions.shift()!(1);
+      await settle();
+      expect(main.url).toBe(`${origin}/today`);
+      main.webContents.emit("did-navigate", {}, main.url, 200);
+      watch(main);
+      actions.quit();
+      await settle();
+      expect(questions).toHaveLength(1);
+      questions.shift()!(0);
+      await settle();
+      expect(main.destroyed).toBe(false);
+    } finally {
+      main.veto = false;
+    }
+  });
+}
+
+test("Quit checks a restored Coach box before the next timer tick", async () => {
+  const { main } = await pageAt("/coach");
+  watch(main);
+  main.words = "restored";
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+  expect(main.words).toBe("restored");
+});
+
+test("Quit sees the just-saved Journal even if the previous report said dirty", async () => {
+  const { main } = await pageAt("/journal", true);
+  main.words = "";
+  watch(main);
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  const count = questions.length;
+  if (count) questions.shift()!(0);
+  await settle();
+  expect(count).toBe(0);
+});
+
+test("a veto arriving after the clean report asks before following the notice or quitting", async () => {
+  const { main } = await pageAt("/tasks");
+  main.lateVeto = main.veto = true;
+  closeResult = "quit";
+  try {
+    watch(main);
+    notice(secondId).emit("click");
+    await settle();
+    await settle();
+    expect(questions).toHaveLength(1);
+    questions.shift()!(1);
+    await settle();
+    expect(main.mountedTask).toBe(secondId);
+    main.webContents.emit("did-navigate", {}, main.url, 200);
+    watch(main);
+    actions.quit();
+    await settle();
+    await settle();
+    expect(questions).toHaveLength(1);
+    questions.shift()!(0);
+    await settle();
+    expect(main.destroyed).toBe(false);
+  } finally {
+    main.lateVeto = main.veto = false;
+  }
+});
+
+test("a late clean reply cannot approve a different Quit after a timeout", async () => {
+  const { main } = await pageAt("/coach");
+  main.silent = true;
+  closeResult = "keep";
+  watch(main);
+  try {
+    actions.quit();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    expect(questions).toHaveLength(1);
+    questions.shift()!(0);
+    await settle();
+    actions.quit();
+    handlers.get("tempo:checked")({ sender: main.webContents, senderFrame: main.webContents.mainFrame }, false);
+    await settle();
+    expect(questions).toHaveLength(1);
+    questions.shift()!(0);
+    await settle();
+  } finally {
+    main.silent = false;
   }
 });
 
