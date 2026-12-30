@@ -556,7 +556,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate, Knowledge, do
       {receipt && data && <output>{receipt}</output>}
       {data && last && (
         <div className="undo sticky top-0 z-10 shrink-0">
-          <output aria-hidden="true">{last.message}. Undo available.</output>
+          <output aria-hidden="true"><span>{last.message}</span>. Undo available.</output>
           <Button
             ref={undoButton}
             aria-keyshortcuts="Control+z Meta+z"
