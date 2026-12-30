@@ -19,7 +19,7 @@ export function pushProblem(pushKey: string | null): PushProblem | null {
 }
 
 /** The same, and it throws when the browser cannot tell: "none" and "unknown" are not one answer. */
-async function findPush(): Promise<PushSubscription | null> {
+export async function findPush(): Promise<PushSubscription | null> {
   if (!("serviceWorker" in navigator)) return null;
   const registration = await navigator.serviceWorker.getRegistration("/");
   return (await registration?.pushManager?.getSubscription()) ?? null;

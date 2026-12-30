@@ -124,10 +124,9 @@ function DayCard({ card, planZone, onEdit, onRefused }: {
     sync();
     const observer = new MutationObserver(sync);
     observer.observe(node, { childList: true, subtree: true, attributeFilter: ["type"] });
-    return () => {
-      observer.disconnect();
-      if (current) onEdit(card.id, false);
-    };
+    // A session check pauses effects without closing the editor. Clearing the
+    // draft here would expire a past-start card before its form can resume.
+    return () => observer.disconnect();
   }, [card.id, card.status, dayNote, onEdit]);
   const style = planZone === preference ? undefined : {
     "--tp-start-zone": JSON.stringify(`(${planZone})`),
@@ -218,6 +217,16 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
   }, []);
   // Only the Accept reply carries the refusal text. A list can omit the card or still show it pending.
   const [refusals, setRefusals] = useState<Proposal[]>([]);
+  useEffect(() => {
+    // Cancel is observed on the form. Retire other drafts only when their
+    // proposal disappears or receives a decision, including a refusal.
+    setDrafts(previous => {
+      if (!previous.size) return previous;
+      const keep = new Set(list.filter(p => previous.has(p.id) && p.status === "pending" &&
+        !refusals.some(r => r.id === p.id)).map(p => p.id));
+      return keep.size === previous.size ? previous : keep;
+    });
+  }, [list, refusals]);
   const refused = refusals.filter(p => p.from.id === "today:" + date);
   const remaining = list.filter(p => !refused.some(r => r.id === p.id));
   const { cards, pending, canSuggest } = suggestionState(remaining, drafts, now);

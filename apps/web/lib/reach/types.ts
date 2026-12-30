@@ -1,5 +1,5 @@
 // What POST /api/flow/reach answers with (docs/contracts/tempo-wave.md section 6).
-export type ReachKind = "morning" | "start" | "evening" | "job";
+export type ReachKind = "morning" | "start" | "evening" | "job" | "task";
 export type ReachItem = {
   id: string;
   kind: ReachKind;
@@ -7,7 +7,7 @@ export type ReachItem = {
   dueAt: number;
   sentAt: number;
   state: "sent" | "opened" | "snoozed" | "skipped";
-  /** A start message: its task, or its block when it has no task. A job message: the job. */
+  /** A start message: its task, or its block when it has no task. A job or task message: the matching job or task. */
   targetId: string | null;
 };
 export type ReachSettings = {
