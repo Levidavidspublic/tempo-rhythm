@@ -1,4 +1,4 @@
--- Preserve messages and invalidate access before removing the endpoint.
+-- Retire replies with their question IDs intact. The RPC still takes the command as jsonb.
 drop function public.agent_link(uuid,text,text,jsonb);
 update public.agent_links set stopped=true;
 alter table public.agent_letters rename to retired_agent_letters;

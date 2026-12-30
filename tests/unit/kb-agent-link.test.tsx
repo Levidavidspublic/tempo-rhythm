@@ -112,3 +112,69 @@ test("connections and activity page independently and keep the task draft", asyn
   expect(await page.inputValue("textarea")).toBe("  keep spacing  ");
   await page.close();
 });
+
+test("a stale reply keeps its words beside the updated question", async () => {
+  const page = await open();
+  const first = { id: "first", job: "job", kind: "asks", words: "Which day?" };
+  const later = { ...first, id: "later", words: "Which time?" };
+  const replies: unknown[] = [];
+  await page.route("**/api/agent-link/owner", route => {
+    const body = route.request().postDataJSON();
+    if (body.op === "reply") {
+      replies.push(body.question);
+      return route.fulfill({ status: 409, json: {} });
+    }
+    const letters = replies.length ? [later, { ...first, answered: true }] : [first];
+    return route.fulfill({ json: { links: [{ id: "link", program: "Claude", rights: [], expires: "2099-01-01", letters }] } });
+  });
+  await page.reload();
+  await page.addScriptTag({ type: "module", content: script });
+  const old = page.locator("article").filter({ hasText: "Which day?" });
+  await old.locator("textarea").fill("  Monday  ");
+  await old.getByText("Reply", { exact: true }).click();
+  await page.getByText("Check the latest question before replying.").waitFor();
+  expect(replies).toEqual(["first"]);
+  await page.getByText("Which time?").waitFor({ timeout: 3000 });
+  expect(await old.locator("textarea").inputValue()).toBe("  Monday  ");
+  expect(await old.getByRole("button").isDisabled()).toBe(true);
+  expect(await page.locator("article").first().locator("textarea").inputValue()).toBe("");
+  await page.close();
+});
+
+test("a failed draft read warns before editing", async () => {
+  const page = await open();
+  await page.route("**/api/agent-link/owner", route => route.fulfill({ json: {
+    links: [{ id: "link", program: "Claude", rights: [], expires: "2099-01-01", letters: [] }],
+  } }));
+  await page.reload();
+  await page.evaluate(() => { Storage.prototype.getItem = () => { throw Error(); }; });
+  await page.addScriptTag({ type: "module", content: script });
+  await page.waitForSelector("textarea");
+  expect(await page.getByText("Copy your draft", { exact: false }).isVisible()).toBe(true);
+  await page.close();
+});
+
+test("polling leaves an in-flight next page selected", async () => {
+  const page = await open();
+  const link = { id: "first", program: "Claude", rights: [], expires: "2099-01-01", letters: [] };
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/agent-link/owner", async route => {
+    const { after } = route.request().postDataJSON();
+    if (after) await pending.promise;
+    await route.fulfill({ json: after ? { links: [{ ...link, id: "second" }] } : { links: [link], next: "first" } });
+  });
+  await page.reload();
+  await page.evaluate(() => {
+    const interval = window.setInterval;
+    window.setInterval = (callback, ms, ...args) => {
+      if (ms === 15000) window.addEventListener("poll", () => callback());
+      return interval(callback, ms, ...args);
+    };
+  });
+  await page.addScriptTag({ type: "module", content: script });
+  await page.getByText("Next page").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("poll")));
+  pending.resolve();
+  await page.getByText("Claude · second").waitFor({ timeout: 3000 });
+  await page.close();
+});

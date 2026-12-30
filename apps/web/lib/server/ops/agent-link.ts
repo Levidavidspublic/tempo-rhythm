@@ -20,7 +20,7 @@ const ownerCommand = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal(["test", "stop"]), id }),
   z.strictObject({ op: z.literal("send"), id, words, acknowledged }),
-  z.strictObject({ op: z.literal("reply"), id, words, job: id, acknowledged }),
+  z.strictObject({ op: z.literal("reply"), id, words, job: id, question: id, acknowledged }),
 ]);
 const tools = {
   inbox: ["Check assigned work and replies", z.strictObject({})],

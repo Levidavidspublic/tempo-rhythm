@@ -8,6 +8,8 @@ declare
  dune uuid := (select id from auth.users where email='dune-link@example.invalid');
  link_id uuid;
  task_id uuid;
+ first_question uuid;
+ next_question uuid;
  page jsonb;
  more jsonb;
  opts jsonb := jsonb_build_object('expires',now()+interval '1 day','program','Example','digest','fixture','rights',array['read','propose','change']);
@@ -27,7 +29,16 @@ begin
  assert public.agent_link(river,null,'test',jsonb_build_object('id',link_id))->>'polled' is not null;
  assert public.agent_link(null,'fixture','working',jsonb_build_object('job',task_id,'words','Checking'))->>'job'=task_id::text;
  assert public.agent_link(null,'fixture','asks',jsonb_build_object('job',task_id,'words','Which day?'))->>'job'=task_id::text;
- assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'words','Monday'))->>'job'=task_id::text;
+ select id into first_question from public.agent_letters where job=task_id and kind='asks';
+ assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'question',first_question,'words','Monday'))->>'job'=task_id::text;
+ assert public.agent_link(null,'fixture','asks',jsonb_build_object('job',task_id,'words','Which time?'))->>'job'=task_id::text;
+ select id into next_question from public.agent_letters where job=task_id and kind='asks' and id<>first_question;
+ assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'question',first_question,'words','Tuesday'))->>'status'='409';
+ assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'words','Tuesday'))->>'status'='409';
+ assert (select count(*) from public.agent_letters where job=task_id and kind='reply')=1;
+ assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'question',next_question,'words','Noon'))->>'job'=task_id::text;
+ assert public.agent_link(river,null,'reply',jsonb_build_object('id',link_id,'job',task_id,'question',next_question,'words','Noon'))->>'status'='409';
+ assert exists(select from public.agent_letters where job=task_id and question=next_question and words='Noon');
  assert public.agent_link(null,'fixture','done',jsonb_build_object('job',task_id,'words','Monday'))->>'job'=task_id::text;
  assert public.agent_link(null,'fixture','inbox','{}')->'letters'='[]'::jsonb;
  perform public.agent_link(dune,null,'register',opts||'{"digest":"visitor","rights":["read"]}');

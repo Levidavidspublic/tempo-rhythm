@@ -17,7 +17,9 @@ create table public.agent_letters (
  sent timestamptz not null default clock_timestamp(),
  kind text not null,
  words text,
- job uuid
+ job uuid,
+ question uuid,
+ check ((kind='reply') = (question is not null))
 );
 create index on public.agent_links(user_id,created desc,id desc);
 create index agent_thread on public.agent_letters(link,sent desc,id desc);
@@ -32,6 +34,7 @@ declare
  k public.agent_links;
  j uuid;
  previous text;
+ question_id uuid;
  answer jsonb := '{}';
  stamp bigint := floor(extract(epoch from clock_timestamp())*1000);
 begin
@@ -91,8 +94,11 @@ begin
      j:=gen_random_uuid();
    elsif op='reply' then
      j:=(a->>'job')::uuid;
-     select kind into previous from public.agent_letters where link=k.id and job=j order by sent desc limit 1;
-     if previous is distinct from 'asks' then return '{"status":409}'; end if;
+     select kind,id into previous,question_id from public.agent_letters
+       where link=k.id and job=j order by sent desc,id desc limit 1;
+     if previous is distinct from 'asks' or question_id is distinct from (a->>'question')::uuid then
+       return '{"status":409}';
+     end if;
    else return '{"status":400}';
    end if;
  else
@@ -103,12 +109,12 @@ begin
    if op='auth' then return jsonb_build_object('rights',k.rights); end if;
    if op='inbox' then
      update public.agent_links set polled=clock_timestamp() where id=k.id;
-     return jsonb_build_object('letters',coalesce((select jsonb_agg(to_jsonb(e)-'link' order by sent)
+     return jsonb_build_object('letters',coalesce((select jsonb_agg(to_jsonb(e)-'link' order by sent,id)
        from public.agent_letters e where e.link=k.id and job is not null and not exists
        (select from public.agent_letters d where d.link=k.id and d.job=e.job and d.kind='done')),'[]'));
    elsif op in ('taken','working','asks','done') then
      j:=(a->>'job')::uuid;
-     select kind into previous from public.agent_letters where link=k.id and job=j order by sent desc limit 1;
+     select kind into previous from public.agent_letters where link=k.id and job=j order by sent desc,id desc limit 1;
      if previous is null or not ((previous='send' and op='taken') or
        (previous in ('taken','working','reply') and op in ('working','asks','done')))
        then return '{"status":409}'; end if;
@@ -123,7 +129,7 @@ begin
    else return '{"status":403}';
    end if;
  end if;
- insert into public.agent_letters(link,kind,words,job) values(k.id,op,a->>'words',j);
+ insert into public.agent_letters(link,kind,words,job,question) values(k.id,op,a->>'words',j,question_id);
  return answer || jsonb_build_object('job',j);
 end $$;
 revoke execute on function public.agent_link(uuid,text,text,jsonb) from public,anon,authenticated;

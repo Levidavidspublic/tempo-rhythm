@@ -87,6 +87,7 @@ function setup(program: Program, url: string): [string[], string, string] {
   }
 }
 class HelpRequired extends Error {}
+class QuestionChanged extends Error {}
 async function request(data: object) {
   const res = await fetch("/api/agent-link/owner", {
     method: "POST",
@@ -95,6 +96,7 @@ async function request(data: object) {
     signal: AbortSignal.timeout(12000),
   });
   if (res.status === 422) throw new HelpRequired();
+  if (res.status === 409) throw new QuestionChanged("Check the latest question before replying.");
   if (!res.ok)
     throw new Error(
       res.status === 403
@@ -103,9 +105,7 @@ async function request(data: object) {
           ? "Access ended. Create new access."
           : res.status === 400
             ? "Check the end date and message length."
-            : res.status === 409
-              ? "Check the latest question before replying."
-              : "Tempo could not confirm this. Check activity before retrying."
+            : "Tempo could not confirm this. Check activity before retrying."
     );
   return res.json();
 }
@@ -128,14 +128,15 @@ function Composer({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const gate = useHelpGate();
-  const [unavailable, setUnavailable] = useState(false);
-  const [words, setWords] = useState(() => {
+  const [initial] = useState(() => {
     try {
       return sessionStorage.getItem(draftKey) ?? "";
     } catch {
-      return "";
+      return null;
     }
   });
+  const [unavailable, setUnavailable] = useState(initial === null);
+  const [words, setWords] = useState(initial ?? "");
   const [closed, setClosed] = useState(false);
   const [refused, setRefused] = useState(false);
   const warning = gate.read(words);
@@ -213,6 +214,10 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   const [ended, setEnded] = useState(false);
   const [history, setHistory] = useState<Link | null>(null);
   const page = history ?? link;
+  const [stale, setStale] = useState<Letter>();
+  // Keep the keyed editor mounted even if the latest page no longer includes it.
+  const letters = stale && !page.letters.some(e => e.id === stale.id)
+    ? [...page.letters, stale] : page.letters;
   async function older() {
     setBusy(true);
     try {
@@ -228,10 +233,10 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   const latest = page.letters.filter(
     (e, i, arr) => e.job && arr.findIndex((x) => x.job === e.job) === i
   );
-  async function act(op: string, words?: string, job?: string, acknowledged?: true) {
+  async function act(op: string, words?: string, question?: Letter, acknowledged?: true) {
     setBusy(true);
     try {
-      const data = await request({ op, id: link.id, words, job, acknowledged });
+      const data = await request({ op, id: link.id, words, job: question?.job, question: question?.id, acknowledged });
       if (op === "reply" || op === "send") setHistory(null);
       if (op === "stop") setEnded(true);
       setNotice(
@@ -257,6 +262,11 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
         setNotice("");
         throw e;
       }
+      if (e instanceof QuestionChanged && question) {
+        setStale(question);
+        setHistory(null);
+        refresh();
+      }
       setNotice(failure(e));
       return false;
     } finally {
@@ -273,11 +283,11 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
     return (
       <Composer
         draftKey={`tempo:tasks:agent-draft:${link.id}:${question?.id ?? "task"}`}
-        active={active && (!question || (!question.answered && latest.includes(question)))}
+        active={active && (!question || (question.id !== stale?.id && !question.answered && latest.includes(question)))}
         busy={busy}
         reply={!!question}
         submit={(words, acknowledged) =>
-          act(question ? "reply" : "send", words, question?.job ?? undefined, acknowledged)
+          act(question ? "reply" : "send", words, question, acknowledged)
         }
       />
     );
@@ -311,7 +321,7 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
           </p>
         )}
       {compose()}
-      {page.letters.map((e) => (
+      {letters.map((e) => (
         <article key={e.id}>
           {needsHelp(e) && <Help />}
           <strong>{activityNames[e.kind] ?? e.kind}</strong> · {e.job?.slice(0, 8)}{" "}
@@ -343,11 +353,13 @@ export default function ConnectAgent() {
   const [secret, setSecret] = useState<string | null>(null);
   const tokenVersion = useRef(0);
   const version = useRef(0);
+  const loading = useRef(false);
   const cursor = useRef<string | null>(null);
   const [onFirstPage, setOnFirstPage] = useState(true);
   const [next, setNext] = useState<string | null>(null);
   const refresh = useCallback(async (after = cursor.current) => {
     const n = ++version.current;
+    loading.current = true;
     try {
       const data = await request({ op: "list", after: after ?? undefined });
       if (n === version.current) {
@@ -359,13 +371,15 @@ export default function ConnectAgent() {
       }
     } catch (e) {
       if (n === version.current) setError(failure(e));
+    } finally {
+      if (n === version.current) loading.current = false;
     }
   }, []);
   useEffect(() => {
     base(window.location.origin);
     void refresh();
     const timer = setInterval(() => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden && !loading.current) void refresh();
     }, 15000);
     return () => clearInterval(timer);
   }, [refresh]);

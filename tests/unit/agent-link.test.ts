@@ -150,6 +150,7 @@ for (const op of ["send", "reply"])
         op,
         id: crypto.randomUUID(),
         job: op === "reply" ? crypto.randomUUID() : undefined,
+        question: op === "reply" ? crypto.randomUUID() : undefined,
         words,
         acknowledged,
       };
@@ -219,4 +220,24 @@ test("MCP returns tool failures and structured results with matching text", asyn
   } finally {
     s.close();
   }
+});
+
+test("owner replies require a question and forward its id", async () => {
+  const question = crypto.randomUUID();
+  const reply = { op: "reply", id: crypto.randomUUID(), job: crypto.randomUUID(), words: "Monday" };
+  const received: unknown[] = [];
+  for (const id of [undefined, "invalid", question]) {
+    const response = await agentLink(
+      new Request("http://localhost/owner", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tempo-session": "1" },
+        body: JSON.stringify({ ...reply, question: id }),
+      }),
+      "owner",
+      async (_, params) => { received.push(params.a); return { status: 409 }; },
+      async () => "owner"
+    );
+    expect(response.status).toBe(id === question ? 409 : 400);
+  }
+  expect(received).toEqual([{ ...reply, question }]);
 });
