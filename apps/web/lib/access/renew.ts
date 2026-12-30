@@ -56,7 +56,7 @@ async function rotate(token: string): Promise<Reply> {
   if (rotations.size >= 1024) return null;
   let durable = false;
   const task = (async (): Promise<Reply> => {
-    const saved = await retry.read().catch(() => undefined);
+    const saved = await retry.read();
     if (saved) {
       durable = true;
       return saved;

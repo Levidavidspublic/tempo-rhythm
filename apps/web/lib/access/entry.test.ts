@@ -98,13 +98,16 @@ async function afterAccessExpires(
     process.env.INSFORGE_API_KEY = crypto.randomUUID();
     Date.now = () => now;
     globalThis.fetch = Object.assign(
-      async (input: Parameters<typeof fetch>[0]) => {
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
         const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
         if (path === "/api/auth/sessions/current" && status !== 200)
           return Response.json({ statusCode: status }, { status });
         if (path === "/api/auth/sessions/current")
           return account ? Response.json({ user }) : Response.json({}, { status: 401 });
         if (path.endsWith("/account_gate")) return Response.json(account);
+        // Empty handoff on read. Failed persistence exercises the in-process retry.
+        if (path.endsWith("/session_retry") && JSON.parse(String(init?.body)).u === null)
+          return Response.json({});
         if (path !== "/api/auth/refresh") return new Response(null, { status: 404 });
         refreshed++;
         return Response.json({
@@ -355,17 +358,27 @@ test("a verified response delivered after rotation cannot restore either old coo
     expect(rotations()).toBe(2);
   }));
 
-for (const missing of [true, false]) {
-  test(`two HTTP refusals end access even with sparse JSON, missing retry RPC = ${missing}`, () =>
+for (const lookup of [404, 503, 200]) {
+  test(`only a completed handoff lookup allows refresh after refusal (RPC ${lookup})`, () =>
     afterAccessExpires(async ({ visit, jar }) => {
       jar.set("insforge_access_token", crypto.randomUUID());
+      let attempts = 0;
       globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
         const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-        if (path.endsWith("session_retry")) return Response.json({}, { status: missing ? 404 : 200 });
+        if (path.endsWith("session_retry")) return Response.json({}, { status: lookup });
+        if (path.endsWith("refresh")) attempts++;
         return Response.json(path.endsWith("refresh") ? { message: "signed out" } : {}, { status: 401 });
       }, { preconnect: fetch.preconnect });
       const reply = await visit("/api/auth/insforge/refresh", "POST");
       expect(reply.status).toBe(403);
-      expect(reply.headers.get("x-tempo-session-ended")).toBe("1");
+      expect(reply.cookies.getAll()).toHaveLength(0);
+      expect(attempts).toBe(lookup === 200 ? 1 : 0);
+      expect(reply.headers.get("x-tempo-session-ended")).toBe(lookup === 200 ? "1" : null);
+      if (lookup !== 200) {
+        const page = await visit("/today", "GET", navigation);
+        expect(page.status).toBe(503);
+        expect(page.headers.get("retry-after")).toBe("5");
+        expect(attempts).toBe(0);
+      }
     }));
 }
