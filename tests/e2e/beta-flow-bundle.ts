@@ -47,10 +47,18 @@ const result = await build({
           }
           export function browserAdapter() {
             const a = session("Alice"), b = session("Bea");
+            if (window.holdSave) {
+              window.writes = 0;
+              a.client.updateProfile = async () => {
+                window.writes++;
+                await new Promise(resolve => window.finishSave = resolve);
+              };
+            }
             let calls = 0;
             return {
               subscribe(fn) { window.switchOwner = fn; },
               async restore() {
+                if (window.holdSave) return window.locked ? {status:"signedOut"} : a;
                 if (++calls === 1) return a;
                 if (calls === 2) return new Promise(resolve => window.late = () => resolve(a));
                 return b;

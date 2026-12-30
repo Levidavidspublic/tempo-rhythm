@@ -383,10 +383,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       report(e);
     } finally {
       lock.current = false;
-      if (active.current) {
-        setBusy(false);
-        waiting.current.shift()?.();
-      }
+      setBusy(false);
+      if (active.current) waiting.current.shift()?.();
     }
   };
   const reload = () => {

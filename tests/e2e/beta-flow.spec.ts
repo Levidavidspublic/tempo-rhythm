@@ -97,3 +97,27 @@ test("switching accounts discards the previous workspace and ignores late restor
   expect(requests).toEqual([]);
   console.log("PASS beta-flow.spec.ts: switching accounts discards the previous workspace and ignores late restores");
 });
+
+test("a save settling behind the access sheet releases the workspace once", async ({ page }) => {
+  const bundle = execFileSync("bun", ["tests/e2e/beta-flow-bundle.ts"], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  await page.route("**/*", route => route.request().method() === "POST"
+    ? route.fulfill({ json: { items: [], settings: {} } })
+    : route.fulfill({ contentType: "text/html", body: "<body></body>" }));
+  await page.goto("https://beta.example.com/settings");
+  await page.addScriptTag({ content: "window.process={env:{}};window.holdSave=true;" + bundle });
+  const name = page.getByLabel("Display name");
+  await name.fill("Robin");
+  await name.blur();
+  await page.waitForFunction("!!window.finishSave");
+  await name.fill("Robin New");
+  await page.evaluate("window.locked=true;window.switchOwner()");
+  await expect(name).toHaveCount(0);
+  await page.evaluate("window.finishSave()");
+  await page.evaluate("window.locked=false;window.switchOwner()");
+  await expect(name).toHaveValue("Robin New");
+  await expect(page.locator("fieldset[aria-busy]").filter({ has: name })).toHaveAttribute("aria-busy", "false", { timeout: 3000 });
+  expect(await page.evaluate("window.writes")).toBe(1);
+});
