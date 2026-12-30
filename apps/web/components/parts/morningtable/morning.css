@@ -1,0 +1,73 @@
+.morning {
+  max-width: 36rem;
+  margin: 1rem auto;
+  padding: 1rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+.morning :is(h2, h3, p) {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+}
+.morning :is(h2, h3) {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+.morning :is(button, textarea, select) {
+  font: inherit;
+  max-width: 100%;
+  min-height: 44px;
+  border: 1px solid currentColor;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.75rem;
+  background: var(--background);
+  color: inherit;
+}
+.morning > button,
+.morning [aria-live="polite"] button {
+  background: var(--foreground);
+  color: var(--background);
+}
+.morning :is(button, summary, label) {
+  cursor: pointer;
+  min-height: 44px;
+}
+.morning summary {
+  padding-block: 0.65rem;
+}
+.morning :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.morning :disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.morning .controls,
+.morning form,
+.morning details label {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.morning form label,
+.morning textarea {
+  display: block;
+  width: 100%;
+}
+.morning form {
+  margin-top: 1rem;
+}
+.morning [role="log"] {
+  max-height: 32vh;
+  overflow: auto;
+  padding: 0.25rem;
+}
+.morning strong {
+  margin-inline-end: 0.5rem;
+}
