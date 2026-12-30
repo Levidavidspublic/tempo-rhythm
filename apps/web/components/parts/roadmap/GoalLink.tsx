@@ -45,17 +45,22 @@ function suggested(goal: string): Path {
   };
 }
 
-// Goal, path and first task live in separate tables. Reusing the goal UUID
-// makes both inserts safe to resume, even after losing a response.
+function same(a: Path, b: Path) {
+  const parsed = path.safeParse(b);
+  return parsed.success && JSON.stringify(path.parse(a)) === JSON.stringify(parsed.data);
+}
+
+type Choice = "open" | "replace" | "newTask" | "replaceAndNewTask";
+
 export async function preview(flow: Flow, id: string, title: string, send: Send = post) {
   const { uid } = flow;
   const key = `tempo:roadmap:goal:${uid}:${id}`;
+  const retry = key + ":unfinished";
   function saved(snapshot: Snapshot) {
     if (snapshot.uid !== uid) throw 403;
     const item = snapshot.items.find((entry) => entry.id === id);
-    if (!item) return;
-    if (item.kind !== "path") throw 409;
-    return item.content;
+    if (item && item.kind !== "path") throw 409;
+    return item;
   }
   let existing = saved(await send({ op: "mine" }));
   let raw = roadmapFallback.get(key);
@@ -66,49 +71,92 @@ export async function preview(flow: Flow, id: string, title: string, send: Send 
       // The first edit will warn if storage is still unavailable.
     }
   }
-  const value: Path = raw ? JSON.parse(raw) : (existing ?? suggested(title));
+  let local: Path | undefined = raw ? JSON.parse(raw) : undefined;
+  const value = existing?.content ?? local ?? suggested(title);
+  function keep(next: Path) {
+    local = next;
+    const words = JSON.stringify(next);
+    try {
+      sessionStorage.setItem(key, words);
+      roadmapFallback.delete(key);
+      return true;
+    } catch {
+      roadmapFallback.set(key, words);
+      return false;
+    }
+  }
   let pending = false;
+  const retryId = roadmapFallback.get(retry);
+  const unfinished = !existing || retryId === id || retryId === existing.revision;
   return {
     value,
+    local: existing && local && !same(existing.content, local) ? local : undefined,
     volatile: roadmapFallback.has(key),
+    get saved() {
+      return existing?.content;
+    },
     get confirmed() {
       return !!existing;
     },
-    keep(next: Path) {
-      const words = JSON.stringify(next);
-      try {
-        sessionStorage.setItem(key, words);
-        roadmapFallback.delete(key);
-        return true;
-      } catch {
-        roadmapFallback.set(key, words);
-        return false;
-      }
-    },
-    confirm(next: Path, failed: (error: unknown) => void) {
+    keep,
+    confirm(next: Path, failed: (error: unknown) => void, choice: Choice = "open") {
       if (pending) return;
+      const replace = choice === "replace" || choice === "replaceAndNewTask";
+      const newTask = choice === "newTask" || choice === "replaceAndNewTask";
+      let target: string | undefined;
+      let previous: Path | undefined;
       flow.run(
         async () => {
           pending = true;
           try {
             const content = path.parse(next);
-            if (!existing) {
-              const result = await send({ op: "save", uid, id, kind: "path", content }).catch(
-                (error) => {
-                  if (error !== 409) throw error;
-                  return send({ op: "mine" });
-                }
-              );
+            const tasks = await flow.client.list(uid, "tasks");
+            // The original task uses the goal ID. A replacement uses a fresh
+            // path revision, so it can be found again even after a rename.
+            // Keep a backlink on replacements across later path revisions.
+            const backlink = "First step for /goals/" + id;
+            const task =
+              tasks.find((row) => row._id === id) ??
+              tasks.find((row) => row._id === existing?.revision) ??
+              tasks.find((row) => row.description === backlink);
+            if (existing && !task && !unfinished && !newTask) {
+              pending = false;
+              failed("deleted");
+              return;
+            }
+            if (!existing || replace || (newTask && !task)) {
+              const revision = existing?.revision;
+              if (replace) previous = existing?.content;
+              const result = await send({
+                op: "save",
+                uid,
+                id,
+                kind: "path",
+                content,
+                revision,
+              }).catch((error) => {
+                if (error !== 409) throw error;
+                return send({ op: "mine" });
+              });
               existing = saved(result);
             }
-            // Database JSON object order can differ from the editor's.
-            if (!existing || JSON.stringify(path.parse(existing)) !== JSON.stringify(content))
-              throw 409;
-            const title = content.stations[0].step;
-            const task = (await flow.client.list(uid, "tasks")).find((row) => row._id === id);
-            if (!task)
-              await flow.create("tasks", { title, priority: "medium", status: "todo" }, id);
-            else if (task.title !== title) throw 409;
+            if (!existing || !same(existing.content, content)) throw 409;
+            if (task) {
+              target = task._id;
+              return;
+            }
+            const taskId = newTask || retryId === existing.revision ? existing.revision : id;
+            roadmapFallback.set(retry, taskId);
+            target = await flow.create(
+              "tasks",
+              {
+                title: content.stations[0].step,
+                ...(taskId === id ? {} : { description: backlink }),
+                priority: "medium",
+                status: "todo",
+              },
+              taskId
+            );
           } catch (error) {
             pending = false;
             failed(error);
@@ -116,13 +164,19 @@ export async function preview(flow: Flow, id: string, title: string, send: Send 
           }
         },
         () => {
-          roadmapFallback.delete(key);
-          try {
-            sessionStorage.removeItem(key);
-          } catch {
-            // The confirmed path is now available from the account.
+          if (!target) return;
+          roadmapFallback.delete(retry);
+          // Opening the saved path never discards a different tab draft.
+          if (previous && !same(previous, next)) keep(previous);
+          else if (!local || same(next, local)) {
+            roadmapFallback.delete(key);
+            try {
+              sessionStorage.removeItem(key);
+            } catch {
+              // The confirmed path is now available from the account.
+            }
           }
-          flow.go("tasks", id);
+          flow.go("tasks", target);
         }
       );
     },
@@ -185,12 +239,16 @@ function Link({ flow, id, title }: { flow: Flow; id: string; title: string }) {
   );
 }
 
-function focusHeading(node: HTMLHeadingElement | null) {
+function focusHeading(node: HTMLElement | null) {
   node?.focus();
 }
 
-function Editor({ draft, close }: { draft: Preview; close: () => void }) {
+export function Editor({ draft, close }: { draft: Preview; close: () => void }) {
   const [value, setValue] = useState(draft.value);
+  const [alternative, setAlternative] = useState(draft.local);
+  const [replace, setReplace] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const locked = draft.confirmed && !replace;
   const [volatile, setVolatile] = useState(draft.volatile);
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(false);
@@ -211,20 +269,72 @@ function Editor({ draft, close }: { draft: Preview; close: () => void }) {
     setVolatile(!draft.keep(next));
     setValue(next);
   }
-  function yes() {
+  function yes(newTask = false) {
     if (urgent || (warning && !dismissed)) return setBlocked(true);
     if (!path.safeParse(value).success)
       return setError("Fill in the start, goal and each station name and step.");
-    draft.confirm(value, (reason) => {
-      if (reason === 422) setBlocked(true);
-      else
-        setError(
-          reason === 409
-            ? "The saved copy differs. Copy your edits before continuing."
-            : "Could not finish. Your draft is here. Try again."
-        );
-    });
+    draft.confirm(
+      value,
+      (reason) => {
+        if (reason === "deleted") setDeleted(true);
+        else if (reason === 409 && draft.saved) {
+          setAlternative(value);
+          setValue(draft.saved);
+          setReplace(false);
+        } else if (reason === 422) setBlocked(true);
+        else
+          setError(
+            reason === 409
+              ? "The saved copy differs. Copy your edits before continuing."
+              : "Could not finish. Your draft is here. Try again."
+          );
+      },
+      newTask ? (replace ? "replaceAndNewTask" : "newTask") : replace ? "replace" : "open"
+    );
   }
+  if (alternative && draft.saved)
+    return (
+      <section
+        aria-label="Choose a path"
+        className="grid min-w-0 gap-4 wrap-anywhere"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") close();
+        }}
+      >
+        <h2 key="compare" tabIndex={-1} ref={focusHeading}>
+          Which path do you want to use?
+        </h2>
+        <p>These copies differ. Choosing one does not save anything.</p>
+        {[draft.saved, alternative].map((copy, i) => (
+          <article key={i} className="grid gap-2 whitespace-pre-wrap">
+            <h3>{i ? "Draft in this tab" : "Saved path"}</h3>
+            <p dir="auto">{copy.start}</p>
+            <p dir="auto">{copy.goal}</p>
+            <ol>
+              {copy.stations.map((station, index) => (
+                <li key={index}>
+                  <strong dir="auto">{station.title}</strong>
+                  <p dir="auto">{station.step}</p>
+                </li>
+              ))}
+            </ol>
+            <Button
+              onClick={() => {
+                setValue(copy);
+                setReplace(i === 1);
+                setAlternative(undefined);
+                setDeleted(false);
+                dismiss(false);
+                setError("");
+              }}
+            >
+              {i ? "Edit my draft" : "Use saved path"}
+            </Button>
+          </article>
+        ))}
+        <Button onClick={close}>Close preview</Button>
+      </section>
+    );
   return (
     <section
       aria-label="Private goal path"
@@ -237,9 +347,11 @@ function Editor({ draft, close }: { draft: Preview; close: () => void }) {
         My path
       </h2>
       <p>
-        {draft.confirmed
-          ? "Saved path"
-          : "Only you can see this preview. Yes saves the path and creates a task for the first step."}
+        {replace
+          ? "Your draft. Saving replaces the saved path and keeps the previous version in this tab."
+          : locked
+            ? "Saved path"
+            : "Only you can see this preview. Yes saves the path and creates a task for the first step."}
       </p>
       {((warning && !dismissed) || blocked) && (
         <Help
@@ -254,7 +366,7 @@ function Editor({ draft, close }: { draft: Preview; close: () => void }) {
       {volatile && (
         <p role="alert">This tab cannot keep edits through a reload. Copy your words first.</p>
       )}
-      <fieldset className="grid min-w-0 gap-4" disabled={draft.confirmed}>
+      <fieldset className="grid min-w-0 gap-4" disabled={locked}>
         <Field
           label="Where I am"
           maxLength={500}
@@ -297,11 +409,27 @@ function Editor({ draft, close }: { draft: Preview; close: () => void }) {
         })}
       </fieldset>
       {error && <p role="alert">{error}</p>}
+      {deleted && (
+        <p role="alert">
+          The first task was deleted. You can make a new one from the first step or close this
+          preview.
+        </p>
+      )}
       <Button
+        key={String(deleted)}
+        ref={deleted ? focusHeading : undefined}
         className="primary h-auto min-h-11 whitespace-normal motion-reduce:transition-none"
-        onClick={yes}
+        onClick={() => yes(deleted)}
       >
-        {draft.confirmed ? "Yes, open first task" : "Yes, save and open first task"}
+        {deleted
+          ? replace
+            ? "Yes, replace path and make a new task"
+            : "Make a new task"
+          : replace
+            ? "Yes, replace the saved path"
+            : locked
+              ? "Yes, open first task"
+              : "Yes, save and open first task"}
       </Button>
       <Button onClick={close}>Close preview</Button>
     </section>
