@@ -8,5 +8,9 @@ import { runTick, tickClock } from "./run";
 export async function POST(request: NextRequest) {
   if (!cronAllowed(request.headers.get(CRON_HEADER))) return reply({ error: "forbidden" }, 403);
   const out = await runTick(tickClock((await readBodyLimited(request, 1024)) ?? ""));
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_MESSAGES === "1") {
+    try { await (await import("@/lib/server/ops/parts/messages")).forward(); }
+    catch { return reply({ ...out, ok: false }, 503); }
+  }
   return reply(out, out.ok ? 200 : 503);
 }
