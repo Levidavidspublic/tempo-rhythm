@@ -1,8 +1,16 @@
-import { useEffect, useState } from "react";
-import type { Fields } from "@/lib/insforge/flow/contract";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { crisis } from "@/lib/ai/crisis";
+import { line } from "@/lib/ai/dose";
+import { heldDrafts } from "@/lib/self/morning";
+import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
+import { reason, uuid, validId, type Fields, type Row } from "@/lib/insforge/flow/contract";
+import { callFlow } from "@/lib/insforge/flow/operations";
+import { shift } from "@/lib/insforge/flow/dates";
+
+import { useContext, useEffect, useRef, useState } from "react";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, useFlow, value } from "./ui";
 
-import { usePlannerText } from "./Pages";
+import { Drafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -16,7 +24,7 @@ export { HabitStrip } from "../habits/Habits";
 
 export function Life() {
   const { screen } = useFlow();
-  if (screen === "tracking") return <Tracking />;
+  if (screen === "tracking") return <><PrivatePlace /><Tracking /></>;
   if (screen === "movement" || screen === "breathwork")
     return <Exercise breath={screen === "breathwork"} />;
   if (screen === "routine" || screen === "routines") return <Routines />;
@@ -506,5 +514,560 @@ function Exercise({ breath }: { breath: boolean }) {
       )}
       <Button onClick={() => go("tracking")}>Stop and exit</Button>
     </div>
+  );
+}
+
+type PrivateEntry = {
+  id: string;
+  rev: number;
+  kind: "log" | "page";
+  day: string;
+  title: string;
+  body: string;
+  tags: string;
+  score: number | null;
+};
+
+function counts(entries: PrivateEntry[], month: string) {
+  const logs = entries.filter((e) => e.kind === "log" && e.day.slice(0, 7) === month);
+  return {
+    entries: logs.length,
+    days: new Set(logs.map((e) => e.day)).size,
+    scores: [0, 1, 2, 3, 4, 5].map((n) => logs.filter((e) => e.score === n).length),
+  };
+}
+
+// Separate from ordinary drafts. This prefix participates in cross-tab sign-out cleanup.
+const privateKey = "tempo:tasks:private-draft:v1";
+const pending = new WeakMap<object, PrivateEntry>();
+
+const saving = new WeakMap<object, Promise<void>>();
+
+export function clearPrivateDraft(scope: object) {
+  // A response from a previous workspace must never clear a newer person's edit.
+  if (!pending.delete(scope) || heldDrafts() !== scope) return;
+  try {
+    tabSessionStore()?.removeItem(privateKey);
+  } catch {
+    // Tab storage may be disabled.
+  }
+}
+
+export function restorePrivateDraft(scope: object, uid: string) {
+  const store = tabSessionStore();
+  try {
+    const raw = store?.getItem(privateKey);
+    if (!raw) return;
+    const { owner, savedAt, entry } = JSON.parse(raw);
+    const age = Date.now() - savedAt;
+    if (
+      owner === uid && Number.isSafeInteger(savedAt) && age >= 0 && age < TASK_DRAFT_TTL_MS &&
+      typeof entry?.id === "string" && validId(entry.id) && Number.isSafeInteger(entry.rev) &&
+      (entry.kind === "page" || entry.kind === "log") &&
+      [entry.title, entry.body, entry.tags, entry.day].every((v) => typeof v === "string") &&
+      (entry.score === null || (Number.isInteger(entry.score) && entry.score >= 0 && entry.score <= 5))
+    ) {
+      pending.set(scope, entry);
+      return;
+    }
+  } catch {
+    // Ignore damaged data or an unavailable store.
+  }
+  try {
+    store?.removeItem(privateKey);
+  } catch {
+    // Storage is optional.
+  }
+}
+
+export function hasPrivateDraft(scope: object) {
+  return pending.has(scope);
+}
+
+function PrivatePlace() {
+  const { day, uid, client, mock } = useFlow();
+  const drafts = useContext(Drafts);
+  const scope = drafts ?? client;
+  const [open, show] = useState(false);
+  const [entries, list] = useState<PrivateEntry[]>([]);
+  const [edit, set] = useState(() => pending.get(scope));
+  const [dirty, mark] = useState(!!edit);
+  const [busy, wait] = useState(false);
+  const [notice, say] = useState("");
+  const [confirm, ask] = useState<"erase" | "coach">();
+  const [pages, offer] = useState<Row<"notes">[]>([]);
+  const [month, view] = useState(day.slice(0, 7));
+  const [other, compare] = useState(shift(day.slice(0, 8) + "01", -1).slice(0, 7));
+  const [chosen, choose] = useState<string[]>([]);
+  const [time, schedule] = useState("");
+  const [failed, retry] = useState<"failed" | "conflict">();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const session = useRef(0);
+  const panel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (notice || (!busy && edit?.id)) panel.current?.scrollTo(0, 0);
+  }, [notice, busy, edit?.id]);
+
+  async function request(op: string, fields: Record<string, unknown> = {}) {
+    if (mock) throw Error();
+    return callFlow<{
+      entries: PrivateEntry[];
+      entry: PrivateEntry;
+      erased: boolean;
+      answer: string;
+    }>("pages", "private." + op, { ...fields, account: uid }).catch((error) => {
+      if (op === "save" && reason(error) === "conflict") throw Error("conflict");
+      throw Error(op);
+    });
+  }
+
+  async function work(action: () => Promise<void>) {
+    if (busy) return;
+    retry(undefined);
+    wait(true);
+    say("");
+    try {
+      await action();
+    } catch (error) {
+      const conflict = error instanceof Error && error.message === "conflict";
+      retry(conflict ? "conflict" : "failed");
+      if (conflict)
+        return say("The saved entry changed. You can keep your edits as a new entry.");
+      say(
+        error instanceof Error && error.message === "move"
+          ? "Couldn’t move this page. Check for links or newer edits."
+          : "Couldn’t finish. Check your connection and try again."
+      );
+    } finally {
+      wait(false);
+    }
+  }
+
+  function save() {
+    if (!edit || !edit.day || edit.day > day) return say("Choose today or an earlier date.");
+    if (busy) return;
+    const task = work(async () => {
+      const { entry } = await request("save", edit);
+      if (pending.get(scope) === edit) clearPrivateDraft(scope);
+      list((old) => [entry, ...old.filter((e) => e.id !== edit.id)]);
+      view(edit.day.slice(0, 7));
+      set(undefined);
+      mark(false);
+      say("Saved.");
+    });
+    saving.set(scope, task);
+    void task.finally(() => saving.delete(scope));
+  }
+
+  function cover() {
+    session.current++;
+    show(false);
+    ask(undefined);
+    offer([]);
+    // A quick reopen must keep the whole list until the write completes.
+    if (!busy && !dirty) list([]);
+    choose([]);
+    say("");
+    if (dirty && !busy) save();
+    else if (!dirty) set(undefined);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const hide = () => {
+      if (document.hidden) cover();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        cover();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("pagehide", cover);
+    window.addEventListener("popstate", cover);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("pagehide", cover);
+      window.removeEventListener("popstate", cover);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  });
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  function change(patch: Partial<PrivateEntry>) {
+    if (!edit) return;
+    const next = { ...edit, ...patch };
+    pending.set(scope, next);
+    try {
+      // Synchronous so even a reload on the last keystroke has the full edit.
+      tabSessionStore()?.setItem(privateKey, JSON.stringify({ owner: uid, savedAt: Date.now(), entry: next }));
+    } catch {
+      // Keep the in-memory draft and unload guard if storage is full.
+    }
+    set(next);
+    if (patch.id) retry(undefined);
+    mark(true);
+    say("");
+    ask(undefined);
+  }
+  function start(kind: PrivateEntry["kind"]) {
+    set({ id: uuid(), rev: 0, day, kind, title: "", body: "", tags: "", score: null });
+    say("");
+  }
+  function download(selected: PrivateEntry[]) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(selected, null, 2)], { type: "application/json" })
+    );
+    a.download = "entries.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  function summary(m: string) {
+    if (!m) return null;
+    const c = counts(entries, m);
+    return (
+      <p>
+        {m} · Entries {c.entries} · Days {c.days}
+        <br />
+        Scores {c.scores.map((n, i) => i + " (" + n + ")").join(" · ")}
+      </p>
+    );
+  }
+  if (mock) return null;
+  const visible = entries
+    .filter((e) => e.kind === "page" || e.day.startsWith(month))
+    .sort((a, b) => b.day.localeCompare(a.day));
+  const words = (e: PrivateEntry) => [e.title, e.body, e.tags].join("\n");
+  const text = open && (edit ? words(edit) : visible.map(words).find((value) => crisis(value)));
+  return (
+    <>
+      <div className="line">
+        <Button
+          ref={trigger}
+          aria-haspopup="dialog"
+          onClick={() => {
+            show(true);
+            if (!busy)
+              void work(async () => {
+                // A save can outlive the tracking screen. Wait for its revision.
+                await saving.get(scope);
+                const draft = pending.get(scope);
+                set(draft);
+                mark(!!draft);
+                if (draft && (!draft.day || draft.day > day)) say("Choose today or an earlier date.");
+                else if (draft) say("Something is not saved yet.");
+                list([]);
+                const data = await request("open");
+                list(data.entries);
+                // The write may have committed just before reload took its reply away.
+                const saved = draft && data.entries.find((e) => e.id === draft.id);
+                if (
+                  draft && saved && pending.get(scope) === draft &&
+                  saved.rev > draft.rev && saved.kind === draft.kind && saved.day === draft.day &&
+                  saved.title === draft.title && saved.body === draft.body &&
+                  saved.tags === draft.tags && saved.score === draft.score
+                ) {
+                  clearPrivateDraft(scope);
+                  set(saved);
+                  mark(false);
+                  say("Saved.");
+                }
+              });
+          }}
+        >
+          Private pages and log
+        </Button>
+        {!open && dirty && <output>Something is not saved yet.</output>}
+      </div>
+      {open && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v) cover();
+          }}
+        >
+          <DialogContent
+            showCloseButton={false}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              trigger.current?.focus();
+            }}
+            aria-describedby={undefined}
+            onInteractOutside={(e) => e.preventDefault()}
+            className="data-[state=open]:animate-none overflow-hidden grid-rows-[auto_minmax(0,1fr)] text-lg [&_*]:text-lg! [overflow-wrap:anywhere]"
+          >
+            <div>
+              <div className="flex items-center justify-between bg-popover">
+                <DialogTitle>Private</DialogTitle>
+                <Button className="primary" onClick={cover}>
+                  Cover
+                </Button>
+              </div>
+              {text && crisis(text) && <p role="alert">{line("emergency", text)}</p>}
+            </div>
+            <div ref={panel} className="grid gap-3 overflow-y-auto overscroll-contain p-1">
+              <p>Cover or press Escape to save and hide.</p>
+              {(busy || notice) && <output>{busy ? "Working…" : notice}</output>}
+              <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4">
+                {edit ? (
+                  <>
+                    <h2>{edit.kind === "log" ? "Private log" : "Private page"}</h2>
+                    <Field
+                      label="Date"
+                      type="date"
+                      max={day}
+                      value={edit.day}
+                      onChange={(e) => change({ day: e.target.value })}
+                    />
+                    <Field
+                      label="Title (optional)"
+                      autoComplete="off"
+                      value={edit.title}
+                      onChange={(e) => change({ title: e.target.value })}
+                    />
+                    <Area
+                      label="My words"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={edit.body}
+                      onChange={(e) => change({ body: e.target.value })}
+                    />
+                    <Field
+                      label="My tags"
+                      autoComplete="off"
+                      value={edit.tags}
+                      onChange={(e) => change({ tags: e.target.value })}
+                    />
+                    {edit.kind === "log" && (
+                      <label>
+                        Score (optional)
+                        <select
+                          className="block w-full bg-popover p-2"
+                          value={edit.score ?? ""}
+                          onChange={(e) =>
+                            change({ score: e.target.value ? Number(e.target.value) : null })
+                          }
+                        >
+                          <option value="">None</option>
+                          {[0, 1, 2, 3, 4, 5].map((n) => (
+                            <option key={n}>{n}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {dirty ? (
+                      <>
+                        <Button className="primary" onClick={save}>
+                          Save privately
+                        </Button>
+                        {failed && (
+                          <Button onClick={() => download([edit])}>Download my draft</Button>
+                        )}
+                        {failed && (failed === "conflict" || !!edit.rev) && (
+                          <Button onClick={() => change({ id: uuid(), rev: 0 })}>
+                            Keep edits as a new entry
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <Button
+                        onClick={() => {
+                          set(undefined);
+                          ask(undefined);
+                          say("");
+                        }}
+                      >
+                        All entries
+                      </Button>
+                    )}
+                    {!!edit.rev &&
+                      !dirty &&
+                      (!confirm ? (
+                        <>
+                          <Button onClick={() => ask("coach")}>Ask Coach once</Button>
+                          <Button onClick={() => ask("erase")}>Erase</Button>
+                        </>
+                      ) : (
+                        <>
+                          <p>
+                            {confirm === "erase"
+                              ? "Erase this entry’s date, title, words, tags and score for good? Downloads stay on your device."
+                              : "Send only this entry to Coach for one question? It stays out of chat and memory."}
+                          </p>
+                          <Button onClick={() => ask(undefined)}>Cancel</Button>
+                          <Button
+                            onClick={() =>
+                              void work(async () => {
+                                const token = session.current;
+                                const result = await request(confirm, {
+                                  id: edit.id,
+                                  rev: edit.rev,
+                                  yes: true,
+                                });
+                                ask(undefined);
+                                if (confirm === "coach") {
+                                  if (token === session.current) say(result.answer);
+                                } else if (result.erased) {
+                                  list((old) => old.filter((e) => e.id !== edit.id));
+                                  choose((old) => old.filter((id) => id !== edit.id));
+                                  set(undefined);
+                                  say("Erased.");
+                                }
+                              })
+                            }
+                          >
+                            {confirm === "erase" ? "Yes, erase" : "Yes, send once"}
+                          </Button>
+                        </>
+                      ))}
+                  </>
+                ) : (
+                  <>
+                    <Button className="primary" onClick={() => start("log")}>
+                      New private log entry
+                    </Button>
+                    <Button onClick={() => start("page")}>New private page</Button>
+                    <details>
+                      <summary className="min-h-11">Make a saved page or journal entry private</summary>
+                      <p>
+                        Save your edits first. Linked pages can’t move. Copies already shared stay
+                        shared.
+                      </p>
+                      <Button
+                        onClick={() =>
+                          void work(async () => {
+                            const notes = await client.list(uid, "notes");
+                            offer(notes);
+                            if (!notes.length) say("No saved pages.");
+                          })
+                        }
+                      >
+                        Show saved pages
+                      </Button>
+                      {pages.map((n) => (
+                        <Button
+                          className="h-auto whitespace-normal"
+                          key={n._id}
+                          onClick={() =>
+                            void work(async () => {
+                              if (
+                                drafts?.pages.has("page:" + n._id) ||
+                                (n.date && drafts?.pages.has(n.pageType + ":" + n.date))
+                              ) {
+                                say("Save the draft on that page first.");
+                                return;
+                              }
+                              const { entry } = await request("move", {
+                                id: n._id,
+                                title: n.title,
+                                body: n.body,
+                                day,
+                              });
+                              list((old) => [entry, ...old]);
+                              offer([]);
+                              view(entry.day.slice(0, 7));
+                              say("Moved to Private.");
+                            })
+                          }
+                        >
+                          Make private · {n.title}
+                        </Button>
+                      ))}
+                    </details>
+                    <Field
+                      label="Log month"
+                      type="month"
+                      value={month}
+                      onChange={(e) => view(e.target.value)}
+                    />
+                    <details>
+                      <summary className="min-h-11">Compare months</summary>
+                      <Field
+                        label="Compare with"
+                        type="month"
+                        value={other}
+                        onChange={(e) => compare(e.target.value)}
+                      />
+                      {summary(month)}
+                      {summary(other)}
+                    </details>
+                    <h2>Pages and this month’s log</h2>
+                    {!visible.length && <p>No entries here yet.</p>}
+                    {visible.map((e) => (
+                      <div key={e.id} className="grid gap-2">
+                        <Button
+                          className="h-auto whitespace-normal"
+                          onClick={() => {
+                            set(e);
+                            say("");
+                          }}
+                        >
+                          {e.day} · {e.title || e.tags || e.body.slice(0, 40) || e.kind}
+                          {e.score !== null && " · " + e.score}
+                        </Button>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={chosen.includes(e.id)}
+                            onChange={(ev) =>
+                              choose(
+                                ev.target.checked
+                                  ? [...chosen, e.id]
+                                  : chosen.filter((id) => id !== e.id)
+                              )
+                            }
+                          />{" "}
+                          Include in download
+                        </label>
+                      </div>
+                    ))}
+                    {!!chosen.length && (
+                      <Button
+                        onClick={() => download(entries.filter((e) => chosen.includes(e.id)))}
+                      >
+                        Download selected ({chosen.length})
+                      </Button>
+                    )}
+                    <Field
+                      type="time"
+                      label="Remind me once"
+                      value={time}
+                      onChange={(e) => schedule(e.target.value)}
+                    />
+                    {time && (
+                      <Button
+                        onClick={() =>
+                          void work(async () => {
+                            const next = new Date();
+                            const [h, m] = time.split(":").map(Number);
+                            next.setHours(h, m, 0, 0);
+                            if (+next <= Date.now()) next.setDate(next.getDate() + 1);
+                            await request("remind", { due: +next });
+                            say("Reminder set. Quiet hours and message limits apply.");
+                          })
+                        }
+                      >
+                        Set reminder
+                      </Button>
+                    )}
+                  </>
+                )}
+              </fieldset>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
   );
 }

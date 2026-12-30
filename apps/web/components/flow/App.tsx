@@ -28,6 +28,7 @@ import { watchTyped } from "@/lib/self/draft";
 import { holdDrafts, letGo } from "@/lib/self/morning";
 import { operations, type Undo } from "@/lib/insforge/flow/operations";
 import { Onboarding } from "./Auth";
+import { clearPrivateDraft, hasPrivateDraft, restorePrivateDraft } from "./Life";
 import { Drafts, openDrafts } from "./Pages";
 import { Content } from "./registry";
 import { betaRoute, isAuth, resolve, routes, type Screen } from "./routes";
@@ -52,7 +53,7 @@ type Props = {
 };
 type Snapshot = Pick<View, "rows" | "queue" | "connection"> & { path: string };
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
-  if (drafts.focus || drafts.capture) return true;
+  if (drafts.focus || drafts.capture || hasPrivateDraft(drafts)) return true;
   return [...drafts.pages.keys()].some((key) => !key.startsWith("tempo:coach:"));
 }
 
@@ -63,7 +64,14 @@ export function Workspace(props: Props) {
 function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const { client } = session;
   // This workspace is keyed by account. Drafts never leave the session.
-  const [drafts] = useState(() => holdDrafts(mock ? "practice" : session.account.user.id, () => openDrafts(mock ? null : session.account.user.id)));
+  const [drafts] = useState(() => {
+    const owner = session.account.user.id;
+    return holdDrafts(mock ? "practice" : owner, () => {
+      const current = openDrafts(mock ? null : owner);
+      if (!mock) restorePrivateDraft(current, owner);
+      return current;
+    });
+  });
   useEffect(watchTyped, []);
   const leave = () => {
     if (hasUnsavedChanges(drafts) &&
@@ -71,6 +79,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     stopRef.current?.();
     // Keep the first account’s theme for the next sign-in if this device had no choice.
     if (!mock && !readDisplay().theme) saveDisplay({ theme: display.theme });
+    clearPrivateDraft(drafts);
     drafts.clear();
     letGo();
     exit();
