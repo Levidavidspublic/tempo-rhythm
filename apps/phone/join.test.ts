@@ -410,6 +410,14 @@ function reminderPhone() {
 	}
 	return {
 		start,
+		alarms: (owner: string) =>
+			forOwner(
+				owner,
+				device,
+				() => "one",
+				async () => true,
+				reminderLifecycle(device, store, () => clearDevice(device)).forget,
+			),
 		rows,
 		storage,
 		refuse: (value: boolean) => {
@@ -495,4 +503,37 @@ test("retrying a refused sign-out protects a later owner's new check-in", async 
 	await phone.start("second").resume();
 	expect([...phone.rows]).toEqual([["tempo.second.two", later]]);
 	expect(phone.storage("first").read()).toEqual({ owner: "first" });
+});
+
+test("a saved check-in carrying another owner’s prefix cannot be restored", async () => {
+	const phone = reminderPhone();
+	phone.storage("first").patch({
+		checkins: [
+			{ id: "tempo.other.one", at: later },
+			{ id: "tempo.first.two", at: later },
+		],
+	});
+	await phone.start("first").resume();
+	expect([...phone.rows]).toEqual([["tempo.first.two", later]]);
+});
+
+test("manually deleting a check-in during a cleanup retry removes its saved copy too", async () => {
+	const phone = reminderPhone();
+	phone.rows.set("tempo.first.one", later);
+	phone.rows.set("tempo.first.two", later);
+	phone.refuse(true);
+	const expired = phone.start("first", {
+		async resume() {
+			return null;
+		},
+	});
+	await expired.resume();
+	const returned = phone.start("first");
+	await returned.resume();
+	expect(returned.state().reminderWarning).toContain("couldn’t clear");
+	phone.refuse(false);
+	await phone.alarms("first").cancel("tempo.first.one");
+	expect(phone.rows.size).toBe(0);
+	await phone.start("first").resume();
+	expect([...phone.rows]).toEqual([["tempo.first.two", later]]);
 });

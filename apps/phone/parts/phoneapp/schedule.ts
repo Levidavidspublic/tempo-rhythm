@@ -12,9 +12,15 @@ export function forOwner(
 	device: Scheduler | null,
 	uuid: () => string,
 	allow: () => Promise<boolean>,
+	forget?: (owner: string, id: string) => void,
 ) {
 	const prefix = "tempo." + owner + ".";
 	const taskPrefix = prefix + "task.";
+	async function cancel(id: string) {
+		if (!device || !id.startsWith(prefix)) throw Error();
+		await device.cancel(id);
+		forget?.(owner, id);
+	}
 	return {
 		async clear() {
 			if (!device) return;
@@ -63,12 +69,9 @@ export function forOwner(
 				throw Error();
 			const id = prefix + uuid();
 			await device.schedule(id, at);
-			return () => device.cancel(id);
+			return () => cancel(id);
 		},
-		cancel(id: string) {
-			if (!device || !id.startsWith(prefix)) throw Error();
-			return device.cancel(id);
-		},
+		cancel,
 		supported: !!device,
 	};
 }

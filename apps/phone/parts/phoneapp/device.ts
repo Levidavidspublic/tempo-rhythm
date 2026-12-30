@@ -14,14 +14,21 @@ export const uuid = () => device?.uuid() ?? crypto.randomUUID();
 export const listen =
 	Platform.OS === "android" && device ? () => device.listen() : undefined;
 export function reminders(owner: string) {
-	return forOwner(owner, device, uuid, async () => {
-		if (Platform.OS !== "android" || Number(Platform.Version) < 33) return true;
-		return (
-			(await PermissionsAndroid.request(
-				PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-			)) === "granted"
-		);
-	});
+	return forOwner(
+		owner,
+		device,
+		uuid,
+		async () => {
+			if (Platform.OS !== "android" || Number(Platform.Version) < 33)
+				return true;
+			return (
+				(await PermissionsAndroid.request(
+					PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+				)) === "granted"
+			);
+		},
+		clearReminders.forget,
+	);
 }
 
 export const clearReminders = reminderLifecycle(device, writingStore, () =>

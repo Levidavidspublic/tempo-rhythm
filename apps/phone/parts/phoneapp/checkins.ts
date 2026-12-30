@@ -39,6 +39,11 @@ export function reminderLifecycle(
 		store.set(cleanup, "");
 	}
 	return Object.assign(leave, {
+		forget(owner: string, id: string) {
+			const saved = drafts(store, owner);
+			const rows: Alarm[] | undefined = saved.read().checkins;
+			if (rows) saved.patch({ checkins: rows.filter((row) => row.id !== id) });
+		},
 		async retry() {
 			if (!device) return;
 			const pending = store.get(cleanup);
