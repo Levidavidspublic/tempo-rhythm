@@ -65,7 +65,7 @@ test("offline send, restart, account change, lost acknowledgement and confirmed 
   expect(first.submit("local words").locked).toBe(true);
   await new Promise((resolve) => setImmediate(resolve));
   const second = restart();
-  expect(second.state().text).toBe("local words");
+  expect(second.state().text).toBe("");
   online = true;
   who = "two";
   await second.sync();
@@ -102,6 +102,9 @@ test("cold offline, permanent refusal and confirmed recovery have distinct state
   expect(service.state().text).toBe("cold words");
   online = true;
   await service.sync();
+  expect(service.state().text).toBe("");
+  service.answer(service.state().offer!, true);
+  expect(service.state().text).toBe("cold words");
   const send = ses.fetch;
   try {
     for (const code of [400, 404, 413]) {
@@ -147,6 +150,10 @@ test("a second offline note and an unfinished edit survive earlier receipts", as
   online = confirm = true;
   await restarted.sync();
   await restarted.sync();
+  expect(restarted.state().text).toBe("");
+  restarted.answer(restarted.state().offer!, true);
+  await restarted.sync();
+  restarted.answer(restarted.state().offer!, true);
   expect(restarted.state().text).toBe("unfinished");
   expect([...saved.values()].slice(-2)).toEqual(["first", "second"]);
 });
@@ -178,6 +185,8 @@ test("revalidation holds delivery and retires the editor for a different account
   expect(service.state().text).toBe("");
   who = "previous";
   await service.sync();
+  expect(service.state().text).toBe("unfinished words");
+  service.answer(service.state().offer!, true);
   expect(service.state().text).toBe("unfinished words\n\nheld while checking");
 });
 
@@ -427,4 +436,74 @@ test("a sign-in redirect or an ended session asks the shell to open sign-in", as
   } finally {
     ses.fetch = send;
   }
+});
+
+test("two people keep separate signed-out and expired captures across restarts", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "people-"));
+  const start = () => captureService(profile, () => server, () => {}, () => {});
+  const a = start();
+  online = confirm = true;
+  who = "";
+  await a.sync();
+  a.edit("first person's draft");
+  const old = a.state().version;
+  who = "second";
+  await a.sync();
+  expect(a.state().text).toBe("");
+  expect(a.edit("late edit", old)).toBe(false);
+  expect(a.state().offer).toBeTruthy();
+  a.answer(a.state().offer!, false);
+  await a.sync();
+  expect(a.state().offer).toBeUndefined();
+  online = false;
+  a.pause();
+  await a.sync();
+  expect(a.state().text).toBe("");
+  a.submit("second person's note");
+  const b = start();
+  expect(b.state().text).toBe("");
+  online = true;
+  who = "first";
+  const count = arrivals.length;
+  await b.sync();
+  expect(arrivals).toHaveLength(count);
+  expect(b.state().text).toBe("");
+  b.answer(b.state().offer!, true);
+  expect(b.state().text).toBe("first person's draft");
+  expect(b.state().offer).toBeUndefined();
+  await b.sync();
+  expect(arrivals).toHaveLength(count);
+  who = "second";
+  await b.sync();
+  expect(b.state().text).toBe("");
+  b.answer(b.state().offer!, true);
+  await b.sync();
+  expect(arrivals).toHaveLength(count + 1);
+  expect(saved.get(arrivals.at(-1)!)).toBe("second person's note");
+  who = "first";
+  await b.sync();
+  expect(b.state().text).toBe("first person's draft");
+});
+
+test("an input in flight at renewal is recoverable only by the old editor's account", async () => {
+  const { captureService } = await import("../core/capture");
+  const service = captureService(mkdtempSync(join(root, "race-")), () => server, () => {}, () => {});
+  online = true;
+  who = "first";
+  await service.sync();
+  const version = service.state().version;
+  who = "second";
+  await service.sync();
+  expect(service.persist("last word", version)).toBe(true);
+  expect(service.state().text).toBe("");
+  expect(service.state().offer).toBeUndefined();
+  service.edit("new account");
+  who = "first";
+  await service.sync();
+  service.answer(service.state().offer!, true);
+  expect(service.state().text).toBe("last word");
+  who = "second";
+  await service.sync();
+  expect(service.state().text).toBe("new account");
 });

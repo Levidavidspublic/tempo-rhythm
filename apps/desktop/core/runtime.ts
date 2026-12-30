@@ -56,7 +56,7 @@ function fromBrowserWindow(window: BrowserWindow): ShellWindow {
     }) as ShellWindow["on"],
   };
 }
-export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER): Promise<void> {
+export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, allowChange = false): Promise<void> {
   if (started) return;
   started = true;
   protocol.registerSchemesAsPrivileged([
@@ -91,7 +91,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   await app.whenReady();
   const dir = app.getPath("userData"),
     store = readStore(dir);
-  store.serverUrl ??= site;
+  store.serverUrl = allowChange ? store.serverUrl ?? site : site;
   let previousServer: string | null = null;
   const save = () => writeStore(dir, { ...store, serverUrl: store.serverUrl ?? previousServer });
   save();
@@ -111,6 +111,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   let probing = false;
   let generation = 0;
   const ses = session.defaultSession;
+  let prompted: string | undefined;
   const notes = captureService(
     dir,
     origin,
@@ -119,9 +120,16 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       capture = undefined;
     },
     () => {
-      capture?.webContents.send("tempo:state", notes.state());
+      const state = notes.state();
+      if (!capture && state.offer && state.offer !== prompted && !quitting) showCapture(true);
+      prompted = state.offer;
+      capture?.webContents.send("tempo:state", state);
     },
-    () => showSignIn()
+    () => {
+      clearNotifications();
+      showSignIn();
+    },
+    clearNotifications
   );
   const prefs = {
     preload: join(__dirname, "preload.js"),
@@ -232,7 +240,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       load(local("start"));
       return;
     }
-    const url = joinServerPath(new URL(server), path ?? "/");
+    const url = joinServerPath(new URL(server), path ?? "/today");
     path = null;
     load(url);
   }
@@ -257,6 +265,9 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     }
   }
   function quickCapture() {
+    showCapture(false);
+  }
+  function showCapture(confirmed: boolean) {
     if (!origin()) {
       openWindow();
       return;
@@ -272,13 +283,14 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
         autoHideMenuBar: true,
         webPreferences: prefs,
       });
+      if (!confirmed) notes.open();
       capture = window;
       guard(window, false);
       window.on("closed", () => {
         if (capture === window) capture = undefined;
       });
       void window.loadURL(local("capture")).catch(() => {});
-      void notes.sync();
+      if (!confirmed) void notes.sync();
     }
     capture.show();
     capture.focus();
@@ -287,9 +299,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   function clearNotifications() {
     for (const notification of notifications) notification.close();
     notifications.clear();
+    shownNotes.clear();
+    if (win && !win.isDestroyed()) win.webContents.send("tempo:clear-reminders");
     app.setBadgeCount(0);
   }
   function changeServer() {
+    if (!allowChange) return;
     if (!canLeave()) return;
     generation++;
     clearNotifications();
@@ -328,7 +343,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     return url === event.sender.getURL() && (page ? url === local(page) : allowed(url));
   }
   const shownNotes = new Set<string>();
-  ipcMain.handle("tempo:notify", (event, title, body) => {
+  ipcMain.handle("tempo:notify", (event, title, body, id) => {
     if (
       !from(event, win) ||
       typeof title !== "string" ||
@@ -338,7 +353,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
       return false;
     // A reminder is for when the window is not in front, and only once.
     if (win.isFocused() && win.isVisible() && !win.isMinimized()) return false;
-    const key = `${title}\n${body}`;
+    const key = typeof id === "string" && id ? `reminder:${id}` : `${title}\n${body}`;
     if (shownNotes.has(key)) return false;
     shownNotes.add(key);
     // Linux notice servers can dismiss a body click without a click event. The Open task button still reaches the shell.
@@ -351,7 +366,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     notification.once("close", () => notifications.delete(notification));
     const openFromNotice = () => {
       openWindow();
-      if (!win.isDestroyed()) win.webContents.send("tempo:open-reminder", body.slice(0, 500));
+      if (!win.isDestroyed() && shownNotes.has(key)) {
+        if (id && !canLeave()) return;
+        win.webContents.send("tempo:open-reminder", id ? { id } : body.slice(0, 500));
+      }
     };
     notification.once("click", openFromNotice);
     notification.once("action", openFromNotice);
@@ -370,18 +388,24 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
   ipcMain.handle("tempo:dirty", (event) => {
     if (from(event, win)) dirty = true;
   });
-  ipcMain.handle("tempo:edit", (event, text) => {
+  ipcMain.handle("tempo:edit", (event, text, version) => {
     if (!from(event, capture, "capture") || typeof text !== "string") return false;
-    return notes.edit(text)
+    return typeof version === "number" && notes.persist(text, version)
       ? "Draft saved on this device."
       : "Could not save. Keep this window open.";
   });
   let error = "";
-  ipcMain.handle("tempo:local", (event, action, value) => {
+  ipcMain.handle("tempo:local", (event, action, value, version) => {
     if (typeof value !== "string") return false;
     if (from(event, capture, "capture")) {
       if (action === "read") return notes.state();
-      if (action === "send") return notes.submit(value);
+      if (version !== notes.state().version) return notes.state();
+      if (action === "yes" || action === "decline") {
+        const state = notes.answer(value, action === "yes");
+        if (action === "yes") void notes.sync();
+        return state;
+      }
+      if (action === "send") return { version, ...notes.submit(value) };
       if (action === "another") return notes.another();
     }
     if (action === "shortcut" && from(event, win, "shortcut")) {
@@ -552,6 +576,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     openWindow,
     quickCapture,
     changeServer,
+    allowChangeServer: allowChange,
     async showAbout() {
       const server = origin();
       let version = "unavailable";
@@ -575,6 +600,15 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER):
     quit: () => app.quit(),
   };
   platform.buildMenu(actions);
+  if (!allowChange) {
+    const menu = Menu.getApplicationMenu();
+    for (const group of menu?.items ?? []) {
+      for (const item of group.submenu?.items ?? []) {
+        if (item.label === "Change server") item.visible = false;
+      }
+    }
+    if (menu) Menu.setApplicationMenu(menu);
+  }
   tray = new Tray(platform.trayIcon);
   tray.setToolTip("Tempo Flow");
   tray.setContextMenu(

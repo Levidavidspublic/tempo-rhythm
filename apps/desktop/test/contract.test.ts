@@ -37,7 +37,7 @@ describe("section 3 names", () => {
 		expect(text).not.toContain("ipcRenderer.send");
 	});
 
-	test("preload watches reminders without a web call", () => {
+	test("preload watches reminders without a page bridge call", () => {
 		const text = readFileSync(join(root, "core/preload.ts"), "utf8");
 		expect(text).toContain("A reminder is waiting");
 		expect(text).toContain("Do now");
@@ -45,9 +45,8 @@ describe("section 3 names", () => {
 		expect(text).toContain("tempo:open-reminder");
 		expect(text).toContain("tempo:notify");
 		expect(text).toContain("tempo:window-away");
-		const reminders = readFileSync(join(root, "core/reminders.ts"), "utf8");
-		expect(reminders).toContain("Task reminder");
-		expect(reminders).toContain("Open task");
+		expect(text).toContain("Task reminder");
+		expect(text).toContain("Open task");
 		const runtime = readFileSync(join(root, "core/runtime.ts"), "utf8");
 		expect(runtime).toContain("tempo:window-away");
 	});

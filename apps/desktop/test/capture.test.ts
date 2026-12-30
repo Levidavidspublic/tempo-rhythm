@@ -70,3 +70,29 @@ test("a background refusal cannot replace or be overwritten by a newer edit", ()
   drafts.confirm(owner, third.id, { saved: true, noteId: third.id });
   expect(drafts.read(owner)).toMatchObject({ text: "first", pending: false, refused: true });
 });
+
+test("each held box has one editor and one eligible account across restarts", () => {
+  const dir = notesDir();
+  const first = new Drafts(dir, codec);
+  const a = {server, user: "a"};
+  const b = {server, user: "b"};
+  const boxA = {server, user: "", box: "1", heldFor: a.user};
+  const boxB = {server, user: "", box: "2", heldFor: b.user};
+  first.edit(boxA, "unfinished");
+  expect(first.read(boxB)).toBeNull();
+  first.edit(boxB, "ready");
+  const note = first.queue(boxB);
+  const reopened = new Drafts(dir, codec);
+  expect(reopened.read(boxA)?.text).toBe("unfinished");
+  expect(reopened.read({server, user: ""})).toBeNull();
+  expect(reopened.pending(a)).toBeUndefined();
+  expect(reopened.pending(b)).toBeUndefined();
+  reopened.answer(a, note.id, true);
+  expect(reopened.pending(a)).toBeUndefined();
+  expect(reopened.offer(b)).toBe(note.id);
+  reopened.answer(b, note.id, true);
+  expect(reopened.pending(b)).toMatchObject({id: note.id, text: "ready"});
+  expect(reopened.confirm(a, note.id, {saved:true, noteId:note.id})).toBe(false);
+  expect(reopened.pending(b)?.text).toBe("ready");
+  expect(reopened.read(boxA)?.text).toBe("unfinished");
+});

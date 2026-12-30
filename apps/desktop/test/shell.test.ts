@@ -26,13 +26,14 @@ const connection: boolean[] = [];
 const openedReminders: string[] = [];
 const notesShown: Array<EventEmitter & { show: () => void; close: () => void }> = [];
 class Win extends EventEmitter {
+  popup = (_details: {url: string}) => ({action: "unset"});
   url = "";
   webContents = Object.assign(new EventEmitter(), {
     id: windows.length + 1,
     mainFrame: { url: "" },
     getURL: () => this.url,
     isLoadingMainFrame: () => false,
-    setWindowOpenHandler: noop,
+    setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
     send: (name: string, offline: boolean | string) => {
       if (name === "tempo:connection") connection.push(offline as boolean);
       if (name === "tempo:open-reminder") openedReminders.push(String(offline));
@@ -194,13 +195,21 @@ beforeAll(async () => {
       buildMenu: (a) => {
         actions = a;
       },
-    });
+    }, undefined, true);
   } finally {
     globalThis.setInterval = timer;
   }
   await new Promise((resolve) => setImmediate(resolve));
   windows[0]!.webContents.emit("did-finish-load");
   await settle();
+});
+test("the shipped window isolates the page and denies popups", () => {
+  const main = windows[0]!;
+  expect(main.url).toBe(`${server}/today`);
+  expect(main.options).toMatchObject({ webPreferences: {
+    nodeIntegration: false, sandbox: true, contextIsolation: true, webSecurity: true
+  } });
+  expect(main.popup({url: "about:blank"})).toEqual({action:"deny"});
 });
 test("only one notification for a due reminder when the main window loses focus", () => {
   const main = windows[0]!;
@@ -258,7 +267,7 @@ test("reopening offline capture preserves the editor", async () => {
   const event = (w: Win) => ({ sender: w.webContents, senderFrame: w.webContents.mainFrame });
   const local = handlers.get("tempo:local");
   expect(local(event(capture), "read", "").locked).toBe(false);
-  expect(handlers.get("tempo:edit")(event(capture), words)).toContain("saved");
+  expect(handlers.get("tempo:edit")(event(capture), words, local(event(capture), "read", "").version)).toContain("saved");
   expect(local(event(capture), "read", "").text).toBe(words);
   const permit = (mediaTypes: string[]) =>
     new Promise((resolve) =>
@@ -281,22 +290,22 @@ test("reopening offline capture preserves the editor", async () => {
   online = true;
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(main.url).toBe(`${server}/`);
+  expect(main.url).toBe(`${server}/today`);
   menu.find((item) => item.label === "Quick capture shortcut")!.click();
   expect(local(event(main), "shortcut", "")).toBe(true);
   expect(readStore(dir).shortcut).toBeNull();
   actions.changeServer();
   expect(readStore(dir).serverUrl).toBe(server);
   expect(local(event(main), "cancel", "")).toBe(true);
-  expect(main.url).toBe(`${server}/`);
+  expect(main.url).toBe(`${server}/today`);
   actions.changeServer();
   const next = "http://localhost:3171";
   expect(local(event(main), "choose", next)).toBe(true);
-  main.webContents.emit("did-navigate", {}, `${next}/`, 503);
+  main.webContents.emit("did-navigate", {}, `${next}/today`, 503);
   expect(main.url).toBe("tempo-shell://offline/");
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(main.url).toBe(`${next}/`);
+  expect(main.url).toBe(`${next}/today`);
   let stopped = false;
   main.webContents.emit(
     "will-redirect",
@@ -314,7 +323,7 @@ test("reopening offline capture preserves the editor", async () => {
   online = false;
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(main.url).toBe(`${next}/`);
+  expect(main.url).toBe(`${next}/today`);
   online = true;
   await ticks[0]!();
   await new Promise((resolve) => setImmediate(resolve));
@@ -364,7 +373,7 @@ test("same-user renewal preserves the capture window and draft", async () => {
   await settle();
   const window = windows.at(-1)!;
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
-  expect(handlers.get("tempo:edit")(event, "still typing")).toContain("saved");
+  expect(handlers.get("tempo:edit")(event, "still typing", handlers.get("tempo:local")(event, "read", "").version)).toContain("saved");
   ses.cookies.emit(
     "changed",
     {},
@@ -421,4 +430,15 @@ test("confirmed sign-out closes capture and clears the selected origin", async (
   completed({ url: `${origin}/api/auth/insforge/sign-out`, method: "POST", statusCode: 204 });
   expect(capture.destroyed).toBe(true);
   expect(cleared).toBe(origin);
+});
+
+test("reminders with identical words each notify once by id", () => {
+  const main = windows[0]!;
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  main.focused = false;
+  const notify = (id: string) => handlers.get("tempo:notify")(event, "Tempo Flow", "Read", id);
+  expect(notify("a")).toBe(true);
+  expect(notify("a")).toBe(false);
+  expect(notify("b")).toBe(true);
+  main.focused = true;
 });

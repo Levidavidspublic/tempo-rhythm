@@ -80,6 +80,10 @@ export function capturePage(): string {
     "Quick capture",
     `<h1>Quick capture</h1>
     <p id="status" role="status">Checking your account…</p>
+    <div id="claim" hidden>Words typed before you signed in. Are they yours?
+      <button type="button" id="yes">Yes</button>
+      <button type="button" id="decline">Not mine</button>
+    </div>
     <form>
       <label for="text">Note</label>
       <textarea id="text" rows="5" autocomplete="off" spellcheck="false" disabled></textarea>

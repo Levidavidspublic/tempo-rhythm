@@ -4,7 +4,7 @@ The shell opens the web app. The web app does not call `window.tempoShell` yet.
 
 ## Reminder
 
-The shell watches the page for a due reminder. If this window is not in front, it shows that reminder as a desktop notification once. A normal browser does not run this watch.
+The shell checks the signed-in inbox for due reminders on every screen. If this window is not in front, it shows that reminder as a desktop notification once. A normal browser does not run this watch.
 
 When a reminder is due, the web app can also call:
 
@@ -36,7 +36,7 @@ Set **TEMPO_DESKTOP_SERVER** in the build environment to an HTTPS origin or an H
 loopback origin. Leave it unset for a release (`https://www.tempoflow.dev`).
 The build writes the public origin into `dist/core/site.json`. The installed app
 does not read the environment to choose a site. Each test origin gets its own
-profile. Change server still lets someone select a self-hosted server.
+profile. The address is fixed unless the build sets **TEMPO_DESKTOP_CHANGE_SERVER=1** to enable Change server.
 
 Use **Tempo → About Tempo Flow** (application menu on macOS) to see the desktop
 version, the current server's web build revision and the server address. The

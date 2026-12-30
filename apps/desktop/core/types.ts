@@ -2,6 +2,7 @@ export interface ShellActions {
 	openWindow(): void;
 	quickCapture(): void;
 	changeServer(): void;
+	allowChangeServer?: boolean;
 	showAbout(): void;
 	checkForUpdate(): void;
 	quit(): void;
