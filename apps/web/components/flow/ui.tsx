@@ -55,6 +55,10 @@ export type Device = {
   plainMode: boolean;
 };
 export type Answer = { answer: "now" | "snooze" | "notToday"; until: number | null };
+export function elapsed(timer: Timer, now: number) {
+  return Math.max(0, (timer.pausedAt ?? now) - timer.startedAt - timer.pausedMs);
+}
+
 export type View = ReturnType<typeof operations> & {
   failure?: FailureCode;
   /** The same as the Reload button beside the failure at the top of the page. */

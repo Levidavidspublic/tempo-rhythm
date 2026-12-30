@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { action, canGoOn, needsCheck, type Habit } from "@/lib/habits/model";
 import { uuid } from "@/lib/insforge/flow/contract";
-import { elapsed, type Timer } from "../flow/Life";
-import { Button, Field, To, useFlow } from "../flow/ui";
+import type { Timer } from "../flow/Life";
+import { Button, Field, To, elapsed, useFlow } from "../flow/ui";
 
 export type RecordAction = (op: string, habit: Habit, args?: Record<string, unknown>, after?: () => void) => void;
 
