@@ -58,7 +58,7 @@ No dates, clock times, blame or pressure.` },
       { role: "user", content: JSON.stringify(tasks.map(({ dueAt, dueOn, ...t }) => (dueOn ? t : { ...t, dueAt }))) },
     ],
   }, {
-    ledger: rpcLedger(db),
+    feature: "today", ledger: rpcLedger(db),
     deps: {
       env: process.env, fetch: (url, init) => fetch(url, init),
       sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),

@@ -1024,7 +1024,7 @@ export function liveChat(
 ): BriefChat {
   return (input: ChatInput) =>
     chatWithBudget(input, {
-      ledger: rpcLedger(db),
+      feature: "rooms", ledger: rpcLedger(db),
       deps: {
         env,
         fetch: (url, init) => fetch(url, init),

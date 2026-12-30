@@ -288,21 +288,20 @@ export function withFreshClock(
   provider: ProviderDeps,
   line: () => string | Promise<string>,
 ): ProviderDeps {
-  const send = provider.fetch;
   return {
     ...provider,
-    fetch: async (url, init) => {
-      if (!init?.body) return send(url, init);
+    prepare: async (init) => {
+      if (!init?.body) return init;
       try {
         const body = JSON.parse(String(init.body)) as { messages?: ChatMessage[] };
         if (Array.isArray(body.messages)) {
           body.messages = stampClock(body.messages, await line());
-          return send(url, { ...init, body: JSON.stringify(body) });
+          return { ...init, body: JSON.stringify(body) };
         }
       } catch {
         // A body that is not JSON is sent as it is.
       }
-      return send(url, init);
+      return init;
     },
   };
 }

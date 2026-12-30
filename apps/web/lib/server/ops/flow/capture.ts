@@ -522,7 +522,7 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
         ],
       },
       {
-        ledger: rpcLedger(db),
+        feature: "capture", ledger: rpcLedger(db),
         deps: {
           env: process.env,
           fetch: (url, init) => fetch(url, init),

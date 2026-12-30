@@ -382,6 +382,7 @@ export async function chatOp(
         messages: withSaveRule(input.messages, cards ? keepTaskLabel(text) : null),
       },
       {
+        ownOnly: pick.byok || a.ownOnly === true,
         ledger: deps.ledger ?? rpcLedger(deps.db),
         deps: provider,
       }

@@ -742,6 +742,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           op: "ask",
           text,
           model,
+          ...(models.some(m => m.id === model && m.byok) && { ownOnly: true }),
           intensity,
           history,
           chatId,
