@@ -98,7 +98,7 @@ test("switching accounts discards the previous workspace and ignores late restor
   console.log("PASS beta-flow.spec.ts: switching accounts discards the previous workspace and ignores late restores");
 });
 
-test("a save settling behind the access sheet releases the workspace once", async ({ page }) => {
+async function heldSave(page: import("@playwright/test").Page) {
   const bundle = execFileSync("bun", ["tests/e2e/beta-flow-bundle.ts"], {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
@@ -113,11 +113,43 @@ test("a save settling behind the access sheet releases the workspace once", asyn
   await name.blur();
   await page.waitForFunction("!!window.finishSave");
   await name.fill("Robin New");
+  return name;
+}
+
+test("a save settling behind the access sheet releases the workspace once", async ({ page }) => {
+  const name = await heldSave(page);
   await page.evaluate("window.locked=true;window.switchOwner()");
   await expect(name).toHaveCount(0);
   await page.evaluate("window.finishSave()");
   await page.evaluate("window.locked=false;window.switchOwner()");
   await expect(name).toHaveValue("Robin New");
   await expect(page.locator("fieldset[aria-busy]").filter({ has: name })).toHaveAttribute("aria-busy", "false", { timeout: 3000 });
-  expect(await page.evaluate("window.writes")).toBe(1);
+  expect(await page.evaluate("window.writes")).toEqual(["Robin"]);
 });
+
+for (const fails of [false, true]) {
+  for (const hidden of [true, false]) {
+    test(`queued edit when a save ${fails ? "fails" : "succeeds"} ${hidden ? "behind the sheet" : "after return"}`, async ({ page }) => {
+      const name = await heldSave(page);
+      const busy = page.locator("fieldset[aria-busy]").filter({ has: name });
+      await name.press("Tab");
+      await page.evaluate("window.locked=true;window.switchOwner()");
+      await expect(name).toHaveCount(0);
+      const settle = () => page.evaluate(`window.finishSave(${fails})`);
+      if (hidden) await settle();
+      expect(await page.evaluate("window.writes")).toEqual(["Robin"]);
+      await page.evaluate("window.locked=false;window.switchOwner()");
+      await expect(name).toHaveValue("Robin New");
+      if (!hidden) await settle();
+      if (fails) await expect(page.locator("#flow-error")).toContainText("Please retry", { timeout: 3000 });
+      await expect(busy).toHaveAttribute("aria-busy", "false");
+      const sent = fails ? ["Robin"] : ["Robin", "Robin New"];
+      expect(await page.evaluate("window.writes")).toEqual(sent);
+      await name.fill("Later");
+      await name.press("Tab");
+      await expect(busy).toHaveAttribute("aria-busy", "false");
+      expect(await page.evaluate("window.writes")).toEqual([...sent, "Later"]);
+      await expect(name).toHaveValue("Later");
+    });
+  }
+}

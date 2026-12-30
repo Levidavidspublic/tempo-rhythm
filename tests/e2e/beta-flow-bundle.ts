@@ -48,10 +48,14 @@ const result = await build({
           export function browserAdapter() {
             const a = session("Alice"), b = session("Bea");
             if (window.holdSave) {
-              window.writes = 0;
-              a.client.updateProfile = async () => {
-                window.writes++;
-                await new Promise(resolve => window.finishSave = resolve);
+              a.client.account = async () => a.account;
+              window.writes = [];
+              a.client.updateProfile = async (_, {name}) => {
+                window.writes.push(name);
+                if (window.writes.length === 1 && await new Promise(resolve => window.finishSave = resolve))
+                  throw Error();
+                a.account.profile = {...a.account.profile, name};
+                return a.account.profile;
               };
             }
             let calls = 0;
