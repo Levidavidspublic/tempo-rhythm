@@ -1,3 +1,6 @@
+import { useQuiet } from "@/lib/quiet-store";
+import { bands, workDay } from "@/lib/quiet";
+import { QuietTimes } from "./Quiet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MoodPick } from "@/components/today/MoodPick";
@@ -201,7 +204,12 @@ export async function refreshDay(uid: string, today: string, zone: string) {
 }
 
 export function useDay(date: string, hint?: { taskId: string; text: string }, editing = false, chosen?: () => void) {
-  const { mock, rows, run, day: today, cal, screen, uid } = useFlow();
+  const flow = useFlow();
+  const { mock, rows, run, cal, screen, uid } = flow;
+  const quiet = useQuiet(flow);
+  const instant = Date.now();
+  const today = screen === "today" ? date : workDay(cal, instant, quiet.settings.edge);
+  const muted = (!quiet.ready && !quiet.error) || bands(quiet.settings.rules, instant, instant+1, "Suggestions").length > 0;
   const zone = cal.timeZone;
   const [state, set] = useState<DayState>();
   const [list, setList] = useState<Proposal[]>([]);
@@ -219,7 +227,9 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
   // Only the Accept reply carries the refusal text. A list can omit the card or still show it pending.
   const [refusals, setRefusals] = useState<Proposal[]>([]);
   const refused = refusals.filter(p => p.from.id === "today:" + date);
-  const remaining = list.filter(p => !refused.some(r => r.id === p.id));
+  const remaining = list.filter(p => !refused.some(r => r.id === p.id) &&
+    (drafts.has(p.id) || p.status !== "pending" || (!muted && !bands(quiet.settings.rules,
+      Number(p.payload.startsAtMs), Number(p.payload.endsAtMs), undefined, true).length)));
   const { cards, pending, canSuggest } = suggestionState(remaining, drafts, now);
   const [full, noSpace] = useState(false);
   const [error, failed] = useState(false);
@@ -322,7 +332,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
           less
         </small>
       )}
-      {canSuggest && (
+      {canSuggest && !muted && (
         <Button
           className={screen === "today" ? undefined : "primary"}
           onClick={() =>
@@ -354,6 +364,7 @@ export function useDay(date: string, hint?: { taskId: string; text: string }, ed
         onStep={onStep}
       >
         {first}
+        {screen === "today" && small && <QuietTimes />}
       </SmallSteps>
     );
   return {

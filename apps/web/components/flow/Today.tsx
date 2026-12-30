@@ -1,5 +1,7 @@
 import { Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { workDay } from "@/lib/quiet";
+import { useQuiet } from "@/lib/quiet-store";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { coachWord } from "@/components/today/coach-word";
@@ -21,7 +23,7 @@ import { HabitStrip } from "./Life";
 import { BlockEditor, DayShape, savedStep, useDay } from "./Plan";
 import { Reminders } from "./Reach";
 import { QuickAdd } from "./Tasks";
-import { Button, Links, levels, To, useFlow } from "./ui";
+import { Button, Context, Links, levels, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
 type Step = Pick<StuckStep, "firstStep" | "minutes">;
@@ -142,6 +144,25 @@ function CoachSays({ children, resting }: { children: string; resting: boolean }
 let shownFull = "";
 
 export function Today() {
+  const flow = useFlow();
+  const { settings } = useQuiet(flow);
+  const day = settings.edge === "00:00" ? flow.day : workDay(flow.cal, Date.now(), settings.edge);
+
+  // PageTitle lives outside the screen provider, beside the mood portal.
+  // Keep its visible date and machine-readable date together before paint.
+  useLayoutEffect(() => {
+    const title = document.querySelector<HTMLTimeElement>(".page-head time.display");
+    if (!title || title.dateTime === day) return;
+    title.dateTime = day;
+    title.textContent = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "UTC", weekday: "long", day: "numeric", month: "long",
+    }).format(new Date(day));
+  });
+
+  return <Context.Provider value={{ ...flow, day }}><TodayContent /></Context.Provider>;
+}
+
+function TodayContent() {
   const { rows, day, cal, run, mock, focus, uid, go, client } = useFlow();
   const dates = words(cal.timeZone);
   const [opened] = useState(Date.now);
