@@ -1,3 +1,4 @@
+import "./areas/connected-accounts.css";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Field } from "./ui";
 
