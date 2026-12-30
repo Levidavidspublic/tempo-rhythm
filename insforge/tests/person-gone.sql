@@ -135,6 +135,8 @@ begin
       values(u,'Fixture',repeat(md5(u::text),2),'tmcp_abc',1,1);
     insert into public.connections(user_id,provider,status,mcp_url,issuer,client_row_id,connected_at,created_at,updated_at)
       values(u,'executor','connected','https://app.invalid/mcp','https://app.invalid',client,1,1,1) returning id into conn;
+    insert into public.tempo_account_grants(user_id,id,access_token_cipher)
+      values(u,gen_random_uuid(),'management-'||u);
     insert into public.connection_secrets(user_id,connection_id,access_token_cipher,key_version,created_at,updated_at)
       values(u,conn,'fixture-'||u,1,1,1);
     insert into public.connection_limits(user_id,created_at,updated_at) values(u,1,1);
@@ -196,6 +198,20 @@ begin
       values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
     insert into public.first_words(user_id,version) values(u,'v1');
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Today","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
+    insert into public.session_handoff(lookup,owner_id,sealed)
+      values(repeat(md5(u::text),2),u,repeat('x',40));
+    insert into public.coach_receipts(user_id,push_at) values(u,1);
+    insert into public.agent_links(user_id,digest,program,rights,expires)
+      values(u,u::text,'Fixture','{read}',now()+interval '1 hour');
+    insert into public.agent_letters(link,kind,words)
+      select id,'send','Fixture' from public.agent_links where user_id=u;
+    if to_regclass('public.retired_agent_links') is not null then
+      insert into public.retired_agent_links select * from public.agent_links where user_id=u;
+      insert into public.retired_agent_letters select l.* from public.agent_letters l
+        join public.agent_links a on l.link=a.id where a.user_id=u;
+    end if;
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;
     insert into public.self_words(user_id,meaning,created_at) values(u,'Be kind',1);
     insert into public.self_items(import_id,user_id,kind,ref)
@@ -213,7 +229,7 @@ begin
         'rooms','room_agents','room_messages','room_rules','room_briefs','room_approvals',
         'ai_keys','ai_usage','connect_jobs','connect_skills','flow_proposals','today_fresh',
         'outreach_settings','coach_outreach','push_subscriptions','harness_runs','harness_steps',
-        'habit_entries','page_tasks']::name[] loop
+        'habit_entries','page_tasks','tempo_account_grants']::name[] loop
       for aside in select oid::regclass as relation,oid from pg_class where relnamespace='public'::regnamespace and relkind='r'
           and relname ~ ('^_to_delete_'||live||'(_[0-9]+)?$') loop
         select string_agg(quote_ident(a.attname),',') into cols from pg_attribute a
@@ -264,6 +280,13 @@ begin
   if queued is not null then
     assert (select jsonb_agg(to_jsonb(r) order by id) from public.executor_retired_undo r)=queued;
   else
+    -- Management access is independent of the MCP token below.
+    select * into strict retired from public.executor_retired
+      where user_id=gone and sealed='management-'||gone;
+    assert retired.tries=0 and retired.created_at>=now() and retired.next_try>=retired.created_at;
+    assert (select access_token_cipher='management-'||kept from public.tempo_account_grants where user_id=kept);
+    perform public.executor_cleanup('finish',jsonb_build_object('ids',jsonb_build_array(retired.id)));
+
     -- Exactly one new row, with only the original seal, owner and queue bookkeeping.
     select * into strict retired from public.executor_retired where user_id=gone;
     assert retired.sealed='fixture-'||gone and retired.tries=0 and retired.created_at>=now()
