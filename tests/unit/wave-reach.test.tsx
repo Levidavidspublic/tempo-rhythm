@@ -199,6 +199,7 @@ describe("the tick", () => {
     expect(told).toEqual([target.id, other.id]);
     expect(calls).toEqual([
       { u: SERVER, op: "tick", a: { now: 1234 } },
+      { kind: "push", ref: target.id },
       { u: SERVER, op: "gone", a: { ids: [other.id] } },
     ]);
   });

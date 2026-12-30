@@ -174,7 +174,7 @@ export function CoachThread({
     return () => phone.removeEventListener("change", resize);
   }, []);
   const inThread = compact && failed && !panel;
-  const retryable = !["budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
+  const retryable = !["setup", "budget", "bad_input", "bad_model", "first_words"].includes(failureCode);
   const feedback = (
     <>
       {phase && <output aria-live="polite">{phase}</output>}
@@ -191,7 +191,13 @@ export function CoachThread({
           )}
         </div>
       )}
-      {failed && panel !== "step" && <div className="line"><HelpDoor failure /></div>}
+      {failed && panel !== "step" && (
+        <div className="line">
+          <HelpDoor failure />
+          <Button onClick={() => show("step")}>I’m stuck</Button>
+          <Button onClick={() => show("ground")}>Grounding exercise</Button>
+        </div>
+      )}
     </>
   );
   return (
