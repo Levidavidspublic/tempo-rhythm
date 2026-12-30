@@ -144,6 +144,21 @@ begin
       resource,redirect_uri,client_row_id,return_to,expires_at,created_at,updated_at)
       values(u,'executor',repeat(md5(u::text),2),'fixture',1,'https://app.invalid',
         'https://app.invalid/mcp','https://app.invalid/callback',client,'settings',10,1,1);
+    if to_regclass('public.offline_receipts') is not null then
+      insert into public.offline_receipts(user_id,token) values(u,gen_random_uuid());
+    end if;
+    if to_regclass('public.private_journal') is not null then
+      insert into public.private_journal(user_id,kind,day,words) values(u,'day',current_date,'{}');
+    end if;
+    if to_regclass('public.part_controls') is not null then
+      insert into public.part_controls(user_id) values(u);
+    end if;
+    if to_regclass('public.part_roadmap') is not null then
+      insert into public.part_roadmap(user_id,kind,content) values(u,'path','{}');
+    end if;
+    if to_regclass('public.repeat_slots') is not null then
+      insert into public.repeat_slots(user_id,task_id) values(u,task);
+    end if;
     insert into public.day_plans(user_id,local_date,status,created_at,updated_at) values(u,current_date,'draft',1,1);
     insert into public.time_blocks(user_id,local_date,title,start_minute,duration_minutes,starts_at_ms,ends_at_ms,
       kind,status,source,created_at,updated_at) values(u,current_date,'Block',0,5,0,300000,'focus','planned','user',1,1);
@@ -196,6 +211,43 @@ begin
       values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
     insert into public.first_words(user_id,version) values(u,'v1');
+    -- Every set also ships separately. Seed both people for each installed kit.
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Day","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
+    if to_regclass('public.part_calendars') is not null then
+      insert into public.part_calendars(user_id,settings) values(u,'{}');
+      insert into public.search_keeps(user_id,words) values(u,'Sample');
+      insert into public.search_recent(user_id,terms) values(u,'{sample}');
+      insert into public.message_links(user_id,channel) values(u,'mail');
+      insert into public.message_items(user_id,channel,event,body) values(u,'mail',u::text,'Sample');
+      insert into public.mind_maps(user_id) values(u);
+    end if;
+    if to_regclass('public.medtimes') is not null then
+      insert into public.medtimes(user_id,label,zone,at_time) values(u,'Sample','UTC','08:00');
+      insert into public.medtimes_log(user_id,slot,day,revision,state,stamp)
+        select u,id,current_date,revision,'seen',now() from public.medtimes where user_id=u;
+      insert into public.start_answers(user_id,sheet) values(u,'{}');
+      insert into public.part_skills(user_id) values(u);
+      insert into public.play_books(user_id) values(u);
+    end if;
+    if to_regclass('public.life_rooms') is not null then
+      insert into public.life_rooms(person,body) values(u,'{}');
+      insert into public.account_preferences(user_id) values(u);
+      insert into public.account_profiles(user_id,id,name,word,colour,daily,monthly,paused,empty,version)
+        select u,id,'Profile','Work','Pine',1,10,false,'stop',1 from public.ai_keys where user_id=u;
+      insert into public.account_rooms(user_id,room,per_job,daily,monthly) values(u,space_id,1,2,3);
+      insert into public.account_jobs(user_id,id,room,version) values(u,job,space_id,1);
+      insert into public.account_calls(user_id,id,job,account,model,held)
+        select u,gen_random_uuid(),job,id,'fixture',1 from public.account_profiles where user_id=u;
+      insert into public.ai_ways(user_id) values(u);
+      insert into public.ai_calls(user_id,job,link,attempt) values(u,job,gen_random_uuid(),1);
+    end if;
+    if to_regclass('public.plan_links') is not null then
+      insert into public.plan_links(creator,plan,cap,percent,expires) values(u,'essential',1,10,now());
+      insert into public.plan_orders(user_id,plan) values(u,'essential');
+      insert into public.plan_events(event,purchase,occurred)
+        select u::text,id,now() from public.plan_orders where user_id=u;
+    end if;
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;
     insert into public.self_words(user_id,meaning,created_at) values(u,'Be kind',1);
     insert into public.self_items(import_id,user_id,kind,ref)
@@ -261,6 +313,10 @@ begin
       raise exception 'Unexpected rows after delete in %.%',link.relation,link.col;
     end if;
   end loop;
+  if to_regclass('public.plan_events') is not null then
+    assert not exists(select from public.plan_events where event=gone::text);
+    assert exists(select from public.plan_events where event=kept::text);
+  end if;
   if queued is not null then
     assert (select jsonb_agg(to_jsonb(r) order by id) from public.executor_retired_undo r)=queued;
   else

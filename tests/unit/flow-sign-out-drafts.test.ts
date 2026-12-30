@@ -35,3 +35,27 @@ test("a later person's tab stays intact even if browser storage is unavailable",
   });
   expect(tab["tempo:flow:tab:v1"]).toContain("Notes");
 });
+
+test("sign-out removes offline, appearance and account data only for the departing person", () => {
+  for (const active of ["fern", "fern2"]) {
+    const local = {
+      "tempo:offline:active": active,
+      "tempo:offline:v1:fern": "private",
+      "tempo:offline:v1:fern2": "other",
+      "tempo:looks:v1:fern": "private",
+      "tempo:looks:v1:fern2": "other",
+      "tempo:looks:opening": "dark",
+    };
+    const tab = {
+      "tempo:tasks:accounts:draft:fern": "private",
+      "tempo:flow:tab:v1": JSON.stringify({ owner: "fern2" }),
+    };
+    discardWork("fern", { localStorage: storage(local), sessionStorage: storage(tab) });
+    expect(local).toEqual({
+      ...(active === "fern2" ? { "tempo:offline:active": active } : {}),
+      "tempo:offline:v1:fern2": "other",
+      "tempo:looks:v1:fern2": "other",
+    });
+    expect(tab).toEqual({ "tempo:flow:tab:v1": JSON.stringify({ owner: "fern2" }) });
+  }
+});

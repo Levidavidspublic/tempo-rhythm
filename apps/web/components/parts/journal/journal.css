@@ -1,0 +1,60 @@
+.tf .journal-kit {
+  max-inline-size: 42rem;
+  margin-inline: auto;
+  inline-size: 100%;
+  color: var(--tp-ink);
+  overflow-wrap: anywhere;
+}
+.tf .journal-kit, .tf .journal-kit fieldset, .tf .journal-kit details[open] {
+  display: grid;
+  gap: var(--tp-space-4);
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tf .journal-kit fieldset { border: 0; padding: 0; margin: 0; }
+.tf .journal-kit :is(input,textarea,button,label,p,summary,li), .tf .journal-kit {
+  font-size: max(18px, 1.125rem);
+  line-height: 1.5;
+}
+.tf .journal-kit h2 {
+  font: 500 clamp(1.6rem, 4vw, 2.25rem)/1.2 var(--tp-font-serif);
+  margin: 0;
+}
+.tf .journal-kit nav, .tf .journal-kit .j-line {
+  flex-direction: row;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tp-space-3);
+  align-items: center;
+}
+.tf .journal-kit nav {
+  border-block-end: 1px solid var(--tp-line);
+  padding-block-end: var(--tp-space-2);
+}
+.tf .journal-kit button {
+  justify-self: start;
+  block-size: auto;
+  white-space: normal;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+}
+.tf .journal-kit button[aria-pressed=true] {
+  text-decoration: underline;
+  text-underline-offset: .4em;
+  text-decoration-thickness: .14em;
+}
+.tf .journal-kit summary { color: var(--tp-accent); cursor: pointer; min-block-size: 44px; padding-block: .5rem; }
+.tf .journal-kit input[type=checkbox] { inline-size: 1.4rem; block-size: 1.4rem; accent-color: var(--tp-accent); }
+.tf .journal-kit textarea { resize: vertical; line-height: 1.65; }
+.tf .journal-kit .j-preview { white-space: pre-wrap; }
+.tf .journal-kit :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .tf .journal-kit * { animation: none; transition: none; }
+}
+/* HelpDoor splits its English text into two flex items. Keep their reading order
+   while the surrounding controls follow the person's writing direction. */
+.tf .journal-kit button[aria-label="Help is available"] { direction: ltr; }
+.tf .journal-kit button[aria-label="Help is available"] span { font-size: max(18px, 1.125rem); }
+.tf .journal-kit label[data-slot] { font-size: max(18px, 1.125rem); }
+.tf .journal-kit .j-help { scroll-margin-block-start: 4rem; }
+.tf .journal-kit .j-help * { animation: none; transition: none; }

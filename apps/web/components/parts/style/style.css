@@ -1,0 +1,147 @@
+.style-tools {
+  display: grid;
+  gap: 1rem;
+  max-inline-size: 52rem;
+  margin-inline: auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  color: var(--tp-ink);
+  line-height: 1.55;
+}
+.style-tools > div:not([hidden], .style-line, .style-columns),
+.style-tools label {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+.style-tools [hidden] {
+  display: none;
+}
+.style-tools .style-line,
+.style-float {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.style-tools nav,
+.style-tools dt {
+  padding-block: 0.8rem;
+  border-block-end: 1px solid var(--tp-line);
+}
+.style-tools.style-tools :is(button, input, textarea, label, small, summary, p, dd, dt),
+.style-tools.style-tools {
+  font-size: max(1.125rem, 18px);
+}
+.style-tools.style-tools :is(button, input:not([type="checkbox"]), textarea) {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  height: auto;
+  padding: 0.55rem 0.85rem;
+  color: var(--tp-ink);
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-line-control);
+  border-radius: 0.65rem;
+}
+.style-tools.style-tools textarea {
+  white-space: pre-wrap;
+  inline-size: 100%;
+}
+.style-tools.style-tools button.primary {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.style-tools.style-tools button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  font-weight: 650;
+  border-color: var(--tp-accent);
+}
+.style-tools :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+.style-tools :is(h2, h3, dt) {
+  font: 600 1.4rem/1.35 var(--tp-font-serif);
+}
+.style-tools :is(dd, p) {
+  margin: 0;
+}
+.style-tools dd span {
+  color: var(--tp-ink-muted);
+  display: block;
+}
+.style-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1.5rem;
+}
+.style-tools .style-copy {
+  white-space: pre-wrap;
+  margin-block: 1rem;
+}
+.style-tools ins {
+  text-decoration: underline double;
+  text-underline-offset: 0.25em;
+}
+.style-tools del {
+  text-decoration: line-through;
+}
+.style-tools summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+.style-tools details label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 44px;
+}
+.style-tools input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.style-float {
+  position: fixed;
+  z-index: 45;
+  inset-inline: 1rem;
+  bottom: 6rem;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  background: var(--tp-paper);
+  padding: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .style-tools * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.style-tools .style-photo {
+  max-inline-size: 100%;
+  max-block-size: 24rem;
+  object-fit: contain;
+}
+.style-tools .style-help {
+  justify-self: start;
+}
+.style-tools .style-help button {
+  font-size: 1.125rem !important;
+  border: none;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.style-tools .style-space {
+  min-block-size: 44px;
+}
+.tf[data-tempo-flow] .style-tools nav.style-line {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+.tf[data-tempo-flow] .style-tools [data-slot="field-label"],
+.tf[data-tempo-flow] .style-tools [data-slot="field-label"] > span {
+  font-size: max(1.125rem, 18px);
+}

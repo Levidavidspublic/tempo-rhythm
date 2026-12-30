@@ -1,0 +1,125 @@
+.offline {
+  max-width: 42rem;
+  margin: auto;
+  padding: clamp(1rem, 5vw, 3rem) 1rem 5rem;
+  color: var(--tp-ink, MidnightBlue);
+  font:
+    1.125rem / 1.6 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.offline header,
+.offline nav,
+.offline article,
+.offline article label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.offline header {
+  border-bottom: 2px solid currentColor;
+  padding-block-end: 0.75rem;
+}
+.offline header strong {
+  margin-inline-end: auto;
+  font:
+    bold 1.75rem Georgia,
+    serif;
+}
+.offline h1,
+.offline h2 {
+  font:
+    500 2.4rem / 1.2 var(--font-newsreader, Georgia),
+    serif;
+  margin-block: 1.5rem 0.75rem;
+}
+.offline h2 {
+  font-size: 1.6rem;
+}
+.offline p,
+.offline output {
+  display: block;
+  margin-block: 1rem;
+}
+.offline :is(button, input, textarea) {
+  font: inherit;
+  color: inherit;
+  padding: 0.5rem 0.75rem;
+  min-height: 44px;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  background: transparent;
+}
+.offline button {
+  cursor: pointer;
+}
+.offline :is(button.lit, button.primary) {
+  background: var(--tp-accent, MidnightBlue);
+  color: var(--tp-on-accent, white);
+}
+.offline button:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+.offline > button + article,
+.offline > button + nav {
+  margin-block-start: 0.75rem;
+}
+.offline > button + a {
+  margin-inline-start: 0.75rem;
+}
+.offline nav button {
+  border-color: transparent;
+  padding-inline: 0.5rem;
+}
+.offline [aria-current],
+.offline a {
+  text-decoration: underline;
+  text-underline-offset: 0.35rem;
+}
+.offline :focus-visible {
+  outline: 3px solid var(--tp-accent, MidnightBlue);
+  outline-offset: 3px;
+}
+.offline textarea,
+.offline input[type="password"] {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem 1rem;
+}
+.offline textarea {
+  min-height: 6rem;
+}
+.offline article {
+  justify-content: space-between;
+  border-top: 1px solid currentColor;
+  padding-block: 0.75rem;
+}
+.offline article label {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.offline article bdi {
+  white-space: pre-wrap;
+  min-width: 0;
+}
+.offline input[type="checkbox"] {
+  width: 1.5rem;
+  flex-shrink: 0;
+}
+.offline form,
+.offline section {
+  margin-block-end: 1.5rem;
+}
+.offline .stack {
+  display: grid;
+  gap: 1rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .offline * {
+    animation: none;
+    transition: none;
+  }
+}

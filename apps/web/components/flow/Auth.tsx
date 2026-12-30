@@ -240,15 +240,17 @@ export function LiveFlow({ path }: { path: string }) {
   }, [live, leaving, gone]);
 
   function leave() {
+    const id = owner.current;
     stop.current();
     setLeaving(true);
     setSession(undefined);
     setFailed(false);
-    const id = owner.current;
-    if (id) discardWork(id);
     void live.signOut().then(
       () => {
-        if (id) announceSignOut(id);
+        if (id) {
+          discardWork(id);
+          announceSignOut(id);
+        }
         location.replace("/sign-in");
       },
       () => setFailed(true)
