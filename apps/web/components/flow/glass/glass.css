@@ -791,12 +791,7 @@ html[data-look="glass"] .tf .tp-msg__text::highlight(coach-next) {
 }
 /* Keep Coach laid out when Help closes, including in landscape. */
 html[data-look="glass"] .tf :is(#flow-content, .side-coach) {
-  & .coach-space { contain: layout; }
   @media (height <= 600px) {
-    /* The page scrolls here. Only fixed overlays need the viewport as their containing block. */
-    & .coach-space:has(.coach-draft-warning, .print-artifact[data-wide="true"]) {
-      contain: none;
-    }
     &:has(.coach-space) {
       /* Restarting the entrance after Help briefly traps fixed controls. */
       animation: none !important;

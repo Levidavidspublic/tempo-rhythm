@@ -370,7 +370,84 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 	}
 }
 
+async function quickSwitch(w: AreaWalk) {
+	if (w.width !== 390) return;
+	const { page } = w;
+	await w.flow("today");
+	const box = page.getByLabel("Quick add", { exact: true });
+	const help = page.locator("main[data-quick-help] > .writing-phones");
+	const text = "I want to die";
+	await box.fill(text);
+	await expect(help).toBeVisible();
+	await box.press("End");
+	await box.press("Shift+Enter");
+	await expect(box).toHaveJSProperty("tagName", "TEXTAREA");
+	await expect(box).toBeFocused();
+	await box.evaluate(el => el.scrollIntoView({ block: "center" }));
+	const stable = () => page.locator("main > .content").evaluate(pane => {
+		const before = pane.scrollTop;
+		for (let i = 0; i < 5; i++) visualViewport!.dispatchEvent(new Event("scroll"));
+		return before > 0 && before === pane.scrollTop;
+	});
+	assert.ok(await stable());
+	await box.fill(text);
+	await w.button("One task").click();
+	await expect(box).toHaveJSProperty("tagName", "INPUT");
+	await expect(help).toBeVisible();
+	await box.evaluate(el => el.blur());
+	assert.ok(await stable());
+	await box.fill("Read a book");
+	await expect(page.locator("main[data-quick-help], main > .writing-phones")).toHaveCount(0);
+	await box.fill("");
+}
+
+async function composerAccess(w: AreaWalk) {
+	if (w.width !== 390) return;
+	const { page } = w;
+	const original = page.viewportSize()!;
+	const box = page.locator("[data-component=Composer] textarea");
+	const url = "**/api/chat";
+	let status = 0;
+	const fail = (route: import("@playwright/test").Route) => {
+		if (!status || route.request().postDataJSON()?.op !== "ask") return route.fallback();
+		if (status === -1) return route.abort("internetdisconnected");
+		return route.fulfill({ status, json: { error: "Try again later.", code: status === 429 ? "budget" : "provider" } });
+	};
+	await page.route(url, fail);
+	async function reachable() {
+		await box.click({ timeout: 3000 });
+		await box.press("End");
+		await box.press("x");
+		await expect(box).toHaveValue(/x$/);
+		for (const name of ["Send", "Add"]) await w.button(name).click({ trial: true, timeout: 3000 });
+	}
+	try {
+		for (const code of [429, 500, -1]) {
+			await page.setViewportSize(original);
+			await w.flow("coach");
+			await w.button("New chat").click();
+			if (code !== 429) await say(w, "Hello");
+			status = code;
+			await box.fill("Read the outline");
+			await w.button("Send").click();
+			await page.locator(".coach-space [role=alert]").first().waitFor();
+			status = 0;
+			await expect(box).toHaveValue("Read the outline");
+			for (const width of [390, 320, 360, 430, 1280]) for (const height of [844, 900, 740, 720, 667, 568, 480]) {
+				await page.setViewportSize({ width, height });
+				await reachable();
+			}
+			await box.fill("");
+		}
+	} finally {
+		await page.unroute(url, fail);
+		await page.setViewportSize(original);
+	}
+}
+
 export const steps: AreaStep[] = [
+	{ name: "Quick add switches editors with help open", run: quickSwitch },
+	{ name: "Coach controls remain reachable after a failed send", run: composerAccess },
 	{ name: "Quick add phone links", run: quickPhones },
 	{ name: "phone links while typing", run: phoneTargets },
 	{

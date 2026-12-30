@@ -499,7 +499,7 @@
 .tf[data-tempo-flow] main[data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
   position: relative;
-  margin-inline: 2px;
+  margin-block: clamp(0px, 1rem - 20px, 2px);
 }
 @media (max-width: 640px) {
   .tf[data-tempo-flow]:not(.auth) .content:has(.coach-contacts) {
@@ -568,7 +568,7 @@ html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
 
 /* Reserve one editable line above the phone row on a short keyboard viewport. */
 .tf[data-tempo-flow] main[data-quick-help] > section.writing-phones[role="alert"] {
-  padding-block: 2px;
+  padding: 2px 12px;
   gap: 5px;
   border-radius: 0;
 }

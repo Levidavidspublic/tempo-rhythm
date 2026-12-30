@@ -67,11 +67,16 @@ function useAlertHost(typing?: boolean) {
     const view = window.visualViewport;
     const pane = quick?.closest<HTMLElement>(".content");
     if (quick) parent.setAttribute("data-quick-help", "");
-    const field = quick?.querySelector<HTMLElement>("input:not(:disabled), textarea");
-    const fit = () => {
+    let touching = false;
+    const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
+    const fit = (event?: Event) => {
       const bottom = (view?.offsetTop ?? 0) + (view?.height ?? innerHeight);
       const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
+      // Quick add replaces the input when a list starts. Never pull the
+      // page back to a detached field or follow a manual scroll.
+      if (!quick || touching || event?.type === "scroll") return;
+      const field = quick.querySelector<HTMLElement>("input:focus, textarea:focus");
       if (pane && field) {
         const bounds = pane.getBoundingClientRect();
         const top = Math.max(bounds.top, view?.offsetTop ?? 0);
@@ -80,13 +85,21 @@ function useAlertHost(typing?: boolean) {
       }
     };
     // Moving the alert into the grid changes the available editor height.
-    const observer = pane && new ResizeObserver(fit);
+    const observer = pane && new ResizeObserver(() => fit());
+    pane?.addEventListener("touchstart", touch, { passive: true });
+    pane?.addEventListener("touchend", touch);
+    pane?.addEventListener("touchcancel", touch);
+    quick?.addEventListener("focusin", fit);
     if (pane && observer) observer.observe(pane);
     fit();
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
       observer?.disconnect();
+      pane?.removeEventListener("touchstart", touch);
+      pane?.removeEventListener("touchend", touch);
+      pane?.removeEventListener("touchcancel", touch);
+      quick?.removeEventListener("focusin", fit);
       if (quick) parent.removeAttribute("data-quick-help");
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
