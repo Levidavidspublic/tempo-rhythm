@@ -1,0 +1,36 @@
+appId: dev.tempoflow.desktop
+productName: Tempo Flow
+copyright: Tempo Flow
+directories:
+  output: win/dist
+  buildResources: win
+files:
+  - dist/**/*
+  - win/icons/**/*
+  - package.json
+asar: true
+win:
+  target:
+    - nsis
+  icon: win/icons/icon.ico
+  executableName: tempo-flow
+  requestedExecutionLevel: asInvoker
+  signExecutable: false
+  verifyUpdateCodeSignature: true
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Tempo Flow
+  uninstallDisplayName: Tempo Flow
+  artifactName: TempoFlow-Setup-${version}-${arch}.${ext}
+protocols:
+  - name: Tempo
+    schemes:
+      - tempo
+publish:
+  provider: github
+  owner: Levidavidspublic
+  repo: tempo-rhythm
+  releaseType: release

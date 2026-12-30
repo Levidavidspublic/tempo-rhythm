@@ -305,6 +305,20 @@ section here. Add the entry in the same PR that adds the dependency.
 - Source: https://github.com/get-convex/convex-helpers
 - Used by: package.json
 
+### electron
+
+- Version: 45.8.2
+- License: MIT
+- Source: https://github.com/electron/electron
+- Used by: apps/desktop/package.json
+
+### electron-updater
+
+- Version: 6.8.11
+- License: MIT
+- Source: https://github.com/electron-userland/electron-builder
+- Used by: apps/desktop/package.json
+
 ### expo
 
 - Version: 54.0.33

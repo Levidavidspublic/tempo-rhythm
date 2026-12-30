@@ -1,0 +1,143 @@
+# Tempo Flow desktop shell
+
+The shell opens the web app. The web app does not call `window.tempoShell` yet.
+
+## Reminder
+
+The shell watches the page for a due reminder. If this window is not in front, it shows that reminder as a desktop notification once. A normal browser does not run this watch.
+
+When a reminder is due, the web app can also call:
+
+```js
+window.tempoShell?.notify(title, body)
+```
+
+`title` and `body` are strings. The shell shows them as a system notification.
+
+## Quick capture
+
+Quick capture is a shell window. It saves the note to Pages on the chosen server. The web app does not need a call for that.
+
+After the note is saved, the web app can show a desktop notice with the same reminder call:
+
+```js
+window.tempoShell?.notify("Tempo Flow", "Saved to Pages.")
+```
+
+The page still sees only `window.tempoShell`: `version`, `platform`, `notify(title, body)`, and `setBadge(count)`.
+
+## Build and verify the desktop app
+
+The Windows, macOS and Linux packages start at the same compiled entry point.
+With Bun 1.3.9, run `bun install --frozen-lockfile` at the repository root.
+In `apps/desktop`, run `bun run test`, `bun run typecheck` and `bun run lint`.
+
+Set **TEMPO_DESKTOP_SERVER** in the build environment to an HTTPS origin or an HTTP
+loopback origin. Leave it unset for a release (`https://www.tempoflow.dev`).
+The build writes the public origin into `dist/core/site.json`. The installed app
+does not read the environment to choose a site. Each test origin gets its own
+profile. Change server still lets someone select a self-hosted server.
+
+Use **Tempo → About Tempo Flow** (application menu on macOS) to see the desktop
+version, the current server's web build revision and the server address. The
+revision comes from a fresh health request and may say unavailable offline.
+Reload or reopen the window to load a new web release. Packaging includes only
+the shell and its assets. Linux checks releases manually. Windows requires a
+configured publisher and macOS requires a verified Developer ID build for
+automatic updates. Test packages are for local testing only.
+
+### Cursor verification on Windows and macOS
+
+Use the supplied `crew-d/desktop-all` checkout. Run `git branch --show-current`
+and `git rev-parse HEAD` and compare with the handoff. Use a clean test account
+on the computer with no app session, provider settings, signing keys or env
+files. Use Node 24, Bun 1.3.9, Git, OpenSSL 3, PostgreSQL 16 with pgvector,
+and the platform's native build tools. Use an ordinary OS user. Leave local
+ports 3691, 3692, 47591 and 47592 free. Run long commands via the workspace's
+heavy wrapper where present.
+
+**Local web build** (macOS Terminal or Ubuntu in WSL2). From the repository
+root, use a checkout with the same commit and native dependencies for that OS.
+Windows needs a second, Linux-side copy in WSL with localhost forwarding enabled.
+In WSL, ensure Node and Bun are in the noninteractive PATH. Use the actual
+PostgreSQL bin path if different.
+
+```sh
+export PG_BIN=/usr/lib/postgresql/16/bin
+if [ "$(uname)" = Darwin ]; then
+  export PG_BIN="$(brew --prefix postgresql@16)/bin"
+  export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+fi
+bun --version
+bun install --frozen-lockfile
+mkdir -p apps/desktop/.local-tests
+TEMPO_WALK_WEB_PORT=3691 TEMPO_WALK_PG_PORT=56591 \
+TEMPO_WALK_INSFORGE_PORT=47591 TEMPO_WALK_CONVEX_PORT=47592 \
+TEMPO_WALK_BUILD_ONLY=1 bun scripts/tempo-walk.ts
+```
+
+**Windows Cursor** (PowerShell in the Windows checkout). Set the path below
+to the absolute Linux checkout in your default WSL distribution. Keep the
+Windows app on Windows.
+
+```powershell
+$env:WALK_WSL_ROOT = '/home/tester/tempo'
+$env:WALK_WSL_BUN = (wsl.exe -- bash -lc 'command -v bun').Trim()
+$env:TEMPO_DESKTOP_SERVER = 'http://localhost:3691'
+$env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+bun install --frozen-lockfile
+Set-Location apps/desktop
+bun run test
+bun run typecheck
+bun run lint
+bun run dist:win
+Get-ChildItem win/dist -Filter *.exe
+Get-Content dist/core/site.json
+Set-Location ../..
+node apps/desktop/walk.cjs
+```
+
+Expect separate x64 and arm64 NSIS installers. Keep them local.
+
+**Mac Cursor** (same Terminal as the web build, from the repository root).
+
+```sh
+export TEMPO_DESKTOP_SERVER=http://localhost:3691
+export CSC_IDENTITY_AUTO_DISCOVERY=false
+cd apps/desktop
+bun run test
+bun run typecheck
+bun run lint
+bun run dist:mac
+ls mac/dist
+cat dist/core/site.json
+cd ../..
+node apps/desktop/walk.cjs
+```
+
+Expect ad-hoc builds for Apple silicon and Intel, DMG and ZIP. Keep them local.
+
+**Walk on each machine.** Stop on a failed command or an unexpected site.
+The driver runs the compiled Electron app with a disposable profile against
+the local production web build, temporary Postgres, simulated mail and fake AI.
+It seeds a synthetic account with the first-use receipt, requests a local code
+and enters it in memory. It does not install a package. Watch for these checks.
+
+1. Complete onboarding as River and open Today.
+2. Open Pages, create a blank Garden idea page, type “Sketch the garden path
+   before planting herbs.” and save. Verify exactly one saved row.
+3. Start a new Chat, send “Help me plan the garden.” and check the stub reply.
+4. Sign out and revisit Today. Confirm the sign-in form returns.
+
+Inspect all four PNGs under the printed walk directory. Report the OS, CPU,
+commit, package filenames, results and any failure. Share only inspected
+screenshots. Never share the profile or fixture data. Separately check the
+native tray, shortcut, notifications and About dialog in the local test build.
+Use the normal OS signing policy. Never publish or install an unsigned update.
+
+For a separate installer review, `mac/walk.sh "/path/to/Tempo Flow.dmg"`
+records the local package hash and quarantine status. On a dedicated disposable
+Windows test desktop only, `win/walk.ps1 -Installer <local-path>` installs the
+selected local test build and captures the primary screen. It requires
+`$env:TEMPO_WALK_ISOLATED = '1'`. Use it only with permission to install and
+an empty test desktop. Neither installer helper proves the signed-in flow.

@@ -1,0 +1,49 @@
+appId: dev.tempoflow.desktop
+productName: Tempo Flow
+artifactName: Tempo-Flow-${version}-${arch}.${ext}
+copyright: Tempo Flow
+directories:
+  output: linux/dist
+  buildResources: linux
+files:
+  - dist/**/*
+  - linux/icons/**/*
+  - package.json
+asar: true
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Office
+  synopsis: Tempo Flow desktop shell
+  description: Opens Tempo Flow from a server. The shell holds no product of its own.
+  maintainer: Tempo Flow
+  icon: linux/icons
+  executableName: tempo-flow
+  syncDesktopName: true
+  desktop:
+    entry:
+      Name: Tempo Flow
+      Comment: Overwhelm-first daily planner
+      Categories: Office;
+protocols:
+  - name: Tempo
+    schemes:
+      - tempo
+publish:
+  provider: github
+  owner: Levidavidspublic
+  repo: tempo-rhythm
+  releaseType: release

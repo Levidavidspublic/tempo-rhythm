@@ -1,0 +1,430 @@
+import { expect, mock, test } from "bun:test";
+import { mkdtempSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { EventEmitter } from "node:events";
+const root = join(import.meta.dir, "../.local-tests");
+mkdirSync(root, { recursive: true });
+const dir = mkdtempSync(join(root, "delivery-"));
+const server = "http://127.0.0.1:3171";
+let who = "one",
+  online = true,
+  confirm = false;
+const saved = new Map<string, string>();
+const requests: string[] = [];
+const arrivals: string[] = [];
+let holdPages: Promise<void> | null = null;
+let loseReply = false;
+const ses = {
+  cookies: new EventEmitter(),
+  clearStorageData: async () => {},
+  clearCache: async () => {},
+  async fetch(url: string, init: RequestInit) {
+    requests.push(url);
+    if (init.signal?.aborted) throw new Error("aborted");
+    if (!online) throw new Error();
+    if (url.endsWith("/refresh")) return Response.json({ user: { id: who } });
+    if (url !== `${server}/api/flow/pages`) throw new Error();
+    const input = JSON.parse(String(init.body));
+    if (input.op !== "from_template") throw new Error();
+    arrivals.push(input.attemptId);
+    saved.set(input.attemptId, input.body);
+    if (holdPages) {
+      await Promise.race([
+        holdPages,
+        new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+      ]);
+    }
+    if (loseReply || !confirm) throw new Error();
+    return Response.json({ saved: true, noteId: input.attemptId });
+  },
+};
+mock.module("electron", () => ({
+  session: { defaultSession: ses },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    encryptString: (s: string) => Buffer.from(s),
+    decryptString: (b: Buffer) => b.toString(),
+  },
+}));
+test("offline send, restart, account change, lost acknowledgement and confirmed retry", async () => {
+  const { captureService } = await import("../core/capture");
+  const restart = () =>
+    captureService(
+      dir,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const first = restart();
+  await first.sync();
+  online = false;
+  expect(first.edit("local words")).toBe(true);
+  expect(first.submit("local words").locked).toBe(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = restart();
+  expect(second.state().text).toBe("local words");
+  online = true;
+  who = "two";
+  await second.sync();
+  expect(second.state().text).toBe("");
+  expect(saved.size).toBe(0);
+  who = "one";
+  await second.sync();
+  expect(second.state().text).toBe("local words");
+  expect(saved.size).toBe(1);
+  const third = restart();
+  confirm = true;
+  await third.sync();
+  expect([...saved.values()]).toEqual(["local words"]);
+  expect(third.state().text).toBe("");
+  expect(
+    requests.every(
+      (url) => url === `${server}/api/auth/insforge/refresh` || url === `${server}/api/flow/pages`
+    )
+  ).toBe(true);
+});
+
+test("cold offline, permanent refusal and confirmed recovery have distinct states", async () => {
+  const { captureService } = await import("../core/capture");
+  const service = captureService(
+    mkdtempSync(join(root, "retry-")),
+    () => server,
+    () => {},
+    () => {}
+  );
+  online = false;
+  await service.sync();
+  expect(service.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
+  expect(service.edit("cold words")).toBe(true);
+  expect(service.state().text).toBe("cold words");
+  online = true;
+  await service.sync();
+  const send = ses.fetch;
+  try {
+    for (const code of [400, 404, 413]) {
+      ses.fetch = async (url, init) =>
+        url.endsWith("/pages")
+          ? Response.json({ error: "validation" }, { status: code })
+          : send(url, init);
+      service.submit("keep this");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(service.state()).toMatchObject({ text: "keep this", locked: false });
+      expect(service.state().message).toMatch(/edit/i);
+    }
+  } finally {
+    ses.fetch = send;
+  }
+  confirm = true;
+  service.submit("revised");
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(service.state().message).toMatch(/saved to pages/i);
+});
+
+test("a second offline note and an unfinished edit survive earlier receipts", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "batch-"));
+  const start = () =>
+    captureService(
+      profile,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const service = start();
+  online = true;
+  await service.sync();
+  online = false;
+  for (const note of ["first", "second"]) {
+    service.submit(note);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(service.another().text).toBe("");
+  }
+  service.edit("unfinished");
+  const restarted = start();
+  online = confirm = true;
+  await restarted.sync();
+  await restarted.sync();
+  expect(restarted.state().text).toBe("unfinished");
+  expect([...saved.values()].slice(-2)).toEqual(["first", "second"]);
+});
+
+test("revalidation holds delivery and retires the editor for a different account", async () => {
+  const { captureService } = await import("../core/capture");
+  let closed = 0;
+  online = true;
+  who = "previous";
+  const service = captureService(
+    mkdtempSync(join(root, "renewal-")),
+    () => server,
+    () => {
+      closed++;
+    },
+    () => {}
+  );
+  await service.sync();
+  expect(service.edit("unfinished words")).toBe(true);
+  service.pause();
+  expect(service.state().text).toBe("");
+  expect(service.edit("held while checking")).toBe(true);
+  expect(service.state().text).toBe("held while checking");
+  expect(service.state().message).toBe(process.platform === "darwin" ? "Kept on this Mac." : "Kept on this device.");
+  expect(closed).toBe(0);
+  who = "different";
+  await service.sync();
+  expect(closed).toBe(1);
+  expect(service.state().text).toBe("");
+  who = "previous";
+  await service.sync();
+  expect(service.state().text).toBe("unfinished words\n\nheld while checking");
+});
+
+test("a slow reply keeps one note and one arrival", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "slow-"));
+  online = true;
+  confirm = true;
+  loseReply = false;
+  who = "one";
+  arrivals.length = 0;
+  let release = () => {};
+  holdPages = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const service = captureService(
+    profile,
+    () => server,
+    () => {},
+    () => {}
+  );
+  await service.sync();
+  service.submit("slow words");
+  await new Promise((resolve) => setTimeout(resolve, 11000));
+  const retry = service.sync();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(service.state().text).toBe("slow words");
+  release();
+  holdPages = null;
+  await retry;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(saved.get(arrivals[0])).toBe("slow words");
+  expect(service.state().text).toBe("");
+  expect(service.state().message).toMatch(/saved to pages/i);
+}, 20000);
+
+test("a lost reply retries the same note id and the answer ends it", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "lost-"));
+  online = true;
+  confirm = true;
+  loseReply = true;
+  holdPages = null;
+  who = "one";
+  arrivals.length = 0;
+  const service = captureService(
+    profile,
+    () => server,
+    () => {},
+    () => {}
+  );
+  await service.sync();
+  service.submit("lost words");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(service.state().text).toBe("lost words");
+  const id = arrivals[0];
+  loseReply = false;
+  await service.sync();
+  expect(arrivals).toEqual([id, id]);
+  expect([...saved.entries()].filter(([, body]) => body === "lost words")).toHaveLength(1);
+  expect(service.state().text).toBe("");
+});
+
+test("restart while the reply is held keeps one note id until the answer", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "held-"));
+  online = true;
+  confirm = true;
+  loseReply = false;
+  who = "one";
+  arrivals.length = 0;
+  let release = () => {};
+  holdPages = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const start = () =>
+    captureService(
+      profile,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const first = start();
+  await first.sync();
+  first.submit("held words");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  const id = arrivals[0];
+  first.pause();
+  const second = start();
+  const again = second.sync();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(new Set(arrivals)).toEqual(new Set([id]));
+  release();
+  holdPages = null;
+  await again;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(saved.get(id)).toBe("held words");
+  expect([...saved.values()].filter((body) => body === "held words")).toHaveLength(1);
+  expect(second.state().text).toBe("");
+});
+
+test("multiline: a slow reply keeps one note and one arrival", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "slow-"));
+  online = true;
+  confirm = true;
+  loseReply = false;
+  who = "one";
+  arrivals.length = 0;
+  let release = () => {};
+  holdPages = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const service = captureService(
+    profile,
+    () => server,
+    () => {},
+    () => {}
+  );
+  await service.sync();
+  service.submit("slow words\nsecond line");
+  await new Promise((resolve) => setTimeout(resolve, 11000));
+  const retry = service.sync();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(service.state().text).toBe("slow words\nsecond line");
+  release();
+  holdPages = null;
+  await retry;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(saved.get(arrivals[0])).toBe("slow words\nsecond line");
+  expect(service.state().text).toBe("");
+  expect(service.state().message).toMatch(/saved to pages/i);
+}, 20000);
+
+test("multiline: a lost reply retries the same note id and the answer ends it", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "lost-"));
+  online = true;
+  confirm = true;
+  loseReply = true;
+  holdPages = null;
+  who = "one";
+  arrivals.length = 0;
+  const service = captureService(
+    profile,
+    () => server,
+    () => {},
+    () => {}
+  );
+  await service.sync();
+  service.submit("lost words\nsecond line");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  expect(service.state().text).toBe("lost words\nsecond line");
+  const id = arrivals[0];
+  loseReply = false;
+  await service.sync();
+  expect(arrivals).toEqual([id, id]);
+  expect([...saved.entries()].filter(([, body]) => body === "lost words\nsecond line")).toHaveLength(1);
+  expect(service.state().text).toBe("");
+});
+
+test("multiline: restart while the reply is held keeps one note id until the answer", async () => {
+  const { captureService } = await import("../core/capture");
+  const profile = mkdtempSync(join(root, "held-"));
+  online = true;
+  confirm = true;
+  loseReply = false;
+  who = "one";
+  arrivals.length = 0;
+  let release = () => {};
+  holdPages = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const start = () =>
+    captureService(
+      profile,
+      () => server,
+      () => {},
+      () => {}
+    );
+  const first = start();
+  await first.sync();
+  first.submit("held words\nsecond line");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(arrivals).toHaveLength(1);
+  const id = arrivals[0];
+  first.pause();
+  const second = start();
+  const again = second.sync();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(new Set(arrivals)).toEqual(new Set([id]));
+  release();
+  holdPages = null;
+  await again;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(saved.get(id)).toBe("held words\nsecond line");
+  expect([...saved.values()].filter((body) => body === "held words\nsecond line")).toHaveLength(1);
+  expect(second.state().text).toBe("");
+});
+
+test("a sign-in redirect or an ended session asks the shell to open sign-in", async () => {
+  const { captureService } = await import("../core/capture");
+  const send = ses.fetch;
+  let opened = 0;
+  const service = captureService(
+    mkdtempSync(join(root, "signed-out-")),
+    () => server,
+    () => {},
+    () => {},
+    () => {
+      opened += 1;
+    }
+  );
+  try {
+    ses.fetch = async (url, init) => {
+      if (url.endsWith("/refresh"))
+        return new Response(null, {
+          status: 307,
+          headers: { location: "/sign-in?next=%2Ftoday" },
+        });
+      return send(url, init);
+    };
+    await service.sync();
+    expect(opened).toBe(1);
+    expect(service.state().message).toMatch(/sign in/i);
+    ses.fetch = async (url, init) => {
+      if (url.endsWith("/refresh")) return Response.json({ user: null }, { status: 401 });
+      return send(url, init);
+    };
+    await service.sync();
+    expect(opened).toBe(2);
+    expect(service.state().message).toMatch(/sign in/i);
+    ses.fetch = async (url, init) => {
+      if (url.endsWith("/refresh")) throw new Error("Redirect was cancelled");
+      return send(url, init);
+    };
+    await service.sync();
+    expect(opened).toBe(3);
+    expect(service.state().message).toMatch(/sign in/i);
+  } finally {
+    ses.fetch = send;
+  }
+});

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+linux/dist/
+mac/dist/
+win/dist/
+.local-tests/
