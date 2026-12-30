@@ -8,7 +8,9 @@ import { Button, Field, useFlow } from "./ui";
 
 type Status = { coachOff: boolean; settings: ReachSettings; here?: boolean; timer?: boolean; missed?: string };
 
-export function TaskReminder({ taskId }: { taskId?: string }) {
+export function TaskReminder({ taskId, draftGate, showingHelp }: {
+  taskId?: string; draftGate?: ReturnType<typeof useHelpGate>; showingHelp?: boolean;
+}) {
   const { cal, run, go, rows } = useFlow();
   const [time, set] = useState("08:30");
   const [saved, show] = useState<number>();
@@ -16,7 +18,9 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
   const [attempt, retry] = useState(0);
   const [endpoint, remember] = useState<string>();
   const [preview, allow] = useState(false);
-  const gate = useHelpGate();
+  const ownGate = useHelpGate();
+  // Saving still checks the saved task. A matching draft shares its dismissal.
+  const gate = draftGate ?? ownGate;
   const task = taskId ? rows.tasks.find(row => row._id === taskId) : undefined;
   const warning = gate.read(task?.description ?? "", [], task?.title);
   useEffect(() => {
@@ -58,7 +62,7 @@ export function TaskReminder({ taskId }: { taskId?: string }) {
       {status && (!endpoint ? <Button className="link" onClick={() => go("notifications")}>Notifications off or unverified here. Check settings</Button> :
         !warning && !status?.coachOff && <label><input type="checkbox" checked={preview} onChange={e => allow(e.target.checked)} /> Show notes on this lock screen</label>)}
       <p>Quiet hours, pauses and daily limits can delay reminders.</p>
-      {warning ? <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
+      {warning ? !showingHelp && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} /> :
         !status?.coachOff &&
         <Button disabled={!task || !status || !time || !!saved} onClick={() => run(async () => {
           const today = cal.date();
