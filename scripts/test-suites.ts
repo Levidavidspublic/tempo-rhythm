@@ -39,11 +39,12 @@ const NOT_RUN_BROWSER_FILES: Record<string, string> = {
   "apps/web/english.browser.ts": "a script for a running dev server, no test file",
 };
 // The old bare "convex" argument also selected tools/convex-import/stage.test.ts.
-const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages", "tools/convex-import"];
+const UNIT_TARGETS = ["convex", "apps/web/lib", "apps/web/components", "packages", "tools/convex-import", "apps/desktop/test"];
 
 // Register Bun.build (including imported build), child builds and helper callers here.
 // Flow runs review.browser.ts, InkStudy uses InkStudyServer and four suites use word-timing.
 const BUNDLE_SUITES = [
+  ...new Bun.Glob("apps/desktop/test/**/*.test.ts").scanSync({ cwd: root }),
   "apps/web/components/flow/Flow.test.tsx",
   "apps/web/components/flow/world/world-motion.test.ts",
   "apps/web/components/motion/InkStudy-browser.test.ts",
