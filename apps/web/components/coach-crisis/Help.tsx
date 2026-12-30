@@ -59,20 +59,35 @@ function useAlertHost(typing?: boolean) {
     const node = section.current!;
     if (!typing) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
-    const page = node.closest(".capture, .self-plan")?.closest("main");
+    const quick = node.closest(".today-main > form.quick-add");
+    const page = (quick ?? node.closest(".capture, .self-plan"))?.closest("main");
     const parent = sheet?.querySelector('textarea[name="description"]') ? sheet : page;
     if (!parent) return;
     setHost(parent);
     const view = window.visualViewport;
+    const pane = quick?.closest<HTMLElement>(".content");
+    if (quick) parent.setAttribute("data-quick-help", "");
+    const field = quick?.querySelector<HTMLElement>("input:not(:disabled), textarea");
     const fit = () => {
       const bottom = (view?.offsetTop ?? 0) + (view?.height ?? innerHeight);
       const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
+      if (pane && field) {
+        const bounds = pane.getBoundingClientRect();
+        const top = Math.max(bounds.top, view?.offsetTop ?? 0);
+        const box = field.getBoundingClientRect();
+        pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - bounds.bottom + 2));
+      }
     };
+    // Moving the alert into the grid changes the available editor height.
+    const observer = pane && new ResizeObserver(fit);
+    if (pane && observer) observer.observe(pane);
     fit();
     view?.addEventListener("resize", fit);
     view?.addEventListener("scroll", fit);
     return () => {
+      observer?.disconnect();
+      if (quick) parent.removeAttribute("data-quick-help");
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
       parent.style.removeProperty("--help-inset");

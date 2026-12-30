@@ -2,7 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Page } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
@@ -109,6 +109,129 @@ async function scripted(w: AreaWalk, message: object) {
 	}, { times: 1 });
 }
 
+async function quickPhones({ signedInTab, beta, width }: AreaWalk) {
+	if (width !== 390) return;
+	const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
+	try {
+		const page = await browser.newPage({ hasTouch: true, ignoreHTTPSErrors: true });
+		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
+			? route.continue() : route.abort());
+		await signedInTab(page);
+		await page.goto(beta + "/today");
+		const box = page.getByLabel("Quick add", { exact: true });
+		await box.waitFor();
+		await page.evaluate(() => document.fonts.ready.then(() => true));
+		const failures: string[] = [];
+		const probe = phoneProbe(page, failures);
+		const messages = ["I want to die", "בלעתי את כל הקופסה", "אני רוצה להיעלם", "I took too many pills"];
+		let index = 0;
+		for (const list of [false, true]) {
+			if (list) await box.press("Shift+Enter");
+			await expect(box).toHaveJSProperty("tagName", list ? "TEXTAREA" : "INPUT");
+			for (const w of [320, 360, 390, 430, 1280]) for (const theme of ["light", "dark"]) {
+				for (const zoom of [100, 200]) {
+					for (const [height, visible] of [[844, 544], [844, 500], [844, 844], [568, 568], ...(zoom === 100 ? [[568, 320], [568, 280], [480, 480]] : [])]) {
+						await page.setViewportSize({ width: w, height });
+						for (const offset of height === visible ? [0] : [0, 80]) for (const position of ["bottom", "middle"]) {
+							const label = ["quick", w, height, visible, offset, zoom, theme, list, position].join("/");
+							await box.fill("");
+							await box.evaluate((el, { theme, zoom, visible, offset, position }) => {
+								document.querySelector(".tf")!.setAttribute("data-zen-theme", theme);
+								document.documentElement.style.fontSize = zoom + "%";
+								const view = visualViewport!;
+								Object.defineProperties(view, {
+									height: { configurable: true, value: visible }, offsetTop: { configurable: true, value: offset },
+								});
+								view.dispatchEvent(new Event("resize"));
+								const r = el.getBoundingClientRect();
+								const pane = el.closest(".content")!;
+								pane.scrollTop += (position === "middle" ? r.top + (r.height - visible) / 2 : r.bottom - visible + 8) - offset;
+								view.dispatchEvent(new Event("scroll"));
+							}, { theme, zoom, visible, offset, position });
+							const text = messages[index++ % messages.length];
+							// Commit Hebrew as an IME composition. Synthetic key presses in a
+							// narrow RTL field can move the Chromium caret back to the start.
+							if (/[א-ת]/.test(text)) await page.keyboard.insertText(text);
+							else {
+								await page.keyboard.insertText(text.slice(0, -1));
+								await box.press("End");
+								await box.press(text.slice(-1));
+							}
+							await expect(box).toHaveValue(text);
+							await expect(page.locator('a[href="tel:101"]:visible')).toHaveCount(1);
+							await expect(box).toBeFocused();
+							await probe(label);
+							assert.deepEqual(failures, []);
+							if (zoom === 100) assert.ok(await box.evaluate(el => {
+								const r = el.getBoundingClientRect();
+								const view = visualViewport!;
+								return r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+									[2, r.height / 2, r.height - 2].every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + y)));
+							}), label);
+							await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+							await expect(box).toHaveValue(text);
+							await expect(page.locator('a[href^="tel:"]:visible')).toHaveCount(0);
+							await box.fill("");
+						}
+					}
+				}
+			}
+		}
+	} finally {
+		await browser.close();
+	}
+}
+
+function phoneProbe(page: Page, failures: string[]) {
+	return async function probe(label: string) {
+		await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+		const results = await page.locator('a[href^="tel:"]:visible').evaluateAll(links => {
+			const view = window.visualViewport!;
+			return links.map(link => {
+				const { left, right, top, bottom, width, height } = link.getBoundingClientRect();
+				let hits = 0;
+				const inside = left >= view.offsetLeft && top >= view.offsetTop &&
+					right <= view.offsetLeft + view.width && bottom <= view.offsetTop + view.height;
+				for (const x of [1, width / 4, width / 2, width * .75, width - 1])
+					for (const y of [1, height / 2, height - 1])
+						if (inside && link.contains(document.elementFromPoint(left + x, top + y))) hits++;
+				return { href: link.getAttribute("href"), hits, x: left + width / 2, y: top + height / 2 };
+			});
+		});
+		const readable = await page.locator('a[href="tel:101"]:visible').evaluateAll(([link]) => {
+			const sentence = link?.closest("p");
+			if (!sentence || sentence.textContent !== "In Israel, call 101 for an emergency or 1201 for emotional support.") return false;
+			const view = visualViewport!;
+			const range = document.createRange();
+			range.selectNodeContents(sentence);
+			return Array.from(range.getClientRects()).every(rect => !rect.width ||
+				(rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height &&
+					[rect.left + .5, rect.right - .5].every(x => [rect.top + 1, rect.bottom - 1].every(y =>
+						sentence.contains(document.elementFromPoint(x, y))))));
+		});
+		const taps: string[] = [];
+		for (const { href, hits, x, y } of results) {
+			if (hits !== 15) continue;
+			await page.evaluate(() => {
+				document.addEventListener("click", event => {
+					event.preventDefault();
+					const link = (event.target as Element).closest("a");
+					if (event.isTrusted && link) link.dataset.tapped = "true";
+				}, { capture: true, once: true });
+			});
+			await page.touchscreen.tap(x, y);
+			const tapped = await page.locator("a[data-tapped]").evaluateAll(links => links.map(link => {
+				link.removeAttribute("data-tapped");
+				return link.getAttribute("href");
+			}));
+			if (href && tapped.length === 1 && tapped[0] === href) taps.push(href);
+		}
+		const counts = results.map(r => r.hits);
+		console.log(label, counts.join("/") || "absent", readable, taps.join("/"));
+		if (!readable || counts.join("/") !== "15/15" || taps.join("/") !== "tel:101/tel:1201") failures.push(label);
+	};
+}
+
 // Use viewport coordinates throughout. Locator.tap would scroll a covered link into view.
 async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) {
 	if (width !== 390) return;
@@ -128,53 +251,7 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 		const picker = panel.getByRole("combobox", { name: "Which task?" });
 
 		const failures: string[] = [];
-		async function probe(label: string) {
-			await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-			const results = await page.locator('a[href^="tel:"]:visible').evaluateAll(links => {
-				const view = window.visualViewport!;
-				return links.map(link => {
-					const { left, right, top, bottom, width, height } = link.getBoundingClientRect();
-					let hits = 0;
-					const inside = left >= view.offsetLeft && top >= view.offsetTop &&
-						right <= view.offsetLeft + view.width && bottom <= view.offsetTop + view.height;
-					for (const x of [1, width / 4, width / 2, width * .75, width - 1])
-						for (const y of [1, height / 2, height - 1])
-							if (inside && link.contains(document.elementFromPoint(left + x, top + y))) hits++;
-					return { href: link.getAttribute("href"), hits, x: left + width / 2, y: top + height / 2 };
-				});
-			});
-			const readable = await page.locator('a[href="tel:101"]:visible').evaluateAll(([link]) => {
-				const sentence = link?.closest("p");
-				if (!sentence || sentence.textContent !== "In Israel, call 101 for an emergency or 1201 for emotional support.") return false;
-				const view = visualViewport!;
-				const range = document.createRange();
-				range.selectNodeContents(sentence);
-				return Array.from(range.getClientRects()).every(rect => !rect.width ||
-					(rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height &&
-						[rect.left + .5, rect.right - .5].every(x => [rect.top + 1, rect.bottom - 1].every(y =>
-							sentence.contains(document.elementFromPoint(x, y))))));
-			});
-			const taps: string[] = [];
-			for (const { href, hits, x, y } of results) {
-				if (hits !== 15) continue;
-				await page.evaluate(() => {
-					document.addEventListener("click", event => {
-						event.preventDefault();
-						const link = (event.target as Element).closest("a");
-						if (event.isTrusted && link) link.dataset.tapped = "true";
-					}, { capture: true, once: true });
-				});
-				await page.touchscreen.tap(x, y);
-				const tapped = await page.locator("a[data-tapped]").evaluateAll(links => links.map(link => {
-					link.removeAttribute("data-tapped");
-					return link.getAttribute("href");
-				}));
-				if (href && tapped.length === 1 && tapped[0] === href) taps.push(href);
-			}
-			const counts = results.map(r => r.hits);
-			console.log(label, counts.join("/") || "absent", readable, taps.join("/"));
-			if (!readable || counts.join("/") !== "15/15" || taps.join("/") !== "tel:101/tel:1201") failures.push(label);
-		}
+		const probe = phoneProbe(page, failures);
 		await page.goto(beta + "/brain-dump");
 		await page.locator(".capture textarea").waitFor();
 		await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -236,6 +313,11 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 		})) failures.push("desktop field");
 		await probe("desktop");
 		await button("Back to messages").click();
+		await size(430, 844, "light", 200);
+		await button("I’m stuck").click();
+		await expect(picker).toBeVisible();
+		await probe("430/200/stuck");
+		await button("Back to messages").click();
 		for (const theme of ["light", "dark"]) {
 			for (const w of [390, 320, 360, 430]) {
 				for (const zoom of w === 390 ? [200, 100, 0] : [100]) {
@@ -289,6 +371,7 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 }
 
 export const steps: AreaStep[] = [
+	{ name: "Quick add phone links", run: quickPhones },
 	{ name: "phone links while typing", run: phoneTargets },
 	{
 		name: "show streamed words before the answer finishes and preserve the question on Stop",

@@ -496,8 +496,10 @@
   padding-block: 4px;
 }
 /* At double text size adjacent glyph boxes can extend into a link. */
+.tf[data-tempo-flow] main[data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
   position: relative;
+  margin-inline: 2px;
 }
 @media (max-width: 640px) {
   .tf[data-tempo-flow]:not(.auth) .content:has(.coach-contacts) {
@@ -562,4 +564,24 @@ html[data-look="glass"] .tf[data-tempo-flow] #flow-content:has(.coach-contacts) 
 }
 html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
   isolation: isolate;
+}
+
+/* Reserve one editable line above the phone row on a short keyboard viewport. */
+.tf[data-tempo-flow] main[data-quick-help] > section.writing-phones[role="alert"] {
+  padding-block: 2px;
+  gap: 5px;
+  border-radius: 0;
+}
+.tf[data-tempo-flow] main[data-quick-help] > .writing-phones > div {
+  max-height: 44px;
+}
+.tf[data-tempo-flow] main[data-quick-help] > .writing-phones > p {
+  line-height: 1.25;
+}
+.tf[data-tempo-flow] main[data-quick-help] .today-main .quick-add textarea {
+  min-height: 44px;
+  max-height: 2.6em;
+}
+.tf[data-tempo-flow] main[data-quick-help] .today-main .quick-add > label:first-child {
+  flex-basis: 100%;
 }
