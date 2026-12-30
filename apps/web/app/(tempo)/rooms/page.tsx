@@ -10,6 +10,7 @@ import { RoomsScreen } from "@/components/rooms/RoomList";
 export default function Page() {
   return (
     <div data-testid="rooms-page" className="tp-page tp-page--narrow" data-component="PageLayout">
+      {process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1" && <a href="/rooms/life">Rooms for each part of life</a>}
       <RoomsScreen />
     </div>
   );
