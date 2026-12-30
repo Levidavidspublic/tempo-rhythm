@@ -130,4 +130,113 @@ begin
   update public.account_gate set approval_status='pending' where user_id=u;
   if public.morning_table_links(u,ids)->'tasks' is distinct from '[]'::jsonb then raise exception 'approval'; end if;
 end $$;
+
+create temporary table morning_cases(id uuid primary key, scenario text, expected jsonb) on commit drop;
+do $$
+declare
+  u uuid:='c0ffee00-0000-4000-8000-000000000411';
+  other uuid:='c0ffee00-0000-4000-8000-000000000412';
+  p uuid;
+  child uuid;
+  series uuid;
+  project uuid;
+  kind text;
+  depth int;
+  marker text:='Take insulin 5 units';
+begin
+  update public.account_gate set approval_status='approved' where user_id=u;
+  select id into strict project from public.notes where user_id=u and title='Insulin plan';
+  foreach kind in array array['open','finished','deleted','cancelled','note','checklist','project','plain'] loop
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at,completed_at)
+      values(u,case when kind in ('open','finished','deleted','cancelled') then marker else 'Housework' end,
+        'done','medium',1,2,2) returning id into p;
+    for depth in 2..3 loop
+      insert into public.tasks(user_id,title,status,priority,created_at,updated_at,completed_at,
+        deleted_at,parent_task_id,description,checklist,project_id)
+      values(u,'Morning things',case kind when 'open' then 'todo' when 'cancelled' then 'cancelled' else 'done' end,
+        'medium',1,2,case when kind not in ('open','cancelled') then 2 end,case when kind='deleted' then 2 end,p,
+        case when kind='note' then marker end,case when kind='checklist' then '[{"text":"Pill box"}]'::jsonb end,
+        case when kind='project' then project::text end) returning id into p;
+      insert into public.tasks(user_id,title,status,priority,created_at,updated_at,parent_task_id)
+        values(u,'Folder '||kind||depth,'todo','medium',1,1,p) returning id into child;
+      insert into morning_cases values(child,kind||depth,jsonb_build_object('related',jsonb_build_array(
+        case kind when 'note' then jsonb_build_object('description',marker)
+          when 'checklist' then '{"checklist":[{"text":"Pill box"}]}'::jsonb
+          when 'project' then '{"projectTitle":"Insulin plan"}'::jsonb
+          when 'plain' then '{"title":"Housework"}'::jsonb
+          else jsonb_build_object('title',marker) end)));
+    end loop;
+  end loop;
+
+  foreach kind in array array['history','first'] loop
+    insert into public.task_repeat_cfgs(user_id,repeat_cycle,repeat_every,weekdays,skip_overdue,
+      wait_for_completion,repeat_from_completion_date,is_paused,created_at,updated_at)
+      values(u,'DAILY',1,'{}',false,false,false,false,1,1) returning id into series;
+    if kind='history' then
+      insert into public.tasks(user_id,title,status,priority,created_at,updated_at,completed_at)
+        values(u,marker,'done','medium',1,2,2) returning id into p;
+      insert into public.tasks(user_id,title,status,priority,created_at,updated_at,completed_at,parent_task_id,repeat_cfg_id)
+        values(u,'Earlier folder','done','medium',1,2,2,p,series);
+    end if;
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at,repeat_cfg_id)
+      values(u,'Folder '||kind,'todo','medium',3,3,series) returning id into child;
+    insert into morning_cases values(child,kind,case kind when 'first' then '{"repeatTitles":[]}'::jsonb
+      else '{"related":[{"title":"Take insulin 5 units"},{"title":"Earlier folder"}]}'::jsonb end);
+  end loop;
+
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at,project_id,project_name)
+    values(u,'Folder garden','todo','medium',1,1,'garden','Garden') returning id into child;
+  insert into morning_cases values(child,'garden','{"projectName":"Garden"}');
+  p:=null;
+  for depth in 1..17 loop
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at,completed_at,parent_task_id)
+      values(u,'Level '||depth,'done','medium',1,2,2,p) returning id into p;
+    if depth>=16 then
+      insert into public.tasks(user_id,title,status,priority,created_at,updated_at,parent_task_id)
+        values(u,'Folder depth'||depth,'todo','medium',1,1,p) returning id into child;
+      insert into morning_cases values(child,'depth'||depth,case when depth=16 then '{"related":[{"title":"Level 1"}]}'::jsonb end);
+    end if;
+  end loop;
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    values(u,'Circle','done','medium',1,1) returning id into p;
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at,parent_task_id)
+    values(u,'Folder circle','todo','medium',1,1,p) returning id into child;
+  update public.tasks set parent_task_id=child where id=p;
+  insert into morning_cases values(child,'circle',null);
+
+  select id into strict p from public.tasks where user_id=other and title='Foreign folder';
+  begin
+    insert into public.tasks(user_id,title,status,priority,created_at,updated_at,parent_task_id)
+      values(u,'Unlinked','todo','medium',1,1,p);
+    raise exception 'foreign parent accepted';
+  exception when foreign_key_violation then null;
+  end;
+  insert into morning_cases values(p,'foreign',null);
+end $$;
+
+-- The normal constraint rejected the cross-owner edge above. Defer it only
+-- in this rolled-back fixture to exercise the reader on an incomplete tree.
+alter table public.tasks alter constraint tasks_user_id_parent_task_id_fkey deferrable;
+set constraints tasks_user_id_parent_task_id_fkey deferred;
+with child as (
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at,parent_task_id)
+    select 'c0ffee00-0000-4000-8000-000000000411','Folder mismatch','todo','medium',1,1,id
+      from morning_cases where scenario='foreign'
+    returning id
+)
+insert into morning_cases select id,'mismatch',null from child;
+
+do $$
+declare
+  u uuid:='c0ffee00-0000-4000-8000-000000000411';
+  links jsonb;
+  failed text;
+begin
+  links:=public.morning_table_links(u,array(select id from morning_cases))->'tasks';
+  select string_agg(c.scenario,', ' order by c.scenario) into failed
+    from morning_cases c left join jsonb_array_elements(links) x on x->>'id'=c.id::text
+    where case when c.expected is null then x is not null else not coalesce(x @> c.expected,false) end;
+  if failed is not null then raise exception 'linked tasks: %',failed; end if;
+  if links::text like '%Private body%' or links::text like '%Foreign folder%' then raise exception 'unrelated words'; end if;
+end $$;
 rollback;

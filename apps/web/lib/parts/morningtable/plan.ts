@@ -132,7 +132,18 @@ const relation = z
     parentTaskId: z.uuid().nullable(),
     parentTitle: label.nullable(),
     repeatCfgId: z.uuid().nullable(),
-    repeatTitles: z.array(label).min(1).nullable(),
+    // An empty series is valid for its first task. A missing reading is not.
+    repeatTitles: z.array(label).nullable(),
+    related: z.array(
+      z.object({
+        title: label,
+        description: z.string().nullable(),
+        checklist: z.unknown(),
+        projectName: label.nullable(),
+        projectTitle: label.nullable(),
+        listName: label.nullable(),
+      })
+    ),
     projectId: label.nullable(),
     projectName: label.nullable(),
     projectTitle: label.nullable(),

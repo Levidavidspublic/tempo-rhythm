@@ -127,6 +127,7 @@ function fixture(ledger = false) {
 						parentTitle: null,
 						repeatCfgId: null,
 						repeatTitles: null,
+						related: [],
 						projectId: null,
 						projectName: null,
 						projectTitle: null,

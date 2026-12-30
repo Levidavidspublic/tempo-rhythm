@@ -5,6 +5,11 @@ then `insforge/migrations/20270103120000_morningtable-links.sql` from the
 repository root after the existing migrations. Keep both switches off
 until the deck and all gates are in place.
 
+Keep the main line’s `insforge/migrations.sha256` and its format. After copying
+the migration, run `bun scripts/migration-history.ts --add` from the repository
+root and verify the new entry for `20270103120000_morningtable-links.sql`.
+Do not replace the main line’s history with this branch’s checksum file.
+
 ## Character input
 
 In `app/api/flow/morningtable/route.ts`, replace `const characters: Deck = [];`
