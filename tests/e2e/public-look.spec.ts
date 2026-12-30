@@ -112,9 +112,9 @@ for (const path of pages) {
 
 for (const { name, path, host } of views) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`every painted letter of ${name} stands out by ${colorScheme}`, async ({ browser }) => {
-      test.setTimeout(150_000);
-      for (const size of [small, phone, desk]) {
+    for (const size of [small, phone, desk]) {
+      test(`every painted letter of ${name} stands out by ${colorScheme} at ${size.width}`, async ({ browser }) => {
+        test.setTimeout(150_000);
         const context = await browser.newContext({
           viewport: size,
           extraHTTPHeaders: { "x-forwarded-host": host },
@@ -129,8 +129,8 @@ for (const { name, path, host } of views) {
         expect(read.filter((line) => line.contrast < 4.5)).toEqual([]);
         expect(read.length).toBeGreaterThan(15);
         await context.close();
-      }
-    });
+      });
+    }
   }
 
   test(`every control of ${name} shows whole words and a whole focus ring`, async ({ browser }) => {

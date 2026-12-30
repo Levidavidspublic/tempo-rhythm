@@ -174,6 +174,9 @@ export async function betaProxy(
   if (action)
     return (signIn || pathname === "/sign-up") && method === "POST" ? NextResponse.next() : closed();
 
+  const reminders = process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1" && pathname === "/api/flow/reminders";
+  if (reminders && method === "GET" && request.nextUrl.searchParams.has("stop")) return NextResponse.next();
+
   // No session here. The route checks the same secret again.
   if (pathname === TICK_PATH)
     return method === "POST" && cronAllowed(headers.get(CRON_HEADER))
@@ -183,6 +186,11 @@ export async function betaProxy(
   // The browser fetches its message worker by itself. A static file, without private data.
   if (pathname === "/sw.js" && method === "GET") return NextResponse.next();
 
+  const workshop = process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1";
+  if (!workshop && ["/workshop", "/workshop-share", "/api/flow/workshop"].includes(pathname)) return closed();
+  if (workshop && ((reading && pathname === "/workshop-share") ||
+      (method === "POST" && pathname === "/api/flow/workshop" && headers.has("x-workshop-view"))))
+    return NextResponse.next();
   const launch = decideLaunchRequest(pathname, method, false);
   // The launch allowlist selects the exact connector paths. Their handlers own admission.
   const connector = launch.action === "next" && pathname.startsWith("/api/connect/");
@@ -273,7 +281,7 @@ export async function betaProxy(
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && betaRoute(pathname)) ||
-    (method === "POST" && BETA_API_POSTS.has(pathname)) ||
+    (method === "POST" && (reminders || BETA_API_POSTS.has(pathname) || (workshop && pathname === "/api/flow/workshop"))) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {
     const response = NextResponse.next(forward());
@@ -290,6 +298,8 @@ function withPreviewSignInHint(response: Response, cookies: string[]): Response 
 
 /** Picks the surface first: coming-soon requests never reach the app's sign-in proxy. */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (request.nextUrl.pathname === "/api/feedback" && process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK !== "1")
+    return publicSurfaceResponse(request, { action: "not-found" });
   const surface = requestSurface(request.headers, request.nextUrl.hostname);
   if (surface === "invite-beta") return betaProxy(request);
   const pathname = request.nextUrl.pathname;

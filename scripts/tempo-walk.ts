@@ -15,10 +15,14 @@ import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
+import { VERSION } from "../apps/web/lib/first-words";
+import { firstWordsStore } from "../apps/web/lib/server/first-words";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") walkAreas.push("part-feedback" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -104,12 +108,15 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
 	PATH: process.env.PATH,
+	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
+	NEXT_PUBLIC_TEMPO_PART_FEEDBACK: process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK,
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
@@ -187,6 +194,7 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["flow_workshop", "workshop_read"] : []),
 	"room",
 	"connect_job",
 	"connect_tokens",
@@ -201,7 +209,10 @@ const serviceFunctions = new Set([
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"part_feedback_op",
 	"flow_access",
+	"flow_reminders",
+	"executor_cleanup",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate"]);
@@ -234,6 +245,12 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 	});
 	const [config] = await db`show data_directory`;
 	assert.equal(config.data_directory, cluster + "/data");
+	// Direct chat steps run in this process, outside the local web server.
+	// Read the same notice receipt the browser created, including the account gate.
+	firstWordsStore.read = async (uid) => {
+		const [row] = await db`select public.first_words(${uid}::uuid, 'read', ${VERSION}) as receipt`;
+		return row.receipt;
+	};
 	const users = new Map<
 		string,
 		{ id: string; email: string; emailVerified: boolean }

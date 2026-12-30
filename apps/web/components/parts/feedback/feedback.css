@@ -1,0 +1,110 @@
+@import "./launcher.css";
+[data-feedback] {
+  color: var(--tp-ink);
+  font: 400 max(18px, 1.125rem) / 1.5 var(--tp-font-sans, sans-serif);
+}
+[data-feedback] dialog {
+  box-sizing: border-box;
+  background: var(--tp-paper);
+  color: inherit;
+  font: inherit;
+  margin: auto;
+  padding: clamp(18px, 5vw, 36px);
+  width: min(94vw, 32rem);
+  max-height: 90dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: none;
+  border-block-start: 5px solid var(--tp-indigo);
+}
+[data-feedback] dialog::backdrop {
+  background: color-mix(in srgb, var(--tp-ink) 44%, transparent);
+}
+[data-feedback] :is(button, select, textarea) {
+  font: inherit;
+  color: var(--tp-accent);
+  background: var(--tp-paper);
+  border: 1px solid var(--tp-line);
+  border-radius: 6px;
+  min-height: 46px;
+  padding: 6px 12px;
+}
+[data-feedback] :is(button, summary) {
+  cursor: pointer;
+}
+[data-feedback] :focus-visible {
+  outline: 3px solid var(--tp-accent);
+  outline-offset: 3px;
+}
+[data-feedback] button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+[data-feedback] output {
+  display: block;
+  margin-block: 8px;
+}
+[data-feedback] :is(.feedback-row, .feedback-head) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 14px;
+}
+[data-feedback] [role="alert"] + .feedback-row {
+  margin-block-start: 14px;
+}
+[data-feedback] .feedback-head {
+  justify-content: space-between;
+}
+[data-feedback] h2 {
+  font: 500 2rem / 1.2 var(--tp-font-serif, serif);
+  margin: 0;
+}
+[data-feedback] button[aria-pressed="true"] {
+  border-color: var(--tp-accent);
+  box-shadow: inset 0 -3px var(--tp-accent);
+}
+[data-feedback] textarea {
+  display: block;
+  color: inherit;
+  border-color: var(--tp-accent);
+  width: 100%;
+  box-sizing: border-box;
+  margin-block: 6px 12px;
+}
+[data-feedback] :is(label, summary) {
+  display: block;
+  padding-block: 9px;
+}
+[data-feedback] summary {
+  display: list-item;
+  color: var(--tp-accent);
+}
+[data-feedback] input {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  accent-color: var(--tp-accent);
+}
+[data-feedback] .feedback-send {
+  width: 100%;
+  margin-block: 10px;
+  background: var(--tp-accent);
+  color: var(--tp-paper);
+}
+[data-feedback] article {
+  border-block-start: 1px solid var(--tp-line);
+  padding-block: 12px;
+}
+[data-feedback] dialog > svg {
+  width: 100%;
+  max-height: 32dvh;
+  display: block;
+  touch-action: none;
+  color: var(--tp-ink);
+}
+[data-feedback]:has(dialog[open]) .feedback-launch {
+  opacity: 0;
+  pointer-events: none;
+}

@@ -171,6 +171,10 @@ begin
     insert into public.outreach_settings(user_id,created_at,updated_at) values(u,1,1);
     insert into public.coach_outreach(user_id,kind,due_at,body,once_key,created_at,updated_at)
       values(u,'morning',1,'Hi','once',1,1);
+    insert into public.part_reminders(user_id,step,channel,follow,changed) values(u,'Open notebook','app','stop',1);
+    insert into public.part_reminder_mail(user_id) values(u);
+    insert into public.part_reminder_log(id,user_id,sent,body)
+      select id,u,1,'Open notebook' from public.coach_outreach where user_id=u and once_key='once';
     insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(u,'https://app.invalid/'||u,'{}',1);
     insert into public.harness_runs(user_id,goal,plan,created_at,updated_at)
       values(u,'Goal','[{"action":"order","text":"Put the steps in order"}]',1,1) returning id into job;
@@ -195,6 +199,12 @@ begin
     insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
       values(u,repeat('a',64),'fixture1',2);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Week","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
+    with page as (insert into public.workshop_pages(user_id) values(u) returning id)
+      insert into public.workshop_links(digest,user_id,page,snapshot,expires)
+      select replace(u::text,'-','')||repeat('0',32),u,id,'{}',current_date+1 from page;
+    insert into public.part_feedback(id,user_id,report) values(gen_random_uuid(),u,'{}');
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;
     insert into public.self_words(user_id,meaning,created_at) values(u,'Be kind',1);

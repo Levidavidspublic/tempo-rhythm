@@ -4,22 +4,27 @@ import { routes, screenName, type Screen } from "../routes";
 import { Button, Empty, Field, useFlow } from "../ui";
 import { places } from "./places";
 
-export type Entry = Screen | "mailbox" | "updates";
+export type Entry = Screen | "mailbox" | "updates" | "reminders" | "feedback";
 export function entries(mock: boolean, admin: boolean) {
-  return [...places(mock, admin), "updates", "mailbox"] as Entry[];
+  const list: Entry[] = [...places(mock, admin), "updates", "mailbox"];
+  if (!mock && process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") list.push("reminders");
+  if (!mock && process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") list.push("feedback");
+  return list;
 }
 export function label(key: Entry) {
+  if (key === "reminders") return "My reminders";
+  if (key === "feedback") return "Tell us";
   if (key === "mailbox") return "Private mailbox";
   if (key === "updates") return "Updates";
   return screenName(key);
 }
 const groups: [string, LucideIcon, Entry[]][] = [
-  ["Your day", Sun, ["notifications", "needsYou", "today", "dump", "calendar", "plan", "tasks", "notes", "coach", "search"]],
+  ["Your day", Sun, ["notifications", "needsYou", "today", "dump", "calendar", "plan", "tasks", "reminders", "notes", "coach", "search"]],
   ["Planning", CheckSquare, ["projects", "priority", "energy", "checklists", "tracking", "goals", "progress"]],
-  ["Writing and study", BookOpen, ["newPage", "daily", "weekly", "journal", "study", "templates", "builder", "sketch"]],
+  ["Writing and study", BookOpen, ["newPage", "workshop", "daily", "weekly", "journal", "study", "templates", "builder", "sketch"]],
   ["Habits and reflection", CalendarDays, ["habits", "routines", "movement", "breathwork", "insights", "activity"]],
   ["Coach and agents", MessageSquare, ["chat", "history", "jobs", "rooms", "agentMap", "updates", "guide", "memory", "importMemory"]],
-  ["Settings", SlidersHorizontal, ["settings", "profile", "preferences", "nags", "privacy", "integrations", "aiKeys", "billing", "trial", "approvals"]],
+  ["Settings", SlidersHorizontal, ["settings", "profile", "preferences", "nags", "privacy", "integrations", "aiKeys", "billing", "trial", "approvals", "feedback"]],
 ];
 
 function group(key: Entry) {
@@ -40,7 +45,9 @@ export function PlaceIcon({ entry }: { entry: Entry }) {
 export function rank(key: Entry, input: string) {
   const query = input.trim().toLowerCase();
   const names = [label(key)];
-  if (key !== "mailbox" && key !== "updates") names.push(routes[key].en);
+  if (key === "feedback") names.push("Feedback", "Something is off");
+  else if (key === "workshop") names.push("Make a document");
+  else if (key !== "mailbox" && key !== "updates" && key !== "reminders") names.push(routes[key].en);
   return Math.max(...names.map((name) => {
     const text = name.toLowerCase();
     if (text === query) return 4;
@@ -96,7 +103,7 @@ export function DestinationList({
               <h3>{heading}</h3>
               <div className="tiles palette-list">
                 {keys.map((key) => {
-                  const count = key === "mailbox" || key === "updates" ? undefined : counts?.[key];
+                  const count = key === "mailbox" || key === "updates" || key === "reminders" || key === "feedback" ? undefined : counts?.[key];
                   return (
                     <Button
                       key={key}

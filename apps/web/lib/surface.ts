@@ -220,6 +220,7 @@ export const BETA_API_POSTS: ReadonlySet<string> = new Set([
   ...wave3Areas.map((area) => `/api/flow/${area}`),
   "/api/rooms",
   "/api/ai-keys",
+  ...(process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1" ? ["/api/feedback"] : []),
 ]);
 
 /** Signed in but not approved: these screens answer 404, so the person is not told that they exist. */

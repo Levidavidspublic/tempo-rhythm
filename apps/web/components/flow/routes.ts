@@ -6,11 +6,23 @@ const stats: Resource[] = ["tasks", "habits", "habit_check_ins", "notes", "goals
 function route(path: string, en: string, he: string, ...read: Resource[]) {
   return { path, en, he, read };
 }
+// Standalone browser bundles also import these routes without Next's env substitution.
+const workshopEnabled = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1";
+  } catch {
+    return false;
+  }
+})();
+
 export const routes = {
   signIn: route("/sign-in", "Sign in", "כניסה"),
   signUp: route("/sign-up", "Create account", "יצירת חשבון"),
   verify: route("/sign-in/verify", "Check your email", "בדיקת הדואר"),
   onboarding: route("/onboarding", "Make Tempo yours", "נעים להכיר"),
+  ...(workshopEnabled
+    ? { workshop: route("/workshop", "Workshop", "סדנה", "tasks", "calendar_events", "goals") }
+    : {} as Record<"workshop", ReturnType<typeof route>>),
   today: route(
     "/today",
     "Today",
@@ -146,6 +158,7 @@ export function destination(path: string | null, admin = false) {
 
 // Opt in by screen so future app routes stay closed until reviewed for beta.
 export const betaScreens = new Set<Screen>([
+  ...(workshopEnabled ? ["workshop" as const] : []),
   "onboarding",
   "today",
   "dump",
