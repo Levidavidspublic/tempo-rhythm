@@ -50,9 +50,22 @@ class Win extends EventEmitter {
   // Model the Tasks mount: a hash-only change never runs this a second time.
   mountedTask: string | null = null;
   refuse = false;
+  getBounds = () => ({ x: 0, y: 0, width: 1100, height: 760 });
+  failure = 0;
   words = "";
   loadURL(url: string) {
     loads.push(url);
+    if (this.failure && url.startsWith("http")) {
+      this.webContents.emit("did-start-navigation", {}, url, false, true);
+      this.words = "";
+      this.url = "";
+      if (this.failure === 503) {
+        this.webContents.emit("did-navigate", {}, url, 503);
+        return Promise.resolve();
+      }
+      this.webContents.emit("did-fail-load", {}, this.failure, "ERR_CONNECTION_REFUSED", url, true);
+      return Promise.reject(new Error("ERR_CONNECTION_REFUSED"));
+    }
     if (this.refuse) {
       this.webContents.emit("did-start-navigation", {}, url, false, true);
       return Promise.reject(new Error("ERR_ABORTED"));
@@ -89,7 +102,23 @@ class Win extends EventEmitter {
 }
 let menu: { label: string; click: () => void }[] = [];
 const handlers = new Map();
+let closeResult: "refuse" | "keep" | "quit" = "refuse";
+let closes = 0;
 const app = Object.assign(new EventEmitter(), {
+  quit() {
+    const main = windows[0]!;
+    let cancelled = false;
+    const event = { preventDefault() { cancelled = true; } };
+    app.emit("before-quit", event);
+    if (cancelled) return;
+    main.emit("close", event);
+    if (cancelled || closeResult === "keep") return;
+    if (closeResult === "refuse") main.webContents.emit("will-prevent-unload", {});
+    else {
+      closes++;
+      main.destroy();
+    }
+  },
   requestSingleInstanceLock: () => true,
   whenReady: async () => {},
   getPath: () => dir,
@@ -640,4 +669,79 @@ test("Stay also cancels links, shortcut settings and Change server without queui
     expect(main.words).toBe("unfinished memory");
     expect(main.url).toBe(`${origin}/settings`);
   }
+});
+
+for (const failure of [-102, 503]) {
+  test(`Leave followed by a failed notice load (${failure}) shows offline and recovers without replay`, async () => {
+    const { main, origin } = await pageAt("/coach", true);
+    const reminder = notice();
+    online = false;
+    main.failure = failure;
+    try {
+      await ticks[0]!();
+      await settle();
+      expect(main.words).toBe("unfinished memory");
+      reminder.emit("click");
+      await settle();
+      questions.shift()!(1);
+      await settle();
+      expect(main.url).toBe("tempo-shell://offline/");
+    } finally {
+      online = true;
+      main.failure = 0;
+    }
+    await ticks[0]!();
+    await settle();
+    expect(main.url).toBe(`${origin}/tasks`);
+  });
+}
+
+test("a page refusing Quit still accepts notices, links, shortcut settings and Change server", async () => {
+  const { main, origin } = await pageAt("/journal", true);
+  const reminder = notice();
+  actions.quit();
+  if (questions.length) questions.shift()!(1);
+  await settle();
+  expect(main.words).toBe("unfinished memory");
+  reminder.emit("click");
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(1);
+  await settle();
+  expect(main.url).toBe(`${origin}/tasks#task-${firstId}`);
+  await pageAt("/journal");
+  app.emit("second-instance", {}, ["tempo://pages"]);
+  expect(main.url).toBe(`${origin}/pages`);
+  menu.find(item => item.label === "Quick capture shortcut")!.click();
+  expect(main.url).toBe("tempo-shell://shortcut/");
+  actions.changeServer();
+  expect(main.url).toBe("tempo-shell://start/");
+  expect(handlers.get("tempo:local")({ sender: main.webContents, senderFrame: main.webContents.mainFrame }, "cancel", "")).toBe(true);
+});
+
+test("a kept window still handles a notice after Quit", async () => {
+  const { main, origin } = await pageAt("/journal");
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  notice().emit("click");
+  await settle();
+  expect(main.url).toBe(`${origin}/tasks#task-${firstId}`);
+});
+
+test("Stay cancels Quit and the next Quit asks once and closes once", async () => {
+  const { main } = await pageAt("/journal", true);
+  closeResult = "quit";
+  actions.quit();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+  expect(closes).toBe(0);
+  expect(main.words).toBe("unfinished memory");
+  actions.quit();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(1);
+  await settle();
+  expect(questions).toHaveLength(0);
+  expect(closes).toBe(1);
 });

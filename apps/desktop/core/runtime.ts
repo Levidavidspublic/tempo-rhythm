@@ -543,8 +543,8 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     return address.href;
   }
   web.on("did-start-navigation", (_event, url, inPlace, main) => {
-    if (main && allowed(url) && resumeAddress(url) === url) {
-      target = url;
+    if (main && allowed(url)) {
+      target = resumeAddress(url);
       if (!inPlace) {
         down = false;
         timeout();
@@ -556,13 +556,10 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   });
   web.on("did-navigate", (_, url, status) => {
     if (!allowed(url)) return;
-    if (status >= 400) {
-      offline();
-      return;
-    }
     target = resumeAddress(url);
     down = false;
     dirty = false;
+    if (status >= 400) offline();
   });
   web.on("did-finish-load", () => {
     clearTimeout(loading);
@@ -570,7 +567,11 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     if (allowed(web.getURL()) && !down) void notes.sync();
   });
   web.on("did-fail-load", (_, code, _desc, url, main) => {
-    if (main && code !== -3 && allowed(url) && url === target) offline();
+    // A failed document replaced the editor. An aborted navigation kept it.
+    if (!main || code === -3 || !allowed(url) || resumeAddress(url) !== target) return;
+    dirty = false;
+    down = false;
+    offline();
   });
   ses.webRequest.onBeforeRequest((details, callback) => {
     if (
@@ -629,8 +630,28 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       win.hide();
     }
   });
-  app.on("before-quit", () => {
+  let confirmedQuit = false;
+  app.on("before-quit", (event) => {
+    if (dirty && !confirmedQuit && !win.isDestroyed()) {
+      event.preventDefault();
+      void leavePage(() => {
+        confirmedQuit = true;
+        try {
+          app.quit();
+        } finally {
+          confirmedQuit = false;
+        }
+      });
+      return;
+    }
     quitting = true;
+    // Another listener can cancel before-quit or close without an unload event.
+    setImmediate(() => {
+      if (!win.isDestroyed()) quitting = false;
+    });
+  });
+  web.on("will-prevent-unload", () => {
+    quitting = false;
   });
   app.on("window-all-closed", () => {
     if (platform.id !== "mac") app.quit();
