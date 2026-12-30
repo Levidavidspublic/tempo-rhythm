@@ -13,6 +13,12 @@ const source = execFileSync(bun, ["screen-bundle.ts", variant], {
 let checked = 0;
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME_BIN,
+	args: !/^(room|tight)/.test(process.argv[4])
+		? []
+		: [
+				"--font-render-hinting=" +
+					(process.argv[4]?.endsWith("Plain") ? "none" : "full"),
+			],
 });
 try {
 	const page = await browser.newPage({

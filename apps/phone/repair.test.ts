@@ -273,3 +273,27 @@ test("iOS checks installation before private reads and never repeats cleanup wit
 		swift.indexOf("SecItemDelete"),
 	);
 });
+
+test("all fixed medicine answers precede the additional medicine lines in help", () => {
+	for (const line of Object.values(LINES).flat()) {
+		if (LINES.emergency.some((value) => value === line)) continue;
+		for (const mode of ["coach", "capture"]) {
+			const state = {
+				cards: [],
+				later: [],
+				coach: "",
+				capture: "",
+				coachReply: line,
+				captureReply: line,
+			};
+			const html = renderFile("Compose.tsx", "Compose", {
+				session: { state: () => state },
+				mode,
+			});
+			expect(html).toContain(line);
+			expect(html.indexOf(MEDICINE_LINES.split("\n")[0])).toBeGreaterThan(
+				html.indexOf(line),
+			);
+		}
+	}
+});

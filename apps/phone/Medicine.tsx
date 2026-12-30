@@ -5,13 +5,16 @@ import { useStyles } from "./parts/phoneapp/Paper";
 export function Medicine({
 	announce = true,
 	compact = false,
+	onTextLayout,
 }: {
 	compact?: boolean;
+	onTextLayout?: import("react-native").TextProps["onTextLayout"];
 	announce?: boolean;
 }) {
 	const s = useStyles();
 	return (
 		<Text
+			onTextLayout={onTextLayout}
 			accessibilityRole={announce ? "alert" : undefined}
 			style={[
 				s.text,

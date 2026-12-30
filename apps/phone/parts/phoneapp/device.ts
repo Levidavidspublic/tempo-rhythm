@@ -5,6 +5,10 @@ import { Platform, PermissionsAndroid } from "react-native";
 import { clearDevice, forOwner, type Scheduler } from "./schedule";
 
 interface Device extends Scheduler {
+	addListener?(
+		event: "keyboardInset",
+		fn: (event: { top: number }) => void,
+	): { remove(): void };
 	restore(): Promise<void>;
 	uuid(): string;
 	listen(): Promise<string>;
@@ -36,3 +40,9 @@ export const clearReminders = reminderLifecycle(device, writingStore, () =>
 );
 export const restoreReminders = () =>
 	Platform.OS === "android" ? device?.restore() : undefined;
+
+export function watchKeyboard(change: (top: number) => void) {
+	if (Platform.OS !== "android" || Number(Platform.Version) < 30) return;
+	const sub = device?.addListener?.("keyboardInset", ({ top }) => change(top));
+	return () => sub?.remove();
+}

@@ -14,9 +14,3 @@
 @media (prefers-reduced-motion: reduce) {
   #root * { transition: none !important; animation: none !important; }
 }
-
-@font-face {
-  font-family: "Open Sans Condensed Light";
-  src: url("./assets/OpenSans-CondensedLight.ttf") format("truetype");
-  font-display: swap;
-}

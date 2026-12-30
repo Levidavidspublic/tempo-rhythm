@@ -12,6 +12,12 @@ for (const gate of [
 	"short",
 	"tasks",
 	"room",
+	"roomPlain",
+	"tightPlain",
+	"cached",
+	"heading",
+	"growing",
+	"tight",
 ])
 	for (const variant of ["native", "browser"]) {
 		test(gate + " gate on " + variant + " phone screens", async () => {

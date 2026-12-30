@@ -1,4 +1,4 @@
-import { helpFont } from "./helpFont";
+import type { Anchor } from "./HelpScroll";
 import { LINES } from "../web/lib/ai/dose-lines";
 import { concern } from "../web/lib/ai/crisis";
 import { doseSentence } from "../web/lib/ai/dose";
@@ -9,6 +9,7 @@ import { emergencyAnswer } from "../web/lib/ai/crisis";
 import { MEDICINE_LINES, medicineWords } from "../web/lib/ai/dose";
 import { Emergency } from "./parts/phoneapp/Help";
 import { Medicine } from "./Medicine";
+const fixedAnswers = Object.values(LINES).flat();
 export function original(text: string) {
 	const suffix = "\n" + MEDICINE_LINES;
 	return text === MEDICINE_LINES
@@ -37,7 +38,7 @@ export function safetyFor(
 		? doseSentence("emergency", draft)
 		: urgent
 			? reply
-			: LINES.dose.find((d) => reply.startsWith(d));
+			: fixedAnswers.find((d) => reply.startsWith(d));
 	const medicine =
 		!urgent &&
 		(reply !== answer ||
@@ -50,9 +51,9 @@ export function safetyFor(
 export function FixedHelp({
 	help,
 	roomForLinks,
-	narrow,
+	anchor,
 }: {
-	narrow?: boolean;
+	anchor?: Anchor;
 	roomForLinks?: boolean;
 	help: NonNullable<ReturnType<typeof safetyFor>>;
 }) {
@@ -62,23 +63,19 @@ export function FixedHelp({
 	return (
 		<View
 			style={{
-				paddingHorizontal: narrow ? 2 : 6,
-				paddingVertical: narrow ? 3 : 2,
-				gap: 3,
+				paddingHorizontal: 6,
+				paddingVertical: roomForLinks ? 0 : 2,
+				gap: roomForLinks ? 1 : 3,
 			}}
 			accessibilityLiveRegion="polite"
 		>
 			{line && (
 				<Text
+					onTextLayout={anchor?.text}
 					style={{
 						color: c.ink,
 						fontSize: 19,
-						letterSpacing: narrow && he ? -0.9 : undefined,
-						fontFamily: narrow
-							? helpFont
-							: Platform.OS === "web"
-								? "sans-serif"
-								: undefined,
+						fontFamily: Platform.OS === "web" ? "sans-serif" : undefined,
 						lineHeight: 22,
 						writingDirection: he ? "rtl" : "ltr",
 						textAlign: he ? "right" : "left",
@@ -88,9 +85,11 @@ export function FixedHelp({
 				</Text>
 			)}
 			{urgent && (
-				<Emergency compact narrow={narrow} roomForLinks={roomForLinks} />
+				<Emergency compact anchor={anchor} roomForLinks={roomForLinks} />
 			)}
-			{medicine && <Medicine compact />}
+			{medicine && (
+				<Medicine compact onTextLayout={line ? undefined : anchor?.text} />
+			)}
 		</View>
 	);
 }

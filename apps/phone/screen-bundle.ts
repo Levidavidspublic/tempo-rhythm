@@ -34,14 +34,14 @@ window.start=async (scenario)=>{
   return fetch("/reply",init);
  },"UTC");
  const taskId=crypto.randomUUID(); if(scenario==="tasks")await client.create(account.user.id,"tasks",{id:taskId,title:"Water fern",description:"By the window",priority:"medium",status:"todo"});
- const today=async()=>scenario==="tasks"?[{id:taskId,title:"Water fern",done:false}]:[];
+ const today=async()=>scenario==="tasks"||scenario==="cached"?[{id:taskId,title:"Water fern",done:false}]:[];
  const session=createSession({resume:async()=>true,today,flow});
  await session.resume();
  function Screen(){
   const state=useSyncExternalStore(session.subscribe,session.state);
   window.snapshot=state;
   return <Day safeTop={window.safeTop} initialTasks={state.tasks} session={session} current={current}
-   alarms={{supported:false,list:async()=>[]}} renew={fn=>fn()} today={today}
+   alarms={{supported:false,list:async()=>[]}} renew={fn=>scenario==="cached"?Promise.reject(new Error("Offline")):fn()} today={today}
    storage={{read:()=>({}),patch:()=>{}}} flow={flow}/>;
  }
  window.called=false;
@@ -77,7 +77,7 @@ async function bundle(browser: boolean) {
 					build.onLoad({ filter: /phoneapp\/device\.ts$/ }, () => ({
 						loader: "js",
 						contents:
-							"export const uuid=()=>crypto.randomUUID(),listen=undefined;",
+							"export const uuid=()=>crypto.randomUUID(),listen=undefined,watchKeyboard=fn=>{window.inset=fn;return ()=>{delete window.inset}};",
 					}));
 					if (browser)
 						build.onResolve(

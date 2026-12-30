@@ -8,7 +8,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { FixedHelp, safetyFor } from "../../Safety";
+import { air, HelpScroll } from "../../HelpScroll";
+import { safetyFor } from "../../Safety";
 import { AppState, ScrollView, Text, View } from "react-native";
 import {
 	useHelpGate,
@@ -153,8 +154,7 @@ export function Day({
 	);
 	const [editing, setEditing] = useState(false);
 	const room = useRoom(safeTop);
-	const [helpHeight, setHelpHeight] = useState(0);
-	const helpScroll = useRef<ScrollView>(null);
+	const [moreHelp, indicate] = useState("");
 	function go(next: Page) {
 		setEditing(false);
 		dismiss(false);
@@ -567,8 +567,7 @@ export function Day({
 		const line = pinned?.line,
 			urgent = pinned?.urgent;
 		previous.current = compact ? { draft, line, urgent } : undefined;
-		if (last?.line !== line || last?.urgent !== urgent)
-			helpScroll.current?.scrollTo({ y: 0, animated: false });
+
 		if (
 			compact &&
 			(!last ||
@@ -579,27 +578,18 @@ export function Day({
 			top();
 	}, [compact, top, draft, pinned?.line, pinned?.urgent]);
 	const content = (
-		<View testID="phone-room" style={[{ flex: 1 }, room.style]}>
+		<View
+			testID="phone-room"
+			style={[{ flex: 1, paddingBottom: pinned ? air : 0 }, room.style]}
+		>
 			{!pinned && header}
 			{pinned && (
-				<ScrollView
-					testID="help-scroll"
-					ref={helpScroll}
-					onContentSizeChange={(_, height) => setHelpHeight(height)}
-					style={{ flexGrow: 0, flexShrink: 1 }}
-					contentContainerStyle={{
-						maxWidth: 640,
-						width: "100%",
-						alignSelf: "center",
-					}}
-					keyboardShouldPersistTaps="handled"
-				>
-					<FixedHelp
-						help={pinned}
-						narrow={room.narrow}
-						roomForLinks={room.roomForLinks}
-					/>
-				</ScrollView>
+				<HelpScroll
+					key={pinned.line ?? "medicine"}
+					help={pinned}
+					room={room.height - air}
+					indicate={indicate}
+				/>
 			)}
 			<ScrollView
 				ref={scroll}
@@ -629,7 +619,7 @@ export function Day({
 								working={working}
 								pinned={!!pinned}
 								compact={compact}
-								moreHelp={!!pinned && helpHeight > room.height - 48}
+								moreHelp={pinned ? moreHelp : ""}
 								onSend={() => dismiss(false)}
 							/>
 						)}
@@ -727,7 +717,9 @@ export function Day({
 											key={item.id}
 											task={item}
 											disabled={busy}
-											open={() => openTask(item.id)}
+											open={() =>
+												setMessage("This task can’t open until your day loads.")
+											}
 											press={() => session.tick(item.id)}
 										/>
 									))}

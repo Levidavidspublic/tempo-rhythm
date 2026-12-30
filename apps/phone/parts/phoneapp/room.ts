@@ -1,3 +1,4 @@
+import { watchKeyboard } from "./device";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
 	Dimensions,
@@ -29,7 +30,7 @@ export function useRoom(safeTop = 0) {
 	const [keyboard, setKeyboard] = useState(
 		() => Keyboard.metrics?.()?.screenY ?? Infinity,
 	);
-	const [eventScale, setEventScale] = useState(1);
+	const [inset, setInset] = useState(0);
 	const [visual, setVisual] = useState<{ top: number; height: number }>();
 	const measure = useCallback(() => {
 		const node = frame.current;
@@ -52,12 +53,17 @@ export function useRoom(safeTop = 0) {
 		const show = (event: KeyboardEvent) => {
 			measure();
 			const { height, screenY } = event.endCoordinates;
-			setEventScale(Dimensions.get("window").fontScale);
+
 			setKeyboard(
 				screenY > 0 ? screenY : Dimensions.get("screen").height - height,
 			);
 		};
 		const hide = () => setKeyboard(Infinity);
+		const stop = watchKeyboard((top) => {
+			measure();
+			setInset(top);
+			if (!top) hide();
+		});
 		const listeners = [
 			Keyboard.addListener("keyboardDidShow", show),
 			Keyboard.addListener("keyboardDidHide", hide),
@@ -81,6 +87,7 @@ export function useRoom(safeTop = 0) {
 		viewport?.addEventListener("resize", update);
 		viewport?.addEventListener("scroll", update);
 		return () => {
+			stop?.();
 			for (const item of listeners) item.remove();
 			viewport?.removeEventListener("resize", update);
 			viewport?.removeEventListener("scroll", update);
@@ -90,7 +97,7 @@ export function useRoom(safeTop = 0) {
 	const y = Math.max(safeTop, bounds?.y ?? 0);
 	const top = Math.max(0, (visual?.top ?? 0) - y);
 	const bottom = Math.min(
-		keyboard,
+		inset || keyboard,
 		visual ? visual.top + visual.height : Infinity,
 	);
 	const height = availableRoom(
@@ -98,16 +105,10 @@ export function useRoom(safeTop = 0) {
 		(bounds?.height ?? windowSize.height) - top,
 		bottom,
 	);
-	const width = bounds?.width ?? windowSize.width;
-	const scale = Math.max(eventScale, windowSize.fontScale || 1);
-	// Expand the inline links only with space for their two taller lines.
-	const roomForLinks = !!bounds && height >= (width < 360 ? 380 : 340) * scale;
 	return {
 		frame,
 		measure,
-		roomForLinks,
 		height,
-		narrow: scale > 1 && height < 360,
 		style: { top, maxHeight: Number.isFinite(bottom) ? height : undefined },
 	};
 }

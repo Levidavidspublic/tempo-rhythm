@@ -23,7 +23,7 @@ export function Compose({
 	working: boolean;
 	pinned?: boolean;
 	compact?: boolean;
-	moreHelp?: boolean;
+	moreHelp?: string;
 	onSend?: () => void;
 	mode: "capture" | "coach";
 	change: (value: string) => void;
@@ -157,10 +157,16 @@ export function Compose({
 				{moreHelp && (
 					<Text
 						testID="help-more"
-						accessibilityLabel="Scroll help for more"
-						style={body}
+						accessibilityLabel={
+							moreHelp === "↕"
+								? "More help above and below"
+								: moreHelp === "↑"
+									? "More help above"
+									: "More help below"
+						}
+						style={[body, { fontSize: 26, lineHeight: 32, fontWeight: "700" }]}
 					>
-						↓
+						{moreHelp}
 					</Text>
 				)}
 				{compact && send}

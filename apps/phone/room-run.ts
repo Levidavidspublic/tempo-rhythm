@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { scaleText } from "./scaling";
 import { expect, type Page } from "@playwright/test";
 import { LINES } from "../web/lib/ai/dose-lines";
 
@@ -11,19 +11,8 @@ export async function roomGate(
 	start: (s: string) => Promise<void>,
 	variant: string,
 ) {
-	const font = readFileSync("assets/OpenSans-CondensedLight.ttf").toString(
-		"base64",
-	);
-	await page.addStyleTag({
-		content:
-			'@font-face{font-family:"Open Sans Condensed Light";src:url(data:font/ttf;base64,' +
-			font +
-			') format("truetype")}',
-	});
-	await page.evaluate(async () => {
-		Reflect.set(window, "safeTop", 24);
-		await document.fonts.load('24px "Open Sans Condensed Light"');
-	});
+	await page.evaluate(scaleText);
+	await page.evaluate(() => Reflect.set(window, "safeTop", 24));
 	await page.setViewportSize({ width: 412, height: 915 });
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -106,8 +95,7 @@ async function checkLayouts({
 			? match.parentElement
 			: match;
 	}
-	const scaled = document.createElement("style");
-	document.head.appendChild(scaled);
+
 	const original = root.style.cssText;
 	try {
 		for (const [w, h] of [
@@ -136,19 +124,20 @@ async function checkLayouts({
 							"px;width:100%;bottom:0;z-index:99999;background:" +
 							getComputedStyle(document.body).color;
 						Reflect.get(window, "raise")(bottom, k, scale);
-						scaled.textContent =
-							scale === 1
-								? ""
-								: `
- [data-testid=help-scroll] :is([dir=auto],[dir=ltr],[dir=rtl],p){font-size:24.7px!important;line-height:28.6px!important}
- [data-testid=help-scroll] :is(a,[role=link],[role=link] *,[role=heading]){font-size:26px!important;line-height:28.6px!important}
- [data-testid=help-scroll] :is(h3,[style*="font-size: 22px"]){font-size:28.6px!important;line-height:31.2px!important}
- #root textarea,#root button,#root [role=button] *{font-size:22.1px!important}`;
+						Reflect.get(window, "scaleText")(scale);
 						await frame();
-						const ready = () =>
-							room.clientHeight === available &&
-							(!(scroll.scrollHeight > scroll.clientHeight + 1) ||
-								!!root.querySelector("[data-testid=help-more]"));
+						const ready = () => {
+							const marker = root.querySelector("[data-testid=help-more]");
+							const panel = find(numbers)?.getBoundingClientRect();
+							const box = scroll.getBoundingClientRect();
+							return (
+								room.clientHeight === available &&
+								panel &&
+								panel.top >= box.top &&
+								panel.bottom <= box.bottom &&
+								(scroll.scrollHeight <= scroll.clientHeight + 1 || marker)
+							);
+						};
 						const deadline = performance.now() + 3000;
 						while (!ready()) {
 							if (performance.now() > deadline)
@@ -159,7 +148,11 @@ async function checkLayouts({
 									" " +
 									scroll.clientHeight +
 									" " +
-									scroll.scrollHeight
+									scroll.scrollHeight +
+									" offset " +
+									scroll.scrollTop +
+									" panel " +
+									JSON.stringify(find(numbers)?.getBoundingClientRect())
 								);
 							await frame();
 						}
@@ -189,7 +182,7 @@ async function checkLayouts({
 						for (const [label, node] of [
 							["field", field],
 							["action", send],
-							["emergency", line],
+
 							["numbers", panel],
 						] as const) {
 							if (!visible(node))
@@ -203,30 +196,46 @@ async function checkLayouts({
 						}
 						if (field.value !== text || document.activeElement !== field)
 							return where + " input";
-						if (!visible(end)) {
-							if (w === 320 && k === 220)
-								return (
-									where +
-									" clipped help " +
-									scroll.scrollHeight +
-									" " +
-									JSON.stringify(end.getBoundingClientRect())
-								);
+						const heading = find("Help is available");
+						if (
+							!heading ||
+							heading.getBoundingClientRect().bottom >
+								panel.getBoundingClientRect().top + 1
+						)
+							return where + " order";
+						const initial = scroll.scrollTop;
+						const clipped = scroll.scrollHeight > scroll.clientHeight + 1;
+						if (clipped) {
 							const marker = root.querySelector("[data-testid=help-more]");
 							if (!marker || !visible(marker))
 								return where + " missing continuation";
-							scroll.scrollTop = scroll.scrollHeight;
-							if (!visible(end))
-								return (
-									where +
-									" unreachable paragraph " +
-									JSON.stringify(end.getBoundingClientRect())
-								);
-							scroll.scrollTop = 0;
 						}
+						// At 1.3x the full uncondensed paragraphs can exceed the viewport.
+						// Each paragraph must still be readable from first to last line.
+						if (!visible(line)) {
+							if (!initial) return where + " hidden emergency";
+							scroll.scrollTop = 0;
+							if (!visible(line)) return where + " inaccessible emergency";
+						}
+						scroll.scrollTop = initial;
+						if (!visible(end)) {
+							if (w === 320 && k === 220 && scale === 1)
+								return where + " clipped help";
+							scroll.scrollTop = scroll.scrollHeight;
+							if (!visible(end)) {
+								const rect = end.getBoundingClientRect(),
+									view = scroll.getBoundingClientRect();
+								if (
+									rect.height <= view.height ||
+									rect.bottom > view.bottom ||
+									rect.bottom < view.top
+								)
+									return where + " unreachable paragraph";
+							}
+						}
+						scroll.scrollTop = initial;
 					}
 	} finally {
-		scaled.remove();
 		keyboard.remove();
 		root.style.cssText = original;
 		Reflect.get(window, "raise")(915, 0);

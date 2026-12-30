@@ -1,6 +1,12 @@
 package dev.tempo.phone
 
 import android.app.*
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.content.*
 import android.speech.RecognizerIntent
 import expo.modules.kotlin.Promise
@@ -82,8 +88,48 @@ class DailyAlarm : BroadcastReceiver() {
 class DailyModule : Module() {
   private val context get() = requireNotNull(appContext.reactContext)
   private var pending: Promise? = null
+  private val main = Handler(Looper.getMainLooper())
+  private var observing = false
+  private var decor: View? = null
+  private var observer: ViewTreeObserver.OnPreDrawListener? = null
+
+  // Read the window insets without consuming them or replacing React's listeners.
+  // A new frame can change IME height even when visibility did not change.
+  private fun followKeyboard(active: Boolean) {
+    observer?.let { old ->
+      decor?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(old)
+    }
+    observer = null
+    decor = null
+    if (!active || Build.VERSION.SDK_INT < 30) return
+    val activity = appContext.currentActivity ?: return
+    val view = activity.window.decorView
+    var previous = -1
+    val listener = ViewTreeObserver.OnPreDrawListener {
+      view.rootWindowInsets?.let { insets ->
+        val height = insets.getInsets(WindowInsets.Type.ime()).bottom
+        val top = if (height > 0) activity.windowManager.currentWindowMetrics.bounds.height() - height else 0
+        if (previous != top) {
+          previous = top
+          sendEvent("keyboardInset", mapOf("top" to top / view.resources.displayMetrics.density))
+        }
+      }
+      true
+    }
+    observer = listener
+    decor = view
+    view.viewTreeObserver.addOnPreDrawListener(listener)
+    view.invalidate()
+  }
+
   override fun definition() = ModuleDefinition {
     Name("TempoDaily")
+    Events("keyboardInset")
+    OnStartObserving { main.post { observing = true; followKeyboard(true) } }
+    OnStopObserving { main.post { observing = false; followKeyboard(false) } }
+    OnActivityEntersForeground { main.post { followKeyboard(observing) } }
+    OnActivityEntersBackground { main.post { followKeyboard(false) } }
+    OnDestroy { main.post { observing = false; followKeyboard(false) } }
     Function("uuid") { UUID.randomUUID().toString() }
     OnNewIntent { intent ->
       if (intent.action?.startsWith("tempo.") == true) appContext.currentActivity?.intent = intent

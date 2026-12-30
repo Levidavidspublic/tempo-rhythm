@@ -1,3 +1,4 @@
+import { tight } from "./tight-run";
 import { roomGate } from "./room-run";
 import { expect, type Page } from "@playwright/test";
 import { LINES } from "../web/lib/ai/dose-lines";
@@ -202,7 +203,10 @@ export async function keyboardGate(
 		await page.evaluate((s) => Reflect.get(window, "start")(s), s);
 		await button("Coach").waitFor();
 	}
-	if (gate === "room") return roomGate(page, start, variant);
+	if (["cached", "heading", "growing", "tight", "tightPlain"].includes(gate))
+		return tight(page, start, variant, gate, examples);
+	if (gate === "room" || gate === "roomPlain")
+		return roomGate(page, start, variant);
 	if (gate === "tasks") {
 		await start("tasks");
 		const box = page.getByRole("checkbox", { name: "Water fern", exact: true });
