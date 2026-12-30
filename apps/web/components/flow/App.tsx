@@ -93,6 +93,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const active = useRef(false);
   const gen = useRef(0);
   const lock = useRef(false);
+  const waiting = useRef<Array<() => void>>([]);
+  const hiddenFailure = useRef<FailureCode | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<FailureCode>();
   const [undo, setUndo] = useState<Undo[]>([]);
@@ -189,6 +191,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   }, [invalidate]);
   useLayoutEffect(() => {
     active.current = true;
+    if (!lock.current) waiting.current.shift()?.();
     const timer = setInterval(() => setNow(Date.now()), 15000);
     const resetSelection = () => select(undefined);
     window.addEventListener("popstate", resetSelection);
@@ -271,14 +274,18 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     }
   }, [client, uid, screen, path, valid, personal, report, readPlannedTasks]);
   useEffect(() => {
-    setFailure(undefined);
+    // Activity reconnects this effect when the same account returns.
+    const code = hiddenFailure.current;
+    hiddenFailure.current = undefined;
+    if (code) report({ code });
+    else setFailure(undefined);
     setSaved(false);
     setReceipt("");
     void load();
     return () => {
       gen.current++;
     };
-  }, [load]);
+  }, [load, report]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2600);
@@ -350,7 +357,6 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   }, [load]);
   // Blurring a text field starts a save before the following click is delivered.
   // Keep the controls focusable and serialize those writes under the same account lock.
-  const waiting = useRef<Array<() => void>>([]);
   const run = async (write: () => Promise<unknown>, after?: () => void, fromCoach = false) => {
     if (!data || reloadNeeded || !active.current) return;
     if (lock.current) {
@@ -371,15 +377,19 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       setSaved(out?.proposal?.status !== "rejected");
       await currentLoad.current();
     } catch (e) {
-      if (!active.current || (!fromCoach && seq !== gen.current)) return;
+      // Never replay pending changes against a rejected or uncertain snapshot.
+      waiting.current.length = 0;
+      if (!active.current) {
+        hiddenFailure.current = reason(e);
+        return;
+      }
+      if (!fromCoach && !personal && seq !== gen.current) return;
       if (reason(e) === "unconfirmed" && (full || panel === "open")) {
         const { resource } = e as Failure;
         const ids = reconciliationIds(e as Failure, uid);
         if (ids.length && (resource === "tasks" || resource === "notes" || resource === "templates"))
           pending.current = { resource, ids };
       }
-      // Never replay pending changes against a rejected or uncertain snapshot.
-      waiting.current.length = 0;
       report(e);
     } finally {
       lock.current = false;
