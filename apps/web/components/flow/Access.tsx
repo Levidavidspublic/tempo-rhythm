@@ -214,19 +214,6 @@ export function AgentCard({
         >
           {on ? "Switch off" : "Switch on"}
         </Button>
-        <Button disabled={busy} onClick={() => change("agent_sign_out_all", { id }, "Signed out everywhere.")}>
-          Sign out everywhere
-        </Button>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            if (confirm("Put this account’s made-up data back to the start?"))
-              void change("agent_reset_data", { id }, "Made-up data is back to the start.");
-          }}
-        >
-          Reset data
-        </Button>
-        {tell && <DeletePerson id={id} email={email} busy={busy} done={() => tell("The agent account is deleted.")} />}
       </div>
       <form className="access-form" onSubmit={setLimit}>
         <Field
@@ -251,6 +238,24 @@ export function AgentCard({
           Change password
         </Button>
       </form>
+      <div className="line">
+        <Button disabled={busy} onClick={() => {
+          if (confirm("Sign this agent account out on every device?"))
+            void change("agent_sign_out_all", { id }, "Signed out everywhere.");
+        }}>
+          Sign out everywhere
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={() => {
+            if (confirm("Put this account’s made-up data back to the start?"))
+              void change("agent_reset_data", { id }, "Made-up data is back to the start.");
+          }}
+        >
+          Reset data
+        </Button>
+        {tell && <DeletePerson id={id} email={email} busy={busy} done={() => tell("The agent account is deleted.")} />}
+      </div>
     </section>
   );
 }

@@ -74,7 +74,9 @@ export const steps: AreaStep[] = [
             await expect(email).toBeEditable();
             await expect(email).toHaveValue("");
             await expect(tab.locator("html")).toHaveAttribute("data-theme", scheme);
-            await expect(email).toHaveCSS("font-size", on ? "20px" : "17px");
+            // The access sheet floors input text at 19px. Verify the device token as well.
+            await expect(email).toHaveCSS("--tp-text-md", on ? "20px" : "17px");
+            await expect(email).toHaveCSS("font-size", on ? "20px" : "19px");
             await expect(tab.locator(".tp-auth")).toHaveCSS("word-spacing", on ? /[1-9]/ : "0px");
             if (on) await expect(email).toHaveCSS("transition-duration", "0s");
             expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -86,8 +88,10 @@ export const steps: AreaStep[] = [
           const choose = async (name: string) => {
             await tab.getByRole("combobox", { name: "Theme" }).click();
             await tab.getByRole("option", { name, exact: true }).click();
-            await tab.getByRole("button", { name: "Save", exact: true }).click();
-            await expect(tab.locator(".saved")).toHaveText("Saved");
+            const theme = tab.getByRole("combobox", { name: "Theme" });
+            await expect(tab.locator("[data-setting]").filter({ has: theme }).locator("output")).toHaveText("Saved");
+            await expect(theme).toContainText(name);
+            await expect(tab.locator(".content > fieldset")).toHaveAttribute("aria-busy", "false");
           };
           await settings();
           const original = await tab.getByRole("combobox", { name: "Theme" }).innerText();
@@ -95,7 +99,11 @@ export const steps: AreaStep[] = [
           // The explicit choice must beat the browser's opposite colour scheme.
           await tab.emulateMedia({ colorScheme: scheme === "light" ? "dark" : "light" });
           for (const on of [true, false]) {
-            for (const box of switches) await box.setChecked(on);
+            for (const box of switches) {
+              if ((await box.isChecked()) !== on) await box.click();
+              await expect(box).toBeChecked({ checked: on });
+              await expect(tab.locator(".content > fieldset")).toHaveAttribute("aria-busy", "false");
+            }
             await checkWorkspace(on);
             await tab.locator(".topbar .exit").click();
             await checkForm(on);
