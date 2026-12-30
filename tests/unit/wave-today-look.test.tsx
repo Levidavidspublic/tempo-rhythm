@@ -1125,6 +1125,22 @@ describe("Today on the screen", () => {
     }));
   }, 60000);
 
+  test("an empty Quick add opens a list by touch or mouse", async () => {
+    for (const width of [390, 1280]) {
+      const { page, button, close } = await show({}, width);
+      try {
+        const field = page.getByLabel("Quick add", { exact: true });
+        await field.focus();
+        if (width === 390) await button("Start a list").tap();
+        else await button("Start a list").click();
+        await seen(page.locator("textarea[name=task]")).toBeFocused();
+        await seen(field).toHaveValue("");
+      } finally {
+        await close();
+      }
+    }
+  }, 60000);
+
   test("on the phone the day comes soon after the three things, and adding is one writing line", async () => {
     for (const theme of ["light", "dark"]) {
       const { page, button, ready, close } = await show({ theme }, 390);
@@ -1137,6 +1153,8 @@ describe("Today on the screen", () => {
       const top = (await page.locator(".rule-wood").first().boundingBox())!.y;
       expect(top).toBeLessThan(800);
       await field.fill("Buy string");
+      await seen(page.getByText("Enter adds a task.", { exact: false })).toBeVisible();
+      await seen(button("Start a list")).toBeVisible();
       await button("Add task").click();
       await ready();
       // The stand-in server says that it was made long ago, so it is among the rest.

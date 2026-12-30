@@ -391,6 +391,7 @@ export function CoachThread({
       {!inThread && feedback}
       {props.undo}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
+      <small className="coach-keys">{draft || mock ? "Enter starts a new line." : "Enter sends. Shift + Enter adds a line."}</small>
       <form
         data-component="Composer"
         onSubmit={(e) => {
@@ -408,7 +409,7 @@ export function CoachThread({
           {...editor}
           readOnly={busy}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !mock && !draft) {
               e.preventDefault();
               if (canSend && !e.repeat) send();
             }

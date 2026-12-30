@@ -205,20 +205,26 @@ export function practice() {
       guard(owner);
       if (!rows.length || rows.length > 100) fail("validation");
       if (new Set(rows.map((r) => r.id)).size !== rows.length) fail("conflict");
-      for (const { id, title, dueAt, dueOn } of rows) {
+      for (const { id, title, dueAt, dueOn, timeEstimate, doOn, projectId } of rows) {
+        if (timeEstimate !== undefined && (!Number.isInteger(timeEstimate) || timeEstimate < 1 || timeEstimate > 1440))
+          fail("validation");
+        if (doOn !== undefined && (dueOn !== undefined || !validDay(doOn))) fail("validation");
+        if (projectId && get("notes", projectId).pageType !== "project") fail("missing");
         if (!validId(id) || !title.trim() || title.length > 500 || !Number.isSafeInteger(dueAt))
           fail("validation");
         const existing = table("tasks").get(id);
         if (
           existing &&
-          (deleted.has(`tasks${id}`) || existing.title !== title || existing.dueAt !== dueAt || existing.dueOn !== dueOn)
+          (deleted.has(`tasks${id}`) || existing.title !== title || existing.dueAt !== (doOn ? null : dueAt) ||
+            existing.dueOn !== dueOn || existing.doOn !== doOn || existing.timeEstimate !== timeEstimate ||
+            existing.projectId !== projectId)
         )
           fail("conflict");
       }
       return rows.map(({ id, title, ...due }) =>
         table("tasks").has(id)
           ? id
-          : insert("tasks", id, { title, ...due, status: "todo", priority: "medium" })
+          : insert("tasks", id, { title, ...due, dueAt: due.doOn ? null : due.dueAt, status: "todo", priority: "medium" })
       );
     },
     async writeTimeBlock(owner, input) {

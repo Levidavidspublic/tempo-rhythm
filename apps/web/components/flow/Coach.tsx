@@ -1,4 +1,7 @@
 import { restoredItems } from "../chat/checklist";
+import { TaskReview, useReviewHelp } from "./TaskReview";
+import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
+import { Companion } from "./glass/Companion";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -8,7 +11,7 @@ import type { Fact } from "@/lib/ai/coach-memory";
 import { ASK_NAME, aboutMinutes, fallbackStep, type StuckStep, writeStuck } from "@/lib/ai/coach-stuck";
 import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { doseSentence, medicineWords } from "@/lib/ai/dose";
+import { doseSentence, medicineWords, namesMedicine } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useNowledge } from "./Nowledge";
@@ -141,6 +144,14 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const help = (emergency || (worried && !closed && (!step || naming))) && (
     <Help hint={worried?.hint} close={closeHelp} typing />
   );
+  const typingWithHelp = active && !!help && (!step || naming);
+  useLayoutEffect(() => {
+    // Reveal both numbers above the composer without taking the caret.
+    if (typingWithHelp) {
+      field.current?.form?.querySelector('[role="alert"] a[href^="tel:"]')
+        ?.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
+    }
+  }, [typingWithHelp]);
   if (!active) return help;
   return (
     <>
@@ -327,36 +338,64 @@ function Conversation({ storageKey }: { storageKey: string }) {
     node?.focus();
   }, []);
   const group = useId();
-  type TaskMode = "one" | "lines" | undefined;
-  const [taskMode, setTaskMode] = useState<TaskMode>(() => {
+  const [plans, setPlans] = useState(() => {
     const fields = drafts?.pages.get(storageKey)?.fields;
-    if (fields?.taskMode === "one" || fields?.taskMode === "lines") return fields.taskMode;
-    return fields?.source === "message" ? "one" : undefined;
+    return { one: readRows(fields?.one), lines: readRows(fields?.lines), single: fields?.taskMode === "one" || (!fields?.taskMode && fields?.source === "message") };
   });
+  const oneTask = plans.single;
+  const tasks = oneTask ? plans.one : plans.lines;
+  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
+  // The composer owns the exact original message, including the recheck on Accept.
+  const rowHelp = useReviewHelp(proposal === "tasks"
+    ? tasks.filter(row => row.sourceLine !== text || row.title !== text) : [], text);
+  const issue = rowHelp.blocked ? "Check the task text before saving." : proposal === "tasks" ? invalidPlan(tasks) : "";
   function write(value: string, fromMessage?: boolean, items?: string[]) {
+    if (fromMessage && value === text && (plans.lines.length || plans.one.length)) return;
     savedAction("");
     setPicked(items);
     draft(value);
     review("");
-    // Ordinary edits keep the choice. A skill supplies a new list.
-    const mode = taskMode ?? (fromMessage ? "one" : undefined);
-    remember(value, items ? "lines" : !value || fromMessage === false ? undefined : mode, items);
+    // Keep an explicitly selected grouping and the protected medicine request intact.
+    const single = fromMessage ? namesMedicine(value) : fromMessage !== false && !!value && plans.single;
+    // Clearing the composer to bring in a message or checklist is not a save.
+    const next = !value || fromMessage || items
+      ? { lines: earlierRows(day, plans.lines, plans.one), one: [], single }
+      : { ...plans, single };
+    remember(value, next, items);
   }
-  function remember(value: string, mode: TaskMode, items?: string[]) {
-    setTaskMode(mode);
+  function remember(value: string, next: typeof plans, items?: string[]) {
+    setPlans(next);
     if (!drafts) return;
-    if (value) {
+    if (value || next.lines.length || next.one.length) {
       drafts.pages.set(storageKey, {
         title: "", body: value, inline: "", base: { title: "", body: "" },
-        fields: mode ? { taskMode: mode, ...(items ? { items: JSON.stringify(items) } : {}) } : undefined,
+        fields: {
+          taskMode: next.single ? "one" : "lines", one: JSON.stringify(next.one), lines: JSON.stringify(next.lines),
+          ...(items ? { items: JSON.stringify(items) } : {}),
+        },
       });
     } else drafts.pages.delete(storageKey);
     persist(storageKey, value);
   }
-  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
-  const oneTask = taskMode === "one";
-  const titles = picked ?? (oneTask ? [text] : lines);
-  const tooLong = proposal === "tasks" && titles.some(title => title.length > 500);
+  function planTasks(single: boolean) {
+    if (picked) {
+      // A checklist item can itself contain a line break or a numbered title.
+      if (plans.lines.every(row => row.earlier)) remember(text, {
+        single: false, one: [], lines: [...picked.map((title): ReviewRow => ({
+          id: uuid(), sourceLine: title, title, day, minutes: "", decision: "keep",
+        })), ...plans.lines],
+      }, picked);
+      return;
+    }
+    const rows = single
+      ? replan(text, day, plans.one, true, plans.lines)
+      : replan(text, day, plans.lines, false, plans.one);
+    // Keep only one editable copy, including when reopening older two-list drafts.
+    remember(text, { single, lines: single ? [] : rows, one: single ? rows : [] });
+  }
+  function changeTasks(next: ReviewRow[]) {
+    remember(text, { ...plans, [oneTask ? "one" : "lines"]: next }, picked);
+  }
   const starters = (waiting: boolean) => (
     <div className="coach-start">
       <p>
@@ -406,7 +445,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
                   key={key}
                   disabled={!text.trim()}
                   onClick={() => {
-                    renew(text.split("\n").map(() => uuid()));
+                    renew([uuid()]);
+                    if (key === "tasks") planTasks(oneTask);
                     review(key);
                   }}
                 >
@@ -426,31 +466,23 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     <fieldset className="line">
                       <legend>Save as</legend>
                       <label>
-                        <input type="radio" name={group} checked={oneTask} onChange={() => remember(text, "one")} />
+                        <input type="radio" name={group} checked={oneTask} onChange={() => planTasks(true)} />
                         One task
                       </label>
                       <label>
-                        <input type="radio" name={group} checked={!oneTask} onChange={() => remember(text, "lines")} />
+                        <input type="radio" name={group} checked={!oneTask} onChange={() => planTasks(false)} />
                         One task per line ({lines.length})
                       </label>
                     </fieldset>
                   )}
-                  <ol className="coach-task-review">
-                    {titles.map((title, i) => (
-                      <li key={ids[i]}>
-                        <p dir="auto" className="coach-review-text">{title}</p>
-                        {title.length > 500 && (
-                          <small>This is too long for one task ({title.length} of 500 characters).</small>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
+                  {tasks.some(row => row.earlier) && <small>Earlier edits are below the current tasks.</small>}
+                  <TaskReview help={rowHelp} rows={tasks} change={changeTasks} />
                 </>
               ) : <p dir="auto" className="coach-review-text">{text}</p>}
               <Button
                 className="primary"
-                disabled={tooLong}
-                disabledReason="Shorten the long task before saving."
+                disabled={!!issue}
+                disabledReason={issue}
                 onClick={() => {
                   if (stopForHelp()) return;
                   run(
@@ -458,7 +490,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       if (proposal === "tasks")
                         return client.addPlan(
                           uid,
-                          titles.map((title, i) => ({ id: ids[i], title, ...cal.onlyDay(day) }))
+                          planItems(tasks, cal)
                         );
                       if (proposal === "notes")
                         return create(
@@ -473,9 +505,13 @@ function Conversation({ storageKey }: { storageKey: string }) {
                       );
                     },
                     () => {
-                      write("");
+                      draft("");
+                      review("");
+                      setPicked(undefined);
+                      remember("", { lines: [], one: [], single: false });
+                      const count = tasks.filter(row => row.decision === "keep").length;
                       savedAction(picked && proposal === "tasks"
-                        ? titles.length === 1 ? "1 task saved." : titles.length + " tasks saved."
+                        ? count === 1 ? "1 task saved." : count + " tasks saved."
                         : "Action saved.");
                       back();
                     }
@@ -548,16 +584,21 @@ function Conversation({ storageKey }: { storageKey: string }) {
     </div>
   );
   return (
+    <>
+    <Companion storageKey={storageKey} options={() => show("options")}
+      append={(words) => write(text + (text && !/\s$/.test(text) ? " " : "") + words)} />
     <UniversalChat
       embedded
       coach={{ storageKey, mock, text, write, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
       cards={(state) => <Cards {...state} />}
     />
+    </>
   );
 }
 
 /** The person asked to forget something. It is their fact, so it goes only after their yes. */
-function ForgetCard({ fact }: { fact: Fact }) {
+function ForgetCard({ fact, before }: { fact: Fact; before?: string }) {
+  const [confirmed, confirm] = useState("");
   const { run, remove } = useFlow();
   const [state, set] = useState<"ask" | "gone" | "kept">("ask");
   return (
@@ -578,18 +619,19 @@ function ForgetCard({ fact }: { fact: Fact }) {
             ? "Forgotten. I won’t use it again. You can undo this for five minutes."
             : "Kept. Nothing changed."}
       </output>
+      {state === "ask" && before && <small>From before your last message</small>}
       {state === "ask" && (
         <div className="line">
           <Button
             className="primary"
-            onClick={() =>
+            onClick={() => before && before !== confirmed ? confirm(before) :
               run(
                 () => remove("memories", fact.id),
                 () => set("gone")
               )
             }
           >
-            Forget it
+            {before && before === confirmed ? "Confirm forget" : "Forget it"}
           </Button>
           <Button onClick={() => set("kept")}>Keep it</Button>
         </div>
@@ -607,7 +649,7 @@ export const openCards = (all: readonly Proposal[], now: number) =>
   );
 
 /** What the coach wants to keep or forget in this chat, each waiting for a yes. */
-function Cards({ opened, made }: ChatCards) {
+function Cards({ opened, made, lastTurn, lastMessage, savedMessageAt, decided }: ChatCards) {
   const [waiting, setWaiting] = useState<Proposal[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -625,21 +667,35 @@ function Cards({ opened, made }: ChatCards) {
       live = false;
     };
   }, [opened]);
-  // An answer can come before the list of an opened chat, so one proposal may be in both.
-  const proposals = new Map(
-    [...waiting, ...made.flatMap((m) => m.proposals ?? [])].map((p) => [p.id, p])
-  );
-  const facts = new Map(made.flatMap((m) => m.forget).map((f) => [f.id, f]));
+  // One answer may produce several siblings. Preserve decisions (including Undo)
+  // across replies, but never offer an older pending batch alongside a new one.
+  const batch = made.findLast(m => m.proposals?.length || m.forget.length);
+  const proposals = new Map<string, Proposal>();
+  for (const p of waiting) {
+    if (!batch || p.status !== "pending") proposals.set(p.id, p);
+  }
+  for (const reply of made) {
+    for (const p of reply.proposals ?? []) {
+      if (reply === batch || p.status !== "pending") proposals.set(p.id, p);
+    }
+  }
+  const old = lastTurn?.role === "user" || (batch && batch.id !== lastTurn?.id);
+  function changed(proposal: Proposal) {
+    setWaiting(all => all.map(p => p.id === proposal.id ? proposal : p));
+    decided(proposal);
+  }
   return (
     <div className="stack" aria-live="polite">
       {[...proposals.values()].map((p) => (
         <div key={p.id} className="coach-proposal">
           {p.kind === "memory" && <h2>Remember this?</h2>}
-          <ProposalCard proposal={p} area="coach" />
+          <ProposalCard proposal={p} area="coach" onChange={changed}
+            before={old || (!batch && (made.length || !savedMessageAt || p.createdAt < savedMessageAt))
+              ? lastMessage ?? "earlier" : undefined} />
         </div>
       ))}
-      {[...facts.values()].map((f) => (
-        <ForgetCard key={f.id} fact={f} />
+      {batch?.forget.map((f) => (
+        <ForgetCard key={batch.id + f.id} fact={f} before={old ? lastMessage : undefined} />
       ))}
       {(failed || made.at(-1)?.proposals === null) && (
         <p role="alert">

@@ -64,6 +64,7 @@ export type View = ReturnType<typeof operations> & {
   failure?: FailureCode;
   /** The same as the Reload button beside the failure at the top of the page. */
   reload?: () => void;
+  taskSaved?: () => void;
   screen: Screen;
   id: string;
   rows: Tables;

@@ -1,5 +1,6 @@
 import { EditHistory } from "./EditHistory";
 import { reconcile, type TextVersion } from "@/lib/insforge/flow/two-edits";
+import { PageCover } from "./PageCover";
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
@@ -75,6 +76,8 @@ function isCapture(value: CaptureDraft) {
     value.rows.every((row) =>
       typeof row?.id === "string" && validId(row.id) &&
       typeof row.title === "string" && typeof row.sourceLine === "string" &&
+      (row.day === undefined || typeof row.day === "string") &&
+      (row.minutes === undefined || typeof row.minutes === "string") &&
       (row.decision === "drop" || row.decision === "keep")
     )
   );
@@ -225,6 +228,8 @@ export function usePlannerText(
       value: fields[name] ?? defaults[name],
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => change({ [name]: e.target.value }),
     }),
+    writeTitle: (value: string, patch: Record<string, string>) =>
+      write(value, edit?.body ?? body, { ...fields, ...patch }),
     title: {
       value: edit?.title ?? title,
       onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -675,6 +680,7 @@ export function MarkdownEditor({
           onChange={(e) => name(e.target.value)}
         />
         <div className="line">
+          <PageCover />
           <Button aria-pressed={preview} onClick={() => show(!preview)}>
             {preview ? "Edit" : "Preview"}
           </Button>

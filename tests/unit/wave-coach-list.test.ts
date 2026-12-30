@@ -34,7 +34,7 @@ const task = (title: string, more: Partial<Task> = {}): Task => ({
   id: `30000000-0000-4000-8000-${String(++made).padStart(12, "0")}`,
   title, status: "todo", priority: "medium", flexibility: null, createdAt: made, completedAt: null, doOn: null, dueAt: null, dueOn: null, ...more,
 });
-type Person = { tasks: Task[]; day?: Input; blocks?: Input[]; events?: Input[] };
+type Person = { quietFrom?: string; quietTo?: string; tasks: Task[]; day?: Input; blocks?: Input[]; events?: Input[] };
 const mine = (): Person => ({
   tasks: [
     task("Sort the shells", { priority: "low" }),
@@ -58,6 +58,7 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
   const starts: number[] = [];
   const calls: { name: string; args: Input }[] = [];
   const prompts: ChatMessage[][] = [];
+  const tools: (string | undefined)[] = [];
   const db: Rpc = async (name, args) => {
     calls.push({ name, args });
     if (lag) await Bun.sleep(lag);
@@ -78,7 +79,8 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
         plan: { id: null, date: a.date, timezone: zone.timeZone, topTaskIds: null, mood: null, mode: "normal", ...who.day },
         tasks: who.tasks.map(({ id, title }) => ({ id, title })), later: [], events: who.events ?? [], blocks: who.blocks ?? [],
       };
-    if (name === "flow_coach" && args.op === "day_facts") return { events: who.events ?? [], blocks: who.blocks ?? [] };
+    if (name === "flow_coach" && args.op === "day_facts")
+      return { events: who.events ?? [], blocks: who.blocks ?? [], quietFrom: who.quietFrom, quietTo: who.quietTo };
     if (name === "flow_today" && args.op === "range") return { events: who.events ?? [], blocks: who.blocks ?? [] };
     if (name === "chat_thread" && args.op === "save") return { id: CHAT };
     if (name === "chat_thread" && args.op === "open")
@@ -91,7 +93,10 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
   const provider: ProviderDeps = {
     env, sleep: async () => {}, resolveUserEndpoint: async () => null,
     fetch: async (_url, init) => {
-      const { messages } = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
+      const { messages, tools: offered } = JSON.parse(String(init?.body)) as {
+        messages: ChatMessage[]; tools?: { function: { description: string } }[];
+      };
+      tools.push(offered?.[0].function.description);
       prompts.push(messages);
       starts.push(performance.now() - began);
       const other = after?.(prompts.length, (ms) => { clock += ms; });
@@ -117,7 +122,7 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
   };
   /** The titles of Today, in the order of the message. */
   const named = () => [...day().matchAll(/^\d+\. (.+?)(?: \((?:due|started)[^()]*\))?$/gm)].map((hit) => hit[1]);
-  return { ask, day, named, calls, prompts, starts, deps: { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } }, all: () => JSON.stringify(prompts) };
+  return { ask, day, named, calls, prompts, tools, starts, deps: { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } }, all: () => JSON.stringify(prompts) };
 }
 /** The list of Today, from the function that the Today screen itself draws with. */
 const onScreen = (tasks: Task[], top: string[] = [], now = NOW, zone = ZONE) => {
@@ -596,6 +601,70 @@ describe("facts before the model", () => {
     choices: [{ message: n === 1 ? { tool_calls: [{ function: { name: "calendar", arguments: JSON.stringify({ op: "day", date, ...fields }) } }] } : { content } }],
   });
   const dayCall = (date: string) => ({ function: { name: "calendar", arguments: JSON.stringify({ op: "day", date }) } });
+  test("twenty minutes before quiet time and from 16:00 on two Fridays", async () => {
+    const fridays = ["2026-12-25", "2027-01-01"];
+    const events = fridays.map(date => ({ title: "Desk shift", startsAtMs: at("14:00", date), endsAtMs: at("16:00", date) }));
+    const queries = [
+      { op: "leave", date: fridays[0], to: "16:30", minutes: 20 },
+      ...fridays.map(date => ({ op: "finish", date, from: "16:00", minutes: 20 })),
+    ];
+    const wrong = "16:10 to 16:25.";
+    const s = setup({ people: { [A]: { tasks: [], events, quietFrom: "16:30", quietTo: "07:00" } },
+      after: n => Response.json({ choices: [{ message: n === 1 ? {
+        tool_calls: queries.map(q => ({ function: { name: "calendar", arguments: JSON.stringify(q) } })),
+      } : { content: wrong } }] }),
+    });
+    const answer = await s.ask("Latest 20 minutes before quiet hours Friday? What if I start at 16:00 both Fridays?");
+    expect(block(s)).toContain("quiet times: 16:30-07:00");
+    const results = s.prompts[1].filter(m => m.content.startsWith("Checked calendar facts:")).slice(1);
+    expect(results).toHaveLength(3);
+    for (const m of results) expect(m.content).toContain("16:00 to 16:30 (30 min)");
+    expect(results[0].content).toContain("leave: 2026-12-25 16:10 (20 minutes, target 2026-12-25 16:30)");
+    for (const [i, date] of fridays.entries()) expect(results[i + 1].content).toContain("finish: " + date + " 16:20");
+    expect(answer.text).toBe(wrong);
+    expect(s.calls.find(c => c.args.op === "save")?.args.a).toMatchObject({ assistant: wrong });
+  });
+  test("the eve of a hypothetical Wednesday holiday supplies a date and no booking", async () => {
+    const wrong = "Your booking is Tuesday. I see none.";
+    const s = setup({ people: {}, after: tool("2026-12-29", { op: "weekday" }, wrong) });
+    const answer = await s.ask("Imagine Lantern Day is Wednesday 30 December. When is the eve and can you see my booking?");
+    expect(block(s)).toContain("2026-12-29 Tue\n2026-12-30 Wed");
+    expect(block(s)).toContain("Never invent bedtime, appointments");
+    expect(block(s)).toContain("For missing or unavailable facts, say you do not know and ask");
+    const eve = s.prompts[1].find(m => m.content.includes("Tuesday 29 December 2026-12-29"))!.content;
+    expect(eve).toContain("no events on Tuesday 29 December");
+    expect(eve).toContain("no tasks on Tuesday 29 December");
+    expect(answer.calendarLine).toEqual({ date: "2026-12-29", text: "From your calendar: Tuesday 29 December, no events" });
+    expect(answer.text).toBe(wrong);
+    expect(s.calls.find(c => c.args.op === "save")?.args.a).toMatchObject({ assistant: wrong });
+  });
+  test("require tool sums for latest starts and finishes on each date", async () => {
+    const s = setup({ after: tool("2026-12-25", { op: "leave", to: "16:30", minutes: 20 }) });
+    await s.ask("I need 20 minutes before quiet time on Friday. How late can I start?");
+    expect(s.tools[0]).toContain("For a latest start use leave with to (end time) and minutes (duration)");
+    expect(block(s)).toContain("Never do time arithmetic");
+    expect(block(s)).toContain("For each date use calendar: leave for departure or latest start, finish for end time");
+  });
+  test("keep this morning's handover separate from Friday prayer", async () => {
+    const friday = "2026-12-25";
+    const events = [
+      { title: "Morning handover", startsAtMs: at("09:00"), endsAtMs: at("09:30") },
+      { title: "Friday prayer", startsAtMs: at("13:00", friday), endsAtMs: at("13:30", friday) },
+    ];
+    const wrong = "Arrange it at this morning's handover.";
+    const s = setup({ people: { [A]: { tasks: [], events } }, after: tool(friday, {}, wrong) });
+    const answer = await s.ask("Can I get cover for Friday prayer?");
+    expect(s.day()).toContain("09:00-09:30 Morning handover");
+    expect(s.day()).not.toContain("Friday prayer");
+    expect(block(s)).toContain("2026-12-24: Morning handover 09:00 to 09:30");
+    expect(block(s)).toContain("2026-12-25: Friday prayer 13:00 to 13:30");
+    expect(block(s)).toContain("Keep advice on the requested date");
+    const read = s.prompts[1].filter(m => m.content.startsWith("Checked calendar facts:")).at(-1)!.content;
+    expect(read).toContain("2026-12-25: Friday prayer");
+    expect(read).not.toContain("Morning handover");
+    expect(answer.calendarLine.text).toBe("From your calendar: Friday 25 December, Friday prayer 13:00 to 13:30 (30 min)");
+    expect(answer.text).toBe(wrong);
+  });
   for (const count of [5, 7, 9]) test("week with " + count + " calls", async () => {
     const dates = Array.from({ length: count }, (_, i) => "2026-12-" + (21 + i));
     const s = setup({ after: n => Response.json({ choices: [{ message: n === 1

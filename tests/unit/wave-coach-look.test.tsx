@@ -197,7 +197,8 @@ test("Coach at page and panel widths keeps a Hebrew draft, retries once and prot
 const budget = "Today's built-in AI budget is used up. Add your own key or try tomorrow.";
 const tooLong = "That message is too long. Try a shorter one.";
 const cases = ["failure reasons", "one announcement", "cards after help", "history limits", "step and draft", "keep a task", "one multiline task",
-  "review back", "review reload", "review list", "review skill", "review length", "review choice", "short warning"] as const;
+  "review back", "review reload", "review list", "review skill", "skill edits 390", "skill edits 1280", "message edits", "checklist edits",
+  "review length", "review choice", "short warning"] as const;
 for (const scenario of cases) {
   test("Coach " + scenario, async () => {
     const { browser, css, bundle } = await fixture();
@@ -245,6 +246,9 @@ for (const scenario of cases) {
         if (text === "limit") return route.fulfill({ status: 429, json: { error: budget, code: "budget" } });
         if (text.length > 8000) return route.fulfill({ status: 400, json: { error: tooLong, code: "bad_input" } });
         return route.fulfill({ json: {
+          ...(scenario === "checklist edits" ? {
+            artifact: { kind: "openui", program: 'root = Checklist("Supplies", ["1. Paper", "Scissors"])' },
+          } : {}),
           text: scenario === "keep a task" ? "Add milk" : "One whole answer.", meta: { intensity: "fast" },
           proposals: scenario === "cards after help" ? [memory] : [],
         } });
@@ -267,7 +271,7 @@ for (const scenario of cases) {
         await send("no model");
         await check(page.getByRole("alert")).toContainText("Live replies are off, but you can still draft an action from Add.");
         await check(box).toHaveValue("no model");
-        for (const [width, height] of [[390, 500], [640, 450]]) {
+        for (const [width, height] of [[390, 500], [640, 450], [390, 451], [640, 499]]) {
           await page.setViewportSize({ width, height });
           await send("limit");
           await check(button("Add your own key")).toBeInViewport({ ratio: 1 });
@@ -358,6 +362,48 @@ for (const scenario of cases) {
         await check(page.getByRole("heading", { name: "Review · Tasks" })).toBeFocused();
         await button("Accept and save").click();
         expect(await kept()).toEqual([words, "First", "Second"]);
+      } else if (scenario === "skill edits 390" || scenario === "skill edits 1280" ||
+        scenario === "message edits" || scenario === "checklist edits") {
+        if (scenario === "skill edits 1280") await page.setViewportSize({ width: 1280, height: 844 });
+        const rows = page.locator(".coach-task-review li");
+        const checklist = scenario === "checklist edits";
+        const message = scenario === "message edits";
+        const fresh = checklist ? ["1. Paper"] : message ? ["Add paper"] : ["First", "Second", "Third"];
+        if (message || checklist) {
+          await box.fill("Add paper");
+          await button("Send").click();
+          await check(button("Keep as a task")).toBeVisible();
+        }
+        await button("Add").click();
+        await button("Draft an action").click();
+        await box.fill("tape\nglue");
+        await button("Plan tasks").click();
+        await rows.first().getByRole("button", { name: "Edit" }).click();
+        await rows.first().locator("textarea").fill("Buy paper tape");
+        await rows.nth(1).getByLabel("Minutes").fill("25");
+        await button("Cancel").click();
+        if (message || checklist) {
+          await button("Back to messages").click();
+          await box.fill("");
+          if (checklist) {
+            await page.getByRole("checkbox", { name: "1. Paper" }).check();
+            await button("Review 1 task").click();
+          } else await button("Keep as a task").click();
+        } else {
+          await button("Find a skill for this task").click();
+          await button("Use steps as draft").click();
+        }
+        await button("Plan tasks").click();
+        await check(rows.locator("p.coach-review-text")).toHaveText([...fresh, "Buy paper tape", "glue"]);
+        for (const index of [fresh.length, fresh.length + 1]) {
+          await check(rows.nth(index)).toContainText("Earlier version");
+          await check(rows.nth(index).getByRole("checkbox")).not.toBeChecked();
+        }
+        await check(rows.last().getByLabel("Minutes")).toHaveValue("25");
+        await button("Accept and save").click();
+        await check(page.getByText(checklist ? "1 task saved." : "Action saved.", { exact: true })).toBeVisible();
+        expect(await page.evaluate(() => (window as Window & { kept: string[] }).kept))
+          .toEqual(fresh);
       } else if (scenario.startsWith("review ")) {
         const words = "Remind me to take my blue pills at 8:\n  2.5 mg  warfarin (not 25)\nwith food";
         const one = page.getByRole("radio", { name: "One task", exact: true });

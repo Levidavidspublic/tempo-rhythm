@@ -1,3 +1,4 @@
+import { Orb } from "./glass/Orb";
 import { useEffect, useState } from "react";
 import type { Fields } from "@/lib/insforge/flow/contract";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
@@ -297,9 +298,9 @@ function Tracking() {
         {timer ? (
           <>
             <h2 dir="auto">{timer.label ?? "Focus"}</h2>
-            <strong className="feature" dir="ltr">
+            <Orb elapsed={duration} paused={timer.pausedAt != null}>
               {display(duration)}
-            </strong>
+            </Orb>
             {duration > 28800000 && (
               <p>Sessions can be up to eight hours.</p>
             )}

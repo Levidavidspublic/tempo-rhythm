@@ -258,6 +258,10 @@ export type ChatCards = {
   /** The saved chat the person opened, or null for a new one. */
   opened: string | null;
   made: readonly MadeCards[];
+  lastTurn?: Turn;
+  lastMessage?: string;
+  savedMessageAt: number;
+  decided: (proposal: Proposal) => void;
 };
 
 export type UploadChip = { id: string; name: string; status: SourceStatus; chunks: number };
@@ -385,12 +389,13 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             disabled={busy}
             onChange={(event) => props.onInput(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                 event.preventDefault();
                 props.onSend();
               }
             }}
           />
+          <small>Enter sends. Shift + Enter starts a new line.</small>
           <div className="tp-composer__bar" style={{ flexWrap: "wrap" }}>
             {props.onUpload ? (
               <>
@@ -537,6 +542,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
   const wantsCards = !!cards;
+  const [savedMessageAt, setSavedMessageAt] = useState(0);
   const [models, setModels] = useState<ModelOption[]>([
     { id: DEFAULT_MODEL_ID, label: "", byok: false },
   ]);
@@ -723,6 +729,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           const saved = toTurns(chat.turns);
           setLimited(saved.length === 200);
           setTurns(saved);
+          setSavedMessageAt(parseSavedTurns(chat.turns).findLast(t => t.role === "user")?.createdAt ?? 0);
           setOpened(id);
           setMade([]);
           setUploads([]);
@@ -918,6 +925,13 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setError(null);
     if (!busy) setPhase("");
   }
+  const cardState: ChatCards = {
+    opened, made, savedMessageAt, lastTurn: turns.at(-1),
+    lastMessage: turns.findLast(t => t.role === "user")?.id,
+    decided: proposal => setMade(all => all.map(batch => ({
+      ...batch, proposals: batch.proposals?.map(p => p.id === proposal.id ? proposal : p) ?? null,
+    }))),
+  };
   const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
@@ -978,7 +992,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         uploads={uploads}
         uploading={uploading}
         onUpload={(file) => void upload(file)}
-        cards={!practice && cards?.({ opened, made })}
+        cards={!practice && cards?.(cardState)}
         inlineHelp={typing ? helping : null}
         help={typing ? null : helping}
       />
@@ -1034,7 +1048,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
           uploading={uploading}
           onUpload={(file) => void upload(file)}
           embedded={embedded}
-          cards={cards?.({ opened, made })}
+          cards={cards?.(cardState)}
           help={helping}
         />
       </div>

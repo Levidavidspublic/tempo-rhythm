@@ -22,7 +22,9 @@ export type Phrase = {
   source: "user" | "derived";
   status: "accepted" | "proposed" | "rejected";
 };
-export type PlanRow = { id: string; title: string; dueAt: number; dueOn?: string };
+export type PlanRow = { id: string; title: string; dueAt: number; dueOn?: string;
+  timeEstimate?: number; projectId?: string; doOn?: string;
+};
 export type Details = {
   title: string;
   startMinute: number;

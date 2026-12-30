@@ -97,6 +97,11 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
           ? route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" })
           : route.abort()
       );
+      await page.route(origin + "/api/flow/today", (route) =>
+        route.request().method() === "POST" && route.request().postDataJSON()?.op === "check_time"
+          ? route.fulfill({ json: {} })
+          : route.fallback()
+      );
       await page.route(origin + "/tab.js", (route) =>
         route.fulfill({ contentType: "text/javascript", body: js })
       );
@@ -304,7 +309,8 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await open();
       expect(await text.inputValue()).toBe("Pack camera\nPrint photos");
       await page.getByText("Review tasks", { exact: true }).click();
-      const proposal = page.locator(".proposal input").first();
+      const proposal = page.locator(".coach-task-review li").first().locator("textarea");
+      expect(await proposal.inputValue()).toBe("Pack camera");
       await proposal.fill("Pack lenses");
       await open();
       expect(await proposal.inputValue()).toBe("Pack lenses");

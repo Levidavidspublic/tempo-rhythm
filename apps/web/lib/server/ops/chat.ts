@@ -611,10 +611,13 @@ export async function chatOp(
   }
   // The coach never saves a fact itself. The person says yes on the card.
   let proposals: Proposal[] | null = [];
+  // A forget card also replaces the last open batch, even when it brings
+  // no new facts. Never retire cards across unsaved conversations.
   if (cards && memory.items.length && !saved) proposals = null;
-  if (cards && memory.items.length && saved) {
+  if (cards && saved && (memory.items.length || (chatId && memory.forget.length))) {
     proposals = await propose(deps.db, u, {
       items: memory.items,
+      replaceChat: !!(saved && chatId),
       from: { area: "coach", id: saved ? chatId : null },
     }).then(
       (made) => made.proposals,

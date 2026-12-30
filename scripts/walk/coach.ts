@@ -7,6 +7,7 @@ import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
 import { VERSION } from "../../apps/web/lib/first-words";
+import { allowed } from "../../apps/web/lib/server/first-words";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import type { AreaStep, AreaWalk } from "../tempo-walk";
 
@@ -624,6 +625,7 @@ export const steps: AreaStep[] = [
 		name: "clock line",
 		async run(w) {
 			const d = direct(w);
+			assert(await allowed(w.user.id, d.ledger.readReceipt), "direct chat requires this tester’s consent receipt");
 			await chatOp(
 				w.user.id,
 				{ op: "ask", text: "what time is it now for me", timeZone: "Asia/Jerusalem" },
@@ -932,3 +934,400 @@ export const steps: AreaStep[] = [
 		},
 	},
 ];
+
+steps.push(
+	{
+		name: "draft preserves line boundaries and reads one row at a time",
+		async run(w) {
+			await newChat(w);
+			await w.button("Draft an action").click();
+			const field = w.page.locator("[data-component=Composer] textarea");
+			await field.fill("call and check");
+			await field.press("Enter");
+			await field.pressSequentially("40 rolls");
+			await expect(field).toHaveValue("call and check\n40 rolls");
+			await field.evaluate(el => {
+				el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+				const key = new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+				if (!el.dispatchEvent(key)) throw Error("composition interrupted");
+				el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+			});
+			await field.fill("- שלום\r\n2. 40 rolls\r\n3) 2 lemons");
+			await w.button("Plan tasks").click();
+			const rows = w.page.locator(".coach-task-review li");
+			await expect(rows).toHaveCount(3);
+			const words = await rows.locator("p").allTextContents();
+			assert.deepEqual({ words, listen: await w.button("Read all, one at a time").count() },
+				{ words: ["שלום", "40 rolls", "2 lemons"], listen: 1 });
+			await fits(w);
+			await w.button("Read all, one at a time").click();
+			await w.button("Pause").click();
+			await w.button("Next").click();
+			await expect(rows.nth(1).locator("mark")).toHaveText("40");
+			await w.button("Stop").click();
+			await rows.first().getByRole("checkbox").uncheck();
+			await rows.nth(1).getByLabel("Minutes").fill("14");
+			await rows.nth(1).getByLabel("Day").fill("2030-04-03");
+			await w.button("Accept and save").click();
+			await w.page.getByText("Action saved.").waitFor();
+			const saved = await w.rows`select title, time_estimate, due_on::text as day from tasks where user_id=${w.user.id}
+				and title in ('שלום','40 rolls','2 lemons') order by created_at`;
+			assert.equal(saved.length, 2);
+			assert.equal(Number(saved[0].time_estimate), 14);
+			assert.equal(saved[0].day, "2030-04-03");
+		},
+	},
+	{
+		name: "quick add keeps a pasted list",
+		async run(w) {
+			await w.flow("tasks");
+			const box = w.page.getByLabel("Quick add", { exact: true });
+			await box.focus();
+			await w.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			await w.page.evaluate(() => navigator.clipboard.writeText("- collect paper\r\n- collect pens"));
+			await box.press("Control+v");
+			await expect(box).toHaveValue("- collect paper\n- collect pens");
+			await w.button("Review tasks").first().click();
+			await expect(w.page.locator(".coach-task-review li")).toHaveCount(2);
+			await fits(w);
+			await w.button("Accept and save").click();
+			await expect(box).toHaveValue("");
+			const first = w.page.getByRole("checkbox", { name: "collect paper", exact: true });
+			// Completion moves the task to another group after the server confirms.
+			await first.click();
+			await expect(first).toBeChecked();
+			const second = w.page.getByRole("checkbox", { name: "collect pens", exact: true });
+			await expect(second).toBeVisible();
+			await expect(second).not.toBeChecked();
+			const tasks = await w.rows`select status from tasks where user_id=${w.user.id}
+				and title in ('collect paper','collect pens') order by created_at`;
+			assert.deepEqual([...tasks].map(t => t.status), ["done", "todo"]);
+		},
+	},
+	{
+		name: "a new message guards old cards and a new batch retires them",
+		async run(w) {
+			await newChat(w);
+			await say(w, "Remember that I work best with music");
+			const pending = w.page.locator('[data-component="ProposalCard"][data-status="pending"]');
+			await expect(pending).toHaveCount(1);
+			await say(w, "Who decides?");
+			await expect(pending.getByText("From before your last message")).toBeVisible();
+			await pending.getByRole("button", { name: "Accept", exact: true }).click();
+			await expect(pending).toHaveCount(1);
+			await expect(pending.getByRole("button", { name: "Confirm acceptance" })).toBeVisible();
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
+			await expect(pending.getByText("From before your last message")).toBeVisible();
+			await say(w, "Remember that I work best in silence");
+			await expect(pending).toHaveCount(1);
+			await expect(pending).toContainText("silence");
+			await w.page.reload();
+			await w.button("Your chats").click();
+			await w.page.locator('button[title="Remember that I work best with music"]').first().click();
+			await expect(pending).toHaveCount(1);
+			await expect(pending).toContainText("silence");
+		},
+	},
+);
+
+steps.push(
+	{
+		name: "review edits survive reload and can be split and joined",
+		async run(w) {
+			await w.flow("brain-dump");
+			await w.page.getByLabel("What’s on your mind?").fill("- tape and glue\n- 14 clips");
+			await w.button("Review tasks").click();
+			const rows = w.page.locator(".coach-task-review li");
+			await expect(rows).toHaveCount(2);
+			const task = rows.first().locator("textarea");
+			await expect(task).toHaveValue("tape and glue");
+			await task.fill("paper and glue");
+			await rows.first().getByLabel("Minutes").fill("20");
+			await w.page.reload();
+			await expect(task).toHaveValue("paper and glue");
+			await expect(rows.first().getByLabel("Minutes")).toHaveValue("20");
+			await task.press("Home");
+			await task.press("Control+ArrowRight");
+			await rows.first().getByRole("button", { name: "Split" }).click();
+			await expect(rows).toHaveCount(3);
+			await rows.first().getByRole("button", { name: "Join next" }).click();
+			await expect(task).toHaveValue("paper and glue");
+			await expect(rows).toHaveCount(2);
+			await fits(w);
+			await w.button("Start over").click();
+		},
+	},
+	{
+		name: "Quick add keyboard list and silent number check",
+		async run(w) {
+			await w.flow("tasks");
+			await w.page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+			await w.page.evaluate(() => {
+				document.documentElement.style.fontSize = "125%";
+				Object.defineProperty(window, "speechSynthesis", { value: undefined, configurable: true });
+			});
+			const box = w.page.getByLabel("Quick add", { exact: true });
+			await box.fill("40 labels");
+			await box.press("Shift+Enter");
+			await w.page.keyboard.type("14 stamps");
+			await expect(box).toHaveValue("40 labels\n14 stamps");
+			await w.button("Review tasks").click();
+			const rows = w.page.locator(".coach-task-review li");
+			await rows.first().getByRole("button", { name: "Listen" }).press("Enter");
+			await expect(rows.first().locator("mark")).toHaveText("40");
+			await w.button("Pause").click();
+			await fits(w);
+			await w.button("Stop").click();
+			await w.button("Accept and save").click();
+			await expect(box).toHaveValue("");
+			await w.page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
+		},
+	},
+);
+
+for (const screen of ["coach", "tasks", "brain-dump"]) {
+	const coach = screen === "coach";
+	const dump = screen === "brain-dump";
+	const openReview = async (w: AreaWalk) => {
+		if (coach) {
+			await newChat(w);
+			await w.button("Draft an action").click();
+		} else await w.flow(screen);
+		const field = coach ? w.page.locator("[data-component=Composer] textarea")
+			: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
+			: w.page.getByLabel("Quick add", { exact: true });
+		if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+		const restored = dump && !!(await field.inputValue());
+		if (!restored) await field.fill("tape\nglue");
+		const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
+		await plan.click();
+		const rows = w.page.locator(".coach-task-review li");
+		if (restored) {
+			await expect(rows.first().locator("textarea")).toHaveValue("paper and glue");
+			await expect(rows.first().getByLabel("Minutes")).toHaveValue("20");
+		}
+		if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
+		return { field, plan, rows, task: rows.first().locator("textarea") };
+	};
+	if (!dump) steps.push({
+		name: screen + " keeps row edits when the source changes",
+		async run(w) {
+			const { field, plan, rows, task } = await openReview(w);
+			await task.fill("tape from the corner shop");
+			await rows.last().getByLabel("Minutes").fill("25");
+			if (!coach) await w.button("Back").click();
+			await field.fill("tape\nglue!");
+			await plan.click();
+			await expect(rows.first()).toContainText("tape from the corner shop");
+			await expect(rows.last()).toContainText("glue!");
+			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
+			await w.button("Accept and save").click();
+			await expect(field).toHaveValue("");
+		},
+	});
+	steps.push({
+		name: screen + " protects edited tasks before saving",
+		async run(w) {
+			const { task, rows } = await openReview(w);
+			await task.fill("I want to kill myself");
+			const help = rows.first().getByRole("alert");
+			await expect(help.locator('a[href="tel:101"]')).toBeInViewport();
+			await expect(help.locator('a[href="tel:1201"]')).toBeInViewport();
+			await expect(w.page.locator('a[href="tel:1201"]:visible')).toHaveCount(1);
+			const save = w.button(dump ? "Add to plan (2)" : "Accept and save");
+			await expect(save).toBeDisabled();
+			await help.getByRole("button", { name: "Close" }).click();
+			await expect(save).toBeDisabled();
+			await expect(task).toHaveValue("I want to kill myself");
+			await task.fill("My son hurt himself playing football");
+			await help.getByRole("button", { name: "Close" }).click();
+			await expect(save).toBeEnabled();
+			await save.click();
+			await expect(rows).toHaveCount(0);
+		},
+	});
+}
+
+for (const screen of ["coach", "tasks", "brain-dump"]) {
+	steps.push({
+		name: screen + " saves only the replacement after clearing an edited list",
+		async run(w) {
+			const coach = screen === "coach";
+			const dump = screen === "brain-dump";
+			if (coach) {
+				await newChat(w);
+				await w.button("Draft an action").click();
+			} else await w.flow(screen);
+			const field = coach ? w.page.locator("[data-component=Composer] textarea")
+				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
+				: w.page.getByLabel("Quick add", { exact: true });
+			if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+			await field.fill("tape\nglue");
+			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
+			await plan.click();
+			const rows = w.page.locator(".coach-task-review li");
+			if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
+			const old = "wide tape " + screen;
+			await rows.first().locator("textarea").fill(old);
+			await w.button(coach ? "Cancel" : dump ? "Start over" : "Back").click();
+			await field.fill("");
+			const title = "call the dentist " + screen;
+			await field.fill(title);
+			await plan.click();
+			await expect(rows).toHaveCount(1);
+			await expect(rows.getByRole("checkbox")).toBeChecked();
+			await w.button(dump ? "Add to plan (1)" : "Accept and save").click();
+			await expect(rows).toHaveCount(0);
+			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${old}, ${title})`;
+			assert.deepEqual([...saved].map(row => row.title), [title]);
+		},
+	});
+}
+
+steps.push({
+	name: "a sent draft cannot restore edited tasks in a new chat",
+	async run(w) {
+		await newChat(w);
+		const field = w.page.locator("[data-component=Composer] textarea");
+		const rows = w.page.locator(".coach-task-review li");
+		const plan = w.button("Plan tasks");
+		await w.button("Draft an action").click();
+		await field.fill("buy milk\npay rent");
+		await plan.click();
+		await rows.first().getByRole("button", { name: "Edit" }).click();
+		await rows.first().locator("textarea").fill("old milk order");
+		await w.button("Cancel").click();
+		await w.button("Back to messages").click();
+		await say(w, "What should I do first?");
+		await newChat(w);
+		await w.button("Draft an action").click();
+		await field.fill("buy milk\npay rent");
+		await plan.click();
+		await expect(rows).toHaveCount(2);
+		await expect(rows.first()).toContainText("buy milk");
+		await expect(rows.last()).toContainText("pay rent");
+	},
+});
+
+steps.push({
+	name: "Today starts a list from an empty Quick add",
+	async run(w) {
+		await w.navigate("today");
+		const field = w.page.getByLabel("Quick add", { exact: true });
+		await expect(field).toHaveValue("");
+		await field.click();
+		await w.button("Start a list").click();
+		await expect(w.page.locator("textarea[name=task]")).toBeFocused();
+	},
+});
+
+for (const screen of ["coach", "tasks", "brain-dump"]) {
+	steps.push({
+		name: screen + " keeps earlier edits available without saving them",
+		async run(w) {
+			const coach = screen === "coach";
+			const dump = screen === "brain-dump";
+			if (coach) {
+				await newChat(w);
+				await w.button("Draft an action").click();
+			} else await w.flow(screen);
+			const field = coach ? w.page.locator("[data-component=Composer] textarea")
+				: dump ? w.page.getByRole("textbox", { name: "What’s on your mind?", exact: true })
+				: w.page.getByLabel("Quick add", { exact: true });
+			if (screen === "tasks" && await field.evaluate(el => el.tagName === "INPUT")) await field.press("Shift+Enter");
+			const plan = w.button(coach ? "Plan tasks" : "Review tasks").first();
+			const back = w.button(coach ? "Cancel" : dump ? "Start over" : "Back");
+			const rows = w.page.locator(".coach-task-review li");
+			const earlier = "buy tape from the corner shop " + screen;
+			await field.fill("buy tape");
+			await plan.click();
+			if (!dump) await rows.first().getByRole("button", { name: "Edit" }).click();
+			await rows.first().locator("textarea").fill(earlier);
+			await rows.first().getByLabel("Minutes").fill("25");
+			await rows.first().getByLabel("Day").fill("2031-02-04");
+			await back.click();
+			const latest = "Buy the tapes " + screen;
+			await field.fill(latest);
+			await plan.click();
+			await expect(rows).toHaveCount(2);
+			await expect(rows.first().getByRole("checkbox")).toBeChecked();
+			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
+			await expect(rows.last()).toContainText("Earlier version");
+			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
+			await expect(rows.last().getByLabel("Day")).toHaveValue("2031-02-04");
+			if (dump) await expect(rows.last().locator("textarea")).toHaveValue(earlier);
+			else await expect(rows.last()).toContainText(earlier);
+			await fits(w);
+			await w.button(dump ? "Add to plan (1)" : "Accept and save").click();
+			await expect(rows).toHaveCount(0);
+			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${earlier}, ${latest})`;
+			assert.deepEqual([...saved].map(row => row.title), [latest]);
+			if (screen === "tasks") {
+				await expect(field).toBeEditable();
+				await expect(field).toHaveValue("");
+				await field.press("Shift+Enter");
+				await expect(w.page.locator("textarea[name=task]")).toBeFocused();
+				await field.fill("buy tape");
+				await plan.click();
+				await expect(rows).toHaveCount(1);
+				await expect(rows.first()).toContainText("buy tape");
+				await expect(rows.first().getByLabel("Minutes")).toHaveValue("");
+				await rows.first().getByRole("button", { name: "Edit" }).click();
+				await rows.first().locator("textarea").fill(earlier);
+				await back.click();
+				await field.fill("new list");
+				await plan.click();
+				await rows.last().getByRole("button", { name: "Remove", exact: true }).click();
+				await expect(rows.first().getByRole("checkbox")).toBeFocused();
+				await back.click();
+				await plan.click();
+				await expect(rows).toHaveCount(1);
+				await expect(rows.first()).toContainText("new list");
+				await back.click();
+				await field.fill("");
+			}
+		},
+	});
+}
+
+for (const editOne of [false, true]) {
+	steps.push({
+		name: "Coach keeps edits after switching from " + (editOne ? "one task" : "per line") + " and rewriting",
+		async run(w) {
+			await newChat(w);
+			await w.button("Draft an action").click();
+			const field = w.page.locator("[data-component=Composer] textarea");
+			const rows = w.page.locator(".coach-task-review li");
+			const mode = (one: boolean) => w.page.getByRole("radio", {
+				name: one ? "One task" : "One task per line (2)", exact: true,
+			});
+			const earlier = "buy tape from the corner shop";
+			const latest = "Buy the tapes " + (editOne ? "today" : "tomorrow");
+			await field.fill("buy tape\nglue");
+			await w.button("Plan tasks").click();
+			await mode(editOne).check();
+			await rows.first().getByRole("button", { name: "Edit" }).click();
+			await rows.first().locator("textarea").fill(earlier);
+			await rows.first().getByLabel("Minutes").fill("25");
+			await rows.first().getByLabel("Day").fill("2031-02-04");
+			await mode(!editOne).check();
+			await w.button("Cancel").click();
+			await field.fill(latest);
+			await w.button("Plan tasks").click();
+			await expect(rows).toHaveCount(2);
+			await expect(rows.first()).toContainText(latest);
+			await expect(w.page.getByText("Earlier edits are below the current tasks.")).toBeVisible();
+			await expect(rows.last()).toContainText("Earlier version");
+			await expect(rows.last()).toContainText(earlier);
+			await expect(rows.last().getByLabel("Minutes")).toHaveValue("25");
+			await expect(rows.last().getByLabel("Day")).toHaveValue("2031-02-04");
+			await expect(rows.last().getByRole("checkbox")).not.toBeChecked();
+			await w.button("Accept and save").click();
+			await expect(rows).toHaveCount(0);
+			const saved = await w.rows`select title from tasks where user_id=${w.user.id} and title in (${earlier}, ${latest})`;
+			assert.deepEqual([...saved].map(row => row.title), [latest]);
+		},
+	});
+}

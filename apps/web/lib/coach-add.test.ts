@@ -301,3 +301,59 @@ for (const width of [390, 1280]) {
     }, 20000);
   }
 }
+
+test("Listen reads digits, pauses, and cancels on typing and leaving", async () => {
+  const browser = await launchChrome({ args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(4000);
+    await page.route("**/*", route => {
+      if (route.request().url() === "https://voice.invalid/") return route.fulfill({
+        contentType: "text/html", body: "<main></main>",
+      });
+      const { owner, version } = route.request().postDataJSON();
+      return route.fulfill({ json: { owner, version, allowed: true, chats: [], models: [] } });
+    });
+    await page.goto("https://voice.invalid/");
+    await page.evaluate(() => {
+      const body = document.body;
+      Object.defineProperty(window, "speechSynthesis", { value: {
+        speak(u: SpeechSynthesisUtterance) {
+          body.dataset.spoken = u.text;
+          window.addEventListener("finish", () => u.onend?.(new SpeechSynthesisEvent("end", { utterance: u })), { once: true });
+        },
+        cancel() { body.dataset.spoken = ""; },
+      } });
+    });
+    await page.addScriptTag({ content: bundle.stdout.toString(), type: "module" });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const input = page.getByLabel("Message", { exact: true });
+    await button("Draft an action").click();
+    await input.fill("40 rolls\n14 lemons");
+    await button("Plan tasks").click();
+    const spoken = (words: string) => page.locator(`body[data-spoken="${words}"]`).waitFor();
+    expect(await page.locator("body").getAttribute("data-spoken")).toBeNull();
+    await button("Listen").first().click();
+    await spoken("40, four zero");
+    expect(await page.locator("mark").textContent()).toBe("40");
+    await button("Pause").click();
+    await spoken("");
+    await button("Resume").click();
+    await spoken("40, four zero");
+    await page.evaluate(() => window.dispatchEvent(new Event("finish")));
+    await spoken(" rolls");
+    await button("Next").click();
+    await spoken("14, one four");
+    await input.press("End");
+    await input.press("s");
+    await spoken("");
+    await button("Plan tasks").click();
+    await button("Read all, one at a time").click();
+    await spoken("40, four zero");
+    await button("Back to messages").click();
+    await spoken("");
+    expect(await input.inputValue()).toContain("40");
+  } finally {
+    await browser.close();
+  }
+}, 20000);

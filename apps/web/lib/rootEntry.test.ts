@@ -19,6 +19,7 @@ describe("default entry", () => {
       "/pricing",
       "/privacy",
       "/contact",
+      "/download",
       "/success",
       "/coming-soon",
       "/api/waitlist",

@@ -1,9 +1,13 @@
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
-import { parseRequest, rpcError } from "@/convex/lib/mcp/jsonrpc";
+import { isRecord, parseRequest, rpcError } from "@/convex/lib/mcp/jsonrpc";
 import { isTokenShaped, hashToken, parseBearer } from "@/convex/lib/mcp/token";
 import { readBodyLimited } from "../read-body";
 import { type Input, reply, rpc } from "./connect";
+
+function calendarWrite(name: unknown) {
+  return name === "calendar_create" || name === "calendar_update";
+}
 
 function prepare(name: string, a: Input): Input | null {
   if (typeof a.title === "string" && !a.title.trim()) return null;
@@ -80,17 +84,46 @@ export async function mcp(request: Request, db = rpc) {
       return null;
     }
   }
+  // The shared dispatcher validates the original tool schema. Extract only
+  // this InsForge extension, leaving every other argument for validation.
+  let keepBoth: Input[] | undefined;
+  const params = message.params;
+  if (message.method === "tools/call" && isRecord(params) && calendarWrite(params.name)
+    && isRecord(params.arguments)) {
+    const { keepBoth: hits, ...args } = params.arguments;
+    if (Array.isArray(hits) && hits.every(isRecord)) {
+      keepBoth = hits;
+      params.arguments = args;
+    }
+  }
   const response = await handleRpc(message, async (tool, args) => {
     const a = prepare(tool.name, args);
+    if (a && keepBoth) a.keepBoth = keepBoth;
     const data = a && (await run(tool.name, a));
     if (!data || data.failed) return { ok: false, message: "Check the values and item ID." };
+    if (calendarWrite(tool.name) && data.overlap) {
+      data.message = "Nothing saved. Offer the nearest free time if available. To keep both, ask first, then retry with overlap.hits as keepBoth.";
+    }
     return { ok: true, data };
   });
   if (!checked) await run();
   if (failure) return failure;
   if (message.method === "tools/list" && response && "result" in response) {
-    const { tools } = response.result as { tools: { name: string; description: string }[] };
+    const { tools } = response.result as { tools: { name: string; description: string; inputSchema: { properties: Input } }[] };
     for (const tool of tools) {
+      if (calendarWrite(tool.name)) {
+        tool.inputSchema = {
+          ...tool.inputSchema,
+          properties: {
+            ...tool.inputSchema.properties,
+            keepBoth: {
+              type: "array",
+              items: { type: "object" },
+              description: "Copy overlap.hits only after the person chooses Keep both.",
+            },
+          },
+        };
+      }
       if (tool.name === "brain_dump")
         tool.description = "Plan up to six lines in order. Set accept to save as tasks.";
       Object.assign(tool, {

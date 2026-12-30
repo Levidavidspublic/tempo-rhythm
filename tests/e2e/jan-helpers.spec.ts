@@ -1,0 +1,233 @@
+import { expect, type Page, test } from "@playwright/test";
+
+const inviteBeta = process.env.TEMPO_SURFACE === "invite-beta";
+const betaOnly = ["/features", "/about", "/about/amit"];
+
+async function expectSignIn(page: Page, path: string) {
+  await expect(page).toHaveURL(url => url.pathname === "/sign-in" && url.searchParams.get("next") === path);
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+}
+
+async function open(page: Page, path: string, title: RegExp) {
+  const response = await page.goto(path);
+  expect(response?.status(), path).toBe(200);
+  expect(new URL(page.url()).pathname, path).toBe(path);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+for (const width of [390, 1280]) {
+  test.describe(`signed out at ${width}`, () => {
+    test.use({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    test.setTimeout(120_000);
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`Helpers is short and private in ${colorScheme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme });
+        const requests: string[] = [];
+        page.on("request", request => {
+          if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.method());
+        });
+        await open(page, "/helpers", /^For helpers and researchers$/);
+        const article = page.getByRole("article");
+        const sizes = await article.locator("h1,h2").evaluateAll(nodes =>
+          nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
+        expect(Math.max(...sizes.slice(1))).toBeLessThan(sizes[0]);
+        if (width === 1280) {
+          const lines = await article.locator("h1").evaluate(el =>
+            Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+          expect(lines).toBeLessThanOrEqual(2);
+        }
+        await expect(article.getByRole("heading", { level: 2 })).toHaveText([
+          "What Tempo does", "What it cannot do", "What Tempo keeps", "When you use AI",
+        ]);
+        const text = await article.innerText();
+        expect(text.match(/not a treatment/gi)).toHaveLength(1);
+        for (const words of ["without AI", "emergency care", "name, tasks, steps and ticks", "pages, calendar and habits",
+          "no access", "browser keeps", "Practice data is temporary", "AI provider", "AI can make mistakes"]) {
+          expect(text).toContain(words);
+        }
+        // Five minutes even at 60 words per minute. Keep sentences short too.
+        expect(text.split(/\s+/).length).toBeLessThanOrEqual(300);
+        for (const paragraph of await article.locator("p").allInnerTexts()) {
+          for (const sentence of paragraph.split(".")) {
+            expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThanOrEqual(20);
+          }
+        }
+        await article.evaluate(node => {
+          for (const el of node.querySelectorAll("h1,h2,p,a")) {
+            (el as HTMLElement).style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 2 + "px";
+          }
+        });
+        expect(await article.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        const policy = article.getByRole("link", { name: /privacy policy/ });
+        await expect(policy).toHaveAttribute("href", "/privacy");
+        for (let i = 0; i < 20 && !await policy.evaluate(el => el === document.activeElement); i++) {
+          await page.keyboard.press("Tab");
+        }
+        await expect(policy).toBeFocused();
+        expect(requests).toEqual([]);
+        const popup = page.waitForEvent("popup");
+        await page.keyboard.press("Enter");
+        const privacy = await popup;
+        await expect(privacy.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
+        await privacy.close();
+      });
+    }
+
+    test("the front page leads to a usable signup form", async ({ page }) => {
+      await open(page, "/", /Less to hold/);
+      const main = page.getByRole("main");
+      await expect(main).toContainText("adults with ADHD, autism or learning disabilities");
+      await expect(main).toContainText("Amit reviews each account before you can open your planner");
+      await expect(main.locator(".print-cta")).toHaveCount(1);
+      const join = main.getByRole("link", { name: "Join the free beta" });
+      await expect(join).toHaveAttribute("href", "/sign-up");
+      await join.press("Enter");
+      await page.waitForURL(/\/sign-up$/);
+      await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+      const email = page.locator('input[type="email"]');
+      await email.fill("reader@example.invalid");
+      await expect(email).toHaveValue("reader@example.invalid");
+      const submit = page.locator('button[type="submit"]');
+      await expect(submit).toBeVisible();
+      await expect(submit).toBeEnabled();
+      if (inviteBeta) {
+        await expect(submit).toHaveText("Request sign-in code");
+      }
+    });
+
+    test("the front page shows a product screenshot", async ({ page }) => {
+      await open(page, "/", /Less to hold/);
+      const screen = page.locator('main img[src="/tempo-today.webp"]');
+      await expect(screen).toHaveCount(1);
+      await screen.scrollIntoViewIfNeeded();
+      await expect(screen).toBeVisible();
+      await expect(screen).toHaveJSProperty("naturalWidth", 1160);
+    });
+
+    test("Features and About show public content on beta and keep the return path on app", async ({ page }) => {
+      await open(page, "/download", /^Open Tempo in your browser\.$/);
+      if (!inviteBeta) {
+        for (const path of betaOnly) {
+          await page.goto(path);
+          await expectSignIn(page, path);
+        }
+        return;
+      }
+      await open(page, "/features", /Inside Tempo Flow/);
+      const main = page.getByRole("main");
+      await expect(main.locator(".print-kicker")).toHaveText(["Today", "Tasks"]);
+      await expect(main).toContainText("a first step");
+      await expect(main).toContainText("Quick add");
+      for (const screen of ["today", "tasks"]) {
+        const image = main.locator(`img[src="/tempo-${screen}.webp"]`);
+        await image.scrollIntoViewIfNeeded();
+        await expect(image).toBeVisible();
+        await expect(image).toHaveJSProperty("naturalWidth", 1160);
+      }
+      await open(page, "/about", /A planner for hard starts/);
+      await expect(main).toContainText("Today puts one task up front");
+      await main.getByRole("link", { name: /Meet Amit/ }).click();
+      await expect(page).toHaveURL(/\/about\/amit$/);
+      await expect(main.getByRole("heading", { name: /Amit Levin/ })).toBeVisible();
+      await expect(main.getByRole("link", { name: "Contact me" })).toHaveAttribute("href", "/contact");
+    });
+
+    test("contact offers a working fallback when mail is unavailable", async ({ page }) => {
+      await open(page, "/contact", /Write to Amit/);
+      const main = page.getByRole("main");
+      const mail = main.locator('a[href^="mailto:"]');
+      const configured = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
+      if (configured || await mail.count()) {
+        if (configured) await expect(mail).toHaveAttribute("href", "mailto:" + configured);
+        await expect(mail).toHaveAttribute("href", /^mailto:[^@?\s]+@[^@?\s]+\.[a-z]+$/i);
+        await expect(mail).toBeVisible();
+        return;
+      }
+      await expect(main).toContainText("Email contact is currently unavailable");
+      await main.getByRole("link", { name: /Where to use Tempo/ }).click();
+      await expect(page).toHaveURL("/download");
+      await expect(main.getByRole("heading", { level: 1, name: /^Open Tempo in your browser\.$/ })).toBeVisible();
+      await page.goBack();
+      await main.getByRole("link", { name: "Explore features" }).click();
+      if (inviteBeta) await expect(main.getByRole("heading", { name: /Inside Tempo Flow/ })).toBeVisible();
+      else await expectSignIn(page, "/features");
+    });
+
+    test("contact offers both help numbers without opening email", async ({ page }) => {
+      await open(page, "/contact", /Write to Amit/);
+      for (const number of ["101", "1201"]) {
+        const phone = page.locator(`main a[href="tel:${number}"]`);
+        await expect(phone).toHaveCount(1);
+        await expect(phone).toBeVisible();
+        await expect(phone).toContainText(number);
+      }
+    });
+
+    test("legal pages disclose their draft status", async ({ page }) => {
+      for (const [path, title] of [["/privacy", /^Privacy$/], ["/terms", /^Terms of use$/]] as const) {
+        await open(page, path, title);
+        await expect(page.getByText("Draft — to be reviewed.", { exact: true })).toBeVisible();
+      }
+    });
+
+    test("news has dated entries, newest first", async ({ page }) => {
+      await open(page, "/changelog", /What's new in Tempo/);
+      const entries = page.locator("article time");
+      await expect(entries.first()).toBeVisible();
+      const dates = await entries.evaluateAll(nodes => nodes.map(node => node.getAttribute("datetime")));
+      for (const date of dates) expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(dates).toEqual([...dates].sort().reverse());
+      if (width === 1280) {
+        for (const id of ["features", "pricing"]) {
+          await expect(page.locator(`header a[href="/#${id}"]`)).toBeVisible();
+          await page.locator(`header a[href="/#${id}"]`).click();
+          await expect(page.locator(`#${id}`)).toBeInViewport();
+          await page.goBack();
+        }
+      }
+    });
+  });
+}
+
+test("front page links respect the surface at tablet width", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await open(page, "/", /Less to hold/);
+  const links = await page.locator("a[href]").evaluateAll(nodes =>
+    [...new Set(nodes.map(node => (node as HTMLAnchorElement).href))]);
+  const home = new URL(page.url());
+  const paths = links.map(link => new URL(link).pathname);
+  for (const path of ["/helpers", "/download", ...betaOnly, "/contact",
+    "/sign-in", "/sign-up", "/changelog", "/privacy", "/terms"]) {
+    expect(paths).toContain(path);
+  }
+  for (const link of links) {
+    const url = new URL(link);
+    expect(url.origin).toBe(home.origin);
+    const response = await page.goto(link);
+    expect(response?.ok(), link).toBe(true);
+    if (url.pathname === "/download") await expect(page.getByRole("heading", { level: 1 })).toHaveText("Open Tempo in your browser.");
+    if (!inviteBeta && betaOnly.includes(url.pathname)) {
+      await expectSignIn(page, url.pathname);
+      continue;
+    }
+    expect(new URL(page.url()).pathname).toBe(url.pathname);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    if (url.hash) await expect(page.locator(url.hash)).toBeVisible();
+  }
+});
+
+test("only exact help and news reads are public", async ({ request }) => {
+  for (const path of ["/helpers", "/changelog"]) {
+    expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(200);
+    const child = await request.get(path + "/private", { maxRedirects: 0 });
+    expect(child.status()).toBe(307);
+    const redirect = new URL(child.headers().location, child.url());
+    expect(redirect.pathname).toBe("/sign-in");
+    expect(redirect.searchParams.get("next")).toBe(path + "/private");
+    const post = await request.post(path, { maxRedirects: 0 });
+    expect(post.status()).toBe(inviteBeta ? 403 : 307);
+  }
+});

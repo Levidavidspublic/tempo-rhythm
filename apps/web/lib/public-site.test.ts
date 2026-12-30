@@ -9,7 +9,7 @@ describe("the public site", () => {
   test("search engines see only the six exact pages", () => {
     expect(sitemap()).toEqual(pages.map(path => ({ url: "https://tempoflow.dev" + path })));
     expect(robots().rules).toEqual({ userAgent: "*", allow: pages.map(path => path + "$"), disallow: "/" });
-    expect(BETA_SITE_GET_PATHS).toEqual([...pages, "/coming-soon", "/sitemap.xml", "/robots.txt", "/tempo-share.png", "/tempo-today.webp", "/tempo-tasks.webp"]);
+    expect(BETA_SITE_GET_PATHS).toEqual([...pages, "/helpers", "/changelog", "/coming-soon", "/sitemap.xml", "/robots.txt", "/tempo-share.png", "/tempo-today.webp", "/tempo-tasks.webp"]);
   });
 });
 

@@ -221,11 +221,13 @@ function Words({ label, children }: { label: string; children: string }) {
  */
 export function ProposalCard({
   proposal: given,
+  before,
   area,
   onChange,
   onRefused,
 }: {
   proposal: Proposal;
+  before?: string;
   area: FlowArea;
   onRefused?: (proposal: Proposal) => void;
   onChange?: (proposal: Proposal, savedId?: string) => void;
@@ -233,6 +235,8 @@ export function ProposalCard({
   const { run, cal } = useFlow();
   const [proposal, setProposal] = useState(given);
   const [editing, edit] = useState(false);
+  const [confirmed, confirm] = useState("");
+  const guard = before && confirmed !== before;
   const [now, setNow] = useState(Date.now);
   useEffect(() => setProposal(given), [given]);
   const { status, undoUntil, payload } = proposal;
@@ -269,7 +273,15 @@ export function ProposalCard({
       data-kind={proposal.kind}
       data-status={status}
     >
-      <section aria-live="off">
+      <section aria-live="off" onSubmitCapture={event => {
+        // Keep the edit form mounted. The first tap must not run a save or
+        // produce a saved receipt, even if the message arrived during editing.
+        if (editing && guard && before) {
+          event.preventDefault();
+          event.stopPropagation();
+          confirm(before);
+        }
+      }}>
       <div className="grid justify-items-start gap-1">
         <Badge variant="secondary">{changed ? "Change to a page" : kinds[proposal.kind]}</Badge>
         <h3 dir="auto">{title}</h3>
@@ -289,9 +301,10 @@ export function ProposalCard({
           </p>
         )}
       </div>
+      {before && status === "pending" && <small>From before your last message</small>}
       {editing && status === "pending" ? (
         <Form
-          label="Save and accept"
+          label={before && !guard ? "Confirm and save" : "Save and accept"}
           submit={(data) =>
             decide("accept", {
               payload: editedPayload(
@@ -333,8 +346,8 @@ export function ProposalCard({
       <output>{states[status]}</output>
       {status === "pending" && !editing && (
         <div className="line">
-          <Button data-proposal-accept onClick={() => run(() => decide("accept"))}>
-            Accept
+          <Button data-proposal-accept onClick={() => guard && before ? confirm(before) : run(() => decide("accept"))}>
+            {before && !guard ? "Confirm acceptance" : "Accept"}
           </Button>
           <Button onClick={() => edit(true)}>Edit</Button>
           <Button onClick={() => run(() => decide("reject"))}>Reject</Button>

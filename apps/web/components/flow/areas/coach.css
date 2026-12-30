@@ -21,7 +21,7 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
   width: 100%;
   max-width: 904px;
   margin-inline: auto;
@@ -249,7 +249,7 @@
     border-end-end-radius: 7px;
   }
   .tf[data-tempo-flow] .coach-space [data-component="Composer"] {
-    padding: 5px 12px 10px;
+    padding: 5px 12px;
     border-radius: 30px;
   }
   .tf[data-tempo-flow] .coach-row {
@@ -359,6 +359,10 @@
   }
 }
 @media (max-height: 600px) {
+  /* Leave room for the focus outline and fractional scrolling at the bottom. */
+  .tf[data-tempo-flow] .coach-space [data-component="Composer"] {
+    scroll-margin-block-end: 4px;
+  }
   .tf[data-tempo-flow] .coach-space,
   .tf[data-tempo-flow] > main > .content > fieldset > .coach-space,
   .tf[data-tempo-flow] > main > .content:has(.coach-space) > fieldset,
@@ -401,7 +405,8 @@
   padding-inline-start: 1.75em;
 }
 .tf[data-tempo-flow] .coach-task-review li {
-  padding-block: 6px;
+  padding-block: var(--tp-space-3);
+  border-block-start: 1px solid var(--tp-line-control);
   overflow-wrap: anywhere;
 }
 @media (max-height: 600px) {
@@ -412,4 +417,56 @@
     margin-inline: auto;
     max-width: 32rem;
   }
+}
+
+.tf[data-tempo-flow] .review-controls[data-active="true"] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--tp-paper);
+  padding-block: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review :is(mark, .coach-review-text) {
+  scroll-margin-block-start: 8em;
+}
+.tf[data-tempo-flow] .coach-task-review li[aria-current] {
+  border-inline-start: 3px solid var(--tp-seal);
+  padding-inline-start: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review .line {
+  flex-wrap: wrap;
+  gap: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review .line > label {
+  flex: 1 1 9em;
+  min-width: 0;
+}
+.tf[data-tempo-flow] .coach-task-review .coach-review-text {
+  white-space: pre-wrap;
+  padding-block: var(--tp-space-2);
+}
+.tf[data-tempo-flow] .coach-task-review mark {
+  background: var(--tp-ink);
+  color: var(--tp-paper);
+  outline: 2px solid var(--tp-ink);
+}
+.tf[data-tempo-flow] .today-main > form.quick-add > label:has(textarea) {
+  height: auto;
+  flex-basis: 100%;
+  overflow: visible;
+}
+/* Keep the shortcut and list action together while using Quick add. */
+.tf[data-tempo-flow] .today-main > .quick-add:not(:focus-within):has(input[name="task"]:placeholder-shown)
+  + .quick-add-keys:not(:focus-within, :hover, :active) {
+  display: none;
+}
+.tf[data-tempo-flow] .coach-keys {
+  margin-block: -6px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--tp-ink-muted);
+}
+.tf[data-tempo-flow] .coach-task-review input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
 }

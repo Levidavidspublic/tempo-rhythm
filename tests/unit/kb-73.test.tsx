@@ -83,6 +83,7 @@ if (process.env.KB73_ISOLATED !== "1") {
     const styles = `${compiled.css}\n${(await Promise.all(cssFiles.map(name => outputs.get(name)!.text()))).join("\n")}`;
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
       const url = new URL(request.url);
+      if (url.pathname === "/tempo-today.webp") return new Response(Bun.file(join(web, "public/tempo-today.webp")));
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "content-type": "text/css" } });
       const output = outputs.get(url.pathname.slice(1));
       if (output) return new Response(output, { headers: { "content-type": output.path.endsWith(".js") ? "text/javascript" : "text/css" } });
@@ -214,6 +215,11 @@ if (process.env.KB73_ISOLATED !== "1") {
         const motion = await page.locator(".kb73-theme-toggle").evaluate(node => getComputedStyle(node).transitionDuration.split(",").map(value => parseFloat(value)).filter(Number.isFinite));
         expect(motion.every(duration => duration <= 0.01)).toBe(true);
         await capture(page, width, lang, theme);
+        const today = page.getByRole("img", { name: /Today shows/ });
+        await today.scrollIntoViewIfNeeded();
+        expect(await today.isVisible()).toBe(true);
+        await today.evaluate(node => (node as HTMLImageElement).decode());
+        expect(await today.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(1160);
         await page.close();
       }
     }, 120_000);
