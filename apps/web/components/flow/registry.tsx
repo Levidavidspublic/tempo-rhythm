@@ -113,7 +113,9 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "settings":
       return (
         <>
-          <AccessLink />
+          <div>
+            <AccessLink />
+          </div>
           <PersonalSettings />
         </>
       );
