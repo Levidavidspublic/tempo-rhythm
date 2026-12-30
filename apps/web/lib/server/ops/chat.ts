@@ -93,7 +93,7 @@ export type ChatDeps = {
 };
 
 /** A saved turn, with its OpenUI card and source chips when the answer has them (P11). */
-export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
+export type SavedChatTurn = SavedTurn & { vote?: -1 | 1; artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
   id: string;
@@ -115,6 +115,7 @@ export type ChatReply =
       modelFailed?: true;
       intensityApplied: boolean;
       chatId: string | null;
+      answerId?: string;
       saved: boolean;
       sources: SourceChip[];
       artifact: ChatArtifact | null;
@@ -197,6 +198,7 @@ const GONE = {
 } as const;
 
 /** P11: puts each answer's saved card and chips back on its turn. No extras: the text still opens. */
+const partAnswers = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
 async function addExtras(
   u: string,
   id: string,
@@ -206,7 +208,7 @@ async function addExtras(
   if (!turns.some((turn) => turn.role === "assistant")) return;
   let rows: unknown[] = [];
   try {
-    const out = await deps.db("chat_extras", { u, op: "list", a: { id } });
+    const out = await deps.db(partAnswers ? "part_answers" : "chat_extras", { u, op: "list", a: { id } });
     rows = Array.isArray(out.extras) ? out.extras : [];
   } catch {
     return;
@@ -220,6 +222,7 @@ async function addExtras(
   for (const turn of turns) {
     const extra = turn.role === "assistant" ? byId.get(turn.id) : undefined;
     if (!extra) continue;
+    if (partAnswers && (extra.vote === 1 || extra.vote === -1)) turn.vote = extra.vote;
     const artifact = parseArtifact(extra.artifact);
     if (artifact) turn.artifact = artifact;
     const sources = parseChips(extra.sources);
@@ -518,9 +521,10 @@ export async function chatOp(
   const answerText = answer.text || nothing;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
+  let answerId: string | undefined;
   let saved = false;
   try {
-    const row = await deps.db("chat_thread", {
+    const row = await deps.db(partAnswers ? "part_answers" : "chat_thread", {
       u,
       op: "save",
       a: {
@@ -528,6 +532,8 @@ export async function chatOp(
         title: chatTitleFrom(text),
         user: text,
         assistant: answerText,
+        ...(partAnswers && { artifact: split.artifact ?? undefined,
+          sources: await (await import("./parts/answers")).snapshots(answer.sources, found) }),
         model,
         intensity,
         provider: out.provider,
@@ -536,13 +542,14 @@ export async function chatOp(
     });
     if (isChatId(row.id)) {
       chatId = row.id;
+      if (partAnswers && isChatId(row.answerId)) answerId = row.answerId;
       saved = true;
     }
   } catch {
     saved = false;
   }
   // P11: the card and chips go on the saved answer. If that fails, they still show now.
-  if (saved && chatId && (split.artifact || answer.sources.length > 0)) {
+  if (!partAnswers && saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
       await deps.db("chat_extras", {
         u,
@@ -575,6 +582,7 @@ export async function chatOp(
     intensityApplied: out.intensityApplied,
     chatId,
     saved,
+    ...(answerId && {answerId}),
     sources: answer.sources,
     artifact: split.artifact,
     ...(cards ? { proposals, forget: memory.forget } : {}),
@@ -612,6 +620,8 @@ export async function chatRoute(
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
+    if (partAnswers && (a.op === "answerVote" || a.op === "answerSources"))
+      return reply(await (await import("./parts/answers")).answers(u, a, db));
     const out = await chatOp(u, a, { db, env: process.env, ...deps });
     return reply(out, "code" in out ? (STATUS[out.code] ?? 400) : 200);
   } catch {
