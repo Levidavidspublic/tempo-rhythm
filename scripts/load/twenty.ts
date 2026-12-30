@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { availableParallelism, totalmem } from "node:os";
 import { resolve } from "node:path";
 import type { SQL } from "bun";
-import type { Browser } from "@playwright/test";
+import type { Browser, Route } from "@playwright/test";
 
 const web = "http://127.0.0.1:4187";
 const sdk = "https://127.0.0.1:4188";
@@ -67,6 +67,9 @@ async function main() {
   local(process.argv[2] ?? web);
   if (process.env.NEXT_PUBLIC_INSFORGE_URL) local(process.env.NEXT_PUBLIC_INSFORGE_URL);
   if (process.env.PLAYWRIGHT_BASE_URL) local(process.env.PLAYWRIGHT_BASE_URL);
+  for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
+    check(process.env[name] === undefined, "Proxy variable refused: " + name);
+  }
   check(process.argv.length === 2 && Bun.version === "1.3.9", "Use Bun 1.3.9 without arguments");
   for (const dir of [".", "apps/web"])
     for (const suffix of ["", ".local", ".production", ".production.local"])
@@ -172,7 +175,73 @@ function person(i: number): Person {
 }
 const bridge = crypto.randomUUID();
 const cron = crypto.randomUUID();
-class Wave {
+// Track work through response consumption, including calls started inside other calls.
+export class Calls {
+  private pending = new Map<symbol, string>();
+  private idle = new Set<() => void>();
+
+  async track<T>(name: string, work: () => Promise<T>) {
+    const id = Symbol();
+    this.pending.set(id, name);
+    try {
+      return await work();
+    } finally {
+      this.pending.delete(id);
+      if (!this.pending.size) for (const resolve of this.idle) resolve();
+    }
+  }
+
+  async drain(timeoutMs = 60000) {
+    if (!this.pending.size) return;
+    await new Promise<void>((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.idle.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.idle.delete(done);
+        reject(
+          Error(
+            `TWENTY_DRAIN_TIMEOUT: ${this.pending.size} unfinished calls (${[...new Set(this.pending.values())].join(", ")})`,
+          ),
+        );
+      }, timeoutMs);
+      this.idle.add(done);
+    });
+  }
+}
+
+// Playwright's route handler is only called for the first URL of a redirect chain.
+// Never give Chromium a redirect response or let the request client follow one.
+export async function webRequest(route: Route) {
+  check(new URL(route.request().url()).origin === web, "unexpected web origin");
+  const request = route.request();
+  const headers = new Headers(await request.allHeaders());
+  headers.set("accept-encoding", "identity");
+  const response = await fetch(request.url(), {
+    method: request.method(),
+    headers,
+    body: request.postData(),
+    redirect: "manual",
+  });
+  if (response.status >= 300 && response.status < 400 && response.headers.has("location")) {
+    await response.body?.cancel();
+    await route.abort("blockedbyclient");
+    throw Error("Browser redirect refused");
+  }
+  const outgoing = new Headers(response.headers);
+  for (const key of ["connection", "transfer-encoding", "content-length", "content-encoding"])
+    outgoing.delete(key);
+  await route.fulfill({
+    status: response.status,
+    headers: Object.fromEntries(outgoing),
+    body: Buffer.from(await response.arrayBuffer()),
+  });
+}
+
+export class Wave {
+  calls = new Calls();
   times: Record<string, number[]> = {};
   mail = new Map<string, string>();
   sessions = new Map<string, Person>();
@@ -399,7 +468,18 @@ class Wave {
     await this.call(this.owner, "tick", "first");
     const elapsed = Date.now() - due;
     const first = this.sent.length;
+    const original = await db`select id,sent_at from coach_outreach where once_key like 'task:%'`;
+    const sentAt = new Map<string, number>();
+    for (const row of original) sentAt.set(row.id, Number(row.sent_at));
     await this.call(this.owner, "tick", "repeat");
+    await this.checkRows(due, elapsed, first, sentAt);
+    await this.today(browser);
+    await this.calls.drain();
+    await this.checkRows(due, elapsed, first, sentAt);
+  }
+
+  async checkRows(due: number, elapsed: number, first: number, sentAt: ReadonlyMap<string, number>) {
+    const db = this.db;
     const rows =
       await db`select user_id,id,target_id,state,sent_at,due_at from coach_outreach where once_key like 'task:%'`;
     const notes = await db`select user_id,title from notes`;
@@ -447,8 +527,12 @@ class Wave {
           row.target_id === p.task &&
           row.state === "sent" &&
           Number(row.due_at) === due &&
+          Number(row.sent_at) >= due &&
+          Number(row.sent_at) === sentAt.get(row.id) &&
           this.sent.filter((id) => id === row.id).length === 1 &&
-          inbox.items.some((i: { id: string }) => i.id === row.id),
+          inbox.items.some(
+            (i: { id: string; sentAt: number }) => i.id === row.id && i.sentAt === sentAt.get(row.id),
+          ),
         "sent",
       );
       for (const table of ["tasks", "notes"]) {
@@ -460,9 +544,9 @@ class Wave {
       rows.length === this.people.length && first === rows.length && first === this.sent.length,
       "tick count",
     );
-    await this.today(browser);
   }
   async today(browser: Browser) {
+    let closing = false;
     const contexts = await Promise.all(
       this.people.map(async (p) => {
         const ctx = await browser.newContext({
@@ -481,14 +565,18 @@ class Wave {
             };
           }),
         );
-        await ctx.route(
-          (url) => url.origin !== web,
-          async (route) => {
+        await ctx.route("**/*", async (route) => {
+          if (closing) return route.abort();
+          return this.calls.track(new URL(route.request().url()).pathname, async () => {
             const req = route.request();
             const url = new URL(req.url());
 
-            if (url.origin !== sdk) return route.abort();
             try {
+              if (url.origin === web) {
+                await webRequest(route);
+                return;
+              }
+              if (url.origin !== sdk) return route.abort();
               const result = await this.time("browser." + url.pathname, () =>
                 this.upstream(url, new Headers(req.headers()), req.postData() ?? "", false),
               );
@@ -502,10 +590,10 @@ class Wave {
               });
             } catch (e) {
               if (this.errors++ < 6) console.error(url.pathname, (e as Error).message);
-              await route.abort();
+              await route.abort().catch(() => {});
             }
-          },
-        );
+          });
+        });
         const page = await ctx.newPage();
         page.on("requestfinished", (request) => {
           const url = new URL(request.url());
@@ -542,7 +630,13 @@ class Wave {
       this.errors += failed.length;
       if (failed.length) throw failed[0].reason;
     } finally {
-      await Promise.all(contexts.map(({ ctx }) => ctx.close()));
+      // Stop new work, then let outstanding requests finish while cookies and pages still exist.
+      closing = true;
+      try {
+        await this.calls.drain();
+      } finally {
+        await Promise.all(contexts.map(({ ctx }) => ctx.close()));
+      }
     }
   }
 }
@@ -559,18 +653,21 @@ async function measure(db: SQL, client: SQL) {
     port: 4188,
     async fetch(req) {
       if (req.headers.get("x-local") !== bridge) return new Response(null, { status: 403 });
+      const current = wave;
       const url = new URL(req.url);
-      try {
-        const body = await req.text();
-        return Response.json(
-          await wave.time(url.pathname + "/" + (JSON.parse(body || "{}").op ?? ""), () =>
-            wave.upstream(url, req.headers, body, true),
-          ),
-        );
-      } catch (e) {
-        if (!wave.errors++) console.error(url.pathname, (e as Error).message);
-        return new Response(null, { status: 500 });
-      }
+      return current.calls.track(url.pathname, async () => {
+        try {
+          const body = await req.text();
+          return Response.json(
+            await current.time(url.pathname + "/" + (JSON.parse(body || "{}").op ?? ""), () =>
+              current.upstream(url, req.headers, body, true),
+            ),
+          );
+        } catch (e) {
+          if (!current.errors++) console.error(url.pathname, (e as Error).message);
+          return new Response(null, { status: 500 });
+        }
+      });
     },
   });
   const app = Bun.spawn(
@@ -613,6 +710,7 @@ async function measure(db: SQL, client: SQL) {
       wave = new Wave(db, client, n);
       try {
         await wave.run(browser);
+        await wave.calls.drain();
       } finally {
         console.log(
           JSON.stringify({

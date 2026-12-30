@@ -66,6 +66,17 @@ provider throttling or production capacity.
 
 ## Local measurements
 
+The timing table was measured in a cloud development sandbox with all Chromium
+sessions, Next and PostgreSQL on one computer. The reviewer's comparison attributed
+roughly two thirds of the 20-person Today time to running twenty browsers on that
+computer. Treat that share as an estimate for this setup.
+
+To repeat the comparison, keep the same twenty accounts and start them together.
+Measure Today in one browser. Have the other nineteen people issue the same requests
+with their own sessions, including the Today data calls, without rendering pages.
+Compare the single browser's time to a visible task with the twenty-browser run on
+the same machine. The table below uses the twenty-browser method.
+
 Base `21a0c8976fbe257a32ff5bbdd07325a22d948bed`. Linux reported five available logical CPUs
 with a four-core CPU quota and 16 GiB memory limit. PostgreSQL 17.6 ran on a Unix socket.
 The installed server bundle lacked psql. For this run a temporary pg client executed the
