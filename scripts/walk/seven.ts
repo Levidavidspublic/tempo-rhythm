@@ -125,7 +125,7 @@ export const seven: AreaStep[] = [
       const title = await last.innerText();
       await last.click();
       await button("Drop task").click();
-      const undo = page.locator(".undo").getByRole("button",{name:"Undo"});
+      const undo = page.locator(".undo").getByRole("button",{name:"Undo",exact:true});
       await expect(undo).toBeVisible();
       await expect(undo).toBeEnabled();
       await picture(w, 3);
