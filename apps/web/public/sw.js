@@ -44,10 +44,80 @@ async function release() {
 }
 
 // Signing out turns the browser's messages off first. It never stops the sign-out, and holds it 3 seconds at most.
-// Every other request is left alone.
+// API traffic otherwise stays with the app.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+  if (request.mode === "navigate" && request.method === "GET" && new URL(request.url).origin === self.location.origin) {
+    event.respondWith(fetch(request).catch(offlineReader));
+    return;
+  }
   if (request.method !== "POST" || new URL(request.url).pathname !== SIGN_OUT) return;
   const late = new Promise((done) => setTimeout(done, 3000));
   event.respondWith(Promise.race([release().catch(() => {}), late]).then(() => fetch(request)));
 });
+
+// No cached documents or account responses. Only a failed same-origin
+// navigation gets this static reader. It can read the current tab's draft.
+function offlineReader() {
+  return new Response(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline · Tempo</title>
+<style>
+  :root { color-scheme:light dark; font: 1.1rem/1.6 system-ui }
+  main { max-width: 38rem; margin: 8vh auto; padding: 1rem }
+  textarea { width:100%; min-height:40vh; box-sizing:border-box; font:inherit; padding:.75rem }
+  button { font:inherit; padding:.5rem 1rem; margin-block:1rem }
+</style>
+<main>
+<h1>You’re offline</h1>
+<p id="status">Reconnect to open Tempo. Drafts saved on this device will still be here.</p>
+<section hidden>
+<label for="draft">Your draft</label>
+<textarea id="draft" dir="auto" readonly></textarea>
+<button id="copy">Copy draft</button>
+<output></output>
+</section>
+<button id="retry">Try again</button>
+</main>
+<script>
+document.getElementById("retry").onclick = () => location.reload();
+const section = document.querySelector("section");
+const draft = document.getElementById("draft");
+const statusLine = document.getElementById("status");
+function hide() {
+  section.hidden = true;
+  draft.value = "";
+  statusLine.textContent = "Reconnect to open Tempo.";
+}
+try {
+  const tab = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1"));
+  const pointer = JSON.parse(sessionStorage.getItem("tempo:open-draft"));
+  const signOut = "tempo:flow:sign-out:" + tab.owner;
+  if (pointer.path === location.pathname && pointer.owner === tab.owner && !localStorage.getItem(signOut)) {
+    const page = new Map(JSON.parse(tab.data).pages).get(pointer.scope);
+    if (page) {
+      draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
+      statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
+      section.hidden = false;
+      addEventListener("storage", event => { if (!event.key || event.key === signOut) hide(); });
+      addEventListener("pageshow", () => { if (localStorage.getItem(signOut)) hide(); });
+    }
+  }
+} catch { /* No readable tab copy. Never search another account's drafts. */ }
+document.getElementById("copy").onclick = async () => {
+  const output = document.querySelector("output");
+  try {
+    await navigator.clipboard.writeText(draft.value);
+    output.textContent = "Copied";
+  } catch {
+    draft.focus();
+    draft.select();
+    output.textContent = "Text selected. Use Copy on your device.";
+  }
+};
+</script></html>`, { headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+  } });
+}

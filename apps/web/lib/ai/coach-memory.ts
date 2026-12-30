@@ -17,7 +17,7 @@ const MAX_ITEMS = 3;
 export function parseCoachContext(raw: Record<string, unknown>): CoachContext {
   const rows = (key: string, field: string) =>
     (Array.isArray(raw[key]) ? (raw[key] as Record<string, unknown>[]) : [])
-      .filter((r) => r && typeof r.id === "string" && typeof r[field] === "string" && r[field])
+      .filter((r) => r && !isPrivate(r) && typeof r.id === "string" && typeof r[field] === "string" && r[field])
       .map((r) => ({ id: r.id as string, text: r[field] as string }));
   const titled = (key: string) => rows(key, "title").map(({ id, text }) => ({ id, title: text }));
   return {
@@ -25,6 +25,11 @@ export function parseCoachContext(raw: Record<string, unknown>): CoachContext {
     tasks: titled("tasks"),
     notes: titled("notes"),
   };
+}
+
+export function isPrivate(row: Record<string, unknown>) {
+  return row.private === true || row.isPrivate === true || row.is_private === true ||
+    row.visibility === "private" || ["journal", "private", "brain-dump"].includes(String(row.pageType ?? row.page_type));
 }
 
 const line = (text: string, max = 300) => asSent(text, max);
@@ -38,9 +43,9 @@ export function contextWithoutRetired(raw: Record<string, unknown>, retired: Ret
     (Array.isArray(rows) ? (rows as (Record<string, unknown> | null)[]) : []).filter((row) => !tellsRetired(row, against(row?.id)));
   const all = () => retired.wordings;
   return {
-    memories: kept(raw.memories, (id) => wordingsAgainst(id, retired)),
+    memories: kept(raw.memories, (id) => wordingsAgainst(id, retired)).filter(row => row && !isPrivate(row)),
     tasks: kept(raw.tasks, all),
-    notes: kept(raw.notes, all),
+    notes: kept(raw.notes, all).filter(row => row && !isPrivate(row)),
   };
 }
 
@@ -60,7 +65,7 @@ export function memoryMessage({ memories, tasks, notes }: CoachContext): string 
 
 /** Only for a screen that can show the cards. */
 export const MEMORY_PROMPT = [
-  "When the person tells you a lasting fact about themselves, corrects one, or asks you to forget one, end your answer with this block:",
+  "Quote each fact verbatim from a user message in this talk. Never combine memories. When the person tells you a lasting fact about themselves, corrects one, or asks you to forget one, end your answer with this block:",
   "```tempo-memory",
   '{"remember":[{"content":"one short sentence in their words","replaces":"M2","confidence":0.9}],"forget":["M1"]}',
   "```",
@@ -125,30 +130,51 @@ function ownMedicine(said: string): string {
  * kept once, as the whole of what they asked to remember. When it is too long nothing is kept, and the answer says so.
  * `talk`: all the person's words so far.
  */
-export function splitMemory(answer: string, memories: readonly Fact[], said: string, talk = said): MemoryAnswer {
-  let raw: Record<string, unknown> = {};
-  const text = answer
-    // An answer that was cut off has no closing fence. The rest of it is not for the person either.
-    .replace(/(?<!\s)\s*```tempo-memory[ \t]*\n?([\s\S]*?)(?:```|$)/gi, (_all, body: string) => {
-      try {
-        const value = JSON.parse(body);
-        if (value && typeof value === "object") raw = value;
-      } catch {
-        // Not JSON: no card.
-      }
-      return "";
-    })
-    .replace(/(?<![ \t])[ \t]*\[M\d{1,2}\]/g, "")
-    .trim();
+export function splitMemory(answer: string | string[], memories: readonly Fact[], said: string, talk = said, preserveSpacing = false, sources?: string[]): MemoryAnswer {
+  const blocks: Record<string, unknown>[] = [];
+  // Parse each completion separately so a cut fence cannot swallow the next answer.
+  const text = (Array.isArray(answer) ? answer : [answer]).map(part => {
+    let raw: Record<string, unknown> = {};
+    const visible = part
+      // An answer that was cut off has no closing fence. The rest of it is not for the person either.
+      .replace(/(?<!\s)\s*```tempo-memory[ \t]*\n?([\s\S]*?)(?:```|$)/gi, (_all, body: string) => {
+        try {
+          const value = JSON.parse(body);
+          if (value && typeof value === "object") raw = value;
+        } catch {
+          // Not JSON: no card.
+        }
+        return "";
+      })
+      .replace(/(?<![ \t])[ \t]*\[M\d{1,2}\]/g, "");
+    blocks.push(raw);
+    return preserveSpacing && visible === part ? part : visible.trim();
+  }).filter(Boolean).join("\n\n");
   const tagged = (tag: unknown) => (typeof tag === "string" ? memories[Number(/^\[?M(\d{1,2})\]?$/.exec(tag)?.[1]) - 1] : undefined);
 
   const items: ProposalItem[] = [];
   // Only case and white space do not count: "sam_smith" to "sam.smith" is a correction.
   const wording = (content: string) => content.toLowerCase().replace(/\s+/g, " ").trim();
   const statement = (words: string) => wording(words).replace(/[.!]$/, "");
-  const own = statement(askedToRemember(said) ?? said);
+  const wanted = askedToRemember(said);
+  const own = statement(wanted ?? said);
   const known = new Set(memories.map((m) => wording(m.content)));
   const keep = (content: string, replaces: Fact | undefined, confidence: unknown) => {
+    if (sources) {
+      if (wanted && statement(content) === own) content = wanted;
+      // Match within a single screened turn and return the actual source span.
+      if (!content || content.length > MAX_FACT) return;
+      const bare = (s: string) => s.replace(/[.!?…]+$/, "").trim();
+      const literal = bare(content).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!literal) return;
+      const quote = new RegExp(`(?<![\\p{L}\\p{N}])${literal.replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu");
+      const exact = new RegExp(`${content.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u");
+      const turn = sources.find(t => exact.test(t) || quote.test(t));
+      if (!turn) return;
+      const span = exact.test(turn) ? content : quote.exec(turn)?.[0];
+      if (!span) return;
+      content = bare(turn) === span ? turn.trim() : span;
+    }
     if (!content || content.length > MAX_FACT || known.has(wording(content)) || items.length >= MAX_ITEMS) return;
     known.add(wording(content));
     items.push({
@@ -163,19 +189,20 @@ export function splitMemory(answer: string, memories: readonly Fact[], said: str
   let medicine = false;
   /** Wrong now, and the right one is there already: the wrong one goes, with no second copy. */
   const outdated: Fact[] = [];
-  for (const row of Array.isArray(raw.remember) ? raw.remember : []) {
+  const proposed = blocks.flatMap(raw => Array.isArray(raw.remember) ? raw.remember : []);
+  for (const row of proposed) {
     if (!row || typeof row.content !== "string") continue;
     const about = saysMedicine(row.content, talk);
     const [old, twin] = [tagged(row.replaces), memories.find((m) => wording(m.content) === wording(String(row.content)))];
     if (!about && old && twin && twin !== old && wording(old.content) !== wording(twin.content)) outdated.push(old);
-    if (!about || !medicine) keep(about ? ownMedicine(said) : row.content.replace(/\s+/g, " ").trim(), tagged(row.replaces), row.confidence);
+    if (!about || !medicine) keep(about ? ownMedicine(said) : (sources ? row.content : row.content.replace(/\s+/g, " ")).trim(), tagged(row.replaces), row.confidence);
     medicine ||= about;
   }
-  const forget = new Set((Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined).concat(outdated));
+  const forget = new Set(blocks.flatMap(raw => Array.isArray(raw.forget) ? raw.forget : []).map(tagged).filter((m) => m !== undefined).concat(outdated));
 
-  // A plain request always gets its card, also from a model that forgot the block.
-  const wanted = askedToRemember(said);
-  if (wanted && !items.length) keep(namesMedicine(wanted) ? ownMedicine(said) : /\?\s*$/.test(wanted) ? "" : wanted, undefined, 0.9);
+  // A rejected suggestion still permits the person’s own explicit request.
+  if (wanted && !items.length && own !== "this")
+    keep(namesMedicine(wanted) ? ownMedicine(said) : /\?\s*$/.test(wanted) ? "" : wanted, undefined, 0.9);
   const unwanted = askedToForget(said);
   if (unwanted && !forget.size) {
     const fact = closestFact(unwanted, memories);

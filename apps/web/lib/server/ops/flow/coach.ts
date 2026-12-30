@@ -5,6 +5,7 @@ import { firstWords } from "../../first-words";
 import "../../../ai/fakes/coach";
 import { fail, validId } from "../../../insforge/flow/contract";
 import { chatWithBudget, rpcLedger } from "../../../ai/budget";
+import { stepFacts } from "../../../ai/coach-day";
 import { readDial } from "../../../ai/coach-dial";
 import { contextWithoutRetired } from "../../../ai/coach-memory";
 import { ASK_NEXT, readStuck, stuckAsksAi, type StuckTask, stuckStep } from "../../../ai/coach-stuck";
@@ -67,8 +68,9 @@ export const coach: AreaHandler = async ({ u, op, input, db }) => {
   const clockNow = personClock(db, u, input.timeZone);
   const clock = stuckAsksAi(guarded.task, guarded.text) ? clockNow : undefined;
   return stuckStep({ ...guarded, now: clock }, async (asked) => askWithWords(await ownWords(db, u, guard), asked, async (messages) => {
+    const facts = await stepFacts((name, op, args) => flowSql(db, name, u, op, args), (await clockNow.zone()).zone, guard, process.env);
     const out = await chatWithBudget(
-      { userId: u, intensity: "fast", json: true, messages: withSaveRule(messages) },
+      { userId: u, intensity: "fast", json: true, messages: withSaveRule([...facts, ...messages]) },
       { ledger: rpcLedger(db), deps: withFreshClock(liveProvider(db, process.env), clockNow) }
     );
     return out.text;

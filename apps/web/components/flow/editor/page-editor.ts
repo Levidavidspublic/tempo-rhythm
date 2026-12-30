@@ -9,7 +9,8 @@ import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { $node, $remark, replaceAll, getMarkdown } from "@milkdown/kit/utils";
 import { type EditorState, Selection, TextSelection } from "@milkdown/kit/prose/state";
-import type { EditorView } from "@milkdown/kit/prose/view";
+import { displayTitle } from "../../../lib/i18n/ranges";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { parseTempoBlocks } from "@tempo/utils";
 
@@ -339,6 +340,26 @@ function taskClipboard(parse: (source: string) => Node, refuse?: (y: number) => 
 
 export const pageMarkdown = getMarkdown();
 
+// Apply the same isolation as titles, but keep the document and its offsets
+// unchanged for Markdown serialization, selection, clipboard and undo.
+export function pageRanges(doc: Node) {
+  const ranges: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.text) return;
+    const displayed = displayTitle(node.text);
+    if (displayed === node.text) return;
+    let added = 0;
+    for (const match of displayed.matchAll(/\u2066([^\u2069]+)\u2069/g)) {
+      const from = pos + match.index - added;
+      ranges.push(Decoration.inline(from, from + match[1].length, {
+        dir: "ltr", style: "unicode-bidi: isolate",
+      }));
+      added += 2;
+    }
+  });
+  return DecorationSet.create(doc, ranges);
+}
+
 export function createPageEditor(body: string, root?: HTMLElement, change?: (text: string) => void, tick?: (id: string) => void, refuse?: (y: number) => void, claimed?: (id: string) => boolean) {
   const editor = Editor.make()
     .config(ctx => {
@@ -373,6 +394,7 @@ export function createPageEditor(body: string, root?: HTMLElement, change?: (tex
     });
     ctx.set(editorViewOptionsCtx, {
       attributes: { "aria-label": "Page content" },
+      decorations: ({ doc }) => pageRanges(doc),
       ...taskClipboard(text => ctx.get(parserCtx)(text), refuse, claimed),
       handleKeyDown: pageKey,
       handleTextInput: pageInput,

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRangeEditor } from "@/lib/i18n/ranges";
+
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
@@ -52,6 +54,7 @@ export function EventRow({
   const { lang, t } = useLocale();
   const [isEditing, setIsEditing] = useState(initialEditing);
   const [title, setTitle] = useState(event.title);
+  const titleEditor = useRangeEditor(title, setTitle);
   const [dateValue, setDateValue] = useState(() => toDateInputValue(new Date(event.startsAtMs)));
   // A key, not text, so a message already on screen follows a language switch.
   const [error, setError] = useState<MessageKey | null>(null);
@@ -93,8 +96,7 @@ export function EventRow({
             <input
               className="tp-input"
               dir="auto"
-              onChange={(e) => setTitle(e.target.value)}
-              value={title}
+              {...titleEditor}
             />
           </label>
           <label className="tp-field">

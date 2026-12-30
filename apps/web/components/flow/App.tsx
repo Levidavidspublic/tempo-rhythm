@@ -97,8 +97,8 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const hiddenFailure = useRef<FailureCode | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<FailureCode>();
-  const [undo, setUndo] = useState<Undo[]>([]);
-  const [saved, setSaved] = useState(false);
+  const [undo, setUndo] = useState<(Undo & { path: string })[]>([]);
+  const [saved, setSaved] = useState<string>();
   const [focus, showFocus] = useState<View["focus"]>(drafts.focus);
   const setFocus: View["setFocus"] = (timer) => {
     drafts.focus = timer;
@@ -279,7 +279,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     hiddenFailure.current = undefined;
     if (code) report({ code });
     else setFailure(undefined);
-    setSaved(false);
+    setSaved(undefined);
     setReceipt("");
     void load();
     return () => {
@@ -288,7 +288,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   }, [load, report]);
   useEffect(() => {
     if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), 2600);
+    const timer = setTimeout(() => setSaved(undefined), 2600);
     return () => clearTimeout(timer);
   }, [saved]);
   const data = !unavailable && snapshot.path === path ? snapshot : undefined;
@@ -341,9 +341,17 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   const { largeText, readingMode, reducedMotion } = display;
   const device: Device = { largeText, readingMode, reducedMotion, plainMode };
   const ops = operations(client, uid, (item) => {
+    // Removing a detail record closes its editor. Its list owns the undo.
+    const lists: Partial<Record<Screen, Screen>> = {
+      page: "notes", daily: "notes", weekly: "notes", editor: "templates",
+      goal: "goals", routine: "routines", habit: "habits", preview: "modules",
+    };
+    const list = lists[screen];
+    const undoPath = list && item.removed && routes[list].read.includes(item.removed)
+      ? routes[list].path : path;
     if (active.current)
       setUndo((prev) => [
-        item,
+        { ...item, path: undoPath },
         ...prev.filter((u) => u.id !== item.id && u.expiresAt > Date.now()),
       ]);
   });
@@ -368,13 +376,13 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     lock.current = true;
     setBusy(true);
     setFailure(undefined);
-    setSaved(false);
+    setSaved(undefined);
     try {
       const out = (await write()) as { proposal?: { status?: string } } | undefined;
       if (!active.current || (!fromCoach && seq !== gen.current)) return;
       after?.();
       // The server refused, and the card says why. Then nothing was saved.
-      setSaved(out?.proposal?.status !== "rejected");
+      setSaved(out?.proposal?.status !== "rejected" ? path : undefined);
       await currentLoad.current();
     } catch (e) {
       // Never replay pending changes against a rejected or uncertain snapshot.
@@ -474,7 +482,23 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       setProfile(fresh.profile);
     },
   };
-  const last = undo.find((item) => item.expiresAt > now);
+  const last = undo.find((item) => item.path === path && item.expiresAt > now);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!last || failure || busy) return;
+    function undoFromKeyboard(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey ||
+        event.defaultPrevented || event.repeat || event.key.toLowerCase() !== "z") return;
+      if (document.querySelector('[role="dialog"]') ||
+        document.activeElement?.closest("input,textarea,select,[contenteditable],[role=textbox]")) return;
+      if (!undoButton.current) return;
+      event.preventDefault();
+      undoButton.current.click();
+    }
+    window.addEventListener("keydown", undoFromKeyboard);
+    return () => window.removeEventListener("keydown", undoFromKeyboard);
+  }, [last, failure, busy]);
+  const hasUndo = !failure && !!last;
   const feedback = failure ? (
     <div id="flow-error" role="alert" className="alert">
       {failure === "validation"
@@ -497,8 +521,10 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       {receipt && data && <output>{receipt}</output>}
       {data && last && (
         <div className="undo">
-          <output>Change saved</output>
+          <output>{last.message}</output>
           <Button
+            ref={undoButton}
+            aria-keyshortcuts="Control+z Meta+z"
             disabled={busy}
             disabledReason="Saving changes…"
             onClick={() =>
@@ -513,9 +539,14 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
           >
             Undo
           </Button>
+          <Button aria-label="Dismiss undo" onClick={() => setUndo(prev => prev.filter(u => u.path !== path))}>
+            ×
+          </Button>
         </div>
       )}
-      {saved && !last && !personal && <output className="saved">Saved</output>}
+      {saved === path && !last && !personal && <output className="saved">
+        {screen === "tasks" && "Task · "}<span>Saved</span>
+      </output>}
     </>
   );
   return (
@@ -571,7 +602,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
             >
               {needsIntro && <Mascot />}
               <PageTitle screen={screen} day={cal.date(now)} />
-              {!covered && feedback}
+              {!covered && !hasUndo && feedback}
               {stopAnswer && !full && !visible && (
                 <div className="line">
                   <output>Waiting for Coach…</output>
@@ -602,6 +633,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                 !failure && <output>Loading…</output>
               )}
             </div>
+            {!covered && !full && hasUndo && feedback}
           </main>
         </ResizablePanel>
         {host && <ResizableHandle aria-label="Resize coach" />}
@@ -631,7 +663,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                   Close coach
                 </Button>
               </div>
-              {covered && feedback}
+              {covered && !full && feedback}
               <fieldset disabled={!data || busy || !!reloadNeeded}>
                 <div ref={sideSlot} />
                 {createPortal(
@@ -644,6 +676,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                         </output>
                       )}
                       <CoachSession.Provider value={{
+                        undo: full && hasUndo ? feedback : null,
                         pending(stop) {
                           stopRef.current = stop;
                           setStopAnswer(() => stop);

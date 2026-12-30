@@ -4,11 +4,12 @@ import { DayBrief } from "./DayBrief";
 import { TaskReminder } from "./TaskReminder";
 import { DayPicks } from "./DayPicks";
 import { DumpReview } from "./DumpReview";
+import { flushSync } from "react-dom";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
 import { isPractice } from "@/lib/insforge/flow/practice";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Agents } from "./Agents";
 import { type Level, type Proposal, type Row, uuid } from "@/lib/insforge/flow/contract";
 import { shift, validDay } from "@/lib/insforge/flow/dates";
@@ -21,7 +22,7 @@ import { matches } from "@/lib/projects/match";
 import { open, ordered } from "@/lib/today/order";
 import { ProjectsArea } from "../projects/Projects";
 import { Capture, useCards } from "./Capture";
-import { usePlannerText } from "./Pages";
+import { RemovedDrafts, usePlannerText } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { Today } from "./Today";
 import {
@@ -62,6 +63,7 @@ export function Tasks() {
       <Links segmented to={["tasks", "priority", "energy", "checklists", "projects"]} />
       {screen === "tasks" ? (
         <>
+          <RemovedDrafts kind="task" />
           <QuickAdd />
           <DayBrief select={setSelected} />
           {(["open", "completed", "cancelled"] as const).map((group) => {
@@ -115,7 +117,7 @@ export function TaskRow({
   select?: (id: string) => void;
   bring?: boolean;
 }) {
-  const { run, tick, remove, day, uid, mock, cal, screen } = useFlow();
+  const { run, tick, remove, go, day, uid, mock, cal, screen } = useFlow();
   return (
     <div className="row" data-task={task._id}>
       <label className="check">
@@ -129,7 +131,7 @@ export function TaskRow({
       <Button
         className="text grow"
         dir="auto"
-        onClick={() => (select ? select(task._id) : run(() => tick(task)))}
+        onClick={() => (select ? select(task._id) : go("tasks", task._id))}
       >
         {task.title}
       </Button>
@@ -161,66 +163,104 @@ export function QuickAdd({ project, primary = !project, reload }: {
   primary?: boolean;
   reload?: () => Promise<void>;
 }) {
-  const { create, day, uid, mock: preview, client, screen, run, refreshAccount } = useFlow();
+  const { create, day, uid, mock: preview, client, screen, run, reload: refresh, refreshAccount } = useFlow();
   const mock = preview || isPractice(client);
   const projectId = project?._id ?? null;
   // The planner owns the entire send, including its tab lifetime and discard guard.
-  const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", { id: "", doOn: day, projectName: "" });
+  const empty = { id: "", doOn: day, projectName: "", waiting: "", next: "" };
+  const text = usePlannerText("add:" + (projectId ?? "inbox"), "", "", empty);
   const { id, doOn: planned, projectName } = text.fields;
-  const [restoredTitle] = useState(text.title.value);
   const expired = text.fields.expired === "yes";
-  const clearWarning = useEffectEvent(() => text.change({ expired: "" }));
-  useEffect(() => {
-    if (expired && text.title.value !== restoredTitle) clearWarning();
-  }, [expired, restoredTitle, text.title.value]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const active = useRef(false);
   const pending = useRef(false);
   const locked = busy || !!id;
+  // Keep the receipt immutable. The next draft and submitted lines share
+  // its account-bound tab record, so reload can resume without a second POST.
+  const nextLine = text.fields.next ?? "";
+  const draft = id ? nextLine : text.title.value;
+  const waiting = text.fields.waiting || "";
+  const fresh = useRef("");
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 2600);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
-  async function submit() {
-    if (pending.current) return;
-    const title = text.title.value.trim();
+  function start(title: string, doOn: string, queue: string, retry = false) {
+    fresh.current = uuid();
+    text.write(title, "", {
+      id: fresh.current, doOn, projectName: project?.title ?? "", next: nextLine, waiting: queue,
+      expired: retry ? "yes" : "",
+    });
+  }
+
+  function submit() {
+    const title = draft.trim();
     if (!title) return setMessage("Enter a task title.");
-    if (text.title.value.length > 500 || title.includes("\0") || !validDay(planned) || planned.startsWith("0000-"))
+    if (draft.length > 500 || title.includes("\0") || !validDay(planned) || planned.startsWith("0000-"))
       return setMessage("Check the task title and day.");
+    setMessage("");
+    setSaved(false);
+    if (id) text.change({ next: "", waiting: waiting ? waiting + "\n" + title : title });
+    else start(title, planned, waiting, expired);
+  }
+
+  function advance() {
+    const [head, ...rest] = waiting.split("\n");
+    if (head) start(head, day, rest.join("\n"));
+    else text.write(nextLine, "", empty);
+    setMessage("");
+  }
+  // An answer may arrive after many more keystrokes or Enter presses.
+  const latest = useRef(advance);
+  useLayoutEffect(() => { latest.current = advance; });
+
+  async function deliver() {
+    if (pending.current || !id) return;
     pending.current = true;
     setBusy(true);
     setMessage("");
-    const send = {
-      id: id || uuid(), title, doOn: planned, projectId,
-      projectName: id ? projectName : project?.title ?? "",
-    };
-    if (!id) text.change({ id: send.id, doOn: planned, projectName: send.projectName });
+    const send = { id, title: text.title.value.trim(), doOn: planned, projectId, projectName };
+    const check = fresh.current !== id;
+    fresh.current = "";
     try {
       const result = await settleQuickAdd({
         send,
-        check: !!id,
+        check,
         refreshAccount,
         look: (key) => readTask(liveStore(uid, mock), key),
         create: (input) => addTask({ ...input, projectName: input.projectName || null, mock, uid, create }),
       });
       if (!active.current) return;
       if (result.kind === "unknown") return setMessage(result.message);
-      text.clear();
-      run(async () => { await reload?.(); });
     } catch (error) {
       // Only a denial from the account check reaches the workspace discard guard.
       if (active.current) run(async () => { throw error; });
+      return;
     } finally {
       pending.current = false;
       setBusy(false);
     }
+    // Commit the new receipt before a higher-priority input event can
+    // write the previous ID back into the planner draft.
+    flushSync(() => {
+      latest.current();
+      setSaved(true);
+    });
+    // A workspace write disables its entire fieldset, including the next draft.
+    refresh?.();
+    void reload?.().catch(error => { if (active.current) run(async () => { throw error; }); });
   }
 
   const check = useEffectEvent(() => {
-    if (id && !document.hidden) void submit();
+    if (id && !document.hidden) void deliver();
   });
   useEffect(() => {
     active.current = true;
     const resume = () => check();
-    resume();
     window.addEventListener("online", resume);
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", resume);
@@ -231,6 +271,8 @@ export function QuickAdd({ project, primary = !project, reload }: {
       document.removeEventListener("visibilitychange", resume);
     };
   }, []);
+
+  useEffect(() => { if (id) check(); }, [id]);
 
   const changeDay = (next: string) => {
     setMessage("");
@@ -246,13 +288,16 @@ export function QuickAdd({ project, primary = !project, reload }: {
     </div>}
     <form className="line quick-add" onSubmit={(event) => {
       event.preventDefault();
-      void submit();
+      submit();
     }}>
-      <Field label="Quick add" required maxLength={500} name="task" placeholder="A small thing to do"
-        disabled={locked} {...text.title} onChange={(event) => {
+      <Field label="Quick add" required maxLength={500} name={id ? "nextTask" : "task"} placeholder="A small thing to do"
+        value={draft} onChange={(event) => {
+          setSaved(false);
+          if (id) return text.change({ next: event.target.value });
           setMessage("");
-          text.title.onChange(event);
+          text.write(event.target.value, "", { ...text.fields, expired: "" });
         }} />
+      {id && <Field label={busy ? "Saving" : "Unconfirmed task"} name="task" disabled value={text.title.value} />}
       {project || screen === "today" ? (
         <DatePicker name="do" label="Day to work on it" value={planned} disabled={locked} onValueChange={changeDay}
           compactLabel={screen !== "today" ? undefined : planned === day ? "Today"
@@ -265,17 +310,24 @@ export function QuickAdd({ project, primary = !project, reload }: {
       {expired ? (
         <div className="line">
           <output>We could not confirm that {text.title.value} was saved. Look in your list before you add it again.</output>
-          {!locked && <Button onClick={text.clear}>Discard draft</Button>}
+          {!locked && <Button onClick={advance}>Discard draft</Button>}
         </div>
-      ) : !locked && text.notice}
+      ) : !locked && (waiting || nextLine ? <Button onClick={advance}>Discard draft</Button> : text.notice)}
+      {!id && nextLine && <output>Unfinished line: {nextLine}</output>}
       {!busy && (id || message) && <output>{message || unconfirmedMessage}</output>}
-      <Button className={primary ? "primary" : undefined} type="submit" disabled={busy}>
-        {id && !busy ? "Check" : "Add task"}
-      </Button>
+      {(!id || busy || draft) && (
+        <Button className={primary ? "primary" : undefined} type="submit" disabled={busy && !draft}>
+          {id && draft ? "Queue for today" : "Add task"}
+        </Button>
+      )}
+      {waiting && <output>Waiting to save: {waiting.split("\n").join(", ")}</output>}
+      {saved && !id && !draft && <output>Task · <span>Saved</span></output>}
       {id && !busy && (
         <div className="line">
-          <Button onClick={() => { text.clear(); setMessage(""); }}>Discard</Button>
+          <Button onClick={() => void deliver()}>Check</Button>
+          <Button onClick={advance}>Discard</Button>
           <span>The task may have been saved.</span>
+          {waiting && <span>Check or discard this task to continue saving the others.</span>}
         </div>
       )}
     </form>
@@ -342,11 +394,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           }}
           {...text.field("project")}
         />
-        <Area
-          name="description"
-          label="Description"
-          {...text.description}
-        />
+        <Area name="description" label="Description" {...text.description} />
         <div className="tiles">
           <Select
             name="priority"

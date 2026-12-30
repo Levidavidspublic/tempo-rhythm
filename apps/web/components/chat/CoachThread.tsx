@@ -1,4 +1,5 @@
 import { talkOf } from "@/lib/ai/dose";
+import { useRangeEditor } from "@/lib/i18n/ranges";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
@@ -10,10 +11,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { answerWords } from "@/lib/sources/search";
 import { keepTaskLabel } from "@/lib/ai/keep-task";
 import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
+import { ReviewChecklist } from "./checklist";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
-import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+import { CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 export function VoiceUnavailable() {
   return <output>Voice is unavailable. You can still type.</output>;
@@ -31,7 +33,7 @@ export type CoachTools = {
   stepHelp?: ReactNode;
   mock: boolean;
   text: string;
-  write: (text: string, fromMessage?: boolean) => void;
+  write: (text: string, fromMessage?: boolean, items?: string[]) => void;
   panel: string;
   show: (panel: string) => void;
   showMessages: () => void;
@@ -39,7 +41,7 @@ export type CoachTools = {
   tools: (unread: boolean, stopForHelp: () => boolean) => ReactNode;
   starters: (waiting: boolean) => ReactNode;
   storageError: boolean;
-  actionSaved?: boolean;
+  actionSaved?: string;
 };
 
 const effort = { fast: "Quick", think: "Think", super: "Think deeply" };
@@ -58,6 +60,7 @@ export function CoachThread({
   ...props
 }: UniversalChatViewProps & {
   coach: CoachTools;
+  undo?: ReactNode;
   history: ReactNode;
   inlineHelp?: ReactNode;
   askVoice: (signal: AbortSignal) => Promise<string | undefined>;
@@ -72,6 +75,10 @@ export function CoachThread({
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
   const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
+  const editor = useRangeEditor(input, value => {
+    setConflict(false);
+    onInput(value);
+  });
   const box = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
@@ -345,7 +352,17 @@ export function CoachThread({
                 {turn.role === "assistant" && (
                   <>
                     <ReplyHelp text={turn.content} />
-                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
+                    <CalendarNote line={turn.calendarLine} />
+                    {turn.artifact && (
+                      <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
+                        if (input) return setConflict(true);
+                        setConflict(false);
+                        coach.write(items.join("\n"), false, items);
+                        show("draft");
+                      }}>
+                        <LazyArtifact artifact={turn.artifact} />
+                      </ReviewChecklist.Provider>
+                    )}
                     <div className="coach-used">
                       <span>
                         {[
@@ -370,8 +387,9 @@ export function CoachThread({
         {inThread && feedback}
       </div>
       {below && !panel && <Button className="coach-below" onClick={bottom}>New answer below</Button>}
-      {coach.actionSaved && <output>Action saved.</output>}
+      {coach.actionSaved && <output>{coach.actionSaved}</output>}
       {!inThread && feedback}
+      {props.undo}
       {coach.storageError && <p>This browser can’t keep your draft after a reload.</p>}
       <form
         data-component="Composer"
@@ -387,12 +405,8 @@ export function CoachThread({
           dir="auto"
           rows={1}
           placeholder="Write to your coach"
-          value={input}
+          {...editor}
           readOnly={busy}
-          onChange={(e) => {
-            setConflict(false);
-            onInput(e.target.value);
-          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mock && !draft) {
               e.preventDefault();

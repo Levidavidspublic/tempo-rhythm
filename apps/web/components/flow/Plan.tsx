@@ -413,11 +413,22 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
         {defaults.map((step, i) => {
           const key = taskIds?.[i] ?? step;
           const done = saving?.key === key ? saving.done : doneKeys.includes(key);
+          const words = (
+            <span>
+              <Struck done={done} draw={drawn === key}>
+                {!titles[i] ? step : i === 0 && children ? <bdi>{titles[i]}</bdi> : (
+                  <><bdi>{titles[i]}</bdi>: {firstSteps?.[i] || "two minutes to start"}</>
+                )}
+              </Struck>
+              {saving?.key === key ? " · Saving…" : done && " · Done for today"}
+            </span>
+          );
           return (
             <li key={key} hidden={i > 0 && !more}>
               <div className="small-step">
-                <label htmlFor={id + i}>
+                <div className="step-choice">
                   <Checkbox
+                    aria-label={titles[i] || step}
                     id={id + i}
                     checked={done}
                     onCheckedChange={(next) => {
@@ -425,20 +436,12 @@ export function SmallSteps({ titles, firstSteps, taskIds, doneKeys, saving, onSt
                       onStep(key, next === true);
                     }}
                   />
-                  <span>
-                    <Struck done={done} draw={drawn === key}>
-                      {!titles[i] ? step : i === 0 && children ? <bdi>{titles[i]}</bdi> : (
-                        <><bdi>{titles[i]}</bdi>: {firstSteps?.[i] || "two minutes to start"}</>
-                      )}
-                    </Struck>
-                    {saving?.key === key ? " · Saving…" : done && " · Done for today"}
-                  </span>
-                </label>
-                {taskIds?.[i] && (
-                  <To className="link" screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
-                    Open task
-                  </To>
-                )}
+                  {taskIds?.[i] ? (
+                    <To className="text" screen="tasks" id={taskIds[i]} aria-label={"Open " + titles[i]}>
+                      {words}
+                    </To>
+                  ) : <label htmlFor={id + i}>{words}</label>}
+                </div>
               </div>
               {i === 0 && children}
             </li>

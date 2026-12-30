@@ -76,7 +76,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
 
   function field(key: keyof Words, label: string) {
     return <label>{label}
-      <textarea name={key === "yes" ? "goal" : "doneWhen"} dir="auto" rows={3}
+      <textarea autoComplete="off" name={key === "yes" ? "goal" : "doneWhen"} dir="auto" rows={3}
         ref={key === "yes" ? first : undefined}
         value={words[key]} onChange={event => {
           gate.reset();

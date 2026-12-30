@@ -270,7 +270,8 @@ export function unreadLine(failed: readonly FailedLink[]): string {
 /** Drops tags the context does not have, and adds the "could not read" line when needed. */
 export function finishAnswer(
   answer: string,
-  ctx: SourceContext
+  ctx: SourceContext,
+  preserveSpacing = false
 ): { text: string; sources: SourceChip[] } {
   const known = new Set(ctx.items.map((i) => i.ref));
   let text = answer
@@ -280,7 +281,9 @@ export function finishAnswer(
       const refs = refsIn(inside);
       const there = refs?.filter((ref) => known.has(ref));
       return !refs || there?.length === refs.length ? tag : there?.length ? `[${there.join(", ")}]` : "";
-    })
+    });
+  // With no citation removed there is no leftover space to clean up.
+  if (!preserveSpacing || text !== answer) text = text
     .replace(/(?<![ \t])[ \t]+([.,!?])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .trim();

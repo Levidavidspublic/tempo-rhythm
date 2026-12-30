@@ -20,13 +20,14 @@ Then help as usual.`;
 
 /** How the message about the person's day begins (coach-day.ts), and what stands in its place when the day is not known. */
 export const DAY_PREFIX = "Between the DAY markers is this person's own list and day";
+export const FACTS_PREFIX = "Checked calendar facts:";
 export const DAY_UNREAD =
   "This person's list and day could not be read just now. When they ask about their list, their tasks or their day, say honestly that you can't read the list right now, and that it stands on the Today screen. Never guess what is on it.";
 /** The line that names the day in that message. */
 export const dayLine = (ms: number, zone: string) => `# Day: ${wall(ms, zone).replace(/, [^,]*$/, "")} (${zone})`;
 /** One request has one date. A day that is not the day of the clock line, or is in another zone, is not told. */
 export function dayOfClock(content: string, clock: string): string {
-  if (!content.startsWith(DAY_PREFIX)) return content;
+  if (!content.startsWith(DAY_PREFIX) && !content.startsWith(FACTS_PREFIX)) return content;
   const [, date, zone] = /^Now for this person: (.+), \d\d:\d\d \(([^,()]+), /.exec(clock) ?? [];
   return content.split("\n").includes(`# Day: ${date} (${zone})`) ? content : DAY_UNREAD;
 }

@@ -10,7 +10,9 @@ import { Workspace } from "./App";
 async function mount() {
   const { client, account, signOut } = practice();
   const uid = account.user.id;
-  account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
+  if (location.pathname !== "/onboarding") {
+    account.profile = await client.updateProfile(uid, { onboardedAt: 1 });
+  }
   const zone = "America/New_York";
   const localDate = calendar(zone).date();
   await client.create(uid, "user_preferences", { timeZone: zone });
@@ -99,6 +101,7 @@ async function mount() {
     rejectNextFocus: () => {
       rejectFocus = true;
     },
+    profile: async () => (await client.account()).profile,
     sessions: () => client.list(uid, "focus_blocks"),
     notes: () => client.list(uid, "notes"),
     plans: () => client.list(uid, "day_plans"),

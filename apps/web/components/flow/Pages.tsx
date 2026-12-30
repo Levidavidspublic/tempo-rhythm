@@ -1,3 +1,5 @@
+import { EditHistory } from "./EditHistory";
+import { reconcile, type TextVersion } from "@/lib/insforge/flow/two-edits";
 import { parseTempoBlocks, projectPageText } from "@tempo/utils";
 import { Eye, FileText, LayoutTemplate } from "lucide-react";
 import { Blocks, PageLinks } from "./editor/Blocks";
@@ -40,6 +42,7 @@ type PageDraft = {
   fields?: Record<string, string>;
 };
 export type SessionDrafts = {
+  kept?: boolean;
   flush(): void;
   clear(): void;
   capture?: CaptureDraft;
@@ -93,10 +96,12 @@ export function openDrafts(owner: string | null): SessionDrafts {
           return;
         }
         const data = JSON.stringify({ focus: drafts.focus, capture: drafts.capture, pages: [...drafts.pages] });
-        if (previous === data) return;
+        if (previous === data && drafts.kept) return;
         store.setItem(draftKey, JSON.stringify({ owner, savedAt: Date.now(), data }));
         previous = data;
+        drafts.kept = true;
       } catch {
+        drafts.kept = false;
         // Keep the in-memory copy and unload warning if storage is unavailable.
       }
     },
@@ -141,6 +146,12 @@ export function openDrafts(owner: string | null): SessionDrafts {
   return drafts;
 }
 
+function rememberOpenDraft(owner: string, scope: string) {
+  try {
+    sessionStorage.setItem("tempo:open-draft", JSON.stringify({ owner, scope, path: location.pathname }));
+  } catch { /* The editor also has an in-memory copy. */ }
+}
+
 export const Drafts = createContext<SessionDrafts | null>(null);
 // Named scopes keep a quick task, task edit, event and block separate even
 // when the page editor is also mounted. Reuse its tab lifetime and exit guard.
@@ -153,7 +164,7 @@ export function usePlannerText(
   const drafts = useContext(Drafts);
   // Quick add is mounted in both Tasks and Today. Signal a confirmed
   // refresh to other visible windows without transmitting any row data.
-  const { rows, mock } = useFlow();
+  const { rows, mock, uid } = useFlow();
   const previous = useRef(rows.tasks);
   useEffect(() => {
     const changed = previous.current !== rows.tasks;
@@ -164,7 +175,12 @@ export function usePlannerText(
     channel.close();
   }, [scope, mock, rows.tasks]);
   const key = "form:" + scope;
-  const [edit, set] = useState(() => drafts?.pages.get(key));
+  // Only edits of existing rows need a device copy. Quick add and practice
+  // drafts retain their tab lifetime.
+  const device = !mock && /^(task|step|goal):(.+)$/.test(scope) && scope !== "goal:new"
+    ? "tempo:planner:" + uid + ":" + key : "";
+  const [edit, set] = useState(() => readPageDraft(drafts, key, device));
+  const lastWrite = useRef(edit && JSON.stringify(edit));
   const [restored, show] = useState(Boolean(edit));
   const schedule = JSON.stringify(defaults);
   const fields = { ...defaults, ...edit?.fields };
@@ -178,6 +194,18 @@ export function usePlannerText(
     const next = nextTitle !== title || nextBody !== body || changed
       ? { title: nextTitle, body: nextBody, base: { title, body, schedule }, inline: "", fields: nextFields }
       : undefined;
+    if (next && !mock) rememberOpenDraft(uid, key);
+    if (device) {
+      try {
+        if (next) {
+          lastWrite.current = JSON.stringify(next);
+          localStorage.setItem(device, lastWrite.current);
+        } else if (lastWrite.current && localStorage.getItem(device) === lastWrite.current) {
+          localStorage.removeItem(device);
+          lastWrite.current = undefined;
+        }
+      } catch { /* The tab still keeps a copy. */ }
+    }
     if (next) drafts?.pages.set(key, next);
     else drafts?.pages.delete(key);
     drafts?.flush();
@@ -191,6 +219,7 @@ export function usePlannerText(
   return {
     clear,
     change,
+    write,
     fields,
     field: (name: string) => ({
       value: fields[name] ?? defaults[name],
@@ -364,6 +393,62 @@ function hasInlineTask(body: string) {
   return parseTempoBlocks(body).some(p => p.kind === "valid" && p.block.type === "task");
 }
 
+function readPageDraft(drafts: SessionDrafts | null, scope: string, storageKey: string): PageDraft | undefined {
+  const tab = drafts?.pages.get(scope);
+  if (tab || !storageKey) return tab;
+  try {
+    const restored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    if (typeof restored?.body === "string" && typeof restored.title === "string" &&
+      typeof restored.inline === "string" && typeof restored.base?.body === "string" &&
+      typeof restored.base.title === "string") return restored;
+  } catch { /* Device storage may be unavailable. */ }
+}
+
+// Task sheets have no permanent URL. Find every stranded edit for this
+// account on the list, even when the selection was lost with the tab.
+export function RemovedDrafts({ kind }: { kind: "task" | "goal" }) {
+  const { uid, mock, rows } = useFlow();
+  const drafts = useContext(Drafts);
+  const existing = new Set((kind === "task" ? rows.tasks : rows.goals).map(row => row._id));
+  const prefix = "tempo:planner:" + uid + ":";
+  const scopes = new Set(drafts?.pages.keys());
+  if (!mock) {
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(prefix)) scopes.add(key.slice(prefix.length));
+      }
+    } catch { /* Storage may be disabled. */ }
+  }
+  return <>{[...scopes].map(scope => {
+    const [form, type, id] = scope.split(":");
+    if (form !== "form" || (type !== kind && !(kind === "task" && type === "step")) ||
+        !id || id === "new" || existing.has(id)) return null;
+    const draft = readPageDraft(drafts, scope, mock ? "" : prefix + scope);
+    return draft && <section key={scope}>
+      <p>This {kind} is unavailable. You can copy your draft from this device.</p>
+      <Area label="Your draft" aria-label="Your draft" readOnly value={[draft.title, draft.body].filter(Boolean).join("\n\n")}
+        onFocus={event => event.currentTarget.select()} />
+    </section>;
+  })}</>;
+}
+
+function MissingPage() {
+  const { id, uid, mock } = useFlow();
+  const scope = "page:" + id;
+  const draft = readPageDraft(useContext(Drafts), scope, mock ? "" : "tempo:page:" + uid + ":" + scope);
+  return (
+    <>
+      {draft && <section>
+        <p>This page is unavailable. You can copy your draft from this device.</p>
+        <Area label="Your draft" aria-label="Your draft" readOnly
+          value={[draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n")}
+          onFocus={event => event.currentTarget.select()} />
+      </section>}
+      <Missing back="notes" />
+    </>
+  );
+}
+
 export function MarkdownEditor({
   note: loaded,
   period,
@@ -377,73 +462,112 @@ export function MarkdownEditor({
   const drafts = useContext(Drafts);
   const { note, tasks, failed } = usePageSnapshot(loaded, period === "daily");
   const scope = period ? `${period}:${date}` : `page:${note?._id}`;
+  useEffect(() => {
+    if (!mock) rememberOpenDraft(uid, scope);
+  }, [mock, scope, uid]);
+  const storageKey = mock ? "" : "tempo:page:" + uid + ":" + scope;
   const [initial] = useState(() => {
-    const draft = drafts?.pages.get(scope);
-    const source = note?.body ?? "";
-    const base = {
-      title: note?.title ?? date ?? "",
-      body: source,
-    };
-    return { base, draft };
+    const draft = readPageDraft(drafts, scope, storageKey);
+    const base = { title: note?.title ?? date ?? "", body: note?.body ?? "" };
+    const merged = draft && reconcile(draft.base, draft, base);
+    return { base, draft, merged };
   });
-  const [title, name] = useState(initial.draft?.title ?? initial.base.title);
-  const [raw, set] = useState(() => initial.draft
-    ? mergeTaskChanges(initial.draft.base.body, initial.base.body, initial.draft.body)
-    : initial.base.body);
+  const [title, name] = useState(initial.merged?.title ?? initial.draft?.title ?? initial.base.title);
+  const [raw, set] = useState(initial.merged?.body ?? initial.draft?.body ?? initial.base.body);
   // Give the editor and both save paths the same ids, even if the first
   // action on a legacy page is ticking the second copy.
   const body = useMemo(() => uniqueTaskIds(raw), [raw]);
   const [saved, markSaved] = useState(initial.base);
   const [preview, show] = useState(false);
   const [inline, write] = useState(initial.draft?.inline ?? "");
-  const [conflict, resolveConflict] = useState(() => {
-    const prior = initial.draft?.base;
-    return !!prior && (prior.body !== initial.base.body || prior.title !== initial.base.title);
-  });
-  // Only react to a new snapshot, never to the old props between saving
-  // locally and the shell completing its follow-up read.
+  const [conflict, resolveConflict] = useState<TextVersion | undefined>(
+    initial.draft && !initial.merged ? initial.draft.base : undefined
+  );
+  const [storageFailed, warnStorage] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (conflict) heading.current?.focus(); }, [conflict]);
   const seen = useRef(note);
   useLayoutEffect(() => {
     if (!note || seen.current === note) return;
     seen.current = note;
     if (note.body === saved.body && note.title === saved.title) return;
-    const clean = body === saved.body && title === saved.title;
-    if (!clean && (note.title !== saved.title ||
-        mergeTaskChanges(saved.body, note.body, saved.body) !== note.body)) {
-      resolveConflict(true);
+    const base = conflict ?? saved;
+    let merged = reconcile(base, { title, body }, note);
+    // A linked task tick may arrive while editing unrelated prose.
+    if (!merged && !conflict && title === note.title && base.title === title &&
+        mergeTaskChanges(base.body, note.body, base.body) === note.body &&
+        mergeTaskChanges(base.body, body, base.body) === base.body) {
+      merged = { title, body: mergeTaskChanges(base.body, note.body, body) };
     }
-    name(clean ? note.title : title);
-    set(clean ? note.body : mergeTaskChanges(saved.body, note.body, body));
+    if (merged) {
+      name(merged.title);
+      set(merged.body);
+    }
+    resolveConflict(merged ? undefined : base);
     markSaved({ title: note.title, body: note.body });
-  }, [note, saved, body, title]);
+  }, [note, saved, body, title, conflict]);
   const [tooLong, warn] = useState(false);
+  const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
-    if (!drafts || conflict) return;
-    if (title !== saved.title || body !== saved.body || inline) {
-      drafts.pages.set(scope, { title, body, inline, base: saved });
-    } else {
-      drafts.pages.delete(scope);
-    }
-    drafts.flush();
-  }, [drafts, scope, title, body, inline, saved, conflict]);
+    const draft = title !== saved.title || body !== saved.body || inline
+      ? { title, body, inline, base: conflict ?? saved } : undefined;
+    if (draft) drafts?.pages.set(scope, draft);
+    else drafts?.pages.delete(scope);
+    drafts?.flush();
+    if (!storageKey) return;
+    try {
+      if (draft) {
+        const data = JSON.stringify(draft);
+        localStorage.setItem(storageKey, data);
+        lastWrite.current = data;
+      } else if (lastWrite.current && localStorage.getItem(storageKey) === lastWrite.current) {
+        localStorage.removeItem(storageKey);
+        lastWrite.current = null;
+      }
+      warnStorage(false);
+    } catch { warnStorage(!!draft); }
+  }, [drafts, scope, storageKey, title, body, inline, saved, conflict]);
+  const [kept, setKept] = useState(false);
+  // Read the result after the editor's layout effect flushed this revision.
+  useLayoutEffect(() => {
+    setKept(drafts?.kept === true);
+  });
   const plain = parseTempoBlocks(body).every(part => part.kind === "markdown");
   const [winner, found] = useState<Note>();
   const dayTasks = period === "daily" && date && tasks && <DayTasks date={date} tasks={tasks} />;
   if (conflict) {
     return (
-      <section>
+      <section aria-labelledby="two-edits" style={{ overflowWrap: "anywhere" }}>
         {dayTasks}
-        <p>This page changed while you were away. Your draft is still here.</p>
-        <h2>{saved.title}</h2>
-        <Prose body={saved.body} />
-        <h2>{title}</h2>
-        <Prose body={body} />
-        <Button onClick={() => resolveConflict(false)}>Continue editing my draft</Button>
-        <Button onClick={() => {
-          name(saved.title);
-          set(saved.body);
-          resolveConflict(false);
-        }}>Use the saved page</Button>
+        <h2 id="two-edits" ref={heading} tabIndex={-1}>Two versions of this page</h2>
+        <p>Another device saved changes while you were writing. Both versions are here. Choose what to keep.</p>
+        {storageFailed && <p role="alert">This device couldn’t store the draft. Copy it before leaving.</p>}
+        {tooLong && <p role="alert">The combined page is too long. Copy the text before leaving.</p>}
+        <article className="paper">
+          <h3>Saved page</h3>
+          <strong dir="auto">{saved.title}</strong>
+          <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>{saved.body}</p>
+          <Button onClick={() => {
+            name(saved.title);
+            set(saved.body);
+            resolveConflict(undefined);
+          }}>Use the saved page</Button>
+        </article>
+        <article className="paper">
+          <h3>Your draft</h3>
+          <strong dir="auto">{title}</strong>
+          <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>{body}</p>
+          <Button onClick={() => save(body)}>Keep my draft</Button>
+        </article>
+        <div className="line">
+          <Button className="primary" onClick={() => save(uniqueTaskIds(
+            saved.body + "\n\n---\n\n" + (saved.title === title ? "" : title + "\n\n") + body
+          ), saved.title)}>Keep both</Button>
+          <Button onClick={() => {
+            set(mergeTaskChanges(conflict.body, saved.body, body));
+            resolveConflict(undefined);
+          }}>Continue editing my draft</Button>
+        </div>
       </section>
     );
   }
@@ -457,30 +581,62 @@ export function MarkdownEditor({
         <Prose body={body} />
       </>
     );
-  function taskInput(next: string) {
-    if (mock || ![next, saved.body].some(hasInlineTask)) return;
+  function taskInput(next: string, nextTitle: string, base: TextVersion) {
+    if (mock) return;
     if (!note) {
-      if (period !== "weekly" || !date) return;
-      return { date, title, body: next, before: "", ...cal.onlyDay(day) };
+      if (period !== "weekly" || !date || !hasInlineTask(next)) return;
+      return { date, title: nextTitle, body: next, before: "", ...cal.onlyDay(day) };
     }
     return {
-      noteId: note._id, title, body: next, before: saved.body,
+      noteId: note._id, title: nextTitle, body: next, before: base.body, beforeTitle: base.title,
       ...cal.onlyDay(note.pageType === "daily" && note.date ? note.date : day),
     };
   }
-  function save(next: string) {
-    const input = taskInput(next);
-    const oversized = !!input && new TextEncoder().encode(
-      JSON.stringify({ ...input, op: note ? "save_tasks" : "create_week" })
-    ).length > 512 * 1024;
-    warn(oversized);
-    if (oversized) return;
-    run(() => persist(next, input), () => {
-      markSaved({ title, body: next });
-      set(current => current === raw ? next : mergeTaskChanges(body, next, current));
+  function save(next: string, nextTitle = title) {
+    let target = { title: nextTitle, body: next };
+    let needsChoice = false;
+    run(async () => {
+      let base = saved;
+      for (let attempt = 0; ; attempt++) {
+        const input = taskInput(target.body, target.title, base);
+        const oversized = !!input && new TextEncoder().encode(
+          JSON.stringify({ ...input, op: note ? "save_tasks" : "create_week" })
+        ).length > 512 * 1024;
+        warn(oversized);
+        if (oversized) return fail("validation");
+        try {
+          return await persist(target.body, target.title, input);
+        } catch (error) {
+          if (!note || reason(error) !== "stale") throw error;
+          const row = (await client.list(uid, "notes")).find(n => n._id === note._id);
+          if (!row) throw error;
+          const remote = { title: row.title, body: row.body };
+          const merged = reconcile(base, target, remote);
+          if (!merged || attempt > 0) {
+            markSaved(remote);
+            resolveConflict(conflict ?? saved);
+            // The shell's declined-write result refreshes the snapshot without
+            // showing a Saved receipt or disabling the comparison controls.
+            needsChoice = true;
+            return { proposal: { status: "rejected" } };
+          }
+          if (merged.title === remote.title && merged.body === remote.body) {
+            target = remote;
+            return;
+          }
+          target = merged;
+          base = remote;
+        }
+      }
+    }, () => {
+      if (needsChoice) return;
+      markSaved(target);
+      name(current => current === title ? target.title : current);
+      set(current => current === raw ? target.body : mergeTaskChanges(body, target.body, current));
+      resolveConflict(undefined);
     });
   }
-  async function persist(next: string, input: ReturnType<typeof taskInput>) {
+  async function persist(next: string, title: string, input: ReturnType<typeof taskInput>) {
     if (!title.trim() || parseTempoBlocks(next).some(part =>
       part.kind === "broken" && part.errorCode === "duplicate_id"
     )) return fail("validation");
@@ -507,6 +663,7 @@ export function MarkdownEditor({
   }
   return (
     <>
+      {storageFailed && <p role="alert">This device couldn’t store the draft. Copy it before leaving.</p>}
       {failed && <p role="alert">Couldn’t refresh this page. Reload to try again.</p>}
       {dayTasks}
       {tooLong && <p role="alert">This page is too long to save in one go. Your draft is still here. Copy some text to another page, then try saving again.</p>}
@@ -529,7 +686,11 @@ export function MarkdownEditor({
           </Button>
         </div>
       </div>
-      {(title !== saved.title || body !== saved.body) && <output>Unsaved changes</output>}
+      {(title !== saved.title || body !== saved.body) && (
+        <output data-page-draft="">
+          {kept ? "Kept in this tab, not sent yet" : "Unsaved changes. Keep this tab open."}
+        </output>
+      )}
       <Prose blocks noteId={note?._id}
         body={body}
         change={preview ? undefined : set}
@@ -600,16 +761,18 @@ function DayTasks({ date, tasks }: { date: string; tasks: Row<"tasks">[] }) {
     <section>
       <h2>Tasks for this day</h2>
       {today.map(task => (
-        <label key={task._id} className="row" onMouseDown={event => {
-          // Keep the text selection live while a pointer tick is saving.
-          if (document.activeElement?.matches(".milkdown .ProseMirror")) event.preventDefault();
-        }}>
-          <input type="checkbox" checked={task.status === "done"} onChange={() => run(() => tick(task))} />
-          <bdi>{task.title}</bdi>
+        <div key={task._id} className="row">
+          <input type="checkbox" aria-label={task.title} checked={task.status === "done"}
+            onMouseDown={event => {
+              // Keep the text selection live while a pointer tick is saving.
+              if (document.activeElement?.matches(".milkdown .ProseMirror")) event.preventDefault();
+            }}
+            onChange={() => run(() => tick(task))} />
+          <To className="text" screen="tasks" id={task._id}><bdi>{task.title}</bdi></To>
           {task.dueAt != null && cal.dueDay(task) !== date && (
             <small>{dateWords({ dueAt: task.dueAt, dueOn: task.dueOn, today: day, cal, compact: "list" })}</small>
           )}
-        </label>
+        </div>
       ))}
     </section>
   );
@@ -674,7 +837,7 @@ export function Pages() {
   if (screen === "daily" || screen === "weekly") return <PeriodPage period={screen} />;
   if (screen === "page") {
     const note = rows.notes.find((n) => n._id === id);
-    return note ? <MarkdownEditor note={note} /> : <Missing back="notes" />;
+    return note ? <MarkdownEditor note={note} /> : <MissingPage />;
   }
   if (screen !== "journal" && screen !== "notes") return <Templates key={screen + id} />;
   const journal = screen === "journal";
@@ -713,6 +876,7 @@ export function Pages() {
       ) : (
         <Links primary="newPage" to={["newPage", "daily", "weekly", "journal", "templates"]} />
       )}
+      {!journal && <EditHistory />}
       <Field
         type="search"
         label="Search pages"

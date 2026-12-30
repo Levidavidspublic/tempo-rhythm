@@ -1475,9 +1475,9 @@ async function editForReload() {
 test("review 4: a remote answer clears the last draft only after both reads succeed", async () => {
   const page = await editForReload();
   try {
-    let fail = true;
+    const reply = { fail: true };
     await page.route("**/api/flow/capture", async (route) => {
-      if (route.request().postDataJSON().op === "undoable" && fail)
+      if (route.request().postDataJSON().op === "undoable" && reply.fail)
         return route.fulfill({ status: 503, json: { error: "unavailable" } });
       await route.fulfill({ json: { proposals: [] } });
     });
@@ -1487,7 +1487,7 @@ test("review 4: a remote answer clears the last draft only after both reads succ
     await see(page.getByRole("status").filter({ hasText: "Couldn’t load the cards" })).toBeVisible();
     await see(page.getByLabel("What’s on your mind?")).toBeEditable();
     expect(await draftKept(page)).toBe(true);
-    fail = false;
+    reply.fail = false;
     await retry.click();
     await see(retry).toHaveCount(0);
     expect(await draftKept(page)).toBe(false);

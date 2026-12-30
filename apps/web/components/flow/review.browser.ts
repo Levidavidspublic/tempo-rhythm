@@ -248,3 +248,24 @@ scenario("Santiago's skipped midnight keeps the month and block counts usable", 
   await page.getByRole("button", { name: /Sunday, 6 September 2026 · 1$/ }).click();
   await page.getByText("First hour", { exact: true }).waitFor();
 });
+
+for (const width of [390, 1280]) {
+  scenario("keyboard task entry and Undo at " + width, "/tasks", async page => {
+    await page.setViewportSize({ width, height: 850 });
+    const field = page.getByLabel("Quick add", { exact: true });
+    await field.focus();
+    for (let i = 1; i <= 20; i++) {
+      await page.keyboard.type("Mint " + i);
+      await page.keyboard.press("Enter");
+      await page.getByRole("checkbox", { name: "Mint " + i, exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches("input[name=task]:enabled"));
+    }
+    const tick = page.getByRole("checkbox", { name: "Mint 1", exact: true });
+    await tick.check();
+    await page.getByText("Task completed", { exact: true }).waitFor();
+    await page.locator(".undo button:enabled").first().waitFor();
+    await page.keyboard.press("Control+z");
+    await page.locator(".undo").waitFor({ state: "hidden" });
+    expect(await tick.isChecked()).toBe(false);
+  });
+}

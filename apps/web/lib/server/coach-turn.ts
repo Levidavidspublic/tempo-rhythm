@@ -21,6 +21,7 @@ async function completion(response: Response, asked: string, preview: (text: str
   let bytes = 0;
   let buffer = "";
   let content = "";
+  const calls = new Map<number, { name: string; arguments: string }>();
   let reason: string | null = null;
   let usage: unknown;
   let shown = "";
@@ -38,13 +39,23 @@ async function completion(response: Response, asked: string, preview: (text: str
         const data = line.slice(5).trim();
         if (data === "[DONE]") {
           if (!reason) return Response.json({});
-          return Response.json({ choices: [{ message: { content }, finish_reason: reason }], usage });
+          const tool_calls = [...calls].sort(([a], [b]) => a - b).map(([, fn]) => ({ function: fn }));
+          return Response.json({ choices: [{ message: { content, tool_calls }, finish_reason: reason }], usage });
         }
         const event = JSON.parse(data);
         if (event.error) return Response.json({});
         if (event.usage) usage = event.usage;
         const choice = event.choices?.[0];
         if (choice?.finish_reason) reason = choice.finish_reason;
+        // Parallel calls can interleave. Only text deltas belong in previews.
+        for (const part of choice?.delta?.tool_calls ?? []) {
+          const { index, function: fragment } = part;
+          if (!Number.isSafeInteger(index) || index < 0) return Response.json({});
+          const call = calls.get(index) ?? { name: "", arguments: "" };
+          if (typeof fragment?.name === "string") call.name += fragment.name;
+          if (typeof fragment?.arguments === "string") call.arguments += fragment.arguments;
+          calls.set(index, call);
+        }
         const delta = choice?.delta?.content;
         if (typeof delta !== "string" || !delta) continue;
         content += delta;

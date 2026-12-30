@@ -10,6 +10,9 @@ import { liveProvider } from "../chat";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
 export const pages: AreaHandler = async ({ u, op, input, db }) => {
+  if (op === "versions" || op === "restore_version") {
+    return flowSql((name, args) => db(name, { ...args, edit_history: true }), "flow_pages", u, op, input);
+  }
   if (op === "save_tasks" || op === "from_template" || op === "create_week") {
     const { noteId, body, title, dueAt, dueOn, before, date, attemptId } = input;
     if (op === "from_template" && attemptId !== undefined &&
@@ -33,7 +36,8 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
       return [{ source: part.source, block: part.block, existing: previous.has(part.block.id), start }];
     });
     const result = await flowSql((name, args) => db(name, {
-      ...args, previous_body: before, ...(op === "create_week" && { week_start: date }),
+      ...args, previous_body: before,
+      ...(op === "save_tasks" && typeof input.beforeTitle === "string" && { previous_title: input.beforeTitle }), ...(op === "create_week" && { week_start: date }),
       ...(op === "from_template" && attemptId !== undefined && { attempt_id: attemptId }),
     }),
       "flow_pages", u, op, { noteId, title, body, tasks, dueAt, ...(dueOn != null && { dueOn }) });
@@ -57,7 +61,7 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
     ));
     if (missing.some(t => !ids.has(t.block.id))) return fail("conflict");
     return pages({ u, op: "save_tasks", db, input: {
-      noteId: result.noteId, title: result.title, before: result.current, body: merged, dueAt, dueOn,
+      noteId: result.noteId, title: result.title, before: result.current, beforeTitle: result.title, body: merged, dueAt, dueOn,
     } });
   }
   const context = await flowSql(db, "flow_pages", u, op, input);

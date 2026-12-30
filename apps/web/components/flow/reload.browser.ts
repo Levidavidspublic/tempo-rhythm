@@ -45,9 +45,10 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
             import {LocaleProvider} from "../providers/LocaleProvider";
             import {ThemeProvider} from "../providers/ThemeProvider";
             import {Workspace} from "./App";
+            import {discardWork} from "../../lib/self/discard";
             const client=new Proxy({}, {get:(_,key)=>(...args)=>window.invoke(window.fixtureOwner,key,args)});
             const root=createRoot(document.body);
-            const exit=()=>root.render(null);
+            const exit=()=>{discardWork(window.fixtureOwner);root.render(null)};
             const account=await client.account();
             if(account.user.id!==window.fixtureOwner)throw new Error("Wrong fixture account");
             window.mountedOwner=account.user.id;
@@ -77,7 +78,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       // Bind each loaded document to its own client. A late call from the
       // previous document cannot read data for a different account.
       const accounts = new Map([[first.uid, first.client]]);
-      let active = first;
+      const signedIn = { account: first };
       const note = await first.client.create(first.uid, "notes", {
         id: crypto.randomUUID(),
         title: "Original",
@@ -99,12 +100,25 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await page.route(origin + "/tab.js", (route) =>
         route.fulfill({ contentType: "text/javascript", body: js })
       );
+      // Plain pages now share the checked block writer. Refuse any stale
+      // version, including a request that leaves out the starting title.
+      await page.route(origin + "/api/flow/pages", async (route) => {
+        const input = route.request().postDataJSON();
+        if (input.op !== "save_tasks") return route.fallback();
+        const { client, uid } = signedIn.account;
+        const row = (await client.list(uid, "notes")).find(n => n._id === input.noteId);
+        if (!row || row.title !== input.beforeTitle || row.body !== input.before) {
+          return route.fulfill({ status: 409, json: { error: "stale" } });
+        }
+        await client.update(uid, "notes", row._id, { title: input.title, body: input.body });
+        return route.fulfill({ json: { saved: true, noteId: row._id } });
+      });
       // Quick add writes through the SDK. Flow reads the same account's rows on refresh.
       await page.route(origin + "/api/database/records/tasks?*", async (route) => {
         const request = route.request();
         if (request.method() === "GET") {
           const params = new URL(request.url()).searchParams;
-          const { client, uid } = active;
+          const { client, uid } = signedIn.account;
           if (params.get("user_id") !== "eq." + uid || params.get("deleted_at") !== "is.null") {
             return route.fulfill({ status: 403, json: { message: "Invalid task scope" } });
           }
@@ -123,7 +137,7 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         if (request.method() !== "POST") return route.abort();
         const row = request.postDataJSON();
         const client = accounts.get(row.user_id);
-        if (!client || active.uid !== row.user_id) return route.fulfill({ status: 403, json: { message: "Unknown account" } });
+        if (!client || signedIn.account.uid !== row.user_id) return route.fulfill({ status: 403, json: { message: "Unknown account" } });
         const { id, title, status, priority, do_on: doOn } = row;
         const task = { id, title, status, priority, doOn };
         await client.create(row.user_id, "tasks", task);
@@ -147,10 +161,10 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
         else await page.reload();
         await page.evaluate((id) => {
           Object.defineProperty(window, "fixtureOwner", { value: id });
-        }, active.uid);
+        }, signedIn.account.uid);
         await page.addScriptTag({ type: "module", url: origin + "/tab.js" });
         await page.locator(".content>fieldset").waitFor();
-        expect(await page.evaluate(() => Reflect.get(window, "mountedOwner"))).toBe(active.uid);
+        expect(await page.evaluate(() => Reflect.get(window, "mountedOwner"))).toBe(signedIn.account.uid);
       };
       const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
       const quick = page.locator("input[name=task]");
@@ -313,7 +327,11 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       expect(await source.inputValue()).toBe("Bring the prints");
       await inline.fill("");
       await page.getByText("Save page", { exact: true }).click();
+      await page.locator("[data-page-draft]").waitFor({ state: "hidden" });
       await page.getByText("Unsaved changes").waitFor({ state: "hidden" });
+      expect((await first.client.list(first.uid, "notes")).find(n => n._id === note)).toMatchObject({
+        title: "Studio", body: "Bring the prints",
+      });
       await first.client.update(first.uid, "notes", note, { body: "Newer saved text" });
       await open();
       expect(await source.inputValue()).toBe("Newer saved text");
@@ -368,6 +386,27 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       await open();
       expect(await button("Start focus").count()).toBe(1);
       expect((await first.client.list(first.uid, "focus_blocks")).length).toBe(2);
+      // A pending receipt must stay separate from later edits.
+      // A confirmed exit then clears the queue, while the device copy of the
+      // edited page remains available only to the account that wrote it.
+      await open(`/notes/${note}`);
+      await title.fill("Unsent page title");
+      await page.getByText("Kept in this tab, not sent yet").waitFor();
+      await open("/tasks");
+      const sends: string[] = [];
+      const refused = origin + "/api/database/records/tasks?*";
+      await page.route(refused, route => {
+        if (route.request().method() !== "POST") return route.fallback();
+        sends.push(route.request().postDataJSON().title);
+        return route.fulfill({ status: 400, json: { message: "Unavailable" } });
+      });
+      const box = page.getByLabel("Quick add", { exact: true });
+      await box.fill("Pending line");
+      await box.press("Enter");
+      await button("Check").waitFor();
+      await box.fill("Queued line");
+      await box.press("Enter");
+      await box.fill("Still typing");
       await open("/brain-dump");
       expect(await proposal.inputValue()).toBe("Pack lenses");
       await page.locator("header .exit").click();
@@ -375,16 +414,56 @@ test("Flow only restores unsaved work in the same account and tab", async () => 
       discard = true;
       await page.locator("header .exit").click();
       await page.locator(".tf").waitFor({ state: "hidden" });
+      expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toBeNull();
+      await open("/tasks");
+      expect(await box.inputValue()).toBe("");
+      expect(await page.getByText(/Queued line|Still typing|Pending line/).count()).toBe(0);
+      expect(sends).toEqual(["Pending line"]);
+      await open("/brain-dump");
       await open();
       expect(await text.inputValue()).toBe("");
       await text.fill("Private");
-      const previous = active.uid;
-      active = await account();
-      expect(active.uid).not.toBe(previous);
-      accounts.set(active.uid, active.client);
+      const previous = signedIn.account.uid;
+      signedIn.account = await account();
+      expect(signedIn.account.uid).not.toBe(previous);
+      accounts.set(signedIn.account.uid, signedIn.account.client);
       await open();
       expect(await text.inputValue()).toBe("");
       expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1") === null)).toBe(true);
+      const second = signedIn.account;
+      await second.client.create(second.uid, "notes", {
+        id: note, title: "Second account", body: "Saved separately", pageType: "plain",
+      });
+      await open(`/notes/${note}`);
+      expect(await title.inputValue()).toBe("Second account");
+      expect(await page.getByText("Two versions of this page").count()).toBe(0);
+      signedIn.account = first;
+      await open();
+      expect(await title.inputValue()).toBe("Unsent page title");
+      await open("/tasks");
+      await box.fill("Old receipt");
+      await box.press("Enter");
+      await button("Check").waitFor();
+      await box.fill("Next receipt");
+      await box.press("Enter");
+      await box.fill("Not submitted");
+      await page.evaluate(() => {
+        const key = "tempo:flow:tab:v1";
+        const tab = JSON.parse(sessionStorage.getItem(key)!);
+        tab.savedAt -= 2 * 60 * 60 * 1000;
+        sessionStorage.setItem(key, JSON.stringify(tab));
+      });
+      await open();
+      await page.getByText(/We could not confirm that Old receipt was saved/).waitFor();
+      expect(await box.inputValue()).toBe("Old receipt");
+      await page.getByText("Waiting to save: Next receipt").waitFor();
+      await page.getByText("Unfinished line: Not submitted").waitFor();
+      signedIn.account = second;
+      await open();
+      expect(await box.inputValue()).toBe("");
+      expect(await page.getByText(/Old receipt|Next receipt|Not submitted/).count()).toBe(0);
+      expect(sends).toEqual(["Pending line", "Old receipt"]);
+      await open("/brain-dump");
       await text.fill("Expired");
       await page.clock.install();
       await page.clock.fastForward(2 * 60 * 60 * 1000 + 1000);

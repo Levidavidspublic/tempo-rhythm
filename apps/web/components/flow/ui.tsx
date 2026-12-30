@@ -1,3 +1,4 @@
+import { useRangeEditor } from "@/lib/i18n/ranges";
 import {
   type ChangeEvent,
   type ComponentProps,
@@ -362,6 +363,10 @@ const changed = <T,>(value: string, name?: string) =>
 
 export function Field({ label, ...props }: { label: string } & ComponentProps<"input">) {
   const id = useId();
+  const isTitle = (props.name === "title" || ["Title", "Quick add", "Habit", "After", "New step"].includes(label)) && typeof props.value === "string";
+  const title = isTitle ? String(props.value) : "";
+  const editor = useRangeEditor(title, value => props.onChange?.(changed(value, props.name)));
+  const isolated = title !== editor.value;
   if (props.type === "range") {
     const { type: _, value, defaultValue, min, max, step, onChange, name, disabled } = props;
     const [low, high, by] = [Number(min ?? 0), Number(max ?? 100), Number(step ?? 1) || 1];
@@ -394,15 +399,27 @@ export function Field({ label, ...props }: { label: string } & ComponentProps<"i
       <Input
         dir={["date", "time", "number", "email"].includes(props.type ?? "") ? "ltr" : "auto"}
         {...props}
+        {...(isTitle && {
+          name: isolated ? undefined : props.name,
+          ...editor,
+        })}
       />
+      {isolated && props.name && <Input type="hidden" name={props.name} value={title} disabled={props.disabled} />}
     </FieldLabel>
   );
 }
 export function Area({ label, ...props }: { label: string } & ComponentProps<"textarea">) {
+  const format = typeof props.value === "string" &&
+    ["Description", "Reflection", "What’s on your mind?", "Your draft"].includes(label);
+  const plain = format ? String(props.value) : "";
+  const editor = useRangeEditor(plain, value => props.onChange?.(changed(value, props.name)));
+  const isolated = plain !== editor.value;
   return (
     <FieldLabel className={labelled}>
       {label}
-      <Textarea dir="auto" rows={5} {...props} />
+      <Textarea dir="auto" rows={5} {...props}
+        {...(format && { ...editor, name: isolated ? undefined : props.name })} />
+      {isolated && props.name && <Input type="hidden" name={props.name} value={plain} disabled={props.disabled} />}
     </FieldLabel>
   );
 }

@@ -83,6 +83,8 @@ begin
       values(u,'Task','todo','low',1,1) returning id into task;
     insert into public.notes(user_id,title,body,created_at,updated_at)
       values(u,'Note','x',1,1) returning id into note;
+    -- Exercise the history trigger for each owner before comparing the cascade.
+    update public.notes set body='revised' where id=note and user_id=u;
     insert into public.page_tasks(user_id,note_id,block_id,task_id,source,start_pos)
       values(u,note,'block',task,'x',1);
     insert into public.note_blocks(user_id,note_id,type,position,block_id,v,data,created_at,updated_at)

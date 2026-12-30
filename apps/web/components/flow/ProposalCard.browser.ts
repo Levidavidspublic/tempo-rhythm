@@ -98,7 +98,7 @@ async function mount(width: number, given: Proposal) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const sent: Record<string, unknown>[] = [];
-  let refusal: string | null = null;
+  const reply: { refusal: string | null } = { refusal: null };
   let saved = given;
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -111,7 +111,7 @@ async function mount(width: number, given: Proposal) {
       return route.abort();
     const body = request.postDataJSON();
     sent.push(body);
-    if (refusal) return route.fulfill({ status: 409, json: { error: refusal } });
+    if (reply.refusal) return route.fulfill({ status: 409, json: { error: reply.refusal } });
     const op = String(body.op).replace("proposals.", "") as "accept" | "reject" | "undo";
     const payload = body.payload ?? saved.payload;
     saved = {
@@ -136,7 +136,7 @@ async function mount(width: number, given: Proposal) {
     card,
     sent,
     refuse: (code: string | null) => {
-      refusal = code;
+      reply.refusal = code;
     },
     click: (name: string) => card.getByRole("button", { name, exact: true }).click(),
     status: (value: Proposal["status"]) =>

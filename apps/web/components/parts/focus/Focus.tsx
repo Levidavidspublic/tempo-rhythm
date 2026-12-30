@@ -43,8 +43,8 @@ function PendingFields({ draft }: { draft: ReturnType<typeof usePlannerText> }) 
   // Keep the input mounted even when someone clears it to type a replacement.
   const [initial] = useState(draft.fields);
   return <>
-    {initial.smaller && <label>My next step<input dir="auto" maxLength={240} {...draft.field("smaller")} /></label>}
-    {initial.note && <label>Remember this<input dir="auto" maxLength={240} {...draft.field("note")} /></label>}
+    {initial.smaller && <label>My next step<input autoComplete="off" dir="auto" maxLength={240} {...draft.field("smaller")} /></label>}
+    {initial.note && <label>Remember this<input autoComplete="off" dir="auto" maxLength={240} {...draft.field("note")} /></label>}
   </>;
 }
 
@@ -172,13 +172,13 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       <Face still looking={false} />
       {setup.notice}
       <label dir="auto">What will you work on?
-        <input dir="auto" required maxLength={120} {...setup.title} />
+        <input autoComplete="off" dir="auto" required maxLength={120} {...setup.title} />
       </label>
       <label>One tiny first step
-        <input dir="auto" required maxLength={240} placeholder="Open the book" {...setup.field("step")} />
+        <input autoComplete="off" dir="auto" required maxLength={240} placeholder="Open the book" {...setup.field("step")} />
       </label>
       <div className="beside-row">
-        <label>Minutes<input type="number" min="1" max="480" required value={minutes} onChange={e => duration(e.target.value)} /></label>
+        <label>Minutes<input autoComplete="off" type="number" min="1" max="480" required value={minutes} onChange={e => duration(e.target.value)} /></label>
         {!quiet && <label>Check in<select value={every} onChange={e => pace(Number(e.target.value))}>
           {[1, 5, 10, 15, 30].map(n => <option key={n} value={n}>Every {n} min</option>)}
         </select></label>}
@@ -205,7 +205,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
       {!warning && lastNote && (mode === "return" || ending) && <p dir="auto">{lastNote}</p>}
       {ending ? <form onSubmit={e => { e.preventDefault(); if (result.trim()) write(live, "done"); }}>
         <PendingFields draft={draft} />
-        <label>What I did<input required dir="auto" maxLength={500} {...draft.field("result")} /></label>
+        <label>What I did<input autoComplete="off" required dir="auto" maxLength={500} {...draft.field("result")} /></label>
         <Button type="submit" className="primary">Save to my day</Button>
         {timing.state !== "end" && <Button onClick={() => show("normal")}>Go back</Button>}
       </form> : editing ? <form onSubmit={e => {
@@ -213,7 +213,7 @@ export default function Focus({ face: Face = Metronome, sound = softAir }: Ports
         if (mode === "note" && memo.trim()) write({ ...live, notes: [...live.notes, memo] });
         else if (mode === "smaller" && smaller.trim()) write({ ...resume(live, Date.now(), timing.slot), steps: [...live.steps, smaller] });
       }}>
-        <label>{mode === "note" ? "Remember this" : "My next step"}<input required dir="auto" maxLength={240} {...draft.field(mode)} /></label>
+        <label>{mode === "note" ? "Remember this" : "My next step"}<input autoComplete="off" required dir="auto" maxLength={240} {...draft.field(mode)} /></label>
         <Button className="primary" type="submit">{mode === "note" ? "Save note" : "Use this step"}</Button>
         <Button onClick={() => show("normal")}>Go back</Button>
       </form> : <>

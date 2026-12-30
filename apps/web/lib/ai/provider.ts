@@ -27,13 +27,15 @@ export type ChatInput = {
   intensity: Intensity;
   messages: ChatMessage[];
   json?: boolean;
-  /** One request and no second try, to the provider that gave this answer, and as it took it. */
+  tool?: { name: string; description: string; parameters: object };
+  /** Pin the provider and intensity. Only a tool follow-up allows a transient retry. */
   once?: Pick<ChatOutput, "provider" | "intensityApplied">;
   maxTokens?: number;
   signal?: AbortSignal;
 };
 
 export type ChatOutput = {
+  toolArguments?: string[];
   text: string;
   model: string;
   provider: string;
@@ -163,6 +165,7 @@ export function buildChatBody(
     }),
     max_tokens: input.maxTokens ?? s.maxTokens,
   };
+  if (input.tool && !input.once) body.tools = [{ type: "function", function: input.tool }];
   if (withReasoning) body.reasoning_effort = s.reasoningEffort;
   if (input.json) body.response_format = { type: "json_object" };
   return body;
@@ -277,22 +280,26 @@ async function postWithRetry(
 }
 
 type Completion = {
-  choices?: { message?: { content?: unknown }; finish_reason?: unknown }[];
+  choices?: { message?: { content?: unknown; tool_calls?: { function?: { name?: string; arguments?: unknown } }[] }; finish_reason?: unknown }[];
   usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
 };
 
 const MAX_ANSWER_CHARS = 40_000;
-function readCompletion(json: unknown): { text: string; tokensIn: number; tokensOut: number; cut?: boolean } {
+function readCompletion(json: unknown, tool?: string) {
   const c = json as Completion;
   const choice = c?.choices?.[0];
   // Thinking can use up all the room. That answer is empty, not broken.
   const cut = choice?.finish_reason === "length";
-  const content = choice?.message?.content ?? (cut ? "" : undefined);
+  const calls = choice?.message?.tool_calls;
+  const args = !cut && tool && Array.isArray(calls) ? calls.flatMap(call =>
+    call?.function?.name === tool && typeof call.function.arguments === "string" ? [call.function.arguments] : []) : [];
+  const content = choice?.message?.content ?? (cut || args.length ? "" : undefined);
   if (typeof content !== "string") throw new ProviderError("bad_response");
   const [tin, tout] = [c.usage?.prompt_tokens, c.usage?.completion_tokens].map((n) => Number(n ?? Number.NaN));
   // Half a count is no count: the budget then charges all that was set aside.
   const counted = Number.isFinite(tin) && Number.isFinite(tout);
   return {
+    ...(args.length > 0 && { toolArguments: args }),
     text: content.slice(0, MAX_ANSWER_CHARS),
     tokensIn: counted ? tin : 0,
     tokensOut: counted ? tout : 0,
@@ -306,7 +313,7 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
   let withReasoning = price.reasoning && input.once?.intensityApplied !== false;
   const picture = hasPicture(input);
   const body = buildChatBody(input, model, withReasoning);
-  let sent = picture || input.once
+  let sent = picture || (input.once && !input.tool)
     ? await postOnce(deps, ep, "/chat/completions", body, timeoutMs, input.signal, picture)
     : await postWithRetry(deps, ep, "/chat/completions", body, timeoutMs, input.signal);
   if (picture && (!sent.ok || input.signal?.aborted))
@@ -316,8 +323,10 @@ async function chatOn(deps: ProviderDeps, ep: Endpoint, input: ChatInput, model:
     withReasoning = false;
     sent = await postWithRetry(deps, ep, "/chat/completions", buildChatBody(input, model, false), timeoutMs, input.signal);
   }
+  if (!sent.ok && input.tool && !input.once && sent.error.code === "bad_request")
+    sent = await postOnce(deps, ep, "/chat/completions", buildChatBody({ ...input, tool: undefined }, model, withReasoning), timeoutMs, input.signal);
   if (!sent.ok) throw sent.error;
-  const out = readCompletion(sent.json);
+  const out = readCompletion(sent.json, input.tool?.name);
   return {
     ...out,
     text: out.cut && !input.json ? markOf(out.text) ?? wholeSentences(out.text) : out.text,
