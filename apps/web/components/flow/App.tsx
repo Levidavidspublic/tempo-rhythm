@@ -1,3 +1,4 @@
+import { displayChoices } from "./settingChoices";
 import { type Failure, reconciliationIds } from "@tempo/utils/src/tempo-backend";
 import { createPortal } from "react-dom";
 import { CoachSession } from "../chat/UniversalChat";
@@ -125,6 +126,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   // Static sheet destinations use a session-local selection, never a query string.
   const [selection, select] = useState<{ screen: Screen; id: string }>();
   const id = route?.id || (selection?.screen === screen ? selection.id : "");
+  const personal = screen === "settings" || screen === "preferences" || screen === "profile";
   const denied = screen === "approvals" && !account.access?.isAdmin;
   const valid = !!route?.valid && !denied;
   const { coach: visible, narrow, dialog, open, close, navigate } = useLayers();
@@ -228,6 +230,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     const rows = {} as Tables;
     try {
       const reads = new Set(valid ? routes[screen].read : []);
+      if (personal) reads.add("coach_settings");
       const check = pending.current;
       if (check) reads.add(check.resource);
       await Promise.all(
@@ -266,7 +269,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
         report(e);
       }
     }
-  }, [client, uid, screen, path, valid, report, readPlannedTasks]);
+  }, [client, uid, screen, path, valid, personal, report, readPlannedTasks]);
   useEffect(() => {
     setFailure(undefined);
     setSaved(false);
@@ -326,7 +329,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   }, [focusDraft, full, data, busy]);
   const pref = snapshot.rows.user_preferences?.[0];
   const cal = calendar(pref?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const display = displayPreferences(choices, pref);
+  const display = displayChoices(pref ?? {}, displayPreferences(choices, pref));
   const theme = useZenTheme(display.theme);
   const { largeText, readingMode, reducedMotion } = display;
   const device: Device = { largeText, readingMode, reducedMotion, plainMode };
@@ -345,8 +348,15 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
   useLayoutEffect(() => {
     currentLoad.current = load;
   }, [load]);
+  // Blurring a text field starts a save before the following click is delivered.
+  // Keep the controls focusable and serialize those writes under the same account lock.
+  const waiting = useRef<Array<() => void>>([]);
   const run = async (write: () => Promise<unknown>, after?: () => void, fromCoach = false) => {
-    if (!data || lock.current || reloadNeeded) return;
+    if (!data || reloadNeeded || !active.current) return;
+    if (lock.current) {
+      if (personal && !fromCoach) waiting.current.push(() => void run(write, after));
+      return;
+    }
     setReceipt("");
     const seq = gen.current;
     lock.current = true;
@@ -368,10 +378,15 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
         if (ids.length && (resource === "tasks" || resource === "notes" || resource === "templates"))
           pending.current = { resource, ids };
       }
+      // Never replay pending changes against a rejected or uncertain snapshot.
+      waiting.current.length = 0;
       report(e);
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) {
+        setBusy(false);
+        waiting.current.shift()?.();
+      }
     }
   };
   const reload = () => {
@@ -379,6 +394,20 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
     if (reloadNeeded) setUnavailable(true);
     void load();
   };
+  function syncDisplay(change: ReturnType<typeof readDisplay>) {
+    if (mock) return;
+    saveDisplay(change);
+    const root = document.documentElement;
+    if (change.largeText != null) applyTextSize(root, change.largeText ? "l" : "m");
+    if (change.readingMode != null) {
+      if (change.readingMode) root.setAttribute("data-dyslexia", "on");
+      else root.removeAttribute("data-dyslexia");
+    }
+    if (change.reducedMotion != null) {
+      if (change.reducedMotion) root.setAttribute("data-still", "true");
+      else root.removeAttribute("data-still");
+    }
+  }
   const view: View = {
     failure,
     reload,
@@ -409,24 +438,23 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       if (key === "plainMode") return setPlainMode(!plainMode);
       const change = { [key]: !device[key] };
       setChoices((prev) => ({ ...prev, ...change }));
-      if (mock) return;
-      saveDisplay(change);
-      // Keep inherited document styles in sync when turning a choice off after reload.
-      const root = document.documentElement;
-      if (key === "largeText") applyTextSize(root, largeText ? "m" : "l");
-      if (key === "readingMode") {
-        if (readingMode) root.removeAttribute("data-dyslexia");
-        else root.setAttribute("data-dyslexia", "on");
-      }
-      if (key === "reducedMotion") {
-        if (reducedMotion) root.removeAttribute("data-still");
-        else root.setAttribute("data-still", "true");
-      }
+      syncDisplay(change);
     },
     answer: (id, a) => setAnswers((prev) => ({ ...prev, [id]: a })),
     preferences: async (patch) => {
-      if (pref) await ops.update("user_preferences", pref._id, patch);
+      // Two queued edits can both have rendered before the first row existed.
+      const current = pref ?? (personal ? (await client.list(uid, "user_preferences"))[0] : undefined);
+      if (current) await ops.update("user_preferences", current._id, patch);
       else await ops.create("user_preferences", patch);
+      // Keep the sign-in screen in sync. Undo of an inherited value uses this device's fallback.
+      if ("largerType" in patch || "friendlyLetters" in patch || "lessMotion" in patch) {
+        const fallback = displayPreferences(choices, pref);
+        syncDisplay({
+          ...("largerType" in patch && { largeText: patch.largerType ?? fallback.largeText }),
+          ...("friendlyLetters" in patch && { readingMode: patch.friendlyLetters ?? fallback.readingMode }),
+          ...("lessMotion" in patch && { reducedMotion: patch.lessMotion ?? fallback.reducedMotion }),
+        });
+      }
       if (patch.theme) {
         setChoices((prev) => ({ ...prev, theme: patch.theme }));
         if (!mock) saveDisplay({ theme: patch.theme });
@@ -479,7 +507,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
           </Button>
         </div>
       )}
-      {saved && !last && <output className="saved">Saved</output>}
+      {saved && !last && !personal && <output className="saved">Saved</output>}
     </>
   );
   return (
@@ -498,6 +526,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
       data-screen={screen}
       data-panel={panel}
       data-covered={covered}
+      style={display.style}
       data-zen-theme={theme}
       className={`tf${needsIntro ? " auth" : ""}`}
       lang="en"
@@ -546,7 +575,7 @@ function AccountWorkspace({ session, path, mock, exit, invalidate }: Props) {
                   <Drafts.Provider value={drafts}>
                     {process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1" && valid && !needsIntro && <WelcomeDoor busy={busy} today={screen === "today"} />}
                     {/* More and Find also portal here. A pending page read only locks Coach. */}
-                    <fieldset key={path} disabled={busy || !!reloadNeeded} aria-busy={!data || busy}>
+                    <fieldset key={path} disabled={(busy && !personal) || !!reloadNeeded} aria-busy={!data || busy}>
                       {!valid ? (
                         <Missing />
                       ) : needsIntro ? (
