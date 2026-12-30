@@ -1,4 +1,18 @@
-import { test, expect, beforeEach, afterEach } from "bun:test";
+import {
+	chromium,
+	expect as check,
+	type Browser,
+	type Page,
+} from "@playwright/test";
+import {
+	test,
+	expect,
+	beforeEach,
+	afterEach,
+	describe,
+	beforeAll,
+	afterAll,
+} from "bun:test";
 import type { NextRequest } from "next/server";
 import { POST } from "../../apps/web/app/api/flow/morningtable/route";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
@@ -628,4 +642,174 @@ test("stale write returns the latest revision, retry acknowledges exactly once",
 			saved.talk?.messages.filter((m) => m.messageId === message.messageId),
 		).toHaveLength(1);
 	}
+});
+
+// Exercise the actual component, including its fetch boundary. Isolate the
+// browser build from other suites sharing this Bun process.
+describe("Morning Table acknowledgements", () => {
+	let browser: Browser;
+	let bundle: string;
+	let page: Page;
+	beforeAll(async () => {
+		const child = Bun.spawnSync(
+			[process.execPath, "scripts/walk/part-morningtable.ts", "--component"],
+			{ stdout: "pipe", stderr: "inherit" },
+		);
+		bundle = child.stdout.toString();
+		expect(child.exitCode).toBe(0);
+		const system = "/usr/bin/chromium";
+		browser = await chromium.launch({
+			executablePath:
+				process.env.CHROMIUM_PATH ??
+				((await Bun.file(system).exists()) ? system : undefined),
+		});
+	}, 30000);
+	afterAll(async () => {
+		await browser?.close();
+	});
+	afterEach(async () => {
+		await page?.close();
+	});
+
+	async function mount(ended = false) {
+		const f = fixture();
+		await f.send("open");
+		if (ended) f.rows[0].title = f.rows[1].title;
+		await f.send(ended ? "end" : "pause");
+		const ids: string[] = [];
+		const requests: string[] = [];
+		const drop = { next: true };
+		page = await browser.newPage();
+		await page.route("**/*", (r) => r.abort());
+		await page.exposeFunction("practice", async (body: string) => {
+			const action = JSON.parse(body);
+			requests.push(action.op);
+			const response = await f.post(action);
+			if (action.op === "write") {
+				ids.push(action.messageId);
+				if (drop.next) {
+					drop.next = false;
+					throw Error("reply lost");
+				}
+			}
+			return response.json();
+		});
+		await page.setContent(`<!doctype html><main></main><script>
+ const ids=${JSON.stringify(Array.from({ length: 12 }, uuid))};
+ crypto.randomUUID=()=>ids.shift();
+ window.fetch=async (_,init)=>Response.json(await practice(init.body));
+ </script>`);
+		await page.addScriptTag({ type: "module", content: bundle });
+		const words = page.getByLabel("Your words");
+		const tap = (name: string) =>
+			page.getByRole("button", { name, exact: true }).press("Enter");
+		const warning = page.getByText("Your words haven’t been sent yet.");
+		const log = page.getByRole("log");
+		const lost = async () => {
+			await words.fill("Yes");
+			await tap("Say it");
+			await check(warning).toBeVisible();
+			await check(words).toHaveValue("Yes");
+		};
+		const stored = () =>
+			f
+				.state()
+				.talk?.messages.filter((m) => m.speaker === "you" && m.text === "Yes");
+		return { f, words, tap, warning, log, lost, ids, requests, stored, drop };
+	}
+	test("A second Yes after Read again is a separate message", async () => {
+		const { words, tap, log, lost, ids, stored } = await mount();
+		await lost();
+		await tap("Read again");
+		await check(log).toContainText("Yes");
+		await words.fill("");
+		await tap("Continue");
+		await tap("Pause");
+		await check(page.getByRole("button", { name: "Continue" })).toBeVisible();
+		await words.fill("Yes");
+		await tap("Say it");
+		await check(words).toHaveValue("");
+		expect(ids).toHaveLength(2);
+		expect(ids[1]).not.toBe(ids[0]);
+		expect(stored()).toHaveLength(2);
+	}, 15000);
+	test("Read again removes the unsent line for an acknowledged write", async () => {
+		const { words, tap, log, lost, warning } = await mount();
+		await lost();
+		await tap("Read again");
+		await check(log).toContainText("Yes");
+		expect(await warning.count()).toBe(0);
+		expect(await words.inputValue()).toBe("");
+	}, 15000);
+	test("later typing survives reconciliation, including an edit back to Yes", async () => {
+		const { words, tap, log, lost, warning, ids } = await mount();
+		await lost();
+		await words.fill("New words");
+		await tap("Read again");
+		await check(log).toContainText("Yes");
+		expect(await words.inputValue()).toBe("New words");
+		expect(await warning.count()).toBe(0);
+		await words.fill("Yes");
+		await tap("Say it");
+		await check(words).toHaveValue("");
+		expect(ids[1]).not.toBe(ids[0]);
+	}, 15000);
+	test("unchanged retry saves once, editing away and back starts a fresh send", async () => {
+		const { words, tap, lost, ids, stored, drop, warning } = await mount();
+		await lost();
+		await tap("Say it");
+		await check(words).toHaveValue("");
+		expect(ids).toHaveLength(2);
+		expect(ids[1]).toBe(ids[0]);
+		expect(stored()).toHaveLength(1);
+		drop.next = true;
+		await lost();
+		await words.fill("Changed");
+		await words.fill("Yes");
+		await tap("Say it");
+		// The lost response advanced Table Talk's revision. The first fresh
+		// send gets that revision back, without accepting this new message.
+		await check(warning).toBeVisible();
+		await check(words).toHaveValue("Yes");
+		expect(ids).toHaveLength(4);
+		expect(ids[3]).not.toBe(ids[2]);
+		expect(stored()).toHaveLength(2);
+		await tap("Say it");
+		await check(words).toHaveValue("");
+		expect(ids[4]).toBe(ids[3]);
+		expect(stored()).toHaveLength(3);
+	}, 15000);
+	for (const control of ["Continue", "Pause", "End"]) {
+		test(control +
+			" acknowledges a stored message after the reply was lost", async () => {
+			const { words, tap, log, lost, warning } = await mount();
+			if (control === "Pause") {
+				await tap("Continue");
+				await check(page.getByRole("button", { name: "Pause" })).toBeVisible();
+			}
+			await lost();
+			await tap(control);
+			await check(log).toContainText("Yes");
+			expect(await warning.count()).toBe(0);
+			if (control === "End") expect(await words.count()).toBe(0);
+			else expect(await words.inputValue()).toBe("");
+		}, 15000);
+	}
+	test("Open task rechecks the id even when another open task has the same title", async () => {
+		const { f, tap, requests } = await mount(true);
+		await check(page.getByRole("button", { name: "Open task" })).toBeVisible();
+		const initial = requests.length;
+		const first = f.rows[1];
+		first.status = "done";
+		first.completedAt = Date.now();
+		await tap("Open task");
+		await check
+			.poll(() => requests.length, { timeout: 2000 })
+			.toBeGreaterThan(initial);
+		expect(requests.at(-1)).toBe("read");
+		await check(page.getByRole("button", { name: "Open task" })).toBeEnabled();
+		expect(await page.title()).toBe("");
+		await tap("Open task");
+		await check(page).toHaveTitle(f.rows[0].id);
+	}, 15000);
 });

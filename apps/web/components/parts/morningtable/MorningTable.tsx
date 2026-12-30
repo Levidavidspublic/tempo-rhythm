@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { emergency, type Result } from "../../../lib/parts/morningtable/plan";
 import "./morning.css";
 
@@ -24,12 +24,35 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
   const [running, busy] = useState(false);
   const [words, write] = useState("");
   const [unsent, markUnsent] = useState(false);
-  const pending = useRef<{ id: string; words: string; talkId?: string } | null>(null);
+  const pending = useRef<{ id: string; words: string; target: string; talkId?: string } | null>(
+    null
+  );
   const [target, address] = useState("");
   const active = useRef<AbortController | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const talk = data.talk;
   const help = data.help ?? talk?.help;
+  // A lost write response can be acknowledged by any later snapshot.
+  const receive = useCallback((result: Result, sentId?: string) => {
+    const waiting = pending.current;
+    if (
+      waiting &&
+      result.talk?.id === waiting.talkId &&
+      result.talk?.messages.some((m) => m.speaker === "you" && m.messageId === waiting.id)
+    ) {
+      pending.current = null;
+      markUnsent(false);
+      write((current) => (current === waiting.words ? "" : current));
+      address((current) => (current === waiting.target ? "" : current));
+    } else if (waiting && sentId === waiting.id && !result.help && !result.talk?.help) {
+      markUnsent(true);
+    }
+    set(result);
+  }, []);
+  function edited() {
+    pending.current = null;
+    markUnsent(false);
+  }
   const length = talk?.messages.length;
   useEffect(() => {
     if (length && log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -47,7 +70,7 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
     active.current = controller;
     send({ op: "read" }, controller.signal)
       .then((r) => {
-        if (!controller.signal.aborted) set(r);
+        if (!controller.signal.aborted) receive(r);
       })
       .catch(() => {
         if (!controller.signal.aborted) fail(true);
@@ -56,7 +79,7 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
       document.removeEventListener("visibilitychange", hide);
       active.current?.abort();
     };
-  }, []);
+  }, [receive]);
   async function act(op: string) {
     if (document.hidden) return;
     active.current?.abort();
@@ -67,7 +90,7 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
     fail(false);
     const at = { id: talk?.id, revision: data.revision };
     if (op === "write" && (pending.current?.words !== words || pending.current.talkId !== talk?.id))
-      pending.current = { id: crypto.randomUUID(), words, talkId: talk?.id };
+      pending.current = { id: crypto.randomUUID(), words, target, talkId: talk?.id };
     const messageId = op === "write" ? pending.current?.id : undefined;
     const localHelp = op === "write" ? emergency(words) : undefined;
     if (localHelp) set({ help: localHelp });
@@ -91,22 +114,11 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
         signal
       );
       if (signal.aborted) return;
-      if (op === "write") {
-        const accepted = result.talk?.messages.some(
-          (m) => m.speaker === "you" && m.messageId === messageId
-        );
-        markUnsent(!accepted && !result.help && !result.talk?.help);
-        if (accepted) {
-          pending.current = null;
-          write((current) => (current === words ? "" : current));
-          address((current) => (current === target ? "" : current));
-        }
-      }
+      receive(result, messageId);
       if (op === "task" && result.step && result.step.id === data.step?.id) {
         openTask(result.step.id);
         return;
       }
-      set(result);
       if (op === "open" && !result.started) return;
       if (!["open", "resume", "next"].includes(op)) return;
       while (result.talk?.state === "open" && !result.line && !result.talk.busy) {
@@ -115,12 +127,12 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
         const previous = result.revision;
         result = await send({ op: "next", id: result.talk.id, revision: previous }, signal);
         if (signal.aborted) return;
-        set(result);
+        receive(result);
         if (result.revision === previous) return;
       }
     } catch {
       if (!signal.aborted && !localHelp) {
-        if (op === "write") markUnsent(true);
+        if (messageId && pending.current?.id === messageId) markUnsent(true);
         fail(true);
       }
     } finally {
@@ -228,15 +240,18 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
                     maxLength={1200}
                     value={words}
                     onChange={(e) => {
+                      edited();
                       write(e.target.value);
-                      if (!e.target.value) markUnsent(false);
                     }}
                   />
                 </label>
                 <select
                   aria-label="Who speaks next"
                   value={target}
-                  onChange={(e) => address(e.target.value)}
+                  onChange={(e) => {
+                    edited();
+                    address(e.target.value);
+                  }}
                 >
                   <option value="">Anyone</option>
                   {talk.members.map((m) => (

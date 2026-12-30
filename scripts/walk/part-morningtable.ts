@@ -38,6 +38,11 @@ if (!built.success) throw Error(built.logs.join("\n"));
 const js = await built.outputs.find((x) => x.path.endsWith(".js"))?.text();
 const css = await built.outputs.find((x) => x.path.endsWith(".css"))?.text();
 if (!js || !css) throw Error("Missing bundle");
+// Unit tests mount the same component bundle in a separate in-memory document.
+if (process.argv.includes("--component")) {
+	console.log(js);
+	process.exit(0);
+}
 const browser = await chromium.launch({
 	executablePath: process.env.CHROMIUM_PATH,
 });
@@ -251,6 +256,34 @@ try {
 				await say();
 				await retry("Next draft");
 				expect(new Set(writes.map((w) => w.messageId)).size).toBe(4);
+
+				await words.fill("Yes");
+				loseReply = true;
+				await say();
+				await expect(
+					page.getByText("Your words haven’t been sent yet."),
+				).toBeVisible();
+				const firstYes = writes.at(-1)?.messageId;
+				await button("Read again").press("Enter");
+				const yes = page.getByRole("log").getByText("Yes", { exact: false });
+				await expect(yes).toHaveCount(1);
+				await expect(
+					page.getByText("Your words haven’t been sent yet."),
+				).toHaveCount(0);
+				await expect(words).toHaveValue("");
+				await words.fill("");
+				await button("Continue").press("Enter");
+				await expect(
+					page.getByRole("log").getByText("one line").nth(1),
+				).toBeVisible();
+				expect(calls).toBe(2);
+				await button("Pause").press("Enter");
+				await expect(button("Continue")).toBeVisible();
+				await words.fill("Yes");
+				await say();
+				await expect(yes).toHaveCount(2);
+				expect(writes.at(-1)?.messageId).not.toBe(firstYes);
+				await expect(words).toHaveValue("");
 			} else {
 				offline = true;
 				await words.fill("I want to kill myself");
