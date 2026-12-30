@@ -1,5 +1,5 @@
 -- Owner comes from the approved flow session. Browser roles have no direct access.
--- Undo: insforge/undo/20261231211000_quiet.sql
+-- Undo: insforge/undo/20270102120200_quiet.sql
 create table public.quiet_times (
   user_id uuid primary key references auth.users(id) on delete cascade,
   version bigint not null default 1,

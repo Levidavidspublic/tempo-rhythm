@@ -48,7 +48,7 @@ test("embedded page links keep their labels without account addresses", async ()
 });
 
 test("the session guard precedes every operation and nested reads pin the owner", async () => {
-  const sql = await Bun.file(new URL("../../insforge/migrations/20261231210800_transfer.sql", import.meta.url)).text();
+  const sql = await Bun.file(new URL("../../insforge/migrations/20270102120000_transfer.sql", import.meta.url)).text();
   const guard = sql.indexOf("u is null or u is distinct from expected");
   expect(sql).toContain("u uuid := auth.uid()");
   expect(guard).toBeGreaterThan(0);
