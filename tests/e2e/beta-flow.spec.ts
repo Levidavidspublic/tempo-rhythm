@@ -49,6 +49,7 @@ test("switching accounts discards the previous workspace and ignores late restor
   const admin = page.getByRole("button", { name: adminName, exact: true });
   expect(await admin.isVisible()).toBe(true);
   const aliceAdmin = await admin.elementHandle();
+  expect((await page.locator("body").innerText()).split("\n")).toContain(adminName);
   // The first notification starts a recheck without confirming a new owner.
   await page.evaluate("void window.switchOwner()");
   expect(await page.evaluate("typeof window.late")).toBe("function");
