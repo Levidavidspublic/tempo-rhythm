@@ -1,0 +1,65 @@
+.tableTalk {
+  max-width: 44rem;
+  margin: 1rem auto;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  color: var(--foreground);
+  background: var(--background);
+}
+.tableTalk :is(article, form, fieldset),
+.tableTalk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.tableTalk :is(h2, h3) {
+  font-weight: 600;
+  font-size: 1.25rem;
+}
+.tableTalk :is(input:not([type="checkbox"]), textarea, select, button) {
+  display: block;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid currentColor;
+  border-radius: 0.65rem;
+  padding: 0.5rem 0.85rem;
+  color: inherit;
+  background: var(--background);
+}
+.tableTalk :is(textarea, select) {
+  width: 100%;
+  font: inherit;
+}
+.tableTalk :disabled {
+  opacity: 0.55;
+}
+.tableTalk button:enabled {
+  cursor: pointer;
+}
+.tableTalk :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.tableTalk label {
+  display: block;
+  min-height: 44px;
+}
+.tableTalk p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.tableTalk .talkActions {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.tableTalk .talkWord {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 1rem;
+  margin-bottom: 1rem;
+}
+.tableTalk [role="log"] {
+  max-height: 48vh;
+  overflow: auto;
+}
