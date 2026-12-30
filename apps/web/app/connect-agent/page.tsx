@@ -118,12 +118,14 @@ function Composer({
   active,
   busy,
   reply,
+  replaced,
   submit,
 }: {
   draftKey: string;
   active: boolean;
   busy: boolean;
   reply: boolean;
+  replaced: boolean;
   submit: (words: string, acknowledged?: true) => Promise<boolean>;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -200,7 +202,7 @@ function Composer({
         />
       )}
       {unavailable && <p>Copy your draft before leaving. This tab cannot save it.</p>}
-      {!active && <p>Sending is unavailable. You can still copy your draft.</p>}
+      {!active && <p>{replaced ? "A newer question replaced this one." : "Sending is unavailable."} You can still copy your draft.</p>}
       <button type="submit" disabled={busy || !active} className="tp-btn">
         {reply ? "Reply" : "Send task"}
       </button>
@@ -286,6 +288,8 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
         active={active && (!question || (question.id !== stale?.id && !question.answered && latest.includes(question)))}
         busy={busy}
         reply={!!question}
+        replaced={!!question && question.id === stale?.id && !history &&
+          latest.some(e => e.job === question.job && e.kind === "asks" && e.id !== question.id)}
         submit={(words, acknowledged) =>
           act(question ? "reply" : "send", words, question, acknowledged)
         }

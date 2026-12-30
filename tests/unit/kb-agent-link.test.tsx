@@ -137,6 +137,7 @@ test("a stale reply keeps its words beside the updated question", async () => {
   await page.getByText("Which time?").waitFor({ timeout: 3000 });
   expect(await old.locator("textarea").inputValue()).toBe("  Monday  ");
   expect(await old.getByRole("button").isDisabled()).toBe(true);
+  expect(await old.innerText()).toContain("A newer question replaced this one.");
   expect(await page.locator("article").first().locator("textarea").inputValue()).toBe("");
   await page.close();
 });
