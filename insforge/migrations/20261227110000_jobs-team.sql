@@ -15,14 +15,18 @@ begin
   end loop;
 end $$;
 drop function if exists public.jobs_team_guard();
+-- The agent as the planner saw it: n (1 or 2), id, handle, name, role, instructions. "short" has the labels of the
+-- updates: name, who, part and team. The server cuts them between whole characters, which SQL cannot see.
+-- Only a parent has it. The browser makes one for each start, so a repeated start finds the same team.
+-- Only while this file is undone: where the job was.
 alter table public.harness_runs
   add column if not exists parent uuid,
-  -- The agent as the planner saw it: n (1 or 2), id, handle, name, role, instructions. "short" has the labels of the
-  -- updates: name, who, part and team. The server cuts them between whole characters, which SQL cannot see.
+  
+  
   add column if not exists agent jsonb,
-  -- Only a parent has it. The browser makes one for each start, so a repeated start finds the same team.
+  
   add column if not exists team_key uuid,
-  -- Only while this file is undone: where the job was.
+  
   add column if not exists undone text;
 alter table public.harness_steps
   add column if not exists asks boolean not null default false,

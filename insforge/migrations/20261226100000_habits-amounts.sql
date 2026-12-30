@@ -8,6 +8,7 @@ alter table public.habits
 
 -- An immutable receipt per gesture. Distinct additions commute. Undo and changing
 -- the day's choice both require the last receipt seen on screen.
+-- On a write this links to the preceding live write. On Undo it is the new stack top.
 create table public.habit_entries (
   user_id uuid not null,
   request_id uuid not null,
@@ -17,7 +18,7 @@ create table public.habit_entries (
   total integer not null check (total >= 0),
   prior integer not null,
   prior_done boolean not null default false,
-  -- On a write this links to the preceding live write. On Undo it is the new stack top.
+  
   previous_write uuid,
   sequence_id bigint generated always as identity,
   primary key(user_id,request_id),

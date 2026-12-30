@@ -1,8 +1,10 @@
 -- Reach: when the coach may speak first, what it said, and which browsers to tell
 -- (docs/contracts/tempo-wave.md sections 4 and 6). Additive only. Undo: insforge/undo/reach_tables.sql
+-- Null until the person's browser says where they are. Without it the coach stays silent.
+-- Skips since the last answer. From two on, every other message is held back.
 create table public.outreach_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  -- Null until the person's browser says where they are. Without it the coach stays silent.
+  
   timezone text,
   morning_at time not null default '08:30',
   evening_at time not null default '20:30',
@@ -11,13 +13,14 @@ create table public.outreach_settings (
   max_per_day smallint not null default 5 check (max_per_day between 1 and 5),
   browser_on boolean not null default false,
   paused_until bigint,
-  -- Skips since the last answer. From two on, every other message is held back.
+  
   skips integer not null default 0 check (skips >= 0),
   hold_next boolean not null default true,
   created_at bigint not null,
   updated_at bigint not null
 );
 
+-- Held back by the slower pace. It keeps its key, so it never goes out later.
 create table public.coach_outreach (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -27,7 +30,7 @@ create table public.coach_outreach (
   body text not null check (length(body) between 1 and 1000 and body ~ '[^[:space:]]'),
   target_id uuid,
   state text not null default 'waiting' check (state in ('waiting','sent','opened','snoozed','skipped')),
-  -- Held back by the slower pace. It keeps its key, so it never goes out later.
+  
   held boolean not null default false,
   once_key text not null check (length(once_key) between 1 and 200),
   created_at bigint not null,

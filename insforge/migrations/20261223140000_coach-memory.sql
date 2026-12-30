@@ -4,14 +4,16 @@
 -- (superseded_by). A forgotten fact is hidden too, and names nothing. Nothing is ever hard-deleted.
 -- Neither may come back in an answer, so source_context also leaves out the message a hidden fact came from and
 -- every message that holds its wording.
+-- The room this fact belongs to. Null is the person's own memory, the only kind the coach reads.
+-- The chat message this version of the fact came from. Null when it was typed on the Memory screen.
 alter table public.memories
   add column superseded_by uuid,
   add column valid_from bigint,
   add column valid_to bigint,
   add column agent_handle text check (length(agent_handle) between 1 and 64),
-  -- The room this fact belongs to. Null is the person's own memory, the only kind the coach reads.
+  
   add column room_id uuid,
-  -- The chat message this version of the fact came from. Null when it was typed on the Memory screen.
+  
   add column source_message_id uuid references public.messages (id);
 alter table public.memories
   add constraint memories_user_id_id_key unique (user_id, id),
