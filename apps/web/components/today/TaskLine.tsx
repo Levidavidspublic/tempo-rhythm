@@ -98,11 +98,11 @@ export function TaskLine({ task, draw, finished, note, children }: {
         />
       </span>
       {task.title.length > 28 ? (
-        <button type="button" className="today-name text" dir="auto" aria-expanded={expanded}
+        <Button className="today-name text" dir="auto" aria-expanded={expanded}
           onClick={() => expand(!expanded)}>
           <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
           <ChevronDown aria-hidden="true" size={16} />
-        </button>
+        </Button>
       ) : (
         <Button className="text today-name" dir="auto" onClick={() => go("tasks", task._id)}>
           <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
