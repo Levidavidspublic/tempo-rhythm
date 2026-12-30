@@ -702,8 +702,9 @@ export const steps: AreaStep[] = [
       await expect(field).toHaveValue(plan);
       await field.selectText();
       await page.keyboard.type(preference, { delay: 50 });
-      await page.locator("form").filter({ has: field }).getByRole("button", { name: "Save" }).click();
-      await page.locator(".tf output.saved").waitFor();
+      await field.blur();
+      await expect(page.locator("[data-setting]").filter({ has: field }).locator("output")).toHaveText("Saved");
+      await expect(page.locator(".content > fieldset")).toHaveAttribute("aria-busy", "false");
       await flow("today");
       const [state] = await rows`select p.timezone, p.status, f.time_zone from day_plans p
         join user_preferences f using(user_id) where p.user_id=${user.id} and p.local_date=${date}`;

@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
+import { PersonalSettings } from "./PersonalSettings";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -116,11 +117,15 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
       );
     case "approvals":
       return <Access />;
+    case "preferences":
+    case "profile":
     case "settings":
       return (
         <>
-          <AccessLink />
-          <Settings />
+          <div>
+            <AccessLink />
+          </div>
+          <PersonalSettings />
         </>
       );
     case "history":

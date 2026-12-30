@@ -34,7 +34,223 @@ export const steps: AreaStep[] = [
 			assert.equal((await page.request.get(beta + "/admin/approvals", { headers: { "accept-encoding": "identity" } })).status(), 404);
 		},
 	},
+	{
+		name: "signed-in settings includes search, current controls and no final Save",
+		async run({ page, flow }) {
+			await flow("settings");
+			await strict(page.getByLabel("Search settings")).toBeVisible();
+			await expect(page.getByLabel("Morning plan")).toBeVisible();
+			await page.getByLabel("Search settings").fill("quiet");
+			await expect(page.getByLabel("Quiet until")).toBeVisible();
+			await expect(page.getByLabel("Display name")).toHaveCount(0);
+			await page.getByLabel("Search settings").clear();
+			await expect(page.locator(".content").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+		},
+	},
+	{
+		name: "preferences and profile use the same settings",
+		async run({ page, flow }) {
+			await flow("settings");
+			await pickSetting(page, "Theme", "Warm");
+			await toggleSetting(page, "Larger text", true);
+			await settled(page);
+			await flow("settings/preferences");
+			await expect(page.getByLabel("Search settings")).toBeVisible();
+			await expect(setting(page, "Larger text")).toBeChecked();
+			await setting(page, "Larger text").click();
+			await strict(setting(page, "Larger text")).not.toBeChecked();
+			await settled(page);
+			await pickSetting(page, "Theme", "Dark");
+			await expect(page.locator(".tf")).toHaveAttribute("data-zen-theme", "dark");
+			await flow("settings/profile");
+			await strict(page.getByLabel("Search settings")).toBeVisible();
+			await expect(page.getByRole("combobox", { name: "Theme" })).toContainText("Dark");
+		},
+	},
+	{
+		name: "reload keeps an unfinished name until the person leaves the field",
+		async run({ page, flow }) {
+			await flow("settings");
+			const name = page.getByLabel("Display name");
+			await name.fill("Unfinished Example");
+			page.once("dialog", dialog => dialog.accept());
+			await page.reload();
+			await expect(name).toHaveValue("Unfinished Example");
+			await name.focus();
+			await name.blur();
+			await settled(page);
+			await expect(page.locator(".topbar .avatar")).toHaveText("UE");
+		},
+	},
+	{
+		name: "name blur and the very next switch both save",
+		async run({ page, flow, rows, user }) {
+			await flow("settings");
+			const sound = setting(page, "Sound on save");
+			const before = await sound.isChecked();
+			await page.getByLabel("Display name").fill("Robin Example");
+			await sound.click();
+			await expect(sound).toBeFocused();
+			await strict.poll(async () => (await rows`select name, save_sound from profiles join user_preferences using(user_id) where user_id=${user.id}`)[0])
+				.toMatchObject({ name: "Robin Example", save_sound: !before });
+		},
+	},
+	{
+		name: "name blur allows Guide and keeps the edit",
+		async run({ page, flow, rows, user }) {
+			await flow("settings");
+			await page.getByLabel("Display name").fill("Kim Example");
+			await page.locator(".content").getByRole("button", { name: "Guide", exact: true }).click();
+			await strict(page).toHaveURL(/\/guide$/);
+			await expect.poll(async () => (await rows`select name from profiles where user_id=${user.id}`)[0].name).toBe("Kim Example");
+		},
+	},
+	{
+		name: "keyboard switch keeps focus",
+		async run({ page, flow, rows, user }) {
+			await flow("settings");
+			const stored = async () => (await rows`select less_motion from user_preferences where user_id=${user.id} and deleted_at is null`)[0]?.less_motion ?? null;
+			const before = await stored();
+			const motion = setting(page, "Reduce motion");
+			await motion.press("Space");
+			await expect(motion).toBeFocused();
+			await settled(page);
+			await strict(motion).toBeFocused();
+			const undo = page.locator(".content").getByRole("button", { name: "Undo", exact: true });
+			await undo.press("Enter");
+			await settled(page);
+			await expect(undo).toHaveCount(0);
+			assert.equal(await stored(), before);
+			await strict(motion).toBeFocused();
+		},
+	},
+	{
+		name: "sign out focuses safe choice and returns to trigger",
+		async run({ page, flow }) {
+			await flow("settings");
+			const exit = page.locator(".content").getByRole("button", { name: "Sign out", exact: true });
+			await exit.press("Enter");
+			const stay = page.getByRole("button", { name: "Stay signed in" });
+			await strict(stay).toBeFocused();
+			await stay.press("Enter");
+			await strict(exit).toBeFocused();
+		},
+	},
+	{
+		name: "refused quiet time shows the saved value",
+		async run({ page, flow }) {
+			await flow("settings");
+			const until = page.getByLabel("Quiet until");
+			const before = await until.inputValue();
+			await until.fill(await page.getByLabel("Quiet from").inputValue());
+			await until.blur();
+			await expect(page.locator("#flow-error")).toBeVisible();
+			await expect(until).toHaveValue(before);
+		},
+	},
+	{
+		name: "account settings survive sign-in and control the workspace and scheduler",
+		async run({ page, flow, user, rows, signedInTab, beta, api }) {
+			await flow("settings");
+			const times = [
+				["Morning plan", "09:15"], ["Evening wrap-up", "19:45"],
+				["Quiet from", "21:30"], ["Quiet until", "06:45"],
+			] as const;
+			for (const [label, value] of [["Display name", "Taylor Example"], ["Time zone", "Asia/Tokyo"], ...times]) {
+				const field = page.getByLabel(label, { exact: true });
+				await field.fill(value);
+				await field.blur();
+				await settled(page);
+			}
+			for (const [label, value] of [["Week starts on", "Saturday"], ["Coach intensity", "2"], ["Theme", "Warm"], ["At most in a day", "1"]])
+				await pickSetting(page, label, value);
+			const switches = ["Larger text", "Reading mode", "Reduce motion", "Sound on save"];
+			for (const name of switches) {
+				await toggleSetting(page, name, true);
+				await settled(page);
+			}
+			await toggleSetting(page, "Extra spacing", false);
+			await settled(page);
+			await toggleSetting(page, "Let the coach write first", false);
+			await settled(page);
+			const [account] = await rows`select p.name, u.*, c.dial from profiles p join user_preferences u using(user_id)
+				join coach_settings c using(user_id) where p.user_id=${user.id} and u.deleted_at is null`;
+			assert.equal(account.name, "Taylor Example");
+			assert.equal(account.time_zone, "Asia/Tokyo");
+			assert.equal(account.week_starts_on, 6);
+			assert.equal(account.dial, 2);
+			assert.equal(account.in_app_notifications, false);
+			for (const key of ["larger_type", "friendly_letters", "less_motion", "save_sound", "warm_paper"])
+				assert.equal(account[key], true);
+			assert.equal(account.extra_spacing, false);
+			const { settings } = (await api("reach", "settings")).data;
+			assert.deepEqual([settings.morningAt, settings.eveningAt, settings.quietFrom, settings.quietTo, settings.maxPerDay],
+				["09:15", "19:45", "21:30", "06:45", 1]);
+
+			const tab = await signedInTab();
+			try {
+				await tab.goto(beta + "/settings");
+				await settled(tab);
+				await expect(tab.getByLabel("Display name")).toHaveValue("Taylor Example");
+				await expect(tab.locator(".topbar .avatar")).toHaveText("TE");
+				await expect(tab.getByLabel("Time zone")).toHaveValue("Asia/Tokyo");
+				for (const name of switches) await expect(setting(tab, name)).toBeChecked();
+				await expect(setting(tab, "Extra spacing")).not.toBeChecked();
+				await expect(tab.locator(".content [role=combobox]")).toHaveText(["Saturday", "2", "Warm", "1"]);
+				await tab.goto(beta + "/tasks");
+				await settled(tab);
+				const app = tab.locator(".tf");
+				for (const attr of ["large", "reading", "still"]) await expect(app).toHaveAttribute("data-" + attr, "true");
+				await expect(app).toHaveCSS("font-family", /OpenDyslexic/);
+				await expect(app).toHaveCSS("word-spacing", /^(normal|0px)$/);
+				await expect(app).toHaveAttribute("style", /--tp-caution-wash/);
+				assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+				await tab.goto(beta + "/notifications");
+				await settled(tab);
+				for (const [label, value] of times) await expect(tab.getByLabel(label, { exact: true })).toHaveValue(value);
+				await expect(setting(tab, "Let the coach write first")).not.toBeChecked();
+				await expect(tab.getByRole("combobox", { name: "At most in a day" })).toContainText("1 message");
+			} finally {
+				await tab.context().close();
+			}
+			// Run only this person's real scheduler, with a fixed local clock in the throwaway database.
+			async function sent(day: number, time: string) {
+				const at = Date.parse(`2035-02-${day}T${time}:00+09:00`);
+				await rows`select public.reach_person(${user.id}, ${at}::bigint)`;
+				return (await rows`select kind from coach_outreach where user_id=${user.id} and sent_at=${at}`).map(r => r.kind);
+			}
+			assert.deepEqual(await sent(10, "09:15"), []);
+			await toggleSetting(page, "Let the coach write first", true);
+			await settled(page);
+			assert.deepEqual(await sent(11, "09:14"), []);
+			assert.deepEqual(await sent(11, "09:15"), ["morning"]);
+			assert.deepEqual(await sent(11, "19:45"), []); // daily cap
+			assert.deepEqual(await sent(12, "19:44"), []);
+			assert.deepEqual(await sent(12, "19:45"), ["evening"]);
+			const [quiet] = await rows`select public.reach_quiet('21:30', quiet_from, quiet_to) as night,
+				public.reach_quiet('06:45', quiet_from, quiet_to) as day from outreach_settings where user_id=${user.id}`;
+			assert.equal(quiet.night, true);
+			assert.equal(quiet.day, false);
+		},
+	},
 ];
+
+function setting(page: Page, name: string) {
+	return page.getByRole("checkbox", { name, exact: true });
+}
+async function toggleSetting(page: Page, name: string, checked: boolean) {
+	const input = setting(page, name);
+	if ((await input.isChecked()) !== checked) await input.click();
+	await expect(input).toBeChecked({ checked });
+}
+async function settled(page: Page) {
+	await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+}
+async function pickSetting(page: Page, name: string, value: string) {
+	await page.getByRole("combobox", { name }).click();
+	await page.getByRole("option", { name: value, exact: true }).click();
+	await settled(page);
+}
 
 if (import.meta.main) await main();
 
@@ -672,6 +888,13 @@ async function main() {
 		await step("signed out everywhere", agent, async () => {
 			const old = (await tokenOf(agent))!;
 			assert((await reads(old)).length > 0);
+			admin.once("dialog", async (dialog) => {
+				assert.equal(dialog.message(), "Sign this agent account out on every device?");
+				await dialog.dismiss();
+			});
+			await card.getByRole("button", { name: "Sign out everywhere" }).click();
+			assert((await reads(old)).length > 0);
+			admin.once("dialog", (dialog) => dialog.accept());
 			await card.getByRole("button", { name: "Sign out everywhere" }).click();
 			await admin.getByRole("status").filter({ hasText: "Signed out everywhere" }).waitFor();
 			await closed(agent, robot);
