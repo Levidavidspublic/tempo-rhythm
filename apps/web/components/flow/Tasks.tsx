@@ -1,3 +1,9 @@
+import { MailDraft } from "./MailDraft";
+import { CallPage } from "./CallPage";
+import { DayBrief } from "./DayBrief";
+import { TaskReminder } from "./TaskReminder";
+import { DayPicks } from "./DayPicks";
+import { DumpReview } from "./DumpReview";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { emergencyAnswer } from "@/lib/ai/crisis";
@@ -40,6 +46,9 @@ export { open };
 export function Tasks() {
   const { screen, rows, id } = useFlow();
   const [selected, setSelected] = useState(screen === "tasks" ? id : "");
+  useEffect(() => {
+    if (screen === "tasks" && location.hash.startsWith("#task-")) setSelected(location.hash.slice(6));
+  }, [screen]);
   if (screen === "dump") return <Capture />;
   if (screen === "today") return <Today />;
   const tasks = rows.tasks.slice().sort(ordered);
@@ -54,6 +63,7 @@ export function Tasks() {
       {screen === "tasks" ? (
         <>
           <QuickAdd />
+          <DayBrief select={setSelected} />
           {(["open", "completed", "cancelled"] as const).map((group) => {
             const list = tasks.filter((r) =>
               group === "open"
@@ -227,6 +237,13 @@ export function QuickAdd({ project, primary = !project, reload }: {
     text.change({ doOn: next });
   };
   return (
+    <>
+    {!project && !mock && <div className="line text-lg">
+      <DumpReview />
+      <TaskReminder />
+      <OneStep />
+      {screen === "today" && <DayPicks />}
+    </div>}
     <form className="line quick-add" onSubmit={(event) => {
       event.preventDefault();
       void submit();
@@ -262,11 +279,12 @@ export function QuickAdd({ project, primary = !project, reload }: {
         </div>
       )}
     </form>
+    </>
   );
 }
 function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   const {mock}=useFlow();
-  const { rows, cal, update } = useFlow();
+  const { rows, cal, update, run, remove } = useFlow();
   const projects = rows.notes.filter((n) => n.pageType === "project");
   const current = projects.find((p) => matches(task, p));
   const text = usePlannerText("task:" + task._id, task.title, task.description ?? "", {
@@ -281,6 +299,10 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
+      {!mock && open(task) && <TaskReminder taskId={task._id} />}
+      <CallPage task={task} />
+      <MailDraft task={task} />
+      <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
       {!mock && <Agents key={task._id} task={task._id} />}
       <Form
         after={() => { text.clear(); close(); }}
@@ -604,4 +626,24 @@ function Steps({ task, primary }: { task: Task; primary: boolean }) {
       </Form>
     </section>
   );
+}
+
+function OneStep() {
+  const { rows, day, focus } = useFlow();
+  const [shown, show] = useState(false);
+  const preferred = rows.day_plans?.find(p => p.localDate === day)?.topTaskIds ?? [];
+  const active = rows.tasks.filter(t => open(t) && (!t.doOn || t.doOn <= day)).sort(ordered);
+  const task = active.find(t => t._id === focus?.taskId) ??
+    preferred.flatMap(id => active.filter(t => t._id === id))[0] ?? active[0];
+  const next = task?.checklist?.find(s => !s.completed)?.text;
+  return <>
+    <Button className="link" onClick={() => show(true)}>I’m overwhelmed</Button>
+    {shown && <Sheet label="Just one step" close={() => show(false)}>
+      <style>{`[data-slot="dialog-overlay"]:has(+ [role="dialog"] [data-one-step]) { background: var(--tp-ground); }`}</style>
+      <p data-one-step="" className="text-xl" dir="auto"><AnswerText text={next || (task
+        ? "Look at “" + task.title + "”. Pick one thing you need to begin."
+        : "Take one slow breath.")} /></p>
+      <HelpDoor />
+    </Sheet>}
+  </>;
 }

@@ -16,16 +16,16 @@ export async function runTick(
 ) {
   // Retire connections even when nobody uses Executor. Keep the public tick reply unchanged.
   const cleanup = executor(SERVER, db).cleanup();
-  const [reach, jobs, updates] = await Promise.all(
-    [work.reach, work.jobs, work.updates].map((step) =>
-      step(now).then(
-        () => "ok" as const,
-        () => "failed" as const
-      )
-    )
-  );
+  const results = await Promise.allSettled([work.reach(now), work.jobs(now), work.updates(now)]);
   await cleanup;
-  return { ok: [reach, jobs, updates].every((answer) => answer === "ok"), reach, jobs, updates };
+  const [reach, jobs, updates] = results.map(result => result.status === "fulfilled" ? "ok" : "failed");
+  const delivery = results[0].status === "fulfilled" ? results[0].value : null;
+  const receiptMissing = delivery && typeof delivery === "object" &&
+    "receiptMissing" in delivery && delivery.receiptMissing === true;
+  return {
+    ok: results.every(result => result.status === "fulfilled"), reach, jobs, updates,
+    ...(receiptMissing ? { receiptMissing: true } : {}),
+  };
 }
 
 /** Tests can move the clock with {"now": ms}. That works only with the fake AI provider. */

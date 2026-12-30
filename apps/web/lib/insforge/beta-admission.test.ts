@@ -1,5 +1,5 @@
 import { spawn } from "bun";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { approveBetaTester } from "./beta-admission";
 
 const user = { id: "subject", email: " Tester@Example.COM ", emailVerified: true };
@@ -112,6 +112,7 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   const { verifyInsforgeOtp } = await import("../../app/sign-in/insforge-actions");
   const { betaProxy } = await import("../../proxy");
   let status = "pending";
+  let admin = false;
   let writes = 0;
   let verified = { ...user };
   const token = crypto.randomUUID();
@@ -134,7 +135,8 @@ test("only a successful beta OTP can change the newly verified owner's pending g
     }
     // The server counts the try before it checks a code. Without that answer no code is checked.
     if (path.endsWith("/rpc/flow_access") && authorization === `Bearer ${env.INSFORGE_API_KEY}`)
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, admin });
+    if (path.endsWith("/rpc/coach_receipt")) throw Error(user.email);
     if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
     if (path === "/api/auth/sessions/current") return Response.json({ user: verified });
     if (path.endsWith("/account_gate")) return Response.json({ ...gate, approval_status: status });
@@ -152,5 +154,21 @@ test("only a successful beta OTP can change the newly verified owner's pending g
   expect(status).toBe("approved");
   expect((await betaProxy(session)).headers.get("x-middleware-next")).toBe("1");
   await verifyInsforgeOtp(user.email, "123456");
+  for (admin of [false, true]) {
+    for (const [path, method] of [["/coach-status", "GET"], ["/api/coach-status", "GET"], ["/api/coach-status", "POST"]]) {
+      const req = new NextRequest(new URL(path, session.url), { method, headers: session.headers });
+      const result = await betaProxy(req);
+      expect(result.status).toBe(admin ? 200 : 404);
+      if (admin) expect(result.headers.get("x-middleware-next")).toBe("1");
+    }
+  }
+  admin = true;
+  const log = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await verifyInsforgeOtp(user.email, "123456")).toEqual({ status: "verified", receiptMissing: true });
+    expect(log.mock.calls).toEqual([["coach_receipt email failed"]]);
+  } finally {
+    log.mockRestore();
+  }
   expect(writes).toBe(1);
 });

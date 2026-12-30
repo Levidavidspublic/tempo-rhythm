@@ -8,10 +8,13 @@ import {
 } from "@insforge/sdk/ssr";
 import type { NextRequest, NextResponse } from "next/server";
 import { betaAccess, type BetaIdentity } from "../insforge/beta-admission";
+import { accessRejected } from "../insforge/server-session";
 import { sameOriginSignOut } from "../surface";
 import { keyed } from "./db";
+import { handoff, type Rotation } from "./handoff";
+import { visitRefused } from "./session";
 
-const week = 7 * 86400000;
+const lifetime = 30 * 86400000;
 export const deadlineCookie = "tempo_session_until";
 const access = getAccessTokenCookieName();
 const refresh = getRefreshTokenCookieName();
@@ -35,38 +38,63 @@ function persist(jar: Jar, token: string, end: number) {
 
 export function startSession(jar: Jar) {
   const token = jar.get(refresh)?.value;
-  if (token) persist(jar, token, Date.now() + week);
+  if (token) persist(jar, token, Date.now() + lifetime);
 }
 
 // Share the SDK rotation across tabs and a short retry after a dropped response.
 // Never cache admission. Every request reads the current account and gate.
-const rotations = new Map<string, ReturnType<typeof refreshAuth>>();
-async function rotate(token: string, id: string) {
+type Reply = Rotation | "ended" | null;
+const rotations = new Map<string, Promise<Reply>>();
+async function rotate(token: string): Promise<Reply> {
+  const retry = handoff(token);
+  const id = retry.id;
   const baseUrl = process.env.NEXT_PUBLIC_INSFORGE_URL;
   const anonKey = process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY;
   if (!baseUrl || !anonKey || new URL(baseUrl).protocol !== "https:") return null;
   const pending = rotations.get(id);
   if (pending) return pending;
   if (rotations.size >= 1024) return null;
-  const task = refreshAuth({
-    baseUrl,
-    anonKey,
-    refreshToken: token,
-    fetch: Object.assign(
-      (url: Parameters<typeof fetch>[0], init?: RequestInit) =>
-        fetch(url, {
-          ...init,
-          redirect: "error",
-          cache: "no-store",
-          signal: AbortSignal.timeout(8000),
-        }),
-      { preconnect: fetch.preconnect }
-    ),
-  });
+  let durable = false;
+  const task = (async (): Promise<Reply> => {
+    const saved = await retry.read();
+    if (saved) {
+      durable = true;
+      return saved;
+    }
+    let refused = false;
+    const result = await refreshAuth({
+      baseUrl,
+      anonKey,
+      refreshToken: token,
+      fetch: Object.assign(
+        async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const response = await fetch(url, {
+            ...init,
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(8000),
+          });
+          refused = response.status === 401;
+          return response;
+        },
+        { preconnect: fetch.preconnect }
+      ),
+    });
+    if (refused) return "ended";
+    const { accessToken, refreshToken } = result;
+    if (!accessToken || !refreshToken) return null;
+    const reply = { accessToken, refreshToken };
+    const owner = result.data?.user?.id;
+    if (owner) {
+      // Even if persistence fails, deliver the rotated cookies to this browser.
+      durable = await retry.save(owner, reply).then(() => true, () => false);
+    }
+    return reply;
+  })();
   rotations.set(id, task);
   try {
     const result = await task;
-    if (result.accessToken) {
+    if (!durable && result && result !== "ended") {
       setTimeout(() => rotations.delete(id), 30000).unref();
     } else rotations.delete(id);
     return result;
@@ -79,20 +107,51 @@ async function rotate(token: string, id: string) {
 export async function sessionForRequest(
   request: NextRequest,
   read: (request: NextRequest) => Promise<BetaIdentity>,
-  renewed: (write: (response: NextResponse) => void) => void
+  renewed: (write: (response: NextResponse) => void) => void,
+  unavailable?: () => void
 ): Promise<BetaIdentity> {
+  // The beta proxy deliberately answers 403 for both outages and denials.
+  // Only an explicit refusal on the session endpoint can end the browser session.
+  function ended() {
+    if (request.nextUrl.pathname === "/api/auth/insforge/refresh")
+      renewed((response) => response.headers.set("x-tempo-session-ended", "1"));
+    return null;
+  }
+  function checked(identity: BetaIdentity) {
+    if (visitRefused(request)) return ended();
+    if (identity && !identity.gate && identity.user.emailVerified) unavailable?.();
+    if (identity?.gate && (betaAccess(identity) === "revoked" ||
+        identity.gate.deleted_at != null || identity.gate.is_active === false)) {
+      ended();
+    }
+    return identity;
+  }
   const marker = request.cookies.get(deadlineCookie)?.value;
   const token = request.cookies.get(refresh)?.value;
   // Existing sessions without a deadline can finish their current access interval.
-  if (!marker) return read(request);
+  if (!marker) {
+    if (!token && !request.cookies.has(access)) ended();
+    const identity = await read(request);
+    if (!identity && accessRejected(request)) return ended();
+    if (!identity && request.cookies.has(access) && !visitRefused(request)) unavailable?.();
+    return checked(identity);
+  }
   const end = Number(marker.split(".")[0]);
   try {
-    if (!token || !Number.isSafeInteger(end) || end <= Date.now() || marker !== stamp(token, end))
-      return null;
+    if (!token || !Number.isSafeInteger(end) || marker !== stamp(token, end)) return ended();
+    if (end <= Date.now()) return ended();
+    const nextEnd = Date.now() + lifetime;
     const current = request.cookies.get(access)?.value;
     if (current) {
       const identity = await read(request);
-      if (identity) return identity;
+      // Only a rotation can roll the deadline. A late read could overwrite
+      // both the new token and its matching signature, or undo sign-out.
+      if (identity) return checked(identity);
+      if (visitRefused(request)) return ended();
+      if (!accessRejected(request)) {
+        unavailable?.();
+        return null;
+      }
     }
     const reading = request.method === "GET" || request.method === "HEAD";
     const site = request.headers.get("sec-fetch-site");
@@ -112,25 +171,31 @@ export async function sessionForRequest(
     )
       return null;
     if (!reading && !sameOriginSignOut(request)) return null;
-    const result = await rotate(token, marker);
-    if (!result?.accessToken || !result.refreshToken || Date.now() >= end) return null;
-    const tokens = { accessToken: result.accessToken, refreshToken: result.refreshToken };
+    const tokens = await rotate(token);
+    if (tokens === "ended") return ended();
+    if (!tokens) {
+      unavailable?.();
+      return null;
+    }
+    if (Date.now() >= end) return ended();
     request.cookies.set(access, tokens.accessToken);
     request.cookies.set(refresh, tokens.refreshToken);
-    request.cookies.set(deadlineCookie, stamp(tokens.refreshToken, end));
+    request.cookies.set(deadlineCookie, stamp(tokens.refreshToken, nextEnd));
     const identity = await read(request);
     const state = betaAccess(identity);
-    if (state !== "approved" && state !== "pending") return identity;
+    if (!identity && request.cookies.has(access) && !visitRefused(request)) unavailable?.();
+    if (state !== "approved" && state !== "pending") return checked(identity);
     renewed((response) => {
       const expiry = accessTokenCookieOptions(tokens.accessToken).expires;
-      const expires = new Date(Math.min(expiry?.getTime() ?? end, end));
+      const expires = new Date(Math.min(expiry?.getTime() ?? nextEnd, nextEnd));
       setAuthCookies(response.cookies, tokens, {
         options: { accessToken: { secure: true, expires }, refreshToken: { secure: true } },
       });
-      persist(response.cookies, tokens.refreshToken, end);
+      persist(response.cookies, tokens.refreshToken, nextEnd);
     });
     return identity;
   } catch {
+    unavailable?.();
     return null;
   }
 }

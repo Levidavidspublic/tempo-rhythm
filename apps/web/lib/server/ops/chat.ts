@@ -109,11 +109,10 @@ export type ChatReply =
   | { chats: ChatThreadSummary[]; error: string; code: "unavailable" }
   | { chat: SavedChat | null }
   | { ok: boolean }
-  | {
+  | ({ intensityApplied: boolean } | { replayed: true }) & {
       text: string;
       meta: AnswerMeta;
       modelFailed?: true;
-      intensityApplied: boolean;
       chatId: string | null;
       saved: boolean;
       sources: SourceChip[];
@@ -534,6 +533,14 @@ export async function chatOp(
         byok: out.byok,
       },
     });
+    // A competing request already saved this turn. Never attach the losing
+    // generation's sources, artifact or proposals to the winning answer.
+    if (row.replayed === true && isChatId(row.id) && typeof row.answer === "string") {
+      return {
+        text: row.answer, meta: row.meta as AnswerMeta, chatId: row.id, saved: true,
+        replayed: true, sources: [], artifact: null, ...(cards ? { proposals: [], forget: [] } : {}),
+      };
+    }
     if (isChatId(row.id)) {
       chatId = row.id;
       saved = true;

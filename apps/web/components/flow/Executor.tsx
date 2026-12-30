@@ -1,8 +1,32 @@
-import { useState } from "react";
+import { ConnectedAccounts } from "../settings/ConnectedAccounts";
+import { useEffect, useState } from "react";
 import { requestConnection } from "./Connections";
 import { Button, useFlow } from "./ui";
 
 export function Executor() {
+  const [localAccounts, setLocalAccounts] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    // The local examples page owns the server-side availability check.
+    void fetch("/settings/local-accounts", {
+      method: "HEAD", redirect: "error", cache: "no-store", signal: controller.signal,
+    }).then(response => setLocalAccounts(response.ok), () => {});
+    return () => controller.abort();
+  }, []);
+  return (
+    <>
+      {localAccounts && (
+        <a href="/settings/local-accounts" lang="en" dir="ltr">
+          Try connected accounts with local examples
+        </a>
+      )}
+      <ConnectedAccounts />
+      <ExecutorMcp />
+    </>
+  );
+}
+
+function ExecutorMcp() {
   const { connection } = useFlow();
   const [busy, lock] = useState(false);
   const [confirm, ask] = useState(false);

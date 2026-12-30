@@ -1,3 +1,5 @@
+@import "../flow/paper.css";
+
 .tp-auth:has(.access) {
   display: block;
   padding: 0;
@@ -183,4 +185,62 @@
   :root:not([data-theme]) .access [data-variant="outline"] {
     background: var(--tp-accent-wash);
   }
+}
+
+/* The print recedes into the sheet before the email field. Keep the form
+   in normal flow for pending, verification and error messages. */
+.tp-auth .access {
+  gap: 12px;
+  background: var(--paper-light), url("../flow/art/fibre.svg"), var(--tp-sunken);
+}
+.tp-auth .access .access-sheet {
+  width: min(100%, 62rem);
+  backdrop-filter: none;
+  overflow: clip;
+}
+.tp-auth .access .access-intro h1 { font-size: var(--paper-title); }
+.tp-auth .access .access-actions {
+  gap: 12px;
+  align-content: center;
+}
+.tp-auth .access .access-actions > p:has(a[data-variant="link"]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tp-auth .access .access-sheet input[data-slot="input"] {
+  font-size: max(19px, var(--tp-text-md));
+  border-radius: 999px;
+}
+.tp-auth .access .access-sheet input[aria-invalid="true"] { outline: 2px solid var(--tp-danger); }
+.tp-auth .access .entry-wave {
+  mask-image: linear-gradient(transparent, black 16% 65%, transparent),
+    linear-gradient(to right, transparent, black 15% 85%, transparent);
+  mask-composite: intersect;
+}
+@media (min-width: 52rem) {
+  .tp-auth .access .access-sheet { grid-template-columns: 1.05fr minmax(0, 1fr); }
+  .tp-auth .access .access-intro {
+    padding: clamp(32px, 4vw, 56px);
+    padding-block-end: 8px;
+  }
+  .tp-auth .access .entry-wave {
+    position: static;
+    width: 128%;
+    max-width: none;
+    margin: 16px -14% 0;
+    mask-image: linear-gradient(transparent, black 18% 66%, transparent 93%),
+      linear-gradient(to right, transparent 2%, black 38% 78%, transparent 93%);
+  }
+  .tp-auth .access .access-actions {
+    position: relative;
+    padding: clamp(28px, 4vw, 52px);
+  }
+}
+@media (max-width: 51.99rem) {
+  .tp-auth .access .access-sheet { margin-block: clamp(8px, 4vh, 36px) auto; }
+  .tp-auth .access .entry-wave { height: clamp(100px, 35vw, 175px); }
+  .tp-auth .access .access-actions { padding-block-start: 4px; }
 }

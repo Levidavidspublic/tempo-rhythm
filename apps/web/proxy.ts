@@ -197,8 +197,11 @@ export async function betaProxy(
   }
 
   let apply: ((response: NextResponse) => void) | undefined;
+  let reconnect = false;
   const session = () => sessionForRequest(request, read, (write) => {
     apply = write;
+  }, () => {
+    reconnect = true;
   });
   const forward = () => apply ? { request: { headers: request.headers } } : undefined;
   const finish = (response: NextResponse) => {
@@ -238,6 +241,20 @@ export async function betaProxy(
 
   const apiRequest = /^\/(?:api|trpc)(?:\/|$)/.test(pathname);
   const identity = await session();
+  // Document and Next router requests must keep the original URL. Serve no
+  // private content until a fresh request passes admission.
+  if (reconnect && method === "GET" && !apiRequest && betaRoute(pathname) &&
+      (headers.get("sec-fetch-dest") === "document" || headers.get("rsc") === "1")) {
+    return new NextResponse("Connecting again...", {
+      status: 503,
+      headers: {
+        "cache-control": "private, no-store",
+        "content-type": "text/plain; charset=utf-8",
+        "retry-after": "5",
+        refresh: "5",
+      },
+    });
+  }
   const access = betaAccess(identity);
   if (
     (pathname === ACCESS_PATH || pathname === ACCESS_ROUTE) &&
@@ -253,6 +270,8 @@ export async function betaProxy(
     return finish(response);
   }
   if (access !== "approved") {
+    if (pathname === "/api/chat" && method === "POST")
+      console.warn(JSON.stringify({ place: "access", code: access, model: "unselected", time: Date.now() }));
     // Someone who is signed in but not approved is not told that these screens exist.
     if (access !== "signed-out" && (HIDDEN_FROM_PENDING.has(pathname) || ROOM_PATH.test(pathname)))
       return finish(closed());
@@ -270,10 +289,14 @@ export async function betaProxy(
   if (isAgent(identity) && CLOSED_TO_AGENT.test(pathname)) return finish(closed());
   if (pathname === ACCESS_ADMIN_PATH && !(reading && (await isAccessAdmin(identity)))) return finish(closed());
 
+  const statusPage = pathname === "/coach-status" && reading;
+  const statusApi = pathname === "/api/coach-status" && (reading || method === "POST");
+  if ((statusPage || statusApi) && !(await isAccessAdmin(identity))) return finish(closed());
+
   // Only serve migrated screens and endpoints. In particular, /api/mcp forwards to Convex.
   if (
     (reading && pathname === "/explainers" && process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS === "1") ||
-    (reading && betaRoute(pathname)) ||
+    statusPage || statusApi || (reading && betaRoute(pathname)) ||
     (method === "POST" && BETA_API_POSTS.has(pathname)) ||
     isInsforgeRefreshRequest(pathname, method, "insforge")
   ) {

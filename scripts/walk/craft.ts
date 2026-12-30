@@ -36,7 +36,10 @@ async function holdReply(tab: Page, saving: boolean) {
     const response = await route.fetch({ headers: { ...req.headers(), "accept-encoding": "identity" } });
     status = response.status();
     if (!saving) {
-      const body = await response.json().catch(() => null);
+      // Streaming Coach sends progress first. Only the final result proves a save.
+      const body = response.headers()["content-type"]?.includes("application/x-ndjson")
+        ? JSON.parse((await response.text()).trimEnd().split("\n").at(-1)!).result
+        : await response.json().catch(() => null);
       if (typeof body?.saved === "boolean") saved = body.saved;
     }
     await hold;
@@ -74,7 +77,9 @@ export const steps: AreaStep[] = [
             await expect(email).toBeEditable();
             await expect(email).toHaveValue("");
             await expect(tab.locator("html")).toHaveAttribute("data-theme", scheme);
-            await expect(email).toHaveCSS("font-size", on ? "20px" : "17px");
+            // The access sheet floors input text at 19px. Verify the device token as well.
+            await expect(email).toHaveCSS("--tp-text-md", on ? "20px" : "17px");
+            await expect(email).toHaveCSS("font-size", on ? "20px" : "19px");
             await expect(tab.locator(".tp-auth")).toHaveCSS("word-spacing", on ? /[1-9]/ : "0px");
             if (on) await expect(email).toHaveCSS("transition-duration", "0s");
             expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -86,8 +91,10 @@ export const steps: AreaStep[] = [
           const choose = async (name: string) => {
             await tab.getByRole("combobox", { name: "Theme" }).click();
             await tab.getByRole("option", { name, exact: true }).click();
-            await tab.getByRole("button", { name: "Save", exact: true }).click();
-            await expect(tab.locator(".saved")).toHaveText("Saved");
+            const theme = tab.getByRole("combobox", { name: "Theme" });
+            await expect(tab.locator("[data-setting]").filter({ has: theme }).locator("output")).toHaveText("Saved");
+            await expect(theme).toContainText(name);
+            await expect(tab.locator(".content > fieldset")).toHaveAttribute("aria-busy", "false");
           };
           await settings();
           const original = await tab.getByRole("combobox", { name: "Theme" }).innerText();
@@ -95,7 +102,11 @@ export const steps: AreaStep[] = [
           // The explicit choice must beat the browser's opposite colour scheme.
           await tab.emulateMedia({ colorScheme: scheme === "light" ? "dark" : "light" });
           for (const on of [true, false]) {
-            for (const box of switches) await box.setChecked(on);
+            for (const box of switches) {
+              if ((await box.isChecked()) !== on) await box.click();
+              await expect(box).toBeChecked({ checked: on });
+              await expect(tab.locator(".content > fieldset")).toHaveAttribute("aria-busy", "false");
+            }
             await checkWorkspace(on);
             await tab.locator(".topbar .exit").click();
             await checkForm(on);
@@ -138,15 +149,26 @@ export const steps: AreaStep[] = [
         const response = tab.waitForResponse("**/api/auth/insforge/refresh");
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
         expect((await response).status()).toBe(403);
-        await expect(tab.locator(".tp-auth").getByRole("alert")).toHaveText("We couldn’t verify access.");
-        await expect(tab.locator(".tf")).toHaveCount(0);
+        if (expired) {
+          await expect(tab.locator(".tp-auth").getByRole("alert")).toContainText("Your session ended");
+          await expect(tab.locator(".tf")).toHaveCount(0);
+        } else {
+          await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
+          await expect(text).toHaveValue(words);
+          await expect(text).toBeFocused();
+          const cold = await tab.reload();
+          expect(cold?.status()).toBe(503);
+          await expect(tab).toHaveURL(beta + "/coach");
+          await expect(tab.getByText("Connecting again...", { exact: true })).toBeVisible();
+          await expect(text).toHaveCount(0);
+        }
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
         failInsforge(null);
         if (expired) {
           await signedInTab(tab);
           await tab.goto(beta + "/coach");
-        } else await tab.getByRole("button", { name: "Retry" }).click();
-        await expect(text).toHaveValue(words);
+        }
+        await expect(text).toHaveValue(words, { timeout: 20000 });
         expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);
         expect(stored).toContain(words);
       } finally {
@@ -169,12 +191,20 @@ export const steps: AreaStep[] = [
         if (fault === "offline") await tab.context().setOffline(true);
         else await tab.route(refresh, (route) => route.fulfill({ status: 503 }));
         await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await expect(tab.locator(".tp-auth").getByRole("alert")).toHaveText("We couldn’t verify access.");
-        await expect(tab.locator(".tf")).toHaveCount(0);
+        const connecting = tab.getByText("Connecting again...", { exact: true });
+        await expect(connecting).toBeVisible();
+        await expect(text).toHaveValue(words);
+        await expect(text).toBeFocused();
+        const retry = tab.getByRole("button", { name: "Retry" });
+        if (fault === "503") {
+          // Finish the intercepted retry before restoring the real session route.
+          const [response] = await Promise.all([tab.waitForResponse(refresh), retry.click()]);
+          expect(response.status()).toBe(503);
+        } else await retry.click();
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
-        await tab.context().setOffline(false);
-        await tab.unroute(refresh);
-        await tab.getByRole("button", { name: "Retry" }).click();
+        if (fault === "503") await tab.unrouteAll({ behavior: "wait" });
+        else await tab.context().setOffline(false);
+        await expect(connecting).toHaveCount(0, { timeout: 25000 });
         await expect(text).toHaveValue(words);
         expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);
         expect(stored).toContain(words);
@@ -324,7 +354,11 @@ export const steps: AreaStep[] = [
             await expect(text).toBeHidden();
           }
           if (way === "reopen" || way === "leave page") await press("Coach panel");
-          if (way.startsWith("stop")) await press("Stop");
+          if (way.startsWith("stop")) {
+            // Stop after the server commits, while the browser is still waiting for delivery.
+            await expect.poll(held.result).toEqual({ status: 200, saved: true });
+            await press("Stop");
+          }
           held.release();
           if (saving) {
             await expect.poll(async () => (await rows`select id from tasks where user_id=${user.id} and title=${words}`).length).toBe(1);
