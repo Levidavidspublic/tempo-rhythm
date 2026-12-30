@@ -195,10 +195,15 @@ export const steps: AreaStep[] = [
         await expect(connecting).toBeVisible();
         await expect(text).toHaveValue(words);
         await expect(text).toBeFocused();
-        await tab.getByRole("button", { name: "Retry" }).click();
+        const retry = tab.getByRole("button", { name: "Retry" });
+        if (fault === "503") {
+          // Finish the intercepted retry before restoring the real session route.
+          const [response] = await Promise.all([tab.waitForResponse(refresh), retry.click()]);
+          expect(response.status()).toBe(503);
+        } else await retry.click();
         const stored = await tab.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"));
-        await tab.context().setOffline(false);
-        await tab.unroute(refresh);
+        if (fault === "503") await tab.unrouteAll({ behavior: "wait" });
+        else await tab.context().setOffline(false);
         await expect(connecting).toHaveCount(0, { timeout: 25000 });
         await expect(text).toHaveValue(words);
         expect(JSON.parse(stored ?? "null")?.owner).toBe(user.id);

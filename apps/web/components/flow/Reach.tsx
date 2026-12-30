@@ -23,6 +23,7 @@ const said: Record<ReachKind, { from: string; open: string; screen: Screen; late
   morning: { from: "Morning plan", open: "See my plan", screen: "plan", later: 60 },
   start: { from: "Time to start", open: "Start", screen: "tracking", later: 10 },
   evening: { from: "Evening wrap-up", open: "Write a line", screen: "daily", later: 60 },
+  task: { from: "Task reminder", open: "Open task", screen: "tasks", later: 60 },
   job: { from: "From a job", open: "Open jobs", screen: "jobs", later: 60 },
 };
 
@@ -225,7 +226,7 @@ function Newest({
                     }),
                   () => {
                     if (action === "open")
-                      go(said[item.kind].screen, (["start", "job"].includes(item.kind) && item.targetId) || undefined);
+                      go(said[item.kind].screen, (["start", "job", "task"].includes(item.kind) && item.targetId) || undefined);
                     else load();
                   }
                 )

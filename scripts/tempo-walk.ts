@@ -75,7 +75,7 @@ const wanted = (process.env.TEMPO_WALK_AREAS ?? "").split(",").map((s) => s.trim
 const unknown = wanted.filter((name) => !walkAreas.some((area) => area === name));
 if (unknown.length) throw Error("requires known areas in TEMPO_WALK_AREAS, not " + unknown.join(", "));
 const areaSteps: { area: WalkArea; label: string; step: AreaStep }[] = [];
-for (const area of walkAreas) {
+for (const area of process.env.TEMPO_WALK_BASIC ? [] : walkAreas) {
 	if (wanted.length && !wanted.includes(area)) continue;
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
 	for (const step of steps) areaSteps.push({ area, label: `${area}: ${step.name}`, step });
@@ -196,6 +196,8 @@ async function database() {
 const serviceFunctions = new Set([
 	"room",
 	"connect_job",
+	"executor_cleanup",
+	"session_retry",
 	"connect_tokens",
 	"connect_library",
 	"connect_needs_you",
@@ -291,8 +293,10 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 				([k, v]) =>
 					identifier(k) +
 					" => " +
-					bind(v) +
-					(typeof v === "object" ? "::text::jsonb" : ""),
+					// A handoff lookup has SQL NULL owner and seal, not a JSON payload.
+					(name === "session_retry" && v === null
+						? "NULL"
+						: bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
 			);
 			sql =
 				"select to_json(public." +
