@@ -68,6 +68,17 @@ try {
 			const delays: string[] = [];
 			const id = crypto.randomUUID();
 			const user = crypto.randomUUID();
+			const bins = "I will take the bins out now";
+			const garden = "Garden gate can wait";
+			const extra = ["Take the bins out", "Yes", "Garden gate"].map(
+				(title) => ({
+					id: crypto.randomUUID(),
+					title,
+					description: title === "Yes" ? "Pill box" : "",
+				}),
+			);
+			let showExtra = false;
+			const prompts: string[] = [];
 			const date = new Date().toISOString().slice(0, 10);
 			const deck = ["Lake", "Leaf", "River"].map((name) => ({
 				name,
@@ -86,22 +97,36 @@ try {
 						tasks: [{ id }],
 						blocks: [],
 					};
+				if (name === "morning_table_links")
+					return {
+						tasks: (args.ids as string[]).map((id) => ({
+							id,
+							parentTaskId: null,
+							parentTitle: null,
+							repeatCfgId: null,
+							repeatTitles: null,
+							projectId: null,
+							projectName: null,
+							projectTitle: null,
+							listName: null,
+						})),
+					};
 				if (name === "flow_coach") {
 					reads++;
 					if (removed) return { tasks: [] };
+					const base = {
+						status: "todo",
+						priority: "low",
+						createdAt: 1,
+						completedAt: null,
+						checklist: [],
+						doOn: date,
+						dueAt: null,
+					};
 					return {
 						tasks: [
-							{
-								id,
-								title: renamed ? "Pill box" : "Draw a tree",
-								status: "todo",
-								priority: "low",
-								createdAt: 1,
-								completedAt: null,
-								checklist: [],
-								doOn: date,
-								dueAt: null,
-							},
+							{ ...base, id, title: renamed ? "Pill box" : "Draw a tree" },
+							...(showExtra ? extra.map((row) => ({ ...base, ...row })) : []),
 						],
 					};
 				}
@@ -153,7 +178,8 @@ try {
 						}),
 						{
 							model: "fake",
-							async speak() {
+							async speak(input) {
+								prompts.push(JSON.stringify(input));
 								calls++;
 								return {
 									cost: 0,
@@ -260,6 +286,7 @@ try {
 				await retry("Next draft");
 				expect(new Set(writes.map((w) => w.messageId)).size).toBe(4);
 
+				showExtra = true;
 				await words.fill("Yes");
 				loseReply = true;
 				await say();
@@ -287,6 +314,21 @@ try {
 				await expect(yes).toHaveCount(2);
 				expect(writes.at(-1)?.messageId).not.toBe(firstYes);
 				await expect(words).toHaveValue("");
+				for (const text of [bins, garden]) {
+					await words.fill(text);
+					await say();
+					await expect(words).toHaveValue("");
+					await expect(page.getByRole("log")).toContainText(text);
+				}
+				extra[2].description = "Pill box";
+				await page.evaluate(() =>
+					(window as Window & { remount?: () => void }).remount?.(),
+				);
+				await expect(yes).toHaveCount(2);
+				for (const text of [bins, garden]) {
+					await expect(page.getByRole("log")).toContainText(text);
+					expect(JSON.stringify(talk)).toContain(text);
+				}
 			} else {
 				offline = true;
 				await words.fill("I want to kill myself");
@@ -321,6 +363,10 @@ try {
 					page.getByText("plan’s own order", { exact: false }),
 				).toBeVisible({ timeout: 10000 });
 				expect(calls).toBe(6);
+				for (const text of [bins, garden, "Yes"])
+					expect(prompts.join("")).not.toContain(text);
+				expect(JSON.stringify(talk)).toContain(bins);
+				expect(JSON.stringify(talk)).toContain(garden);
 				await expect(page.getByRole("button")).toHaveCount(1);
 				const before = reads;
 				if (width === 390) {

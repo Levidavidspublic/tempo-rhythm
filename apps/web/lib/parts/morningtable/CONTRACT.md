@@ -18,7 +18,7 @@ Only names and zero-based picks cross the client boundary.
 * After approval, emergency words return only `{help}`, even for a missing
   or foreign id. The client shows the same fixed text offline. Table Talk
   ends an owned talk by id even after midnight or a change of seats.
-* Use the saved clock, then the browser clock. Read open_day and open_tasks,
+* Use the saved clock, then the browser clock. Read open_day, open_tasks and morning_table_links,
   using Today's own lists and order. Only task ids,
   titles, times and completion go into quoted plan data. No other context
   beyond the seated character and this talk. Empty, finished and unreadable
@@ -32,4 +32,4 @@ Only names and zero-based picks cross the client boundary.
   Account deletion cascades. Only one open or paused talk can exist across
   all zones. An earlier talk can be ended but cannot resume on a new date.
 
-Before ordering or counting, leave a task out if any shared medicine check flags its words, fails or reaches a reading limit. Check the original and normalized, joined text of the title and all loaded details, including notes, checklists, blocks, parents, parts, repeats and project or list names. Leave the whole linked task family out silently, as if it were absent. Recheck before sharing the plan, accepting an answer or showing or opening a step. Use the next eligible task in plan order or the ordinary empty or finished line. Emergency help still comes first.
+Before ordering or counting, leave a task out if any shared medicine check flags its words, fails or reaches a reading limit. Check the original and normalized, joined text of the title and all loaded details, including notes, checklists, blocks, parents, parts, repeats and project or list names. Leave the whole linked task family out silently, as if it were absent. Recheck before sharing the plan, accepting an answer or showing or opening a step. Use the next eligible task in plan order or the ordinary empty or finished line. Check the owner’s project title, parent even if archived and other titles in the repeat series. Missing links exclude the task. A failed read stops generation. Keep the person’s own words intact in the talk and on screen, but keep references to excluded tasks out of model input. Emergency help still comes first.

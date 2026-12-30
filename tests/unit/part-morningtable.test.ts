@@ -93,6 +93,7 @@ function fixture(ledger = false) {
 		answer: "A page sounds inviting.",
 		suggestion: rows[0].id as string | undefined,
 		broken: false,
+		links: "ok",
 		limit: 10,
 		day: date,
 		wait: Promise.resolve(),
@@ -116,6 +117,28 @@ function fixture(ledger = false) {
 		)
 			return data;
 		if (name === "flow_coach" && op === "open_tasks") return { tasks: rows };
+		if (name === "morning_table_links") {
+			if (options.links === "error") throw Error();
+			return {
+				tasks: rows.flatMap(({ id }, index) => {
+					const link = {
+						id,
+						parentTaskId: null,
+						parentTitle: null,
+						repeatCfgId: null,
+						repeatTitles: null,
+						projectId: null,
+						projectName: null,
+						projectTitle: null,
+						listName: null,
+					};
+					if (index === 0 && options.links === "missing") return [];
+					if (index === 0 && options.links === "incomplete")
+						return [{ ...link, parentTaskId: uuid() }];
+					return [link];
+				}),
+			};
+		}
 		if (name !== "morning_table" || options.storageDown) throw Error();
 		if (a.stopId && a.stopId !== state.talk?.id) return { missing: true };
 		if (options.earlier && a.talk && !a.stopId) return { missing: true };
@@ -598,6 +621,21 @@ for (const mode of ["midnight", "zone", "deck"])
 		if (mode !== "deck") expect(out.step).toBeUndefined();
 		expect(f.inputs).toEqual([]);
 	});
+test("unreadable links never provide a step or a model input", async () => {
+	const f = fixture();
+	f.options.links = "error";
+	expect((await f.send("open")).line).toContain("couldn’t read");
+	expect(f.inputs).toEqual([]);
+	for (const mode of ["missing", "incomplete"]) {
+		const g = fixture();
+		g.options.links = mode;
+		await g.send("open");
+		await g.send("next");
+		expect(g.inputs[0]).not.toContain(g.rows[0].title);
+		expect(g.inputs[0]).not.toContain(g.rows[0].id);
+		expect((await g.send("end")).step?.id).toBe(g.rows[1].id);
+	}
+});
 test("only certain tasks reach the ordered plan, prompt, talk and step", async () => {
 	const f = fixture();
 	const parent = task("Pill box");
@@ -921,6 +959,49 @@ describe("Morning Table acknowledgements", () => {
 				.state()
 				.talk?.messages.filter((m) => m.speaker === "you" && m.text === "Yes");
 		return { f, words, tap, warning, log, lost, ids, requests, stored, drop };
+	}
+	for (const width of [390, 1280]) {
+		for (const [title, text, later] of [
+			["Take the bins out", "I will take the bins out now", false],
+			["Yes", "Yes", false],
+			["Garden gate", "Garden gate can wait", true],
+		] as const) {
+			test(`personal words survive held titles at ${width} — ${title}`, async () => {
+				const { f, words, tap, log, drop } = await mount();
+				await page.setViewportSize({ width, height: 844 });
+				const row = task(title);
+				if (!later && title === "Yes") row.description = "Pill box";
+				f.rows.push(row);
+				drop.next = false;
+				await words.fill(text);
+				await tap("Say it");
+				await check(words).toHaveValue("");
+				const own = () =>
+					f
+						.state()
+						.talk?.messages.filter((m) => m.speaker === "you")
+						.map((m) => m.text);
+				expect(own()).toEqual([text]);
+				await check(log).toContainText(text);
+				if (later) row.description = "Pill box";
+				await page.evaluate(() =>
+					(window as Window & { remount: () => void }).remount(),
+				);
+				await check(
+					page.getByRole("button", { name: "Continue" }),
+				).toBeVisible();
+				await f.send("read");
+				expect(own()).toEqual([text]);
+				await check(log).toContainText(text);
+				await tap("Continue");
+				await check(log).toContainText(f.options.answer);
+				await tap("Pause");
+				expect(f.inputs.length).toBeGreaterThan(0);
+				expect(f.inputs.join("")).not.toContain(text);
+				expect(own()).toEqual([text]);
+				await check(log).toContainText(text);
+			}, 15000);
+		}
 	}
 	test("A second Yes after Read again is a separate message", async () => {
 		const { words, tap, log, lost, ids, stored } = await mount();

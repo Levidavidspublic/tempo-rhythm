@@ -158,7 +158,13 @@ export async function morningTable(
           flowSql(db, "flow_today", u, "open_day", { date: day, browserZone: zone }),
           flowSql(db, "flow_coach", u, "open_tasks", {}),
         ]);
-        return today(data, all.tasks, day, zone);
+        const ids = z
+          .array(z.object({ id: z.uuid() }))
+          .parse(all.tasks)
+          .map((t) => t.id);
+        const links = await db("morning_table_links", { u, ids });
+        if (links.error || !Array.isArray(links.tasks)) return null;
+        return today(data, all.tasks, day, zone, Date.now(), links.tasks);
       } catch {
         return null;
       }
@@ -170,8 +176,7 @@ export async function morningTable(
         changed = true;
       }
       for (const m of talk.messages) {
-        if (m.text && plan?.mentionsHeld(m.text)) {
-          // Keep the message id for acknowledgement without inventing words for the person.
+        if (m.speaker !== "you" && m.text && plan?.mentionsHeld(m.text)) {
           m.text = "";
           changed = true;
         }

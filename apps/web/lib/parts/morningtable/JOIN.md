@@ -1,7 +1,8 @@
 # Joining Morning Table
 
 Paths start at `apps/web`. Apply `insforge/migrations/20270101031100_morningtable.sql`
-from the repository root after the existing migrations. Keep both switches off
+then `insforge/migrations/20270103120000_morningtable-links.sql` from the
+repository root after the existing migrations. Keep both switches off
 until the deck and all gates are in place.
 
 ## Character input

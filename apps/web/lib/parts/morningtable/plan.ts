@@ -124,9 +124,29 @@ export function clearWords(text: string) {
   }
 }
 
+// A missing row is different from a row explicitly reporting no links.
+const label = z.string().refine((s) => s.trim().length > 0);
+const relation = z
+  .object({
+    id: z.uuid(),
+    parentTaskId: z.uuid().nullable(),
+    parentTitle: label.nullable(),
+    repeatCfgId: z.uuid().nullable(),
+    repeatTitles: z.array(label).min(1).nullable(),
+    projectId: label.nullable(),
+    projectName: label.nullable(),
+    projectTitle: label.nullable(),
+    listName: label.nullable(),
+  })
+  .refine(
+    (r) =>
+      (!r.parentTaskId || r.parentTitle) &&
+      (!r.repeatCfgId || r.repeatTitles) &&
+      (!r.projectId || r.projectTitle)
+  );
+
 type Detail = Record<string, unknown>;
-function exclusions(rows: Detail[], data: z.infer<typeof plan>) {
-  const held = new Set<string>();
+function exclusions(rows: Detail[], data: z.infer<typeof plan>, held: Set<string>) {
   const links = new Map<string, Set<string>>();
   const readings = new Map<string, boolean>();
   function link(a: string, b: unknown) {
@@ -220,13 +240,28 @@ function exclusions(rows: Detail[], data: z.infer<typeof plan>) {
   return held;
 }
 
-export function today(raw: unknown, all: unknown, day: string, zone: string, now = Date.now()) {
+export function today(
+  raw: unknown,
+  all: unknown,
+  day: string,
+  zone: string,
+  now = Date.now(),
+  relations?: unknown[]
+) {
   const cal = calendar(zone);
   const data = plan.parse(raw);
   if (data.plan.date !== day || cal.date(now) !== day) throw Error();
   const rows = z.array(task).parse(all);
   const allRows = [...rows, ...data.tasks, ...(data.later ?? [])];
-  const blocked = exclusions(allRows, data);
+  const missing = new Set<string>();
+  if (relations) {
+    for (const row of rows) missing.add(row.id);
+    for (const raw of relations) {
+      const link = relation.safeParse(raw);
+      if (link.success && missing.delete(link.data.id)) allRows.push(link.data);
+    }
+  }
+  const blocked = exclusions(allRows, data, missing);
   const omitted = allRows.filter((t) => blocked.has(t.id));
   // Match quoted titles as words, so a short title cannot erase part of an unrelated word.
   const phrase = (s: string) =>
