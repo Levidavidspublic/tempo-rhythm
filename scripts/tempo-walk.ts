@@ -197,6 +197,7 @@ const serviceFunctions = new Set([
 	"ai_key",
 	"chat_thread",
 	"chat_extras",
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1" ? ["part_answers"] : []),
 	"source_store",
 	"source_context",
 	"source_vector_search",

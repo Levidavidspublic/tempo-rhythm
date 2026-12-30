@@ -1,7 +1,7 @@
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { AnswerText, ReplyHelp } from "@/components/coach-crisis/Help";
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Select, To } from "@/components/flow/ui";
 import { Input } from "@/components/ui/input";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -12,6 +12,7 @@ import { DEFAULT_MODEL_ID, type Intensity } from "@/lib/ai/models";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
+import { PartAnswer } from "../parts/answers/Door";
 import { UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 export type CoachTools = {
@@ -75,7 +76,12 @@ export function CoachThread({
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")
       box.current?.form?.scrollIntoView({ block: "end" });
-    else if (el) el.scrollTop = el.scrollHeight;
+    else if (el) {
+      const newest = PartAnswer && Array.from(el.querySelectorAll<HTMLElement>(".tp-msg")).at(-1);
+      el.scrollTop = newest && newest.dataset.role === "assistant"
+        ? el.scrollTop + newest.getBoundingClientRect().top - el.getBoundingClientRect().top
+        : el.scrollHeight;
+    }
     following.current = true;
     mark(false);
   }, []);
@@ -286,7 +292,7 @@ export function CoachThread({
         <div hidden={!!panel}>
           {limited && <p>This chat opens with the latest 200 messages.</p>}
           {turns.length === 0 && starters(busy)}
-          {turns.map((turn) => (
+          {turns.map((turn, index) => (
             <Message
               key={turn.id}
               className="tp-msg"
@@ -294,7 +300,16 @@ export function CoachThread({
               align={turn.role === "user" ? "end" : "start"}
             >
               <MessageContent>
-                <p className="tp-msg__text" dir="auto">
+                {PartAnswer && turn.role === "assistant" ? (
+                <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/>{turn.meta && <span>{effort[turn.meta.intensity]}{turn.meta.byok && " · your key"}</span>}</>}>
+                  <PartAnswer turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
+                    question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
+                    retry={text => props.onInput(text, true)}>
+                    {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
+                    {turn.meta && <span>{effort[turn.meta.intensity]}{turn.meta.byok && " · your key"}</span>}
+                  </PartAnswer>
+                </Suspense>
+              ) : <><p className="tp-msg__text" dir="auto">
                   {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
@@ -315,7 +330,7 @@ export function CoachThread({
                     </div>
                   </>
                 )}
-              </MessageContent>
+              </>}</MessageContent>
             </Message>
           ))}
           {props.cards}

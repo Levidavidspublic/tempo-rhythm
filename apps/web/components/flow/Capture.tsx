@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MapKit } from "../parts/map/Door";
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -335,6 +336,7 @@ function FromBefore({
 }
 
 export function Capture() {
+  const [mapping, openMap] = useState(false);
   const { day, create, client, uid, cal, run, go, screen, mock } = useFlow();
   const drafts = useContext(Drafts);
   const [initial] = useState(() => drafts?.capture);
@@ -518,6 +520,10 @@ export function Capture() {
     setSorted(undefined);
   }
   const showHelp = worried && help !== "closed";
+  if (MapKit && mapping && !mock && screen === "dump")
+    return <Suspense fallback={<Loading>Opening your map…</Loading>}>
+      <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
+    </Suspense>;
   if (!rows.length)
     return (
       <div className="capture-layout">
@@ -532,6 +538,8 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
+          {MapKit && !mock && screen === "dump" && !showHelp &&
+            <Button disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
           <div className="capture-actions">
             {screen === "dump" && (
               <Label>
