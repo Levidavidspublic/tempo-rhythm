@@ -76,3 +76,12 @@ Keep any other joined siblings in the fragment.
 ```
 
 No additions to catalog.ts, Table Talk, the rooms engine, mobile or Convex.
+
+## Account deletion
+
+In `insforge/tests/person-gone.sql`, inside the loop for each u, after the
+Table Talk seed in its CONTRACT.md and before the plan_links block, add this line.
+
+```sql
+insert into public.morning_tables(person,local_day,body) values(u,current_date,'{"id":"morning","state":"open","members":[1,2,3],"turns":6,"cents":25,"count":0,"used":0}');
+```

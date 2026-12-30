@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { conversationRoute } from "../../ai/crisis";
+import { conversationRoute, emergencyAnswer } from "../../ai/crisis";
 import { medicineFree, saysMedicine } from "../../ai/dose";
 import { calendar } from "../../insforge/flow/dates";
 import { type Listed, todayLists } from "../../today/order";
@@ -23,7 +23,13 @@ export const unread = "I couldn’t read today’s plan. We can try again.";
 export const empty = "Nothing on today’s list yet.";
 export const finished = "Today’s list is finished.";
 export type Item = { id: string; title: string; done: boolean; time?: string };
+export function emergency(text: string) {
+  const fixed = conversationRoute(text, []).own;
+  return emergencyAnswer(fixed) ? fixed : undefined;
+}
 export type Result = {
+  help?: string;
+  earlier?: boolean;
   names?: string[];
   picks?: number[];
   line?: string;

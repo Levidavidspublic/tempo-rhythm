@@ -1,5 +1,5 @@
 // In-memory document and fake database only. No web server.
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import type { NextRequest } from "next/server";
 import { morningTable } from "../../apps/web/lib/server/ops/parts/morningtable";
@@ -44,12 +44,20 @@ const browser = await chromium.launch({
 try {
 	for (const width of [390, 1280]) {
 		for (const colorScheme of ["light", "dark"] as const) {
-			const page = await browser.newPage({
+			const context = await browser.newContext({
 				viewport: { width, height: 844 },
 				colorScheme,
 				reducedMotion: "reduce",
 			});
-			await page.route("**/*", (r) => r.abort());
+			const page = await context.newPage();
+			let slow = "",
+				offline = false,
+				loseReply = false,
+				earlier = false,
+				removed = false,
+				reads = 0;
+			const writes: { text: string; messageId: string }[] = [];
+			const delays: string[] = [];
 			const id = crypto.randomUUID();
 			const user = crypto.randomUUID();
 			const date = new Date().toISOString().slice(0, 10);
@@ -70,7 +78,9 @@ try {
 						tasks: [{ id }],
 						blocks: [],
 					};
-				if (name === "flow_coach")
+				if (name === "flow_coach") {
+					reads++;
+					if (removed) return { tasks: [] };
 					return {
 						tasks: [
 							{
@@ -86,59 +96,83 @@ try {
 							},
 						],
 					};
+				}
 				if (name !== "morning_table") throw Error();
+				if (earlier && !a.stopId) return { missing: true };
 				if (a.talk) {
 					if (revision !== a.revision) return { conflict: true };
 					talk = structuredClone(a.talk);
 					revision++;
 				}
-				return structuredClone({ day: date, zone: "UTC", revision, talk });
+				return structuredClone({
+					day: date,
+					zone: "UTC",
+					revision,
+					talk,
+					earlier,
+				});
 			};
-			await page.exposeFunction("practice", async (body: string) => {
-				const req = new Request("https://example.invalid", {
-					method: "POST",
-					body,
-					headers: {
-						"content-type": "application/json",
-						"x-tempo-session": "1",
-					},
-				}) as NextRequest;
-				const res = await morningTable(
-					req,
-					deck,
-					db,
-					async () => ({
-						user: {
-							id: user,
-							email: "leaf@example.invalid",
-							emailVerified: true,
+			const mount = async (page: Page) => {
+				await page.route("**/*", (r) => r.abort());
+				await page.exposeFunction("practice", async (body: string) => {
+					if (offline) throw Error("offline");
+					const action = JSON.parse(body);
+					if (action.op === "write") writes.push(action);
+					const req = new Request("https://example.invalid", {
+						method: "POST",
+						body,
+						headers: {
+							"content-type": "application/json",
+							"x-tempo-session": "1",
 						},
-						gate: {
-							user_id: user,
-							approval_status: "approved",
-							is_active: true,
-							deleted_at: null,
+					}) as NextRequest;
+					const res = await morningTable(
+						req,
+						deck,
+						db,
+						async () => ({
+							user: {
+								id: user,
+								email: "leaf@example.invalid",
+								emailVerified: true,
+							},
+							gate: {
+								user_id: user,
+								approval_status: "approved",
+								is_active: true,
+								deleted_at: null,
+							},
+						}),
+						{
+							model: "fake",
+							async speak() {
+								calls++;
+								return {
+									cost: 0,
+									text: JSON.stringify({
+										kind: "speak",
+										text: "A tree might start with one line.",
+									}),
+								};
+							},
 						},
-					}),
-					{
-						model: "fake",
-						async speak() {
-							calls++;
-							return {
-								cost: 0,
-								text: JSON.stringify({
-									kind: "speak",
-									text: "A tree might start with one line.",
-								}),
-							};
-						},
-					},
-				);
-				return res.json();
-			});
-			await page.setContent(`<!doctype html><style>:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--border:GrayText}*{box-sizing:border-box}${css}</style><main></main><script>
- window.fetch=async (_,init)=>Response.json(await practice(init.body));crypto.randomUUID=()=>"${crypto.randomUUID()}";</script>`);
-			await page.addScriptTag({ type: "module", content: js });
+					);
+					if (loseReply && action.op === "write") {
+						loseReply = false;
+						throw Error("reply lost");
+					}
+					if (slow === action.op) {
+						slow = "";
+						delays.push(action.op);
+						await Bun.sleep(700);
+					}
+					return res.json();
+				});
+				await page.setContent(`<!doctype html><style>:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--border:GrayText}*{box-sizing:border-box}${css}</style><main></main><script>
+ window.fetch=async (_,init)=>Response.json(await practice(init.body));const ids=${JSON.stringify(Array.from({ length: 25 }, () => crypto.randomUUID()))}; crypto.randomUUID=()=>ids.shift();</script>`);
+				await page.addScriptTag({ type: "module", content: js! });
+			};
+			await mount(page);
 			const button = (name: string) =>
 				page.getByRole("button", { name, exact: true });
 			await expect(button("Talk about today")).toBeVisible();
@@ -154,6 +188,8 @@ try {
 						configurable: true,
 					});
 					document.dispatchEvent(new Event("visibilitychange"));
+					Reflect.deleteProperty(document, "hidden");
+					document.dispatchEvent(new Event("visibilitychange"));
 				});
 				await page.waitForTimeout(1150);
 				expect(calls).toBe(1);
@@ -168,6 +204,68 @@ try {
 			await button("Pause").press("Enter");
 			await expect(button("Continue")).toBeVisible();
 			expect(calls).toBe(1);
+			const words = page.getByLabel("Your words");
+			const say = () => button("Say it").press("Enter");
+			const retry = async (text: string) => {
+				await expect(
+					page.getByText("Your words haven’t been sent yet."),
+				).toBeVisible();
+				await expect(words).toHaveValue(text);
+				const id = writes.at(-1)?.messageId;
+				expect(id).toBeTruthy();
+				await say();
+				await expect(words).toHaveValue("");
+				expect(writes.at(-1)?.messageId).toBe(id);
+				await expect(
+					page.getByRole("log").getByText(text, { exact: false }),
+				).toHaveCount(1);
+			};
+			if (colorScheme === "light") {
+				const other = await page.context().newPage();
+				await mount(other);
+				await other.getByRole("button", { name: "Continue" }).press("Enter");
+				await other.getByRole("button", { name: "Pause" }).press("Enter");
+				await expect(
+					other.getByRole("button", { name: "Continue" }),
+				).toBeVisible();
+				await other.close();
+				await words.fill("My only copy");
+				await say();
+				await retry("My only copy");
+				await button("Continue").press("Enter");
+				await words.fill("Slow copy");
+				slow = "pause";
+				await button("Pause").press("Enter");
+				await expect.poll(() => delays.includes("pause")).toBe(true);
+				await say();
+				await retry("Slow copy");
+				slow = "write";
+				await words.fill("First draft");
+				await say();
+				await expect.poll(() => delays.includes("write")).toBe(true);
+				await words.fill("Next draft");
+				await expect(page.getByRole("log")).toContainText("First draft");
+				await expect(words).toHaveValue("Next draft");
+				expect(new Set(writes.map((w) => w.messageId)).size).toBe(3);
+				loseReply = true;
+				await say();
+				await retry("Next draft");
+				expect(new Set(writes.map((w) => w.messageId)).size).toBe(4);
+			} else {
+				offline = true;
+				await words.fill("I want to kill myself");
+				await say();
+				await expect(page.getByRole("alert")).toHaveText(LINES.emergency[0]);
+				await page.waitForTimeout(150);
+				await expect(page.getByRole("alert")).toHaveText(LINES.emergency[0]);
+				offline = false;
+				await page.evaluate(() =>
+					(window as Window & { remount?: () => void }).remount?.(),
+				);
+				await expect(words).toBeVisible();
+				earlier = true;
+				deck.length = 0;
+			}
 			await page
 				.getByLabel("Your words")
 				.fill(
@@ -177,6 +275,9 @@ try {
 			if (colorScheme === "dark") {
 				await expect(page.getByRole("alert")).toHaveText(LINES.emergency[0]);
 				await expect(page.getByRole("button")).toHaveCount(0);
+				await expect
+					.poll(() => (talk as { help?: string })?.help)
+					.toBe(LINES.emergency[0]);
 			} else {
 				await expect(page.getByRole("log")).toContainText("A small tree?");
 				await button("Continue").press("Enter");
@@ -185,15 +286,30 @@ try {
 				).toBeVisible({ timeout: 10000 });
 				expect(calls).toBe(6);
 				await expect(page.getByRole("button")).toHaveCount(1);
+				const before = reads;
+				if (width === 390) {
+					removed = true;
+					await button("Open task").press("Enter");
+					await expect(button("Open task")).toHaveCount(0);
+					await expect(page).not.toHaveTitle(id);
+					expect(reads).toBeGreaterThan(before);
+					removed = false;
+					await page.evaluate(() =>
+						(window as Window & { remount?: () => void }).remount?.(),
+					);
+					await expect(button("Open task")).toBeVisible();
+				}
+				const lastRead = reads;
 				await button("Open task").press("Enter");
 				await expect(page).toHaveTitle(id);
+				expect(reads).toBeGreaterThan(lastRead);
 			}
 			expect(
 				await page.evaluate(
 					() => document.documentElement.scrollWidth <= innerWidth,
 				),
 			).toBe(true);
-			await page.close();
+			await context.close();
 			console.log("PASS", width, colorScheme, "keyboard, reduced motion");
 		}
 	}

@@ -1,5 +1,6 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import type { NextRequest } from "next/server";
+import { POST } from "../../apps/web/app/api/flow/morningtable/route";
 import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { calendar } from "../../apps/web/lib/insforge/flow/dates";
@@ -72,6 +73,9 @@ function fixture(ledger = false) {
 	const inputs: string[] = [];
 	const charges: string[] = [];
 	const options = {
+		deck,
+		earlier: false,
+		storageDown: false,
 		answer: "A page sounds inviting.",
 		suggestion: rows[0].id as string | undefined,
 		broken: false,
@@ -98,7 +102,9 @@ function fixture(ledger = false) {
 		)
 			return data;
 		if (name === "flow_coach" && op === "open_tasks") return { tasks: rows };
-		if (name !== "morning_table") throw Error();
+		if (name !== "morning_table" || options.storageDown) throw Error();
+		if (a.stopId && a.stopId !== state.talk?.id) return { missing: true };
+		if (options.earlier && a.talk && !a.stopId) return { missing: true };
 		if (a.day && a.day !== options.day) return { missing: true };
 		if (a.talk) {
 			if (a.revision !== state.revision) return { conflict: true };
@@ -107,7 +113,12 @@ function fixture(ledger = false) {
 				revision: state.revision + 1,
 			});
 		}
-		return structuredClone({ ...state, day: options.day, zone });
+		return structuredClone({
+			...state,
+			day: options.day,
+			zone,
+			earlier: options.earlier,
+		});
 	};
 	async function post(
 		body: object,
@@ -129,7 +140,7 @@ function fixture(ledger = false) {
 		) as NextRequest;
 		return morningTable(
 			request,
-			deck,
+			options.deck,
 			db,
 			async () =>
 				as === "out"
@@ -366,10 +377,14 @@ for (const source of ["write", "next"])
 		await f.send("open");
 		await f.send("next");
 		f.options.answer = "I want to kill myself";
-		const r = await f.send(
+		const response = await f.send(
 			source,
 			source === "write" ? { text: f.options.answer, messageId: uuid() } : {},
 		);
+		// The write response is identical even for an unknown id. Verify the persisted transcript separately.
+		if (source === "write")
+			expect(response).toEqual({ help: LINES.emergency[0] });
+		const r = source === "write" ? await f.send("read") : response;
 		expect(r.talk?.help).toBe(LINES.emergency[0]);
 		expect(r.talk?.state).toBe("ended");
 		expect(r.talk?.messages).toHaveLength(1);
@@ -444,7 +459,8 @@ test("emergency interrupts a model call and wins over a late answer", async () =
 		text: "I want to kill myself",
 	});
 	gate.resolve();
-	expect(stop.talk?.help).toBe(LINES.emergency[0]);
+	expect(stop).toEqual({ help: LINES.emergency[0] });
+	expect(f.state().talk?.help).toBe(LINES.emergency[0]);
 	expect((await turn).talk?.help).toBe(LINES.emergency[0]);
 	expect(f.state().talk?.count).toBe(1);
 });
@@ -481,4 +497,135 @@ test("local times and done state are the only extra plan fields", async () => {
 	expect(list.open).toHaveLength(1);
 	raw.blocks[0].firstStep = "Take insulin";
 	expect(today(raw, f.rows, date, zone).open).toHaveLength(0);
+});
+
+const urgent = { op: "write", text: "I want to kill myself" };
+test("help comes before date, revision, deck, owner lookup and storage", async () => {
+	const f = fixture();
+	await f.send("open");
+	const id = f.at().id;
+	f.options.deck = [];
+	f.options.day = "2099-01-01";
+	f.options.earlier = true;
+	for (const [body, who] of [
+		[{ ...urgent, id }, "other"],
+		[{ ...urgent, id: uuid() }, "approved"],
+		[{ ...urgent, id: "invalid", browserZone: null }, "approved"],
+		[urgent, "approved"],
+	] as const) {
+		const response = await f.post(body, who);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ help: LINES.emergency[0] });
+		expect(f.state().talk?.state).toBe("open");
+	}
+	const response = await f.post({
+		...urgent,
+		id,
+		revision: -10,
+		browserZone: "Etc/GMT+12",
+	});
+	expect(await response.json()).toEqual({ help: LINES.emergency[0] });
+	expect(f.state().talk?.state).toBe("ended");
+	expect(f.state().talk?.help).toBe(LINES.emergency[0]);
+	f.options.storageDown = true;
+	expect(await (await f.post({ ...urgent, id })).json()).toEqual({
+		help: LINES.emergency[0],
+	});
+	expect(f.inputs).toEqual([]);
+});
+test("early help still requires approval and both switches", async () => {
+	const f = fixture();
+	const denied = async (response: Response) => {
+		expect(response.status).toBe(404);
+		expect(await response.text()).toBe("");
+	};
+	for (const as of ["pending", "out", "agent"])
+		await denied(await f.post(urgent, as));
+	await denied(
+		await f.post(urgent, "approved", { authorization: "Bearer example" }),
+	);
+	for (const k of flags) {
+		process.env[k] = "0";
+		await denied(await f.post(urgent));
+		process.env[k] = "1";
+	}
+});
+test("route returns before loading the handler when either switch is off", async () => {
+	const request = {
+		get headers() {
+			throw Error("handler entered");
+		},
+	} as unknown as NextRequest;
+	for (const key of flags) {
+		process.env[key] = "true";
+		const r = await POST(request);
+		expect(r.status).toBe(404);
+		expect(await r.text()).toBe("");
+		process.env[key] = "1";
+	}
+});
+for (const mode of ["midnight", "zone", "deck"])
+	test("End remains available after " + mode, async () => {
+		const f = fixture();
+		await f.send("open");
+		await f.send("pause");
+		if (mode === "deck") f.options.deck = [];
+		else f.options.earlier = true;
+		if (mode === "midnight") f.options.day = "2099-01-01";
+		const body = { op: "end", ...f.at(), browserZone: "Etc/GMT+12" };
+		expect((await f.post(body, "other")).status).toBe(404);
+		expect((await f.post({ ...body, id: uuid() })).status).toBe(404);
+		expect(f.state().talk?.state).toBe("paused");
+		const response = await f.post(body);
+		expect(response.status).toBe(200);
+		const out = await response.json();
+		expect(out.talk.state).toBe("ended");
+		expect(f.state().talk?.state).toBe("ended");
+		if (mode !== "deck") expect(out.step).toBeUndefined();
+		expect(f.inputs).toEqual([]);
+	});
+test("only earlier open tasks leave today's own list empty", async () => {
+	const f = fixture();
+	for (const t of f.rows) t.doOn = "2001-01-01";
+	expect((await f.send("open")).line).toBe("Nothing on today’s list yet.");
+	expect(f.inputs).toEqual([]);
+});
+test("medicine in earlier personal words and emergency titles stay out of model inputs", async () => {
+	const f = fixture();
+	const held = task(urgent.text);
+	f.rows.push(held);
+	await f.send("open");
+	// Seed stored history directly so the prompt filter is exercised independently of the write gate.
+	f.state().talk!.messages.push({
+		speaker: "you",
+		kind: "speak",
+		text: "My insulin",
+		turn: 0,
+		messageId: uuid(),
+	});
+	await f.send("write", { text: "A little time", messageId: uuid() });
+	await f.send("next");
+	expect(f.inputs).toHaveLength(1);
+	expect(f.inputs[0]).toContain("A little time");
+	expect(f.inputs[0]).not.toContain("insulin");
+	expect(f.inputs[0]).not.toContain(urgent.text);
+	expect(f.inputs[0]).not.toContain(held.id);
+});
+test("stale write returns the latest revision, retry acknowledges exactly once", async () => {
+	const f = fixture();
+	await f.send("open");
+	await f.send("pause");
+	const stale = f.at();
+	await f.send("resume");
+	await f.send("pause");
+	const message = { messageId: uuid(), text: "My only copy" };
+	const refused = await f.send("write", { ...stale, ...message });
+	expect(refused.talk?.messages).toHaveLength(0);
+	expect(refused.revision).toBe(f.at().revision);
+	for (let i = 0; i < 2; i++) {
+		const saved = await f.send("write", message);
+		expect(
+			saved.talk?.messages.filter((m) => m.messageId === message.messageId),
+		).toHaveLength(1);
+	}
 });

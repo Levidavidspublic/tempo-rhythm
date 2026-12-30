@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Result } from "../../../lib/parts/morningtable/plan";
+import { emergency, type Result } from "../../../lib/parts/morningtable/plan";
 import "./morning.css";
 
 async function send(body: object, signal?: AbortSignal): Promise<Result> {
@@ -23,10 +23,13 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
   const [error, fail] = useState(false);
   const [running, busy] = useState(false);
   const [words, write] = useState("");
+  const [unsent, markUnsent] = useState(false);
+  const pending = useRef<{ id: string; words: string; talkId?: string } | null>(null);
   const [target, address] = useState("");
   const active = useRef<AbortController | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const talk = data.talk;
+  const help = data.help ?? talk?.help;
   const length = talk?.messages.length;
   useEffect(() => {
     if (length && log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -63,6 +66,11 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
     busy(true);
     fail(false);
     const at = { id: talk?.id, revision: data.revision };
+    if (op === "write" && (pending.current?.words !== words || pending.current.talkId !== talk?.id))
+      pending.current = { id: crypto.randomUUID(), words, talkId: talk?.id };
+    const messageId = op === "write" ? pending.current?.id : undefined;
+    const localHelp = op === "write" ? emergency(words) : undefined;
+    if (localHelp) set({ help: localHelp });
     try {
       let result = await send(
         op === "open"
@@ -76,7 +84,7 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
                     ...at,
                     op,
                     text: words,
-                    messageId: crypto.randomUUID(),
+                    messageId,
                     nextMemberId: target || undefined,
                   }
                 : { ...at, op },
@@ -84,8 +92,15 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
       );
       if (signal.aborted) return;
       if (op === "write") {
-        write("");
-        address("");
+        const accepted = result.talk?.messages.some(
+          (m) => m.speaker === "you" && m.messageId === messageId
+        );
+        markUnsent(!accepted && !result.help && !result.talk?.help);
+        if (accepted) {
+          pending.current = null;
+          write((current) => (current === words ? "" : current));
+          address((current) => (current === target ? "" : current));
+        }
       }
       if (op === "task" && result.step && result.step.id === data.step?.id) {
         openTask(result.step.id);
@@ -104,7 +119,10 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
         if (result.revision === previous) return;
       }
     } catch {
-      if (!signal.aborted) fail(true);
+      if (!signal.aborted && !localHelp) {
+        if (op === "write") markUnsent(true);
+        fail(true);
+      }
     } finally {
       if (!signal.aborted) busy(false);
     }
@@ -112,9 +130,9 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
   const selected = pick ?? data.picks ?? [];
   return (
     <section className="morning" aria-label="Morning table">
-      {talk?.help && (
+      {help && (
         <p role="alert" dir="auto">
-          {talk.help}
+          {help}
         </p>
       )}
       <h2>Morning table</h2>
@@ -126,6 +144,19 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
           </button>
         </p>
       )}
+      {unsent && !help && <output>Your words haven’t been sent yet.</output>}
+      {words && !help && (!talk || talk.state === "ended") && (
+        <label>
+          Your words
+          <textarea readOnly value={words} />
+        </label>
+      )}
+      {data.earlier && talk?.state === "ended" && (
+        <button type="button" onClick={() => act("read")}>
+          Back to today
+        </button>
+      )}
+      {data.earlier && talk?.state !== "ended" && <output>This talk is from another day.</output>}
       {data.line && <output>{data.line}</output>}
       {!talk && data.names && (
         <>
@@ -168,12 +199,12 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
           {talk.state !== "ended" && (
             <>
               <div className="controls">
-                {talk.state === "open" && (
+                {!data.earlier && talk.state === "open" && (
                   <button type="button" onClick={() => act("pause")}>
                     Pause
                   </button>
                 )}
-                {!running && (
+                {!data.earlier && !running && (
                   <button
                     type="button"
                     onClick={() => act(talk.state === "paused" ? "resume" : "next")}
@@ -196,7 +227,10 @@ export default function MorningTable({ openTask }: { openTask: (id: string) => v
                   <textarea
                     maxLength={1200}
                     value={words}
-                    onChange={(e) => write(e.target.value)}
+                    onChange={(e) => {
+                      write(e.target.value);
+                      if (!e.target.value) markUnsent(false);
+                    }}
                   />
                 </label>
                 <select

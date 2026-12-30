@@ -13,7 +13,11 @@ Only names and zero-based picks cross the client boundary.
   and another tab never take over. Continue is explicit. Commands after opening
   use Table Talk ids and revisions, including pause, resume, write and end.
   Table Talk owns turn selection, claims, interruption, help and the budget
-  (six turns, 25 cents). Fixed help replaces the step and comes first.
+  (six turns, 25 cents). A write clears only the matching acknowledged draft.
+  Retrying unchanged words uses the same messageId.
+* After approval, emergency words return only `{help}`, even for a missing
+  or foreign id. The client shows the same fixed text offline. Table Talk
+  ends an owned talk by id even after midnight or a change of seats.
 * Use the saved clock, then the browser clock. Read open_day and open_tasks,
   using Today's own lists and order. Hold medicine rows whole. Only task ids,
   titles, times and completion go into quoted plan data. No other context
@@ -25,4 +29,5 @@ Only names and zero-based picks cross the client boundary.
   No proposal, room membership or plan change is made.
 * A separate revision store is necessary because Table Talk storage requires
   real room agents. It retains the talk and suggested id, never the plan.
-  Account deletion cascades. A new date cannot continue an old talk.
+  Account deletion cascades. Only one open or paused talk can exist across
+  all zones. An earlier talk can be ended but cannot resume on a new date.
