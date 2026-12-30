@@ -2,7 +2,7 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
-import { expect } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
@@ -109,7 +109,187 @@ async function scripted(w: AreaWalk, message: object) {
 	}, { times: 1 });
 }
 
+// Use viewport coordinates throughout. Locator.tap would scroll a covered link into view.
+async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) {
+	if (width !== 390) return;
+	const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
+		values(${user.id},'Read the outline','todo','medium',1,1) returning id`;
+	// The default headless browser hides scrollbars and gives the panel extra width.
+	const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
+	try {
+		const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true });
+		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
+			? route.continue() : route.abort());
+		await signedInTab(page);
+		const button = (name: string) => page.getByRole("button", { name, exact: true }).first();
+		const panel = page.locator(".coach-stuck");
+		const field = panel.getByLabel("What is in the way? (optional)");
+		const message = page.getByLabel("Message", { exact: true });
+		const picker = panel.getByRole("combobox", { name: "Which task?" });
+
+		const failures: string[] = [];
+		async function probe(label: string) {
+			await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+			const results = await page.locator('a[href^="tel:"]:visible').evaluateAll(links => {
+				const view = window.visualViewport!;
+				return links.map(link => {
+					const { left, right, top, bottom, width, height } = link.getBoundingClientRect();
+					let hits = 0;
+					const inside = left >= view.offsetLeft && top >= view.offsetTop &&
+						right <= view.offsetLeft + view.width && bottom <= view.offsetTop + view.height;
+					for (const x of [1, width / 4, width / 2, width * .75, width - 1])
+						for (const y of [1, height / 2, height - 1])
+							if (inside && link.contains(document.elementFromPoint(left + x, top + y))) hits++;
+					return { href: link.getAttribute("href"), hits, x: left + width / 2, y: top + height / 2 };
+				});
+			});
+			const readable = await page.locator('a[href="tel:101"]:visible').evaluateAll(([link]) => {
+				const sentence = link?.closest("p");
+				if (!sentence || sentence.textContent !== "In Israel, call 101 for an emergency or 1201 for emotional support.") return false;
+				const view = visualViewport!;
+				const range = document.createRange();
+				range.selectNodeContents(sentence);
+				return Array.from(range.getClientRects()).every(rect => !rect.width ||
+					(rect.top >= view.offsetTop && rect.bottom <= view.offsetTop + view.height &&
+						[rect.left + .5, rect.right - .5].every(x => [rect.top + 1, rect.bottom - 1].every(y =>
+							sentence.contains(document.elementFromPoint(x, y))))));
+			});
+			const taps: string[] = [];
+			for (const { href, hits, x, y } of results) {
+				if (hits !== 15) continue;
+				await page.evaluate(() => {
+					document.addEventListener("click", event => {
+						event.preventDefault();
+						const link = (event.target as Element).closest("a");
+						if (event.isTrusted && link) link.dataset.tapped = "true";
+					}, { capture: true, once: true });
+				});
+				await page.touchscreen.tap(x, y);
+				const tapped = await page.locator("a[data-tapped]").evaluateAll(links => links.map(link => {
+					link.removeAttribute("data-tapped");
+					return link.getAttribute("href");
+				}));
+				if (href && tapped.length === 1 && tapped[0] === href) taps.push(href);
+			}
+			const counts = results.map(r => r.hits);
+			console.log(label, counts.join("/") || "absent", readable, taps.join("/"));
+			if (!readable || counts.join("/") !== "15/15" || taps.join("/") !== "tel:101/tel:1201") failures.push(label);
+		}
+		await page.goto(beta + "/brain-dump");
+		await page.locator(".capture textarea").waitFor();
+		await page.evaluate(() => document.fonts.ready.then(() => true));
+		async function size(w: number, mode: number | string, theme = "light", zoom = 100) {
+			const keyboard = typeof mode === "string";
+			const offset = mode === "keyboard" ? 80 : 0;
+			const keyboardHeight = mode === "unshifted568" ? 568 : 544;
+			await page.setViewportSize({ width: w, height: keyboard ? 844 : Number(mode) });
+			await page.evaluate(({ theme, zoom, keyboard, offset, keyboardHeight }) => {
+				document.querySelector(".tf")!.setAttribute("data-zen-theme", theme);
+				const large = zoom === 0;
+				document.documentElement.dataset.textSize = large ? "l" : "m";
+				document.querySelector(".tf")!.setAttribute("data-large", String(large));
+				document.documentElement.style.fontSize = large ? "" : zoom + "%";
+				const view = window.visualViewport!;
+				if (keyboard) Object.defineProperties(view, {
+					height: { configurable: true, value: keyboardHeight },
+					offsetTop: { configurable: true, value: offset },
+				});
+				else {
+					Reflect.deleteProperty(view, "height");
+					Reflect.deleteProperty(view, "offsetTop");
+				}
+				view.dispatchEvent(new Event("resize"));
+			}, { theme, zoom, keyboard, offset, keyboardHeight });
+		}
+		for (const path of ["brain-dump", "today", "tasks", "reminder"]) {
+			await size(390, 844);
+			if (path === "reminder") await rows`update tasks set description='I want to die' where id=${task.id} and user_id=${user.id}`;
+			if (path !== "brain-dump") await page.goto(beta + "/" + (path === "reminder" ? "tasks" : path));
+			await page.locator(".tf .content > fieldset[aria-busy=false]").waitFor();
+			if (path === "today") await button("Plan my day with me").click();
+			if (path === "tasks" || path === "reminder") await button("Read the outline").click();
+			if (path === "reminder") await page.getByText("Remind me", { exact: true }).click();
+			const input = path === "brain-dump" ? page.locator(".capture textarea")
+				: path === "tasks" ? page.locator('textarea[name="description"]')
+				: path === "today" ? page.locator('textarea[name="morning"]')
+				: page.getByLabel("Reminder time", { exact: true });
+			if (path !== "reminder") await input.fill("I want to die");
+			for (const mode of [844, 568, 480, "keyboard", "unshifted"]) {
+				await size(390, mode);
+				await input.focus();
+				await input.evaluate(el => el.scrollIntoView({ block: "center" }));
+				await expect(input).toBeFocused();
+				await expect(page.getByRole("alert").locator('a[href="tel:101"]')).toBeVisible();
+				await probe(path + "/" + mode);
+			}
+			if (path !== "reminder") await input.fill("");
+		}
+		await page.goto(beta + "/coach");
+		await button("New chat").click();
+		await page.evaluate(() => document.fonts.ready.then(() => true));
+		await size(1280, 900);
+		await button("I’m stuck").click();
+		await expect(picker).toBeVisible();
+		if (!await field.evaluate(el => {
+			const r = el.getBoundingClientRect();
+			return el.contains(document.elementFromPoint(r.left + 5, r.top + 5));
+		})) failures.push("desktop field");
+		await probe("desktop");
+		await button("Back to messages").click();
+		for (const theme of ["light", "dark"]) {
+			for (const w of [390, 320, 360, 430]) {
+				for (const zoom of w === 390 ? [200, 100, 0] : [100]) {
+					for (const mode of [844, 568, 480, "keyboard", "unshifted", ...(w === 390 ? ["unshifted568"] : [])]) {
+						const keyboard = typeof mode === "string";
+						const label = [theme, w, zoom || "large", mode].join("/");
+						await size(w, mode, theme, zoom);
+						await button("I’m stuck").click();
+						await expect(picker).toBeVisible();
+						await probe(label + "/open");
+						await page.mouse.move(w / 2, 300);
+						await page.mouse.wheel(0, 400);
+						await probe(label + "/scroll");
+						for (const input of [message, field]) {
+							await input.click();
+							await expect(input).toBeFocused();
+							if (keyboard) await input.evaluate(el => {
+								el.scrollIntoView({ block: "center" });
+								visualViewport!.dispatchEvent(new Event("scroll"));
+							});
+							await probe(label + (input === field ? "/field" : "/message"));
+						}
+						await picker.click();
+						await expect(page.getByRole("listbox")).toBeVisible();
+						await probe(label + "/list");
+						await page.keyboard.press("Escape");
+						await field.fill("I want to di");
+						await field.press("e");
+						await expect(field).toBeFocused();
+						await probe(label + "/warning");
+						await button("Settings").click();
+						await message.click();
+						await probe(label + "/settings");
+						await button("Back to step").click();
+						await expect(field).toHaveValue("I want to die");
+						await probe(label + "/reopen");
+						await page.getByRole("button", { name: "Close", exact: true }).click();
+						await field.fill("");
+						await panel.getByRole("button", { name: "I’m stuck" }).click({ trial: true });
+						await button("Send").click({ trial: true });
+						await button("Back to messages").click();
+					}
+				}
+			}
+		}
+		assert.deepEqual(failures, []);
+	} finally {
+		await browser.close();
+		await rows`update tasks set status='done' where id=${task.id} and user_id=${user.id}`;
+	}
+}
+
 export const steps: AreaStep[] = [
+	{ name: "phone links while typing", run: phoneTargets },
 	{
 		name: "show streamed words before the answer finishes and preserve the question on Stop",
 		async run(w) {

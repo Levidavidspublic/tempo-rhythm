@@ -465,11 +465,13 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
     project: current?._id ?? task.projectId ?? "",
   });
   const titleField = useRef<HTMLInputElement>(null);
+  const gate = useHelpGate();
+  const warning = gate.read(text.description.value, [], text.title.value);
   if (text.review) return <Sheet close={close} label="Task details">{text.review}</Sheet>;
   return (
     <Sheet close={close} label="Task details">
       {Repeat && <Suspense fallback={null}><Repeat task={task} /></Suspense>}
-      {!mock && open(task) && <TaskReminder taskId={task._id} />}
+      {!mock && open(task) && <TaskReminder taskId={task._id} draftGate={gate} showingHelp={!!warning} />}
       <CallPage task={task} />
       <MailDraft task={task} />
       <Button className="link" onClick={() => run(() => remove("tasks", task._id), close)}>Drop task</Button>
@@ -516,6 +518,7 @@ function TaskSheet({ task, close }: { task: Task; close: () => void }) {
           {...text.field("project")}
         />
         <Area name="description" label="Description" {...text.description} />
+        {warning && <Help typing hint={warning.hint} close={warning.hint ? () => gate.close(warning) : undefined} />}
         <div className="tiles">
           <Select
             name="priority"

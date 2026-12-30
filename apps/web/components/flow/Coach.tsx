@@ -1,8 +1,10 @@
 import type { DraftReason } from "../chat/CoachThread";
-import { restoredItems } from "../chat/checklist";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { earlierRows, invalidPlan, planItems, readRows, replan, type ReviewRow } from "./task-review";
 import { Companion } from "./glass/Companion";
+import { ChevronDown } from "lucide-react";
+import { restoredItems } from "../chat/checklist";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -14,15 +16,80 @@ import { type Proposal, type Row, reason, uuid } from "@/lib/insforge/flow/contr
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { doseSentence, medicineWords, namesMedicine } from "@/lib/ai/dose";
 import { crisis, emergencyAnswer } from "@/lib/ai/crisis";
-import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { AnswerText, Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useNowledge } from "./Nowledge";
 import { Drafts } from "./Pages";
 import { ProposalCard } from "./ProposalCard";
 import { SkillCoach } from "./Skills";
-import { Button, Field, Select, To, useFlow } from "./ui";
+import { Button, Field, To, useFlow } from "./ui";
 import { Mascot } from "./Zen";
 
 export { crisis };
+
+// A modal select disables every link outside its popup. Keep these choices in the form.
+function TaskChoice({ tasks, value, choose }: {
+  tasks: Row<"tasks">[]; value: string; choose: (id: string) => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const choices = [{ _id: "", title: "Something else" }, ...tasks];
+  const selected = choices.find(task => task._id === value) ?? choices[0]!;
+  function finish() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  return (
+    <fieldset onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }} onKeyDown={event => {
+      if (event.key === "Escape" && open) {
+        event.stopPropagation();
+        finish();
+      }
+    }}>
+      <label htmlFor={id}>Which task?</label>
+      <Button ref={trigger} id={id} role="combobox" style={{ width: "100%", justifyContent: "space-between" }} aria-expanded={open} aria-controls={id + "-list"}
+        onClick={() => setOpen(!open)}
+        onKeyDown={event => { if (event.key === "ArrowDown") setOpen(true); }}>
+        {selected.title}<ChevronDown aria-hidden size={16} />
+      </Button>
+      {open && <div id={id + "-list"} role="listbox" aria-label="Which task?" style={{ maxHeight: "12rem", overflowY: "auto" }}
+        onKeyDown={event => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          const item = event.target as HTMLElement;
+          const next = event.key === "ArrowDown" ? item.nextElementSibling : item.previousElementSibling;
+          if (next instanceof HTMLElement) next.focus();
+        }}>
+        {choices.map(task => (
+          <Button key={task._id} role="option" style={{ width: "100%" }} aria-selected={task === selected}
+            autoFocus={task === selected} tabIndex={task === selected ? 0 : -1}
+            onClick={() => { choose(task._id); finish(); }}>
+            {task.title}
+          </Button>
+        ))}
+      </div>}
+    </fieldset>
+  );
+}
+
+function StepHelp({ failure }: { failure: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild><Button>Help is available</Button></DialogTrigger>
+        {!open && <HelpLines />}
+        <DialogContent showCloseButton={false} aria-describedby={undefined}>
+          <DialogTitle className="sr-only">Help is available</DialogTitle>
+          <Help close={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
+      {failure && <output><small>If you need help now, help is available.</small></output>}
+    </>
+  );
+}
 
 /** One step of two minutes or less, then the next. Open it on a task with go("coach", taskId). */
 function useStuck(active: boolean, key: string, persist: (key: string, value: string) => void) {
@@ -145,16 +212,10 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
   const help = (emergency || (worried && !closed && (!step || naming))) && (
     <Help hint={worried?.hint} close={closeHelp} typing />
   );
-  const typingWithHelp = active && !!help && (!step || naming);
-  useLayoutEffect(() => {
-    // Reveal both numbers above the composer without taking the caret.
-    if (typingWithHelp) {
-      field.current?.form?.querySelector('[role="alert"] a[href^="tel:"]')
-        ?.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
-    }
-  }, [typingWithHelp]);
-  if (!active) return help;
-  return (
+  if (!active) return { panel: null, help };
+  const editing = !step || naming;
+  const contacts = editing && (help || <StepHelp failure={!!problem} />);
+  const panel = (
     <>
     <section className="coach-stuck" aria-busy={busy}>
       {step && (
@@ -175,15 +236,8 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
       {!step || naming ? (
         <form onSubmit={begin}>
           {tasks.length > 0 && (
-            <Select
-              label="Which task?"
-              value={tasks.some((t) => t._id === taskId) ? taskId : ""}
-              onChange={(e) => { gate.reset(); close(false); invalidate(); pick(e.target.value); }}
-              items={{
-                "": "Something else",
-                ...Object.fromEntries(tasks.map((t) => [t._id, t.title])),
-              }}
-            />
+            <TaskChoice tasks={tasks} value={taskId}
+              choose={id => { gate.reset(); close(false); invalidate(); pick(id); }} />
           )}
           <Field
             ref={field}
@@ -192,7 +246,6 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
             maxLength={1000}
             onChange={(e) => { gate.reset(); close(false); write(e.target.value); }}
           />
-          {help}
           <Button className="primary" type="submit" disabled={busy}>
             I’m stuck
           </Button>
@@ -231,9 +284,10 @@ function useStuck(active: boolean, key: string, persist: (key: string, value: st
         </div>
       )}
     </section>
-    <HelpDoor failure={!!problem || fallbackStep(step?.firstStep)} />
+    {!editing && <HelpDoor failure={!!problem || fallbackStep(step?.firstStep)} />}
     </>
   );
+  return { panel, help: contacts };
 }
 
 export function Coach() {
@@ -285,13 +339,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
       warn(true);
     }
   }
-  const stuck = useStuck(panel === "step", stepKey, persist);
-  const retainedHelp = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    // A short screen scrolls the page to the panel. Keep crisis numbers first.
-    const help = retainedHelp.current;
-    if (panel !== "step" && help && help.getBoundingClientRect().top < 0) help.scrollIntoView({ block: "start" });
-  }, [panel]);
+  const { panel: stuck, help: stepWarning } = useStuck(panel === "step", stepKey, persist);
   const memory = useNowledge();
   const show = useCallback((name: string) => {
     navigate(current => {
@@ -582,21 +630,13 @@ function Conversation({ storageKey }: { storageKey: string }) {
       )}
     </div>
   );
-  const stepHelp = panel !== "step" && stuck && (
-    <div ref={retainedHelp} style={{
-      position: "sticky", top: 0, zIndex: 2, flexShrink: 0,
-      maxHeight: "40dvh", overflowY: "auto", background: "var(--tp-paper)",
-    }}>
-      {stuck}
-    </div>
-  );
   return (
     <>
     <Companion storageKey={storageKey} options={() => show("options")}
       append={(words) => updateDraft(text + (text && !/\s$/.test(text) ? " " : "") + words, "edited")} />
     <UniversalChat
       embedded
-      coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp }}
+      coach={{ storageKey, mock, text, write: updateDraft, panel, show, showMessages, toggle, tools, starters, storageError, actionSaved, stepHelp: stepWarning }}
       cards={(state) => <Cards {...state} />}
     />
     </>

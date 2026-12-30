@@ -17,6 +17,48 @@ import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
+// Reserve space for both phone targets independently of the scrollable controls.
+// A phone keyboard can pan and shrink only the visual viewport.
+function Contacts({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const contacts = ref.current!;
+    const space = contacts.parentElement!;
+    const pane = space.closest<HTMLElement>(".content, .side-coach");
+    const view = window.visualViewport;
+    function fit() {
+      const bounds = pane?.getBoundingClientRect();
+      const start = view?.offsetTop ?? 0;
+      const end = Math.min(start + (view?.height ?? innerHeight), bounds?.bottom ?? innerHeight);
+      const top = space.getBoundingClientRect().top;
+      space.style.paddingTop = Math.max(0, start - top) + "px";
+      const padding = pane ? parseFloat(getComputedStyle(pane).paddingBottom) : 0;
+      space.style.height = Math.max(0, end - top - padding) + "px";
+      const line = contacts.querySelector('a[href^="tel:"]')?.closest("p");
+      contacts.style.setProperty("--phone-height", Math.ceil(line?.getBoundingClientRect().height ?? 0) + "px");
+    }
+    if (pane) pane.scrollTop = 0;
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(contacts.firstElementChild!);
+    if (pane) observer.observe(pane);
+    view?.addEventListener("resize", fit);
+    view?.addEventListener("scroll", fit);
+    return () => {
+      observer.disconnect();
+      view?.removeEventListener("resize", fit);
+      view?.removeEventListener("scroll", fit);
+      space.style.removeProperty("padding-top");
+      space.style.removeProperty("height");
+    };
+  }, []);
+  return (
+    <div ref={ref} className="coach-contacts">
+      <div>{children}</div>
+    </div>
+  );
+}
+
 export function VoiceUnavailable() {
   return <output>Voice is unavailable. You can still type.</output>;
 }
@@ -76,6 +118,7 @@ export function CoachThread({
 }) {
   const { panel, show, toggle, mock, tools, starters } = coach;
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const contacts = !props.help && (inlineHelp || coach.stepHelp);
   const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
   const editor = useRangeEditor(input, value => {
     setConflict(false);
@@ -122,10 +165,8 @@ export function CoachThread({
     if (!el) return;
     if (panel) {
       el.scrollTop = 0;
-      if (getComputedStyle(el).overflowY === "visible") el.scrollIntoView({ block: "start" });
-      // Returning from Add can put the crisis numbers behind the composer.
-      if (panel === "step")
-        el.querySelector('.coach-stuck [role="alert"] a[href^="tel:"]')?.scrollIntoView({ block: "center" });
+      if (el.parentElement?.classList.contains("coach-controls")) el.parentElement.scrollTop = 0;
+      else if (getComputedStyle(el).overflowY === "visible") el.scrollIntoView({ block: "start" });
       if (panel === "history") following.current = true;
     } else setUnread(false);
   }, [panel]);
@@ -234,12 +275,14 @@ export function CoachThread({
   return (
     <>
     {props.help && <div className="coach-space">{props.help}</div>}
-    <div hidden={!!props.help} className="coach-space" data-component="UniversalChat">
+    <div hidden={!!props.help} className="coach-space" data-component="UniversalChat"
+      style={contacts ? { flex: "none", minHeight: 0 } : undefined}>
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement && `Coach: ${announcement}`}
       </span>
       {/* Keep the size container stable inside the workspace fieldset. */}
-      {!props.help && !inlineHelp && coach.stepHelp}
+      {contacts && <Contacts>{contacts}</Contacts>}
+      <div className={contacts ? "coach-controls" : undefined} style={contacts ? undefined : { display: "contents" }}>
       <div className="coach-head">
         {conflict && <output className="coach-draft-warning">Finish your current draft first.</output>}
         <h1>Coach</h1>
@@ -276,6 +319,7 @@ export function CoachThread({
       </div>
       <div
         className="coach-scroll"
+        style={contacts && panel === "add" ? { flexShrink: 0 } : undefined}
         data-component="UniversalThread"
         ref={thread}
         onScroll={(e) => {
@@ -417,7 +461,6 @@ export function CoachThread({
             }
           }}
         />
-        {inlineHelp}
         <div className="coach-row">
           {!mock && (
             <Input
@@ -476,6 +519,7 @@ export function CoachThread({
           {!off && empty && pressed > 0 && <small key={pressed} role="alert">Write a message first.</small>}
         </div>
       </form>
+      </div>
     </div>
     </>
   );
