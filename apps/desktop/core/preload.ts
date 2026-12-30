@@ -106,20 +106,55 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     });
   });
 } else if (process.isMainFrame) {
+  // Keep only field references in this document. A submit or a request
+  // completing does not mean that the user's current edit was saved.
+  const edits = new Set<HTMLElement>();
+  let dirty = false;
+  let guarded: HTMLElement | undefined;
+  function report() {
+    const pending = edits.size > 0;
+    if (dirty === pending) return;
+    dirty = pending;
+    void ipcRenderer.invoke("tempo:dirty", dirty);
+  }
+  function checkEdits() {
+    if (!edits.size) return;
+    // Journal can keep the saved text. Only trust a guard we saw for
+    // this edit being released, never the mere absence of a guard.
+    if (location.pathname === "/journal") {
+      const blocked = !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      if (blocked) {
+        if (edits.size === 1) guarded = edits.values().next().value;
+        return;
+      }
+      if (guarded?.isConnected) edits.delete(guarded);
+      guarded = undefined;
+    }
+    for (const field of edits) {
+      if (!field.isConnected) continue;
+      if (("value" in field && field.value === "") ||
+          (field.isContentEditable && field.textContent === "")) edits.delete(field);
+    }
+    if (!edits.size) guarded = undefined;
+    report();
+  }
+  window.addEventListener("input", (event) => {
+    if (!event.isTrusted || !event.target) return;
+    guarded = undefined;
+    edits.add(event.target as HTMLElement);
+    report();
+    checkEdits();
+  }, true);
+  // Controlled fields can be cleared without an input event.
+  window.addEventListener("blur", checkEdits, true);
+  window.addEventListener("submit", () => queueMicrotask(checkEdits), true);
+  setInterval(checkEdits, 250);
   ipcRenderer.on("tempo:signed-out", () => {
     sessionStorage.clear();
+    edits.clear();
+    guarded = undefined;
+    report();
   });
-  let dirty = false;
-  window.addEventListener(
-    "input",
-    (event) => {
-      if (event.isTrusted && !dirty) {
-        dirty = true;
-        void ipcRenderer.invoke("tempo:dirty");
-      }
-    },
-    true
-  );
   let banner: HTMLElement | undefined;
   ipcRenderer.on("tempo:connection", (_, offline: boolean) => {
     if (!offline) {

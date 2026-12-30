@@ -12,6 +12,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 class Field extends EventEmitter {
   value = "";
+  isConnected = true;
   disabled = true;
   hidden = false;
   addEventListener = this.on;
@@ -24,7 +25,11 @@ function launch(path: string, memory = new Map<string, string>(), inbox = items,
   let requests = 0;
   const location = { protocol: path === "capture" ? "tempo-shell:" : "https:", hostname: path,
     pathname: path, replace: (url: string) => navigation.push(url), assign: (url: string) => navigation.push(url) };
-  const window = new Field();
+  let veto = false;
+  const window = Object.assign(new Field(), {
+    dispatchEvent: () => !veto,
+  });
+  const timers: (() => void)[] = [];
   const fields = new Map<string, Field>();
   const field = (name: string) => {
     if (!fields.has(name)) fields.set(name, new Field());
@@ -54,7 +59,7 @@ function launch(path: string, memory = new Map<string, string>(), inbox = items,
   const navigation: string[] = [];
   runInNewContext(code, {
     process: { isMainFrame: true, argv: [] }, contextBridge: { exposeInMainWorld() {} },
-    ipcRenderer: ipc, window, AbortSignal, setInterval() {},
+    ipcRenderer: ipc, window, AbortSignal, Event, queueMicrotask, setInterval(fn: () => void) { timers.push(fn); },
     setTimeout(fn: () => void) { timeout = fn; }, clearTimeout() { timeout = () => {}; },
     sessionStorage: { getItem: memory.get.bind(memory), setItem: memory.set.bind(memory),
       removeItem: memory.delete.bind(memory), clear: memory.clear.bind(memory) },
@@ -73,7 +78,8 @@ function launch(path: string, memory = new Map<string, string>(), inbox = items,
     },
   });
   window.emit("DOMContentLoaded");
-  return { field, ipc, calls, opened, navigation, rows, location, requests: () => requests, changed: () => changed(), expire: () => timeout() };
+  return { window, tick: () => timers.forEach(fn => { fn(); }), guard: (value: boolean) => { veto = value; },
+    field, ipc, calls, opened, navigation, rows, location, requests: () => requests, changed: () => changed(), expire: () => timeout() };
 }
 
 test("sign-in clears a live editor and a late reply cannot bring back its text", async () => {
@@ -177,4 +183,65 @@ test("no delayed jump after typing a new memory, even when task rows arrive late
   expect(page.opened).toEqual([]);
   expect(page.navigation).toEqual([]);
   expect(page.field("memory").value).toBe("new words");
+});
+
+for (const path of ["/tasks", "/coach", "/journal"]) {
+  test(`${path} tracks unsaved words, clearing and a completed save`, async () => {
+    const page = launch(path);
+    const field = page.field("editor");
+    const mark = () => page.calls.filter(([name]) => name === "tempo:dirty").at(-1);
+    const type = (value: string) => {
+      page.window.emit("beforeinput", { isTrusted: true, target: field });
+      field.value = value;
+      page.window.emit("input", { isTrusted: true, target: field });
+    };
+    type("first");
+    expect(mark()).toEqual(["tempo:dirty", true]);
+    type("");
+    expect(mark()).toEqual(["tempo:dirty", false]);
+    type("second");
+    page.window.emit("submit", {});
+    page.guard(path === "/journal");
+    page.tick();
+    await settle();
+    expect(mark()).toEqual(["tempo:dirty", true]);
+    // Quick add and Coach clear programmatically. Journal keeps the saved
+    // text and releases its beforeunload guard.
+    if (path === "/journal") page.guard(false);
+    else field.value = "";
+    page.tick();
+    await settle();
+    expect(mark()).toEqual(["tempo:dirty", false]);
+    type("next edit");
+    expect(mark()).toEqual(["tempo:dirty", true]);
+  });
+}
+
+test("clearing one field cannot clear a different or detached edit", () => {
+  const page = launch("/journal");
+  for (const name of ["first", "second"]) {
+    const target = page.field(name);
+    target.value = name;
+    page.window.emit("input", { isTrusted: true, target });
+  }
+  page.field("first").isConnected = false;
+  page.field("first").value = "";
+  page.field("second").value = "";
+  page.tick();
+  expect(page.calls.filter(([name]) => name === "tempo:dirty").at(-1)).toEqual(["tempo:dirty", true]);
+});
+
+test("Journal still asking to stay takes priority over an empty editor", () => {
+  const page = launch("/journal");
+  const field = page.field("body");
+  page.guard(true);
+  field.value = "pending";
+  page.window.emit("input", { isTrusted: true, target: field });
+  page.tick();
+  field.value = "";
+  page.tick();
+  expect(page.calls.filter(([name]) => name === "tempo:dirty").at(-1)).toEqual(["tempo:dirty", true]);
+  page.guard(false);
+  page.tick();
+  expect(page.calls.filter(([name]) => name === "tempo:dirty").at(-1)).toEqual(["tempo:dirty", false]);
 });

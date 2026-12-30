@@ -111,6 +111,14 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let loading: NodeJS.Timeout | undefined;
   let down = false;
   let dirty = false;
+  let captureDirty = false;
+  let accepted: symbol | undefined;
+  function navigate(url: string) {
+    const permission = accepted;
+    return win.loadURL(url).finally(() => {
+      if (accepted === permission) accepted = undefined;
+    });
+  }
   let probing = false;
   let generation = 0;
   const ses = session.defaultSession;
@@ -176,7 +184,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       target = url;
       timeout();
     }
-    void win.loadURL(url).catch(() => {
+    void navigate(url).catch(() => {
       if (target === url && allowed(url)) offline();
     });
   }
@@ -249,9 +257,9 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   }
   let asking = false;
   let accountVersion = 0;
-  async function leavePage(proceed: () => void, fromNotice = false) {
+  async function leavePage(proceed: () => void, fromNotice = false, closing = false) {
     if (asking || quitting || win.isDestroyed()) return;
-    if (dirty) {
+    if (dirty || (closing && captureDirty)) {
       const before = accountVersion;
       const page = win.webContents.getURL();
       asking = true;
@@ -265,6 +273,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         if (answer.response !== 1 || quitting || win.isDestroyed()) return;
         if (before !== accountVersion && !fromNotice) return;
         if (before === accountVersion && page !== win.webContents.getURL()) return;
+        if (dirty) accepted = Symbol();
       } catch {
         // A dismissed dialog never grants permission to leave.
         return;
@@ -411,7 +420,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         url.hash = `task-${task}`;
       }
       // A page can veto this navigation. Never queue it for a retry.
-      void win.loadURL(url.href).catch(() => {});
+      void navigate(url.href).catch(() => {});
     }
     const openFromNotice = () => {
       if (openingNotice || asking || quitting || win.isDestroyed()) return;
@@ -440,14 +449,15 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     app.setBadgeCount(Math.max(0, Math.floor(count)));
     return true;
   });
-  ipcMain.handle("tempo:dirty", (event) => {
-    if (from(event, win)) dirty = true;
+  ipcMain.handle("tempo:dirty", (event, value) => {
+    if (!from(event, win)) return;
+    dirty = value !== false;
+    if (dirty) accepted = undefined;
   });
   ipcMain.handle("tempo:edit", (event, text, version) => {
     if (!from(event, capture, "capture") || typeof text !== "string") return false;
-    return typeof version === "number" && notes.persist(text, version)
-      ? "Draft saved on this device."
-      : "Could not save. Keep this window open.";
+    captureDirty = !(typeof version === "number" && notes.persist(text, version));
+    return captureDirty ? "Could not save. Keep this window open." : "Draft saved on this device.";
   });
   let error = "";
   ipcMain.handle("tempo:local", (event, action, value, version) => {
@@ -555,11 +565,12 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     if (main && allowed(url)) target = resumeAddress(url);
   });
   web.on("did-navigate", (_, url, status) => {
+    accepted = undefined;
     if (!allowed(url)) return;
     target = resumeAddress(url);
     down = false;
     dirty = false;
-    if (status >= 400) offline();
+    if (status >= 500) offline();
   });
   web.on("did-finish-load", () => {
     clearTimeout(loading);
@@ -623,16 +634,25 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   win.on("blur", tellAway);
   win.on("minimize", tellAway);
   win.on("hide", tellAway);
+  function checkCancellation(event: { preventDefault(): void }) {
+    const permission = accepted;
+    queueMicrotask(() => {
+      if ("defaultPrevented" in event && event.defaultPrevented && permission === accepted) {
+        accepted = undefined;
+        quitting = false;
+      }
+    });
+  }
   win.on("close", (event) => {
     persist();
     if (!quitting) {
       event.preventDefault();
       win.hide();
-    }
+    } else checkCancellation(event);
   });
   let confirmedQuit = false;
   app.on("before-quit", (event) => {
-    if (dirty && !confirmedQuit && !win.isDestroyed()) {
+    if ((dirty || captureDirty) && !confirmedQuit && !win.isDestroyed()) {
       event.preventDefault();
       void leavePage(() => {
         confirmedQuit = true;
@@ -641,16 +661,22 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
         } finally {
           confirmedQuit = false;
         }
-      });
+      }, false, true);
       return;
     }
     quitting = true;
+    checkCancellation(event);
     // Another listener can cancel before-quit or close without an unload event.
     setImmediate(() => {
       if (!win.isDestroyed()) quitting = false;
     });
   });
-  web.on("will-prevent-unload", () => {
+  web.on("will-prevent-unload", (event) => {
+    // In Electron, preventing this event permits the requested unload.
+    if (accepted) {
+      accepted = undefined;
+      event.preventDefault();
+    }
     quitting = false;
   });
   app.on("window-all-closed", () => {
