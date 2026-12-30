@@ -156,13 +156,17 @@ export async function refreshRepeats(uid: string) {
 }
 
 type Tick = (row: Row<"tasks">) => Promise<void>;
+// Board moves have their own versioned writer for ordinary tasks.
+export type RepeatTick = Tick & {
+  project: (row: Row<"tasks">, ordinary: () => Promise<void>) => Promise<void>;
+};
 export type RepeatClient = Backend & {
   wrapTick(
     uid: string,
     tick: Tick,
     remember: (item: import("../../insforge/flow/operations").Undo) => void,
     windowMs: number
-  ): Tick;
+  ): RepeatTick;
 };
 
 export function withRepeats(
@@ -174,10 +178,10 @@ export function withRepeats(
     ...client,
     wrapTick(uid, tick, remember, windowMs) {
       const send = store(uid);
-      return async (row) => {
-        if (row.status === "done") return tick(row);
+      const project: RepeatTick["project"] = async (row, ordinary) => {
+        if (row.status === "done") return ordinary();
         const before = (await send({ op: "list" })).find((t) => t.id === row._id);
-        if (!before?.series) return tick(row);
+        if (!before?.series) return ordinary();
         if (before.version !== row.updatedAt) fail("stale");
         // Advance in one version-checked write. Undo uses the returned
         // version, so it cannot overwrite a later edit on another device.
@@ -186,18 +190,22 @@ export function withRepeats(
             return await send({ op: "save", task });
           } catch (error) {
             if (error instanceof Error && error.message === "409") fail("stale");
+            // A lost response may mean the write committed. Reload before
+            // offering another tick, and never guess a version for Undo.
+            if (error instanceof TypeError || error instanceof SyntaxError) fail("unconfirmed");
             throw error;
           }
         };
         const rows = await save(nextTask(before, Date.now(), true));
         const saved = rows.find((t) => t.id === before.id);
-        if (!saved) fail("unconfirmed");
+        if (!saved || saved.version <= before.version) fail("unconfirmed");
         remember({
           id: before.id,
           expiresAt: Date.now() + windowMs,
           restore: () => save({ ...before, version: saved.version }),
         });
       };
+      return Object.assign((row: Row<"tasks">) => project(row, () => tick(row)), { project });
     },
     async list(uid, key) {
       if (key === "tasks") await refresh(uid);

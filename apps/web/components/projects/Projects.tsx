@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { RepeatTick } from "@/lib/parts/repeat/tasks";
 import type { Row } from "@/lib/insforge/flow/contract";
 import { emptyPage } from "@/lib/insforge/flow/markdown";
 import { shift } from "@/lib/insforge/flow/dates";
@@ -169,6 +170,17 @@ function ProjectTile({
   );
 }
 
+export function saveProjectMove(
+  task: Task,
+  column: Column,
+  tick: ((row: Task) => Promise<void>) | RepeatTick,
+  ordinary: () => Promise<void>
+) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_REPEAT === "1" && column === "done" && "project" in tick)
+    return tick.project(task, ordinary);
+  return ordinary();
+}
+
 function OneProject({
   project,
   tasks,
@@ -180,7 +192,7 @@ function OneProject({
   hold: ReturnType<typeof useProjectState>;
   start?: ViewName;
 }) {
-  const { run, setFocus, go, focus, day, cal } = useFlow();
+  const { run, tick, setFocus, go, focus, day, cal } = useFlow();
   const [view, setView] = useState<ViewName>(() => start ?? readView(project._id));
   const [note, setNote] = useState("");
   const [stuck, setStuck] = useState("");
@@ -220,7 +232,9 @@ function OneProject({
             : { status: "todo" as const, waitingFor: null };
     run(async () => {
       try {
-        await saveTask(hold.live, task._id, versionOf(task), patch);
+        await saveProjectMove(task, column, tick, async () => {
+          await saveTask(hold.live, task._id, versionOf(task), patch);
+        });
         await hold.reload();
       } catch (error) {
         const stale = error && typeof error === "object" && "code" in error && error.code === "stale";
