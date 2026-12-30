@@ -8,12 +8,14 @@ export function codeDigits(value: string) {
 
 export function CodeField({
   code,
+  autoComplete = "one-time-code",
   setCode,
   busy,
   error,
   onIncomplete,
 }: {
   code: string;
+  autoComplete?: "one-time-code" | "off";
   setCode: (code: string) => void;
   busy: boolean;
   error: boolean;
@@ -26,7 +28,7 @@ export function CodeField({
         id="otp-code"
         type="text"
         inputMode="numeric"
-        autoComplete="one-time-code"
+        autoComplete={autoComplete}
         dir="ltr"
         pattern="[0-9]{6}"
         required

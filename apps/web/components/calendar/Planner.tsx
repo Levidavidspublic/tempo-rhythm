@@ -14,7 +14,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Button, Empty, Field, Sheet, To, useFlow, value } from "../flow/ui";
-import { Drafts } from "../flow/Pages";
+import { Drafts, type SessionDrafts } from "../flow/Pages";
 import { callToday } from "../flow/Plan";
 import { calendar, iso, minutes, shift, validDay } from "@/lib/insforge/flow/dates";
 import { fail, reason, uuid, type Row } from "@/lib/insforge/flow/contract";
@@ -33,6 +33,7 @@ import {
   type Mode,
   type Range,
 } from "@/lib/calendar/schedule";
+import { overlapHint } from "@/lib/calendar/overlap";
 import { Timeline } from "./Timeline";
 import { useDrag } from "./useDrag";
 import {
@@ -56,6 +57,7 @@ function asEvent(item?: Item): EventRow | undefined {
   return { ...item, _id: item.id, updatedAt: item.version };
 }
 export type EventProps = {
+  items: Item[];
   day: string;
   event: EventRow | null;
   scope: string;
@@ -138,6 +140,28 @@ type Draft = {
 const phoneQuery = "(max-width: 760px)";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(phoneQuery).matches;
 
+// A removed event has no active editor. Keep its words out of the sign-out
+// warning once a device copy exists, without overwriting another removed edit.
+const removedKey = (uid: string, day: string) => "tempo:removed-event:" + uid + ":" + day + ":";
+function recoveredEvent(uid: string, day: string) {
+  const prefix = removedKey(uid, day);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const edit: ReturnType<SessionDrafts["pages"]["get"]> = JSON.parse(raw);
+      if (edit?.fields?.start === day && typeof edit.title === "string" &&
+          typeof edit.base?.title === "string" && typeof edit.inline === "string" &&
+          typeof edit.body === "string" && typeof edit.base.body === "string" &&
+          Object.values(edit.fields).every(value => typeof value === "string")) {
+        return { key, raw, edit };
+      }
+    }
+  } catch { /* Storage is optional. The active tab can still hold drafts. */ }
+}
+
 export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps> }) {
   const { uid, day: today, id, cal, prefs, client, mock, rows, go } = useFlow();
   const [phone, resize] = useState(isPhone);
@@ -163,11 +187,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     const scope = "event:" + (row?._id ?? day);
     const key = "form:" + scope;
     if (!row && drafts) {
-      // Keep each removed edit in tab storage until New can take it over.
+      // Prefer active edits and older tab-only copies before device recovery.
       const removed = [...drafts.pages].find(
         ([name, edit]) => name.startsWith("removed:event:") && edit.fields?.start === day
       );
-      const saved = drafts.pages.get(key) ?? removed?.[1];
+      const recovery = !mock && !removed && !drafts.pages.has(key) ? recoveredEvent(uid, day) : undefined;
+      const saved = drafts.pages.get(key) ?? removed?.[1] ?? recovery?.edit;
       if (saved) {
         try {
           row =
@@ -177,10 +202,17 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
           return;
         }
         if (!current()) return;
-        if (removed && !drafts.pages.has(key) && drafts.pages.get(removed[0]) === saved) {
-          drafts.pages.delete(removed[0]);
+        if (!drafts.pages.has(key) && (recovery || (removed && drafts.pages.get(removed[0]) === saved))) {
+          if (removed) drafts.pages.delete(removed[0]);
           drafts.pages.set(key, saved);
           drafts.flush();
+          if (recovery) {
+            try {
+              const tab = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1") ?? "null");
+              if (tab?.owner === uid && JSON.stringify(new Map(JSON.parse(tab.data).pages).get(key)) === recovery.raw &&
+                  localStorage.getItem(recovery.key) === recovery.raw) localStorage.removeItem(recovery.key);
+            } catch { /* Keep the device copy if the handoff was not confirmed. */ }
+          }
         }
       }
     }
@@ -189,6 +221,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
   const [creating, create] = useState(false);
   const [picker, pick] = useState(false);
   const [summary, summarize] = useState("");
+  const [timing, setTiming] = useState<{ at: number; length: number }>();
   const [undo, offer] = useState<{ restore: () => void }>();
   useEffect(() => {
     if (!undo) return;
@@ -259,8 +292,16 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       const isNew = validDay(scope);
       const row = rows.calendar_events.find((r) => r._id === (isNew ? saved.inline : scope));
       if (!isNew && !row) {
-        if (saved.fields?.start && saved.title.trim())
-          drafts.pages.set("removed:event:" + scope, saved);
+        if (saved.fields?.start && saved.title.trim()) {
+          let kept = false;
+          if (!mock) {
+            try {
+              localStorage.setItem(removedKey(uid, saved.fields.start) + uuid(), JSON.stringify(saved));
+              kept = true;
+            } catch { /* Fall back to the original tab draft and exit warning. */ }
+          }
+          if (!kept) drafts.pages.set("removed:event:" + scope, saved);
+        }
         drafts.pages.delete(key);
         removed = true;
       } else if (
@@ -289,11 +330,12 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     drafts.flush();
     if (removed) tell("An event was removed. Open New event on its day to recover your words.");
     else if (confirmed) tell("Saved");
-  }, [drafts, rows.calendar_events, rows.time_blocks, tell, timeZone]);
+  }, [drafts, rows.calendar_events, rows.time_blocks, tell, timeZone, mock, uid]);
 
   async function begin(next: Draft) {
     const current = changeEditor();
     summarize("");
+    setTiming(undefined);
     const key = "calendar:" + cal.date(next.at);
     const saved = next.item || next.task ? undefined : drafts?.pages.get(key);
     if (!saved) return edit({ ...next, key });
@@ -709,6 +751,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
     timeZone: "UTC",
   }).format(new Date(day));
   const editingEvent = asEvent(draft?.item);
+  const proposed = timing ?? (draft && !draft.restored ? draft : undefined);
+  const overlap = proposed && draft && overlapHint(cal, data?.items ?? [], draft.item?.id ?? draft.id,
+    proposed.at, proposed.at + proposed.length * minute);
   const emptyList = mode === "List" && !dates.some((date) => entries.get(date)?.length);
   function changeView(next: Mode) {
     setView(next);
@@ -875,6 +920,7 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
       )}
       {event !== undefined && (
         <EventEditor
+          items={data?.items ?? []}
           {...{ message, busy, acknowledge, tell }}
           save={(write, finish) =>
             save(
@@ -944,8 +990,10 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                 }
                 try {
                   const at = cal.at(value(fields, "date"), value(fields, "time"));
-                  summarize(clock.range(at, at + Number(value(fields, "length")) * minute));
+                  setTiming({ at, length: Number(length) });
+                  summarize(clock.range(at, at + Number(length) * minute));
                 } catch {
+                  setTiming(undefined);
                   summarize("Choose a valid time.");
                 }
               }}
@@ -988,6 +1036,9 @@ export function Planner({ EventEditor }: { EventEditor: ComponentType<EventProps
                 max={editingEvent ? undefined : 720}
                 defaultValue={draft.restored?.length ?? draft.length}
               />
+              {proposed && cal.time(proposed.at) === "00:00" &&
+                <p>00:00 is midnight. Did you mean 12:00?</p>}
+              {overlap && <output dir="auto">{overlap}</output>}
               {message && <p role="alert">{message}</p>}
               <Button disabled={busy} type="submit" className="primary">
                 {draft.task ? "Yes, schedule it" : "Save"}

@@ -1244,7 +1244,7 @@ test("Daily note follows Tomorrow and Bring to today, leaving the old deadline v
       await button("Next").click();
     }
     await seen(bank).toBeVisible();
-    await seen(page.locator("label.row").filter({ has: bank })).toContainText("by Thursday 24 December");
+    await seen(page.locator("div.row").filter({ has: bank })).toContainText("by Thursday 24 December");
     for (let i = 0; i < (action === "Tomorrow" ? 4 : 3); i++) await button("Previous").click();
     await seen(page.locator(".period-nav bdi")).toHaveText("2026-12-24");
     await seen(page.getByRole("checkbox", { name: "Old reminder" })).toBeVisible();

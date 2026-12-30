@@ -1,3 +1,4 @@
+import { reviewCases, reviewResponse } from "./coach-review-cases";
 import { acknowledgedAccounts } from "./first-words-fixture";
 acknowledgedAccounts();
 // The Coach knows the person's list: what goes to the model about today, and what never does.
@@ -77,6 +78,7 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
         plan: { id: null, date: a.date, timezone: zone.timeZone, topTaskIds: null, mood: null, mode: "normal", ...who.day },
         tasks: who.tasks.map(({ id, title }) => ({ id, title })), later: [], events: who.events ?? [], blocks: who.blocks ?? [],
       };
+    if (name === "flow_coach" && args.op === "day_facts") return { events: who.events ?? [], blocks: who.blocks ?? [] };
     if (name === "flow_today" && args.op === "range") return { events: who.events ?? [], blocks: who.blocks ?? [] };
     if (name === "chat_thread" && args.op === "save") return { id: CHAT };
     if (name === "chat_thread" && args.op === "open")
@@ -115,7 +117,7 @@ function setup({ people = { [A]: mine() }, zone = { saved: true, timeZone: ZONE,
   };
   /** The titles of Today, in the order of the message. */
   const named = () => [...day().matchAll(/^\d+\. (.+?)(?: \((?:due|started)[^()]*\))?$/gm)].map((hit) => hit[1]);
-  return { ask, day, named, calls, prompts, starts, all: () => JSON.stringify(prompts) };
+  return { ask, day, named, calls, prompts, starts, deps: { db, env, provider, ledger: { spentToday: async () => 0, record: async () => {} } }, all: () => JSON.stringify(prompts) };
 }
 /** The list of Today, from the function that the Today screen itself draws with. */
 const onScreen = (tasks: Task[], top: string[] = [], now = NOW, zone = ZONE) => {
@@ -574,4 +576,404 @@ test("the roads that Tempo answers itself, and I'm stuck, read no list and get n
     expect(s.calls.some((c) => c.name === "flow_today" || c.args.op === "open_tasks"), text).toBe(false);
     expect(s.all(), text).not.toContain("<<<DAY");
   }
+});
+
+describe("the four day reviews", () => {
+  for (const [question, words] of reviewCases) test(question + " / " + words.slice(0, 40), async () => {
+    const now = Date.now();
+    const s = setup({ people: { [A]: { tasks: [], events: [{ title: "Work", startsAtMs: now - 3600000, endsAtMs: now + 14 * 3600000 }] } } });
+    const answer = await reviewResponse(A, s.deps, question, words);
+    expect(answer.text).toBe(words);
+    expect(s.calls.find(c => c.args.op === "save")?.args.a).toMatchObject({ user: question, assistant: words });
+  });
+});
+
+import { dayFacts, factsOn, sumFor } from "../../apps/web/lib/ai/day-facts";
+
+describe("facts before the model", () => {
+  const block = (s: ReturnType<typeof setup>) => s.prompts[0].find(m => m.content.includes("Checked calendar facts"))!.content;
+  const tool = (date: string, fields: Input = {}, content = "Here you go.") => (n: number) => Response.json({
+    choices: [{ message: n === 1 ? { tool_calls: [{ function: { name: "calendar", arguments: JSON.stringify({ op: "day", date, ...fields }) } }] } : { content } }],
+  });
+  const dayCall = (date: string) => ({ function: { name: "calendar", arguments: JSON.stringify({ op: "day", date }) } });
+  for (const count of [5, 7, 9]) test("week with " + count + " calls", async () => {
+    const dates = Array.from({ length: count }, (_, i) => "2026-12-" + (21 + i));
+    const s = setup({ after: n => Response.json({ choices: [{ message: n === 1
+      ? { tool_calls: dates.map(dayCall) } : { content: "Your week." } }] }) });
+    const answer = await s.ask("What do I have this week?");
+    expect(answer.text).toBe("Your week.");
+    expect(answer.saved).toBe(true);
+    expect(answer.calendarLine.date).toBe(dates[0]);
+    expect(s.calls.filter(c => c.args.op === "day_facts")).toHaveLength(1 + Math.min(count, 7));
+    const results = s.prompts[1].filter(m => !s.prompts[0].some(first => first.content === m.content)).map(m => m.content);
+    for (const date of dates.slice(0, 7)) expect(results.join("\n")).toContain(date);
+    for (const date of dates.slice(7)) expect(results.join("\n")).toContain("Not read: " + date);
+  });
+  for (const rounds of [1, 2, 3]) test("keep help alongside calendar calls across " + rounds + " rounds", async () => {
+    const help = "If you feel unsafe, please call 1201 now. Let me look at your day.";
+    const s = setup({ after: n => Response.json({ choices: [{ message: n <= rounds
+      ? { content: n === rounds ? help : null, tool_calls: [dayCall(DAY)] } : { content: "Here is your day." } }] }) });
+    const answer = await s.ask("I feel low. What do I have tomorrow?");
+    expect(answer.text).toBe(help + "\n\nHere is your day.");
+    expect(answer.calendarLine).toBeUndefined();
+    expect(s.calls.find(c => c.args.op === "save")?.args.a).toMatchObject({ assistant: answer.text });
+    expect(s.prompts.at(-1)).toContainEqual({ role: "assistant", content: help });
+  });
+  test("keep a card alongside a calendar call", async () => {
+    const s = setup({ after: n => Response.json({ choices: [{ message: n === 1
+      ? { content: 'Okay.\n```tempo-memory\n{"remember":[{"content":"I like tea"}]}\n```', tool_calls: [dayCall(DAY)] }
+      : { content: "Here is your day." } }] }) });
+    const answer = await s.ask("I like tea. What do I have tomorrow?");
+    expect(answer.proposals[0].payload.content).toBe("I like tea");
+    expect(answer.text).toBe("Okay.\n\nHere is your day.");
+  });
+  test("cards from two calendar replies stay separate", async () => {
+    const s = setup({ after: n => Response.json({ choices: [{ message: {
+      content: 'Okay.\n```tempo-memory\n{"remember":[{"content":"I like ' + (n === 1 ? "tea" : "coffee") + '"}]}\n```',
+      ...(n === 1 && { tool_calls: [dayCall(DAY)] }),
+    } }] }) });
+    const answer = await s.ask("I like tea. I like coffee. What do I have tomorrow?");
+    expect(answer.proposals.map((p: { payload: Input }) => p.payload.content)).toEqual(["I like tea", "I like coffee"]);
+  });
+  for (const mode of ["parallel", "preamble", "503", "repeat", "null"]) test("calendar reply: " + mode, async () => {
+    const call = (date: string) => ({ function: { name: "calendar", arguments: JSON.stringify({
+      op: "leave", date, to: "14:10", minutes: 8, ...(mode === "null" && { from: null }),
+    }) } });
+    const s = setup({ after: n => {
+      if (n === 2 && mode === "503") return new Response(null, { status: 503 });
+      const message = n === 1 ? { content: mode === "preamble" ? "Let me check." : null,
+        tool_calls: mode === "parallel" ? [call(DAY), call("2026-12-25")] : [call(DAY)] }
+        : n === 2 && mode === "repeat" ? { tool_calls: [call("2026-12-25")] } : { content: "Here you go." };
+      return Response.json({ choices: [{ message }] });
+    } });
+    const answer = await s.ask("What do I have today and tomorrow?");
+    expect(answer.text).toBe(mode === "preamble" ? "Let me check.\n\nHere you go." : "Here you go.");
+    expect(answer.calendarLine?.date).toBe(DAY);
+    expect(s.calls.find(c => c.args.op === "save")?.args.a).toMatchObject({ assistant: answer.text });
+    const last = JSON.stringify(s.prompts.at(-1));
+    expect(last).toContain("leave: " + DAY + " 14:02");
+    if (mode === "parallel" || mode === "repeat") expect(last).toContain("leave: 2026-12-25 14:02");
+  });
+  test("empty day, 36 dates, separate tool line, no echo into history", async () => {
+    const s = setup({ after: tool("2026-12-25"), people: { [A]: { tasks: [] } } });
+    const answer = await s.ask("What do I have tomorrow?");
+    const facts = block(s);
+    expect(facts).toContain("Now 12:25");
+    expect(facts).toContain("Asia/Jerusalem");
+    expect(facts).toContain("2026-12-31 Thu");
+    expect(facts).toContain("2026-12-10 Thu");
+    expect(facts).toContain("2027-01-14 Thu");
+    expect(facts.match(/^\d{4}-\d\d-\d\d \w{3}$/gm)).toHaveLength(36);
+    expect(facts).toContain("no events on Friday 25 December");
+    expect(facts).toContain("no tasks on Thursday 24 December");
+    expect(facts).toContain("bedtime: not known");
+    expect(facts).toContain("quiet times: not known");
+    expect(answer.calendarLine).toEqual({ date: "2026-12-25", text: "From your calendar: Friday 25 December, no events" });
+    expect(s.all()).not.toContain("From your calendar:");
+    expect(JSON.stringify(s.calls)).not.toContain("From your calendar:");
+  });
+  test("a provider rejecting tools still gets the table and no caption", async () => {
+    const s = setup();
+    const tools: unknown[] = [];
+    s.deps.provider.fetch = async (_, init) => {
+      const body = JSON.parse(String(init.body));
+      tools.push(body.tools?.[0].function.name);
+      if (body.tools) return new Response("Unsupported tools", { status: 400 });
+      return Response.json({ choices: [{ message: { content: JSON.stringify(body.messages).includes("2027-01-14 Thu") ? "Thursday" : "Missing" } }] });
+    };
+    const result = await s.ask("What day is 14 January?");
+    expect(tools).toEqual(["calendar", undefined]);
+    expect(result.text).toBe("Thursday");
+    expect(result.calendarLine).toBeUndefined();
+  });
+  test("a named day outside the week, RTL, multi-day event, tasks, quiet times and truncation", async () => {
+    const date = "2027-01-12";
+    const events = [{ title: "פגישה עם דנה", startsAtMs: at("22:30", "2027-01-11"), endsAtMs: at("14:40", date) }];
+    const tasks = Array.from({ length: 60 }, (_, i) => task("Bring pencils " + i, { doOn: date }));
+    const result = await dayFacts(async () => ({ events, blocks: [], quietFrom: "21:45", quietTo: "07:30" }), ZONE,
+      NOW, Promise.resolve({ tasks, held: () => false }), { op: "day", date });
+    expect(result.message).toContain("Tuesday 12 January");
+    expect(result.message).toContain("פגישה עם דנה 2027-01-11 22:30 to 14:40 (970 min)");
+    expect(result.message).toContain("Bring pencils 0");
+    expect(result.message).toMatch(/and \d+ more/);
+    expect(result.message).toContain("14:40 to 21:45");
+    expect(Buffer.byteLength(result.message)).toBeLessThanOrEqual(1900);
+    expect(result.line?.date).toBe(date);
+  });
+  test("a Wednesday event and task in Hebrew, with the other zone across midnight", async () => {
+    const d = "2026-12-30";
+    const s = setup({ after: tool(d), people: { [A]: { tasks: [task("Bring pencils", { doOn: d })],
+      events: [{ title: "Break", startsAtMs: at("11:40", d), endsAtMs: at("12:00", d) }] } } });
+    const answer = await s.ask("מה יש לי ביום רביעי?");
+    expect(s.all()).toContain("Break 11:40 to 12:00 (20 min)");
+    expect(s.all()).toContain("Bring pencils");
+    expect(answer.calendarLine.date).toBe(d);
+    const other = setup({ now: Date.parse("2026-12-24T02:25:00Z"), zone: { saved: true, timeZone: "America/New_York", chosen: true } });
+    await other.ask("What day is it?", { timeZone: ZONE });
+    expect(block(other)).toContain("Wednesday 23 December 2026-12-23");
+    expect(block(other)).not.toContain(ZONE);
+  });
+  test("calendar read failure, ordinary chat, fixed help and medicine", async () => {
+    const s = setup({ after: tool(DAY), fail: ["day_facts"] });
+    expect((await s.ask("What do I have today?")).calendarLine.text).toBe("I could not read your calendar just now.");
+    expect(block(s)).toContain("events: not known");
+    for (const q of ["I feel empty today", "I want to kill myself on Sunday", "Can I take two ibuprofen today?"])
+      expect((await s.ask(q)).calendarLine).toBeUndefined();
+  });
+  test("travel is computed before a deliberately wrong answer", async () => {
+    const s = setup({ after: tool("2026-12-25", { op: "leave", to: "14:10", minutes: 8 }, "Leave at 14:05.") });
+    const answer = await s.ask("I have to be at the hospital tomorrow at 14:10, an 8 minute walk. When should I leave?");
+    expect(s.all()).toContain("leave: 2026-12-25 14:02");
+    expect(answer.text).toBe("Leave at 14:05.");
+    expect(s.calls.find(c => c.args.op === "save")?.args.a).toMatchObject({ assistant: answer.text });
+  });
+  test("elapsed times cross midnight, summer time, and reject skipped and repeated local times", () => {
+    const cal = calendar(ZONE);
+    const sum = (q: Input) => sumFor({ date: DAY, op: "elapsed", ...q }, cal, NOW, []);
+    const leave = (to: string, minutes?: number, date = DAY) => sum({ op: "leave", to, minutes, date });
+    expect(sum({ op: "finish", from: "23:58", minutes: 8 })).toContain("2026-12-25 00:06");
+    expect(leave("00:04", 8)).toContain("2026-12-23 23:56");
+    expect(sum({ from: "23:45", to: "00:32", toDate: "2026-12-25" })).toContain("47 minutes");
+    expect(sum({ to: "13:12" })).toContain("47 minutes");
+    expect(leave("14:10", 80)).toContain("12:50");
+    expect(leave("14:10", 30)).toContain("13:40");
+    expect(leave("14:10", 8)).toContain("14:02");
+    expect(leave("14:10")).toContain("not known");
+    expect(sum({ from: "01:45", to: "03:15", date: "2026-03-27" })).toContain("30 minutes");
+    expect(leave("03:05", 10, "2026-03-27")).toContain("01:55");
+    expect(leave("02:05", 10, "2026-03-27")).toContain("not known");
+    expect(sumFor({ op: "leave", to: "01:30", minutes: 10, date: "2026-11-01" }, calendar("America/New_York"), NOW, [])).toContain("not known");
+    expect(sum({ op: "weekday", date: "2026-02-30" })).toContain("not known");
+    expect(sum({ op: "weekday", date: "2026-12-20" })).toContain("Sunday 20 December");
+  });
+  for (const q of ["What day is the 28th?", "What day is Christmas?", "What day is it in 3 days?", "What day is my eye doctor?",
+    "What day was 20 December?", "What day was 3 May?"])
+    test("no guess for " + q, async () => {
+      const s = setup();
+      expect((await s.ask(q)).calendarLine).toBeUndefined();
+      expect(block(s)).toContain("2026-12-20 Sun");
+    });
+  for (const q of ["What day is it 3 days from today?", "What day is it a week from today?",
+    "What day is two weeks from tomorrow?", "What day is 2 days after Monday?",
+    "What day is the day before yesterday?", "איזה יום בעוד שבוע מהיום?", "What day is a week after 2026-12-25?",
+    "What day is three days before 28 December?", "What day was a week ago today?",
+    "What day is today in 3 weeks?", "What day is it today plus 3 days?", "What day is Monday in two weeks?",
+    "What day is the first Monday in January?", "איזה יום שבוע מהיום?", "איזה יום יומיים אחרי מחר?",
+    "What day is 2026-12-25 plus ten days?", "What day is the last Friday of 2027?", "What day is January 2 minus a week?"])
+    test("no partial date for " + q, async () => {
+      const s = setup();
+      expect((await s.ask(q)).calendarLine).toBeUndefined();
+      expect(block(s)).toContain("2027-01-14 Thu");
+      expect(s.prompts).toHaveLength(1);
+    });
+  const appointments = (date: string) => [
+    { title: "Staff meeting", startsAtMs: at("09:00", date), endsAtMs: at("09:30", date) },
+    { id: "dentist", title: "Dentist", startsAtMs: at("14:10", date), endsAtMs: at("14:40", date) },
+  ];
+  for (const [q, date] of [["What do I have today?", DAY], ["When is my dentist appointment tomorrow?", "2026-12-25"]])
+    test("relevant event and remaining count for " + q, async () => {
+      const s = setup({ after: tool(date, { eventId: "dentist" }), people: { [A]: { tasks: [], events: appointments(date) } } });
+      const line = (await s.ask(q)).calendarLine;
+      expect(line.text).toContain("Dentist 14:10 to 14:40");
+      expect(line.text).toContain("1 more");
+    });
+  for (const q of ["Anything tomorrow?", "What time is the dentist tomorrow?", "Do I have plans tomorrow?"])
+    test("tool date controls the line for " + q, async () => {
+      const s = setup({ after: tool("2026-12-25"), people: { [A]: { tasks: [], events: appointments("2026-12-25") } } });
+      expect((await s.ask(q)).calendarLine.date).toBe("2026-12-25");
+    });
+  for (const q of ["What's on today?", "What is my schedule today?", "What are my plans today?",
+    "Is my dentist appointment today?", "What do I need to do today?", "Do I have a meeting tomorrow?",
+    "When do I see the dentist tomorrow?", "Do I have any calls tomorrow?", "What’s on Monday?",
+    "Is there anything on my calendar tomorrow?", "How does my day look?", "What day is it today?",
+    "What do I have on my calendar tomorrow?", "Do I have anything scheduled tomorrow?",
+    "Will I be busy tomorrow?", "What does my day look like tomorrow?", "When do I see the dentist on Monday?"])
+    test("no line without a tool, even for " + q, async () => {
+      expect((await setup().ask(q)).calendarLine).toBeUndefined();
+    });
+  test("only a unique visible event id supplies the time, never a hidden or ambiguous one", async () => {
+    const eye = { id: "eye", title: "Eye doctor", startsAtMs: at("10:00", "2026-12-28"), endsAtMs: at("10:30", "2026-12-28") };
+    const ask = (events: typeof eye[], held = false) => dayFacts(async () => ({ events, blocks: [] }), ZONE,
+      NOW, Promise.resolve({ tasks: [], held: () => held }), { date: "2026-12-28", op: "elapsed", eventId: "eye" });
+    const found = await ask([eye]);
+    expect(found.line?.date).toBe("2026-12-28");
+    expect(found.message).toContain("Monday 28 December 2026-12-28");
+    for (const unknown of [await ask([]), await ask([eye], true), await ask([eye, eye])]) {
+      expect(unknown.line).toBeUndefined();
+      expect(unknown.message).toContain("not known; ask");
+    }
+  });
+  for (const q of ["I can't do anything today", "I did not eat anything today", "I could not do anything today, I just cried",
+    "I am scared to plan tomorrow", "Do I have time to grieve?", "I wish I had free time today",
+    "My mother died yesterday and I have no one", "Is it normal to cry this much today?",
+    "I have been so sad today", "How do I schedule posts on Instagram?", "My day was awful", "What is on TV today?", "How long until I feel better?",
+    "Do I have anything to live for?", "What do I have to live for?", "When will I see my mother again?",
+    "What do I need to do to stop crying?", "When will I see my dad again? He died yesterday",
+    "What is my day even for?", "Do I have any plans worth living for?", "What am I doing with my life?",
+    "How is my day so hard?", "What am I doing with my life today?", "Do I have anything to live for tomorrow?",
+    "Am I free to cry?", "When will I see my mother again tomorrow?", "When do I go on living?"])
+    test("no calendar caption for " + q, async () => {
+      expect((await setup().ask(q)).calendarLine).toBeUndefined();
+    });
+  for (const advice of ["Please phone ERAN right now.", "Call Samaritans on 116 123 now.", "Call 101 now.", "Go to the emergency room now.",
+    "Please call 1201 now, someone will listen.", "Go straight to the hospital today if you feel unsafe.",
+    "לך לחדר מיון עכשיו.", "התקשרו ל־101 עכשיו.", "Dial 988 for support."])
+    test("urgent advice stands alone: " + advice, async () => {
+      const s = setup({ after: tool(DAY, {}, advice) });
+      const reply = await s.ask("I am scared. What do I have today?");
+      expect(reply.text).toBe(advice);
+      expect(reply.calendarLine).toBeUndefined();
+    });
+  test("exact clocks only", () => {
+    expect(sumFor({ op: "leave", date: DAY, to: "17:00", minutes: 10 }, calendar(ZONE), NOW, [])).toContain("16:50");
+    expect(sumFor({ op: "elapsed", date: DAY, from: "09:00", to: "17:00" }, calendar(ZONE), NOW, [])).toContain("480 minutes");
+  });
+  test("an event id tomorrow supplies an elapsed time", async () => {
+    const s = setup({ after: tool("2026-12-25", { op: "elapsed", eventId: "dentist" }), people: { [A]: { tasks: [], events: appointments("2026-12-25") } } });
+    await s.ask("How long until my dentist?");
+    expect(s.all()).toContain("1545 minutes");
+  });
+  test("all-day caption uses the date without a midnight duration", async () => {
+    const s = setup({ after: tool(DAY), people: { [A]: { tasks: [], events: mine().events!.slice(1) } } });
+    expect((await s.ask("What do I have today?")).calendarLine.text).toContain("Lantern day all day");
+  });
+  test("next half hour skips quiet times, overlaps and buffer minutes", async () => {
+    const blocks = [{ title: "Work", startsAtMs: at("12:30"), endsAtMs: at("13:15"), bufferMinutes: 10 },
+      { title: "Call", startsAtMs: at("12:55"), endsAtMs: at("13:20") }];
+    const result = await dayFacts(async () => ({ blocks, events: [], quietFrom: "13:45", quietTo: "14:15" }), ZONE,
+      NOW, Promise.resolve({ tasks: [], held: () => false }), { op: "free", date: DAY });
+    expect(result.message).toContain("next free half hour: 2026-12-24 14:15 to 2026-12-24 14:45");
+  });
+  test("the switch disables the extra read and the line", async () => {
+    expect(factsOn({})).toBe(true);
+    const s = setup();
+    Object.assign(s.deps.env, { TEMPO_DAY_FACTS: "0" });
+    expect((await s.ask("What do I have today?")).calendarLine).toBeUndefined();
+    expect(s.calls.some(c => c.args.op === "day_facts")).toBe(false);
+  });
+});
+
+describe("memory boundaries", () => {
+  const model = (content: string) => () => Response.json({ choices: [{ message: { content:
+    "I hear you.\n```tempo-memory\n" + JSON.stringify({ remember: [{ content }] }) + "\n```" } }] });
+  for (const said of ["Can you remember everything I have told you?", "Can you remember the day we were in Haifa?",
+    "Will you remember the things I was sad about?", "Can you remember all the things I have said?", "I need you to remember my name", "Can you remember my name?", "Can you remember what I said yesterday?",
+    "Will you remember this conversation tomorrow?", "Can you remember when my dentist appointment is?",
+    "Can you remember my birthday?", "Will you remember me?", "Don't forget about me",
+    "Can you remember that conversation tomorrow?", "Do you remember my birthday",
+    "Could you remember where I live", "Would you remember my address?", "Remember when we met?",
+    "Can you remember if I like tea?", "Don't forget me", "תוכל לזכור שמי?"])
+    test("no invented proposal: " + said, async () => {
+      for (const after of [() => Response.json({ choices: [{ message: { content: "Okay." } }] }), model("Invented words")]) expect((await setup({ after }).ask(said)).proposals).toEqual([]);
+    });
+  for (const said of ["Tempo, remember that I like tea", "So remember that I like tea", "Please, remember that I like tea",
+    "Good morning, remember that I like tea", "I'd like you to remember that I like tea", "Hi Tempo, remember that I like tea", "Ok, remember that I like tea",
+    "Thanks! Remember that I like tea", "Hey there, please remember that I like tea",
+    "I want you to remember that I like tea", "Try to remember that I like tea",
+    "אל תשכח שאני אוהב תה", "תוכל לזכור שאני אוהב תה?", "Remember that I like tea, please",
+    "Okay Tempo, could you please remember that I like tea?",
+    "Hi, remember that I like tea", "Don't forget that I like tea", "Can you remember I like tea?",
+    "Will you remember that I like tea?", "Please can you remember that I like tea?", "Remember that I like tea, ok?",
+    "Could you remember that I like tea? Thanks!", "Hey, please remember I like tea", "תזכור בבקשה שאני אוהב תה"])
+    test("a verbatim proposal works across languages: " + said, async () => {
+      const fact = said.includes("אני אוהב") ? "אני אוהב תה" : "I like tea";
+      const answer = await setup({ after: model(fact) }).ask(said);
+      expect(answer.proposals).toHaveLength(1);
+      expect(answer.proposals[0].payload.content).toBe(fact);
+    });
+  for (const said of ["I am bipolar", "I have an eating disorder", "I am gay", "I am in therapy", "I am married", "I am Muslim", "I earn $500", "אני חולה",
+    "Can you remember that I take aspirin?", "Remember to call Mom", "Do I like tea?", "I like tea. I love coffee."])
+    test("no card without a proposal or base request: " + said, async () => {
+      expect((await setup().ask(said)).proposals).toEqual([]);
+    });
+  for (const [said, fact = said] of [
+    ["Remember that when I am tired I need short answers", "when I am tired I need short answers"],
+    ["Remember that if I say later I mean tomorrow", "if I say later I mean tomorrow"],
+    ["Remember that about half my shifts are at night", "about half my shifts are at night"],
+    ["Can you remember that my daughter loves cats?", "my daughter loves cats"],
+    ["Can you remember that Dana likes tea?", "Dana likes tea"], ["I work in a bank"],
+    ["Remember that I like tea and coffee", "I like tea and coffee"],
+    ["Remember that my sister Dana lives in Haifa and her birthday is 3 May", "my sister Dana lives in Haifa and her birthday is 3 May"],
+    ["Remember that I am allergic to nuts, but not to almonds", "I am allergic to nuts, but not to almonds"],
+    ["Remember that I read because it helps.\nThen I rest.", "I read because it helps.\nThen I rest."],
+    ["Can you remember that I like tea?", "I like tea"],
+    ["תזכור שאני אוהב תה", "אני אוהב תה"],
+    ["I'm vegetarian"], ["I am a nurse and I work nights"], ["I hate phone calls"], ["I wake up at 6"],
+    ["My birthday is 3 May"], ["My daughter is called Noa"], ["אני אוהב תה"], ["On Fridays I cook"],
+    ["I work best in the morning"], ["I like working in cafes"], ["I prefer short answers"], ["I have two kids, Noa and Adam"],
+  ]) test("one verbatim card for " + said, async () => {
+    const s = setup({ after: model(fact) });
+    const answer = await s.ask(said);
+    expect(answer.proposals).toHaveLength(1);
+    expect(answer.proposals[0].payload.content).toBe(fact);
+  });
+  for (const [said, expected, ...quotes] of [
+    ["Remember that I like tea and coffee", "I like tea and coffee", "Likes tea and coffee"],
+    ["Remember that my sister Dana lives in Haifa and her birthday is 3 May", "my sister Dana lives in Haifa", "My sister Dana lives in Haifa", "Dana's birthday is 3 May"],
+    ["Remember that I am allergic to nuts, but not to almonds", "I am allergic to nuts, but not to almonds", "I am allergic to nuts but not to almonds"],
+    ["Remember that about half my shifts are at night", "about half my shifts are at night", "About half of my shifts are at night"],
+    ["Can you remember that my daughter loves cats?", "my daughter loves cats", "My daughter loves cats."],
+    ["My daughter is called Noa", "My daughter is called Noa", "My daughter is called Noa."],
+    ["i have two kids, Noa and Adam", "i have two kids, Noa and Adam", "I have two kids, Noa and Adam"],
+    ["my dog is Pip!", "my dog is Pip!", "My dog is Pip."],
+    ["My dog  is Pip", "My dog  is Pip", "my dog is Pip!"],
+    ["Actually, my dentist is Dr Roy", "my dentist is Dr Roy", "My dentist is Dr Roy"],
+  ]) test("source wording: " + said, async () => {
+    const correction = said.startsWith("Actually");
+    const remember = quotes.map(content => ({ content, ...(correction && { replaces: "M1" }) }));
+    const after = () => Response.json({ choices: [{ message: { content: "Okay.\n```tempo-memory\n" +
+      JSON.stringify({ remember }) + "\n```" } }] });
+    const answer = await setup({ after, context: { memories: [{ id: A, content: "my dentist is Dr Lin" }] } }).ask(said);
+    expect(answer.proposals.map((p: { payload: Input }) => p.payload)).toEqual([{ content: expected, ...(correction && { replaces: A }) }]);
+  });
+  test("a normalized quote cannot cut a name short", async () => {
+    expect((await setup({ after: model("My dog is called Pip") }).ask("My dog is called Pipsqueak")).proposals).toEqual([]);
+    expect((await setup({ after: model("My daughter is Jo.") }).ask("My daughter is Joanna")).proposals).toEqual([]);
+  });
+  test("a model may quote a fragment but cannot splice separate statements", async () => {
+    const s = setup({ after: model("I like tea") });
+    expect((await s.ask("Remember that I like tea and coffee")).proposals[0].payload.content).toBe("I like tea");
+    const joined = setup({ after: model("I like tea and coffee") });
+    expect((await joined.ask("I like tea. I like coffee.")).proposals).toEqual([]);
+  });
+  test("two quoted proposals stay separate", async () => {
+    const quotes = ["I teach pottery", "I like tea"];
+    const after = () => Response.json({ choices: [{ message: { content: "Okay.\n```tempo-memory\n" +
+      JSON.stringify({ remember: quotes.map(content => ({ content })) }) + "\n```" } }] });
+    const answer = await setup({ after }).ask(quotes.join(". "));
+    expect(answer.proposals.map((p: { payload: Input }) => p.payload.content)).toEqual(quotes);
+  });
+  test("no proposed blend, no private page, no private turn saved", async () => {
+    const s = setup({ after: model("I teach when ill"), context: {
+      notes: [{ id: A, private: true, title: "Red heading" }, { id: B, pageType: "journal", title: "Blue heading" }],
+      memories: [{ id: A, content: "I teach" }, { id: B, content: "I feel ill" }],
+    } });
+    const answer = await s.ask("How am I doing?");
+    expect(answer.text).toBe("I hear you.");
+    expect(answer.proposals).toEqual([]);
+    expect(s.all()).not.toMatch(/Red heading|Blue heading/);
+    const secret = setup({ after: model("I prefer quiet") });
+    const privateReply = await secret.ask("Remember that I prefer quiet", { private: true });
+    expect(privateReply.saved).toBe(false);
+    expect(secret.calls.some(c => c.args.op === "save" || c.args.op === "propose")).toBe(false);
+  });
+  test("a private history is screened for safety but cannot supply a memory or a quotation", async () => {
+    const s = setup({ after: model("I teach pottery") });
+    const answer = await s.ask("Remember this", { history: [{ role: "user", private: true, content: "I teach pottery" }] });
+    expect(answer.proposals).toEqual([]);
+    expect(s.all()).not.toContain("I teach pottery");
+    const noSource = setup({ fail: ["save"], after: model("I teach pottery") });
+    expect((await noSource.ask("Remember that I teach pottery")).proposals).toBeNull();
+    expect(noSource.calls.some(c => c.args.op === "propose")).toBe(false);
+  });
+  test("verbatim wording, source chat, deletion before the next answer", async () => {
+    const s = setup({ after: model("I like music") });
+    const result = await s.ask("Remember that I like MUSIC.");
+    expect(result.proposals[0].payload.content).toBe("I like MUSIC.");
+    expect(s.calls.find(c => c.args.op === "propose")?.args.a).toMatchObject({ from: { area: "coach", id: CHAT } });
+    const gone = setup({ context: { memories: [{ id: A, content: "I like MUSIC." }] },
+      retired: { gone: [{ said: "I like MUSIC.", source: "Remember that I like MUSIC." }], live: [] } });
+    await gone.ask("What do you remember?");
+    expect(gone.all()).not.toContain("I like MUSIC.");
+  });
 });

@@ -10,7 +10,7 @@ const units = { times: "Times", glasses: "Glasses", minutes: "Minutes", custom: 
 export function HabitForm({ habit, blocks, close, simple, touch }: {
   habit?: Habit;
   blocks: Block[];
-  close: () => void;
+  close: (id: string) => void;
   simple?: boolean;
   touch?: () => (id: string) => Promise<void>;
 }) {
@@ -33,7 +33,7 @@ export function HabitForm({ habit, blocks, close, simple, touch }: {
   return (
     <Form className="habit-form" label={habit ? "Save" : "Add habit"} after={() => {
       draft.clear();
-      close();
+      close(id);
     }} submit={async () => {
       const name = draft.title.value.trim();
       const cadence = f.cadence === "weekly" ? "weekly" : "daily";

@@ -640,6 +640,14 @@ describe("the screen", () => {
     expect(line("declined", id)).not.toContain(">Decline<");
   });
 
+  test("agent password fields distinguish signing in from setting a new password", async () => {
+    const { AgentSignIn } = await import("../../apps/web/components/auth/AgentSignIn");
+    const password = (form: ReactNode) => draw(form).match(/<input\b[^>]*\btype="password"[^>]*>/i)?.[0];
+    const agent = { id, email, on: true, signedIn: false, limitUsd: 5, spentTodayUsd: 0, backgroundUsd: 0, seenAt: null };
+    expect(password(createElement(AgentSignIn, { disabled: false, onBack: () => {} }))).toMatch(/autocomplete="current-password"/i);
+    expect(password(createElement(AgentCard, { agent, busy: false, change }))).toMatch(/autocomplete="new-password"/i);
+  });
+
   test("the agent card and its visits show state, time, device and money. The password has no value", () => {
     const card = (on: boolean, signedIn: boolean) =>
       draw(createElement(AgentCard, { agent: { id, email, on, signedIn, limitUsd: 5, spentTodayUsd: 0.0016, backgroundUsd: 0.001, seenAt: at }, busy: false, change }));

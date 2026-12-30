@@ -1213,6 +1213,8 @@ steps.push(
 				checking = false;
 				await page.reload();
 				await pickDay(page, day);
+				await page.locator('.cal-column[data-drop="' + day + '"]').waitFor();
+				assert.deepEqual(await pageDrafts(page), ["form:event:" + day]);
 				await start();
 				await seen(input(page, "title")).toHaveValue("Retry one event");
 				await button(page, "Save").click();
@@ -1297,14 +1299,69 @@ steps.push({
 		await input(page, "title").fill("Words left behind");
 		await page.keyboard.press("Escape");
 		await rows`update calendar_events set deleted_at=3 where id=${event.id}`;
+		// Force the tab fallback for this removed edit only. The next one uses
+		// normal device storage, so Save and Discard have independent drafts.
+		await page.evaluate(() => sessionStorage.setItem("refuse-event-copy", "once"));
+		await page.addInitScript(() => {
+			if (!sessionStorage.getItem("refuse-event-copy")) return;
+			sessionStorage.removeItem("refuse-event-copy");
+			const store = Storage.prototype.setItem;
+			Storage.prototype.setItem = function (key, value) {
+				if (this === localStorage && key.startsWith("tempo:removed-event:")) {
+					Storage.prototype.setItem = store;
+					throw new DOMException("Full", "QuotaExceededError");
+				}
+				store.call(this, key, value);
+			};
+		});
 		await page.reload();
 		await seen(page.locator(".cal-feedback output")).toContainText(
 			"An event was removed",
 		);
+		// A full read must release the old editor without discarding the
+		// person's unsent title. Recover it before expecting a clean sign-out.
+		assert.deepEqual(await pageDrafts(page), ["removed:event:" + event.id]);
+		await pickDay(page, day);
+		await button(page, "New").click();
+		await button(page, "Add event").click();
+		await seen(input(page, "title")).toHaveValue("Words left behind");
+		await seen(input(page, "startTime")).toHaveValue("10:00");
+		await button(page, "Save").click();
+		await editor(page).waitFor({ state: "hidden" });
+		await seen(page.locator(".cal-feedback output")).toHaveText("Saved");
+		const recovered = await rows`select id from calendar_events where user_id=${user.id}
+			and title='Words left behind' and starts_at_ms=${at} and deleted_at is null`;
+		assert.equal(recovered.length, 1);
+		assert.notEqual(recovered[0].id, event.id);
+		// Saving must not offer the same words twice. Remove a separate edit
+		// and prove its device copy survives reload without a sign-out warning.
+		await button(page, "New").click();
+		await button(page, "Add event").click();
+		await seen(input(page, "title")).toHaveValue("");
+		await button(page, "Close").click();
+		await editor(page).waitFor({ state: "hidden" });
+		// The popup broadcasts sign-out to the original tab. Reopen before editing.
+		await noQuestion(page);
+		await rows`update calendar_events set title='Another event',updated_at=updated_at+1 where id=${recovered[0].id}`;
+		await open();
+		await button(page, "Edit Another event").click();
+		await input(page, "title").fill("Words left behind");
+		await page.keyboard.press("Escape");
+		await rows`update calendar_events set deleted_at=updated_at+1 where id=${recovered[0].id}`;
+		await page.reload();
+		await seen(page.locator(".cal-feedback output")).toContainText("An event was removed");
 		await noQuestion(page);
 		await page.reload();
 		await button(page, "Day").waitFor();
 		await seen(page.getByText(/An event was removed/)).toHaveCount(0);
+		await pickDay(page, day);
+		await button(page, "New").click();
+		await button(page, "Add event").click();
+		await seen(input(page, "title")).toHaveValue("Words left behind");
+		page.once("dialog", dialog => dialog.accept());
+		await button(page, "Close").click();
+		await editor(page).waitFor({ state: "hidden" });
+		assert.deepEqual(await pageDrafts(page), []);
 	},
 });
 

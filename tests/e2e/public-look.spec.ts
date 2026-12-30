@@ -294,10 +294,10 @@ for (const colorScheme of ["light", "dark"] as const)
         const context = await browser.newContext({ viewport: size, colorScheme });
         const page = await context.newPage();
         const sent: string[] = [];
-        let status = 200;
+        const reply = { status: 200 };
         await page.route("**/api/waitlist", async (route) => {
           sent.push(route.request().postDataJSON().email);
-          await route.fulfill({ status, json: { ok: status === 200 } });
+          await route.fulfill({ status: reply.status, json: { ok: reply.status === 200 } });
         });
         await page.goto("/coming-soon");
         const email = page.getByLabel("Your email");
@@ -323,11 +323,11 @@ for (const colorScheme of ["light", "dark"] as const)
         await page.keyboard.press("a");
         await email.fill("second@example.com");
         await expect(yes).toContainText("first@example.com");
-        status = 502;
+        reply.status = 502;
         await email.press("Enter");
         await expect(page.locator(".tf-page").getByRole("alert")).toBeVisible();
         await expect(yes).toBeHidden();
-        status = 200;
+        reply.status = 200;
         await email.press("Enter");
         await expect(yes).toContainText("second@example.com");
         await close.click();

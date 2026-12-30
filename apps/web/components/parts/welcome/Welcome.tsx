@@ -257,7 +257,7 @@ export default function Welcome({ requested, busy, flow }: {
             <form onSubmit={e => { e.preventDefault(); submit(); }}>
               {stage === "step" && <input type="hidden" name="doneWhen" value={task?.title} />}
               <label>{stage === "task" ? "One task for today" : "First step"}
-                <input dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} maxLength={500} {...draft.title} />
+                <input autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} maxLength={500} {...draft.title} />
               </label>
               {urgent && <Help typing />}
               {draft.notice}

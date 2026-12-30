@@ -17,10 +17,13 @@ import type { NextRequest } from "next/server";
 import { NoticeRequired } from "../first-words";
 import { BudgetError, chatWithBudget, type Ledger, rpcLedger } from "../../ai/budget";
 import { userEndpointResolver } from "../../ai/byok";
-import { daySnapshot } from "../../ai/coach-day";
+import { validDay } from "../../insforge/flow/dates";
+import { type CalendarLine, calendarTool, factsOn } from "../../ai/day-facts";
+import { daySnapshot, stepFacts } from "../../ai/coach-day";
 import { COACH_DIAL_DEFAULT, dialMessage, readDial } from "../../ai/coach-dial";
 import {
   askedToRemember,
+  isPrivate,
   EMPTY_COACH_CONTEXT,
   type Fact,
   MEMORY_PROMPT,
@@ -33,7 +36,7 @@ import {
 } from "../../ai/coach-memory";
 import { type StuckTask, fallbackStep, stepReply, stuckStep, stuckTurn } from "../../ai/coach-stuck";
 import { didNotCome, hasWords, withoutOpenCard } from "../../ai/cut";
-import { conversationDose, conversationRoute, emergencyAnswer } from "../../ai/crisis";
+import { conversationDose, conversationRoute, emergencyAnswer, phoneLine } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, medicineFree, namesMedicine, sentencesIn, talkOf, withoutMedicine } from "../../ai/dose";
 import { MarkError, onceMore } from "../../ai/dose-lines";
 import { withoutRows } from "../../ai/dose-rows";
@@ -47,8 +50,8 @@ import {
   type ModelOption,
   modelOptions,
 } from "../../ai/models";
-import { type ChatInput, type ChatMessage, type ProviderDeps, plainError } from "../../ai/provider";
-import { onTextLimit, textAllowance } from "../../ai/text-normalization";
+import { type ChatInput, type ChatMessage, type ProviderDeps, ProviderError, plainError } from "../../ai/provider";
+import { normalizeText, onTextLimit, textAllowance } from "../../ai/text-normalization";
 import { retiredGuard, taskWithoutRetired, tellsRetired, withoutRetired } from "../../ai/retired-guard";
 import { searchQueryOf } from "../../coach-threads";
 import type { Proposal } from "../../insforge/flow/contract";
@@ -96,6 +99,7 @@ export type ChatDeps = {
 export type SavedChatTurn = SavedTurn & { artifact?: ChatArtifact; sources?: SourceChip[] };
 
 export type SavedChat = {
+  private?: true;
   id: string;
   title: string;
   archivedAt: number | null;
@@ -112,6 +116,7 @@ export type ChatReply =
   | ({ intensityApplied: boolean } | { replayed: true }) & {
       text: string;
       meta: AnswerMeta;
+      calendarLine?: CalendarLine;
       modelFailed?: true;
       chatId: string | null;
       saved: boolean;
@@ -241,6 +246,7 @@ async function openChat(
   if (withExtras) await addExtras(u, id, turns, deps);
   return {
     id,
+    ...(isPrivate(chat) && { private: true as const }),
     title: typeof chat.title === "string" ? chat.title : "",
     archivedAt: archived === null || archived === undefined ? null : Number(archived),
     turns,
@@ -254,8 +260,11 @@ type Hit = Record<string, unknown> | null;
  */
 async function wholeHit(u: string, hit: Hit, deps: ChatDeps): Promise<Hit> {
   const [content, name] = [String(hit?.content ?? ""), String(hit?.name ?? "")];
-  if (!hit || hit.kind !== "chat" || (content.length < 1500 && !name.endsWith("…"))) return hit;
-  const turns = (await openChat(u, String(hit.id), deps, false).catch(() => null))?.turns ?? [];
+  if (!hit || hit.kind !== "chat") return hit;
+  const saved = await openChat(u, String(hit.id), deps, false).catch(() => null);
+  if (!saved || saved.private) return null;
+  if (content.length < 1500 && !name.endsWith("…")) return hit;
+  const turns = saved.turns;
   const turn = turns.find((t) => t.content.startsWith(content));
   const named = turns.find((t) => t.role === "user");
   return turn ? { ...hit, content: turn.content, ...(named && namesMedicine(named.content) && { name: "Past chat" }) } : null;
@@ -306,9 +315,8 @@ async function cleanHistory(
   if (!history.length) return history;
   try {
     const turns = history.map(({ content }, i) => ({ content, id: ids[i] ?? null }));
-    const { keep } = await flowSql(deps.db, "flow_coach", u, "clean", { turns });
+    const [{ keep }, { wordings: out }] = await Promise.all([flowSql(deps.db, "flow_coach", u, "clean", { turns }), guard()]);
     if (!Array.isArray(keep) || keep.length !== history.length) return [];
-    const { wordings: out } = await guard();
     if (!out) return [];
     return history.map((turn, i) =>
       keep[i] === true && !tellsRetired(turn, out) ? turn : { ...turn, content: HIDDEN_TURN }
@@ -334,6 +342,10 @@ export async function chatOp(
   if (text.length > MAX_CHARS)
     return { error: "That message is too long. Try a shorter one.", code: "bad_input" };
   const intensity = isIntensity(a.intensity) ? a.intensity : "fast";
+  const clockNow = personClock(deps.db, u, a.timeZone);
+  // Without a browser zone this is a read only. Start it beside model selection so
+  // the calendar can use the saved zone immediately. Every send still refreshes it.
+  const savedZone = presentZone(a.timeZone) ? null : clockNow.zone();
   const models = await listModels(u, deps);
   // The browser sends DEFAULT_MODEL_ID until its list of models has come: no choice was made.
   const chosen = typeof a.model === "string" && a.model !== DEFAULT_MODEL_ID ? a.model : "";
@@ -342,6 +354,7 @@ export async function chatOp(
     return { error: "That model is not on your list. Pick another one.", code: "bad_model" };
 
   // A saved chat continues from what is stored, so the browser cannot rewrite its past.
+  let privateTalk = isPrivate(a);
   let chatId: string | null = null;
   let prior = a.history;
   let ids: (string | null)[] = [];
@@ -354,10 +367,14 @@ export async function chatOp(
       return UNAVAILABLE;
     }
     if (!saved) return GONE;
+    privateTalk ||= !!saved.private;
     chatId = saved.id;
     prior = saved.turns;
     ids = saved.turns.slice(-MAX_TURNS).map(({ id }) => (isChatId(id) ? id : null));
   }
+  // Keep the full safety context even when a client supplies history from a private thread.
+  const mixed = !chatId && !privateTalk && Array.isArray(prior) &&
+    prior.some(turn => turn && typeof turn === "object" && isPrivate(turn));
   const checked = checkedHistory(prior, text);
   let history = checked ?? [];
   const guard = retiredGuard(() => flowSql(deps.db, "flow_coach", u, "retired", {}));
@@ -366,11 +383,10 @@ export async function chatOp(
   const isPerson = (turn: ChatMessage) => turn.role === "user";
   const talk = talkOf(history, (turn) => turn.content, isPerson);
   const about = new Set([...talk.byTempo].map((turn) => turn.content));
-  history = (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
-  const clockNow = personClock(deps.db, u, a.timeZone);
+  history = mixed ? [] : (await cleanHistory(u, history, ids, deps, guard)).filter((turn) => isPerson(turn) ? !about.has(turn.content) : !emergencyAnswer(turn.content));
   const provider = withFreshClock(deps.provider ?? liveProvider(deps.db, deps.env), clockNow);
 
-  const cards = a.cards === true;
+  const cards = a.cards === true && !privateTalk;
   const call = (input: Omit<ChatInput, "userId" | "model" | "intensity">) =>
     chatWithBudget(
       {
@@ -389,6 +405,7 @@ export async function chatOp(
   let found = EMPTY_CONTEXT;
   let memory: MemoryAnswer = { text: "", items: [], forget: [] };
   let modelFailed = false;
+  let calendarLine: CalendarLine | undefined;
   /** What an answer without any words says instead. */
   let nothing = didNotCome(text);
   const tempo = { text: "", model: DEFAULT_MODEL_ID, provider: "tempo", byok: false, intensityApplied: true };
@@ -419,7 +436,8 @@ export async function chatOp(
     const task = taskWithoutRetired(given.task as StuckTask | null, (await guard()).wordings);
     const words = stuckRoute(stuck.text, task);
     const step = words.own !== undefined ? null : await stuckStep({ ...stuck, task: stuckTask(task), dial: readDial(given.dial), now: clockNow }, async (asked) => askWithWords(await ownWords(deps.db, u, guard), asked, async (messages) => {
-      out = await call({ messages, json: true });
+      const facts = await stepFacts((name, op, args) => flowSql(deps.db, name, u, op, args), (await clockNow.zone()).zone, guard, deps.env);
+      out = await call({ messages: [...facts, ...messages], json: true });
       return out.text;
     })).catch(ofMark);
     if (step === "") out = tempo;
@@ -431,12 +449,12 @@ export async function chatOp(
     const search: Rpc = async (name, args) => {
       const raw = await deps.db(name, args);
       const { wordings } = await guard();
-      const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows, wordings) : []);
+      const kept = (rows: unknown) => (Array.isArray(rows) ? withoutRetired(rows.filter(row => row && !isPrivate(row)), wordings) : []);
       const hits = await Promise.all((kept(raw.hits) as Hit[]).map((hit) => wholeHit(u, hit, deps)));
       return { ...raw, hits: medicineFree(hits), failed: medicineFree(kept(raw.failed)) };
     };
     // The zone is read once for the day and the clock line. withFreshClock reads it again for every send.
-    const zoned = clockNow.zone();
+    const zoned = savedZone ?? clockNow.zone();
     const [sources, { known, dial }, day, words] = await Promise.all([
       searchContext(u, text, chatId, { db: search }).catch(() => EMPTY_CONTEXT),
       flowSql(deps.db, "flow_coach", u, "context", { text }).then(
@@ -446,7 +464,7 @@ export async function chatOp(
         },
         () => ({ known: EMPTY_COACH_CONTEXT, dial: COACH_DIAL_DEFAULT })
       ),
-      daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), { browser: presentZone(a.timeZone), own: zoned }, guard),
+      daySnapshot((name, op, a) => flowSql(deps.db, name, u, op, a), { browser: presentZone(a.timeZone), own: zoned }, guard, factsOn(deps.env)),
       // Self area: the person's own words and rules go into every answer that a model gives.
       ownWords(deps.db, u, guard),
     ]);
@@ -468,24 +486,48 @@ export async function chatOp(
       cards ? MEMORY_PROMPT : null,
       memoryMessage(known),
       dayOfClock(day.message, clock),
+      day.facts ? dayOfClock(day.facts.message, clock) : null,
       contextMessage(found),
     ].filter((content) => content !== null);
     // Before anything is shown or saved: nothing the AI wrote speaks of a medicine (lib/ai/dose.ts).
     const said = [...theirs, text].join("\n");
     const send = async (more: ChatMessage[] = [], once?: ChatInput["once"]) => {
-      const reply = await call({
-        once,
-        messages: [
-          ...system.map((content) => ({ role: "system" as const, content })),
-          ...more,
-          ...history,
-          { role: "user", content: text, own: text },
-        ],
-      });
-      const read = splitMemory(reply.text, known.memories, cards ? text : "", said);
+      const messages: ChatMessage[] = [
+        ...system.map((content) => ({ role: "system" as const, content })),
+        ...more, ...history, { role: "user", content: text, own: text },
+      ];
+      const facts = day.facts && dayOfClock(day.facts.message, clock) === day.facts.message ? day.facts : undefined;
+      let reply = await call({ once, messages, tool: facts && !once ? calendarTool : undefined });
+      const parts: string[] = [];
+      let line: CalendarLine | undefined;
+      // Read at most a week of individual days per round. Keep one link to the first read.
+      for (let round = 0; facts && reply.toolArguments; round++) {
+        if (round >= 3) throw new ProviderError("bad_response");
+        for (const args of reply.toolArguments.slice(0, 7)) {
+          const result = await facts.run(args);
+          messages.splice(messages.length - history.length - 1, 0, { role: "system", content: result.message });
+          line ??= result.line;
+        }
+        const skipped = reply.toolArguments.slice(7, 43).map(args => {
+          // Only validated dates may enter a system message.
+          let date = "unknown date";
+          try {
+            const value = JSON.parse(args)?.date;
+            if (typeof value === "string" && validDay(value)) date = value;
+          } catch { /* malformed call */ }
+          return "Not read: " + date;
+        });
+        if (reply.toolArguments.length > 43) skipped.push("All remaining calls were also not read.");
+        if (skipped.length) messages.splice(messages.length - history.length - 1, 0, { role: "system", content: skipped.join("\n") });
+        if (reply.text.trim()) parts.push(reply.text);
+        const prior = parts.map(content => ({ role: "assistant" as const, content }));
+        reply = await call({ once: reply, messages: [...messages.slice(0, -1), ...prior, messages.at(-1)!], tool: calendarTool });
+      }
+      const sources = cards ? [text, ...(chatId ? history.filter(isPerson).map(t => t.content).filter(t => t !== HIDDEN_TURN) : [])] : [];
+      const read = splitMemory([...parts, reply.text], known.memories, cards ? text : "", said, factsOn(deps.env), sources);
       const came = withoutOpenCard(read.text);
       const safe = withoutMedicine(came, { asked: text });
-      return { read, came, safe, out: reply };
+      return { read, came, safe, out: reply, line };
     };
     let got: Awaited<ReturnType<typeof send>> | "";
     try {
@@ -507,18 +549,21 @@ export async function chatOp(
     if (got && !hasWords(got.came)) {
       modelFailed = true;
       memory = { text: "", items: [], forget: [] };
-    } else nothing = leaveMedicine(text);
+    } else {
+      nothing = leaveMedicine(text);
+      if (got && got.safe) calendarLine = got.line;
+    }
   }
   const model = pick.id === DEFAULT_MODEL_ID ? DEFAULT_MODEL_ID : out.model;
   // P11: the OpenUI block leaves the text; an answer that was only a block keeps its title as text.
   const split = splitArtifact(memory.text);
   const spoken = hasWords(split.text) ? split.text : split.artifact?.fallback.split("\n")[0] || nothing;
-  const answer = finishAnswer(spoken, found);
+  const answer = finishAnswer(spoken, found, factsOn(deps.env));
   const answerText = answer.text || nothing;
 
   // Save both turns. A failed save keeps the answer on screen and says so (saved=false).
   let saved = false;
-  try {
+  if (!privateTalk) try {
     const row = await deps.db("chat_thread", {
       u,
       op: "save",
@@ -566,7 +611,8 @@ export async function chatOp(
   }
   // The coach never saves a fact itself. The person says yes on the card.
   let proposals: Proposal[] | null = [];
-  if (cards && memory.items.length) {
+  if (cards && memory.items.length && !saved) proposals = null;
+  if (cards && memory.items.length && saved) {
     proposals = await propose(deps.db, u, {
       items: memory.items,
       from: { area: "coach", id: saved ? chatId : null },
@@ -577,6 +623,13 @@ export async function chatOp(
   }
   return {
     text: answerText,
+    ...(calendarLine && !emergencyAnswer(answerText) && !answerText.split("\n").some(phoneLine)
+      && !onTextLimit(() => {
+        const words = normalizeText(answerText).replace(/[\p{M}\p{Cf}]/gu, "").replace(/\s+/g, " ");
+        return /\b(?:101|1201|911|112|999|988|ERAN|Samaritans|116 ?123|emergency|ER|hospital|ambulance|crisis|suicide|unsafe)\b/i.test(words)
+          || /חירום|חדר מיון|למיון|בית חולים|אמבולנס|מד["״]?א|ער["״]?ן|התאבד/.test(words);
+      }, true)
+      && { calendarLine }),
     meta: { model, intensity, byok: out.byok },
     ...(modelFailed && { modelFailed: true as const }),
     intensityApplied: out.intensityApplied,

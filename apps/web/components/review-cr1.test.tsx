@@ -148,14 +148,14 @@ test("inbox refresh makes a newly sent evening message actionable", async () => 
   try {
     const start = Date.parse("2026-01-03T19:00:00Z");
     await page.clock.install({ time: start });
-    let sent = false;
+    const inbox = { sent: false };
     await page.route("**/api/flow/reach", route => route.fulfill({ json: {
       settings: { timezone: "UTC", eveningAt: "18:00", morningAt: "08:00", maxPerDay: 3 },
-      items: sent ? [{ id: "1", kind: "evening", state: "sent", sentAt: start + 30000, body: "Wrap up" }] : [],
+      items: inbox.sent ? [{ id: "1", kind: "evening", state: "sent", sentAt: start + 30000, body: "Wrap up" }] : [],
     } }));
     await page.evaluate('show("inbox")');
     await page.locator(".reach[data-loaded]").waitFor({ state: "attached" });
-    sent = true;
+    inbox.sent = true;
     await page.clock.fastForward(60000);
     await page.getByText("Wrap up").waitFor();
     await page.getByText("Skip this one").waitFor();

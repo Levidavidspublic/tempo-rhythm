@@ -16,7 +16,7 @@ function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>)
   const trigger = React.useRef<HTMLButtonElement>(null);
   return (
     <TriggerContext value={trigger}>
-      <SelectPrimitive.Root data-slot="select" {...props} />
+      <SelectPrimitive.Root data-slot="select" autoComplete="off" {...props} />
     </TriggerContext>
   );
 }

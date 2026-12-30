@@ -1,5 +1,7 @@
 "use client";
 
+import { useRangeEditor } from "@/lib/i18n/ranges";
+
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -161,6 +163,7 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
   const [view, setView] = useState<CalendarViewMode>("day");
   const [selectedDateValue, setSelectedDateValue] = useState(() => toDateInputValue(new Date()));
   const [title, setTitle] = useState("");
+  const titleEditor = useRangeEditor(title, setTitle);
   const [localEvents, setLocalEvents] = useState<StoredCalendarEvent[]>([]);
   // A key, not text, so a message already on screen follows a language switch.
   const [error, setError] = useState<MessageKey | null>(null);
@@ -320,9 +323,8 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
               dir="auto"
               disabled={!hydrated}
               name="title"
-              onChange={(event) => setTitle(event.target.value)}
+              {...titleEditor}
               placeholder={t("cal.eventTitlePh")}
-              value={title}
             />
           </label>
 

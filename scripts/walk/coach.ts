@@ -1,5 +1,6 @@
 // Browser steps of the coach area. scripts/tempo-walk.ts runs them at 1280 and 390, signed in as a tester.
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
+import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
@@ -87,6 +88,26 @@ function direct(w: AreaWalk) {
 	return { got, call, db, env, provider, ledger };
 }
 
+// Supply a scripted provider decision for one browser turn, using the walk's own server operations and database.
+async function scripted(w: AreaWalk, message: object) {
+	const d = direct(w);
+	let first = true;
+	await w.page.route("**/api/chat", async route => {
+		const input = route.request().postDataJSON();
+		if (input.op !== "ask") return route.fallback();
+		const json = await chatOp(w.user.id, input, {
+			...d,
+			db: (name, args) => name === "flow_proposal" ? d.call(name, args.op, args.a) : d.db(name, args),
+			provider: { ...d.provider, fetch: async () => {
+				const reply = first ? message : { content: "Here is your day." };
+				first = false;
+				return Response.json({ choices: [{ message: reply }] });
+			} },
+		});
+		await route.fulfill({ json });
+	}, { times: 1 });
+}
+
 export const steps: AreaStep[] = [
 	{
 		name: "show streamed words before the answer finishes and preserve the question on Stop",
@@ -151,11 +172,12 @@ export const steps: AreaStep[] = [
 				assert(asks.slice(1).every(a => a.chatId === rows[0].conversation_id));
 				await w.button("Your chats").click();
 				await expect(w.page.locator(`button[title="${question}"]`)).toHaveCount(1);
-				await w.page.reload();
-				await expect(box).toHaveValue(question);
 			} finally {
+				// Reload starts real history requests. Stop intercepting before they start.
 				await w.page.unroute(endpoint);
 			}
+			await w.page.reload();
+			await expect(box).toHaveValue(question);
 		},
 	},
 	{
@@ -862,6 +884,51 @@ export const steps: AreaStep[] = [
 			});
 			await part(() => w.signBackIn());
 			if (fault !== undefined) throw fault;
+		},
+	},
+	{
+		name: "checked day outside the answer",
+		async run(w) {
+			await newChat(w);
+			await say(w, "What is on my list for tomorrow?");
+			await expect(w.page.locator('[data-component="CalendarLine"]')).toHaveCount(0);
+			const args = { op: "day", date: "2026-12-25" };
+			await scripted(w, { tool_calls: [{ function: { name: "calendar", arguments: JSON.stringify(args) } }] });
+			const words = await say(w, "What is on my list for 25 December 2026?");
+			const link = w.page.locator('[data-component="CalendarLine"] a').last();
+			await expect(link).toContainText("From your calendar:");
+			assert(!words.includes("From your calendar:"));
+			const date = (await link.getAttribute("href"))?.split("=")[1];
+			assert.equal(date, args.date);
+			await fits(w);
+			await link.click();
+			await expect(w.page.locator('.date-nav input[type="date"]')).toHaveValue(date);
+		},
+	},
+	{
+		name: "remember this links to the original sentence",
+		async run(w) {
+			const sentence = `I teach pottery on pier ${w.width}`;
+			await newChat(w);
+			await say(w, sentence);
+			await scripted(w, { content: "Okay.\n```tempo-memory\n" + JSON.stringify({ remember: [{ content: sentence }] }) + "\n```" });
+			await say(w, "Remember this");
+			await accept(w);
+			const [saved] = await w.rows`select m.content from memories f join messages m on m.id=f.source_message_id
+				where f.user_id=${w.user.id} and f.content=${sentence} and f.deleted_at is null`;
+			assert.equal(saved?.content, sentence);
+		},
+	},
+	{
+		name: "four reviews through HTTP and saved messages",
+		async run(w) {
+			const deps = direct(w);
+			for (const [question, words] of reviewCases) {
+				const result = await reviewResponse(w.user.id, deps, question, words);
+				assert.equal(result.text, words);
+				const [row] = await w.rows`select content from messages where user_id=${w.user.id} and conversation_id=${result.chatId} and role='assistant'`;
+				assert.equal(row.content, words);
+			}
 		},
 	},
 ];

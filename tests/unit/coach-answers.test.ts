@@ -254,6 +254,50 @@ test("first search excludes the newly saved conversation", async () => {
   expect(searches).toEqual([expect.objectContaining({ conversation_id: id })]);
 });
 
+for (const opening of ["Let me check.", ""]) {
+  test("browser keeps streamed calendar calls " + (opening ? "after first words" : "without first words"), async () => {
+    const { deps, calls } = setup();
+    deps.env = { ...env, TEMPO_DAY_FACTS: "1" };
+    const db = deps.db;
+    const saved: unknown[] = [];
+    deps.db = async (name, args) => {
+      if (args.op === "finish") saved.push(args.a);
+      if (name === "flow_reach") return { saved: true, timeZone: "UTC", chosen: true };
+      if (args.op === "retired") return { gone: [], live: [] };
+      if (args.op === "open_tasks") return { tasks: [] };
+      if (args.op === "open_day") return { plan: { timezone: "UTC" }, events: [], blocks: [], tasks: [] };
+      if (args.op === "day_facts") return { events: [], blocks: [] };
+      return db(name, args);
+    };
+    const prompts: string[] = [];
+    deps.provider!.fetch = async (_, init) => {
+      const body = JSON.parse(String(init.body));
+      if (!body.stream) return Response.json({});
+      prompts.push(JSON.stringify(body.messages));
+      calls.push("model");
+      const first = prompts.length === 1;
+      const deltas = first ? [
+        ...(opening ? [{ content: opening }] : []),
+        { tool_calls: [0, 1].map(index => ({ index, function: { name: "cal", arguments: '{"op":"day",' } })) },
+        { tool_calls: [{ index: 1, function: { name: "endar", arguments: '"date":"2027-06-21"}' } }] },
+        { tool_calls: [{ index: 0, function: { name: "endar", arguments: '"date":"2027-06-20"}' } }] },
+      ] : [{ content: "Here is your day." }];
+      const data = deltas.map(delta => ({ delta, finish_reason: null }));
+      const stream = [...data, { delta: {}, finish_reason: first ? "tool_calls" : "stop" }]
+        .map(choice => "data: " + JSON.stringify({ choices: [choice] }) + "\n\n").join("");
+      return new Response(stream + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    };
+    const res = await coachRoute(request({ text: "What do I have today?" }, "application/x-ndjson"), deps, identity);
+    const frames = (await res.text()).trim().split("\n").map(line => JSON.parse(line));
+    const answer = [opening, "Here is your day."].filter(Boolean).join("\n\n");
+    expect(frames.at(-1).result.text).toBe(answer);
+    expect(frames.at(-1).result).toMatchObject({ saved: true, calendarLine: { date: "2027-06-20" } });
+    expect(calls).toEqual(["begin", "model", "model", "finish"]);
+    expect(prompts[1]).toContain("2027-06-21");
+    expect(saved).toEqual([expect.objectContaining({ assistant: answer })]);
+  });
+}
+
 test("screened first sentence arrives while the completion is still open", async () => {
   const { deps } = setup();
   let streaming = false;

@@ -91,7 +91,12 @@ export function FirstWords({ owner, children }: { owner: string; children: React
                 <p>If you use your own AI key, your words go to the company that issued it.</p>
                 <p>You can write pages, manage tasks and plan your day without AI. If you continue without AI, you can turn it on later in Settings → Privacy.</p>
                 <p>Read the <a href="/privacy" className="underline">privacy policy</a>. To delete your account and its contents, go to Settings → Privacy → Delete my account.</p>
-                {state === "error" && <p role="alert">We couldn’t confirm your choice. Reload this page or try again.</p>}
+                {state === "error" && (
+                  <>
+                    <p role="alert">We couldn’t confirm your choice.</p>
+                    <Button onClick={() => set("checking")}>Try again</Button>
+                  </>
+                )}
                 <Button className="primary" disabled={state === "saving"} disabledReason="Saving your choice" onClick={accept}>
                   {state === "saving" ? "Saving…" : "I understand"}
                 </Button>

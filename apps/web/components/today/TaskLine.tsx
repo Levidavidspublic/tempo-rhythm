@@ -62,7 +62,7 @@ export function Fold({ label, children, className = "" }: { label: string; child
 const long = (minutes: number) =>
   minutes % 60 ? `${minutes} min` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`;
 
-/** A task as one row between thin lines. Pressing its box or its words finishes it, or opens it again. */
+/** A task as one row between thin lines. Only the box changes completion. */
 export function TaskLine({ task, draw, finished, note, children }: {
   task: Task;
   /** It was finished on this screen a moment ago. */
@@ -71,7 +71,7 @@ export function TaskLine({ task, draw, finished, note, children }: {
   note?: string;
   children?: ReactNode;
 }) {
-  const { run, tick, cal, day } = useFlow();
+  const { run, tick, cal, day, go } = useFlow();
   const id = useId();
   const dates = words(cal.timeZone);
   const done = task.status === "done";
@@ -96,9 +96,9 @@ export function TaskLine({ task, draw, finished, note, children }: {
           }}
         />
       </span>
-      <label htmlFor={id} dir="auto" className="today-name">
+      <Button className="text today-name" dir="auto" onClick={() => go("tasks", task._id)}>
         <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
-      </label>
+      </Button>
       {facts.length > 0 && <small className="today-when">{facts.join(", ")}</small>}
       {children && <div className="today-inside">{children}</div>}
     </li>

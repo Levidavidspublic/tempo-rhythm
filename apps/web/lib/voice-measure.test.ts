@@ -15,7 +15,7 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
   try {
     const page = await browser.newPage({ reducedMotion: "reduce" });
     page.setDefaultTimeout(4000);
-    let access: "wrong owner" | "stale" | "denied" | "pending" | "allowed" = "wrong owner";
+    const access: { mode: "wrong owner" | "stale" | "denied" | "pending" | "allowed" } = { mode: "wrong owner" };
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     const unexpected: string[] = [];
@@ -29,7 +29,7 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
         const { op, version, owner } = body;
         if (request.method() === "POST" && Object.keys(body).sort().join() === "op,owner,version" &&
           op === "first_words" && owner === "example") {
-          const mode = access;
+          const { mode } = access;
           if (mode === "pending") await pending;
           return route.fulfill({ json: {
             owner: mode === "wrong owner" ? "other" : owner,
@@ -48,14 +48,14 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     const state = () => page.evaluate(() => (window as unknown as Host).probe.state());
     const result = (final: boolean) => page.evaluate(done => (window as unknown as Host).probe.result(done), final);
     for (const mode of ["wrong owner", "stale", "denied"] as const) {
-      access = mode;
+      access.mode = mode;
       const response = page.waitForResponse("**/api/flow/coach");
       await button.press("Space");
       await response;
       await status.filter({ hasText: "Voice access is unavailable" }).waitFor();
       expect((await state()).starts).toBe(0);
     }
-    access = "pending";
+    access.mode = "pending";
     const checking = page.waitForRequest("**/api/flow/coach");
     await button.press("Space");
     await checking;
@@ -66,7 +66,7 @@ test("offline dictation to Infron to Pocket measures cold and warm rendered soun
     release();
     await (await late).finished();
     expect(await state()).toEqual({ starts: 0, draft: "Keep this line.\n" });
-    access = "allowed";
+    access.mode = "allowed";
     await button.press("Enter");
     await status.filter({ hasText: "Listening" }).waitFor();
     await result(false);

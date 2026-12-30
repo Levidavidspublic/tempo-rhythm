@@ -1,3 +1,4 @@
+import { restoredItems } from "../chat/checklist";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { type FormEvent, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -249,7 +250,8 @@ function Conversation({ storageKey }: { storageKey: string }) {
   const [dial, set] = useState(settings?.dial ?? 5);
   const drafts = useContext(Drafts);
   const [text, draft] = useState(() => drafts?.pages.get(storageKey)?.body ?? "");
-  const [actionSaved, savedAction] = useState(false);
+  const [actionSaved, savedAction] = useState("");
+  const [picked, setPicked] = useState(() => restoredItems(drafts?.pages.get(storageKey)?.fields?.items, text));
   const [proposal, review] = useState("");
   // Both drafts belong to this account's conversation, even when history or
   // messages replace the entire tools subtree.
@@ -331,28 +333,29 @@ function Conversation({ storageKey }: { storageKey: string }) {
     if (fields?.taskMode === "one" || fields?.taskMode === "lines") return fields.taskMode;
     return fields?.source === "message" ? "one" : undefined;
   });
-  function write(value: string, fromMessage?: boolean) {
-    savedAction(false);
+  function write(value: string, fromMessage?: boolean, items?: string[]) {
+    savedAction("");
+    setPicked(items);
     draft(value);
     review("");
     // Ordinary edits keep the choice. A skill supplies a new list.
     const mode = taskMode ?? (fromMessage ? "one" : undefined);
-    remember(value, !value || fromMessage === false ? undefined : mode);
+    remember(value, items ? "lines" : !value || fromMessage === false ? undefined : mode, items);
   }
-  function remember(value: string, mode: TaskMode) {
+  function remember(value: string, mode: TaskMode, items?: string[]) {
     setTaskMode(mode);
     if (!drafts) return;
     if (value) {
       drafts.pages.set(storageKey, {
         title: "", body: value, inline: "", base: { title: "", body: "" },
-        fields: mode ? { taskMode: mode } : undefined,
+        fields: mode ? { taskMode: mode, ...(items ? { items: JSON.stringify(items) } : {}) } : undefined,
       });
     } else drafts.pages.delete(storageKey);
     persist(storageKey, value);
   }
   const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
   const oneTask = taskMode === "one";
-  const titles = oneTask ? [text] : lines;
+  const titles = picked ?? (oneTask ? [text] : lines);
   const tooLong = proposal === "tasks" && titles.some(title => title.length > 500);
   const starters = (waiting: boolean) => (
     <div className="coach-start">
@@ -419,7 +422,7 @@ function Conversation({ storageKey }: { storageKey: string }) {
               </h2>
               {proposal === "tasks" ? (
                 <>
-                  {text.includes("\n") && (
+                  {!picked && text.includes("\n") && (
                     <fieldset className="line">
                       <legend>Save as</legend>
                       <label>
@@ -471,7 +474,9 @@ function Conversation({ storageKey }: { storageKey: string }) {
                     },
                     () => {
                       write("");
-                      savedAction(true);
+                      savedAction(picked && proposal === "tasks"
+                        ? titles.length === 1 ? "1 task saved." : titles.length + " tasks saved."
+                        : "Action saved.");
                       back();
                     }
                   );
@@ -570,7 +575,7 @@ function ForgetCard({ fact }: { fact: Fact }) {
         {state === "ask"
           ? "Still remembered. It waits for your yes."
           : state === "gone"
-            ? "Forgotten. I won’t use it again. Undo is at the top for five minutes."
+            ? "Forgotten. I won’t use it again. You can undo this for five minutes."
             : "Kept. Nothing changed."}
       </output>
       {state === "ask" && (

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Fields } from "@/lib/insforge/flow/contract";
 import { Area, Button, Empty, Field, Form, Links, Missing, Select, Sheet, To, elapsed, useFlow, value } from "./ui";
 
-import { usePlannerText } from "./Pages";
+import { RemovedDrafts, usePlannerText } from "./Pages";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -135,12 +135,13 @@ function Goals() {
     progress: String(goal?.progressPercent ?? 0),
     status: goal?.status ?? "active",
   });
-  if (id && !goal) return <Missing back="goals" />;
+  if (id && !goal) return <><RemovedDrafts kind="goal" /><Missing back="goals" /></>;
   if (draft.review) return draft.review;
   const progress = screen === "progress";
   return (
     <div className="habit-layout">
       <div className="stack">
+        {!id && <RemovedDrafts kind="goal" />}
         {progress ? (
           <h2>{rows.goals.filter((g) => g.status === "completed").length} / {rows.goals.length} completed</h2>
         ) : <To className="link" screen="progress" />}

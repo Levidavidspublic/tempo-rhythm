@@ -66,11 +66,11 @@ test("new planner forms survive reload and rejected saves and stay with their ow
         : route.abort()
     );
     page.on("dialog", dialog => dialog.accept());
-    let owner = crypto.randomUUID();
+    const session = { owner: crypto.randomUUID() };
     const open = async (path?: string) => {
       if (path) await page.goto(origin + path);
       else await page.reload();
-      await page.evaluate(id => Object.defineProperty(window, "owner", { value: id }) && true, owner);
+      await page.evaluate(id => Object.defineProperty(window, "owner", { value: id }) && true, session.owner);
       await page.addScriptTag({ content: js });
       await page.locator(".content>fieldset").waitFor();
     };
@@ -95,7 +95,7 @@ test("new planner forms survive reload and rejected saves and stay with their ow
       const text = field(Object.keys(values)[0]);
       expect(await text.inputValue()).toBe("");
       await text.fill("Private draft");
-      owner = crypto.randomUUID();
+      session.owner = crypto.randomUUID();
       await open();
       expect(await text.inputValue()).toBe("");
     }

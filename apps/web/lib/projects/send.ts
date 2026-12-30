@@ -38,7 +38,7 @@ export async function settleQuickAdd({ send, check, look, create, refreshAccount
 }
 
 // openDrafts discards the whole expired tab before QuickAdd mounts. Reduce it to
-// unconfirmed titles and days in the same account-bound draft. Never renew other drafts or retry an expired ID.
+// unconfirmed sends and their queued text in the same account-bound draft. Never renew other drafts or retry an expired ID.
 function recoverExpiredQuickAdds() {
   const store = tabSessionStore();
   const key = "tempo:flow:tab:v1";
@@ -54,12 +54,18 @@ function recoverExpiredQuickAdds() {
       const [scope, draft] = entry;
       if (typeof scope !== "string" || !scope.startsWith("form:add:")) continue;
       const fields = draft?.fields;
+      const waiting = typeof fields?.waiting === "string" ? fields.waiting : "";
+      const next = typeof fields?.next === "string" ? fields.next : "";
       // An unopened project may still be waiting to show its warning.
-      if (fields?.expired !== "yes" && !(typeof fields?.id === "string" && validId(fields.id))) continue;
-      if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 500) continue;
+      const expired = fields?.expired === "yes" || (typeof fields?.id === "string" && validId(fields.id));
+      if (!expired && !waiting && !next) continue;
+      if (typeof draft.title !== "string" || (expired && !draft.title.trim()) || draft.title.length > 500) continue;
       pages.push([scope, {
         title: draft.title, body: "", inline: "", base: { title: "", body: "" },
-        fields: { expired: "yes", doOn: typeof fields.doOn === "string" && validDay(fields.doOn) ? fields.doOn : "" },
+        fields: {
+          expired: expired ? "yes" : "", waiting, next,
+          doOn: typeof fields.doOn === "string" && validDay(fields.doOn) ? fields.doOn : "",
+        },
       }]);
     }
     if (pages.length) store.setItem(key, JSON.stringify({ owner, savedAt: now, data: JSON.stringify({ pages }) }));

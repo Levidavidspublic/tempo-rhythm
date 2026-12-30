@@ -75,6 +75,7 @@ export type Turn = {
   modelFailed?: boolean;
   /** P09: the sources this answer cites. */
   sources?: SourceChip[];
+  calendarLine?: { date: string; text: string };
   /** P11: the answer's OpenUI card. */
   artifact?: ChatArtifact;
 };
@@ -85,6 +86,8 @@ export function visibleTurns(turns: Turn[], pending = false): Turn[] {
     if (turn.role !== "assistant") return turn;
     const previous = turns[index - 1];
     const content = medicineWords(turn.content, previous?.role === "user" ? previous.content : "");
+    if (turn.calendarLine && content.endsWith(MEDICINE_LINES))
+      return { ...turn, content, calendarLine: undefined };
     return content === turn.content ? turn : { ...turn, content };
   });
   const last = turns.at(-1);
@@ -97,6 +100,14 @@ export function visibleTurns(turns: Turn[], pending = false): Turn[] {
     }
   }
   return visible;
+}
+
+export function CalendarNote({ line }: { line?: Turn["calendarLine"] }) {
+  return line ? (
+    <p className="tp-xs tp-muted" data-component="CalendarLine" dir="auto">
+      <a href={`/plan?date=${encodeURIComponent(line.date)}`}>{line.text}</a>
+    </p>
+  ) : null;
 }
 
 type Translate = ReturnType<typeof useLocale>["t"];
@@ -323,6 +334,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
             </p>
             {turn.role === "assistant" && <ReplyHelp text={turn.content} />}
+            {turn.role === "assistant" && <CalendarNote line={turn.calendarLine} />}
             {turn.modelFailed && <HelpDoor failure />}
             {turn.role === "assistant" && turn.artifact ? (
               <LazyArtifact artifact={turn.artifact} />
@@ -363,6 +375,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
             {t("uc.message")}
           </label>
           <textarea
+            autoComplete="off"
             id={inputId}
             className="tp-composer__input"
             dir="auto"
@@ -505,6 +518,7 @@ export function toTurns(raw: unknown): Turn[] {
 
 // The workspace outlives Activity's effect cleanup when the panel is hidden.
 export const CoachSession = createContext<{
+  undo?: ReactNode;
   pending: (stop: (() => void) | null) => void;
   completed: (success: boolean) => boolean;
 } | null>(null);
@@ -837,6 +851,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             id: answerId,
             role: "assistant",
             content: String(out.text),
+            calendarLine: out.calendarLine as Turn["calendarLine"],
             modelFailed: out.modelFailed === true,
             meta,
             sources,
@@ -907,6 +922,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   if (coach)
     return (
       <CoachThread
+        undo={session?.undo}
         coach={{
           ...coach,
           tools: (...args) => <>

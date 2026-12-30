@@ -21,6 +21,7 @@ const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea,
 walkAreas.push("first-words" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
+if (process.env.TEMPO_WALK_AREAS?.split(",").includes("screens")) walkAreas.push("screens" as FlowArea);
 type WalkArea = FlowArea | (typeof wave3Areas)[number];
 
 /** What an area's step gets. The page is signed in as an approved tester, on the Workspace. */
@@ -75,6 +76,7 @@ const wanted = (process.env.TEMPO_WALK_AREAS ?? "").split(",").map((s) => s.trim
 const unknown = wanted.filter((name) => !walkAreas.some((area) => area === name));
 if (unknown.length) throw Error("requires known areas in TEMPO_WALK_AREAS, not " + unknown.join(", "));
 const areaSteps: { area: WalkArea; label: string; step: AreaStep }[] = [];
+// Basic task walks do not load any area modules.
 for (const area of process.env.TEMPO_WALK_BASIC ? [] : walkAreas) {
 	if (wanted.length && !wanted.includes(area)) continue;
 	const { steps }: { steps: AreaStep[] } = await import(`./walk/${area}.ts`);
@@ -991,7 +993,7 @@ async function walk(width: number, name: string, server: LocalServer, browser: B
 		async () => {
 			await page.locator(".editor-head input").fill("Outline revised");
 			await button("Save page").click();
-			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 			await flow("notes");
 			await page.getByText("Outline revised", { exact: true }).first().waitFor();
 		},

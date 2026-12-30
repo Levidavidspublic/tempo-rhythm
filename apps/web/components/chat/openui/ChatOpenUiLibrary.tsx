@@ -6,7 +6,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 // Programs come from the answer (lib/openui/chat-artifact.ts) and are checked with
 // `artifactDrawable` before they are drawn.
 import { createLibrary, createParser, defineComponent } from "@openuidev/react-lang";
-import { useId, useState } from "react";
+import { ReviewChecklist } from "../checklist";
+import { useContext, useId, useState } from "react";
 import { z } from "zod/v4";
 
 export const MAX_ITEMS = 30;
@@ -32,7 +33,9 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
   const titleId = useId();
   const list = items.slice(0, MAX_ITEMS);
   const [done, setDone] = useState<boolean[]>(() => list.map(() => false));
-  const count = done.filter(Boolean).length;
+  const review = useContext(ReviewChecklist);
+  const selected = list.filter((_, i) => done[i]);
+  const count = selected.length;
   return (
     <section
       className="tp-chat-card"
@@ -84,6 +87,13 @@ function ChecklistView({ title, items }: { title: string; items: readonly string
           </li>
         ))}
       </ul>
+      {review && count > 0 && (
+        selected.some(item => !item.trim())
+          ? <output>One selected task is empty. Nothing saved.</output>
+          : <button type="button" className="link" onClick={() => review(selected)}>
+              Review {count} {count === 1 ? "task" : "tasks"}
+            </button>
+      )}
     </section>
   );
 }

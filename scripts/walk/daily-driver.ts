@@ -192,7 +192,8 @@ daily.push({
       await expect(button("Studio 3")).toHaveCount(0);
     };
     await drop();
-    await page.locator(".undo").getByRole("button", { name: "Undo" }).click();
+    await page.locator(".undo").getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(async () => (await rows`select deleted_at from tasks where user_id=${user.id} and title='Studio 3'`)[0].deleted_at).toBeNull();
     await drop();
     await flow("today");
     await button("Choose today’s tasks").click();

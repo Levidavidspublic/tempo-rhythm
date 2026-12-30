@@ -423,6 +423,18 @@
   background: var(--tp-done-wash);
   color: var(--tp-done);
 }
+/* A third grid row below the scroll area leaves the header and Add task
+   in place. The side panel and the phone dock keep their own space. */
+.tf main > .undo {
+  justify-self: center;
+  max-width: calc(100% - 24px);
+  margin-block: 4px 8px;
+  box-shadow: 0 2px 8px var(--tp-line);
+}
+.tf .coach-space > .undo {
+  flex: none;
+  align-self: center;
+}
 .tf .saved {
   position: fixed;
   inset-block-end: 24px;
@@ -927,7 +939,7 @@
     background: var(--tp-accent-wash);
   }
   .tf .saved {
-    inset-block-end: 86px;
+    inset-block-end: calc(86px + env(safe-area-inset-bottom));
   }
   .tf .topbar {
     min-height: 56px;

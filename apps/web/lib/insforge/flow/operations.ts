@@ -33,12 +33,14 @@ export async function callFlow<T = Record<string, unknown>>(
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
 }
 
-export type Undo = { id: string; expiresAt: number; restore: () => Promise<unknown> };
+export type Undo = { id: string; removed?: Archivable; message: string; expiresAt: number; restore: () => Promise<unknown> };
 export function operations(client: Backend, uid: string, remember: (item: Undo) => void) {
   async function remove(key: Archivable, id: string) {
     const at = await client.archive(uid, key, id, false);
     remember({
       id,
+      removed: key,
+      message: key === "tasks" ? "Task removed" : key === "notes" ? "Page removed" : "Removed from " + key.replaceAll("_", " "),
       expiresAt: at + undoWindow,
       restore: () => client.archive(uid, key, id, true, at),
     });
@@ -83,6 +85,7 @@ export function operations(client: Backend, uid: string, remember: (item: Undo) 
     if (!current || current.status !== status || current.completedAt !== completedAt) return;
     remember({
       id: row._id,
+      message: status === "done" ? "Task completed" : "Task reopened",
       expiresAt: Date.now() + undoWindow,
       restore: async () => {
         const latest = (await client.list(uid, "tasks")).find((r) => r._id === row._id);

@@ -1,3 +1,4 @@
+import { overlapHint } from "@/lib/calendar/overlap";
 import { FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { editEvent } from "@/lib/calendar/editEvent";
@@ -198,7 +199,10 @@ export function Calendar() {
 }
 function PlanScreen() {
   const { day: today, id, cal } = useFlow();
-  const [day, set] = useState(id && validDay(id) ? id : today);
+  const [day, set] = useState(() => {
+    const date = id || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("date"));
+    return date && validDay(date) ? date : today;
+  });
   const [block, schedule] = useState<Block | null>();
   return (
     <>
@@ -236,6 +240,7 @@ function PlanScreen() {
   );
 }
 function EventEditor({
+  items,
   event: e,
   scope,
   day,
@@ -294,6 +299,19 @@ function EventEditor({
     }
   }
   const all = text.fields.mode === "All day";
+  function hint() {
+    const { start, startTime, end, endTime } = text.fields;
+    if (all || !startTime) return "";
+    try {
+      const from = instant(start, startTime, e?.startsAtMs);
+      const to = endTime ? instant(end, endTime, e?.endsAtMs) : from + 30 * 60000;
+      return overlapHint(cal, items, id, from, to);
+    } catch {
+      // Incomplete dates and skipped hours use the form's existing validation.
+      return "";
+    }
+  }
+  const overlap = hint();
   const finish = () => {
     if (!mounted.current) return;
     text.clear();
@@ -490,6 +508,9 @@ function EventEditor({
                 />
               )}
             </div>
+            {!all && (text.fields.startTime === "00:00" || text.fields.endTime === "00:00") &&
+              <p>00:00 is midnight. Did you mean 12:00?</p>}
+            {overlap && <output dir="auto">{overlap}</output>}
           </>
         )}
         {removed && (

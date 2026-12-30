@@ -129,6 +129,7 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
 }) {
   const { prefs, screen, id } = useFlow();
   const [adding, add] = useState(false);
+  const [view, changeView] = useState("Today");
   const [picking, pick] = useState(false);
   const [selected, select] = useState("");
   const { items, day, mood, keep } = data;
@@ -142,13 +143,19 @@ function Overview({ data, record, simple, recent = null, touch = () => async () 
   if (id && !strip) return habit ? <Detail habit={habit} data={data} record={record} simple={simple} touch={touch} choose={choose} /> : <Missing back="habits" />;
   if (strip) return current ? <ItemGroup>{list.map(h =>
     <HabitRow key={h.id} habit={h} day={day} record={record} />)}</ItemGroup> : <p>Add a habit to see it here.</p>;
-  const form = <HabitForm simple={simple} blocks={data.blocks} touch={touch} close={() => add(false)} />;
+  const hidden = items.find(h => h.id === selected && !list.includes(h));
+  const form = <HabitForm simple={simple} blocks={data.blocks} touch={touch} close={created => {
+    select(created);
+    changeView("Today");
+    add(false);
+  }} />;
   if (!current && simple) return form;
   return (
     <div className="habits">
+      {hidden && <p>Outside today’s selection: <To screen="habit" id={hidden.id}><bdi>{hidden.name}</bdi></To></p>}
       {data.removed.map(item => <Removed key={item.id} item={item} touch={touch} />)}
       {!current ? <Empty action={{label:"New habit",onClick:()=>add(true)}}>Choose one small thing to do today.</Empty> : (
-        <Tabs defaultValue="Today">
+        <Tabs value={view} onValueChange={changeView}>
           <div className="habit-bar">
             <TabsList aria-label="Habit views">
               {["Today","Week","Progress"].map(view => <TabsTrigger key={view} value={view}>{view}</TabsTrigger>)}
@@ -270,8 +277,15 @@ function JournalScreen() {
   const refresh = useCallback(async (touched?: string, at?: Tap) => {
     const n = ++sequence.current;
     try {
-      const next = await request<unknown>("list");
+      let next = await request<unknown>("list");
       if (!goodJournal(next)) throw new Error("Broken answer");
+      // A create or restore can be acknowledged before the list includes it.
+      // Retry the read only. Never repeat the write or override a later removal.
+      if (touched && !latest.current?.items.some(h => h.id === touched)
+        && !next.items.some(h => h.id === touched) && !next.removed.some(h => h.id === touched)) {
+        next = await request<unknown>("list");
+        if (!goodJournal(next)) throw new Error("Broken answer");
+      }
       if (touched && at) remember(tabSessionStore(), next, touched, at);
       if (sequence.current !== n) return;
       latest.current = next;

@@ -6,6 +6,7 @@ import { feelings } from "../../components/today/coach-word";
 import type { Row } from "../insforge/flow/contract";
 import { calendar, shift } from "../insforge/flow/dates";
 import { type Listed, todayLists } from "../today/order";
+import { dayFacts, factsOn } from "./day-facts";
 import { selfHarm } from "./crisis";
 import { medicineFree, namesMedicine, tookTooMuch } from "./dose";
 import { DAY_PREFIX, DAY_UNREAD, dayLine } from "./now";
@@ -196,19 +197,38 @@ function dayMessage(day: Day, held: Held | null): string {
  * the answer comes all the same, and says so honestly. The reads begin at once, with the zone of the browser. When the
  * person's own zone (`own`) is another one, the day is read once more.
  */
-export async function daySnapshot(read: Read, zone: { browser: string | null; own: Promise<{ zone: string }> }, guard: () => Promise<Retired>) {
+export async function daySnapshot(read: Read, zone: { browser: string | null; own: Promise<{ zone: string }> }, guard: () => Promise<Retired>, includeFacts = false) {
   const rows = read("flow_coach", "open_tasks", {}).then((all) => list<Task & { id: string }>(all.tasks).map((t): Task => ({ ...t, _id: t.id })));
   const early = zone.browser ? readDay(read, zone.browser, rows, false) : null;
   // Nobody may be waiting for these any more when they fail.
   for (const one of [rows, early]) one?.catch(() => {});
-  const [{ zone: own }, { wordings }] = await Promise.all([zone.own, guard()]);
-  // The tasks can be checked also when the rest of the day cannot be read.
-  const check = wordings && (await rows.then((all) => holder(wordings, all), () => null));
+  const checked = Promise.all([guard(), rows]).then(([{ wordings }, tasks]) =>
+    wordings && holder(wordings, tasks), () => null);
+  const factsFor = (zone: string, day: Promise<Day>) => !includeFacts ? undefined :
+    dayFacts(read, zone, Date.now(), Promise.all([rows, day, checked]).then(([tasks, day, check]) => ({
+      tasks, today: day.current, held: check?.held ?? (() => true),
+    }))).catch(() => undefined);
+  const initial = early && zone.browser ? factsFor(zone.browser, early) : undefined;
+  const { zone: own } = await zone.own;
+  const current = early && own === zone.browser ? early : readDay(read, own, rows, true);
+  const facts = current === early ? initial : factsFor(own, current);
+  current.catch(() => {});
+  const check = await checked;
   const mayName = (id: string) => !!check && !check.byId(id);
   try {
-    const day = await (early && own === zone.browser ? early : readDay(read, own, rows, true));
-    return { message: dayMessage(day, check ? check.held : null), mayName };
+    const day = await current;
+    return { message: dayMessage(day, check ? check.held : null), mayName, facts: await facts };
   } catch {
-    return { message: DAY_UNREAD, mayName };
+    return { message: DAY_UNREAD, mayName, facts: await facts };
   }
+}
+
+
+// The short step has no Today list. A block linked to a task cannot be named without checking that task.
+export async function stepFacts(read: Read, zone: string, guard: () => Promise<Retired>, env: Record<string, string | undefined>) {
+  if (!factsOn(env)) return [];
+  const facts = await dayFacts(read, zone, Date.now(), guard().then(({ wordings }) => ({
+    held: wordings ? holder(wordings, []).held : () => true,
+  }))).catch(() => null);
+  return facts ? [{ role: "system" as const, content: facts.message }] : [];
 }

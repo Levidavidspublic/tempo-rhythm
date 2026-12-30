@@ -1,6 +1,5 @@
 import { DashboardAccess } from "./DashboardAccess";
 import { accessWords } from "../../lib/dashboards/words";
-import { Label } from "../ui/label";
 import { ChevronLeft, ChevronRight, Copy, Sparkles, Check } from "lucide-react";
 import { useRef } from "react";
 import { dayWords, gallery } from "../../lib/dashboards/words";
@@ -118,20 +117,22 @@ function Contents({ block, items }: { block: Block; items: Item[] }) {
             ({ task, text, detail }) =>
               task && (
                 <li key={task._id}>
-                  <Label
-                    htmlFor={id + task._id}
+                  <div
                     className="dash-task flex min-h-11 cursor-pointer items-center gap-3 text-base"
                   >
                     <Checkbox
+                      aria-label={text}
                       id={id + task._id}
                       checked={task.status === "done"}
                       onCheckedChange={() => run(() => tick(task))}
                     />
-                    <span className={task.status === "done" ? "line-through" : ""}>{text}</span>
+                    <Button className="text" onClick={() => go("tasks", task._id)}>
+                      <span className={task.status === "done" ? "line-through" : ""}>{text}</span>
+                    </Button>
                     {detail && (
                       <small className="ml-auto text-right">{dayWords(detail, day)}</small>
                     )}
-                  </Label>
+                  </div>
                 </li>
               )
           )}

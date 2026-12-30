@@ -34,7 +34,7 @@ export function Onboarding() {
       <Field
         label="What should we call you?"
         name="name"
-        autoComplete="given-name"
+        autoComplete="off"
         defaultValue={account.profile?.name ?? ""}
         required
         pattern={".*\\S.*"}

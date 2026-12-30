@@ -30,7 +30,7 @@ all=()
 part=()
 for f in insforge/migrations/*.sql; do
   name=${f##*/}
-  [[ ${name:0:14} > 20261228130900 ]] && break
+  # The fixture directory covers the current schema, including the release joins.
   all+=("$f")
   if [[ ${name:0:14} > 20261218169999 ]]; then part+=("$f"); fi
 done
@@ -47,7 +47,10 @@ undo() {
     self-import.sql) slug=self_1-import.sql ;;
     self-chain.sql) slug=self_2-chain.sql ;;
     self-check.sql) slug=self_3-check.sql ;;
-    today-by-day.sql) slug=$name ;;
+    today-by-day.sql|coach-answers.sql|task-reminders.sql) slug=$name ;;
+    agent-links.sql|connected-accounts.sql|account-reconnect.sql|connect-retry.sql|account-retry.sql|personal-display.sql) slug=${name//-/_} ;;
+    access-remove-address.sql) slug=access_remove_address.sql ;;
+    dashboards.sql|two-edits.sql) ;;
     *) slug=${slug/-/_} ;;
   esac
   apply "insforge/undo/$slug"

@@ -129,7 +129,7 @@ async function write(field: ReturnType<AreaWalk["page"]["locator"]>, text: strin
 
 async function save({ page, button }: AreaWalk) {
 	await button("Save page").click();
-	await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+	await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 	await expect(button("Save page")).toBeEnabled();
 }
 
@@ -203,7 +203,7 @@ const typingSteps: AreaStep[] = cases.map(({ name, keys, lines, boxes = [] }) =>
 				const notice = page.getByText("Use cut and paste to move a task.", { exact: true });
 				if (refused) {
 					await expect(notice).toBeVisible();
-					await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+					await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 				} else await expect(notice).toHaveCount(0);
 				continue;
 			}
@@ -687,7 +687,7 @@ const keepSteps: AreaStep[] = [
 			}
 			await boxes.first().click();
 			await verify(true);
-			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 			const editor = page.locator(".milkdown .ProseMirror");
 			await button("Text block").click();
 			await page.keyboard.type("keep words", {delay: 30});
@@ -742,7 +742,7 @@ const keepSteps: AreaStep[] = [
 			await editor.getByText("keep words across tabs").click();
 			await page.keyboard.press("End");
 			await page.keyboard.type(" in draft", {delay: 30});
-			await expect(page.getByText("Unsaved changes")).toBeVisible();
+			await expect(page.locator("[data-page-draft]")).toBeVisible();
 			page.once("dialog", dialog => dialog.accept());
 			await flow("tasks");
 			await page.getByRole("checkbox", { name: title, exact: true }).click();
@@ -850,7 +850,7 @@ const keepSteps: AreaStep[] = [
 				await editor.locator("p").first().click();
 				await press("Control+a");
 				await press("Control+v");
-				await expect(page.getByText("Unsaved changes")).toBeVisible();
+				await expect(page.locator("[data-page-draft]")).toBeVisible();
 			} else if (name.startsWith("drag")) {
 				await editor.getByText("Hello").click();
 				await press("Home");
@@ -994,6 +994,46 @@ const keepSteps: AreaStep[] = [
 ];
 
 export const steps: AreaStep[] = [
+	{
+		name: "two devices",
+		async run({ page, signedInTab, user, rows, flow, button, width }) {
+			const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+				values(${user.id},'Two endings','Opening',1,1) returning id`;
+			const desktop = await signedInTab();
+			const read = async () => (await rows`select body from notes where id=${id}`)[0].body;
+			try {
+				await flow("notes/" + id);
+				await desktop.goto(page.url());
+				for (const tab of [page, desktop]) {
+					const editor = tab.locator(".milkdown .ProseMirror");
+					await expect(editor).toContainText("Opening");
+					if (tab === page) await page.context().setOffline(true);
+					await editor.click();
+					await tab.keyboard.press("Control+End");
+					await tab.keyboard.type(tab === page ? " phone" : " computer");
+					const draft = tab.locator("[data-page-draft]");
+					await expect(draft).toBeVisible();
+					await expect(draft).toHaveText("Kept in this tab, not sent yet");
+				}
+				await desktop.getByRole("button", { name: "Save page" }).click();
+				await expect.poll(read).toContain("computer");
+				await page.context().setOffline(false);
+				await button("Save page").click();
+				await expect(page.locator(".content > fieldset[aria-busy=false]")).toBeVisible();
+				expect(await read()).toContain("computer");
+				await expect(button("Keep both")).toBeVisible();
+				page.once("dialog", dialog => dialog.accept());
+				await page.reload();
+				await expect(button("Keep both")).toBeVisible();
+				await page.screenshot({path: "playwright-report/choice-" + width + ".png", fullPage:true});
+				await button("Keep both").press("Enter");
+				await expect.poll(read).toMatch(/Opening computer\s+---\s+Opening phone/);
+			} finally {
+				await page.context().setOffline(false);
+				await desktop.context().close();
+			}
+		},
+	},
 	{
 		name: "Template retry after commit",
 		async run({ flow, rows, user, page, button, width }) {
@@ -1147,7 +1187,7 @@ export const steps: AreaStep[] = [
 			await expect(page.locator(".page-grip")).toHaveCount(7);
 			await expect(editor.getByRole("checkbox")).toHaveCount(3);
 			await button("Save page").click();
-			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 		},
 	},
 	{
@@ -1158,7 +1198,7 @@ export const steps: AreaStep[] = [
 			await button("Insert").click();
 			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
 			await button("Save page").click();
-			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 			await page.reload();
 			await expect(page.getByRole("checkbox", { name: "tea" })).toBeVisible();
 			await expect(page.getByText(/Coach drafts are unavailable/)).toBeVisible();
@@ -1181,7 +1221,7 @@ export const steps: AreaStep[] = [
 			await page.getByLabel("Link a page").click();
 			await page.getByRole("option", { name: "Garden " + width, exact: true }).click();
 			await button("Save page").click();
-			await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+			await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 			await page.reload();
 			await expect(
 				page.getByRole("checkbox", { name: "Water herbs" }),
@@ -1375,6 +1415,11 @@ export const steps: AreaStep[] = [
 			page.once("dialog", dialog => dialog.accept());
 			await page.reload();
 			await expect(source).toHaveValue("Keep" + body);
+			// Return this one fixture to its saved text after proving reload.
+			// Other areas in the same tab check for outstanding drafts.
+			if (!(await source.isVisible())) await page.getByText("Markdown source", { exact: true }).click();
+			await source.fill(body);
+			await expect(page.locator("[data-page-draft]")).toHaveCount(0);
 		},
 	},
 	{
@@ -1399,7 +1444,7 @@ export const steps: AreaStep[] = [
 			await flow("daily-note");
 			await expect(button("Save page")).toBeEnabled();
 			await button("Next").click();
-			const task = page.locator("label.row").filter({ hasText: title });
+			const task = page.locator("div.row").filter({ has: page.getByRole("checkbox", { name: title, exact: true }) });
 			await expect(task).toContainText("by yesterday");
 			await button("Previous").click();
 			await button("Previous").click();
