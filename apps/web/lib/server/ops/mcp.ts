@@ -1,11 +1,12 @@
-import { selfHarm } from "@/lib/ai/crisis";
-import { CRISIS_CARD, crisisCardText } from "@/convex/lib/crisisWords";
+import { crisis } from "@/lib/ai/crisis";
+import { doseReply, doseTalk } from "@/lib/ai/dose";
+import { CRISIS_CARD, crisisCardText, isCrisisText } from "@/convex/lib/crisisWords";
 import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/dates";
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
 import { isRecord, parseRequest, rpcError, rpcResult } from "@/convex/lib/mcp/jsonrpc";
 import { isTokenShaped, hashToken, parseBearer } from "@/convex/lib/mcp/token";
 import { readBodyLimited } from "../read-body";
-import { type Input, reply, rpc, type Rpc } from "./connect";
+import { type Input, reply, rpc } from "./connect";
 
 const DUMP_HELP = {
   crisis: true,
@@ -15,14 +16,40 @@ const DUMP_HELP = {
   resources: crisisCardText(CRISIS_CARD),
 };
 
-let rpcForMcp: Rpc | undefined;
-/** Tests of POST /api/mcp set the store. Production leaves this unset. */
-export function setMcpRpc(db?: Rpc) {
-  rpcForMcp = db;
-}
-
 function calendarWrite(name: unknown) {
   return name === "calendar_create" || name === "calendar_update";
+}
+
+function dumpReadings(text: string) {
+  return [text, text.replace(/[\n\r\t]/g, " ")];
+}
+
+function dumpNeedsHelp(text: string) {
+  return dumpReadings(text).some((part) => isCrisisText(part) || crisis(part));
+}
+
+function dumpHelp(text: string) {
+  const medicine = dumpReadings(text).find((part) => doseTalk(part) === "emergency");
+  if (!medicine) return DUMP_HELP;
+  return { ...DUMP_HELP, resources: doseReply("emergency", medicine) };
+}
+
+function dumpTextOf(value: unknown) {
+  if (!isRecord(value) || value.method !== "tools/call" || !isRecord(value.params)) return null;
+  if (value.params.name !== "brain_dump" || !isRecord(value.params.arguments)) return null;
+  return typeof value.params.arguments.text === "string" ? value.params.arguments.text : null;
+}
+
+function helpReply(value: Record<string, unknown>, text: string) {
+  if (value.id === undefined) return new Response(null, { status: 202 });
+  const id = value.id === null || typeof value.id === "string" || typeof value.id === "number" ? value.id : null;
+  const help = dumpHelp(text);
+  return reply(
+    rpcResult(id, {
+      content: [{ type: "text", text: JSON.stringify(help) }],
+      structuredContent: help,
+    }),
+  );
 }
 
 function prepare(name: string, a: Input): Input | null {
@@ -55,7 +82,7 @@ function prepare(name: string, a: Input): Input | null {
   return a;
 }
 
-export async function mcp(request: Request, db = rpcForMcp ?? rpc) {
+export async function mcp(request: Request, db = rpc) {
   const unauthorized = () =>
     reply(rpcError(null, -32600, "Missing or invalid token"), 401, {
       "WWW-Authenticate": 'Bearer realm="tempo-mcp"',
@@ -72,16 +99,19 @@ export async function mcp(request: Request, db = rpcForMcp ?? rpc) {
   const token = parseBearer(request.headers.get("authorization"));
   if (!token || !isTokenShaped(token)) return unauthorized();
   const h = await hashToken(token);
-  const version = request.headers.get("mcp-protocol-version");
-  if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
   const raw = await readBodyLimited(request, 262144);
   if (raw === null) return reply({}, 413);
-  let message: ReturnType<typeof parseRequest>;
+  let parsed: unknown;
   try {
-    message = parseRequest(JSON.parse(raw));
+    parsed = JSON.parse(raw);
   } catch {
     return reply(rpcError(null, -32700, "Parse error"), 400);
   }
+  const dumpText = dumpTextOf(parsed);
+  if (dumpText && dumpNeedsHelp(dumpText) && isRecord(parsed)) return helpReply(parsed, dumpText);
+  const version = request.headers.get("mcp-protocol-version");
+  if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
+  const message = parseRequest(parsed);
   if (!message) return reply(rpcError(null, -32600, "Invalid request"), 400);
   let checked = false;
   let failure: Response | undefined;
@@ -100,29 +130,10 @@ export async function mcp(request: Request, db = rpcForMcp ?? rpc) {
       return null;
     }
   }
-  // Check the whole dump before schema length, the six-line cut, or a store.
-  const params = message.params;
-  if (
-    message.method === "tools/call" &&
-    isRecord(params) &&
-    params.name === "brain_dump" &&
-    isRecord(params.arguments) &&
-    typeof params.arguments.text === "string" &&
-    selfHarm(params.arguments.text) === "clear"
-  ) {
-    await run();
-    if (failure) return failure;
-    if (message.id === undefined) return new Response(null, { status: 202 });
-    return reply(
-      rpcResult(message.id ?? null, {
-        content: [{ type: "text", text: JSON.stringify(DUMP_HELP) }],
-        structuredContent: DUMP_HELP,
-      }),
-    );
-  }
   // The shared dispatcher validates the original tool schema. Extract only
   // this InsForge extension, leaving every other argument for validation.
   let keepBoth: Input[] | undefined;
+  const params = message.params;
   if (message.method === "tools/call" && isRecord(params) && calendarWrite(params.name)
     && isRecord(params.arguments)) {
     const { keepBoth: hits, ...args } = params.arguments;
