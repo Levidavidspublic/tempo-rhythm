@@ -160,13 +160,18 @@ async function screen(origin: string, endpoint: (path: string) => string) {
 async function walk() {
   let db = connect();
   await install(db);
+  await db`set role project_admin`;
   const { service, visits, problems } = outside();
   const loopback = request;
   const rpc: Rpc = async (name, { u, h, op, a }) => {
     assert(["part_ways","agent_link","ways_link","ways_remote"].includes(name));
     const args = [u, ...(["agent_link", "ways_link"].includes(name) ? [h] : []), op, JSON.stringify(a)];
-    const markers = args.map((_, i) => "$" + (i + 1)).join(",");
-    const [row] = await db.unsafe("select public." + name + "(" + markers + ") as result", args);
+    // Bind serialized JSON as text. Bun otherwise encodes the string as a JSON scalar.
+    const markers = args.map((_, i) => "$" + (i + 1)).join(",") + "::text::jsonb";
+    const [row] = await db.unsafe("select public." + name + "(" + markers + ") as result", args).catch(error => {
+      console.error(name, op, error.code, error.errno, error.routine, error.column);
+      throw error;
+    });
     return row.result;
   };
   let drop = "";
@@ -198,6 +203,7 @@ async function walk() {
     await db.close();
     ctl("restart", "-m", "fast");
     db = connect();
+    await db`set role project_admin`;
     server = start();
   };
   const post = (body: Input, path = "owner", person = "one") => fetch(new URL(
