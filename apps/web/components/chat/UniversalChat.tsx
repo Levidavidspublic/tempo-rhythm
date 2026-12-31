@@ -881,7 +881,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
             },
           ]);
         if ((!session || session.completed(true)) && !voice && readAloud)
-          void checkVoice().then((yes) => { if (yes) void playAnswer(answerId, words, speechLang); });
+          void playAnswer(answerId, words, speechLang, checkVoice);
         setNotice(out.saved === false ? t("uc.notSaved") : null);
         return words;
       } else {

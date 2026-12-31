@@ -372,3 +372,108 @@ test("ordinary answers request the chosen voice and offer Tempo on failure", asy
   await expect.poll(() => speech(page)).toEqual([text]);
   expect(requests).toEqual([{ op: "voice", text }]);
 });
+
+import { DOSE_EN, DOSE_HE } from "../../apps/web/lib/ai/dose-lines";
+import { medicineWords } from "../../apps/web/lib/ai/dose";
+
+type SpeechWindow = Window & {
+  capturedSpeech: { text: string; voice?: string }[];
+  loadVoices(): void;
+};
+
+// Only the answer fixture can get through. In particular, no notice or audio request can succeed.
+async function offlineAnswer(page: Page, auto: boolean, mode: "ready" | "late" | "remote", flag = "1") {
+  await page.addInitScript(({ auto, mode }) => {
+    if (auto) localStorage.setItem("tempo-read-aloud", "on");
+    const capturedSpeech: SpeechWindow["capturedSpeech"] = [];
+    const synth = new EventTarget();
+    let ready = mode === "ready";
+    const voices = ["en-US", "he-IL"].flatMap(lang => [
+      { lang, name: "outside", localService: false, default: true },
+      { lang, name: lang, localService: true, default: false },
+    ]);
+    Object.defineProperty(window, "speechSynthesis", { value: Object.assign(synth, {
+      getVoices: () => voices.filter(v => ready || !v.localService),
+      cancel() {},
+      speak: (u: SpeechSynthesisUtterance) => capturedSpeech.push({ text: u.text, voice: u.voice?.name }),
+    }) });
+    Object.assign(window, {
+      SpeechSynthesisUtterance: class { constructor(public text: string) {} },
+      capturedSpeech,
+      loadVoices() {
+        ready = true;
+        synth.dispatchEvent(new Event("voiceschanged"));
+      },
+    });
+  }, { auto, mode });
+  const calls = await open(page, "coach");
+  await page.evaluate(value => { process.env.NEXT_PUBLIC_TEMPO_PART_HELP_VOICE = value; }, flag);
+  const question = "What is next?";
+  let reply = "";
+  await page.route("**/*", route => {
+    const req = route.request();
+    if (req.url().endsWith("/api/chat") && req.postDataJSON()?.op === "ask")
+      return route.fulfill({ json: { text: reply, meta: {} } });
+    return route.abort();
+  });
+  calls.length = 0;
+  const capturedSpeech = () => page.evaluate(() => (window as unknown as SpeechWindow).capturedSpeech);
+  const send = async (text: string) => {
+    reply = text;
+    const answers = page.locator('[data-role="assistant"]');
+    const before = await answers.count();
+    await page.locator(composer).fill(question);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(answers).toHaveCount(before + 1);
+    const answer = answers.last();
+    if (!auto) {
+      expect(await capturedSpeech()).toHaveLength(before);
+      await answer.getByRole("button", { name: "Read aloud", exact: true }).click();
+    }
+    return answer;
+  };
+  // Completing an ask also refreshes the conversation list. Both attempts are aborted above.
+  const attempts = () => calls.filter(call => call !== "POST /api/chat threads");
+  return { attempts, send, capturedSpeech, question };
+}
+
+for (const auto of [false, true]) test.describe(`Offline reading · ${auto ? "automatic" : "manual"}`, () => {
+  test("whole fixed replies use the matching local voice once", async ({ page }) => {
+    const { send, capturedSpeech, attempts, question } = await offlineAnswer(page, auto, "ready");
+    const expected = [];
+    for (const text of [...LINES.emergency, lines, DOSE_EN, DOSE_HE, `Before. ${LINES.any[1]} After.`]) {
+      await send(text);
+      expected.push({ text: medicineWords(text, question).replaceAll("\n", " "), voice: /[א-ת]/.test(text) ? "he-IL" : "en-US" });
+      expect(await capturedSpeech()).toEqual(expected);
+      expect(attempts()).toEqual(expected.map(() => "POST /api/chat ask"));
+    }
+  });
+
+  test("first read catches delayed voices and ignores further events", async ({ page }) => {
+    const { send, capturedSpeech, attempts } = await offlineAnswer(page, auto, "late");
+    await send(LINES.emergency[1]);
+    await page.evaluate(() => {
+      const w = window as unknown as SpeechWindow;
+      w.loadVoices();
+      w.loadVoices();
+    });
+    await expect.poll(capturedSpeech).toEqual([{ text: LINES.emergency[1], voice: "he-IL" }]);
+    expect(attempts()).toEqual(["POST /api/chat ask"]);
+  });
+
+  test("outside voice stays silent and the numbers remain beside a failure message", async ({ page }) => {
+    const { send, capturedSpeech, attempts } = await offlineAnswer(page, auto, "remote");
+    const answer = await send(LINES.emergency[0]);
+    await expect(answer.getByText("This browser can't read aloud.")).toBeVisible({ timeout: 2500 });
+    await expect(answer.locator(".tp-msg__text")).toHaveText(LINES.emergency[0]);
+    expect(attempts()).toEqual(["POST /api/chat ask", "POST /api/flow/coach first_words"]);
+    expect(await capturedSpeech()).toEqual([]);
+  });
+
+  for (const flag of ["1", "true"]) test(`check still required · switch ${flag}`, async ({ page }) => {
+    const { send, capturedSpeech, attempts } = await offlineAnswer(page, auto, "ready", flag);
+    await send(flag === "1" ? "Water the garden." : LINES.emergency[0]);
+    await expect.poll(attempts).toEqual(["POST /api/chat ask", "POST /api/flow/coach first_words"]);
+    expect(await capturedSpeech()).toEqual([]);
+  });
+});
