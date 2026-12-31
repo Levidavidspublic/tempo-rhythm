@@ -585,3 +585,8 @@ html[data-look="glass"] .tf [role="dialog"]:has(> .writing-phones) > form {
 .tf[data-tempo-flow] main[data-quick-help] form.quick-add > label:first-child {
   flex-basis: 100%;
 }
+/* Keep scrollbar gutters from taking a line from the editor or phone row. */
+.tf[data-tempo-flow] #workspace-page > div:has(> main[data-quick-help="short"]),
+.tf[data-tempo-flow] main[data-quick-help="short"] > #flow-content {
+  scrollbar-width: none;
+}

@@ -66,11 +66,12 @@ function useAlertHost(typing?: boolean) {
     setHost(parent);
     const view = window.visualViewport;
     const pane = quick?.closest<HTMLElement>(".content");
-    if (quick) parent.setAttribute("data-quick-help", "");
     let touching = false;
     const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
     const fit = (event?: Event) => {
-      const bottom = (view?.offsetTop ?? 0) + (view?.height ?? innerHeight);
+      const height = view?.height ?? innerHeight;
+      if (quick) parent.setAttribute("data-quick-help", height < 320 ? "short" : "");
+      const bottom = (view?.offsetTop ?? 0) + height;
       const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
       // Quick add replaces the input when a list starts. Never pull the
