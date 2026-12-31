@@ -33,6 +33,13 @@ export function taskPath(taskId: string): string {
   return `/tasks#task-${taskId}`;
 }
 
+export function noticeTarget(
+  identifier: string,
+  dataTaskId: unknown,
+): string | null {
+  return taskFromNotice(identifier) ?? (typeof dataTaskId === "string" && dataTaskId ? dataTaskId : null);
+}
+
 function quiet(time: string, from: string, to: string): boolean {
   const start = from.slice(0, 5);
   const end = to.slice(0, 5);
@@ -59,20 +66,21 @@ export function planReminders(
   const seen = new Set<string>();
   const counts = new Map<string, number>();
   const waiting = items
-    .filter((item) => item.kind === "task" && item.targetId && item.dueAt > now)
+    .filter((item) => item.kind === "task" && item.targetId && Number.isFinite(item.dueAt))
     .filter((item) => item.state !== "skipped" && item.state !== "opened")
     .sort((a, b) => a.dueAt - b.dueAt);
   for (const item of waiting) {
     const taskId = item.targetId as string;
     if (seen.has(taskId)) continue;
     if (item.dueAt < (settings.pausedUntil ?? 0)) continue;
-    const [day, time] = clock.format(item.dueAt).split(" ");
-    if (quiet(time, settings.quietFrom, settings.quietTo)) continue;
+    const overdue = item.dueAt <= now;
+    const [day, time] = clock.format(overdue ? now : item.dueAt).split(" ");
+    if (!overdue && quiet(time, settings.quietFrom, settings.quietTo)) continue;
     const count = counts.get(day) ?? 0;
     if (count >= settings.maxPerDay) continue;
     counts.set(day, count + 1);
     seen.add(taskId);
-    planned.push({ id: noticeId(taskId), taskId, at: item.dueAt });
+    planned.push({ id: noticeId(taskId), taskId, at: overdue ? now : item.dueAt });
   }
   return planned;
 }

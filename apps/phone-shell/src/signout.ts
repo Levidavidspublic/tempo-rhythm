@@ -22,8 +22,9 @@ export type ClearPlan = {
   drafts: true;
   webStorage: true;
   cache: true;
+  share: true;
 };
 
 export function clearOnSignOut(): ClearPlan {
-  return { notifications: true, drafts: true, webStorage: true, cache: true };
+  return { notifications: true, drafts: true, webStorage: true, cache: true, share: true };
 }

@@ -11,6 +11,7 @@ describe("sign-out", () => {
       drafts: true,
       webStorage: true,
       cache: true,
+      share: true,
     });
   });
 });

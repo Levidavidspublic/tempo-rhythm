@@ -22,15 +22,30 @@ import { bridgeScript, clearLocalScript, fillShareScript, restoreScript } from "
 import {
   ID_PREFIX,
   lockScreenContent,
+  noticeTarget,
   planReminders,
   syncPlan,
-  taskFromNotice,
   taskPath,
   type ReachItem,
   type ReachSettings,
 } from "./src/notifications";
+import {
+  HELP_LINES,
+  LOADING_BODY,
+  LOADING_TITLE,
+  OFFLINE_BODY,
+  OFFLINE_TITLE,
+} from "./src/offline";
 import { openShare, type SharePayload } from "./src/share";
-import { clearOnSignOut, signedOut } from "./src/signout";
+import {
+  SHARE_KEY,
+  clearHeldShare,
+  holdShare,
+  offerShare,
+  shareReady,
+  type ShareHold,
+} from "./src/share-hold";
+import { clearOnSignOut, isAuthPath, pathOf, signedOut } from "./src/signout";
 
 const development = typeof __DEV__ !== "undefined" ? __DEV__ : false;
 
@@ -67,9 +82,10 @@ export default function App() {
   const pageUrl = useRef("");
   const loaded = useRef(false);
   const drafts = useRef<Record<string, string>>({});
-  const shareFill = useRef<string | null>(null);
+  const shareHold = useRef<ShareHold | null>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [startUrl, setStartUrl] = useState<string | null>(null);
 
   const homeOk = !(home instanceof Error);
@@ -87,24 +103,33 @@ export default function App() {
         drafts.current = {};
       }
     });
+    void AsyncStorage.getItem(SHARE_KEY).then((raw) => {
+      if (!raw || shareHold.current) return;
+      shareHold.current = holdShare(raw);
+    });
     void readShare().then((payload) => {
       if (!payload || home instanceof Error) return;
       const open = openShare(payload);
       if (!open) return;
-      shareFill.current = open.fill;
-      setStartUrl(home.origin + open.path);
-      let tries = 0;
-      const timer = setInterval(() => {
-        tries += 1;
-        if (!shareFill.current || tries > 20) {
-          shareFill.current = null;
-          clearInterval(timer);
-          return;
-        }
-        web.current?.injectJavaScript(fillShareScript(shareFill.current));
-      }, 400);
+      shareHold.current = holdShare(open.fill);
+      void AsyncStorage.setItem(SHARE_KEY, open.fill);
     });
   }, [home, homeOk]);
+
+  const offerHeldShare = useCallback((url: string) => {
+    if (home instanceof Error || !shareHold.current) return;
+    const next = offerShare(shareHold.current, url);
+    shareHold.current = next;
+    if (!next?.offered) return;
+    if (pathOf(url) !== "/brain-dump") {
+      const capture = `${home.origin}/brain-dump`;
+      setStartUrl(capture);
+      web.current?.injectJavaScript(`location.assign(${JSON.stringify(capture)}); true;`);
+      return;
+    }
+    const fill = shareReady(next, url);
+    if (fill) web.current?.injectJavaScript(fillShareScript(fill));
+  }, [home]);
 
   const persistDrafts = useCallback(async (fields: Record<string, string>) => {
     drafts.current = mergeDrafts(drafts.current, fields);
@@ -128,6 +153,10 @@ export default function App() {
     }
     if (plan.webStorage) web.current?.injectJavaScript(clearLocalScript());
     if (plan.cache) web.current?.clearCache?.(true);
+    if (plan.share) {
+      shareHold.current = clearHeldShare();
+      await AsyncStorage.removeItem(SHARE_KEY);
+    }
   }, []);
 
   const applyReminders = useCallback(async (items: ReachItem[], settings: ReachSettings | null) => {
@@ -160,23 +189,27 @@ export default function App() {
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: new Date(row.at),
+          date: new Date(Math.max(row.at, Date.now() + 1000)),
         },
       });
     }
   }, []);
 
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const taskId = taskFromNotice(response.notification.request.identifier)
-        ?? (typeof response.notification.request.content.data?.taskId === "string"
-          ? response.notification.request.content.data.taskId
-          : null);
-      if (!taskId || home instanceof Error) return;
+    const openNotice = (response: Notifications.NotificationResponse | null) => {
+      if (!response || home instanceof Error) return;
+      const taskId = noticeTarget(
+        response.notification.request.identifier,
+        response.notification.request.content.data?.taskId,
+      );
+      if (!taskId) return;
       const next = home.origin + taskPath(taskId);
+      setLoading(true);
       setStartUrl(next);
       web.current?.injectJavaScript(`location.assign(${JSON.stringify(next)}); true;`);
-    });
+    };
+    void Notifications.getLastNotificationResponseAsync().then(openNotice);
+    const sub = Notifications.addNotificationResponseReceivedListener(openNotice);
     return () => sub.remove();
   }, [home]);
 
@@ -242,6 +275,7 @@ export default function App() {
                 if (signedOut(pageUrl.current, nav.url)) void clearPerson();
                 pageUrl.current = nav.url;
                 setCanGoBack(nav.canGoBack);
+                if (!isAuthPath(pathOf(nav.url))) offerHeldShare(nav.url);
                 const decision = decideLink(nav.url, home, development);
                 if (decision !== "inside" && nav.url !== "about:blank") {
                   web.current?.stopLoading();
@@ -251,13 +285,21 @@ export default function App() {
               }}
               onLoadEnd={() => {
                 loaded.current = true;
+                setLoading(false);
                 setOffline(false);
                 web.current?.injectJavaScript(restoreScript(drafts.current));
-                if (shareFill.current) {
-                  web.current?.injectJavaScript(fillShareScript(shareFill.current));
+                if (pageUrl.current) {
+                  offerHeldShare(pageUrl.current);
+                  if (shareReady(shareHold.current, pageUrl.current)) {
+                    shareHold.current = clearHeldShare();
+                    void AsyncStorage.removeItem(SHARE_KEY);
+                  }
                 }
               }}
-              onError={() => setOffline(true)}
+              onError={() => {
+                setLoading(false);
+                setOffline(true);
+              }}
               onHttpError={(event) => {
                 if (event.nativeEvent.statusCode >= 500) setOffline(true);
               }}
@@ -282,16 +324,26 @@ export default function App() {
               }}
             />
           ) : null}
+          {loading && !offline ? (
+            <View style={[styles.offline, dark ? styles.screenDark : null]}>
+              <Text style={[styles.title, dark ? styles.textDark : null]}>{LOADING_TITLE}</Text>
+              <Text style={[styles.body, dark ? styles.textDark : null]}>{LOADING_BODY}</Text>
+            </View>
+          ) : null}
           {offline ? (
             <View style={[styles.offline, dark ? styles.screenDark : null]}>
-              <Text style={[styles.title, dark ? styles.textDark : null]}>Tempo cannot be reached</Text>
-              <Text style={[styles.body, dark ? styles.textDark : null]}>Check the network, then try again. Words already typed stay on the page.</Text>
-              <Pressable onPress={() => NativeLinking.openURL("tel:101")} accessibilityRole="link">
-                <Text style={styles.link}>101</Text>
-              </Pressable>
-              <Pressable onPress={() => NativeLinking.openURL("tel:1201")} accessibilityRole="link">
-                <Text style={styles.link}>1201</Text>
-              </Pressable>
+              <Text style={[styles.title, dark ? styles.textDark : null]}>{OFFLINE_TITLE}</Text>
+              <Text style={[styles.body, dark ? styles.textDark : null]}>{OFFLINE_BODY}</Text>
+              {HELP_LINES.map((line) => (
+                <Pressable
+                  key={line.href}
+                  onPress={() => NativeLinking.openURL(line.href)}
+                  accessibilityRole="link"
+                  accessibilityLabel={line.label}
+                >
+                  <Text style={styles.link}>{line.label}</Text>
+                </Pressable>
+              ))}
               <Pressable
                 onPress={() => {
                   if (!loaded.current) web.current?.reload();

@@ -12,7 +12,7 @@
     ],
     "ios": {
       "bundleIdentifier": "dev.tempoflow.phone",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Tempo uses the camera only when you choose to take a picture.",
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "dev.tempoflow.phone",
-      "versionCode": 2,
+      "versionCode": 3,
       "edgeToEdgeEnabled": true,
       "allowBackup": false,
       "permissions": [
