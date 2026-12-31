@@ -21,6 +21,7 @@ import { MarketingChrome } from "../components/marketing-pages/MarketingChrome";
 import { LocaleProvider } from "../components/providers/LocaleProvider";
 import { aboutAmitWords } from "./about-amit-words";
 import { aboutWords } from "./about-words";
+import { betaStartPage } from "./beta-start-page.fixture";
 import { MESSAGES } from "./i18n";
 import { betaProxy } from "../proxy";
 import { decideComingSoon, decideLaunchRequest } from "./surface";
@@ -290,6 +291,18 @@ describe("public pages cr", () => {
     expect(headings[0]?.[1]).toContain("Get things done. Don't burn out.");
     expect(html).toContain(
       ">An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it.</p>"
+    );
+  });
+
+  test("the whole beta start page opens with the owner's heading and first paragraph", () => {
+    const html = betaStartPage();
+    const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)];
+    expect(headings).toHaveLength(1);
+    const words = (part = "") => part.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    expect(words(headings[0]?.[1])).toBe("Find your rhythm. Get things done. Don't burn out.");
+    const after = html.slice(html.indexOf("</h1>"));
+    expect(words(after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/)?.[1])).toBe(
+      "An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it."
     );
   });
 
