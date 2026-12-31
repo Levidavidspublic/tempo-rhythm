@@ -494,28 +494,46 @@ test("two sign-outs at the same reading of the clock are two", async () => {
   await context.close();
 }, 60000);
 
-test("a storage that cannot be read at sign-in costs no words, and a sign-out still clears them", async () => {
-  const { server, context, open } = await person();
+test("a note that cannot be read at sign-in costs no words, and a sign-out still clears them", async () => {
+  const { uid, goal, server, context, open } = await person();
   const page = await open("/goals");
   await leave(page);
   server.signedIn = true;
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem("blocked once")) return;
-    sessionStorage.setItem("blocked once", "1");
-    Object.defineProperty(window, "localStorage", { get() { throw new Error("Blocked"); } });
-  });
+  /** The first page of a tab cannot read the note until it is let. */
+  const blind = () => {
+    if (sessionStorage.getItem("was blind")) return;
+    sessionStorage.setItem("was blind", "1");
+    const read = Storage.prototype.getItem;
+    Object.assign(window, { blind: true });
+    Storage.prototype.getItem = function (key) {
+      if (Reflect.get(window, "blind") && key.startsWith("tempo:flow:sign-out:")) throw new Error("Blocked");
+      return read.call(this, key);
+    };
+  };
+  // One draft that only the tab has, and one on the device.
+  const tab = await open("/goals", undefined, blind);
+  await newGoal(tab).fill("Quiet words");
+  const device = await open(`/goals/${goal}`, undefined, blind);
+  await description(device).fill("Quiet words");
+  await open("/goals", tab);
+  expect(await newGoal(tab).inputValue()).toBe("Quiet words");
+  await open(`/goals/${goal}`, device);
+  expect(await description(device).inputValue()).toBe("Quiet words");
+  expect(await kept(page, uid)).toEqual(["planner"]);
+  // The look works again while the page is open. Then it is a sign-in like every other, also for a tab that is elsewhere.
+  const third = await open("/goals", undefined, blind);
+  await newGoal(third).fill("Quiet");
+  await third.evaluate(() => { Object.assign(window, { blind: false }); });
+  await newGoal(third).fill("Quiet words");
+  await third.goto(origin + "/about");
   await open("/goals", page);
-  await newGoal(page).fill("Quiet words");
-  expect(await words(context).catch(() => "blocked")).toBe("blocked");
-  await open("/goals", page);
-  expect(await newGoal(page).inputValue()).toBe("Quiet words");
-  // From here on it is a sign-in like every other: a chosen sign-out, here or elsewhere, takes them.
-  page.on("dialog", (dialog) => dialog.accept());
-  const other = await open("/goals");
-  await newGoal(other).waitFor();
-  await leave(other);
-  await page.getByText("We couldn’t verify access.").waitFor();
-  expect(await words(context)).toEqual([false, false]);
+  await leave(page);
+  await tab.getByText("We couldn’t verify access.").waitFor();
+  await device.getByText("We couldn’t verify access.").waitFor();
+  server.signedIn = true;
+  await open("/goals", third);
+  expect(await newGoal(third).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false, false, false]);
   await context.close();
 }, 60000);
 
