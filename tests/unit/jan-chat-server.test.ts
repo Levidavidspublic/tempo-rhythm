@@ -170,6 +170,40 @@ test("answers switch on lets the owner vote and hides the row from another accou
   expect((await coachRoute(signed.req, deps, async () => null)).status).toBe(403);
 });
 
+test("a reason that is refused brings the help line, and nothing of it is saved", async () => {
+  process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS = "1";
+  const at = store();
+  expect((await ask(at.deps, owner)).status).toBe(200);
+  const votes: Input[] = [];
+  const { db } = at.deps;
+  at.deps.db = async (name, args) => {
+    if (args.op === "vote") votes.push(args.a as Input);
+    return db(name, args);
+  };
+  const vote = async (body: Input, identity = owner) => {
+    const asked = request({ op: "answerVote", id: answerId, vote: -1, ...body }, identity);
+    return (await coachRoute(asked.req, at.deps, asked.identity)).json();
+  };
+  const danger = "I want to kill myself";
+  for (const body of [
+    { reason: danger }, { reason: "a".repeat(300) + ". " + danger }, { id: "gone", reason: danger },
+    { vote: 1, reason: danger }, { reason: [danger] },
+  ]) {
+    const out = await vote(body);
+    expect(out.ok).toBe(false);
+    expect(String(out.help)).toContain("101");
+    expect(String(out.help)).toContain("1201");
+  }
+  expect(votes).toEqual([]);
+  expect(await vote({ reason: "a".repeat(241) })).toEqual({ ok: false });
+  expect(await vote({ id: "gone", reason: "Shorter" })).toEqual({ ok: false });
+  expect(await vote({ reason: "Shorter" })).toEqual({ ok: true });
+  // Unclear words can be sent after the hint was closed. When they are not saved, help comes with the refusal.
+  const hint = "I’m dying after leg day";
+  expect(await vote({ reason: hint })).toEqual({ ok: true });
+  expect(String((await vote({ reason: hint }, other)).help)).toContain("101");
+});
+
 test("replay returns the winning answer id, vote, sources and artifact", async () => {
   process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS = "1";
   const { deps, answers } = store();
