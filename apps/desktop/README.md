@@ -37,8 +37,16 @@ loopback origin. The three test package commands (`bun run dist:linux`, `bun run
 and `bun run dist:win`) set `TEMPO_DESKTOP_TEST_BUILD=1` for the build. Set
 `TEMPO_DESKTOP_SERVER` in each job before running its command. A missing or
 production address stops packaging. For a test build without packaging,
-set both variables before `bun run build`. An ordinary release build without
-either variable uses `https://www.tempoflow.dev`.
+set both variables before `bun run build`. A plain build without an address stops.
+
+Only for a release build, set `TEMPO_DESKTOP_RELEASE=1` for that single build
+command. Never put it in a shell profile or an `.env` file. It permits the
+regular site and defaults to `https://www.tempoflow.dev` when the address is
+unset. The build prints the regular site address when it selects it.
+The test build setting always takes precedence.
+
+On a page that says “Not found”, choose **Open** in the menu to return to Today.
+
 The build writes the public origin into `dist/core/site.json`. The installed app
 does not read the environment to choose a site. Each test origin gets its own
 profile. The address is fixed unless the build sets **TEMPO_DESKTOP_CHANGE_SERVER=1** to enable Change server.
