@@ -6,6 +6,7 @@ import {
   estimateUsd,
   rpcLedger,
 } from "../../../ai/budget";
+import { stopOf } from "../../../ai/stops";
 import { conversationRoute } from "../../../ai/crisis";
 import { leaveMedicine, markedAnswer, saysMedicine } from "../../../ai/dose";
 import { MarkError } from "../../../ai/dose-lines";
@@ -399,6 +400,7 @@ export function makeGuide(deps?: ProviderDeps): AreaHandler {
       text = reply.text;
     } catch (error) {
       if (error instanceof MarkError) return ownReply(markedAnswer(error.code, ask));
+      if (stopOf(error)) throw error;
       if (error instanceof BudgetError) return fail("rate-limit");
       if (error instanceof ProviderError && error.code === "bad_response")
         return fail("unconfirmed");

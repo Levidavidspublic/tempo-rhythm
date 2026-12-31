@@ -14,6 +14,7 @@ import {
   uuid,
   type Writable,
 } from "./contract";
+import { readStop } from "../../ai/stops";
 import { undoWindow } from "./practice";
 
 // Callers without a persistent draft ID can retry with the same definition object.
@@ -62,13 +63,16 @@ export async function callFlow<T = Record<string, unknown>>(
     document.dispatchEvent(new Event("tempo:help-asked"));
   const code = data && typeof data === "object" && "error" in data ? data.error : null;
   if (!tempoOnce && code === "own_key" && typeof window !== "undefined") {
-    const message = (data as { message: string }).message;
+    const { message, stop } = data as { message: string; stop?: unknown };
     const retry = await new Promise<boolean>(done => {
-      const event = new CustomEvent("tempo-key-failure", { cancelable: true, detail: { message, done } });
+      const event = new CustomEvent("tempo-key-failure", { cancelable: true, detail: { message, stop: readStop(stop), done } });
       if (window.dispatchEvent(event)) done(false);
     });
     if (retry) return callFlow<T>(area, op, input, send, onTimeChoice, true);
   }
+  const stop = data && typeof data === "object" && "stop" in data ? readStop(data.stop) : undefined;
+  if (stop && code !== "own_key" && typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("tempo-stopped", { detail: { message: String((data as { message?: unknown }).message ?? ""), stop } }));
   return fail(failureCodes.find((known) => known === (code as FailureCode)) ?? "unavailable");
 }
 

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Rpc } from "../server/ops/connect";
 import { answerName, available, type Choice, type Choices, type Job } from "./answers";
 import { baseUrlFor, ByokError, checkAddress, open, sendTo, serverKey, type StoredKey } from "./byok";
+import { type KeyStop, type Stop, stopOf } from "./stops";
 import { ProviderError, type ChatOutput, type Endpoint, type Intensity, type ProviderDeps } from "./provider";
 
 export function sourceOf(out: Pick<ChatOutput, "provider" | "model" | "key" | "byok">, intensity?: Intensity) {
@@ -22,14 +23,17 @@ export function withSource(db: Rpc, source?: AnswerContext["source"]): Rpc {
 
 export class KeyFailure extends Error {
   readonly code = "own_key";
+  readonly stop: Stop | undefined;
   constructor(error: unknown) {
     const status = error instanceof ProviderError ? error.status : null;
-    super(error instanceof ByokError ? error.message :
+    const stop = stopOf(error);
+    super(stop ? stop.text : error instanceof ByokError ? error.message :
       status === 401 || status === 403 ? "The provider refused your key." :
       status === 402 ? "Your key is out of credit." :
       status === 429 || status === 503 ? "Your provider is busy or at its limit." :
       status === 400 || status === 404 || status === 422 ? "This model may be gone or unavailable to your key." :
       "Your provider didn’t answer. Check your key and try again.");
+    this.stop = stop;
   }
 }
 
@@ -77,18 +81,19 @@ export function jobProvider(db: Rpc, env: ProviderDeps["env"], job: Job, once = 
 }
 
 /** Check the payer actually selected for this attempt. A missing personal choice never buys a site call. */
-export async function jobAccess(db: Rpc, userId: string, own: Endpoint | null, maximum?: number) {
+export async function jobAccess(db: Rpc, userId: string, own: Endpoint | null, maximum?: number): Promise<true | KeyStop | null> {
   const { chatAccess } = await import("../server/ops/parts/accounts");
   if (own) {
     const { metered } = await import("../parts/accounts/hosted");
-    if (!own.key || !metered(own.provider, own.apiKey)) return false;
+    if (!own.key || !metered(own.provider, own.apiKey)) return null;
     if (own.key.version !== undefined) {
       const { key } = await db("answer_settings", {
         u: userId, op: "resolve", a: { id: own.key.id, version: own.key.version },
       });
-      if (!key) return false;
+      if (!key) return "removed";
     }
   }
   const access = await chatAccess(db, userId, own?.key);
-  return !!access && (access.monthly === undefined || (maximum ?? 0) * 100 <= access.monthly);
+  if (access?.stop) return access.stop;
+  return access && (access.monthly === undefined || (maximum ?? 0) * 100 <= access.monthly) ? true : null;
 }

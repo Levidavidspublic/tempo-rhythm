@@ -2,7 +2,9 @@ import { available, type Choice } from "../../ai/answers";
 import { BudgetError, type UsageRow } from "../../ai/budget";
 import { ByokError, userEndpointResolver } from "../../ai/byok";
 import { choiceFor, KeyFailure, savedEndpoint } from "../../ai/job-provider";
+import { type ModelOption, shortModel } from "../../ai/models";
 import { priceFor } from "../../ai/prices";
+import { keyStop } from "../../ai/stops";
 import type { ChatOutput, Endpoint, ProviderDeps } from "../../ai/provider";
 import type { Rpc } from "../../server/ops/connect";
 import type { AiKeyView } from "../../server/ops/ai-keys";
@@ -41,17 +43,21 @@ async function personal(db: Rpc, u: string, env: ProviderDeps["env"], choice: Ch
   return endpoint;
 }
 
+/** Only the saved choice pays. A key that is saved, or named by an older page, is not a choice. */
 async function pick(db: Rpc, u: string, requested?: string): Promise<Choice | undefined> {
   const choice = await choiceFor(db, u, "chat");
-  if (choice && choice.provider !== "tempo") return choice;
-  const { keys } = await db("ai_key", { u, op: "list", a: {} });
-  if (!Array.isArray(keys)) throw missing();
-  const row = (keys as AiKeyView[]).find(k => requested ? k.models.includes(requested) : k.models.length);
-  if (!row) {
-    if (requested || keys.length) throw missing();
-    return choice;
-  }
-  return { id: row.id, version: row.version, provider: row.provider, model: requested ?? row.models[0] };
+  if (requested && (!choice || choice.provider === "tempo"))
+    throw new KeyFailure(new ByokError("not_chosen"));
+  return choice;
+}
+
+/** What the model menu shows: the one that answers, and nothing that would not. */
+export async function chatChoice(db: Rpc, u: string): Promise<ModelOption | undefined> {
+  const choice = await choiceFor(db, u, "chat");
+  if (!choice || choice.provider === "tempo") return;
+  if (choice.provider === "missing")
+    return { id: choice.model, label: "Key removed or changed", byok: true };
+  return { id: choice.model, label: shortModel(choice.model), byok: true };
 }
 
 function estimate(row: UsageRow) {
@@ -93,8 +99,8 @@ export function chatAccount(db: Rpc, u: string, provider: ProviderDeps, once: bo
 
   async function check(maximum?: number) {
     const access = await chatAccess(db, u, endpoint?.key);
-    if (!access || (access.monthly !== undefined && (maximum ?? 0) * 100 > access.monthly))
-      throw new BudgetError(true, !!endpoint);
+    if (!access || access.stop || (access.monthly !== undefined && (maximum ?? 0) * 100 > access.monthly))
+      throw new BudgetError(true, !!endpoint, keyStop(access?.stop));
     if (endpoint?.key) {
       name = receipt?.account || access.name || endpoint.key.label || endpoint.provider;
       if (name.includes(endpoint.apiKey)) throw missing();

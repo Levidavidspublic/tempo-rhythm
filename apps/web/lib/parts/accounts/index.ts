@@ -140,7 +140,7 @@ export type Change =
 export function money(cents: number | null) {
   return cents === null ? "Cost unknown" : "$" + (cents / 100).toFixed(2);
 }
-export function state(row: Account) {
+export function state(row: Account): "Check key" | "Paused" | "Day limit reached" | "Month limit reached" | "Ready" {
   if (!row.tested) return "Check key";
   if (row.paused) return "Paused";
   if (row.today >= row.daily) return "Day limit reached";

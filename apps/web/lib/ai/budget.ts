@@ -7,7 +7,8 @@ import { allowed, NoticeRequired } from "../server/first-words";
 import { agentSession } from "../access/visit";
 import { withoutMedicineIn } from "./dose";
 import { HELP_MARK, markOf, MarkError, stampDose } from "./dose-lines";
-import { priceFor } from "./prices";
+import { FALLBACK_PER_1K, priceFor } from "./prices";
+import { keyStop, type Stop, stopOf } from "./stops";
 import {
   buildChatBody,
   type ChatInput,
@@ -25,8 +26,8 @@ export const DEFAULT_DAILY_BUDGET_USD = 5;
 
 export class BudgetError extends Error {
   readonly code = "budget" as const;
-  constructor(period = false, personal = false) {
-    super(personal
+  constructor(period = false, personal = false, readonly stop?: Stop) {
+    super(stop ? stop.text : personal
       ? "Coach is resting. Your personal key limit cannot cover this answer. Nothing is lost."
       : period
         ? "Coach is resting. Nothing is lost. Lists, reminders, focus, calm and crisis help still work."
@@ -47,10 +48,14 @@ export type UsageRow = {
   ownEstimateUsd?: number | null;
   byok: boolean;
   priceKnown: boolean;
+  /** What counts toward the limits of the key, also when its price is not known. */
+  countedUsd?: number;
 };
+/** The key that pays, and the most this call counts toward its limits. */
+export type PayingKey = { id: string; version?: number; usd: number };
 
 /** `ok: false` means there is no room left today, on the site or for an agent account. `hold` is the money set aside. */
-export type Room = { ok: boolean; hold: string | null; period?: boolean };
+export type Room = { ok: boolean; hold: string | null; period?: boolean; why?: unknown };
 type Site = { app: string; cap: number; maximum?: number; feature?: string };
 export type Ledger = {
   /** The offline budget proof has a synthetic account as well as a synthetic balance. */
@@ -60,7 +65,7 @@ export type Ledger = {
   record(row: UsageRow, extra?: { hold?: string | null; estimate?: number; monthly?: true }): Promise<{ ok: boolean } | void>;
   /** Checks the site's limit (`cap`) and an agent account's own, and sets the money aside, in one step for both. */
   reserve?(userId: string, usd: number, site: Site): Promise<Room>;
-  reserveOwn?(userId: string, app: string, provider: string, model: string, maximum?: number): Promise<Room>;
+  reserveOwn?(userId: string, app: string, provider: string, model: string, maximum?: number, key?: PayingKey): Promise<Room>;
   release?(hold: string, personal?: boolean): Promise<void>;
 };
 
@@ -82,6 +87,12 @@ function priced(model: string, input: number, output: number) {
   if (!p.known || !p.inPer1k || !p.outPer1k) return undefined;
   return (input * Math.round(p.inPer1k * 1e6) + output * Math.round(p.outPer1k * 1e6)) / 1e9;
 }
+
+/** TRD §4.2: a model without a checked price counts $0.002 for 1,000 tokens. Rounded up, never nothing. */
+export const roughUsd = (input: number, output: number) =>
+  // The small step back keeps 26.000000001 from becoming 27.
+  Math.max(1, Math.ceil((input + output) * FALLBACK_PER_1K * 1000 - 1e-6)) / 1e6;
+const accountsOn = () => process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
 
 // The database resolves the current tier while holding the person's lock.
 async function planLimits(userId: string) {
@@ -119,10 +130,10 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
       const hold = typeof out.hold === "string" ? out.hold : null;
       return { ok: out.ok === true && hold !== null, hold, period: out.period === true };
     },
-    async reserveOwn(userId, app, provider, model, maximum) {
-      const out = await budgetRpc(db, "reserve_own", { user_id: userId, app, provider, model, maximum });
+    async reserveOwn(userId, app, provider, model, maximum, key) {
+      const out = await budgetRpc(db, "reserve_own", { user_id: userId, app, provider, model, maximum, ...(key && { key }) });
       const hold = typeof out.hold === "string" ? out.hold : null;
-      return { ok: out.ok === true && hold !== null, hold };
+      return { ok: out.ok === true && hold !== null, hold, ...(out.why !== undefined && { why: out.why }) };
     },
     async release(hold, personal) {
       await budgetRpc(db, personal ? "release_own" : "release", { hold });
@@ -137,6 +148,7 @@ export function rpcLedger(db: Rpc, session: () => Promise<string | null> = agent
         tokens_out: row.tokensOut,
         cost_usd: row.costUsd,
         own_estimate_usd: row.ownEstimateUsd,
+        ...(row.countedUsd !== undefined && { counted_usd: row.countedUsd }),
         ...(extra.monthly && { meter: "monthly" }),
         exact_usd: row.tokensIn > 0 ? priced(row.model, row.tokensIn, row.tokensOut) : undefined,
         byok: row.byok,
@@ -205,10 +217,12 @@ function jobChecks(input: ChatInput, options: BudgetOptions) {
   if (!db || feature === "jobs" || feature === "rooms") return;
   return async (own: Endpoint | null, maximum?: number) => {
     try {
-      if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
-        !await jobAccess(db, input.userId, own, maximum)) throw new BudgetError(true, !!own);
+      if (accountsOn()) {
+        const access = await jobAccess(db, input.userId, own, maximum);
+        if (access !== true) throw new BudgetError(true, !!own, keyStop(access));
+      }
       if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS !== "1") return;
-      const { authorize } = await import("../server/ops/parts/controls");
+      const { authorize, unpriced } = await import("../server/ops/parts/controls");
       const { callers } = await import("../parts/controls/table");
       const code = feature === undefined ? (input.once ? "COACH" : "WRITE")
         : callers[`server/ops/flow/${feature}` as keyof typeof callers];
@@ -221,9 +235,7 @@ function jobChecks(input: ChatInput, options: BudgetOptions) {
           return db(name, { ...args, a: { ...(args.a as object), cents } });
         }
         const row = await db(name, args);
-        if (maximum === undefined && row.values && ["ALL", code].some(scope =>
-          ["DAY", "MONTH"].some(period => Object.hasOwn(row.values as object, `AI-${scope}-${period}`))))
-          throw new BudgetError(true);
+        if (maximum === undefined && row.values) unpriced(row.values as Record<string, string>, code);
         return row;
       };
       const sources = new Set<string>();
@@ -247,10 +259,19 @@ function jobChecks(input: ChatInput, options: BudgetOptions) {
         input, sources: [...sources], remember: false,
         action: ["PLAN", "DUMP", "WRITE"].includes(code) ? "propose" : "answer",
       });
-    } catch {
-      throw new BudgetError(true, !!own);
+    } catch (error) {
+      throw refusedBy(options.ledger, own, true, stopOf(error));
     }
   };
+}
+
+/**
+ * Lists, plans, jobs and rooms can take Tempo for one time when a key cannot pay, so there it is a failure of the key.
+ * The chat has a ledger of its own, and a button for the setting.
+ */
+function refusedBy(ledger: Ledger, own: Endpoint | null, period?: boolean, stop?: Stop) {
+  return own && stop && stop.place !== "controls" && direct.has(ledger)
+    ? new KeyFailure({ stop }) : new BudgetError(period, !!own, stop);
 }
 
 /**
@@ -283,13 +304,16 @@ function payFirst(deps: ProviderDeps, ledger: Ledger, userId: string, app: strin
           Number.isSafeInteger(body.max_tokens) && body.max_tokens > 0
           ? priced(body.model, Buffer.byteLength(wire) + pictures * 3000, body.max_tokens) : undefined;
         state.maximum = maximum;
+        const most = Number(body.max_tokens ?? body.max_completion_tokens);
+        const key = accountsOn() && own?.key ? { id: own.key.id, version: own.key.version,
+          usd: maximum ?? roughUsd(Buffer.byteLength(wire) + pictures * 3000, most > 0 ? most : 8000) } : undefined;
         await check?.(own, own ? maximum : maximum ?? usd);
         // Offline ledgers may only collect rows. The RPC ledger always reserves.
         if (!own || ledger.reserveOwn) {
           const room = own
-            ? await ledger.reserveOwn!(userId, app, own.provider, body.model, maximum)
+            ? await ledger.reserveOwn!(userId, app, own.provider, body.model, maximum, key)
             : await ledger.reserve!(userId, usd, { app, cap, maximum, feature });
-          if (!room.ok || !room.hold) throw new BudgetError(room.period, !!own);
+          if (!room.ok || !room.hold) throw refusedBy(ledger, own, room.period, keyStop(room.why));
           state.hold = room.hold;
         }
       } else if ((await ledger.spentToday(app)) + usd > cap) throw new BudgetError();
@@ -410,6 +434,7 @@ export async function chatWithBudget(given: ChatInput, options: BudgetOptions): 
       tokensOut: out.tokensOut,
       costUsd: out.byok ? 0 : uncounted ? most : out.costUsd,
       ...(out.byok && { ownEstimateUsd: personal ?? null }),
+      ...(out.byok && accountsOn() && !uncounted && { countedUsd: personal ?? roughUsd(out.tokensIn, out.tokensOut) }),
       byok: out.byok,
       priceKnown: out.byok ? personal !== undefined : priceFor(out.model).known,
     },

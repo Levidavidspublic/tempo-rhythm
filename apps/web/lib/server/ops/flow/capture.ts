@@ -5,6 +5,7 @@
 import "../../../ai/fakes/capture";
 import { BudgetError, chatWithBudget, rpcLedger } from "../../../ai/budget";
 import { jobProvider, KeyFailure } from "../../../ai/job-provider";
+import { stopOf } from "../../../ai/stops";
 import { doseSentence, doseTalk, leaveMedicine, markedAnswer, medicineFree, namesMedicine } from "../../../ai/dose";
 import { conversationDose, selfHarm } from "../../../ai/crisis";
 import { MarkError } from "../../../ai/dose-lines";
@@ -530,7 +531,7 @@ async function think(db: Rpc, u: string, system: string, user: string, maxTokens
   } catch (error) {
     // The model says that this is about a medicine. That is no answer that can be read.
     if (error instanceof MarkError) return error;
-    if (error instanceof KeyFailure) throw error;
+    if (error instanceof KeyFailure || stopOf(error)) throw error;
     if (error instanceof BudgetError) return fail("rate-limit");
     return fail(error instanceof ProviderError && error.code === "rate_limited" ? "rate-limit" : "unavailable");
   }

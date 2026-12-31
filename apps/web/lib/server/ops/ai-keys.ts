@@ -1,6 +1,8 @@
 import { available, jobs, type Job } from "../../ai/answers";
 import { choiceFor, savedEndpoint } from "../../ai/job-provider";
 import { voiceAudio } from "../../ai/answer-voice";
+import { roughUsd, rpcLedger } from "../../ai/budget";
+import { keyStop, placeOf, type Stop, stopOf } from "../../ai/stops";
 import { emergencyAnswer, needsDeviceVoice } from "../../ai/crisis";
 import { allowed } from "../first-words";
 // Settings → AI providers (TRD §4.3; docs/specs/tempo-wave/wave3.md, keys): add, list, replace, remove and test the
@@ -24,7 +26,7 @@ import {
   testEndpoint,
 } from "../../ai/byok";
 import { practiceProvider } from "../../ai/fakes/keys";
-import { isFakeMode } from "../../ai/provider";
+import { type Endpoint, isFakeMode } from "../../ai/provider";
 import { validId } from "../../insforge/flow/contract";
 import type { Resolver } from "../../sources/fetch-link";
 import { readWords, takesWords } from "../help-door";
@@ -107,15 +109,46 @@ function formOf(a: Record<string, unknown>) {
   return { provider, label, base_url, models: parseModels(a.models) };
 }
 
-async function permitKeyCall(db: Rpc, u: string) {
+/** Null when the call may go out, otherwise the refusal with the setting that asked for it. `cents`: the most it can cost. */
+async function heldBack(db: Rpc, u: string, cents = 1) {
+  const stopped = (stop?: Stop) => ({ reason: "limit", ...(stop && { message: stop.text, stop: placeOf(stop) }) });
   if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
-      !await (await import("./parts/accounts")).mayUseKey(db, u)) return false;
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1") {
-    const { authorize } = await import("./parts/controls");
-    return authorize(db, u, "COACH", { sources: [], remember: false, action: "answer" })
-      .then(() => true, () => false);
+      !await (await import("./parts/accounts")).mayUseKey(db, u)) return stopped(keyStop("plan"));
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS !== "1") return null;
+  const { authorize } = await import("./parts/controls");
+  const charge: Rpc = (name, args) =>
+    db(name, args.op === "reserve" ? { ...args, a: { ...(args.a as object), cents } } : args);
+  return authorize(charge, u, "COACH", { sources: [], remember: false, action: "answer" })
+    .then(() => null, (e) => stopped(stopOf(e)));
+}
+
+/** Audio is counted at three tokens for a letter, about the longest it can last. The provider returns no count. */
+const spokenUsd = (words: string) => roughUsd(Buffer.byteLength(words), words.length * 3);
+
+/** Sets the money of this text aside for the key before a word of it goes out. */
+async function readAloud(db: Rpc, u: string, endpoint: Endpoint, model: string, words: string, send?: Deps["fetch"]) {
+  const usd = spokenUsd(words);
+  const held = await heldBack(db, u, Math.max(1, Math.ceil(usd * 100)));
+  if (held) return held;
+  const ledger = rpcLedger(db);
+  const { key, provider } = endpoint;
+  if (!key) return { reason: "missing" };
+  const room = await ledger.reserveOwn?.(u, "tempo", provider, model, undefined, { id: key.id, version: key.version, usd });
+  if (!room?.ok || !room.hold) {
+    const stop = keyStop(room?.why);
+    return { reason: "limit", ...(stop && { message: stop.text, stop: placeOf(stop) }) };
   }
-  return true;
+  let refused = false;
+  const out = await voiceAudio(endpoint, model, words, async (url, init) => {
+    const response = await (send ?? fetch)(url, init);
+    refused = !response.ok;
+    return response;
+  });
+  // A refusal costs nothing. After any other failure somebody may have read it, so the money stays counted.
+  if (refused) await ledger.release?.(room.hold, true).catch(() => {});
+  else await ledger.record({ userId: u, app: "tempo", provider, model, tokensIn: 0, tokensOut: 0, costUsd: 0,
+    ownEstimateUsd: null, byok: true, priceKnown: false, countedUsd: usd }, { hold: room.hold }).catch(() => {});
+  return out;
 }
 
 /**
@@ -153,7 +186,8 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
   const receipt = await allowed(u).catch(() => null);
   if (receipt === null) return { ok: false, reason: "notice_unavailable" };
   if (!receipt) return { ok: false, reason: "first_words" };
-  if (!await permitKeyCall(db, u)) return { ok: false, reason: "limit" };
+  const held = await heldBack(db, u);
+  if (held) return { ok: false, ...held };
   const endpoint = { provider, baseUrl, apiKey, byok: true };
   // With the practice model nothing goes out. Only the invented keys of the tests get an answer.
   if (!send && isFakeMode(env)) {
@@ -191,8 +225,9 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const endpoint = await savedEndpoint(db, env, u, choice, "voice");
       if (hosted && !(await import("../../parts/accounts/hosted")).metered(endpoint.provider, endpoint.apiKey))
         throw new ByokError("bad_input");
-      if (!await permitKeyCall(db, u)) return { reason: "limit" };
-      return { model: choice.model, ...await voiceAudio(endpoint, choice.model, words, deps.fetch) };
+      if (hosted) return { model: choice.model, ...await readAloud(db, u, endpoint, choice.model, words, deps.fetch) };
+      const held = await heldBack(db, u);
+      return { model: choice.model, ...(held ?? await voiceAudio(endpoint, choice.model, words, deps.fetch)) };
     }
     if (a.op === "choose") {
       const job = a.job as Job;
@@ -220,7 +255,8 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const secret = await open(await serverKey(env), u, id, row.sealed);
       if (hosted && !(await import("../../parts/accounts/hosted")).metered(row.provider, secret))
         throw new ByokError("bad_input");
-      if (!await permitKeyCall(db, u)) return { reason: "limit" };
+      const held = await heldBack(db, u);
+      if (held) return held;
       const result = await discover(baseUrlFor("custom", row.base_url), secret, deps.resolve, deps.fetch);
       if (result.models) settled(await db("answer_settings", { u, op: "catalog", a: { ...args, models: result.models } }));
       return result;
@@ -237,7 +273,8 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
         const baseUrl = baseUrlFor("custom", text(a.baseUrl, 300) ?? "");
         if (!await allowed(u)) return { reason: "first_words" };
         if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
-        if (!await permitKeyCall(db, u)) return refused("limit");
+        const held = await heldBack(db, u);
+        if (held) return refused(held);
         const result = await discover(baseUrl, secret, deps.resolve, deps.fetch);
         if (!result.models) return result;
         a = { ...a, models: result.models };
@@ -245,7 +282,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const form = formOf(a);
       if (hosted) {
         const check = await test(u, { ...form, baseUrl: form.base_url, key: secret }, deps);
-        if (!check.ok) return refused(check.reason);
+        if (!check.ok) return refused(check);
       }
       // The form's own id. A double tap sends it twice and makes one key. A later turn with other content takes the
       // place of what this same form made. If somebody changed or removed that since, it answers `changed`.
@@ -273,7 +310,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
         const check = await test(u, a.provider === undefined
           ? { id, ...seen(a), key: secret }
           : { ...form, baseUrl: a.baseUrl, key: secret }, deps);
-        if (!check.ok) return refused(check.reason);
+        if (!check.ok) return refused(check);
       }
       // Sealed first. If that or the save fails, the old key has not changed.
       const sealed = await seal(await serverKey(env), u, id, secret);
@@ -295,7 +332,9 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
   }
 }
 
-function refused(code = "unclear") {
+function refused(held: { reason?: string; message?: string; stop?: Omit<Stop, "text"> }) {
+  const { reason: code = "unclear", message, stop } = held;
+  if (message) return { code, error: message, message, stop };
   return { code, error: "The key did not pass the check. Check the key and model or choose another account." };
 }
 
