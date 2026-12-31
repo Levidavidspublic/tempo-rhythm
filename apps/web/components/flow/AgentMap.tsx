@@ -42,6 +42,8 @@ function Agents() {
   const [resting, setResting] = useState(PAGE);
   const [said, setSaid] = useState("");
   const [stopping, setStopping] = useState(false);
+  // At once, not with the next drawing: two fast taps are one stop.
+  const phase = useRef<"idle" | "sending" | "confirmed">("idle");
   const turn = useRef(0);
 
   const load = useCallback(async () => {
@@ -78,15 +80,19 @@ function Agents() {
   }, [load]);
 
   // Not through `run`: that drops a tap while another save is on its way, or when the page could not load.
-  async function stopAll(refresh?: () => Promise<void>) {
-    if (stopping) return;
+  async function stopAll(tap: number, refresh?: () => Promise<void>) {
+    // The second tap of a double tap can also land after the answer. It must not replace the count.
+    if (phase.current === "sending" || (phase.current === "confirmed" && tap > 1)) return;
+    phase.current = "sending";
     turn.current++;
     setStopping(true);
     setSaid("Stopping…");
     try {
       const { message } = await callFlow<{ message?: string }>("jobs", "stopAll");
+      phase.current = "confirmed";
       setSaid(message ?? "Stopped.");
     } catch {
+      phase.current = "idle";
       setSaid(UNSURE);
     } finally {
       setStopping(false);
@@ -122,7 +128,7 @@ function Agents() {
   // The one Stop all of this page. It does not wait for a list, because a list may not load.
   const stop = (refresh?: () => Promise<void>) => (
     <div className="stack">
-      <Button className="self-start" aria-disabled={stopping} onClick={() => void stopAll(refresh)}>
+      <Button className="self-start" aria-disabled={stopping} onClick={(event) => void stopAll(event.detail, refresh)}>
         {collaboration ? "Stop all jobs and repeats" : "Stop all"}
       </Button>
       <output>{said}</output>
