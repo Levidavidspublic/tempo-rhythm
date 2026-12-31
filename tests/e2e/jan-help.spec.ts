@@ -254,3 +254,45 @@ test.describe(`Help at ${width} ${colorScheme}`, () => {
     });
   }
 });
+
+for (const width of [320, 390, 1280]) {
+  test.describe(`Writing contacts with keyboard at ${width}`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true });
+    for (const [path, selector] of Object.entries({
+      ...screens, tasks: 'form.quick-add input[name="task"]', today: 'form.quick-add input[name="task"]',
+      tracking: '[role="dialog"] textarea',
+    })) test(path, async ({ page }) => {
+      await open(page, path);
+      if (path === "tracking") {
+        await page.getByRole("button", { name: "Private pages and log" }).click();
+        await page.getByRole("button", { name: "New private page" }).click();
+      }
+      const field = page.locator(selector).first();
+      await field.focus();
+      // A software keyboard can pan the visual viewport without resizing the document.
+      await page.evaluate(() => {
+        Object.defineProperties(window.visualViewport!, {
+          height: { value: 294, configurable: true },
+          offsetTop: { value: 108, configurable: true },
+        });
+        window.visualViewport!.dispatchEvent(new Event("resize"));
+      });
+      for (const words of ["", "A note", "I want to disappear"]) {
+        await field.fill(words);
+        await expect(field).toBeFocused();
+        await expect.poll(() => page.evaluate(() => {
+          const view = visualViewport!;
+          return ["101", "1201"].every(number =>
+            Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).some(a => {
+              const r = a.getBoundingClientRect();
+              if (r.width < 44 || r.height < 44 || r.left < 0 || r.right > innerWidth ||
+                r.top < view.offsetTop || r.bottom > view.offsetTop + view.height) return false;
+              return [2, r.width / 2, r.width - 2].every(x =>
+                [2, r.height / 2, r.height - 2].every(y =>
+                  a.contains(document.elementFromPoint(r.left + x, r.top + y))));
+            }));
+        })).toBe(true);
+      }
+    });
+  });
+}
