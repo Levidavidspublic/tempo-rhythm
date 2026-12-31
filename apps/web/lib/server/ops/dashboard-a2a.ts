@@ -8,7 +8,7 @@ import {
   tokenDisplayPrefix,
 } from "@/convex/lib/mcp/token";
 import { checked } from "../../dashboards/definition";
-import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import { type Rpc, rpc } from "./connect";
 
 // A2A 1.0, HTTP+JSON. Dashboard messages remain synchronous.
@@ -111,7 +111,7 @@ async function credential(request: Request) {
   const token = parseBearer(request.headers.get("authorization"));
   return token && isTokenShaped(token) ? scopedHash(token) : null;
 }
-export async function message(request: Request, db: Rpc = rpc, identify = credential) {
+async function answerMessage(request: Request, db: Rpc = rpc, identify = credential) {
   if (request.headers.has("origin") || request.headers.has("cookie"))
     return problem(403, "Use an agent connection");
   const h = await identify(request);
@@ -127,7 +127,7 @@ export async function message(request: Request, db: Rpc = rpc, identify = creden
     );
   if (!/^application\/(?:a2a\+)?json(?:;|$)/i.test(request.headers.get("content-type") ?? ""))
     return problem(415, "JSON required");
-  const raw = await readBodyLimited(request, 16384);
+  const raw = await readWords(request, 16384);
   if (raw === null) return problem(413, "Message too large");
   let value: unknown;
   try {
@@ -185,3 +185,4 @@ export async function message(request: Request, db: Rpc = rpc, identify = creden
     return problem(503, "Dashboard unavailable");
   }
 }
+export const message = takesWords(answerMessage);

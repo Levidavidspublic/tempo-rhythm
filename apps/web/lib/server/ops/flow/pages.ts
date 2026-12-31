@@ -6,6 +6,7 @@ import { emergencyDose, line, medicineFree, namesMedicine } from "../../../ai/do
 import { parseTempoBlocks } from "@tempo/utils";
 import { fail, uuid, validId } from "../../../insforge/flow/contract";
 import { validDay, week } from "../../../insforge/flow/dates";
+import { pieces } from "../../help-door";
 import { liveProvider } from "../chat";
 import { type AreaHandler, flowSql, propose } from "./proposals";
 
@@ -68,13 +69,14 @@ export const pages: AreaHandler = async ({ u, op, input, db }) => {
   if (op !== "draft") return context;
   const note = context.note as { id: string; title: string; body: string } | null;
   if (note && note.id !== input.noteId) return fail("missing");
-  if (note && note.body.length > 200_000) return fail("validation");
   const title = note?.title ?? String(input.ask).trim().slice(0, 100);
   const from = { area: "coach" as const, id: note?.id ?? null };
   // No draft of a page about a medicine: no call and nothing to accept, only a card that says why. It is not saved.
   const refused = (help = false) => ({ proposal: { id: uuid(), kind: "page", title, payload: {}, confidence: 1, why: line(help ? "emergency" : "page", `${input.ask} ${note?.body ?? ""}`), from, status: "rejected", createdAt: Date.now(), undoUntil: null } });
   const request = [input.ask, note?.title, note?.body].join("\n").split("\n").filter(line => !phoneLine(line)).join("\n");
-  if (selfHarm(request) === "clear" || emergencyDose(request)) return refused(true);
+  // The saved page is read whole, and before its length is refused. The help door only sees what was sent.
+  for (const piece of pieces(request)) if (selfHarm(piece) === "clear" || emergencyDose(piece)) return refused(true);
+  if (note && note.body.length > 200_000) return fail("validation");
   if (!medicineFree([[input.ask, note?.title, note?.body]]).length) return refused();
   const draft = await chatWithBudget(
     {

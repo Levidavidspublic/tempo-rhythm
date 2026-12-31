@@ -571,6 +571,10 @@ async function call(
     }
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  // A refused message can come with help, for example from the entry when the session has ended. It is shown as an
+  // answer, and the message stays in the box.
+  if (!res.ok && input.op === "ask" && typeof data.help === "string")
+    return { text: data.help, chatId: null, saved: false, meta: { model: DEFAULT_MODEL_ID, intensity: "fast", byok: false } };
   if (!res.ok && typeof data.error !== "string") throw new Error(String(res.status));
   return data;
 }

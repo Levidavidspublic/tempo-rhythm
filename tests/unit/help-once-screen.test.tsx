@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "../../apps/web/node_modules/typescript";
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
 
@@ -149,6 +150,9 @@ async function start() {
     import {Field,Area,Button} from "${web}/components/flow/ui";
     import {Command,CommandInput} from "${web}/components/ui/command";
     import {callFlow} from "${web}/lib/insforge/flow/operations";
+    import {personChanged} from "${web}/lib/access/person-changed";
+    // Only when asked for: the chat brings the word lists along, and other pages load them late.
+    const UniversalChat=React.lazy(()=>import("${web}/components/chat/UniversalChat").then(m=>({default:m.UniversalChat})));
     const kind=location.pathname.slice(1);
     function Screen(){
       const [text,write]=React.useState("");
@@ -168,18 +172,34 @@ async function start() {
         <input type="checkbox" aria-label="Done"/>
       </form>;
     }
-    createRoot(document.querySelector("main")).render(<LocaleProvider><Screen/></LocaleProvider>);
+    // Two people, one after the other, in a frame that stays.
+    function People(){
+      const [person,next]=React.useState("first");
+      return <div key={person} data-person={person}>
+        <WritingInput aria-label="Words"/><button type="button">Save</button>
+        <button type="button" onClick={()=>callFlow("pages","save",{}).catch(()=>{})}>Send</button>
+        <button type="button" onClick={()=>next("second")}>Switch</button>
+      </div>;
+    }
+    // The box itself stays, only the session says that somebody else is here.
+    const Same=()=><div><WritingInput aria-label="Words"/><button type="button">Save</button>
+      <button type="button" onClick={personChanged}>Switch</button></div>;
+    const Shown={people:People,same:Same,chat:()=><><React.Suspense fallback={null}><UniversalChat/></React.Suspense><button type="button">Save</button></>}[kind] ?? Screen;
+    createRoot(document.querySelector("main")).render(<LocaleProvider><Shown/></LocaleProvider>);
   `);
   const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--outdir", dir, "--define", 'process.env={"NODE_ENV":"production"}']);
   if (!built.success) throw Error(built.stderr.toString());
-  const script = await Bun.file(join(dir, "entry.js")).text();
+  const code = await Bun.file(join(dir, "entry.js")).text();
+  // In the app the word lists are a file of their own. A test can let them come late.
+  const script = code.replace("reading ??= Promise.resolve()", "reading ??= (window.late ?? Promise.resolve())");
+  if (script === code) throw Error("the word lists no longer load by themselves");
   rmSync(dir, { recursive: true });
   return { browser: await launchChrome({ args: ["--no-sandbox"] }), script };
 }
 let running: ReturnType<typeof start> | undefined;
 afterAll(async () => { if (running) await (await running).browser.close(); });
 
-async function open(kind: string, answer: object = {}) {
+async function open(kind: string, answer: object = {}, { status = 409, late = false } = {}) {
   const { browser, script } = await (running ??= start());
   const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
   page.setDefaultTimeout(5000);
@@ -187,9 +207,13 @@ async function open(kind: string, answer: object = {}) {
   await page.route("**/*", (route) => {
     if (route.request().method() === "GET") return route.fulfill({ contentType: "text/html", body: "<body><main></main></body>" });
     sent.push(route.request().url());
-    return route.fulfill({ status: 409, json: answer });
+    return route.fulfill({ status, json: answer });
   });
   await page.goto("http://localhost:3314/" + kind);
+  if (late) await page.evaluate(() => {
+    const wait = Promise.withResolvers<void>();
+    Object.assign(window, { late: wait.promise, arrive: wait.resolve, fail: wait.reject });
+  });
   await fixtureScript(page, script);
   await page.getByRole("button", { name: "Save" }).waitFor();
   return { page, sent, field: page.locator("main input:not([type=checkbox]), main textarea").first(), bar: page.locator("[data-writing-contacts]") };
@@ -296,6 +320,118 @@ test("the browser's own question box and a refusal of the server bring the numbe
       if (next) await page.getByRole("button", { name: next }).click();
     }
     expect(await page.title()).toBe("refused");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const [language, words] of Object.entries(danger))
+  test(`${language}: the numbers stay when the word lists come late, or not at all`, async () => {
+    for (const end of ["arrive", "fail"]) {
+      const { page, field } = await open("input", {}, { late: true });
+      try {
+        await field.focus();
+        // The limit of 40 cuts the danger away, and the person goes on at once.
+        await page.keyboard.insertText(filler + words);
+        await field.evaluate(node => (node as HTMLElement).blur());
+        await page.waitForTimeout(600);
+        await tappable(page);
+        await page.evaluate(name => (window as never as Record<string, (error?: unknown) => void>)[name]("offline"), end);
+        await page.waitForTimeout(600);
+        await tappable(page);
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+        await page.getByLabel("Done").focus();
+        await withdrawn(page);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 30_000);
+
+test("ordinary words lose the numbers as soon as the word lists are there", async () => {
+  const { page, field } = await open("input", {}, { late: true });
+  try {
+    await field.focus();
+    await page.keyboard.insertText("Buy milk");
+    await page.getByLabel("Done").focus();
+    await page.waitForTimeout(400);
+    await tappable(page);
+    await page.evaluate(() => (window as never as { arrive(): void }).arrive());
+    await withdrawn(page);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const how of ["written", "refused by the server"])
+  test(`the next person on this device sees nothing of the last one: words of danger ${how}`, async () => {
+    // The frame of the page stays, the person does not.
+    const { page, field } = await open("people", { error: "stale", help: "In Israel, call 101" });
+    try {
+      if (how === "written") {
+        await field.fill(danger.English);
+        await page.getByRole("button", { name: "Save" }).focus();
+      } else await page.getByRole("button", { name: "Send" }).click();
+      await tappable(page);
+      await page.getByRole("button", { name: "Switch" }).dispatchEvent("click");
+      await page.locator('[data-person="second"]').waitFor();
+      await withdrawn(page);
+      await page.waitForTimeout(400);
+      expect(await page.locator("[data-writing-contacts] a").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+test("a refusal without any box does not hold on to the frame of the page", async () => {
+  const { page } = await open("people");
+  try {
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      document.dispatchEvent(new Event("tempo:help-asked"));
+    });
+    await tappable(page);
+    await page.getByRole("button", { name: "Switch" }).dispatchEvent("click");
+    await withdrawn(page);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a box that stays for the next person keeps no numbers, and no copy of the words", async () => {
+  const { page, field } = await open("same");
+  try {
+    const marker = "zebra" + Date.now();
+    await field.fill(danger.English + ". " + marker);
+    await page.getByRole("button", { name: "Save" }).focus();
+    await tappable(page);
+    await field.evaluate(node => { (node as HTMLInputElement).value = ""; });
+    await page.getByRole("button", { name: "Switch" }).click();
+    await withdrawn(page);
+    const session = await page.context().newCDPSession(page);
+    const parts: string[] = [];
+    session.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => parts.push(chunk));
+    await session.send("HeapProfiler.enable");
+    await session.send("HeapProfiler.collectGarbage");
+    await session.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+    const heap = parts.join("");
+    expect(heap.length).toBeGreaterThan(100_000);
+    expect(heap.includes(marker)).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the chat shows help that comes with a refusal, and keeps the message", async () => {
+  const { page } = await open("chat", { help: LINES.emergency[0] }, { status: 403 });
+  try {
+    const composer = page.locator("main textarea").first();
+    await composer.fill("Buy milk");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const help = page.getByRole("alert").filter({ hasText: "Help is available" });
+    await help.waitFor();
+    for (const number of ["101", "1201"]) await help.locator(`a[href="tel:${number}"]`).first().click({ trial: true });
+    expect(await composer.inputValue()).toBe("Buy milk");
   } finally {
     await page.close();
   }
