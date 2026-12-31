@@ -7,7 +7,7 @@ import type { CaptureBox } from "@/lib/parts/messages/contract";
 const Messages =
   process.env.NEXT_PUBLIC_TEMPO_PART_MESSAGES === "1" ? lazy(() => import("./Messages")) : null;
 
-class Hold extends Component<{ children: ReactNode; fail: ReactNode }, { failed: boolean }> {
+export class Hold extends Component<{ children: ReactNode; fail: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };

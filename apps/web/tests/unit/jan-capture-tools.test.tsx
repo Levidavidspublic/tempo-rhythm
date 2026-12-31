@@ -1,6 +1,6 @@
 import { spawnSync } from "bun";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect as see, type Browser, type Page } from "@playwright/test";
@@ -79,14 +79,21 @@ async function bundle(flags: Record<string, string>) {
       `process.env=${JSON.stringify({ NODE_ENV: "production", ...flags })}`,
       "--outdir",
       dir,
+      "--splitting",
     ],
     { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
   );
   if (!proc.success) throw new Error(proc.stderr.toString());
-  const js = readFileSync(join(dir, "fixture.js"), "utf8");
-  const css = existsSync(join(dir, "fixture.css")) ? readFileSync(join(dir, "fixture.css"), "utf8") : "";
+  const files: Record<string, string> = {};
+  for (const name of readdirSync(dir)) {
+    if (name === "fixture.tsx") continue;
+    files[`/${name}`] = readFileSync(join(dir, name), "utf8");
+  }
+  const js = files["/fixture.js"] ?? "";
+  const css = files["/fixture.css"] ?? "";
+  const mapChunk = Object.keys(files).find((name) => files[name]?.includes("Back to capture")) ?? "";
   rmSync(dir, { recursive: true, force: true });
-  return { js, css };
+  return { js, css, files, mapChunk };
 }
 
 type MapNode = {
@@ -114,12 +121,14 @@ function mapState() {
 
 async function openPage(
   browser: Browser,
-  script: { js: string; css: string },
+  script: { js: string; css: string; files?: Record<string, string>; mapChunk?: string },
   width: number,
   opts: {
     messages?: "ok" | "fail" | "offline";
     map?: ReturnType<typeof mapState>;
     dropLinkReply?: boolean;
+    holdSpeech?: boolean;
+    blockMap?: boolean;
   } = {},
 ) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
@@ -133,6 +142,8 @@ async function openPage(
       onend: (() => void) | null = null;
       onerror: (() => void) | null = null;
       start() {
+        (window as unknown as { __mic?: Fake }).__mic = this;
+        if ((window as unknown as { __holdSpeech?: boolean }).__holdSpeech) return;
         queueMicrotask(() => {
           this.onresult?.({ results: [[{ transcript: "spoken tea" }]] });
           this.onresult?.({ results: [[{ transcript: "spoken tea" }]] });
@@ -157,7 +168,14 @@ async function openPage(
     if (url === `${origin}/`)
       return route.fulfill({
         contentType: "text/html",
-        body: "<!doctype html><html><body><main class='tf' data-tempo-flow></main></body></html>",
+        body: "<!doctype html><html><body><main class='tf' data-tempo-flow></main><script type='module' src='/fixture.js'></script></body></html>",
+      });
+    const path = new URL(url).pathname;
+    if (opts.blockMap && script.mapChunk && path === script.mapChunk) return route.abort();
+    if (script.files?.[path])
+      return route.fulfill({
+        contentType: path.endsWith(".css") ? "text/css" : "text/javascript",
+        body: script.files[path],
       });
     if (url.endsWith("/api/flow/coach") && request.method() === "POST")
       return route.fulfill({ json: { owner: "owner", version: "2026-12-27.2", allowed: true } });
@@ -258,9 +276,11 @@ async function openPage(
     }
     return route.abort();
   });
+  if (opts.holdSpeech)
+    await page.addInitScript(() => {
+      (window as unknown as { __holdSpeech?: boolean }).__holdSpeech = true;
+    });
   await page.goto(`${origin}/`);
-  if (script.css) await page.addStyleTag({ content: script.css });
-  await page.addScriptTag({ type: "module", content: script.js });
   await page.getByLabel("What’s on your mind?").waitFor();
   return { page, map };
 }
@@ -289,6 +309,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+async function hear(page: Page, words: string) {
+  await page.evaluate((transcript) => {
+    const mic = (window as unknown as { __mic?: { onresult?: (event: { results: { transcript: string }[][] }) => void } }).__mic;
+    mic?.onresult?.({ results: [[{ transcript }]] });
+  }, words);
+}
 
 async function type(page: Page, text: string) {
   const field = page.getByLabel("What’s on your mind?");
@@ -471,6 +498,99 @@ describe("tools on Capture", () => {
     expect(await page.getByRole("button", { name: "Open messages" }).count()).toBe(0);
     expect(await page.getByRole("button", { name: "Mind map and tools" }).count()).toBe(0);
     expect(await page.getByLabel("What’s on your mind?").inputValue()).toBe("I want to kill myself");
+    await page.close();
+  }, 20000);
+
+  test("typed words during listening stay", async () => {
+    const { page } = await openPage(browser, onBundle, 1280, { holdSpeech: true });
+    await type(page, "Buy soap");
+    await page.getByRole("button", { name: "Speak" }).click();
+    await page.getByRole("button", { name: "Stop listening" }).waitFor();
+    const field = page.getByLabel("What’s on your mind?");
+    await field.click();
+    await page.keyboard.type(" now");
+    await hear(page, "spoken tea");
+    await see.poll(async () => field.inputValue()).toBe("Buy soap now\nspoken tea");
+    await page.close();
+  }, 20000);
+
+  test("a crisis sentence typed during listening keeps its words and the help panel", async () => {
+    const { page } = await openPage(browser, onBundle, 1280, { holdSpeech: true });
+    await page.getByRole("button", { name: "Speak" }).click();
+    await page.getByRole("button", { name: "Stop listening" }).waitFor();
+    await type(page, "I want to kill myself");
+    await page.getByRole("heading", { name: "Help is available" }).waitFor();
+    expect(await page.getByRole("button", { name: "Stop listening" }).count()).toBe(1);
+    await hear(page, "spoken tea");
+    expect(await page.getByLabel("What’s on your mind?").inputValue()).toContain("I want to kill myself");
+    await page.getByRole("heading", { name: "Help is available" }).waitFor();
+    await page.close();
+  }, 20000);
+
+  test("a message added during listening stays", async () => {
+    const { page } = await openPage(browser, onBundle, 1280, { messages: "ok", holdSpeech: true });
+    await type(page, "Keep this");
+    await page.getByRole("button", { name: "Speak" }).click();
+    await page.getByRole("button", { name: "Stop listening" }).waitFor();
+    await page.getByRole("button", { name: "Open messages" }).click();
+    await page.getByRole("button", { name: "Mail and Telegram" }).click();
+    await page.getByText("Buy oat milk").waitFor();
+    await page.getByRole("button", { name: "Add to the box" }).click();
+    await hear(page, "spoken tea");
+    const field = page.getByLabel("What’s on your mind?");
+    await see.poll(async () => field.inputValue()).toContain("spoken tea");
+    const value = await field.inputValue();
+    expect(value).toContain("Keep this");
+    expect(value).toContain("Buy oat milk");
+    await page.close();
+  }, 20000);
+
+  test("a whole crisis sentence typed in the open map is kept and help shows", async () => {
+    const { page } = await openPage(browser, onBundle, 1280);
+    await type(page, "Call the bank");
+    await page.getByRole("button", { name: "Mind map and tools" }).click();
+    await page.getByRole("button", { name: "Back to capture" }).waitFor();
+    const field = page.getByLabel("What’s on your mind?");
+    await field.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("I want to kill myself");
+    await page.getByRole("heading", { name: "Help is available" }).waitFor();
+    expect(await page.getByRole("button", { name: "Back to capture" }).count()).toBe(1);
+    await page.getByRole("button", { name: "Back to capture" }).click();
+    expect(await page.getByLabel("What’s on your mind?").inputValue()).toBe("I want to kill myself");
+    await page.getByRole("heading", { name: "Help is available" }).waitFor();
+    await page.close();
+  }, 20000);
+
+  test("after Sort and Back the draft is unchanged and a second Sort makes nothing new", async () => {
+    const map = mapState();
+    const { page } = await openPage(browser, onBundle, 1280, { map });
+    await type(page, "Call the bank");
+    await page.getByRole("button", { name: "Mind map and tools" }).click();
+    await page.getByRole("button", { name: "Back to capture" }).waitFor();
+    await page.getByRole("button", { name: "Sort it for me" }).click();
+    await page.getByText("1 of 1").waitFor();
+    await page.getByRole("button", { name: "Back to capture" }).click();
+    expect(await page.getByLabel("What’s on your mind?").inputValue()).toBe("Call the bank");
+    const cards = map.cards.length;
+    const originals = map.originals.length;
+    await page.getByRole("button", { name: "Mind map and tools" }).click();
+    await page.getByRole("button", { name: "Back to capture" }).waitFor();
+    const sort = page.getByRole("button", { name: "Sort it for me" });
+    if (await sort.isEnabled()) await sort.click();
+    expect(map.cards.length).toBe(cards);
+    expect(map.originals.length).toBe(originals);
+    expect(await page.getByLabel("What’s on your mind?").inputValue()).toBe("Call the bank");
+    await page.close();
+  }, 20000);
+
+  test("a blocked map file leaves Capture usable", async () => {
+    const { page } = await openPage(browser, onBundle, 1280, { blockMap: true });
+    await type(page, "Still here");
+    await page.getByRole("button", { name: "Mind map and tools" }).click();
+    await page.getByText("The map could not open. You can still write here.").waitFor();
+    expect(await page.getByLabel("What’s on your mind?").inputValue()).toBe("Still here");
+    await type(page, "Still here and more");
     await page.close();
   }, 20000);
 

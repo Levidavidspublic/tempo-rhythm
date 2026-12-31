@@ -353,6 +353,7 @@ export default function MapKit({ draft, write, close }: Props) {
   });
   const [input, set] = useWords(thoughtKey, "", selected);
   const [help, show] = useState(false);
+  const [done, finish] = useState<string>();
   const failed = useCallback((e: unknown) => {
     if (["approval", "forbidden", "session"].includes(reason(e))) save(undefined);
     report(message(e));
@@ -452,7 +453,7 @@ export default function MapKit({ draft, write, close }: Props) {
         >
           Back to capture
         </Button>
-        {!warning && !busy && data?.undo && <Button onClick={() => send({ op: "undo" })}>Undo</Button>}
+        {!warning && !busy && data?.undo && <Button onClick={() => { finish(undefined); void send({ op: "undo" }); }}>Undo</Button>}
         <output>
           {reading
             ? "Opening…"
@@ -462,7 +463,7 @@ export default function MapKit({ draft, write, close }: Props) {
                 ? ""
                 : !data
                   ? "Opening…"
-                  : text
+                  : text && !(sorting && text === done)
                     ? "Draft"
                     : "Saved"}
         </output>
@@ -506,14 +507,14 @@ export default function MapKit({ draft, write, close }: Props) {
                   className="mm-stack"
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    if (busy || warning || voice.listening || !text.trim()) return;
+                    if (busy || warning || voice.listening || !text.trim() || (sorting && text === done)) return;
                     resume.current = e.currentTarget.querySelector("textarea");
                     if (
                       await send(
                         sorting ? { op: "sort", text } : { op: "add", text, parent: current?.id ?? "" },
                       )
                     ) {
-                      update("");
+                      if (sorting) finish(text); else update("");
                       defer(false);
                     }
                   }}
@@ -552,11 +553,13 @@ export default function MapKit({ draft, write, close }: Props) {
                           type="submit"
                           className="primary"
                           disabled={
-                            !text.trim() || voice.listening || text.length > (sorting ? 20000 : 500)
+                            !text.trim() || voice.listening || (sorting && text === done) || text.length > (sorting ? 20000 : 500)
                           }
                           disabledReason={
                             voice.listening
                               ? "Finish speaking first."
+                              : sorting && text.trim() && text === done
+                                ? "Already sorted. Change the words to sort again."
                               : text.trim()
                                 ? "Shorten this entry first."
                                 : "Write something first."

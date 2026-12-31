@@ -1,5 +1,5 @@
 import { MapKit } from "../parts/map/Door";
-import { MessagesDoor } from "../parts/messages/Door";
+import { Hold, MessagesDoor } from "../parts/messages/Door";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useVoice } from "@/lib/guide/voice";
 import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
@@ -400,7 +400,9 @@ export function Capture() {
   const box = useRef<HTMLTextAreaElement>(null);
   const mapBtn = useRef<HTMLButtonElement>(null);
   const mapClosed = useRef(false);
-  const spokenBase = useRef("");
+  const latest = useRef(text);
+  latest.current = text;
+  const heard = useRef("");
   const [field, setField] = useState<HTMLTextAreaElement | null>(null);
   const [StylePick, setStylePick] = useState<((props: { initial: Element }) => ReactNode) | null>(null);
   const [styleFailed, setStyleFailed] = useState(false);
@@ -552,9 +554,11 @@ export function Capture() {
     setField((was) => (was === node ? was : node));
   };
   const voice = useVoice((words) => {
-    const next = [spokenBase.current, words].filter(Boolean).join(spokenBase.current ? "\n" : "");
-    if (next !== text) edit(next);
+    if (!words || words === heard.current) return;
+    heard.current = words;
+    edit([latest.current, words].filter(Boolean).join("\n"));
   });
+  if (!voice.listening) heard.current = "";
   useEffect(() => voice.stop, [voice.stop]);
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE !== "1") return;
@@ -595,11 +599,10 @@ export function Capture() {
             onChange={(e) => edit(e.target.value)}
           />
           </div>
-          {tools && partsOn && voice.canTalk && (
+          {(tools || voice.listening) && partsOn && voice.canTalk && (
             <Button
               disabled={sorting}
               onClick={() => {
-                if (!voice.listening) spokenBase.current = text;
                 void voice.talk();
               }}
             >
@@ -734,18 +737,20 @@ export function Capture() {
       </div>
     ) : null;
   if (!rows.length) {
-    if (MapKit && mapping && tools)
+    if (MapKit && mapping && !mock && screen === "dump")
       return (
-        <Suspense
-          fallback={
-            <>
-              {dump}
-              <Loading>Opening your map…</Loading>
-            </>
-          }
-        >
-          <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
-        </Suspense>
+        <Hold fail={<>{dump}<p role="alert">The map could not open. You can still write here.</p></>}>
+          <Suspense
+            fallback={
+              <>
+                {dump}
+                <Loading>Opening your map…</Loading>
+              </>
+            }
+          >
+            <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
+          </Suspense>
+        </Hold>
       );
     return dump;
   }

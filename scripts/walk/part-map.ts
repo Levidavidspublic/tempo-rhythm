@@ -76,6 +76,7 @@ export const steps: AreaStep[] = [
       }
       await page.reload();
       await button("Mind map and tools").click();
+      await click("Mind map");
       await expect(bubble).toHaveCount(3);
       await expect
         .poll(() =>
