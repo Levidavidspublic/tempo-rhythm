@@ -467,7 +467,6 @@ async function away(page: Page, text: string) {
 
 const clear: [string, Reply][] = [
   ["401 without a person", { status: 401, body: '{"user":null}' }],
-  ["401 with other words", { status: 401, body: "<p>Unauthorized</p>" }],
   ["403 with the word that the session ended", { status: 403, headers: { "x-tempo-session-ended": "1" }, body: "Forbidden" }],
   ["200 with another person", person("Pine")],
 ];
@@ -527,6 +526,7 @@ test("a change of person never shows the words of the one before", async () => {
 }, 20000);
 
 const unclear: [string, Reply][] = [
+  ["401 from a gateway", { status: 401, body: "<p>Unauthorized</p>" }],
   ["403 without a clear word", { status: 403, body: "Forbidden" }],
   ["404", { status: 404, body: "Not found" }],
   ["500", { status: 500, body: "" }],

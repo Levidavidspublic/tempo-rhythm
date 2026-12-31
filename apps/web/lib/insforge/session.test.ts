@@ -244,7 +244,8 @@ const fixtureSession = {
 
 describe("browser SSR session source", () => {
   test.each([
-    [401, "not JSON", undefined, null],
+    [401, '{"user":null}', undefined, null],
+    [401, "Gateway", undefined, "unclear"],
     [403, "Forbidden", { "x-tempo-session-ended": "1" }, null],
     [403, "Forbidden", undefined, "unclear"],
     [404, "Not found", undefined, "unclear"],

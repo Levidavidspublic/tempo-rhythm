@@ -127,8 +127,9 @@ function makeInsforgeSessionReader(fetchSession: typeof fetch = fetch) {
     getInsforgeClient();
     if (response.status === 403 && response.headers.get("x-tempo-session-ended") === "1")
       return { data: { user: null }, error: null };
-    // Only the session route says 401 here. The words around it can be anything.
-    if (response.status === 401) return { data: { user: null }, error: null };
+    // A gateway in between can answer 401 too. Only the route's own words are clear.
+    if (response.status === 401 && (await response.json()).user === null)
+      return { data: { user: null }, error: null };
     if (!response.ok) throw new Error("InsForge session unavailable");
     const data: { user: { id: string; email: string } | null } = await response.json();
     if (!data.user?.id?.trim()) throw new Error("InsForge session unavailable");
