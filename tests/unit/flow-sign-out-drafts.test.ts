@@ -141,7 +141,7 @@ async function person() {
   await client.updateProfile(uid, { onboardedAt: 1 });
   const id = await client.create(uid, "notes", { id: crypto.randomUUID(), title: "Saved title", body: "Saved", pageType: "plain" });
   const goal = await client.create(uid, "goals", { title: "Grow ferns", progressPercent: 0, status: "active" });
-  const server = { signedIn: true, answers: true, offline: false };
+  const server = { signedIn: true, answers: true, offline: false, reply: Promise.resolve() };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   context.setDefaultTimeout(10000);
   await context.route("**/*", (route) =>
@@ -158,6 +158,7 @@ async function person() {
   await context.exposeFunction("signOut", () => {
     if (!server.answers) throw Error("no answer");
     server.signedIn = false;
+    return server.reply;
   });
   const open = async (path: string, page?: Page, before?: () => void) => {
     page ??= await context.newPage();
@@ -435,5 +436,114 @@ test("a session that ran out and a closed tab keep the drafts, also after an ear
   await title(again).waitFor();
   expect(await title(again).inputValue()).toBe("Quiet words");
   expect(await kept(again, uid)).toEqual(["page", "planner"]);
+  await context.close();
+}, 60000);
+
+/** Not one letter fits any more, and nothing of a person is in it. */
+const fill = (page: Page) => page.evaluate(() => {
+  for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+    for (let n = 0; ; n++) try { localStorage.setItem(`fill:${size}:${n}`, "x".repeat(size)); } catch { break; }
+});
+const newGoal = (page: Page) => page.getByLabel("Goal", { exact: true });
+const mark = (page: Page, uid: string) => page.evaluate((uid) => localStorage.getItem("tempo:flow:sign-out:" + uid), uid);
+
+test("the late answer of an older sign-out leaves the words of the next sign-in alone", async () => {
+  const { uid, goal, server, context, open, typed } = await person();
+  const { page, other } = await typed(asleep);
+  other.on("dialog", (dialog) => dialog.accept());
+  const answer = Promise.withResolvers<void>();
+  server.reply = answer.promise;
+  await exit(other);
+  await description(other).waitFor({ state: "detached" });
+  server.reply = Promise.resolve();
+  await leave(page);
+  server.signedIn = true;
+  await open(`/goals/${goal}`, page);
+  await description(page).fill("New words");
+  const before = await mark(page, uid);
+  answer.resolve();
+  await other.waitForURL(origin + "/sign-in");
+  expect(await mark(page, uid)).toBe(before);
+  expect(await kept(page, uid)).toEqual(["planner"]);
+  expect(await page.evaluate(() => sessionStorage.getItem("tempo:flow:tab:v1"))).toContain("New words");
+  expect(await words(context)).toEqual([false, false]);
+  await open(`/goals/${goal}`, page);
+  expect(await description(page).inputValue()).toBe("New words");
+  await context.close();
+}, 60000);
+
+test("two sign-outs at the same reading of the clock are two", async () => {
+  const { uid, server, context, open } = await person();
+  await context.addInitScript(() => { Date.now = () => 1_800_000_000_000; });
+  const page = await open("/goals");
+  await leave(page);
+  const first = await mark(page, uid);
+  server.signedIn = true;
+  const other = await open("/goals");
+  await newGoal(other).fill("Quiet words");
+  await other.goto(origin + "/about");
+  await open("/goals", page);
+  await leave(page);
+  const second = await mark(page, uid);
+  expect(second).not.toBe(first);
+  expect(second?.length).toBe(first!.length);
+  server.signedIn = true;
+  await open("/goals", other);
+  expect(await newGoal(other).inputValue()).toBe("");
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("a storage that cannot be read at sign-in costs no words, and a sign-out still clears them", async () => {
+  const { server, context, open } = await person();
+  const page = await open("/goals");
+  await leave(page);
+  server.signedIn = true;
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("blocked once")) return;
+    sessionStorage.setItem("blocked once", "1");
+    Object.defineProperty(window, "localStorage", { get() { throw new Error("Blocked"); } });
+  });
+  await open("/goals", page);
+  await newGoal(page).fill("Quiet words");
+  expect(await words(context).catch(() => "blocked")).toBe("blocked");
+  await open("/goals", page);
+  expect(await newGoal(page).inputValue()).toBe("Quiet words");
+  // From here on it is a sign-in like every other: a chosen sign-out, here or elsewhere, takes them.
+  page.on("dialog", (dialog) => dialog.accept());
+  const other = await open("/goals");
+  await newGoal(other).waitFor();
+  await leave(other);
+  await page.getByText("We couldn’t verify access.").waitFor();
+  expect(await words(context)).toEqual([false, false]);
+  await context.close();
+}, 60000);
+
+test("a late message that no note belongs to takes the old words and leaves the new ones", async () => {
+  const { uid, server, context, open } = await person();
+  const page = await open("/goals");
+  await fill(page);
+  const other = await open("/goals", undefined, asleep);
+  await newGoal(other).fill("Quiet words");
+  await leave(page);
+  expect(await mark(page, uid)).toBeNull();
+  // Nobody is signed in again: the tab closes and its words go.
+  await wake(other);
+  await other.getByText("We couldn’t verify access.").waitFor();
+  expect(await words(context)).toEqual([false, false]);
+  server.signedIn = true;
+  await open("/goals", page);
+  await open("/goals", other);
+  await newGoal(other).waitFor();
+  await leave(page);
+  server.signedIn = true;
+  // This time the person is back before the message comes.
+  await other.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await newGoal(other).fill("New words");
+  await wake(other);
+  await newGoal(other).waitFor();
+  expect(await newGoal(other).inputValue()).toBe("New words");
+  await open("/goals", other);
+  expect(await newGoal(other).inputValue()).toBe("New words");
   await context.close();
 }, 60000);

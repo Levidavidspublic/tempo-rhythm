@@ -12,15 +12,21 @@ const DRAFTS = [
 const TAB = "tempo:flow:tab:v1";
 
 /**
- * The time of this person's last chosen sign-out in this browser. It stays after the next sign-in. A draft carries the
- * note it was opened under, and the two are only compared for being the same: a clock that was set back changes nothing.
+ * The mark of this person's last chosen sign-out in this browser. It stays after the next sign-in. A draft carries the
+ * mark it was opened under, and the two are only compared for being the same: a clock that was set back changes nothing.
  */
 export const signOutKey = (id: string) => "tempo:flow:sign-out:" + id;
+/** A time and a random number, always of the same length. No two sign-outs share one, whatever the clock says. */
+export const newMark = () =>
+  Date.now() + Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => String(n).padStart(10, "0")).join("");
+/** The place of a mark that could not be read. Words under it are kept: a failed look says nothing about a sign-out. */
+export const IN_DOUBT = "?";
+/** Empty without a sign-out, null when the browser does not let us look. */
 export function signOutNote(id: string) {
   try {
     return localStorage.getItem(signOutKey(id)) ?? "";
   } catch {
-    return "";
+    return null;
   }
 }
 /** Read before the server is asked who is signed in, when nobody knows yet whose note counts. */
@@ -29,19 +35,26 @@ export function signOutNotes() {
     const start = signOutKey("");
     return new Map(Object.keys(localStorage).filter((key) => key.startsWith(start)).map((key) => [key.slice(start.length), localStorage.getItem(key) ?? ""]));
   } catch {
-    return new Map<string, string>();
+    return null;
   }
 }
 /** Was there a chosen sign-out since `note`? Without any note in the browser nobody can tell, and the words stay. */
 export function leftSince(id: string, note = "") {
   const last = signOutNote(id);
-  return last !== "" && last !== note;
+  return !!last && note !== IN_DOUBT && last !== note;
 }
 
 /** The note each person was let in under on this page. */
 const entered = new Map<string, string>();
 export const enter = (id: string, note: string) => void entered.set(id, note);
-export const enteredUnder = (id: string) => entered.get(id) ?? signOutNote(id);
+/** Once the browser lets us look again, the note of that moment counts. */
+export function enteredUnder(id: string) {
+  const known = entered.get(id) ?? IN_DOUBT;
+  if (known !== IN_DOUBT) return known;
+  const note = signOutNote(id) ?? IN_DOUBT;
+  enter(id, note);
+  return note;
+}
 
 /** One key that will not go does not keep the others. */
 function removeAll(store: Store, prefixes: string[], stale: (raw: string | null) => boolean = () => true) {

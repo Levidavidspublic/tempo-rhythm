@@ -17,7 +17,7 @@ import { fail, type Period, type Row, reason, uuid, validId } from "@/lib/insfor
 import { isoMonday, shift, validDay, week } from "@/lib/insforge/flow/dates";
 import { emptyPage, independent, mergeTaskChanges, toggleBlock, uniqueTaskIds } from "@/lib/insforge/flow/markdown";
 import { tabSessionStore, TASK_DRAFT_TTL_MS } from "@/lib/task-draft-session";
-import { dropOld, enteredUnder, leftSince } from "@/lib/self/discard";
+import { dropOld, enteredUnder, IN_DOUBT, leftSince } from "@/lib/self/discard";
 import { templatePageDraft } from "@/lib/template-pages";
 import {
   Area,
@@ -46,7 +46,7 @@ type PageDraft = {
   session?: string;
 };
 export type SessionDrafts = {
-  session?: string;
+  readonly session?: string;
   kept?: boolean;
   flush(): void;
   clear(): void;
@@ -92,8 +92,12 @@ function isCapture(value: CaptureDraft) {
 export function openDrafts(owner: string | null): SessionDrafts {
   const store = owner ? tabSessionStore() : null;
   let previous = "";
+  let under = IN_DOUBT;
   const drafts: SessionDrafts = {
-    session: (owner && enteredUnder(owner)) || undefined,
+    get session() {
+      if (owner && under === IN_DOUBT) under = enteredUnder(owner);
+      return (owner && under) || undefined;
+    },
     pages: new Map(),
     flush() {
       if (!store || (owner && leftSince(owner, drafts.session))) return;

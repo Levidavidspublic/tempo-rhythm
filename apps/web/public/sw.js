@@ -97,7 +97,7 @@ try {
   // The note stays after the next sign-in. A draft from before it is over, one that carries it is not.
   const left = () => {
     const note = localStorage.getItem(signOut);
-    if (!note || note === tab.session) return false;
+    if (!note || tab.session === "?" || note === tab.session) return false;
     if (sessionStorage.getItem("tempo:flow:tab:v1") === raw) sessionStorage.removeItem("tempo:flow:tab:v1");
     hide();
     return true;
