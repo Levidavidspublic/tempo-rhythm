@@ -48,6 +48,18 @@ import {
 } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 
+const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+const modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1";
+const Usage = modes || accounts
+  ? lazy(() => import("./JoinedTools").then(module => ({ default: module.Usage })))
+  : null;
+
+export function AnswerUsage({ turn }: { turn: Turn }) {
+  return Usage && turn.role === "assistant" && turn.meta
+    ? <Suspense fallback={null}><Usage meta={turn.meta} /></Suspense>
+    : null;
+}
+
 const DeviceDictation = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
   ? lazy(() => import("../coach/voice/DeviceDictation").then(
       module => ({ default: module.DeviceDictation }),
@@ -364,6 +376,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                 <ReadAloudButton id={turn.id} text={answerWords(turn.content, turn.sources)} />
               </div>
             ) : null}</>}
+            {!props.help && <AnswerUsage turn={turn} />}
           </div>
         ))}
         {busy ? (
@@ -522,7 +535,10 @@ export function toTurns(raw: unknown): Turn[] {
       content: turn.content,
       meta:
         turn.role === "assistant" && isIntensity(turn.intensity)
-          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(named && { key }), ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
+          ? { model: turn.model ?? DEFAULT_MODEL_ID, intensity: turn.intensity, byok: turn.byok, ...(named && { key }),
+              ...(accounts && extra?.receipt ? { receipt: extra.receipt as AnswerMeta["receipt"] } : {}),
+              ...(modes && typeof extra?.actualModel === "string" && { actualModel: extra.actualModel }),
+              ...(modes && typeof extra?.costUsd === "number" && { costUsd: extra.costUsd }), ...(typeof extra?.provider === "string" && { provider: extra.provider }) }
           : undefined,
       ...(PartAnswer && (extra?.vote === 1 || extra?.vote === -1) ? { vote: extra.vote as 1 | -1 } : {}),
       ...(sources.length ? { sources } : {}),

@@ -18,7 +18,7 @@ import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
 import { PartAnswer } from "../parts/answers/Door";
-import { CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+import { AnswerUsage, CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 export function VoiceUnavailable() {
   return <output>Voice is unavailable. You can still type.</output>;
@@ -413,7 +413,9 @@ export function CoachThread({
                     </div>
                   </>
                 )}
-              </>}</MessageContent>
+              </>}
+                {!props.help && !inlineHelp && <AnswerUsage turn={turn} />}
+              </MessageContent>
             </Message>
           ))}
           {props.cards}
