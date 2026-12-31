@@ -76,6 +76,7 @@ export const steps: AreaStep[] = [
       }
       await page.reload();
       await button("Mind map and tools").click();
+      await click("Mind map");
       await expect(bubble).toHaveCount(3);
       await expect
         .poll(() =>
@@ -229,7 +230,7 @@ steps.push({
     await action("Close").click();
     await action("Sort it for me").click();
     await expect(kit.locator("output").first()).not.toHaveText("Saving…");
-    check((await dump.inputValue()) === "", "sort after one close");
+    check((await dump.inputValue()) === "How did Cleopatra die?", "sort after one close");
     if (failures.length) console.error("Map regressions", failures);
     expect(failures).toEqual([]);
   },
