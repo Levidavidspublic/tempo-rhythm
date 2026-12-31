@@ -312,11 +312,11 @@ async function start() {
       client:{list:async(_,name)=>rows[name],update:wrote("update")},create:wrote("create"),rows,
       run:async(fn,ok)=>{try{await fn();ok?.()}catch{}}};
     const card=(kind,payload)=>({id:"${T}",kind,title:"Water the basil",status:"pending",confidence:1,why:"",createdAt:1,undoUntil:null,from:{area:"coach",id:null},payload});
-    function Room(){const [form,set]=React.useState({title:"",purpose:"",agents:{},tools:[]});
+    function Room(){const [form,set]=React.useState({title:"",purpose:"",tools:[],webhook:location.pathname==="/webhook",webhookName:"",webhookHandle:"",webhookUrl:""});
       return <NewRoomFormView form={form} tools={[]} showFake={false} onChange={set} onCancel={()=>{}} onCreate={wrote("room")}/>}
     const places={"/card":()=><ProposalCard area="today" proposal={card("block",{title:"Water the basil",localDate:"2026-06-10",startMinute:900,durationMinutes:25,startsAtMs:1781103600000,endsAtMs:1781105100000,kind:"focus"})}/>,
       "/steps":()=><StepsCard onChange={()=>{}} proposal={card("task",{title:"Garden",checklist:[{id:"a",text:"Open the door",completed:false}]})}/>,
-      "/room-form":Room,"/room":()=><RoomComposer agents={[]} busy onSend={async()=>{await wrote("message")();return true}}/>,
+      "/room-form":Room,"/webhook":Room,"/room":()=><RoomComposer agents={[]} busy onSend={async()=>{await wrote("message")();return true}}/>,
       "/dirty":()=><PageCoach dirty/>,
       "/find":()=><Find list={["today"]} choose={()=>{}} close={()=>{}} mailbox={false} more={false} narrow counts={{}} email="" current="today" workspace={view}/>};
     const S=places[location.pathname]??{"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
@@ -383,7 +383,7 @@ async function show(item: Case, { rows, speech, fails }: Setting = {}) {
   await page.goto("http://localhost:3313/" + item.path);
   await fixtureScript(page, script);
   await item.open?.(page);
-  const field = page.getByLabel(item.field).first();
+  const field = item.path === "webhook" ? page.locator('[id$="-wh-name"]') : page.getByLabel(item.field).first();
   if (item.field) await field.focus();
   const go = async () => {
     if (item.send) await page.getByRole("button", { name: item.send, exact: true }).click();
@@ -525,7 +525,7 @@ for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of
     const { page, field, go, asked } = await show(cases[name]!);
     try {
       await page.keyboard.insertText(danger.English);
-      await press("Close")(page);
+      await page.getByRole("alert").getByRole("button", { name: "Close" }).click();
       expect(await page.getByRole("alert").count()).toBe(0);
       expect(await page.locator('.writing-phones a[href="tel:101"]').isVisible()).toBe(true);
       expect(await page.locator('.writing-phones a[href="tel:1201"]').isVisible()).toBe(true);
@@ -700,8 +700,7 @@ const shared: Record<string, Place> = {
   "a suggested step": { path: "steps", field: "Step 1", limit: 500, op: "proposals.accept", send: "Save and accept", doors: cut, open: edit },
   "the name of a room": { path: "room-form", field: "Name", limit: 120, send: "Create room", doors: cut },
   "the purpose of a room without a name": { path: "room-form", field: /What is this room for/, limit: 2000, send: "Create room", doors: ["empty required field", ...cut] },
-  "the web address name of a new room": { path: "room-form", field: "Display name", limit: 80, send: "Create room", doors: cut,
-    open: (page) => page.getByLabel(/webhook/i).first().click() },
+  "the webhook name of a new room": { path: "webhook", field: "", limit: 80, send: "Create room", doors: cut },
   "a room while a message goes out": { path: "room", field: /./, limit: 8000, doors: ["disabled button"] },
   "Find without a result": { path: "find", field: "", limit: 1000, doors: cut },
 };
@@ -715,7 +714,7 @@ for (const [name, place] of Object.entries(shared))
     try {
       const field = page.locator("textarea:enabled, input:enabled").and(
         place.path === "find" ? page.getByPlaceholder("Find a screen, task or page")
-          : place.path === "room" ? page.locator("textarea") : page.getByLabel(place.field)).first();
+          : place.path === "webhook" ? page.locator('[id$="-wh-name"]') : place.path === "room" ? page.locator("textarea") : page.getByLabel(place.field)).first();
       for (const words of listed) for (const text of place.doors.some((door) => door !== "disabled button" && door !== "empty required field") ? [long(place.limit + words.length + 3, words)] : [words]) {
         await field.evaluate((el: HTMLInputElement) => { el.focus(); el.select(); });
         await page.keyboard.press("Delete");
