@@ -2192,3 +2192,14 @@ html[data-look=glass] .tf .content [data-slot=calendar] button[data-variant] {
   min-width:0;
   padding-inline:0 !important;
 }
+/* What a display mode puts away stays away. The layouts above would bring it back.
+   The conditions are those of parts/modes/modes.css, so a field, an alert or help is never hidden. */
+html[data-look=glass] .tf:has(.mode-bar[data-focus="step"]) :is(.topbar, .content .page-head),
+html[data-look=glass] .tf:has(.mode-bar[data-focus="list"]):not(:has([role="alert"])) .content :is(.segmented, .stats, .count),
+html[data-look=glass] .tf:has(.mode-bar:is([data-focus="list"], [data-focus="settings"], [data-focus="practice"])):not(:has([role="alert"]))
+.content :is(
+  :is(ul, ol, .collection, .tiles, .settings-list, .history-list) > :nth-child(n+4),
+  .row:nth-child(n+4 of .row), .stack > article:nth-child(n+4 of article)
+):not(:focus-within, [contenteditable], [role="alert"], :has(textarea, [contenteditable], [role="alert"]), [contenteditable] *) {
+  display: none !important;
+}

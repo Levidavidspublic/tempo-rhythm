@@ -227,3 +227,27 @@ test("parts keep a readable surface, whole day columns and plain disabled words"
     await browser.close();
   }
 });
+
+test("a simple mode still shows three rows and no top bar on a phone", async () => {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const shown = async (screen: string, focus: string, alert = "") => {
+      await page.setContent(`<html data-look="glass"><body><div class="tf" data-tempo-flow data-zen-theme="light" data-screen="${screen}">
+        <header class="topbar">Bar</header><main><div class="mode-bar" data-mode="simple" data-focus="${focus}">Simple</div>
+        <div class="content" id="flow-content"><div class="page-head">Head</div><nav class="segmented">Views</nav>${alert}
+        <section>${'<div class="row" data-task>Task</div>'.repeat(5)}</section></div></main></div></body></html>`);
+      await page.addStyleTag({ path: import.meta.dir + "/../../parts/modes/modes.css" });
+      await page.addStyleTag({ path: import.meta.dir + "/glass.css" });
+      return page.evaluate(() => Object.fromEntries([".topbar", ".page-head", ".segmented", ".row"].map(selector =>
+        [selector, [...document.querySelectorAll(selector)].filter(el => el.checkVisibility()).length])));
+    };
+    expect(await shown("tasks", "list")).toEqual({ ".topbar": 1, ".page-head": 1, ".segmented": 0, ".row": 3 });
+    expect(await shown("today", "step")).toMatchObject({ ".topbar": 0, ".page-head": 0 });
+    // Nothing is put away while help stands on the page.
+    expect(await shown("tasks", "list", '<section role="alert">101</section>')).toMatchObject({ ".segmented": 1, ".row": 5 });
+  } finally {
+    await browser.close();
+  }
+});
