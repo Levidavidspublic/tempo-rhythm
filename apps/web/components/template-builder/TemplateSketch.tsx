@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useMutation } from "convex/react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -174,7 +175,7 @@ export function TemplateSketch() {
               <label className="tp-label" htmlFor="sk-outline">
                 {t("ts.label")}
               </label>
-              <textarea
+              <WritingArea
                 className="tp-textarea sk-outline"
                 id="sk-outline"
                 rows={9}

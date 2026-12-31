@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { acknowledgedAccounts } from "./first-words-fixture";
 acknowledgedAccounts();
 // Tests of the self area (goal 16, half A): bring yourself in, my words, and "Plan my day with me".
@@ -1505,7 +1506,7 @@ describe("Plan my day with me keeps the words", () => {
     await page.clock.install({ time: new Date("2026-12-27T10:12:00+02:00") });
     await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" }));
     await page.goto("http://127.0.0.1/");
-    await page.addScriptTag({ content: js, type: "module" });
+    await fixtureScript(page, js);
     await page.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
     await page.evaluate(([more, how]) => (Object.assign((window as Win).s, more), (window as Win)[how]()), [start, how] as const);
     try {
@@ -1577,7 +1578,7 @@ describe("Plan my day with me keeps the words", () => {
       // A new Workspace in the same tab, as after a reload.
       page.on("dialog", (dialog) => dialog.accept());
       await page.reload();
-      await page.addScriptTag({ content: js, type: "module" });
+      await fixtureScript(page, js);
       await page.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
       await page.evaluate(() => (window as Win).show());
       await plan(page).waitFor();
@@ -1820,7 +1821,7 @@ describe("Plan my day with me keeps the words", () => {
       other.setDefaultTimeout(10_000);
       await other.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" }));
       await other.goto("http://127.0.0.1/");
-      await other.addScriptTag({ content: js, type: "module" });
+      await fixtureScript(other, js);
       await other.waitForFunction(() => (window as Win).show, undefined, { timeout: 30_000 });
       await other.evaluate(() => (window as Win).live("/settings/memory/import"));
       const box = other.getByLabel("Paste your memories");

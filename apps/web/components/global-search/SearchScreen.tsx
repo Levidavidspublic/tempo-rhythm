@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useQuery } from "convex/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -100,7 +101,7 @@ export function SearchScreenBody() {
             <span className="tp-search__icon">
               <TpIcon name="search" size="sm" />
             </span>
-            <input
+            <WritingInput
               className="tp-input"
               type="search"
               dir="auto"

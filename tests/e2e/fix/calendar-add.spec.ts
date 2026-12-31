@@ -27,8 +27,13 @@ test.describe("calendar add event", () => {
     await page.goto("/calendar");
     await expect(page.getByRole("textbox", { name: "Event title" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Add event|One moment/ })).toBeVisible();
-    await page.getByRole("textbox", { name: "Event title" }).fill("pw local event");
-    await page.getByRole("button", { name: "Add event" }).click();
+    const title = page.getByRole("textbox", { name: "Event title" });
+    const add = page.getByRole("button", { name: "Add event", exact: true });
+    await expect(title).toBeEditable();
+    await expect(add).toBeEnabled();
+    await title.fill("pw local event");
+    await expect(title).toHaveValue("pw local event");
+    await add.click();
     await expect(page.getByTestId("day-events")).toContainText("pw local event");
     await expect(page.getByText("Sign in again")).toHaveCount(0);
   });

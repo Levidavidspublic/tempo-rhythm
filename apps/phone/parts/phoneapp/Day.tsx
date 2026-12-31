@@ -1,0 +1,643 @@
+import { useEffect, useRef, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
+import {
+	useHelpGate,
+	type Warning,
+} from "../../../web/components/coach-crisis/Help";
+import type { Phone, Task } from "../../session";
+import {
+	type Daily,
+	type Kind,
+	type Undo,
+	exampleCoach,
+	localTime,
+	type workspace,
+} from "./daily";
+import { listen, type reminders, uuid } from "./device";
+import { Button, Field, Print, s, Words } from "./Paper";
+import { Help } from "./Help";
+import { Clock } from "./Focus";
+
+const more = [
+	"Tasks",
+	"Calendar",
+	"Focus",
+	"Calm",
+	"Reminders",
+	"Settings",
+] as const;
+const bar = ["Today", "Capture", "Coach", "More"] as const;
+type Page = (typeof more)[number] | (typeof bar)[number];
+export type Writing = Partial<Record<Page | "day" | "time", string>> & {
+	chat?: string[];
+};
+type Props = {
+	writing: Writing;
+	edit: (patch: Writing) => void;
+	lostAccess: () => void;
+	service: ReturnType<typeof workspace>;
+	alarms: ReturnType<typeof reminders>;
+	initialTasks: Task[];
+	today: Phone["today"];
+	signOut: () => void;
+};
+type Timer = { id: string; start: number; end: number };
+const steps = [
+	"Let your feet rest on the ground.",
+	"Find one thing you can see.",
+	"Notice one sound near you.",
+	"Take a moment. You can stay here.",
+];
+const display = (ms: number) =>
+	new Date(ms).toLocaleString(undefined, {
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+
+export function Day({ service, alarms, initialTasks, today, signOut, lostAccess, writing, edit }: Props) {
+	const [page, setPage] = useState<Page>("Today");
+	const [data, setData] = useState<Daily>();
+	const [scheduled, setScheduled] = useState<
+		Awaited<ReturnType<typeof alarms.list>>
+	>([]);
+	const draft = writing[page] ?? "";
+	const [todayDate] = useState(() => new Intl.DateTimeFormat("sv-SE").format(new Date()));
+	const { day = todayDate, time = "09:00", chat = [] } = writing;
+	const [confirmExit, setConfirmExit] = useState(false);
+	const [timer, setTimer] = useState<Timer>();
+	const [step, setStep] = useState(0);
+	const [undo, setUndo] = useState<{ page: Page; run: Undo }>();
+	const [message, setMessage] = useState("");
+	const [error, setError] = useState("");
+	const lock = useRef(false);
+	const [busy, setBusy] = useState(false);
+	const scroll = useRef<ScrollView>(null);
+	const gate = useHelpGate();
+	const [help, setHelp] = useState<Warning | null>();
+	const earlier = page === "Coach" ? chat : [];
+	const top = () => scroll.current?.scrollTo({ y: 0, animated: false });
+	function go(next: Page) {
+		setPage(next);
+		setConfirmExit(false);
+		setMessage("");
+		if (data) setError("");
+		gate.reset();
+		top();
+	}
+	function check(text: string) {
+		try {
+			return gate.read(text, earlier);
+		} catch {
+			return { key: "limit" };
+		}
+	}
+	function change(text: string) {
+		gate.reset();
+		edit({ [page]: text });
+		const warning = check(text);
+		if (warning && !warning.hint) {
+			setHelp(warning);
+			top();
+		}
+	}
+	async function run(
+		action: () => Promise<void>,
+		failure = "We couldn’t confirm the change. Reload to check.",
+	) {
+		if (lock.current) return;
+		lock.current = true;
+		setBusy(true);
+		setError("");
+		setMessage("");
+		try {
+			await action();
+		} catch (e) {
+			const code = e && typeof e === "object" && "code" in e ? e.code : "";
+			if (
+				code === "forbidden" ||
+				code === "approval" ||
+				code === "expired" ||
+				code === "session"
+			) {
+				setData(undefined);
+				lostAccess();
+			} else
+				setError(
+					code === "validation" ? "Check the details and try again." : failure,
+				);
+		} finally {
+			lock.current = false;
+			setBusy(false);
+		}
+	}
+	async function load() {
+		const fresh = await service.load();
+		setData(fresh);
+		setScheduled(await alarms.list());
+	}
+	async function reload() {
+		setNow(await today());
+		await load();
+	}
+	// This component is keyed by account and is discarded on any loss of access.
+	const initial = useRef(() =>
+		run(load, "We couldn’t open your lists. Try again."),
+	);
+	useEffect(() => {
+		void initial.current();
+	}, []);
+	function send(action: () => Promise<void>) {
+		if (!draft.trim()) return;
+		const warning = check(draft);
+		if (warning) {
+			setHelp(warning);
+			top();
+			return;
+		}
+		void run(action);
+	}
+	function save(kind: Kind) {
+		send(async () => {
+			const at = kind === "calendar_events" ? localTime(day, time) : undefined;
+			const revert = await service.add(kind, draft, at);
+			setUndo({ page, run: revert });
+			edit({ [page]: "" });
+			setMessage("Saved.");
+			await reload();
+		});
+	}
+	function ask() {
+		send(async () => {
+			let reply = "";
+			for await (const part of exampleCoach.stream(draft, chat)) {
+				reply += part;
+				edit({ chat: [...chat, draft, reply] });
+			}
+			if (reply) edit({ Coach: "" });
+		});
+	}
+	function input(label: string, multi = false) {
+		return (
+			<Field
+				label={label}
+				multi={multi}
+				busy={busy}
+				change={change}
+				value={draft}
+			/>
+		);
+	}
+	function taskList(rows: Daily["tasks"]) {
+		return rows.length ? (
+			rows.map((task) => (
+				<Button
+					key={task._id}
+					completed={task.status === "done"}
+					checked={task.status === "done"}
+					label={task.title}
+					disabled={busy}
+					press={() =>
+						run(async () => {
+							setUndo({ page, run: await service.tick(task) });
+							await reload();
+						})
+					}
+				/>
+			))
+		) : (
+			<Words muted>No tasks here yet.</Words>
+		);
+	}
+	const times = (
+		<>
+			<Field
+				label="Date (YYYY-MM-DD)"
+				value={day}
+				change={(day) => edit({ day })}
+				busy={busy}
+			/>
+			<Field
+				label="Phone time (HH:MM)"
+				value={time}
+				change={(time) => edit({ time })}
+				busy={busy}
+			/>
+		</>
+	);
+	const valid = (() => {
+		try {
+			return localTime(day, time);
+		} catch {
+			return null;
+		}
+	})();
+	const [now, setNow] = useState(initialTasks);
+	const alerts = data?.alerts.filter((item) => item.readAt == null) ?? [];
+	const close = () => {
+		gate.close(help ?? null);
+		setHelp(undefined);
+	};
+	return (
+		<>
+			<View style={[s.frame, s.row]}>
+				<Words>Tempo</Words>
+				<Button
+					label="Get help"
+					press={() => {
+						setHelp(null);
+						top();
+					}}
+				/>
+			</View>
+			<ScrollView
+				ref={scroll}
+				keyboardShouldPersistTaps="handled"
+				automaticallyAdjustKeyboardInsets
+				contentContainerStyle={[s.frame, s.stack]}
+			>
+				{help !== undefined ? (
+					<Help hint={help?.hint} he={/[א-ת]/.test(draft)} close={close} />
+				) : (
+					<>
+						{page === "Today" && <Print />}
+						<Text accessibilityRole="header" style={s.title}>
+							{page}
+						</Text>
+						{busy && (
+							<Text style={s.text} accessibilityLiveRegion="polite">
+								One moment…
+							</Text>
+						)}
+						{!!error && (
+							<>
+								<Text accessibilityRole="alert" style={s.text}>
+									{error}
+								</Text>
+								<Button
+									label="Reload"
+									press={() => run(reload)}
+									disabled={busy}
+								/>
+							</>
+						)}
+						{!!message && (
+							<Text style={s.text} accessibilityLiveRegion="polite">
+								{message}
+							</Text>
+						)}
+						{undo?.page === page && (
+							<Button
+								label="Undo last change"
+								disabled={busy}
+								press={() =>
+									run(async () => {
+										await undo.run();
+										setUndo(undefined);
+										setMessage("Undone.");
+										await reload();
+									})
+								}
+							/>
+						)}
+						{page === "More" &&
+							more.map((label) => (
+								<View key={label} style={s.line}>
+									<Button label={label} press={() => go(label)} />
+								</View>
+							))}
+						{page === "Today" && (
+							<>
+								<Words muted>
+									{new Date().toLocaleDateString(undefined, {
+										weekday: "long",
+										month: "long",
+										day: "numeric",
+									})}
+								</Words>
+								{!data &&
+									now.map((item) => <Words key={item.id}>{item.title}</Words>)}
+								{data &&
+									taskList(
+										now.flatMap(
+											(t) => data.tasks.find((row) => row._id === t.id) ?? [],
+										),
+									)}
+								<Button label="Add a task" lit press={() => go("Tasks")} />
+								<View style={s.row}>
+									<Button
+										label={timer ? "Return to focus" : "Focus"}
+										press={() => go("Focus")}
+									/>
+									<Button label="Calm" press={() => go("Calm")} />
+									<Button label="Calendar" press={() => go("Calendar")} />
+								</View>
+								{!error && (
+									<Button
+										label="Refresh day"
+										disabled={busy}
+										press={() => run(reload)}
+									/>
+								)}
+							</>
+						)}
+						{page === "Tasks" && (
+							<>
+								{input("New task")}
+								<Button
+									label="Add task"
+									lit
+									disabled={busy || !draft.trim()}
+									press={() => save("tasks")}
+								/>
+								{data && taskList(data.tasks)}
+							</>
+						)}
+						{page === "Capture" && (
+							<>
+								{input("What’s on your mind?", true)}
+								<Words muted>
+									{listen
+										? "Your phone handles speech. It may use the internet."
+										: "Use the microphone on your keyboard to dictate."}
+								</Words>
+								{listen && (
+									<Button
+										label="Use voice"
+										disabled={busy}
+										press={() =>
+											run(async () => {
+												const words = await listen?.();
+												if (words) change(draft ? draft + " " + words : words);
+											}, "Voice isn’t available. Use your keyboard microphone.")
+										}
+									/>
+								)}
+								<Button
+									label="Save note"
+									lit
+									disabled={busy || !draft.trim()}
+									press={() => save("notes")}
+								/>
+								<Button
+									label="Save as task"
+									disabled={busy || !draft.trim()}
+									press={() => save("tasks")}
+								/>
+								{data &&
+									(data.notes.length ? (
+										[...data.notes].reverse().map((n) => (
+											<View style={s.line} key={n._id}>
+												<Words>{n.body}</Words>
+											</View>
+										))
+									) : (
+										<Words muted>No notes yet.</Words>
+									))}
+							</>
+						)}
+						{page === "Coach" && (
+							<>
+								<Words muted>
+									Practice coach · This chat stays here until sign-out.
+								</Words>
+								{chat.map((text, i) => (
+									<View key={i} style={s.line}>
+										<Words muted>{i % 2 ? "Coach" : "You"}</Words>
+										<Words>{text}</Words>
+									</View>
+								))}
+								{input("What feels hard?", true)}
+								<Button
+									label="Ask coach"
+									lit
+									disabled={busy || !draft.trim()}
+									press={ask}
+								/>
+							</>
+						)}
+						{page === "Calendar" && (
+							<>
+								{input("Event name")}
+								{times}
+								{!valid && <Words>Check the date and time.</Words>}
+								<Button
+									label="Add 30 minutes"
+									lit
+									disabled={!valid || busy || !draft.trim()}
+									press={() => save("calendar_events")}
+								/>
+								{data &&
+									(data.events.length ? (
+										[...data.events]
+											.sort(
+												(a, b) =>
+													(a.startsAtMs ?? Date.parse(a.startDate ?? "")) -
+													(b.startsAtMs ?? Date.parse(b.startDate ?? "")),
+											)
+											.map((e) => (
+												<View key={e._id} style={s.line}>
+													<Words muted>
+														{e.startsAtMs ? display(e.startsAtMs) : e.startDate}
+													</Words>
+													<Words>{e.title}</Words>
+												</View>
+											))
+									) : (
+										<Words muted>No events yet.</Words>
+									))}
+							</>
+						)}
+						{page === "Focus" && (
+							<>
+								{timer ? (
+									<>
+										<Clock end={timer.end} />
+										<Button
+											label="Finish and save"
+											lit
+											disabled={busy}
+											press={() =>
+												run(async () => {
+													await service.focus(
+														timer.start,
+														Math.max(
+															1,
+															Math.min(timer.end, Date.now()) - timer.start,
+														),
+														timer.id,
+													);
+													setTimer(undefined);
+													setMessage("Focus saved.");
+													await load();
+												})
+											}
+										/>
+										<Button
+											label="Stop without saving"
+											disabled={busy}
+											press={() => {
+												setTimer(undefined);
+												setUndo({ page, run: async () => setTimer(timer) });
+											}}
+										/>
+									</>
+								) : (
+									<>
+										<Words>Choose a little time for one thing.</Words>
+										{[5, 15, 25].map((minutes) => (
+											<Button
+												key={minutes}
+												label={minutes + " minutes"}
+												lit={minutes === 5}
+												press={() => {
+													const start = Date.now();
+													setUndo(undefined);
+													setTimer({
+														id: uuid(),
+														start,
+														end: start + minutes * 60000,
+													});
+												}}
+											/>
+										))}
+									</>
+								)}
+								{data && (
+									<Words muted>
+										{data.blocks.length
+											? data.blocks.length + " sessions saved."
+											: "No sessions yet."}
+									</Words>
+								)}
+							</>
+						)}
+						{page === "Calm" && (
+							<>
+								<Text style={s.text} accessibilityLiveRegion="polite">
+									{steps[step]}
+								</Text>
+								<Button
+									label={step === steps.length - 1 ? "Start again" : "Next"}
+									lit
+									press={() => setStep((step + 1) % steps.length)}
+								/>
+								{step > 0 && (
+									<Button label="Back" press={() => setStep(step - 1)} />
+								)}
+							</>
+						)}
+						{page === "Reminders" && (
+							<>
+								{alarms.supported ? (
+									<>
+										<Words muted>
+											One quiet check-in on this phone. It may arrive late.
+										</Words>
+										{times}
+										{(!valid || valid <= Date.now()) && (
+											<Words>Pick a time in the future.</Words>
+										)}
+										<Button
+											lit
+											label="Remind me"
+											disabled={busy || !valid || valid <= Date.now()}
+											press={() =>
+												run(async () => {
+													if (!valid) return;
+													setUndo({ page, run: await alarms.add(valid) });
+													setScheduled(await alarms.list());
+												}, "Check the time and allow notifications in phone settings.")
+											}
+										/>
+										{scheduled.map((item) => (
+											<Button
+												key={item.id}
+												label={"Cancel " + display(item.at)}
+												disabled={busy}
+												press={() =>
+													run(async () => {
+														await alarms.cancel(item.id);
+														setUndo({ page, run: () => alarms.add(item.at) });
+														setScheduled(await alarms.list());
+													})
+												}
+											/>
+										))}
+									</>
+								) : (
+									<Words muted>
+										Install the phone app to schedule a check-in.
+									</Words>
+								)}
+								{data &&
+									(alerts.length ? (
+										alerts.map((item) => (
+											<View key={item._id} style={s.line}>
+												<Words>{item.title}</Words>
+												<Words>{item.body}</Words>
+												<Button
+													label="Mark as read"
+													disabled={busy}
+													press={() =>
+														run(async () => {
+															await service.read(item._id);
+															await load();
+														})
+													}
+												/>
+											</View>
+										))
+									) : (
+										<Words>No new messages.</Words>
+									))}
+							</>
+						)}
+						{page === "Settings" && (
+							<>
+								{data && (
+									<Button
+										label="In-app notifications"
+										checked={data.prefs?.inAppNotifications ?? true}
+										disabled={busy}
+										press={() =>
+											run(async () => {
+												const before = data.prefs?.inAppNotifications ?? true;
+												await service.settings(data.prefs, !before);
+												const fresh = await service.load();
+												setData(fresh);
+												setUndo({ page,
+													run: () => service.settings(fresh.prefs, before),
+												});
+											})
+										}
+									/>
+								)}
+								<Words muted>
+									Sign out clears drafts and chat on this phone. Check-ins stay
+									scheduled.
+								</Words>
+								{confirmExit ? (
+									<>
+										<Button label="Keep working" press={() => setConfirmExit(false)} />
+										<Button label="Discard and sign out" disabled={busy} press={signOut} />
+									</>
+								) : (
+									<Button label="Sign out" disabled={busy} press={Object.values(writing).some(Boolean) ? () => setConfirmExit(true) : signOut} />
+								)}
+							</>
+						)}
+					</>
+				)}
+			</ScrollView>
+			{help === undefined && (
+				<View style={[s.frame, s.row, s.nav]}>
+					{bar.map((label) => (
+						<Button key={label} label={label} press={() => go(label)} />
+					))}
+				</View>
+			)}
+		</>
+	);
+}

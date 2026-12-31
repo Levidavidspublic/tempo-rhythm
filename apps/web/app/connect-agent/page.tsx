@@ -1,8 +1,12 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { concern } from "@/lib/ai/crisis";
+
+const Remote = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1" ? dynamic(() => import("@/lib/parts/ways/RemoteTools")) : null;
 
 const sources = {
   Cloudroom: "https://www.cloudroom.dev/docs/cloud-environment",
@@ -34,11 +38,13 @@ type Link = {
 const activityNames: Record<string, string> = {
   send: "Sent", reply: "Replied", taken: "Accepted", working: "In progress",
   asks: "Question", done: "Completed", propose: "Suggestion", change: "Task added",
+  read_pages: "Pages read", add_page: "Page added",
 };
 const permissions = {
   read: "Read my tasks",
   propose: "Send suggestions",
   change: "Add tasks",
+  ...(Remote ? { read_pages: "Read ordinary pages", add_page: "Add new pages" } : {}),
 };
 function setup(program: Program, url: string): [string[], string, string] {
   switch (program) {
@@ -147,6 +153,7 @@ function Composer({
     setClosed(false);
     setRefused(false);
     setWords(value);
+    if (Remote) sessionStorage.removeItem(draftKey + ":receipt");
     try {
       if (value) sessionStorage.setItem(draftKey, value);
       else sessionStorage.removeItem(draftKey);
@@ -180,7 +187,7 @@ function Composer({
     >
       <label>
         {reply ? "Your answer" : "Give a task"}
-        <textarea
+        <WritingArea
           ref={field}
           required
           name="goal"
@@ -238,7 +245,8 @@ function Activity({ link, refresh }: { link: Link; refresh: () => void }) {
   async function act(op: string, words?: string, question?: Letter, acknowledged?: true) {
     setBusy(true);
     try {
-      const data = await request({ op, id: link.id, words, job: question?.job, question: question?.id, acknowledged });
+      const requestId = Remote && op === "send" ? (await import("@/lib/parts/ways/RemoteTools")).draftId("tempo:tasks:agent-draft:" + link.id + ":task") : undefined;
+      const data = await request({ op, id: link.id, words, job: question?.job, question: question?.id, acknowledged, requestId });
       if (op === "reply" || op === "send") setHistory(null);
       if (op === "stop") setEnded(true);
       setNotice(
@@ -535,6 +543,7 @@ export default function ConnectAgent() {
         </p>
       </details>
       <p>A2A · POST {origin}/api/agent-link/message:send</p>
+      {Remote && <Remote />}
       <p role="alert">{error}</p>
       {links.map((link) => (
         <Activity key={link.id} link={link} refresh={refresh} />

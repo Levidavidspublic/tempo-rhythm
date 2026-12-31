@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useAction, useConvex, useMutation } from "convex/react";
 import { Check, ListChecks, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -225,7 +226,7 @@ export function TodayBrainDumpPanel({ dueAt }: TodayBrainDumpPanelProps) {
               <label htmlFor={textareaId} className="text-sm font-medium text-foreground">
                 {t("bd.label")}
               </label>
-              <textarea
+              <WritingArea
                 id={textareaId}
                 dir="auto"
                 value={draft}

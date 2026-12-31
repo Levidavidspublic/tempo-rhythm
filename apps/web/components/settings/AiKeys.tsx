@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
@@ -208,7 +209,7 @@ export function AiKeysView({
           {provider === "custom" ? (
             <label className="tp-field" htmlFor="aik-url">
               <span className="tp-label">{t("aik.baseUrl")}</span>
-              <input
+              <WritingInput
                 id="aik-url"
                 className="tp-input"
                 dir="ltr"
@@ -223,7 +224,7 @@ export function AiKeysView({
           ) : null}
           <label className="tp-field" htmlFor="aik-label">
             <span className="tp-label">{t("aik.label")}</span>
-            <input
+            <WritingInput
               id="aik-label"
               className="tp-input"
               dir="auto"
@@ -235,7 +236,7 @@ export function AiKeysView({
           </label>
           <label className="tp-field" htmlFor="aik-key">
             <span className="tp-label">{t("aik.key")}</span>
-            <input
+            <WritingInput
               id="aik-key"
               className="tp-input"
               dir="ltr"
@@ -248,7 +249,7 @@ export function AiKeysView({
           </label>
           <label className="tp-field" htmlFor="aik-models">
             <span className="tp-label">{t("aik.models")}</span>
-            <input
+            <WritingInput
               id="aik-models"
               className="tp-input"
               dir="ltr"

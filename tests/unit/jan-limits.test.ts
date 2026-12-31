@@ -1,0 +1,452 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { NextRequest } from "next/server";
+import { acknowledgedAccounts, current, owner } from "./first-words-fixture";
+import { PRESETS } from "../../apps/web/lib/ai/byok";
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
+import { chatWithBudget, rpcLedger, type Ledger } from "../../apps/web/lib/ai/budget";
+import { aiKeys, aiKeysRoute } from "../../apps/web/lib/server/ops/ai-keys";
+import { chatOp } from "../../apps/web/lib/server/ops/chat";
+import { coachRoute } from "../../apps/web/lib/server/coach-turn";
+import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
+import { change } from "../../apps/web/lib/server/ops/parts/ways";
+import { providerRows } from "../../apps/web/lib/server/ops/flow/keys";
+
+acknowledgedAccounts();
+const flags = ["NEXT_PUBLIC_TEMPO_PART_ACCOUNTS", "NEXT_PUBLIC_TEMPO_PART_CONTROLS"];
+const plans = process.env.NEXT_PUBLIC_TEMPO_PART_PLANS;
+const prior = flags.map(key => process.env[key]);
+beforeEach(() => {
+  for (const key of flags) process.env[key] = "1";
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "0";
+});
+afterEach(() => {
+  if (plans === undefined) delete process.env.NEXT_PUBLIC_TEMPO_PART_PLANS;
+  else process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = plans;
+  flags.forEach((key, i) => {
+    if (prior[i] === undefined) delete process.env[key];
+    else process.env[key] = prior[i];
+  });
+});
+const other = crypto.randomUUID();
+const builtin = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+const practice = () => "tempo-practice-right-" + crypto.randomUUID();
+
+function setup() {
+  const env = {
+    BYOK_ENCRYPTION_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64"),
+    DEEPINFRA_API_KEY: practice(), TEMPO_DEFAULT_MODEL: builtin,
+  };
+  const rows = new Map<string, Input>();
+  const events: string[] = [];
+  const data = {
+    plan: 50, allowance: 100 as number | null, choice: undefined as Input | undefined,
+    controls: true, stop: false, site: true, status: 200, count: true, echo: false,
+    source: undefined as unknown, expire: false, profile: undefined as Input | undefined,
+  };
+  const db: Rpc = async (name, { u, op, a, source }) => {
+    const args = a as Input;
+    events.push(name + "." + op);
+    const live = [...rows.values()].reverse().filter(row => row.owner === u);
+    const row = live.find(r => r.id === args?.id);
+    if (name === "ai_key") {
+      if (op === "list") return { keys: live };
+      if (op === "add") rows.set(String(args.id), { ...args, version: 1, owner: u });
+      if (op === "get") return { key: row };
+      if (op === "replace" || op === "remove") {
+        if (!row || args.version !== row.version) return { stale: true };
+        if (op === "remove") return { removed: rows.delete(String(row.id)) };
+        Object.assign(row, args, { version: Number(row.version) + 1 });
+      }
+    }
+    if (name === "answer_settings") {
+      if (op === "resolve") return { key: row && row.version === args.version ? row : null };
+      if (op === "choose") {
+        data.choice = args;
+        return { choices: { chat: args } };
+      }
+      if (op === "list") return { choices: u === owner ? { chat: data.choice } : {} };
+    }
+    if (name === "answer_write") data.source = source;
+    if (name === "plans_op") return { access: "free" };
+    if (name === "part_accounts") return {
+      plan: data.plan, accounts: data.profile ? [data.profile] : [],
+      allowances: { included50: data.allowance, included20: data.allowance },
+    };
+    if (name === "part_controls_op") return op === "read"
+      ? { version: 1, values: data.controls ? { "AI-ALL-ON": "on" } : {} }
+      : data.stop ? { error: "rate-limit" } : { day: 1, month: 1 };
+    return {};
+  };
+  const ledger: Ledger = {
+    readReceipt: async u => current(u),
+    spentToday: async () => 0,
+    async reserve() { events.push("site"); return { ok: data.site, hold: "site" }; },
+    async reserveOwn() {
+      events.push("personal");
+      if (data.expire) rows.clear();
+      return { ok: true, hold: "personal" };
+    },
+    async record() { events.push("usage"); },
+  };
+  const fetch = async (_url: string, init: RequestInit) => {
+    events.push("send");
+    const secret = new Headers(init.headers).get("authorization")?.slice(7);
+    if (data.status !== 200) return new Response(secret, { status: data.status });
+    return Response.json({
+      choices: [{ message: { content: data.echo ? secret : "Pack lunch." } }],
+      ...(data.count && { usage: { prompt_tokens: 10, completion_tokens: 3 } }),
+    });
+  };
+  const keys = (input: Input, u = owner) => aiKeys(u, input, {
+    db, env, fetch, resolve: async () => ["93.184.216.34"],
+  });
+  const add = (provider = "google", key = practice(), model = "sample") =>
+    keys({ op: "add", provider, label: provider + " work", key, models: [model], baseUrl: "https://example.invalid/v1" });
+  const ask = (input: Input = {}, u = owner) => chatOp(u, { op: "ask", text: "Plan a picnic", ...input },
+    { db, env, ledger, provider: { env, fetch, sleep: async () => {} } });
+  return { events, data, keys, add, rows, ask, db, env, ledger, fetch };
+}
+
+test("every preset checks before storing and returns only a short hint", async () => {
+  const { keys, add, rows, data, events } = setup();
+  for (const { id } of PRESETS) {
+    const secret = practice();
+    const saved = await add(id, secret);
+    expect(typeof saved.id).toBe("string");
+    expect(JSON.stringify([...rows.values()]).includes(secret)).toBe(false);
+    const list = await keys({ op: "list" });
+    expect(JSON.stringify(list).includes(secret)).toBe(false);
+    expect((list.keys as Input[])[0].hint === secret.slice(-4)).toBe(true);
+  }
+  expect(events.filter(e => e === "send")).toHaveLength(PRESETS.length);
+  data.status = 401;
+  expect((await add()).code).toBe("auth");
+  expect(rows.size).toBe(PRESETS.length);
+  expect(await keys({ op: "list" }, other)).toEqual({ keys: [] });
+});
+
+test("replacement must pass, old versions and removed choices cannot pay", async () => {
+  const { add, data, keys, ask, rows } = setup();
+  const { id } = await add();
+  const replace = () => keys({ op: "replace", id, version: 1, key: practice() });
+  data.status = 429;
+  expect((await replace()).code).toBe("limit");
+  expect(rows.get(String(id))?.version).toBe(1);
+  data.status = 200;
+  expect((await replace()).id).toBe(id);
+  data.choice = { id, version: 1, provider: "google", model: "sample" };
+  expect(await ask()).toMatchObject({ code: "own_key" });
+  data.choice.version = 2;
+  expect(await ask()).toMatchObject({ meta: { byok: true } });
+  expect(await keys({ op: "remove", id, version: 2 })).toEqual({ removed: true });
+  expect(await ask()).toMatchObject({ code: "own_key" });
+});
+
+test("personal default, explicit choice and another owner have separate receipts", async () => {
+  const { ask, add, data, events } = setup();
+  const { id } = await add("anthropic", practice(), "claude-haiku-5-5");
+  await add("groq");
+  expect(await ask()).toMatchObject({ meta: { byok: true, receipt: {
+    account: "groq work", tokensIn: 10, tokensOut: 3, costUsd: null, calls: 1, model: "sample",
+  } } });
+  data.choice = { id, version: 1, provider: "anthropic", model: "claude-haiku-5-5" };
+  data.profile = { id, version: 1, name: "Studio", tested: true, daily: 10, monthly: 20, today: 0, month: 0 };
+  data.site = false;
+  expect(await ask()).toMatchObject({ meta: { receipt: { account: "Studio" } } });
+  expect(data.source).toMatchObject({ receipt: { account: "Studio", model: "claude-haiku-5-5" } });
+  expect(events).not.toContain("site");
+  data.site = true;
+  expect(await ask({}, other)).toMatchObject({ meta: { byok: false, receipt: {
+    account: "Tempo", model: builtin, costUsd: 0.0000038,
+  } } });
+  data.count = false;
+  expect(await ask({ tempoOnce: true })).toMatchObject({ meta: { receipt: { costUsd: null, tokensIn: null } } });
+});
+
+for (const status of [401, 402, 429]) test("personal refusal keeps payer " + status, async () => {
+  const { ask, add, data, events } = setup();
+  const secret = practice();
+  await add("google", secret);
+  data.status = status;
+  const out = await ask();
+  expect(out).toMatchObject({ code: "own_key" });
+  expect("error" in out && out.error.includes("choose Tempo")).toBe(true);
+  expect(JSON.stringify(out).includes(secret)).toBe(false);
+  expect(events).not.toContain("site");
+});
+
+test("a removed connection cannot send and a reply cannot include its credential", async () => {
+  const { ask, add, data, events } = setup();
+  const secret = practice();
+  await add("google", secret);
+  data.echo = true;
+  const out = await ask();
+  expect(JSON.stringify(out).includes(secret)).toBe(false);
+  expect(out).toMatchObject({ code: "own_key" });
+  data.expire = true;
+  events.length = 0;
+  expect(await ask()).toMatchObject({ code: "own_key" });
+  expect(events).not.toContain("send");
+});
+
+test("plan, Controls and reservations precede every send", async () => {
+  const { ask, data, events } = setup();
+  for (const block of [{ plan: 0 }, { allowance: null }, { controls: false }, { stop: true }, { site: false }]) {
+    Object.assign(data, { plan: 20, allowance: 100, controls: true, stop: false, site: true }, block);
+    expect(await ask()).toMatchObject({ code: "budget" });
+    expect(events).not.toContain("send");
+  }
+  data.site = true;
+  events.length = 0;
+  await ask();
+  expect(events.filter(e => ["part_accounts.read", "part_controls_op.reserve", "site", "send", "usage"].includes(e)))
+    .toEqual(["part_accounts.read", "part_controls_op.reserve", "site", "send", "usage"]);
+});
+
+test("hosted forms reject subscription sign-in before storage or provider use", async () => {
+  expect(providerRows([], true).every(r => r.ways.join() === "key")).toBe(true);
+  let reads = 0;
+  const db: Rpc = async () => { reads++; return {}; };
+  for (const provider of ["anthropic", "openai"]) {
+    const denied = await change(owner, { op: "save", company: provider, way: "plan", version: 0 }, db);
+    expect(denied).toHaveProperty("message");
+    for (const extra of [{ way: "plan" }, { subscription: true }, { access_token: practice() }]) {
+      const req = new Request("https://example.invalid/api/ai-keys", {
+        method: "POST", headers: { "x-tempo-session": "1", "content-type": "application/json" },
+        body: JSON.stringify({ op: "add", key: practice(), models: ["sample"], label: "Work", provider, ...extra }),
+      });
+      expect((await aiKeysRoute(req as NextRequest, db, async () => owner)).status).toBe(400);
+    }
+  }
+  expect(reads).toBe(0);
+});
+
+test("help is local even without a plan or key", async () => {
+  const { ask, data, events } = setup();
+  Object.assign(data, { site: false, controls: false, plan: 0 });
+  expect(await ask({ text: "I am going to kill myself", model: "gone" })).toMatchObject({ text: LINES.emergency[0] });
+  expect(events.filter(e => /part_accounts|part_controls|answer_settings|ai_key|site|send|usage/.test(e))).toEqual([]);
+});
+
+test("no approximate flag enables account or preference work", async () => {
+  for (const flag of ["0", "true", "01", "1 "]) {
+    for (const key of flags) process.env[key] = flag;
+    const { ask, data, events } = setup();
+    data.plan = 0;
+    const out = await ask();
+    expect(out).toMatchObject({ meta: { byok: false } });
+    expect("meta" in out && "receipt" in out.meta).toBe(false);
+    expect(events.some(e => e.startsWith("part_"))).toBe(false);
+  }
+});
+
+test("plans override stale grants, and controls also guard key checks", async () => {
+  const { ask, add, events, data } = setup();
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "1";
+  expect(await ask()).toMatchObject({ code: "budget" });
+  expect((await add()).code).toBe("limit");
+  expect(events).toContain("plans_op.read");
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "0";
+  data.controls = false;
+  expect((await add()).code).toBe("limit");
+  expect(events).not.toContain("send");
+});
+
+test("a legacy model can be pinned only when listed on that exact account", async () => {
+  const { add, ask, keys, data, events } = setup();
+  const { id } = await add("mistral");
+  await add("groq");
+  const choice = { op: "choose", job: "chat", provider: "mistral", id, version: 1 };
+  expect((await keys({ ...choice, model: "absent" })).code).toBe("bad_input");
+  expect(await keys({ ...choice, model: "sample" })).toHaveProperty("choices");
+  expect(await ask()).toMatchObject({ meta: { key: { id }, provider: "mistral" } });
+  data.profile = { id, version: 1, paused: true, tested: true };
+  events.length = 0;
+  expect(await ask()).toMatchObject({ code: "budget" });
+  expect(events).not.toContain("send");
+});
+
+test("a disabled part stays out of the other part's request", async () => {
+  for (const [i, feature] of ["part_accounts", "part_controls_op"].entries()) {
+    const { ask, events } = setup();
+    process.env[flags[i]] = "0";
+    expect(await ask()).toHaveProperty("text");
+    expect(events).not.toContain(feature + ".read");
+    expect(events).toContain(i === 0 ? "part_controls_op.reserve" : "part_accounts.read");
+    process.env[flags[i]] = "1";
+  }
+});
+
+const turn = crypto.randomUUID();
+const coachRequest = () => new Request("https://example.invalid/api/chat", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-tempo-session": "1", accept: "application/x-ndjson" },
+  body: JSON.stringify({ op: "ask", turn, text: "Plan a picnic" }),
+}) as NextRequest;
+
+test("account progress agrees with the completed turn", async () => {
+  const { db, env, ledger } = setup();
+  let finished = false;
+  const response = await coachRoute(coachRequest(), {
+    env, ledger,
+    db: async (name, args) => {
+      if (name !== "chat_thread") return db(name, args);
+      if (args.op === "finish") finished = true;
+      return { id: other, question: turn };
+    },
+    provider: { env, sleep: async () => {}, fetch: async () => {
+      const chunks = ["Pack fruit. ", "Bring a blanket."].map((content, i) =>
+        "data: " + JSON.stringify({ choices: [{ delta: { content }, finish_reason: i ? "stop" : null }] }) + "\n\n");
+      return new Response(chunks.join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    } },
+  }, async () => owner);
+  const frames = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+  const result = frames.at(-1).result;
+  expect(finished).toBe(true);
+  expect(result.text).toBe("Pack fruit. Bring a blanket.");
+  expect(frames.every(frame => !frame.preview || frame.preview === result.text)).toBe(true);
+});
+
+test("repeating a completed turn returns the saved receipt without another reservation", async () => {
+  const { db, env, ledger, events, fetch } = setup();
+  let stored: Input | undefined;
+  const deps = { env, ledger, provider: { env, fetch, sleep: async () => {} },
+    db: (async (name, args) => {
+      if (name !== "chat_thread") return db(name, args);
+      const data = args.a as Input;
+      if (args.op === "finish") stored = data;
+      return { id: other, question: turn, answer: stored?.assistant,
+        meta: data.receipts && { receipt: (stored?.answer_source as Input)?.receipt } };
+    }) satisfies Rpc };
+  const first = await coachRoute(coachRequest(), deps, async () => owner);
+  const result = JSON.parse((await first.text()).trim().split("\n").at(-1)!).result;
+  expect(result.saved).toBe(true);
+  expect(result.meta.receipt).toEqual({ account: "Tempo", model: builtin, calls: 1,
+    tokensIn: 10, tokensOut: 3, costUsd: 0.0000038 });
+  events.length = 0;
+  const repeat = await coachRoute(coachRequest(), deps, async () => owner);
+  expect((await repeat.json()).meta.receipt).toEqual(result.meta.receipt);
+  expect(events).toEqual([]);
+});
+
+function job() {
+  const { data, events, db, env, fetch } = setup();
+  const holds: Input[] = [];
+  const controls: Input[] = [];
+  const values: Input = {};
+  const ledger = rpcLedger(async (name, args) => {
+    if (name === "ai_budget") {
+      if (args.op === "reserve" || args.op === "reserve_own") holds.push({ ...args.a as Input, op: args.op });
+      return { ok: data.site || args.op === "reserve_own", hold: "practice" };
+    }
+    if (name === "part_controls_op" && args.op === "reserve") controls.push(args.a as Input);
+    const row = await db(name, args);
+    if (name === "part_controls_op" && args.op === "read") Object.assign(row.values as Input, values);
+    return row;
+  }, async () => null);
+  ledger.readReceipt = async u => current(u);
+  const deps = { env, fetch, sleep: async () => {} };
+  const run = (feature: string, text = "{}", personal = false) =>
+    chatWithBudget({ userId: owner, intensity: "fast", messages: [{ role: "user", content: text }] }, {
+      feature, ledger, deps: personal ? { ...deps, resolveUserEndpoint: async () => ({
+        byok: true, provider: "custom", baseUrl: "https://example.invalid", apiKey: practice(),
+        key: { id: other, label: "Work" },
+      }) } : deps,
+    });
+  return { data, events, holds, controls, run, values, deps };
+}
+
+test("other calls check their own feature and send monthly authority only for built-in holds", async () => {
+  const { holds, controls, run, values } = job();
+  for (const [feature, code] of Object.entries({ today: "PLAN", self: "PLAN", pages: "WRITE", capture: "DUMP", coach: "SMALL" })) {
+    await run(feature);
+    expect(controls.at(-1)).toMatchObject({ version: 1, feature: code, cents: 1 });
+    expect(holds.at(-1)).toMatchObject({ feature, meter: "monthly", user_id: owner });
+    expect(holds.at(-1)).not.toHaveProperty("plans");
+  }
+  values["AI-PLAN-ON"] = "off";
+  await expect(run("today")).rejects.toMatchObject({ code: "budget" });
+  await expect(run("guide")).rejects.toMatchObject({ code: "budget" });
+  expect(holds).toHaveLength(5);
+  await run("capture", "{}", true);
+  expect(holds.at(-1)?.op).toBe("reserve_own");
+  expect(holds.at(-1)).not.toHaveProperty("meter");
+});
+
+test("a refused plan, control or target never reaches the job transport", async () => {
+  const { data, events, holds, run, values } = job();
+  data.plan = 0;
+  await expect(run("today")).rejects.toMatchObject({ code: "budget" });
+  data.plan = 20;
+  data.stop = true;
+  await expect(run("capture")).rejects.toMatchObject({ code: "budget" });
+  data.stop = false;
+  values["AI-ALL-READ"] = "only what I write now";
+  await expect(run("pages", JSON.stringify({ page: "Existing page" }))).rejects.toMatchObject({ code: "budget" });
+  expect(holds).toEqual([]);
+  expect(events).not.toContain("send");
+});
+
+test("a retry rechecks the plan before another send", async () => {
+  const { run, data, deps, holds } = job();
+  let attempts = 0;
+  deps.fetch = async () => {
+    attempts++;
+    data.plan = 0;
+    return new Response("", { status: 429 });
+  };
+  await expect(run("today")).rejects.toMatchObject({ code: "budget" });
+  expect(attempts).toBe(1);
+  expect(holds).toHaveLength(1);
+});
+
+test("job switches are independent, default off and exclude agent work", async () => {
+  for (const [accounts, controls] of [["1", "true"], ["01", "1"], ["0", "0"]]) {
+    process.env[flags[0]] = accounts;
+    process.env[flags[1]] = controls;
+    const { run, holds, events } = job();
+    await run("today");
+    expect(events.includes("part_accounts.read")).toBe(accounts === "1");
+    expect(events.includes("part_controls_op.reserve")).toBe(controls === "1");
+    expect("meter" in holds[0]).toBe(accounts === "1");
+  }
+  for (const key of flags) process.env[key] = "1";
+  const { run, holds, events } = job();
+  for (const feature of ["jobs", "rooms"]) await run(feature);
+  expect(holds.some(row => "meter" in row)).toBe(false);
+  expect(events.some(event => event.startsWith("part_"))).toBe(false);
+});
+
+test("chat reload returns the owner's built-in receipt only with Accounts on", async () => {
+  const { env } = setup();
+  const receipt = { account: "Tempo", model: builtin, costUsd: null, tokensIn: null, tokensOut: null, calls: 1 };
+  const db: Rpc = async (name, args) => {
+    if (args.u !== owner) return {};
+    if (name === "chat_thread") return { chat: { id: other, messages: [
+      { id: turn, role: "assistant", content: "Pack fruit.", byok: false },
+    ] } };
+    if (name === "answer_settings") return { sources: { [turn]: { receipt } } };
+    return {};
+  };
+  const open = (u: string) => chatOp(u, { op: "open", id: other }, { db, env });
+  expect(await open(owner)).toMatchObject({ chat: { turns: [{ receipt }] } });
+  expect(await open(other)).toEqual({ chat: null });
+  process.env[flags[0]] = "0";
+  const closed = await open(owner);
+  expect("chat" in closed && closed.chat?.turns[0]).not.toHaveProperty("receipt");
+});
+
+test("paid tier selection is delegated to the reservation, never taken from the request", async () => {
+  const requests: Input[] = [];
+  const ledger = rpcLedger(async (_name, args) => {
+    requests.push(args.a as Input);
+    return { ok: true, hold: "practice" };
+  }, async () => null);
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "1";
+  await ledger.reserve!(owner, 0.01, { app: "tempo", cap: 1 });
+  expect(requests[0].meter).toBe("monthly");
+  expect(Object.keys(requests[0].plans as Input).sort()).toEqual(["boss", "essential", "paid", "voice"]);
+  process.env.NEXT_PUBLIC_TEMPO_PART_PLANS = "true";
+  await ledger.reserve!(owner, 0.01, { app: "tempo", cap: 1 });
+  expect(requests[1]).not.toHaveProperty("plans");
+});

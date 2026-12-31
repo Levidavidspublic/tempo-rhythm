@@ -1,4 +1,5 @@
 "use server";
+// noWords: an email address, a code or a password. Nobody writes a message here.
 
 import { clearAuthCookies, createAuthActions, getAccessTokenCookieName } from "@insforge/sdk/ssr";
 import { cookies } from "next/headers";

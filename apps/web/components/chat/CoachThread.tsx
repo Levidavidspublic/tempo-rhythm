@@ -1,3 +1,4 @@
+import { crisis } from "@/lib/ai/crisis";
 import { talkOf } from "@/lib/ai/dose";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
@@ -16,7 +17,8 @@ import { ReviewChecklist } from "./checklist";
 import { LazyArtifact } from "./LazyArtifact";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { SourceChips } from "./SourceChips";
-import { CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
+import { PartAnswer } from "../parts/answers/Door";
+import { AnswerTools, AnswerUsage, CalendarNote, UploadChips, type UniversalChatViewProps } from "./UniversalChat";
 
 // Reserve space for both phone targets independently of the scrollable controls.
 // A phone keyboard can pan and shrink only the visual viewport.
@@ -64,7 +66,7 @@ export function VoiceUnavailable() {
   return <output>Voice is unavailable. You can still type.</output>;
 }
 
-const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1"
+const DeviceVoice = process.env.NEXT_PUBLIC_TEMPO_DEVICE_VOICE === "1" || process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1"
   ? lazy(() => import("../coach/voice/DeviceVoice").then(
       module => ({ default: module.DeviceVoice }),
       () => ({ default: VoiceUnavailable }),
@@ -120,6 +122,7 @@ export function CoachThread({
   const { panel, show, toggle, mock, tools, starters } = coach;
   const flow = useContext(Context);
   const { turns, input, busy, onSend, onInput, onUpload } = props;
+  const avatars = process.env.NEXT_PUBLIC_TEMPO_AVATARS === "1";
   const contacts = !props.help && (inlineHelp || coach.stepHelp);
   const voice = !!DeviceVoice && !mock && (!busy || panel === "voice") && !props.uploading && !props.help && !inlineHelp;
   const editor = useRangeEditor(input, value => {
@@ -146,7 +149,12 @@ export function CoachThread({
     const el = thread.current;
     if (el && getComputedStyle(el).overflowY === "visible")
       box.current?.form?.scrollIntoView({ block: "end" });
-    else if (el) el.scrollTop = el.scrollHeight;
+    else if (el) {
+      const newest = PartAnswer && Array.from(el.querySelectorAll<HTMLElement>(".tp-msg")).at(-1);
+      el.scrollTop = newest && newest.dataset.role === "assistant"
+        ? el.scrollTop + newest.getBoundingClientRect().top - el.getBoundingClientRect().top
+        : el.scrollHeight;
+    }
     following.current = true;
     mark(false);
   }, []);
@@ -208,6 +216,23 @@ export function CoachThread({
     const timer = setTimeout(() => setConflict(false), 4000);
     return () => clearTimeout(timer);
   }, [conflict]);
+  function answerDetails(turn: (typeof turns)[number]) {
+    return (
+      <>
+        <CalendarNote line={turn.calendarLine} />
+        {turn.artifact && (
+          <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
+            if (input) return setConflict(true);
+            setConflict(false);
+            coach.write(items.join("\n"), "checklist", items);
+            show("draft");
+          }}>
+            <LazyArtifact artifact={turn.artifact} />
+          </ReviewChecklist.Provider>
+        )}
+      </>
+    );
+  }
   function keepTask(text: string) {
     const label = keepTaskLabel(text);
     if (!label) return null;
@@ -345,6 +370,7 @@ export function CoachThread({
             {tools(unread, stopForHelp)}
             {panel === "voice" && voice && DeviceVoice && (
               <Suspense fallback={null}>
+                {avatars && !crisis(input, []) && <div><div data-voice-guides /></div>}
                 <DeviceVoice
                   key={coach.storageKey}
                   ask={askVoice}
@@ -377,7 +403,7 @@ export function CoachThread({
         <div hidden={!!panel}>
           {limited && <p>This chat opens with the latest 200 messages.</p>}
           {turns.length === 0 && starters(busy)}
-          {turns.map((turn) => (
+          {turns.map((turn, index) => (
             <Message
               key={turn.id}
               className="tp-msg"
@@ -385,24 +411,39 @@ export function CoachThread({
               align={turn.role === "user" ? "end" : "start"}
             >
               <MessageContent>
-                <p className="tp-msg__text" dir="auto">
+                {PartAnswer && turn.role === "assistant" ? (
+                <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/><span>
+                        {[
+                          turn.sources?.length ? "Used sources" : "",
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
+                        ].filter(Boolean).join(" · ")}
+                      </span></>}>
+                  <AnswerTools turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
+                    question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
+                    retry={text => props.onInput(text, "message")}>
+                    {answerDetails(turn)}
+                    <span>
+                        {[
+                          turn.sources?.length ? "Used sources" : "",
+                          turn.meta?.provider ? answerName(turn.meta.provider, turn.meta.model)
+                            : turn.meta && (turn.meta.byok ? effort[turn.meta.intensity]
+                              : answerName("tempo", turn.meta.intensity === "fast" ? "quick" : "deep")),
+                          turn.meta?.byok && (turn.meta.key?.label || "your key"),
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                  </AnswerTools>
+                </Suspense>
+              ) : <><p className="tp-msg__text" dir="auto">
                   {turn.role === "assistant" ? <AnswerText text={turn.content} sources={turn.sources} /> : turn.content}
                 </p>
                 {turn.role === "user" && keepTask(turn.content)}
                 {turn.role === "assistant" && (
                   <>
                     <ReplyHelp text={turn.content} />
-                    <CalendarNote line={turn.calendarLine} />
-                    {turn.artifact && (
-                      <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
-                        if (input) return setConflict(true);
-                        setConflict(false);
-                        coach.write(items.join("\n"), "checklist", items);
-                        show("draft");
-                      }}>
-                        <LazyArtifact artifact={turn.artifact} />
-                      </ReviewChecklist.Provider>
-                    )}
+                    {answerDetails(turn)}
                     <div className="coach-used">
                       <span>
                         {[
@@ -418,11 +459,15 @@ export function CoachThread({
                     </div>
                   </>
                 )}
+              </>}
+                {!props.help && !inlineHelp && <AnswerUsage turn={turn} />}
               </MessageContent>
             </Message>
           ))}
+          {props.recovery}
           {props.cards}
         </div>
+        {props.review}
         {props.uploading && <output>Adding a file…</output>}
         {props.notice && <p>{props.notice}</p>}
         <UploadChips uploads={props.uploads ?? []} />

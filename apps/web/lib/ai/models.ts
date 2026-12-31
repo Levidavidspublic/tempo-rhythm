@@ -19,7 +19,7 @@ export type ModelOption = {
 
 /** What each answer carries for its small label: model · intensity · "your key". */
 export type AnswerKey = { id: string; version?: number; label: string };
-export type AnswerMeta = { key?: AnswerKey; model: string; intensity: Intensity; byok: boolean; provider?: string };
+export type AnswerMeta = { receipt?: import("../parts/accounts/chat").Receipt; key?: AnswerKey; model: string; intensity: Intensity; byok: boolean; provider?: string };
 
 export function isIntensity(v: unknown): v is Intensity {
   return v === "fast" || v === "think" || v === "super";

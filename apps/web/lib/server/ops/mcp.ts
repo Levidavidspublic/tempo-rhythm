@@ -2,7 +2,7 @@ import { dayBoundsMs, isValidTimeZone, localDateOf } from "@/convex/lib/mcp/date
 import { handleRpc, SUPPORTED_PROTOCOL_VERSIONS } from "@/convex/lib/mcp/dispatch";
 import { isRecord, parseRequest, rpcError } from "@/convex/lib/mcp/jsonrpc";
 import { isTokenShaped, hashToken, parseBearer } from "@/convex/lib/mcp/token";
-import { readBodyLimited } from "../read-body";
+import { readWords } from "../help-door";
 import { type Input, reply, rpc } from "./connect";
 
 function calendarWrite(name: unknown) {
@@ -58,7 +58,7 @@ export async function mcp(request: Request, db = rpc) {
   const h = await hashToken(token);
   const version = request.headers.get("mcp-protocol-version");
   if (version && !SUPPORTED_PROTOCOL_VERSIONS.some((v) => v === version)) return reply({}, 400);
-  const raw = await readBodyLimited(request, 262144);
+  const raw = await readWords(request, 262144);
   if (raw === null) return reply({}, 413);
   let message: ReturnType<typeof parseRequest>;
   try {

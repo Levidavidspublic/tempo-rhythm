@@ -20,6 +20,10 @@ where c.relnamespace='public'::regnamespace and c.relkind in ('r','p')
   and c.relname not in ('executor_retired','executor_retired_undo')
   and not exists (select from person_links l where l.relation=c.oid and l.col=a.attname);
 
+insert into person_links(relation,col,action,width)
+select conrelid::regclass,'uid',confdeltype,cardinality(conkey) from pg_constraint
+where contype='f' and confrelid='public.crew_people'::regclass;
+
 -- These server-only revokes must survive even a successful cascade.
 create function pg_temp.check_direct_deletes(person uuid) returns void language plpgsql as $$
 declare
@@ -154,6 +158,21 @@ begin
       resource,redirect_uri,client_row_id,return_to,expires_at,created_at,updated_at)
       values(u,'executor',repeat(md5(u::text),2),'fixture',1,'https://app.invalid',
         'https://app.invalid/mcp','https://app.invalid/callback',client,'settings',10,1,1);
+    if to_regclass('public.offline_receipts') is not null then
+      insert into public.offline_receipts(user_id,token) values(u,gen_random_uuid());
+    end if;
+    if to_regclass('public.private_journal') is not null then
+      insert into public.private_journal(user_id,kind,day,words) values(u,'day',current_date,'{}');
+    end if;
+    if to_regclass('public.part_controls') is not null then
+      insert into public.part_controls(user_id) values(u);
+    end if;
+    if to_regclass('public.part_roadmap') is not null then
+      insert into public.part_roadmap(user_id,kind,content) values(u,'path','{}');
+    end if;
+    if to_regclass('public.repeat_slots') is not null then
+      insert into public.repeat_slots(user_id,task_id) values(u,task);
+    end if;
     insert into public.day_plans(user_id,local_date,status,created_at,updated_at) values(u,current_date,'draft',1,1);
     scheduled := gen_random_uuid();
     if to_regclass('public.calendar_pairs') is not null then
@@ -195,6 +214,10 @@ begin
     insert into public.outreach_settings(user_id,created_at,updated_at) values(u,1,1);
     insert into public.coach_outreach(user_id,kind,due_at,body,once_key,created_at,updated_at)
       values(u,'morning',1,'Hi','once',1,1);
+    insert into public.part_reminders(user_id,step,channel,follow,changed) values(u,'Open notebook','app','stop',1);
+    insert into public.part_reminder_mail(user_id) values(u);
+    insert into public.part_reminder_log(id,user_id,sent,body)
+      select id,u,1,'Open notebook' from public.coach_outreach where user_id=u and once_key='once';
     insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(u,'https://app.invalid/'||u,'{}',1);
     insert into public.harness_runs(user_id,goal,plan,created_at,updated_at)
       values(u,'Goal','[{"action":"order","text":"Put the steps in order"}]',1,1) returning id into job;
@@ -218,7 +241,20 @@ begin
       values(u,'sign-in',repeat('a',64),'fixture',1,1);
     insert into public.agent_tokens(user_id,session_hash,token_key,expires_at)
       values(u,repeat('a',64),'fixture1',2);
+    insert into public.crew_people(uid) values(u);
+    insert into public.crew_agents(uid,id,name,kind,delegate) values(u,u,'Fern','outside',false);
+    insert into public.crew_projects(uid,worker,brief,next_run) values(u,u,'{"project":"Garden"}',now());
+    insert into public.crew_tasks(uid,worker,path,brief,due) values(u,u,array[u],'{}',now());
+    insert into public.crew_events(uid,action) values(u,'offer');
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Garden","purpose":"Plan","layout":"stack","blocks":[{"kind":"number","source":"open","settings":{"limit":5}}]}',1,1);
     insert into public.zone_seen(user_id,zone,seen_at) values(u,'UTC',1);
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Week","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
+    with page as (insert into public.workshop_pages(user_id) values(u) returning id)
+      insert into public.workshop_links(digest,user_id,page,snapshot,expires)
+      select replace(u::text,'-','')||repeat('0',32),u,id,'{}',current_date+1 from page;
+    insert into public.part_feedback(id,user_id,report) values(gen_random_uuid(),u,'{}');
     insert into public.first_words(user_id,version) values(u,'v1');
     insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
       values(u,'{"name":"Today","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
@@ -229,10 +265,53 @@ begin
       values(u,u::text,'Fixture','{read}',now()+interval '1 hour');
     insert into public.agent_letters(link,kind,words)
       select id,'send','Fixture' from public.agent_links where user_id=u;
+    if to_regclass('public.ways_destinations') is not null then
+      insert into public.ways_destinations(user_id,protocol,address,expires)
+        values(u,'mcp','https://example.invalid/mcp',now()+interval '1 day');
+      insert into public.ways_answers(destination,request_id,words)
+        select id,gen_random_uuid(),'Fixture' from public.ways_destinations where user_id=u;
+    end if;
     if to_regclass('public.retired_agent_links') is not null then
       insert into public.retired_agent_links select * from public.agent_links where user_id=u;
       insert into public.retired_agent_letters select l.* from public.agent_letters l
         join public.agent_links a on l.link=a.id where a.user_id=u;
+    end if;
+    -- Every set also ships separately. Seed both people for each installed kit.
+    insert into public.saved_dashboards(user_id,definition,created_at,updated_at)
+      values(u,'{"name":"Day","purpose":"Plan","layout":"list","blocks":[{}]}',1,1);
+    if to_regclass('public.part_calendars') is not null then
+      insert into public.part_calendars(user_id,settings) values(u,'{}');
+      insert into public.search_keeps(user_id,words) values(u,'Sample');
+      insert into public.search_recent(user_id,terms) values(u,'{sample}');
+      insert into public.message_links(user_id,channel) values(u,'mail');
+      insert into public.message_items(user_id,channel,event,body) values(u,'mail',u::text,'Sample');
+      insert into public.mind_maps(user_id) values(u);
+    end if;
+    if to_regclass('public.medtimes') is not null then
+      insert into public.medtimes(user_id,label,zone,at_time) values(u,'Sample','UTC','08:00');
+      insert into public.medtimes_log(user_id,slot,day,revision,state,stamp)
+        select u,id,current_date,revision,'seen',now() from public.medtimes where user_id=u;
+      insert into public.start_answers(user_id,sheet) values(u,'{}');
+      insert into public.part_skills(user_id) values(u);
+      insert into public.play_books(user_id) values(u);
+    end if;
+    if to_regclass('public.life_rooms') is not null then
+      insert into public.life_rooms(person,body) values(u,'{}');
+      insert into public.account_preferences(user_id) values(u);
+      insert into public.account_profiles(user_id,id,name,word,colour,daily,monthly,paused,empty,version)
+        select u,id,'Profile','Work','Pine',1,10,false,'stop',1 from public.ai_keys where user_id=u;
+      insert into public.account_rooms(user_id,room,per_job,daily,monthly) values(u,space_id,1,2,3);
+      insert into public.account_jobs(user_id,id,room,version) values(u,job,space_id,1);
+      insert into public.account_calls(user_id,id,job,account,model,held)
+        select u,gen_random_uuid(),job,id,'fixture',1 from public.account_profiles where user_id=u;
+      insert into public.ai_ways(user_id) values(u);
+      insert into public.ai_calls(user_id,job,link,attempt) values(u,job,gen_random_uuid(),1);
+    end if;
+    if to_regclass('public.plan_links') is not null then
+      insert into public.plan_links(creator,plan,cap,percent,expires) values(u,'essential',1,10,now());
+      insert into public.plan_orders(user_id,plan) values(u,'essential');
+      insert into public.plan_events(event,purchase,occurred)
+        select u::text,id,now() from public.plan_orders where user_id=u;
     end if;
     insert into public.self_imports(id,user_id,created_at) values(gen_random_uuid(),u,1) returning id into imported;
     insert into public.self_words(user_id,meaning,created_at) values(u,'Be kind',1);
@@ -299,6 +378,10 @@ begin
       raise exception 'Unexpected rows after delete in %.%',link.relation,link.col;
     end if;
   end loop;
+  if to_regclass('public.plan_events') is not null then
+    assert not exists(select from public.plan_events where event=gone::text);
+    assert exists(select from public.plan_events where event=kept::text);
+  end if;
   if queued is not null then
     assert (select jsonb_agg(to_jsonb(r) order by id) from public.executor_retired_undo r)=queued;
   else

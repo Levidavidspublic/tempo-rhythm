@@ -5,15 +5,17 @@ import { conversationRoute } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, liveProvider, MAX_CHARS, parseHistory, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, chatHelp, helpFirst, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
-import { readBodyLimited } from "./read-body";
+import { heard, readWords, takesWords } from "./help-door";
+
+const MAX_BODY = 256 * 1024;
 
 const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response", "no_provider", "unavailable"] as const;
 
 // Adapt OpenAI-compatible SSE to the existing completion parser so usage, cutoffs,
 // final safety checks and storage still run through the same provider pipeline.
-async function completion(response: Response, asked: string, preview: (text: string) => void) {
+async function completion(response: Response, asked: string, preview?: (text: string) => void) {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
     return response;
   const reader = response.body.getReader();
@@ -61,7 +63,7 @@ async function completion(response: Response, asked: string, preview: (text: str
         content += delta;
         // Only plain, complete sentences. Hold markup, citations, markers,
         // structured output and long answers for the full parser.
-        if (content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
+        if (!preview || content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
         const words = wholeSentences(content);
         if (words && words !== shown && withoutMedicine(content, { asked }) && withoutMedicine(words, { asked })) {
           shown = words;
@@ -89,7 +91,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
       const response = await send(url, { ...init, signal,
         body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
       });
-      return completion(response, asked, preview);
+      return completion(response, asked, process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ? undefined : preview);
     };
   }
   return {
@@ -102,7 +104,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
   };
 }
 
-export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
+async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
   if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
   const started = Date.now();
   let model = "unselected";
@@ -116,18 +118,34 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
     !request.headers.get("content-type")?.startsWith("application/json"))
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
-  if (!u) return fail(403, "access", "session", "Sign in again to send your message.");
-  const raw = await readBodyLimited(request, 256 * 1024).catch(() => null);
-  if (!raw) return fail(413, "input", "bad_input", "Send a shorter message.");
-  let a: Input;
+  // The door behind this function puts help before every refusal. Here it also keeps a refusal out of the log.
+  const raw = await readWords(request, MAX_BODY, !!u);
+  let a: Input = {};
+  let readable = false;
   try {
-    a = JSON.parse(raw);
-    if (!a || typeof a !== "object" || Array.isArray(a)) throw Error();
+    const body = JSON.parse(raw ?? heard(request) ?? "");
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      a = body;
+      readable = true;
+    }
   } catch {
-    return fail(400, "input", "bad_input", "Reload this page and send again.");
+    // Refused below.
   }
+  const answersOn = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
+  // Help comes before every refusal, and then nothing is saved.
+  const help = a.op === "ask" ? helpFirst(a) : null;
+  const refuse = (status: number, place: string, code: string, error: string) =>
+    help ? reply(help) : fail(status, place, code, error);
+  if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
+  if (!raw)
+    return refuse(413, "input", "bad_input", "Send a shorter message.");
+  if (!readable) return fail(400, "input", "bad_input", "Reload this page and send again.");
   if (a.op !== "ask") {
     try {
+      if (answersOn && (a.op === "answerVote" || a.op === "answerSources")) {
+        const result = await (await import("./ops/parts/answers")).answers(u, a, deps.db);
+        return reply(result);
+      }
       const result = await chatOp(u, a, deps);
       return reply(result, "code" in result ? result.code === "unavailable" ? 503 : 400 : 200);
     } catch {
@@ -136,14 +154,33 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   }
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
-    return fail(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+    return refuse(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+  if (help && await refusesChoice(u, a, deps)) return reply(help);
+  const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
+  const own = conversationRoute(text, talk.words).own;
+  if (own !== undefined) {
+    const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
+    try {
+      const out = await chatOp(u, a, deps);
+      if (!("code" in out)) return reply(out);
+    } catch {
+      // Fixed help still answers when storage is down.
+    }
+    return reply({
+      text: own, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
+      meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
+    });
+  }
   // Never log a model string supplied in the body, even for an invalid selection.
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
-  const saved = await deps.db("chat_thread", { u, op: "begin", a: {
+  const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+  const beginArgs = {
     id: a.chatId, user: text, title: chatTitleFrom(text), turn,
-  } }).catch(() => null);
+    ...(accounts && { receipts: true }), ...(answersOn && { answers: true }),
+  };
+  let saved = await deps.db("chat_thread", { u, op: "begin", a: beginArgs }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
     // Use browser context only for fixed help when storage is unavailable.
@@ -160,8 +197,20 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (!isChatId(saved.id) || !isChatId(saved.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+  for (let waited = 0; typeof saved.answer !== "string" && saved.claimed === false && waited < 13200; waited++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    saved = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => saved);
+    if (!saved || !isChatId(saved.id) || !isChatId(saved.question))
+      return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+  }
+  if (typeof saved.answer !== "string" && saved.claimed === false)
+    return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (typeof saved.answer === "string") return reply({
-    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
+    text: saved.answer, chatId: saved.id, saved: true,
+    sources: answersOn && Array.isArray(saved.sources) ? saved.sources : [],
+    artifact: answersOn ? saved.artifact ?? null : null, ...emptyCards,
+    ...(answersOn && typeof saved.answerId === "string" && { answerId: saved.answerId }),
+    ...(answersOn && (saved.vote === 1 || saved.vote === -1) && { vote: saved.vote }),
     meta: saved.meta,
   });
 
@@ -174,11 +223,15 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   async function answer(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
-      if (name === "chat_thread" && args.op === "save") {
+      const extras = answersOn && name === "part_answers";
+      if ((name === "chat_thread" || extras) && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
-        progress?.(String(data.assistant));
-        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
+        if (!accounts) progress?.(String(data.assistant));
+        return deps.db("chat_thread", { u, op: "finish", a: {
+          ...data, id: chatId, turn, ...(accounts && { receipts: true }),
+          ...(answersOn && { answers: true }), ...(extras && { extras: true }),
+        } });
       }
       // New chats have no prior history to open, but already have a searchable question.
       if (name === "source_context")
@@ -240,3 +293,4 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   }), { headers: { "content-type": "application/x-ndjson", "cache-control": "private, no-store, no-transform",
     "x-accel-buffering": "no" } });
 }
+export const coachRoute = takesWords(answerCoach, chatHelp);

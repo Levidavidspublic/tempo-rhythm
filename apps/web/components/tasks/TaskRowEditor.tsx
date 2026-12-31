@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { type KeyboardEvent, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type {
@@ -123,7 +124,7 @@ export function TaskRowEditor({ task, disabled, onSave, onCancel }: TaskRowEdito
     >
       <label className="tp-field">
         <span className="tp-label">{t("editor.taskTitle")}</span>
-        <input
+        <WritingInput
           aria-label={t("tasks.editTitle")}
           dir="auto"
           value={title}
@@ -196,7 +197,7 @@ export function TaskRowEditor({ task, disabled, onSave, onCancel }: TaskRowEdito
           </div>
         ))}
         <div className="tk-editor__add">
-          <input
+          <WritingInput
             aria-label={t("tasks.newStep")}
             dir="auto"
             value={newStep}

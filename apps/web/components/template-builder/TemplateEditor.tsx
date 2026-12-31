@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -263,7 +264,7 @@ function EditorForm({ template }: { template: SourceTemplate }) {
           <label className="tp-label" htmlFor="ed-name">
             {t("te.name")}
           </label>
-          <input
+          <WritingInput
             className="tp-input"
             id="ed-name"
             type="text"
@@ -285,7 +286,7 @@ function EditorForm({ template }: { template: SourceTemplate }) {
           <label className="tp-label" htmlFor="ed-desc">
             <span>{t("te.desc")}</span> <span className="tp-label__opt">{t("tx.opt")}</span>
           </label>
-          <textarea
+          <WritingArea
             className="tp-textarea"
             id="ed-desc"
             rows={2}
@@ -349,7 +350,7 @@ function EditorForm({ template }: { template: SourceTemplate }) {
                         <label className="tp-label" htmlFor={`${section.key}-t`}>
                           {t("te.s.title")}
                         </label>
-                        <input
+                        <WritingInput
                           className="tp-input"
                           id={`${section.key}-t`}
                           type="text"

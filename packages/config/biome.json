@@ -58,7 +58,11 @@
         "useUniqueElementIds": "off"
       },
       "a11y": {
-        "noSvgWithoutTitle": "off"
+        "noSvgWithoutTitle": "off",
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": { "inputComponents": ["WritingInput", "WritingArea"] }
+        }
       },
       "complexity": {
         "noForEach": "off"

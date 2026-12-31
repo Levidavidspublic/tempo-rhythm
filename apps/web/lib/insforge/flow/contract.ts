@@ -141,6 +141,7 @@ export type Fields = {
     warmPaper?: boolean | null;
     saveSound?: boolean | null;
     coachWebSearch?: boolean;
+    tempoMode?: "simple" | "standard" | "advanced";
   };
   coach_settings: { dial?: number; panicUntil?: number | null };
   conversations: { title?: string; technique?: string | null };

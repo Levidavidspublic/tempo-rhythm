@@ -1,7 +1,7 @@
 import { available, jobs, type Job } from "../../ai/answers";
 import { choiceFor, savedEndpoint } from "../../ai/job-provider";
 import { voiceAudio } from "../../ai/answer-voice";
-import { needsDeviceVoice } from "../../ai/crisis";
+import { emergencyAnswer, needsDeviceVoice } from "../../ai/crisis";
 import { allowed } from "../first-words";
 // Settings → AI providers (TRD §4.3; docs/specs/tempo-wave/wave3.md, keys): add, list, replace, remove and test the
 // person's own AI keys. The plain key is read once from the request, sealed here, and never sent back.
@@ -27,7 +27,7 @@ import { practiceProvider } from "../../ai/fakes/keys";
 import { isFakeMode } from "../../ai/provider";
 import { validId } from "../../insforge/flow/contract";
 import type { Resolver } from "../../sources/fetch-link";
-import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import { owner, type Rpc, reply, rpc } from "./connect";
 
 export type AiKeyView = {
@@ -107,6 +107,17 @@ function formOf(a: Record<string, unknown>) {
   return { provider, label, base_url, models: parseModels(a.models) };
 }
 
+async function permitKeyCall(db: Rpc, u: string) {
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" &&
+      !await (await import("./parts/accounts")).mayUseKey(db, u)) return false;
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_CONTROLS === "1") {
+    const { authorize } = await import("./parts/controls");
+    return authorize(db, u, "COACH", { sources: [], remember: false, action: "answer" })
+      .then(() => true, () => false);
+  }
+  return true;
+}
+
 /**
  * Test has three forms, and saves nothing:
  * {id}: the saved key. {id, key}: a new key for that row, before it replaces the old one.
@@ -135,9 +146,14 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
     sealed?.sealed && a.key === undefined
       ? await open(await serverKey(env), u, sealed.id, sealed.sealed)
       : secretOf(a.key);
+  if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1") {
+    const { metered } = await import("../../parts/accounts/hosted");
+    if (!metered(provider, apiKey)) throw new ByokError("bad_input");
+  }
   const receipt = await allowed(u).catch(() => null);
   if (receipt === null) return { ok: false, reason: "notice_unavailable" };
   if (!receipt) return { ok: false, reason: "first_words" };
+  if (!await permitKeyCall(db, u)) return { ok: false, reason: "limit" };
   const endpoint = { provider, baseUrl, apiKey, byok: true };
   // With the practice model nothing goes out. Only the invented keys of the tests get an answer.
   if (!send && isFakeMode(env)) {
@@ -156,10 +172,16 @@ async function test(u: string, a: Record<string, unknown>, { db, env, fetch: sen
 /** One op for one signed-in user. Returns a JSON-safe object without any key value. */
 export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps): Promise<Record<string, unknown>> {
   const { db, env } = deps;
+  const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
   try {
+    const words = a.op === "voice" ? text(a.text, 40000) : null;
+    if (words && emergencyAnswer(words)) return { tempo: "quick" };
+    if (hosted) {
+      const { accepts } = await import("../../parts/accounts/hosted");
+      if (!accepts(a)) throw new ByokError("bad_input");
+    }
     if (a.op === "settings") return await db("answer_settings", { u, op: "list", a: {} });
     if (a.op === "voice") {
-      const words = text(a.text, 40000);
       if (!words) throw new ByokError("bad_input");
       if (needsDeviceVoice(words)) return { tempo: "quick" };
       const choice = await choiceFor(db, u, "voice");
@@ -167,14 +189,23 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       if (!await allowed(u)) return { reason: "first_words" };
       if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
       const endpoint = await savedEndpoint(db, env, u, choice, "voice");
+      if (hosted && !(await import("../../parts/accounts/hosted")).metered(endpoint.provider, endpoint.apiKey))
+        throw new ByokError("bad_input");
+      if (!await permitKeyCall(db, u)) return { reason: "limit" };
       return { model: choice.model, ...await voiceAudio(endpoint, choice.model, words, deps.fetch) };
     }
     if (a.op === "choose") {
       const job = a.job as Job;
       const model = text(a.model, 200);
       const provider = text(a.provider, 40);
-      if (!Object.hasOwn(jobs, job) || !provider || !model || !available(job, provider, [model]).includes(model))
-        throw new ByokError("bad_input");
+      if (!Object.hasOwn(jobs, job) || !provider || !model) throw new ByokError("bad_input");
+      if (!available(job, provider, [model]).includes(model)) {
+        if (!hosted || job !== "chat" || !PRESETS.some(p => p.id === provider))
+          throw new ByokError("bad_input");
+        const { key } = await db("answer_settings", { u, op: "resolve", a: { id: idOf(a.id), ...seen(a) } });
+        const row = key as StoredKey | null;
+        if (!row || row.provider !== provider || !row.models.includes(model)) throw new ByokError("bad_input");
+      }
       const key = provider === "tempo" ? {} : { id: idOf(a.id), ...seen(a) };
       return settled(await db("answer_settings", { u, op: "choose", a: { job, provider, model, ...key } }));
     }
@@ -187,6 +218,9 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const row = (await db("answer_settings", { u, op: "resolve", a: args })).key as StoredKey | null;
       if (!row?.sealed || row.provider !== "custom") throw new ByokError("missing");
       const secret = await open(await serverKey(env), u, id, row.sealed);
+      if (hosted && !(await import("../../parts/accounts/hosted")).metered(row.provider, secret))
+        throw new ByokError("bad_input");
+      if (!await permitKeyCall(db, u)) return { reason: "limit" };
       const result = await discover(baseUrlFor("custom", row.base_url), secret, deps.resolve, deps.fetch);
       if (result.models) settled(await db("answer_settings", { u, op: "catalog", a: { ...args, models: result.models } }));
       return result;
@@ -203,11 +237,16 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
         const baseUrl = baseUrlFor("custom", text(a.baseUrl, 300) ?? "");
         if (!await allowed(u)) return { reason: "first_words" };
         if (!deps.fetch && isFakeMode(env)) return { reason: "practice" };
+        if (!await permitKeyCall(db, u)) return refused("limit");
         const result = await discover(baseUrl, secret, deps.resolve, deps.fetch);
         if (!result.models) return result;
         a = { ...a, models: result.models };
       }
       const form = formOf(a);
+      if (hosted) {
+        const check = await test(u, { ...form, baseUrl: form.base_url, key: secret }, deps);
+        if (!check.ok) return refused(check.reason);
+      }
       // The form's own id. A double tap sends it twice and makes one key. A later turn with other content takes the
       // place of what this same form made. If somebody changed or removed that since, it answers `changed`.
       const once = a.once === undefined ? null : idOf(a.once);
@@ -229,6 +268,13 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
       const secret = secretOf(a.key);
       // Only a key: the row, its name and its models stay. With a whole form, all of it is replaced at once.
       const form = a.provider === undefined ? {} : formOf(a);
+      if (hosted) {
+        if (!Number.isInteger(a.version)) throw new ByokError("bad_input");
+        const check = await test(u, a.provider === undefined
+          ? { id, ...seen(a), key: secret }
+          : { ...form, baseUrl: a.baseUrl, key: secret }, deps);
+        if (!check.ok) return refused(check.reason);
+      }
       // Sealed first. If that or the save fails, the old key has not changed.
       const sealed = await seal(await serverKey(env), u, id, secret);
       const hint = hintOf(secret);
@@ -244,14 +290,19 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
     return { error: "Unknown action." };
   } catch (e) {
     if (e instanceof ByokError) return { error: e.message, code: e.code };
+    if (hosted) return { error: "Could not check this connection. Try again.", code: "unavailable" };
     throw e;
   }
+}
+
+function refused(code = "unclear") {
+  return { code, error: "The key did not pass the check. Check the key and model or choose another account." };
 }
 
 const STATUS: Record<string, number> = { missing: 404, stale: 409, changed: 409 };
 
 /** POST /api/ai-keys. Same guards as /api/connect: Tempo session header, same site, JSON, signed in. */
-export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity = owner) {
+async function answerKeys(request: NextRequest, db: Rpc = rpc, identity = owner) {
   if (
     request.headers.get("x-tempo-session") !== "1" ||
     request.headers.get("sec-fetch-site") === "cross-site" ||
@@ -261,7 +312,7 @@ export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity 
   try {
     const u = await identity(request);
     if (!u) return reply({}, 403);
-    const raw = await readBodyLimited(request, 16 * 1024);
+    const raw = await readWords(request, 16 * 1024);
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
@@ -271,3 +322,4 @@ export async function aiKeysRoute(request: NextRequest, db: Rpc = rpc, identity 
     return reply({}, 503);
   }
 }
+export const aiKeysRoute = takesWords(answerKeys);

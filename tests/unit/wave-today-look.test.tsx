@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { routes } from "../../apps/web/components/flow/routes";
 import { LINES } from "../../apps/web/lib/ai/dose-lines";
 import { helpPhrases, roomNumbers } from "./help-phrases";
@@ -517,7 +518,7 @@ async function show(options: Record<string, unknown> = {}, width = 1366, reduced
     await page.addStyleTag({ content: `@font-face{font-family:Newsreader;src:url(/fonts/newsreader/Newsreader-latin.woff2);font-weight:400 700}html{--font-newsreader:Newsreader}` });
     expect(await page.evaluate(async () => (await Promise.all(["600 16px 'Source Sans 3'", "400 16px 'Source Sans 3'", "500 16px Newsreader"].map((f) => document.fonts.load(f)))).map((f) => f.length > 0 && f.every((x) => x.status === "loaded")))).toEqual([true, true, true]);
   } else if (options.letters) await page.addStyleTag({ content: `.tf { --tp-font-serif: ${options.letters} !important; --tp-font-sans: ${options.letters} !important; }` });
-  await page.addScriptTag({ content: js, type: "module" });
+  await fixtureScript(page, js);
   await page.waitForFunction(() => (window as Win).start);
   await page.evaluate((o) => (window as Win).start(o), options);
   await page.locator(".content > fieldset").waitFor({ state: "attached" });

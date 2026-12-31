@@ -1,5 +1,6 @@
 // The shared controls of the Workspace: components/flow/ui.tsx keeps its names and props, and draws the
 // parts in components/ui. Real browser, real components, the CSS that Tailwind makes from globals.css.
+import { fixtureScript } from "./fixture-script";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -246,7 +247,7 @@ async function open(width = 1280, theme = "light", script = js) {
   );
   await page.goto("http://127.0.0.1/");
   await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: script, type: "module" });
+  await fixtureScript(page, script);
   await page.locator(".content button").first().waitFor();
   return {
     page,
@@ -923,7 +924,7 @@ async function openPage(width: number, theme: Theme, clock = false) {
   );
   await page.goto("http://127.0.0.1/");
   const layerStyle = await page.addStyleTag({ content: lookCss });
-  await page.addScriptTag({ content: pageJs, type: "module" });
+  await fixtureScript(page, pageJs);
   await page.locator("[data-parts]").waitFor();
   await page.evaluate((theme) => window.partsFixture.setTheme(theme), theme);
   await page.locator(`.tf[data-zen-theme=${theme}]`).waitFor();

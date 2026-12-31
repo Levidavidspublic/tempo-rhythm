@@ -10,11 +10,44 @@ const stats: Resource[] = ["tasks", "habits", "habit_check_ins", "notes", "goals
 function route(path: string, en: string, he = en, ...read: Resource[]) {
   return { path, en, he, read };
 }
+// Standalone browser bundles also import these routes without Next's env substitution.
+const workshopEnabled = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1";
+  } catch {
+    return false;
+  }
+})();
+
+// Keep disabled destinations out of both the catalogue and beta navigation.
+function tool<K extends string>(key: K, enabled: boolean, value: ReturnType<typeof route>) {
+  return (enabled ? { [key]: value } : {}) as Record<K, typeof value>;
+}
+const browserEnv = typeof process !== "undefined";
+export const searchEnabled = browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_SEARCH === "1";
+const tools = {
+  ...tool("lifeRooms", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1",
+    route("/rooms?life=1", "Life rooms", "חדרים לחיים")),
+  ...tool("addons", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_ADDONS === "1",
+    route("/addons", "Add-ons", "תוספים", "templates", "notes")),
+  ...tool("style", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1",
+    route("/style", "Writing tools", "כלי כתיבה", "notes")),
+  ...tool("play", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1",
+    route("/play", "Play", "משחק", "tasks", "habits", "habit_check_ins", "focus_blocks")),
+  ...tool("local", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1"
+    && (process.env.NEXT_PUBLIC_TEMPO_SELF_HOST === "1" || process.env.NEXT_PUBLIC_TEMPO_DESKTOP === "1"),
+    route("/local", "On this device", "במכשיר הזה")),
+};
+export const toolScreens = Object.keys(tools) as (keyof typeof tools)[];
+
 export const routes = {
   signIn: route("/sign-in", "Sign in", "כניסה"),
   signUp: route("/sign-up", "Create account", "יצירת חשבון"),
   verify: route("/sign-in/verify", "Check your email", "בדיקת הדואר"),
   onboarding: route("/onboarding", "Make Tempo yours", "נעים להכיר"),
+  ...(workshopEnabled
+    ? { workshop: route("/workshop", "Workshop", "סדנה", "tasks", "calendar_events", "goals") }
+    : {} as Record<"workshop", ReturnType<typeof route>>),
   today: route(
     "/today",
     "Today",
@@ -91,6 +124,7 @@ export const routes = {
     : {}) as { tutor: ReturnType<typeof route> }),
   study: route("/study", "Study", "למידה", "flow_items"),
   search: route("/search", "Search", "חיפוש", "notes", "tasks"),
+  ...tools,
   command: route("/command", "All destinations", "כל היעדים"),
   empty: route("/empty-states", "Getting started", "צעדים ראשונים"),
   notifications: route("/notifications", "Notifications", "התראות", "notifications"),
@@ -123,7 +157,7 @@ export const screenName = (key: Screen) => names[key] ?? routes[key].en;
 export const screens = (Object.keys(routes) as Screen[]).filter(key => key !== "beside" || focusEnabled);
 export const isAuth = (s: Screen) => s === "signIn" || s === "signUp" || s === "verify";
 export function resolve(path: string) {
-  if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
+  if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1" && path === "/study/games")
     return { screen: "study" as Screen, id: "games", valid: true };
   if (lectureEnabled && path === "/study/lecture")
     return { screen: "study" as Screen, id: "lecture", valid: true };
@@ -163,6 +197,7 @@ export function destination(path: string | null, admin = false) {
 
 // Opt in by screen so future app routes stay closed until reviewed for beta.
 export const betaScreens = new Set<Screen>([
+  ...(workshopEnabled ? ["workshop" as const] : []),
   "onboarding",
   "today",
   "dump",
@@ -218,6 +253,7 @@ export const betaScreens = new Set<Screen>([
   ...(tutorEnabled ? ["tutor" as Screen] : []),
   "study",
   "search",
+  ...toolScreens,
   "command",
   "empty",
   "notifications",

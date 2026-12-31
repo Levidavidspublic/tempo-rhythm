@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -178,7 +179,7 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
       <header className="tp-pagehead" data-component="PageHeader">
         <div className="tp-pagehead__text">
           <h1 className="tp-pagehead__title">
-            <input
+            <WritingInput
               className="gx-title-input"
               aria-label={t("gd.titleLabel")}
               dir="auto"
@@ -236,7 +237,7 @@ function GoalPage({ goal, online }: { goal: Doc<"goals">; online: boolean }) {
             </h2>
           </div>
           <div className="tp-surface" data-component="Surface">
-            <textarea
+            <WritingArea
               className="gd-why__input"
               aria-labelledby="why-h"
               dir="auto"

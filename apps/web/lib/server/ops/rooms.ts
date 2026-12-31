@@ -21,6 +21,7 @@ import {
   type NeedsYouJob,
 } from "../../rooms/needs-you";
 import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import { agents as agentsOp } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
 import { appCall, type AppRequest, type Reviewed, reviewedTools } from "./room-apps";
@@ -1183,7 +1184,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   throw new RoomInputError("bad_op");
 }
 
-export async function roomsRoute(
+async function answerRooms(
   request: NextRequest,
   db: Rpc = rpc,
   identity = owner,
@@ -1198,7 +1199,7 @@ export async function roomsRoute(
   try {
     const u = await identity(request);
     if (!u) return json({}, 403);
-    const raw = await readBodyLimited(request, 64 * 1024);
+    const raw = await readWords(request, 64 * 1024);
     if (!raw) return json({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return json({}, 400);
@@ -1208,6 +1209,7 @@ export async function roomsRoute(
     return json({}, 503);
   }
 }
+export const roomsRoute = takesWords(answerRooms);
 
 /** Who owns a webhook agent and its secret. No store yet: the default finds nobody. */
 export type WebhookLookup = (

@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { action, createLibrary, defineAction, defineComponent, useTriggerAction } from "@openuidev/react-lang";
 import { DecisionSteps } from "@tempo/ui/blocks/decision-steps";
 import Link from "next/link";
@@ -103,7 +104,7 @@ const PageChange = defineComponent({
           // Same as the direct card: the whole page or template before Accept; the two lines above are only its start.
           <details className="tp-proposal__what">
             <summary>{t("proposal.showAll")}</summary>
-            <textarea className="tp-textarea" readOnly rows={8} value={props.body} dir="auto" aria-label={t("proposal.field.body")} />
+            <WritingArea className="tp-textarea" readOnly rows={8} value={props.body} dir="auto" aria-label={t("proposal.field.body")} />
           </details>
         ) : null}
       </>

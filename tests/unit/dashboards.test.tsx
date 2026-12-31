@@ -195,3 +195,34 @@ test("the public card describes the exact message endpoint and does not grant ac
   expect((await send(new Request(url + "/save", { method: "POST" }))).status).toBe(404);
   expect((await send(new Request(url + "/message:send", { method: "POST" }))).status).toBe(401);
 });
+
+import { callFlow } from "../../apps/web/lib/insforge/flow/operations";
+
+test("retrying a dashboard copy after a lost response keeps its request ID", async () => {
+  const ids: string[] = [];
+  const send = (async (_url, init) => {
+    const { op, ...input } = JSON.parse(String(init?.body));
+    const db = async (_: string, args: Record<string, unknown>) => {
+      ids.push((args.a as { requestId: string }).requestId);
+      return {};
+    };
+    await dashboards({ db, u: "session", op, input });
+    if (ids.length === 1) throw Error("reply lost");
+    return Response.json({});
+  }) as typeof fetch;
+  const save = (definition: Dashboard) => callFlow("dashboards", "save", { definition }, send);
+  await expect(save(board)).rejects.toMatchObject({ code: "unavailable" });
+  await save(board);
+  await save({ ...board });
+  expect(ids[0]).toBeString();
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[0]);
+});
+
+test("day and week use Today's plan with a deadline today taking precedence", () => {
+  const planned = { ...full.tasks[0], dueOn: null, doOn: day };
+  const deadline = { ...planned, _id: "b", title: "Send", dueOn: day, doOn: "2027-01-11" };
+  const data = collect({ ...empty, tasks: [planned, deadline] }, day, cal);
+  for (const list of [data.today, data.week])
+    expect(list.map((item) => item.text)).toEqual(["Ship", "Send"]);
+});

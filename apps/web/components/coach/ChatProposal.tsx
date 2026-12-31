@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { DecisionSteps, type DecisionStep } from "@tempo/ui/blocks/decision-steps";
 import { useMutation } from "convex/react";
 import Link from "next/link";
@@ -354,7 +355,7 @@ function ChangeProposal({
         // The whole page or template, before Accept: the card's two lines are only its start.
         <details className="tp-proposal__what">
           <summary>{t("proposal.showAll")}</summary>
-          <textarea className="tp-textarea" readOnly rows={8} value={proposal.body} dir="auto" aria-label={t("proposal.field.body")} />
+          <WritingArea className="tp-textarea" readOnly rows={8} value={proposal.body} dir="auto" aria-label={t("proposal.field.body")} />
         </details>
       ) : null}
       {proposal.status === "pending" && editing ? (
@@ -364,7 +365,7 @@ function ChangeProposal({
               <label className="tp-label" htmlFor={`${formId}-name`}>
                 {t("proposal.name")}
               </label>
-              <input
+              <WritingInput
                 id={`${formId}-name`}
                 className="tp-input"
                 dir="auto"
@@ -379,7 +380,7 @@ function ChangeProposal({
               <label className="tp-label" htmlFor={`${formId}-title`}>
                 {t("proposal.field.title")}
               </label>
-              <input
+              <WritingInput
                 id={`${formId}-title`}
                 className="tp-input"
                 dir="auto"
@@ -396,7 +397,7 @@ function ChangeProposal({
                 <label className="tp-label" htmlFor={`${formId}-minutes`}>
                   {t("proposal.field.minutes")}
                 </label>
-                <input
+                <WritingInput
                   id={`${formId}-minutes`}
                   className="tp-input tp-num"
                   type="number"
@@ -430,7 +431,7 @@ function ChangeProposal({
               <label className="tp-label" htmlFor={`${formId}-body`}>
                 {t("proposal.field.body")}
               </label>
-              <textarea
+              <WritingArea
                 id={`${formId}-body`}
                 className="tp-textarea"
                 dir="auto"

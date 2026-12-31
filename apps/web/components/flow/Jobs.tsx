@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CrewJournal } from "./CrewJournal";
 import { ReplyHelp } from "@/components/coach-crisis/Help";
 import { type Proposal, reason } from "@/lib/insforge/flow/contract";
 import { capabilities, type PlanStep } from "@/lib/harness/planner";
@@ -101,8 +102,14 @@ export async function withChosen<T extends { id: string }>(
 }
 
 export function Jobs() {
-  const { uid } = useFlow();
-  return <JobList key={uid} />;
+  const { uid, mock } = useFlow();
+  const crew = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
+  return (
+    <>
+      {!mock && crew && <CrewJournal key={"history-" + uid} />}
+      <JobList key={uid} />
+    </>
+  );
 }
 
 function JobList() {
@@ -295,7 +302,7 @@ function JobList() {
             })}
         </div>
         <div ref={forms} className="stack">
-          <HelpFirst>
+          <HelpFirst limits={{ goal: 500, doneWhen: 1000 }}>
             <Form
               clear
               label="Plan this job"
@@ -312,10 +319,9 @@ function JobList() {
                 rows={2}
                 name="goal"
                 required
-                maxLength={500}
                 placeholder="Draft a checklist for the garden"
               />
-              <Field label="What would feel complete? (optional)" name="doneWhen" maxLength={1000} />
+              <Field label="What would feel complete? (optional)" name="doneWhen" />
               <p className="quiet">
                 After you approve, I can draft a page from your chats and sources, even with this tab
                 closed.

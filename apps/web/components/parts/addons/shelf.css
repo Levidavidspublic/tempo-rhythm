@@ -1,0 +1,70 @@
+.tf .addonShelf,
+.tf .addonShelf form,
+.tf .addonShelf label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  font-size: 1.125rem;
+  line-height: 1.55;
+}
+.tf .addonShelf {
+  max-inline-size: 38rem;
+  margin-inline: auto;
+  border-block-start: 4px solid var(--tp-accent);
+  padding-block: 1rem;
+}
+.tf[data-tempo-flow] .content .addonShelf label { gap: .375rem; font-size: 1.125rem; }
+.tf .addonShelf :is(button,input,select,p,li) {
+  font-size: 1.125rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tf .addonShelf :is(button,input,select) {
+  min-block-size: 48px;
+  block-size: auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: .625rem;
+}
+.tf .addonShelf :is(input,select) {
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  border: 1px solid var(--tp-line-control);
+}
+.tf .addonShelf ol { list-style: decimal; padding-inline-start: 2rem; }
+.tf .addonShelf li { padding-block: .625rem; }
+.tf .addonShelf li::marker { color: var(--tp-accent); font-weight: bold; }
+.tf .addonActions { display: flex; flex-wrap: wrap; gap: .625rem; }
+.tf .addonShelf :focus-visible { outline: 3px solid var(--tp-accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .tf .addonShelf * { transition: none; animation: none; }
+}
+.tf .addonShelf button {
+  background: var(--tp-paper);
+  color: var(--tp-ink);
+  border: 1px solid var(--tp-line-control);
+  border-radius: .5rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+.tf .addonShelf button.primary {
+  background: var(--tp-accent);
+  color: var(--tp-on-accent);
+}
+.tf .addonShelf :is(button,input,select) { box-sizing: border-box; }
+.tf .addonShelf button:not(.primary):hover { background: var(--tp-accent-wash); }
+.tf .content .addonShelf,
+.tf .content .addonShelf > section:not([role="alert"]) {
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.tf .content .addonShelf {
+  inline-size: 100%;
+  align-content: start;
+  border-block-start: 4px solid var(--tp-accent);
+  padding-block-start: 1rem;
+}
+.tf .addonShelf :is(p, li) { unicode-bidi: plaintext; }
+.tf .addonShelf ol { direction: ltr; }

@@ -15,11 +15,15 @@ import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { betaScreens, routes, screenName, type Screen } from "../apps/web/components/flow/routes";
 import { flowAreas, type FlowArea, type Proposal, type ProposalItem } from "../apps/web/lib/insforge/flow/contract";
 import { CRON_HEADER, wave3Areas } from "../apps/web/lib/surface";
+import { VERSION } from "../apps/web/lib/first-words";
+import { firstWordsStore } from "../apps/web/lib/server/first-words";
 import { readable } from "../packages/utils/src/tempo-schemas";
 
-const walkAreas = [...new Set([...flowAreas, ...wave3Areas, "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
-if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
+const walkAreas = [...new Set([...flowAreas, ...wave3Areas, ...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["part-workshop" as FlowArea] : []), "parts" as FlowArea, "craft" as FlowArea, "calendar" as FlowArea, "habits" as FlowArea, "projects" as FlowArea, "access" as FlowArea, "self" as FlowArea, "howto" as FlowArea])];
 walkAreas.push("first-words" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK === "1") walkAreas.push("part-feedback" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS === "1") walkAreas.push("part-reminders" as FlowArea);
+if (process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1") walkAreas.push("part-tutor" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_GAMES === "1") walkAreas.push("part-games" as FlowArea);
 if (process.env.NEXT_PUBLIC_TEMPO_PART_CALM === "1") walkAreas.push("part-calm" as FlowArea);
 if (process.env.TEMPO_WALK_AREAS?.split(",").includes("screens")) walkAreas.push("screens" as FlowArea);
@@ -109,6 +113,7 @@ const pg = (tool: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, tool
 const service = crypto.randomUUID();
 const cronSecret = crypto.randomUUID();
 const env = {
+	NEXT_PUBLIC_TEMPO_AVATARS: process.env.NEXT_PUBLIC_TEMPO_AVATARS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_WELCOME: process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_EXPLAINERS: process.env.NEXT_PUBLIC_TEMPO_PART_EXPLAINERS ?? "0",
 	NEXT_PUBLIC_TEMPO_PART_GAMES: process.env.NEXT_PUBLIC_TEMPO_PART_GAMES ?? "0",
@@ -119,16 +124,20 @@ const env = {
 	PATH: process.env.PATH,
 	NEXT_PUBLIC_TEMPO_PART_CALM: process.env.NEXT_PUBLIC_TEMPO_PART_CALM,
 	NEXT_PUBLIC_TEMPO_PART_FOCUS: process.env.NEXT_PUBLIC_TEMPO_PART_FOCUS,
+	NEXT_PUBLIC_TEMPO_PART_WORKSHOP: process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP ?? "0",
+	NEXT_PUBLIC_TEMPO_PART_REMINDERS: process.env.NEXT_PUBLIC_TEMPO_PART_REMINDERS ?? "0",
 	HOME: root,
 	NEXT_TELEMETRY_DISABLED: "1",
 	TEMPO_SURFACE: "invite-beta",
 	BETA_ALLOWLIST_EMAILS: "local@example.invalid",
 	NEXT_PUBLIC_DATA_BACKEND: "insforge",
 	...(process.env.NEXT_PUBLIC_DOMAINS ? { NEXT_PUBLIC_DOMAINS: process.env.NEXT_PUBLIC_DOMAINS } : {}),
+	NEXT_PUBLIC_TEMPO_PART_FEEDBACK: process.env.NEXT_PUBLIC_TEMPO_PART_FEEDBACK,
 	NEXT_PUBLIC_INSFORGE_URL: `https://127.0.0.1:${ports.insforge}`,
 	NEXT_PUBLIC_INSFORGE_ANON_KEY: "local-test",
 	NEXT_PUBLIC_CONVEX_URL: `http://127.0.0.1:${ports.convex}`,
 	AI_PROVIDER: "fake",
+	...(process.env.NEXT_PUBLIC_TEMPO_CREW === "1" ? { NEXT_PUBLIC_TEMPO_CREW: "1" } : {}),
 	NODE_EXTRA_CA_CERTS: join(root, "local.crt"),
 };
 /** Which check failed, and where. Never the values: an assertion can hold saved text or a code. */
@@ -202,6 +211,15 @@ async function database() {
 // tests/e2e/flow-insforge.ts, which keeps its fixed ports for flow-local.sh. Auth is simulated. Every
 // read, write, grant, function and row rule runs in the disposable Postgres.
 const serviceFunctions = new Set([
+	"crew",
+	"crew_tick",
+	"executor_cleanup",
+	"crew_history",
+	"crew_limit",
+	"crew_search",
+	"crew_member",
+	"crew_journal",
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? ["flow_workshop", "workshop_read"] : []),
 	"room",
 	"connect_job",
 	"executor_cleanup",
@@ -218,11 +236,16 @@ const serviceFunctions = new Set([
 	"flow_quiet",
 	"chat_thread",
 	"chat_extras",
+	...(process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1" ? ["part_answers"] : []),
 	"source_store",
 	"source_context",
 	"source_vector_search",
 	"flow_proposal",
+	"part_feedback_op",
 	"flow_access",
+	"dashboard_access",
+	"dashboard_message",
+	"flow_reminders",
 	...walkAreas.map((area) => "flow_" + area),
 ]);
 const tables = new Set([...Object.keys(readable), "profiles", "account_gate", "life_domains"]);
@@ -257,6 +280,12 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 	});
 	const [config] = await db`show data_directory`;
 	assert.equal(config.data_directory, cluster + "/data");
+	// Direct chat steps run in this process, outside the local web server.
+	// Read the same notice receipt the browser created, including the account gate.
+	firstWordsStore.read = async (uid) => {
+		const [row] = await db`select public.first_words(${uid}::uuid, 'read', ${VERSION}) as receipt`;
+		return row.receipt;
+	};
 	const users = new Map<
 		string,
 		{ id: string; email: string; emailVerified: boolean }
@@ -307,10 +336,7 @@ async function fixture(cert: string, key: string, cluster: string, service: stri
 				([k, v]) =>
 					identifier(k) +
 					" => " +
-					// A handoff lookup has SQL NULL owner and seal, not a JSON payload.
-					(name === "session_retry" && v === null
-						? "NULL"
-						: bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
+					(v === null ? "NULL" : bind(v) + (typeof v === "object" ? "::text::jsonb" : "")),
 			);
 			sql =
 				"select to_json(public." +

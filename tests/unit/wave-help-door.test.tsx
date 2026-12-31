@@ -1,3 +1,4 @@
+import { fixtureScript } from "./fixture-script";
 import { afterAll, expect, test } from "bun:test";
 import { expect as check, type Page } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -272,7 +273,7 @@ ${flow}
     return route.fulfill({ json: { text: "Start here.", meta: { intensity: "think" }, proposals: [] } });
   });
   await page.goto("http://localhost:3313/" + name);
-  await page.addScriptTag({ type: "module", content: script });
+  await fixtureScript(page, script);
   return page;
 }
 

@@ -1,6 +1,9 @@
+import { MapKit } from "../parts/map/Door";
+import { Hold, MessagesDoor } from "../parts/messages/Door";
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useVoice } from "@/lib/guide/voice";
 import { TaskReview, useReviewHelp } from "./TaskReview";
 import { invalidPlan, planItems, replan, type ReviewRow } from "./task-review";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fail, type Proposal as CardData, uuid } from "@/lib/insforge/flow/contract";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
@@ -342,6 +345,7 @@ function FromBefore({
 }
 
 export function Capture() {
+  const [mapping, openMap] = useState(false);
   const { day, create, client, uid, cal, run, go, screen, mock } = useFlow();
   const drafts = useContext(Drafts);
   const [initial] = useState(() => drafts?.capture);
@@ -400,6 +404,14 @@ export function Capture() {
   const [reply, setReply] = useState<string>();
   const [help, setHelp] = useState<"typing" | "closed" | "send">("typing");
   const box = useRef<HTMLTextAreaElement>(null);
+  const mapBtn = useRef<HTMLButtonElement>(null);
+  const mapClosed = useRef(false);
+  const latest = useRef(text);
+  latest.current = text;
+  const heard = useRef("");
+  const [field, setField] = useState<HTMLTextAreaElement | null>(null);
+  const [StylePick, setStylePick] = useState<((props: { initial: Element }) => ReactNode) | null>(null);
+  const [styleFailed, setStyleFailed] = useState(false);
   const gate = useHelpGate();
   const worried = gate.read(text);
   const rowHelp = useReviewHelp(reviewing ? rows : [], worried ? undefined : text);
@@ -545,13 +557,47 @@ export function Capture() {
     if (!next) propose([]);
     setSorted(undefined);
   }
+  const holdBox = (node: HTMLTextAreaElement | null) => {
+    box.current = node;
+    setField((was) => (was === node ? was : node));
+  };
+  const voice = useVoice((words) => {
+    if (!words || words === heard.current) return;
+    heard.current = words;
+    edit([latest.current, words].filter(Boolean).join("\n"));
+  });
+  if (!voice.listening) heard.current = "";
+  useEffect(() => voice.stop, [voice.stop]);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_TEMPO_PART_STYLE !== "1") return;
+    let live = true;
+    void import("../parts/style/Selection")
+      .then((mod) => {
+        if (live) setStylePick(() => mod.default);
+      })
+      .catch(() => {
+        if (live) setStyleFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!mapping && mapClosed.current) mapBtn.current?.focus();
+    if (mapping) mapClosed.current = true;
+  }, [mapping]);
   const showHelp = worried && help !== "closed";
-  if (!reviewing)
-    return (
+  const tools = !showHelp && screen === "dump" && !mock;
+  const partsOn =
+    process.env.NEXT_PUBLIC_TEMPO_PART_MAP === "1" ||
+    process.env.NEXT_PUBLIC_TEMPO_PART_MESSAGES === "1" ||
+    process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1";
+  const dump = !reviewing ? (
       <div className="capture-layout">
         <div className="capture stack">
+          <div data-style-host="">
           <Area
-            ref={box}
+            ref={holdBox}
             label="What’s on your mind?"
             rows={cards.length || showHelp ? 5 : 12}
             placeholder="Everything. Any order. Fragments are fine."
@@ -560,12 +606,29 @@ export function Capture() {
             aria-describedby={tooLong ? "capture-long" : undefined}
             onChange={(e) => edit(e.target.value)}
           />
+          </div>
           {showHelp && (
             <Help hint={worried.hint} close={() => { gate.close(worried); setHelp("closed"); box.current?.focus(); }} typing={help === "typing"}>
               <p>Your text stays here. It was not sent to the AI.</p>
               {hold && <output>{holdSort}</output>}
             </Help>
           )}
+          {(tools || voice.listening) && partsOn && voice.canTalk && (
+            <Button
+              disabled={sorting}
+              onClick={() => {
+                void voice.talk();
+              }}
+            >
+              {voice.listening ? "Stop listening" : "Speak"}
+            </Button>
+          )}
+          {tools && partsOn && voice.error && <p role="alert">Voice is unavailable. You can still type.</p>}
+          {MapKit && tools &&
+            <Button ref={mapBtn} disabled={sorting} onClick={() => !stopForOpenCard() && openMap(true)}>Mind map and tools</Button>}
+          {tools && <MessagesDoor owner={uid} draft={text} edit={edit} locked={sorting} />}
+          {tools && StylePick && field && <StylePick initial={field} />}
+          {tools && styleFailed && <p role="alert">Style could not open. You can still write here.</p>}
           <div className="capture-actions">
             {screen === "dump" && (
               <Label>
@@ -672,7 +735,25 @@ export function Capture() {
           )}
         </div>
       </div>
-    );
+    ) : null;
+  if (!reviewing) {
+    if (MapKit && mapping && !mock && screen === "dump")
+      return (
+        <Hold fail={<>{dump}<p role="alert">The map could not open. You can still write here.</p></>}>
+          <Suspense
+            fallback={
+              <>
+                {dump}
+                <Loading>Opening your map…</Loading>
+              </>
+            }
+          >
+            <MapKit key={uid} draft={text} write={edit} close={() => openMap(false)} />
+          </Suspense>
+        </Hold>
+      );
+    return dump;
+  }
   return (
     <section>
       <h2>{planDay === day ? "Review for today" : `Review for ${longDate.format(new Date(planDay))}`}</h2>

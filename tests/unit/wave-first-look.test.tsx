@@ -1,6 +1,7 @@
 // What a new person sees at once: one sheet, a calendar that fills it, hours that can be read and are written one way,
 // no evening words in the morning, and a coach that asks for words only after Send. The whole Workspace, real Chrome.
 // TEMPO_FIRST_LOOK_PICTURES=<folder outside the repo> also saves Today, Calendar and Coach at 390 and 1280, light and dark.
+import { fixtureScript } from "./fixture-script";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -108,7 +109,7 @@ async function show(path: string, [width, height]: readonly [number, number], { 
   await page.route("**/art/*.svg", (route) => route.fulfill({ contentType: "image/svg+xml", body: read(join(flow, new URL(route.request().url()).pathname)) }));
   await page.goto("http://127.0.0.1/");
   await page.addStyleTag({ content: css + "@font-face{font-family:Newsreader;src:url(/fonts/newsreader/Newsreader-latin.woff2);font-weight:400 700}html{--font-newsreader:Newsreader}" });
-  await page.addScriptTag({ content: js, type: "module" });
+  await fixtureScript(page, js);
   await page.waitForFunction(() => (window as Win).start);
   await page.evaluate((o) => (window as Win).start(o), { path, ...options });
   await page.locator(".content > fieldset[aria-busy=false]").waitFor({ state: "attached" });

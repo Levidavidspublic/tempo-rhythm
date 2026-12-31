@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { CoachBubble, Pill } from "@tempo/ui/primitives";
 import { useConvexAuth, useQuery } from "convex/react";
 import Link from "next/link";
@@ -268,7 +269,7 @@ export function HistoryScreen() {
             htmlFor="history-search"
           >
             <span className="text-sm font-medium text-foreground">{t("hist.search")}</span>
-            <input
+            <WritingInput
               id="history-search"
               value={query}
               maxLength={200}

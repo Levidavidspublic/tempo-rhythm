@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
@@ -333,7 +334,7 @@ function CommandBody({
             <span className="tp-search__icon">
               <TpIcon name="search" size="sm" />
             </span>
-            <input
+            <WritingInput
               ref={inputRef}
               className="tp-input"
               id={inputId}

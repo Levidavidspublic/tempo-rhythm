@@ -1,3 +1,4 @@
+import { taskDay } from "../projects/board";
 import { minutesFromMs } from "../../components/tracking/focusBlockStats";
 import { buildTrackingDashboard } from "../trackingDashboard";
 import type { Tables, Row } from "../insforge/flow/contract";
@@ -40,7 +41,7 @@ export function collect(r: Inputs, day: string, cal: ReturnType<typeof calendar>
   const tasks = r.tasks.filter((t) => t.status !== "cancelled");
   const open = tasks.filter((t) => t.status !== "done");
   const due = (t: Row<"tasks">) => cal.dueDay(t);
-  const scheduled = (t: Row<"tasks">) => t.doOn || due(t);
+  const scheduled = (t: Row<"tasks">) => taskDay(t, day, cal).day;
   const item = (task: Row<"tasks">) => ({
     task,
     text: task.title,
@@ -92,7 +93,7 @@ export function collect(r: Inputs, day: string, cal: ReturnType<typeof calendar>
         (t) => launch(t.projectName) || launch(projects.find((n) => n._id === t.projectId)?.title)
       )
       .map(item),
-    energy: open.filter((t) => t.energy).map((t) => ({ text: t.title, detail: t.energy! })),
+    energy: open.filter((t) => t.energy).map((t) => ({ task: t, text: t.title, detail: t.energy! })),
     projects: projects.map((n) => ({ text: n.title })),
     goals: r.goals
       .filter((g) => g.status !== "archived")

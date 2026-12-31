@@ -1,0 +1,46 @@
+{
+  "name": "Idris",
+  "age": 50,
+  "character": "A clockmaker who takes care with details.",
+  "sample": "Choose a start time. Set a two-minute timer.",
+  "tone": "Be patient and exact.",
+  "rate": 0.89,
+  "voice": "bill_boerst",
+  "license": "CC0 • Kyutai Voice-Zero • https://huggingface.co/kyutai/tts-voices#voice-zero",
+  "palette": [
+    "#19294d",
+    "#bd7852",
+    "#b8ac9a",
+    "#39566d",
+    "#e4bc74"
+  ],
+  "pose": [
+    4,
+    0.91,
+    1.08,
+    0.94
+  ],
+  "idle": {
+    "breath": 1,
+    "tilt": 0.65,
+    "sway": -1.3
+  },
+  "art": {
+    "eyes": [
+      241,
+      234,
+      222,
+      101
+    ],
+    "lips": [
+      287,
+      343,
+      168,
+      96
+    ],
+    "target": [
+      611,
+      483
+    ]
+  }
+}

@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { ArtifactEditor } from "./ArtifactEditor";
+import { libraryOn } from "./Artifacts";
+import { useRef, useState } from "react";
 import { callFlow } from "../../lib/insforge/flow/operations";
 import type { Saved } from "../../lib/dashboards/definition";
 import { accessWords as w, words } from "../../lib/dashboards/words";
@@ -8,10 +10,23 @@ type Access = {
   agents: { id: string; name: string }[];
   grants: { id: string; agent: string; board: string; lastUsed: number | null }[];
 };
-export function DashboardAccess({ board, boards }: { board?: Saved; boards: Saved[] }) {
+type Props = { board?: Saved; boards: Saved[]; onSaved: (row: Saved) => void };
+
+export function DashboardAccess(props: Props) {
+  const { board } = props;
+  return (
+    <>
+      {libraryOn && board && <ArtifactEditor key={board.id} board={board} onSaved={props.onSaved} />}
+      <AgentAccess {...props} />
+    </>
+  );
+}
+
+function AgentAccess({ board, boards }: Props) {
+  const panel = useRef<HTMLDetailsElement>(null);
   const [access, set] = useState<Access>();
   const [choice, choose] = useState("");
-  const [busy, wait] = useState(false);
+  const [busy, wait] = useState<"access" | "issue" | "revoke">();
   const [notice, say] = useState("");
   const [uncopied, retry] = useState("");
   async function copy(value: string) {
@@ -25,7 +40,8 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
     }
   }
   async function request(op: "access" | "issue" | "revoke", input = {}) {
-    wait(true);
+    if (busy) return;
+    wait(op);
     say("");
     retry("");
     try {
@@ -34,25 +50,44 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
         op,
         input
       );
+      if (!panel.current) return;
+      if (op === "issue") panel.current.open = true;
+      else if (!panel.current.open) return;
       set({ agents, grants });
       if (token) await copy(token);
     } catch {
+      set(undefined);
       say(w.failed);
     } finally {
-      wait(false);
+      wait(undefined);
     }
   }
   const agents = Object.fromEntries(access?.agents.map((a) => [a.id, a.name]) ?? []);
   const agent = agents[choice] ? choice : access?.agents[0]?.id;
   return (
     <details
+      ref={panel}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.stopPropagation();
+        if (busy === "issue") return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
       onToggle={(e) => {
-        if (e.currentTarget.open) void request("access");
-        else retry("");
+        if (busy === "issue") {
+          e.currentTarget.open = true;
+        } else if (e.currentTarget.open) {
+          if (!access) void request("access");
+        } else {
+          retry("");
+          set(undefined);
+          say("");
+        }
       }}
     >
       <summary>{w.title}</summary>
-      <fieldset className="grid gap-3" disabled={busy}>
+      <fieldset className="grid gap-3" disabled={!!busy}>
         <p>{w.intro}</p>
         <a href="/.well-known/agent-card.json" target="_blank" rel="noreferrer">
           {w.card}
@@ -91,7 +126,7 @@ export function DashboardAccess({ board, boards }: { board?: Saved; boards: Save
             })}
           </>
         )}
-        <output>{notice}</output>
+        <output>{busy ? "Checking dashboard access…" : notice}</output>
         {uncopied && <Button onClick={() => copy(uncopied)}>{w.copy}</Button>}
         {notice === w.failed && <Button onClick={() => request("access")}>{words.retry}</Button>}
       </fieldset>

@@ -6,6 +6,7 @@
  * inline "add" row. Markup and classes come from docs/design/v3/screens/web/goals*.html and
  * project*.html; colour and type come from tempo.css.
  */
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   Component,
@@ -424,7 +425,7 @@ export function InlineAdd({
     <form className="gx-add" onSubmit={submit} data-component="InlineAdd">
       <label className="tp-field" htmlFor={id}>
         <span className="tp-label">{label}</span>
-        <input
+        <WritingInput
           ref={inputRef}
           id={id}
           className="tp-input"

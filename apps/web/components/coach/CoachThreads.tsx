@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
@@ -275,7 +276,7 @@ export function CoachThreads({
           </label>
           <div className="tp-search__box">
             <TpIcon name="search" size="sm" className="tp-search__icon" />
-            <input
+            <WritingInput
               id="coach-thread-search"
               className="tp-input"
               type="search"

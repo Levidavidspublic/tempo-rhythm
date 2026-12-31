@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import type { Ref } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -29,7 +30,7 @@ export function NameStep({
         <label className="tp-label" htmlFor="onboarding-name">
           <span>{t("set.onb.nameLabel")}</span> <span className="tp-label__opt">{t("set.onb.optional")}</span>
         </label>
-        <input
+        <WritingInput
           className="tp-input"
           id="onboarding-name"
           name="name"

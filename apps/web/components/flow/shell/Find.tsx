@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button, Empty, Field, Loading, Problem, type View } from "../ui";
-import { type Counts, DestinationList, type Entry, label, PlaceIcon, matchingPlaces } from "./Directory";
+import { type Counts, DestinationList, type Entry, label, PlaceIcon, matchingPlaces, useFindResults } from "./Directory";
 
 import { CheckSquare, FileText } from "lucide-react";
 import { searchItems } from "./search";
@@ -147,9 +147,10 @@ function Finder({
   const screens = matchingPlaces(list, term);
   const content = Array.isArray(items) ? items : [];
   const matches = term ? content.filter((item) => item.matches(term)) : content.slice(0, 3);
-  const results = matches.length > 0 && (
+  const { limit, more } = useFindResults(term, screens.length + matches.length);
+  const results = matches.length > 0 && limit > screens.length && (
     <CommandGroup heading={term ? "Tasks and pages" : "Recent"}>
-      {matches.map(({ screen, id, title }) => {
+      {matches.slice(0, limit - screens.length).map(({ screen, id, title }) => {
         const Icon = screen === "tasks" ? CheckSquare : FileText;
         return (
           <CommandItem key={screen + id} value={screen + id} onSelect={() => go(screen, id)}>
@@ -168,7 +169,7 @@ function Finder({
         <CommandList>
           {screens.length > 0 && (
             <CommandGroup heading="Screens">
-              {screens.map((key) => (
+              {screens.slice(0, limit).map((key) => (
                 <CommandItem key={key} value={key} onSelect={() => choose(key)}>
                   <PlaceIcon entry={key} />
                   {label(key)}
@@ -177,6 +178,7 @@ function Finder({
             </CommandGroup>
           )}
           {results}
+          {more}
         </CommandList>
       </Command>
       {!items ? (

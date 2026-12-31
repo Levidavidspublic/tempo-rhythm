@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { generateToken, hashToken, isTokenShaped, parseBearer } from "@/convex/lib/mcp/token";
 import { concern } from "../../ai/crisis";
-import { readBodyLimited } from "../read-body";
+import { readWords, takesWords } from "../help-door";
 import type { Input, Rpc } from "./connect";
 
 const id = z.uuid();
@@ -62,7 +62,7 @@ const response = (body: unknown, status: number, media: string) =>
     },
   });
 
-export async function agentLink(
+async function answerLink(
   req: Request,
   protocol: string,
   db: Rpc,
@@ -75,9 +75,12 @@ export async function agentLink(
   try {
     if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== media)
       return json({}, 415);
-    const raw = await readBodyLimited(req, 32768);
+    const raw = await readWords(req, 32768);
     if (!raw) return json({}, 400);
     const body: unknown = JSON.parse(raw);
+    const extra = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1"
+      ? await import("../../parts/ways/permissions") : null;
+    const operation = extra ? "ways_link" : "agent_link";
     if (protocol === "owner") {
       if (
         req.headers.get("x-tempo-session") !== "1" ||
@@ -87,13 +90,13 @@ export async function agentLink(
         return json({}, 403);
       const u = await identify();
       if (!u) return json({}, 403);
-      const a = ownerCommand.parse(body);
+      const a = extra ? extra.owner(body, ownerCommand) : ownerCommand.parse(body);
       if ("words" in a) {
         const risk = concern(a.words);
         if (risk === "clear" || (risk === "maybe" && !a.acknowledged)) return json({}, 422);
       }
       const token = a.op === "register" ? generateToken() : null;
-      const result = await db("agent_link", {
+      const result = await db(operation, {
         u,
         h: null,
         op: a.op,
@@ -107,7 +110,7 @@ export async function agentLink(
     if (!token || !isTokenShaped(token) || req.headers.has("cookie") || req.headers.has("origin"))
       return json({}, 401);
     const h = await digest(token);
-    const run = (op: string, a: Input = {}) => db("agent_link", { u: null, h, op, a });
+    const run = (op: string, a: Input = {}) => db(operation, { u: null, h, op, a });
     const auth = await run("auth");
     if (auth.status) return json({}, Number(auth.status));
     const rpc = a2a ? null : envelope.parse(body);
@@ -130,12 +133,14 @@ export async function agentLink(
       });
     }
     if (rpc?.method === "ping") return respond({});
+    const available: Record<string, readonly [string, z.ZodType<Input>]> = extra
+      ? { ...tools, ...extra.pageTools } : tools;
     const allowed = (name: string) =>
-      !["read", "propose", "change"].includes(name) ||
+      (!["read", "propose", "change"].includes(name) && !(extra && Object.hasOwn(extra.pageTools, name))) ||
       (Array.isArray(auth.rights) && auth.rights.includes(name));
     if (rpc?.method === "tools/list")
       return respond({
-        tools: Object.entries(tools)
+        tools: Object.entries(available)
           .filter(([name]) => allowed(name))
           .map(([name, [description, schema]]) => ({
             name,
@@ -147,16 +152,22 @@ export async function agentLink(
     const { op, ...args } = a2a
       ? message.parse(body).message.parts[0].data
       : { op: rpc?.params?.name };
-    if (typeof op !== "string" || !Object.hasOwn(tools, op))
+    if (typeof op !== "string" || !Object.hasOwn(available, op))
       return a2a ? json({}, 400) : error(-32602);
     if (!allowed(op)) return a2a ? json({}, 403) : error(-32602, 403);
     const toolError = (text: string) =>
       respond({ isError: true, content: [{ type: "text", text }] });
-    const parsed = tools[op as keyof typeof tools][1].safeParse(
+    const parsed = available[op][1].safeParse(
       a2a ? args : (rpc?.params?.arguments ?? {})
     );
     if (!parsed.success)
       return a2a ? json({}, 400) : toolError("Check the tool arguments against its input schema.");
+    if (extra) {
+      const text = [parsed.data.title, parsed.data.body, parsed.data.words]
+        .filter((v): v is string => typeof v === "string").join("\n");
+      const answer = text && extra.localAnswer(text);
+      if (answer) return a2a ? json({ message: answer }, 422) : toolError(answer);
+    }
     let result: Input;
     try {
       result = await run(op, parsed.data);
@@ -188,3 +199,4 @@ export async function agentLink(
     return json({}, e instanceof SyntaxError || e instanceof z.ZodError ? 400 : 503);
   }
 }
+export const agentLink = takesWords(answerLink);

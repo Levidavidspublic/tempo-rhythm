@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
@@ -130,7 +131,7 @@ export function ProfileForm() {
             <label className="tp-label" htmlFor="profile-name">
               {t("set.profile.name")}
             </label>
-            <input
+            <WritingInput
               className="tp-input"
               id="profile-name"
               name="name"
@@ -158,7 +159,7 @@ export function ProfileForm() {
             <label className="tp-label" htmlFor="profile-email">
               {t("set.profile.email")}
             </label>
-            <input
+            <WritingInput
               className="tp-input"
               id="profile-email"
               name="email"

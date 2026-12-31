@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -124,7 +125,7 @@ export function NotesList() {
           <label className="tp-label" htmlFor="nt-new-title">
             {t("notes.newTitle")}
           </label>
-          <input
+          <WritingInput
             id="nt-new-title"
             className="tp-input"
             dir="auto"
@@ -178,7 +179,7 @@ export function NotesList() {
             <span className="tp-search__icon">
               <TpIcon name="search" size="sm" />
             </span>
-            <input
+            <WritingInput
               id="nt-search"
               type="search"
               className="tp-input"
