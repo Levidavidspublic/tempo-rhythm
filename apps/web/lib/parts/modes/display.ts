@@ -30,6 +30,7 @@ const views = {
   preferences: show("settings"), aiKeys: show("settings"), integrations: show("settings"),
   privacy: show("settings"), founder: show("write"), billing: show("settings"), trial: show("settings"),
   approvals: show("list"),
+  lifeRooms: show("list"), addons: show("list"), style: show("write"), play: show("practice"), local: show("conversation"),
 } satisfies Record<Screen, Record<Mode, string>>;
 
 // Match the optional destinations in the running build.

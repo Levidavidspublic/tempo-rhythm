@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { Drafts } from "@/components/flow/Pages";
 import { Area, Button, Field, To, useFlow } from "@/components/flow/ui";
+import { useFindResults } from "../../flow/shell/Directory";
 import { reason } from "@/lib/insforge/flow/contract";
 import {
   groups,
@@ -337,6 +338,7 @@ export function Desk({ store = request }: { store?: Store }) {
     );
   }
   const results = !!searched && !keeping && searched === query.trim();
+  const { limit, more } = useFindResults(results ? searched : "", data?.items.length ?? 0);
   return (
     <section className="find-desk" aria-label="Find everything">
       <output dir="auto">
@@ -462,8 +464,8 @@ export function Desk({ store = request }: { store?: Store }) {
                 )
               ) : results ? (
                 data.items.length ? (
-                  groups.map((kind) => {
-                    const list = data.items.filter((item) => item.kind === kind);
+                  <>{groups.map((kind) => {
+                    const list = data.items.slice(0, limit).filter((item) => item.kind === kind);
                     return list.length ? (
                       <section key={kind}>
                         <h2>{kind}</h2>
@@ -477,7 +479,7 @@ export function Desk({ store = request }: { store?: Store }) {
                         })}
                       </section>
                     ) : null;
-                  })
+                  })}{more}</>
                 ) : (
                   <div>
                     <p>Try a shorter word or a different spelling.</p>
