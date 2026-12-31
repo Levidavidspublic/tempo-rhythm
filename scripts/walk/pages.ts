@@ -1537,3 +1537,73 @@ steps.push({
 		expect(await rows`select id from edit_versions where item=${note.id}`).toHaveLength(0);
 	},
 });
+
+steps.push({
+	name: "unsaved words follow a page into Private on another device",
+	async run({ page, signedInTab, user, rows, flow, button, signBackIn }) {
+		const desktop = await signedInTab();
+		const notice = page.getByText("This page is now in Private. This device has unsaved words for it.");
+		const open = async () => {
+			await flow("tracking");
+			await button("Private pages and log").click();
+			await expect(button("New private page")).toBeEnabled();
+		};
+		const changeAccount = async (other: boolean) => {
+			page.once("dialog", d => d.accept());
+			await page.locator("header .exit").click();
+			await page.waitForURL(/\/sign-in/);
+			await signBackIn(other);
+		};
+		const visible = () => page.evaluate(() => [document.body.innerText,
+			...Array.from(document.querySelectorAll("textarea,input"), field => (field as HTMLInputElement).value)].join("\n"));
+		try {
+			for (const action of ["Add to page", "Discard draft"]) {
+				const title = "Bluebird " + action;
+				const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
+					values(${user.id},${title},'Saved stanza',1,1) returning id`;
+				const words = "Pencil stanza " + action;
+				await flow("notes/" + id);
+				await page.getByText("Markdown source", { exact: true }).click();
+				if (action === "Discard draft") await page.context().setOffline(true);
+				await page.getByLabel("Edit the whole page").fill(words);
+				await expect(page.locator("[data-page-draft]")).toBeVisible();
+				await desktop.goto(new URL("/tracking", page.url()).href);
+				await desktop.getByRole("button", { name: "Private pages and log" }).click();
+				await desktop.getByText("Make a saved page or journal entry private").click();
+				await desktop.getByRole("button", { name: "Show saved pages" }).click();
+				await desktop.getByRole("button", { name: "Make private · " + title, exact: true }).click();
+				await expect(desktop.getByText("Moved to Private.")).toBeVisible();
+				if (action === "Discard draft") await page.context().setOffline(false);
+				else await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+				await expect(notice).toBeVisible();
+				expect(await visible()).not.toMatch(/Pencil stanza|Saved stanza/);
+				page.once("dialog", d => d.accept());
+				await page.reload();
+				await expect(notice).toBeVisible();
+				expect(await visible()).not.toMatch(/Pencil stanza|Saved stanza/);
+				if (action === "Add to page") {
+					await changeAccount(true);
+					await open();
+					expect(await visible()).not.toMatch(/Pencil stanza|Saved stanza/);
+					await button("Cover").click();
+					await changeAccount(false);
+				}
+				await open();
+				await expect(page.getByLabel("Unsaved words")).toHaveValue(new RegExp(words));
+				await button("Copy draft").click();
+				await expect(page.getByText(/Copied|Text selected/)).toBeVisible();
+				const saved = async () => (await rows`select body from private_pages.entries where owner_id=${user.id} and id=${id}`)[0].body;
+				expect(await saved()).toBe("Saved stanza");
+				await button(action).click();
+				if (action === "Discard draft") await button("Yes, discard").click();
+				await expect(page.getByLabel("Unsaved words")).toHaveCount(0);
+				expect(await saved()).toBe(action === "Discard draft" ? "Saved stanza" : "Saved stanza\n\n" + title + "\n\n" + words);
+				expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(words);
+				await button("Cover").click();
+			}
+		} finally {
+			await page.context().setOffline(false);
+			await desktop.context().close();
+		}
+	},
+});

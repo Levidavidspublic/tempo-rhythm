@@ -52,6 +52,15 @@ describe.serial("Private pages on a disposable Unix socket", () => {
   afterAll(() => {
     if (running) run("pg_ctl","-D",home+"/db","-m","fast","-w","stop");
   });
+  test("draft status distinguishes moved, removed and unavailable pages by owner", () => {
+    expect(call("draft", { id })).toMatchObject({ moved: id, removed: false });
+    expect(call("draft", { id }, other)).toMatchObject({ moved: null, removed: false });
+    const key = crypto.randomUUID();
+    sql(`insert into notes(id,user_id,title,body,created_at,updated_at,deleted_at)
+      values('${key}','${owner}','Rain','Cloud',1,1,2)`);
+    expect(call("draft", { id: key }).removed).toBe(true);
+    expect(call("draft", { id: key }, other).removed).toBe(false);
+  });
   test("no direct client table or RPC access", () => {
     for (const role of ["anon","authenticated"]) {
       expect(sql(`select has_schema_privilege('${role}','private_pages','usage')
@@ -67,7 +76,7 @@ describe.serial("Private pages on a disposable Unix socket", () => {
     expect(call("coach",{id:other,rev:1}).entry.body).toBe(entry.body);
   });
   test("Find only receives the class note", () => {
-    const notes = JSON.parse(sql("select json_agg(n) from notes n"));
+    const notes = JSON.parse(sql("select json_agg(n) from notes n where deleted_at is null"));
     expect(searchItems({notes,tasks:[]}).map(i=>i.title)).toEqual(["Class"]);
   });
   for (const [place, relation] of Object.entries({
@@ -126,4 +135,17 @@ describe.serial("Private pages on a disposable Unix socket", () => {
   test("rollback removes access without dropping content", () => {
     expect(sql("begin; drop function flow_private(uuid,text,jsonb); select count(*) from private_pages.entries; rollback")).toBe("1");
   });
+});
+
+test("device drafts match page ids and earlier dated drafts", async () => {
+  const { draftTarget } = await import("../../apps/web/components/flow/Pages");
+  expect(draftTarget("page:" + id, {})).toEqual({ id });
+  for (const period of ["daily", "weekly"]) {
+    const scope = period + ":2026-02-01";
+    expect(draftTarget(scope, {})).toEqual({ period: scope });
+    expect(draftTarget(scope, { pageId: id })).toEqual({ id });
+    expect(draftTarget(scope + ":" + id, {})).toEqual({ id });
+    expect(draftTarget(scope, { fresh: true })).toBeUndefined();
+  }
+  expect(draftTarget("form:task:" + id, {})).toBeUndefined();
 });
