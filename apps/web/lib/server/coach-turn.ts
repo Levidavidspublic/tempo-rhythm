@@ -141,8 +141,9 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
+  const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
   const saved = await deps.db("chat_thread", { u, op: "begin", a: {
-    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
+    id: a.chatId, user: text, title: chatTitleFrom(text), turn, ...(accounts && { receipts: true }),
   } }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
@@ -174,11 +175,14 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   async function answer(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
-      if (name === "chat_thread" && args.op === "save") {
+      const extras = accounts && name === "part_answers";
+      if ((name === "chat_thread" || extras) && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
-        if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS !== "1") progress?.(String(data.assistant));
-        return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
+        if (!accounts) progress?.(String(data.assistant));
+        return deps.db("chat_thread", { u, op: "finish", a: {
+          ...data, id: chatId, turn, ...(accounts && { receipts: true }), ...(extras && { extras: true }),
+        } });
       }
       // New chats have no prior history to open, but already have a searchable question.
       if (name === "source_context")

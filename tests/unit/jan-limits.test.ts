@@ -306,3 +306,25 @@ test("account progress agrees with the completed turn", async () => {
   expect(result.text).toBe("Pack fruit. Bring a blanket.");
   expect(frames.every(frame => !frame.preview || frame.preview === result.text)).toBe(true);
 });
+
+test("repeating a completed turn returns the saved receipt without another reservation", async () => {
+  const { db, env, ledger, events, fetch } = setup();
+  let stored: Input | undefined;
+  const deps = { env, ledger, provider: { env, fetch, sleep: async () => {} },
+    db: (async (name, args) => {
+      if (name !== "chat_thread") return db(name, args);
+      const data = args.a as Input;
+      if (args.op === "finish") stored = data;
+      return { id: other, question: turn, answer: stored?.assistant,
+        meta: data.receipts && { receipt: (stored?.answer_source as Input)?.receipt } };
+    }) satisfies Rpc };
+  const first = await coachRoute(coachRequest(), deps, async () => owner);
+  const result = JSON.parse((await first.text()).trim().split("\n").at(-1)!).result;
+  expect(result.saved).toBe(true);
+  expect(result.meta.receipt).toEqual({ account: "Tempo", model: builtin, calls: 1,
+    tokensIn: 10, tokensOut: 3, costUsd: 0.0000038 });
+  events.length = 0;
+  const repeat = await coachRoute(coachRequest(), deps, async () => owner);
+  expect((await repeat.json()).meta.receipt).toEqual(result.meta.receipt);
+  expect(events).toEqual([]);
+});

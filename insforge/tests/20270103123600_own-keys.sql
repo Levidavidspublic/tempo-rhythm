@@ -36,4 +36,37 @@ begin
   assert public.ai_budget('reserve_own',a || '{"provider":"practice","model":"text"}')->>'ok'='true';
   assert (select count(*) from public.ai_holds where user_id=u and closed_at is null)=1;
 end $$;
+
+do $$
+declare
+  u uuid:='00000000-0000-4000-8000-000000000001';
+  v uuid:='00000000-0000-4000-8000-000000000002';
+  a jsonb:=jsonb_build_object('turn',gen_random_uuid(),'receipts',true,'user','Picnic','title','Park');
+  source jsonb:='{"receipt":{"account":"Tempo","model":"practice","tokensIn":10,"tokensOut":4,"costUsd":0.001,"calls":1}}';
+  personal jsonb:='{"receipt":{"account":"Work","model":"other","tokensIn":null,"tokensOut":null,"costUsd":null,"calls":1}}';
+  row1 jsonb;
+  cid uuid;
+  mid uuid;
+begin
+  assert not has_function_privilege('anon','public.chat_thread(uuid,text,jsonb)','execute');
+  assert not has_function_privilege('authenticated','public.answer_settings(uuid,text,jsonb)','execute');
+  cid:=(public.chat_thread(u,'begin',a)->>'id')::uuid;
+  a:=a || jsonb_build_object('id',cid,'assistant','Fruit','model','practice','byok',false,'intensity','fast');
+  row1:=public.chat_thread(u,'finish',a || jsonb_build_object('answer_source',source,'extras',true,'sources','[]'::jsonb));
+  mid:=(row1->>'answerId')::uuid;
+  assert mid is not null and row1#>'{meta,receipt}'=source->'receipt';
+  assert (select sources='[]'::jsonb and answer_source=source from public.messages where id=mid);
+  row1:=public.chat_thread(u,'finish',a || jsonb_build_object('answer_source',personal,'assistant','Other','extras',true));
+  assert row1->>'replayed'='true' and row1->>'answer'='Fruit' and row1#>'{meta,receipt}'=source->'receipt';
+  assert public.chat_thread(u,'begin',a)#>'{meta,receipt}'=source->'receipt';
+  assert public.chat_thread(u,'begin',a-'receipts')#>'{meta,receipt}' is null;
+  assert public.chat_thread(v,'begin',a)->>'id' is null;
+  assert public.answer_settings(u,'history',a)->'sources'=jsonb_build_object(mid,source);
+  assert public.answer_settings(v,'history',a)->'sources'='{}'::jsonb;
+  row1:=public.part_answers(u,'save',a || jsonb_build_object('byok',true,'answer_source',personal,'assistant','Tea'));
+  assert public.answer_settings(u,'history',a)->'sources'->(row1->>'answerId')=personal;
+  perform public.chat_thread(u,'save',a || '{"assistant":"Water"}');
+  assert (select answer_source is null from public.messages where user_id=u and conversation_id=cid and content='Water');
+  assert (select count(*) from public.messages where user_id=u and coach_turn=(a->>'turn')::uuid)=2;
+end $$;
 rollback;

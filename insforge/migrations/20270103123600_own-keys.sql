@@ -57,3 +57,54 @@ begin
   return result;
 end $$;
 revoke execute on function public.ai_budget(text,jsonb) from public,anon,authenticated;
+
+-- Use the same transaction-local stamp as answer_write for inline saves.
+alter function public.chat_thread(uuid,text,jsonb) rename to chat_before_receipts;
+create function public.chat_thread(u uuid,op text,a jsonb) returns jsonb
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare
+  previous text;
+  result jsonb;
+  saved public.messages;
+  inline boolean:=op in ('save','finish') and jsonb_typeof(a->'answer_source'->'receipt')='object';
+begin
+  if inline then
+    previous:=current_setting('tempo.answer_source',true);
+    perform set_config('tempo.answer_source',(a->'answer_source')::text,true);
+  end if;
+  result:=public.chat_before_receipts(u,op,a);
+  if inline then perform set_config('tempo.answer_source',coalesce(previous,''),true); end if;
+  if op in ('begin','finish') and result->>'answer' is not null and (inline or a->>'receipts'='true') then
+    select * into strict saved from public.messages where user_id=u and role='assistant'
+      and conversation_id=(result->>'id')::uuid and coach_turn=(a->>'turn')::uuid and deleted_at is null;
+    if saved.answer_source ? 'receipt' then
+      result:=jsonb_set(result,'{meta,receipt}',saved.answer_source->'receipt');
+    end if;
+    if op='finish' and result->>'replayed'='false' and a->>'extras'='true' then
+      update public.messages set sources=a->'sources',artifact=a->'artifact'
+        where id=saved.id and user_id=u;
+      result:=result || jsonb_build_object('answerId',saved.id);
+    end if;
+  end if;
+  return result;
+end $$;
+revoke execute on function public.chat_thread(uuid,text,jsonb) from public,anon,authenticated;
+
+-- Preserve the personal provider map and add built-in receipts to the source map.
+alter function public.answer_settings(uuid,text,jsonb) rename to settings_before_receipts;
+create function public.answer_settings(u uuid,op text,a jsonb) returns jsonb
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare
+  result jsonb:=public.settings_before_receipts(u,op,a);
+  extra jsonb;
+begin
+  if op='history' then
+    select jsonb_object_agg(m.id,m.answer_source) into extra from
+      (select id,answer_source from public.messages where user_id=u and conversation_id=(a->>'id')::uuid
+       and deleted_at is null and role='assistant' and not byok and answer_source ? 'receipt'
+       order by created_at desc,id desc limit 200) m;
+    if extra is not null then result:=jsonb_set(result,'{sources}',(result->'sources') || extra); end if;
+  end if;
+  return result;
+end $$;
+revoke execute on function public.answer_settings(uuid,text,jsonb) from public,anon,authenticated;
