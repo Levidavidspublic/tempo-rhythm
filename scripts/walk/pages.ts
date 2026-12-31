@@ -1540,8 +1540,11 @@ steps.push({
 
 steps.push({
 	name: "unsaved words follow a page into Private on another device",
-	async run({ page, signedInTab, user, rows, flow, button, signBackIn }) {
+	async run({ page, signedInTab, user, other, width, rows, flow, button, signBackIn }) {
 		const desktop = await signedInTab();
+		const original = "Saved stanza " + width;
+		const pencil = "Pencil stanza " + width;
+		let firstVisit = false;
 		const notice = page.getByText("This page is now in Private. This device has unsaved words for it.");
 		const open = async () => {
 			await flow("tracking");
@@ -1549,10 +1552,17 @@ steps.push({
 			await expect(button("New private page")).toBeEnabled();
 		};
 		const changeAccount = async (other: boolean) => {
-			page.once("dialog", d => d.accept());
+			if (other) page.once("dialog", d => d.accept());
 			await page.locator("header .exit").click();
 			await page.waitForURL(/\/sign-in/);
 			await signBackIn(other);
+			const name = page.locator(".tf input[name=name]");
+			if (other && await name.isVisible()) {
+				firstVisit = true;
+				await name.fill("Walk");
+				await button("Start my day").click();
+				await page.locator("[data-screen=today] .content > fieldset").waitFor();
+			}
 		};
 		const visible = () => page.evaluate(() => [document.body.innerText,
 			...Array.from(document.querySelectorAll("textarea,input"), field => (field as HTMLInputElement).value)].join("\n"));
@@ -1560,8 +1570,8 @@ steps.push({
 			for (const action of ["Add to page", "Discard draft"]) {
 				const title = "Bluebird " + action;
 				const [{ id }] = await rows`insert into notes(user_id,title,body,created_at,updated_at)
-					values(${user.id},${title},'Saved stanza',1,1) returning id`;
-				const words = "Pencil stanza " + action;
+					values(${user.id},${title},${original},1,1) returning id`;
+				const words = pencil + " " + action;
 				await flow("notes/" + id);
 				await page.getByText("Markdown source", { exact: true }).click();
 				if (action === "Discard draft") await page.context().setOffline(true);
@@ -1576,15 +1586,15 @@ steps.push({
 				if (action === "Discard draft") await page.context().setOffline(false);
 				else await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 				await expect(notice).toBeVisible();
-				expect(await visible()).not.toMatch(/Pencil stanza|Saved stanza/);
+				expect(await visible()).not.toMatch(new RegExp(pencil + "|" + original));
 				page.once("dialog", d => d.accept());
 				await page.reload();
 				await expect(notice).toBeVisible();
-				expect(await visible()).not.toMatch(/Pencil stanza|Saved stanza/);
+				expect(await visible()).not.toMatch(new RegExp(pencil + "|" + original));
 				if (action === "Add to page") {
 					await changeAccount(true);
 					await open();
-					expect(await visible()).not.toMatch(/Pencil stanza|Saved stanza/);
+					expect(await visible()).not.toMatch(new RegExp(pencil + "|" + original));
 					await button("Cover").click();
 					await changeAccount(false);
 				}
@@ -1593,17 +1603,19 @@ steps.push({
 				await button("Copy draft").click();
 				await expect(page.getByText(/Copied|Text selected/)).toBeVisible();
 				const saved = async () => (await rows`select body from private_pages.entries where owner_id=${user.id} and id=${id}`)[0].body;
-				expect(await saved()).toBe("Saved stanza");
+				expect(await saved()).toBe(original);
 				await button(action).click();
 				if (action === "Discard draft") await button("Yes, discard").click();
 				await expect(page.getByLabel("Unsaved words")).toHaveCount(0);
-				expect(await saved()).toBe(action === "Discard draft" ? "Saved stanza" : "Saved stanza\n\n" + title + "\n\n" + words);
+				expect(await saved()).toBe(action === "Discard draft" ? original : original + "\n\n" + title + "\n\n" + words);
 				expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(words);
 				await button("Cover").click();
 			}
 		} finally {
 			await page.context().setOffline(false);
 			await desktop.context().close();
+			// The other width begins with that tester’s first visit.
+			if (firstVisit) await rows`update profiles set onboarded_at = null where user_id = ${other.id}`;
 		}
 	},
 });
