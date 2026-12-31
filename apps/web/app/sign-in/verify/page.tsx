@@ -3,9 +3,8 @@
 import styles from "@/components/auth/entry-display.module.css";
 
 import Link from "next/link";
-import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
+import { AccessLoading, SignInCard } from "@/components/auth/AccessSheet";
 import { CodeField } from "@/components/auth/CodeField";
-import { Button } from "@/components/ui/button";
 import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, Suspense, useState } from "react";
 import {
@@ -46,14 +45,14 @@ function VerifyCode() {
 
   if (!challenge) {
     return (
-      <AccessSheet
+      <SignInCard
         title="Request a new code"
         guidance="Enter your email on the sign-in page to start again."
       >
-        <Button size="touch" asChild>
-          <Link href={signInHref}>Back to sign in</Link>
-        </Button>
-      </AccessSheet>
+        <Link className="tp-btn tp-btn--primary tp-btn--block" href={signInHref}>
+          Back to sign in
+        </Link>
+      </SignInCard>
     );
   }
 
@@ -85,14 +84,14 @@ function VerifyCode() {
   }
 
   return (
-    <AccessSheet
+    <SignInCard
       title="Enter your sign-in code"
-      guidance="Check your email. Type or paste the six-digit code here."
+      guidance="Check your email for a six-digit code."
     >
       {requestedAgain && (
-        <output>Another code was requested. Check your inbox and spam folder.</output>
+        <output className="tp-auth-card__lede">Another code was requested. Check your inbox and spam folder.</output>
       )}
-      <form className="grid gap-4" onSubmit={verify}>
+      <form className="tp-form" onSubmit={verify}>
         <CodeField
           code={code}
           setCode={(digits) => {
@@ -104,34 +103,32 @@ function VerifyCode() {
           onIncomplete={() => setError("Enter all six digits from your email.")}
         />
         {error && (
-          <p id="otp-error" role="alert">
+          <p className="tp-notice" data-tone="danger" id="otp-error" role="alert">
             <SignInErrorMessage message={error} />
           </p>
         )}
-        <Button size="touch" type="submit" disabled={pending !== null}>
+        <button className="tp-btn tp-btn--primary tp-btn--block" type="submit" disabled={pending !== null}>
           {pending === "verify" ? "Checking code…" : "Verify code"}
-        </Button>
-        <Button
-          size="touch"
-          variant="outline"
+        </button>
+        <button
+          className="tp-btn tp-btn--secondary tp-btn--block"
           type="button"
           disabled={pending !== null}
           onClick={resend}
         >
           {pending === "resend" ? "Requesting code…" : "Request a new code"}
-        </Button>
+        </button>
       </form>
-      <Button
+      <p className="tp-auth-card__foot"><button
         type="button"
-        variant="link"
-        size="touch"
+        className="min-h-11 font-semibold text-foreground underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={pending === "verify"}
         onClick={() => {
           if (clearPendingInsforgeOtp()) router.push(signInHref);
         }}
       >
         Use a different email
-      </Button>
-    </AccessSheet>
+      </button></p>
+    </SignInCard>
   );
 }

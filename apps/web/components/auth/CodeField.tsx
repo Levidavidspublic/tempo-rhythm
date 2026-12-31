@@ -1,6 +1,3 @@
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-
 // A native maxLength clips the clipboard before spaces can be removed.
 export function codeDigits(value: string) {
   return value.replace(/\D/g, "").slice(0, 6);
@@ -22,9 +19,12 @@ export function CodeField({
   onIncomplete: () => void;
 }) {
   return (
-    <div className="grid gap-2">
-      <Label htmlFor="otp-code">Sign-in code</Label>
-      <Input
+    <div className="tp-field">
+      <label className="tp-label" htmlFor="otp-code">
+        Sign-in code
+      </label>
+      <input
+        className="tp-input"
         id="otp-code"
         type="text"
         inputMode="numeric"

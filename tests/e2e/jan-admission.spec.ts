@@ -225,13 +225,13 @@ async function admission(
 				signup ? "Create your account" : "Sign in",
 				signup
 					? "We’ll email you a six-digit code. Someone reviews each new account before it opens."
-					: "We’ll email you a six-digit code. No password needed.",
+					: "No password. Request a six-digit code to continue.",
 			);
 			await submit(page, "Email", email, "Request sign-in code");
 			await screen(
 				page,
 				"Enter your sign-in code",
-				"Check your email. Type or paste the six-digit code here.",
+				"Check your email for a six-digit code.",
 			);
 			expect(code).toHaveLength(6);
 			await submit(page, "Sign-in code", code, "Verify code");
@@ -411,7 +411,7 @@ for (const width of [390, 1280]) {
 			await screen(
 				page,
 				"Sign in",
-				"We’ll email you a six-digit code. No password needed.",
+				"No password. Request a six-digit code to continue.",
 			);
 		});
 
@@ -469,7 +469,7 @@ for (const width of [390, 1280]) {
 			await screen(
 				other,
 				"Sign in",
-				"We’ll email you a six-digit code. No password needed.",
+				"No password. Request a six-digit code to continue.",
 			);
 			await closed(other);
 			await screen(page, "Check your sign-in", "We couldn’t verify access.");

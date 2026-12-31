@@ -9,7 +9,8 @@ import { requestInsforgeOtp, verifyInsforgeOtp } from "@/app/sign-in/insforge-ac
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AccessSheet } from "./AccessSheet";
+import { TpIcon } from "@/components/tempo/TpIcon";
+import { AccessSheet, SignInCard } from "./AccessSheet";
 import { AgentSignIn } from "./AgentSignIn";
 import { DATA_BACKEND } from "@/lib/backend-flag";
 import { useBetaAccess } from "@/lib/insforge/beta-entry";
@@ -313,41 +314,96 @@ function EmailSignInForm({
     );
   }
 
+  const emailField = {
+    id: fieldId,
+    type: "email",
+    inputMode: "email",
+    dir: "ltr",
+    spellCheck: false,
+    value: email,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      setEmail(event.currentTarget.value);
+      if (event.currentTarget.validity.valid) setInvalid(false);
+    },
+    onInvalid: (event: React.FormEvent<HTMLInputElement>) => {
+      event.preventDefault();
+      setInvalid(true);
+      event.currentTarget.focus();
+    },
+    "aria-invalid": invalid || undefined,
+    placeholder: "you@example.com",
+    required: true,
+    disabled: busy,
+    autoComplete: "email",
+    "aria-describedby": invalid || error ? `${fieldId}-error` : undefined,
+  } as const;
+  const problem = invalid ? (
+    "Enter an email address like name@example.com."
+  ) : (
+    <SignInErrorMessage message={error} />
+  );
+
+  // The sign-in page reads and looks as on the live site. Its rules are the same as in the sheet below.
+  if (page && !isSignUp) {
+    return (
+      <SignInCard
+        title={title}
+        guidance={
+          otp
+            ? "No password. Request a six-digit code to continue."
+            : "No password. We'll email you a link that signs you in."
+        }
+      >
+        <form className="tp-form" onSubmit={handleSubmit}>
+          <div className="tp-field">
+            <label className="tp-label" htmlFor={fieldId}>
+              Email
+            </label>
+            <input className="tp-input" {...emailField} />
+            {(invalid || error) && (
+              <p className="tp-notice" data-tone="danger" id={`${fieldId}-error`} role="alert">
+                {problem}
+              </p>
+            )}
+          </div>
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--block" disabled={busy}>
+            <TpIcon name="mail" size="sm" />
+            <span>{isLoading ? pendingLabel : submitLabel}</span>
+          </button>
+        </form>
+        <p className="tp-auth-card__foot">
+          No account yet?{" "}
+          <Link
+            href={otherHref("/sign-up")}
+            className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-2"
+          >
+            {switchLabel}
+          </Link>
+        </p>
+        {children}
+        {beta && (
+          <button
+            type="button"
+            className="tp-btn tp-btn--ghost tp-btn--block"
+            disabled={busy}
+            onClick={() => setAgent(true)}
+          >
+            Sign in as an agent
+          </button>
+        )}
+      </SignInCard>
+    );
+  }
+
   const fields = (
     <>
       <form className="grid gap-4" onSubmit={handleSubmit}>
         <div className="grid gap-2">
           <Label htmlFor={fieldId}>Email</Label>
-          <Input
-            id={fieldId}
-            type="email"
-            inputMode="email"
-            dir="ltr"
-            spellCheck={false}
-            value={email}
-            onChange={(event) => {
-              setEmail(event.currentTarget.value);
-              if (event.currentTarget.validity.valid) setInvalid(false);
-            }}
-            onInvalid={(event) => {
-              event.preventDefault();
-              setInvalid(true);
-              event.currentTarget.focus();
-            }}
-            aria-invalid={invalid || undefined}
-            placeholder="you@example.com"
-            required
-            disabled={busy}
-            autoComplete="email"
-            aria-describedby={invalid || error ? `${fieldId}-error` : undefined}
-          />
+          <Input {...emailField} />
           {(invalid || error) && (
             <p id={`${fieldId}-error`} role="alert">
-              {invalid ? (
-                "Enter an email address like name@example.com."
-              ) : (
-                <SignInErrorMessage message={error} />
-              )}
+              {problem}
             </p>
           )}
         </div>
@@ -359,7 +415,7 @@ function EmailSignInForm({
         {isSignUp ? "Have an account? " : "No account yet? "}
         {page ? (
           <Button variant="link" size="touch" asChild>
-            <Link href={otherHref(isSignUp ? "/sign-in" : "/sign-up")}>{switchLabel}</Link>
+            <Link href={otherHref("/sign-in")}>{switchLabel}</Link>
           </Button>
         ) : (
           <Button variant="link" size="touch" type="button" onClick={onSwitch}>
@@ -368,17 +424,6 @@ function EmailSignInForm({
         )}
       </p>
       {children}
-      {page && beta && !isSignUp && (
-        <Button
-          variant="ghost"
-          size="touch"
-          type="button"
-          disabled={busy}
-          onClick={() => setAgent(true)}
-        >
-          Sign in as an agent
-        </Button>
-      )}
     </>
   );
 

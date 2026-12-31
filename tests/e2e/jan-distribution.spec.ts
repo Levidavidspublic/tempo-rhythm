@@ -146,7 +146,7 @@ for (const viewport of viewports) {
           "/features",
           "/about",
           "/about/amit",
-          "/#pricing",
+          "/pricing",
           "/download",
           "/contact",
           "/helpers",
@@ -164,7 +164,7 @@ for (const viewport of viewports) {
             process.env.TEMPO_SURFACE !== "invite-beta" && ["/features", "/about", "/about/amit"].includes(path);
           await expect(page).toHaveURL(gated ? `/sign-in?next=${encodeURIComponent(path)}` : path);
           await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-          if (path === "/#pricing") await expect(page.locator("#pricing")).toBeVisible();
+          if (path === "/pricing") await expect(page.getByRole("heading", { level: 1 })).toHaveText("Clear prices.");
         }
       });
 

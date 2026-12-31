@@ -3,9 +3,36 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TpIconSprite } from "@/components/tempo/TpIcon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EntryWave } from "./EntryWave";
 import "./access.css";
+
+/** The sign-in card as the live site shows it: its words, its paint and its size. */
+export function SignInCard({
+  title,
+  guidance,
+  children,
+}: {
+  title: string;
+  guidance: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="tp-auth-card" data-component="AuthCard" data-live-paint="">
+      {/* Outside the app shell, so the card brings the icon sprite itself. */}
+      <TpIconSprite />
+      <a className="tp-auth-card__brand" href="/">
+        Tempo
+      </a>
+      <div>
+        <h1 className="tp-auth-card__title">{title}</h1>
+        <p className="tp-auth-card__lede">{guidance}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export function AccessSheet({
   title,
