@@ -195,7 +195,7 @@ describe("createInsforgeSessionStore", () => {
     one.store.refetch();
     await one.fake.flush();
     expect(one.store.getSnapshot()).toEqual({ status: "signedOut" });
-    for (let n = 0; n < 50 && two.store.getSnapshot().status === "signedIn"; n++) await Bun.sleep(5);
+    for (let n = 0; n < 50 && two.store.getSnapshot().status === "signedIn"; n++) await new Promise((resolve) => setTimeout(resolve, 5));
     expect(two.store.getSnapshot()).toEqual({ status: "signedOut" });
     expect(other.store.getSnapshot()).toEqual({ status: "signedIn", uid: "u2", email: "" });
     for (const { store } of tabs) store.stop();

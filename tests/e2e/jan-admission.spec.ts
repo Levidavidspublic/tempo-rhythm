@@ -448,6 +448,46 @@ for (const width of [390, 1280]) {
 			expect(await page.locator("body").ariaSnapshot()).toContain(draft);
 		});
 
+		test("an ended session closes every tab, with help in reach", async ({
+			page,
+			context,
+		}, info) => {
+			const account = await startWithDraft(page);
+			const other = await context.newPage();
+			await other.setViewportSize({ width, height: 508 });
+			await other.goto(`${origin}/goals`);
+			await expect(savedGoal(other)).toBeVisible();
+			await account.sleepPastExpiry(page);
+			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await ended(page);
+			// The other tab gets no event of its own.
+			await ended(other);
+			for (const colorScheme of ["light", "dark"] as const) {
+				for (const size of [100, 200]) {
+					await other.emulateMedia({ colorScheme });
+					await other.evaluate((percent) => {
+						document.documentElement.style.fontSize = `${percent}%`;
+					}, size);
+					for (const number of ["101", "1201"]) {
+						const link = other.locator(`a[href="tel:${number}"]`);
+						await expect(link).toBeVisible();
+						await link.click({ trial: true });
+						const box = await link.boundingBox();
+						expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+					}
+					expect(
+						await other.evaluate(
+							() => document.documentElement.scrollWidth <= innerWidth,
+						),
+					).toBe(true);
+					await other.screenshot({
+						path: info.outputPath(`ended-${width}-${colorScheme}-${size}.png`),
+						fullPage: true,
+					});
+				}
+			}
+		});
+
 		test("sign-out clears the draft in the original tab and Back stays private", async ({
 			page,
 			context,
