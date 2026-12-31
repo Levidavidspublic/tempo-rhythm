@@ -1,27 +1,13 @@
 import type { Metadata } from "next";
 import { MarketingChrome } from "@/components/marketing-pages/MarketingChrome";
 import { aboutAmitWords } from "@/lib/about-amit-words";
+import { publicPageMetadata } from "@/lib/public-metadata";
 
-const origin = "https://tempoflow.dev";
-const picture = "/favicon.ico";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: aboutAmitWords.metaTitle,
   description: aboutAmitWords.metaDescription,
-  alternates: { canonical: `${origin}/about/amit` },
-  openGraph: {
-    title: aboutAmitWords.metaTitle,
-    description: aboutAmitWords.metaDescription,
-    url: `${origin}/about/amit`,
-    images: [{ url: `${origin}${picture}` }],
-  },
-  twitter: {
-    card: "summary",
-    title: aboutAmitWords.metaTitle,
-    description: aboutAmitWords.metaDescription,
-    images: [`${origin}${picture}`],
-  },
-};
+  path: "/about/amit",
+});
 
 export default function AmitPage() {
   return (
@@ -34,7 +20,10 @@ export default function AmitPage() {
         className: "ab-offline",
       }}
     >
-      <section className="ab-block">
+      <section className="ab-block" aria-labelledby="ab-title">
+        <h1 className="tp-sr-only" id="ab-title">
+          {aboutAmitWords.heading}
+        </h1>
         <div className="ab-prose">
           <p>{aboutAmitWords.p1}</p>
           <p>
