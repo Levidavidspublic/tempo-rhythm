@@ -140,6 +140,6 @@ export default function PartSettings({ local = false }: { local?: boolean }) {
     {personal && Controls && <Entry key={id.startsWith("controls") ? id : "controls"} name="Controls" initial={id.startsWith("controls")}
       note="Choose how much detail to see and how your coach responds."><Controls setting={id.split(":")[1]} /></Entry>}
     {personal && process.env.NEXT_PUBLIC_TEMPO_PART_OWNER === "1" && <OwnerLink />}
-    {!mock && Medicine && <Entry name="Medicine times" note="Set the times you want reminders."><Medicine /></Entry>}
+    {personal && Medicine && <Entry name="Medicine times" note="Set the times you want reminders."><Medicine /></Entry>}
   </div>;
 }

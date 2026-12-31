@@ -19,7 +19,7 @@ function bundle(file: string) {
     const built = await Bun.build({
       entrypoints: [owner ? fixture : entry],
       files: owner ? { [fixture]: \`
-        import { firstWordsStore } from "../../first-words";
+        import { firstWordsStore } from "${file === "server/ops/chat" ? "../first-words" : "../../first-words"}";
         const receipt = \${JSON.stringify(receipt)};
         firstWordsStore.read = async u => u === receipt.owner ? receipt : {};
         export * from \${JSON.stringify(entry)};
@@ -32,7 +32,7 @@ function bundle(file: string) {
             if (owner && path.endsWith("word-account.ts")) {
               return {
                 contents: \`
-                  import { firstWordsStore } from "../../first-words";
+                  import { firstWordsStore } from "${file === "server/ops/chat" ? "../first-words" : "../../first-words"}";
                   const receipt = \${JSON.stringify(receipt)};
                   firstWordsStore.read = async u => u === receipt.owner ? receipt : {};
                   export * from \${JSON.stringify(entry)};

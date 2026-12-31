@@ -25,7 +25,7 @@ window.speechSynthesis.getVoices=()=>[];
 createRoot(document.querySelector("#coach")).render(h(Context.Provider,{value:view},
   h(NoticeOwner.Provider,{value:view.uid},h(Drafts.Provider,{value:openDrafts(view.uid)},h(Coach)))));
 `);
-const result=await Bun.build({entrypoints:[entry],target:"browser",tsconfig:web+"/tsconfig.json",define:{"process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS":'"1"',"process.env.NODE_ENV":'"production"'}});
+const result=await Bun.build({entrypoints:[entry],target:"browser",tsconfig:web+"/tsconfig.json",define:{"process.env":"{}","process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS":'"1"',"process.env.NODE_ENV":'"production"'}});
 if(!result.success)throw new AggregateError(result.logs,result.logs.join("\n"));
 const css=readFileSync(web+"/app/globals.css","utf8").match(/--tp-[\w-]+:\s*[^;{}]+;/g)??[];
 const vars=new Map<string,string>();
