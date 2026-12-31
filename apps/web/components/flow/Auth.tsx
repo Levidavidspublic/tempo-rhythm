@@ -7,7 +7,7 @@ import { browserAdapter } from "@/lib/insforge/flow/adapter";
 import type { Session } from "@/lib/insforge/flow/contract";
 import { announceGone, isGone, keepTicket, watchGone } from "@/lib/access/gone";
 import { letGo } from "@/lib/self/morning";
-import { discardWork } from "@/lib/self/discard";
+import { discardTab, discardWork, dropOld, enter, enteredUnder, leftSince, signOutKey, signOutNote, signOutNotes } from "@/lib/self/discard";
 import { AccessLoading, AccessSheet } from "@/components/auth/AccessSheet";
 import { Button } from "@/components/ui/button";
 import { FirstWords } from "./FirstWords";
@@ -46,7 +46,6 @@ export function Onboarding() {
 type Approved = Extract<Session, { status: "approved" }>;
 
 const signOutChannel = "tempo:flow:sign-out";
-const signOutKey = (id: string) => signOutChannel + ":" + id;
 
 function channel() {
   try {
@@ -57,12 +56,16 @@ function channel() {
 }
 
 function announceSignOut(id: string) {
+  // First the drafts, so that a full storage has room for the note.
+  discardWork(id);
   // A suspended tab may miss the message. Keep only the account ID and time.
   try {
     localStorage.setItem(signOutKey(id), String(Date.now()));
   } catch {
     // The channel still works when storage is blocked.
   }
+  // Another tab may have written until it could read the note.
+  dropOld(id);
   const sender = channel();
   sender?.postMessage(id);
   sender?.close();
@@ -138,8 +141,11 @@ export function LiveFlow({ path }: { path: string }) {
     if (!owner.current) {
       try {
         const saved = sessionStorage.getItem("tempo:flow:tab:v1");
-        const id = saved && JSON.parse(saved)?.owner;
-        if (typeof id === "string" && id) owner.current = id;
+        const { owner: id, session } = JSON.parse(saved ?? "{}");
+        if (typeof id === "string" && id) {
+          owner.current = id;
+          enter(id, session ?? "");
+        }
       } catch {
         // Storage is optional.
       }
@@ -154,33 +160,36 @@ export function LiveFlow({ path }: { path: string }) {
     }
     function signedOut(id: unknown) {
       if (!owner.current || id !== owner.current) return;
+      // A late message about a sign-out from before this person was let in again.
+      if (signOutNote(owner.current) && !leftSince(owner.current, enteredUnder(owner.current))) return;
       cancel();
       setEnded(true);
-      discardWork(owner.current);
+      discardTab(owner.current);
+      // Words of a new sign-in in another tab stay.
+      dropOld(owner.current);
       letGo();
       owner.current = null;
       setSession(undefined);
       setFailed(true);
     }
     function storage(event: StorageEvent) {
-      if (owner.current && event.key === signOutKey(owner.current) && event.newValue)
-        signedOut(owner.current);
+      const start = signOutKey("");
+      if (!event.newValue || !event.key?.startsWith(start)) return;
+      const id = event.key.slice(start.length);
+      // The message can come before the note can be read here.
+      dropOld(id);
+      signedOut(id);
     }
     function check() {
       if (!active) return;
       cancel();
       const id = owner.current;
-      if (id) {
-        try {
-          if (localStorage.getItem(signOutKey(id))) signedOut(id);
-        } catch {
-          // A storage failure says nothing about access.
-        }
-      }
+      if (id && leftSince(id, enteredUnder(id))) signedOut(id);
       setFailed(false);
       void restore(epoch);
     }
     async function restore(token: number, heartbeat = false) {
+      if (owner.current && leftSince(owner.current, enteredUnder(owner.current))) return check();
       const slow = window.setTimeout(() => {
         if (token === epoch) setConnecting(true);
       }, 1500);
@@ -197,6 +206,7 @@ export function LiveFlow({ path }: { path: string }) {
             return;
           }
         } else {
+          const notes = signOutNotes();
           const next = await live.restore();
           if (token !== epoch) return;
           if (next.status !== "approved") {
@@ -205,13 +215,12 @@ export function LiveFlow({ path }: { path: string }) {
             await wasDeleted(token);
             return;
           }
-          owner.current = next.account.user.id;
-          person.current = next.account.user.id;
-          try {
-            localStorage.removeItem(signOutKey(next.account.user.id));
-          } catch {
-            // Access has already been checked independently.
-          }
+          const id = next.account.user.id;
+          owner.current = id;
+          person.current = id;
+          enter(id, notes.get(id) ?? "");
+          // Somebody signed out while the server was asked. Nothing is on the screen under the old note yet.
+          if (leftSince(id, enteredUnder(id))) return check();
           setEnded(false);
           setSession(next);
           void keepTicket(next.account.user.id);
@@ -237,7 +246,7 @@ export function LiveFlow({ path }: { path: string }) {
     }
     const messages = channel();
     if (messages) messages.onmessage = (event) => signedOut(event.data);
-    else window.addEventListener("storage", storage);
+    window.addEventListener("storage", storage);
     // Only the code loads in parallel. The screen starts its reads after approval.
     void import("./App").then(
       (app) => { if (active) setWorkspace(() => app.Workspace); },
@@ -271,7 +280,6 @@ export function LiveFlow({ path }: { path: string }) {
     setSession(undefined);
     setFailed(false);
     const id = owner.current;
-    if (id) discardWork(id);
     void live.signOut().then(
       () => {
         if (id) announceSignOut(id);
@@ -329,7 +337,7 @@ export function LiveFlow({ path }: { path: string }) {
         </main>
       )}
       {session && Workspace && (
-        <PrivatePage key={session.account.user.id} locked={ended || shielded}>
+        <PrivatePage key={session.account.user.id + enteredUnder(session.account.user.id)} locked={ended || shielded}>
           <FirstWords owner={session.account.user.id}>
             <Workspace session={session} path={path} mock={false} exit={leave} invalidate={retry} />
           </FirstWords>

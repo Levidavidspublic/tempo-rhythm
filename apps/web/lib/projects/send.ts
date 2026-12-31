@@ -45,7 +45,7 @@ function recoverExpiredQuickAdds() {
   try {
     const raw = store?.getItem(key);
     if (!store || !raw) return;
-    const { owner, savedAt, data } = JSON.parse(raw);
+    const { owner, session, savedAt, data } = JSON.parse(raw);
     const now = Date.now();
     if (!Number.isSafeInteger(savedAt) || now - savedAt < TASK_DRAFT_TTL_MS) return;
     const pages = [];
@@ -70,7 +70,7 @@ function recoverExpiredQuickAdds() {
         },
       }]);
     }
-    if (pages.length) store.setItem(key, JSON.stringify({ owner, savedAt: now, data: JSON.stringify({ pages }) }));
+    if (pages.length) store.setItem(key, JSON.stringify({ owner, session, savedAt: now, data: JSON.stringify({ pages }) }));
   } catch {
     // Invalid or unavailable tab storage must not block opening the workspace.
   }

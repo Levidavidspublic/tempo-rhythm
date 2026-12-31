@@ -90,17 +90,26 @@ function hide() {
   statusLine.textContent = "Reconnect to open Tempo.";
 }
 try {
-  const tab = JSON.parse(sessionStorage.getItem("tempo:flow:tab:v1"));
+  const raw = sessionStorage.getItem("tempo:flow:tab:v1");
+  const tab = JSON.parse(raw);
   const pointer = JSON.parse(sessionStorage.getItem("tempo:open-draft"));
   const signOut = "tempo:flow:sign-out:" + tab.owner;
-  if (pointer.path === location.pathname && pointer.owner === tab.owner && !localStorage.getItem(signOut)) {
+  // The note stays after the next sign-in. A draft from before it is over, one that carries it is not.
+  const left = () => {
+    const note = localStorage.getItem(signOut);
+    if (!note || note === tab.session) return false;
+    if (sessionStorage.getItem("tempo:flow:tab:v1") === raw) sessionStorage.removeItem("tempo:flow:tab:v1");
+    hide();
+    return true;
+  };
+  addEventListener("storage", event => { if (event.key === signOut) left(); else if (!event.key) hide(); });
+  addEventListener("pageshow", left);
+  if (!left() && pointer?.path === location.pathname && pointer.owner === tab.owner) {
     const page = new Map(JSON.parse(tab.data).pages).get(pointer.scope);
     if (page) {
       draft.value = [page.title, page.body, pointer.scope.startsWith("form:") ? "" : page.inline].filter(Boolean).join("\\n\\n");
       statusLine.textContent = "Your words are safe on this device. You can read and copy them here.";
       section.hidden = false;
-      addEventListener("storage", event => { if (!event.key || event.key === signOut) hide(); });
-      addEventListener("pageshow", () => { if (localStorage.getItem(signOut)) hide(); });
     }
   }
 } catch { /* No readable tab copy. Never search another account's drafts. */ }

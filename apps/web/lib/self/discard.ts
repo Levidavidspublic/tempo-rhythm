@@ -1,10 +1,7 @@
 import { clearTabState, type TabStateStore } from "../tab-state";
 
-type Stores = {
-  localStorage: TabStateStore & Pick<Storage, "getItem">;
-  sessionStorage: TabStateStore & Pick<Storage, "getItem">;
-  addEventListener?: (type: "pagehide", look: () => void) => void;
-};
+type Store = TabStateStore & Pick<Storage, "getItem">;
+type Stores = { localStorage: Store; sessionStorage: Store };
 
 /** Where this browser keeps typed words that were not saved. The person's id and a colon follow. */
 const DRAFTS = [
@@ -12,77 +9,90 @@ const DRAFTS = [
   "tempo:planner:", // edits of tasks, steps and goals
   "tempo:removed-event:", // an event that was removed while it was edited
 ];
-/**
- * Auth.tsx leaves this note once a chosen sign-out is confirmed, and takes it away when the same person is let in again.
- * So while it is there, no draft of this person belongs in this browser. A failed sign-out or an ended session leaves none.
- */
-const SIGNED_OUT = "tempo:flow:sign-out:";
 const TAB = "tempo:flow:tab:v1";
-const LOOK_AGAIN_MS = 500;
+
+/**
+ * The time of this person's last chosen sign-out in this browser. It stays after the next sign-in. A draft carries the
+ * note it was opened under, and the two are only compared for being the same: a clock that was set back changes nothing.
+ */
+export const signOutKey = (id: string) => "tempo:flow:sign-out:" + id;
+export function signOutNote(id: string) {
+  try {
+    return localStorage.getItem(signOutKey(id)) ?? "";
+  } catch {
+    return "";
+  }
+}
+/** Read before the server is asked who is signed in, when nobody knows yet whose note counts. */
+export function signOutNotes() {
+  try {
+    const start = signOutKey("");
+    return new Map(Object.keys(localStorage).filter((key) => key.startsWith(start)).map((key) => [key.slice(start.length), localStorage.getItem(key) ?? ""]));
+  } catch {
+    return new Map<string, string>();
+  }
+}
+/** Was there a chosen sign-out since `note`? Without any note in the browser nobody can tell, and the words stay. */
+export function leftSince(id: string, note = "") {
+  const last = signOutNote(id);
+  return last !== "" && last !== note;
+}
+
+/** The note each person was let in under on this page. */
+const entered = new Map<string, string>();
+export const enter = (id: string, note: string) => void entered.set(id, note);
+export const enteredUnder = (id: string) => entered.get(id) ?? signOutNote(id);
 
 /** One key that will not go does not keep the others. */
-function removeAll(store: TabStateStore, prefixes: string[]) {
+function removeAll(store: Store, prefixes: string[], stale: (raw: string | null) => boolean = () => true) {
   const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
   for (const key of keys) {
     if (key === null || !prefixes.some((prefix) => key.startsWith(prefix))) continue;
     try {
-      store.removeItem(key);
+      if (stale(store.getItem(key))) store.removeItem(key);
     } catch {
       // This one stays.
     }
   }
 }
+const draftsOf = (id: string) => DRAFTS.map((prefix) => `${prefix}${id}:`);
 
-/** False when the tab holds the work of somebody else. */
-function clearTab(id: string, tab: Stores["sessionStorage"]) {
-  const saved = tab.getItem(TAB);
-  if (saved && JSON.parse(saved).owner !== id) return false;
-  tab.removeItem(TAB);
-  return true;
-}
-
-/** Does nothing until the sign-out is confirmed. */
-function clearSignedOut(id: string, browser: Stores) {
+/** Drafts on this device from before the last chosen sign-out go. Newer ones stay, whoever asks and however late. */
+export function dropOld(id: string) {
   try {
-    const store = browser.localStorage;
-    if (!store.getItem(SIGNED_OUT + id)) return;
-    removeAll(store, DRAFTS.map((prefix) => `${prefix}${id}:`));
-  } catch {
-    // Without the note nobody knows, so nothing more goes.
-    return;
-  }
-  try {
-    clearTab(id, browser.sessionStorage);
+    removeAll(localStorage, draftsOf(id), (raw) => {
+      let note: string | undefined;
+      try {
+        note = JSON.parse(raw ?? "null")?.session;
+      } catch {
+        // Nobody can open it either.
+      }
+      return leftSince(id, note);
+    });
   } catch {
     // Storage is optional.
   }
 }
 
-const watched = new Set<string>();
-/**
- * The server answers after discardWork, and an editor or a late reply can still write until its screen is gone.
- * So this page looks again until it closes. Once the person is let in again the note is gone, and new drafts stay.
- */
-function keepClear(id: string, browser: Stores) {
-  if (!browser.addEventListener || watched.has(id)) return;
-  watched.add(id);
-  const look = () => clearSignedOut(id, browser);
-  setInterval(look, LOOK_AGAIN_MS);
-  browser.addEventListener("pagehide", look);
+/** What this tab alone keeps. Work of somebody else stays. */
+export function discardTab(id: string, browser: Pick<Stores, "sessionStorage"> = window) {
+  try {
+    const tab = browser.sessionStorage;
+    const saved = tab.getItem(TAB);
+    if (saved && JSON.parse(saved).owner !== id) return;
+    tab.removeItem(TAB);
+    clearTabState(tab);
+  } catch {
+    // Storage is optional.
+  }
 }
 
-/** Only for a chosen sign-out, including its announcement to the person's other tabs. */
+/** Only for a confirmed, chosen sign-out, in the tab where it was chosen. It waits for no note. */
 export function discardWork(id: string, browser: Stores = window) {
   try {
-    removeAll(browser.localStorage, [`tempo:coach:live:${id}:name:`]);
+    removeAll(browser.localStorage, [`tempo:coach:live:${id}:name:`, ...draftsOf(id)]);
   } catch {
     // Tab storage can still be available.
   }
-  try {
-    if (clearTab(id, browser.sessionStorage)) clearTabState(browser.sessionStorage);
-  } catch {
-    // Storage is optional.
-  }
-  clearSignedOut(id, browser);
-  keepClear(id, browser);
+  discardTab(id, browser);
 }
