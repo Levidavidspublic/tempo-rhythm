@@ -8,6 +8,8 @@ import {
 import { crisis, conversationRoute } from "../../ai/crisis";
 import { doseReply } from "../../ai/dose";
 import type { Rpc, Input } from "./connect";
+import { DEPTH, GAP, repeatTooSoon } from "./crew-limits";
+import { stopOpenJobs } from "./flow/stop-all";
 
 export function enabled() {
   return process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
@@ -115,6 +117,11 @@ export async function control(
   if (!a) return { status: 400 };
   const advice = help(a);
   if (advice) return { status: 422, help: advice };
+  if (a.op === "offer" && a.daily) {
+    const board = await db("crew", { u, h: null, op: "list", a: {} });
+    if (repeatTooSoon(board.projects, a.project)) return { status: 409, help: GAP };
+  }
+  if (a.op === "stopAll") await stopOpenJobs(db, u);
   const token = a.op === "register" ? generateToken() : undefined;
   const out = await db("crew", {
     u,
@@ -122,6 +129,7 @@ export async function control(
     op: a.op,
     a: token ? { ...a, digest: await digest(token) } : a,
   });
+  if (a.op === "stopAll") await stopOpenJobs(db, u);
   return token && out.id ? { ...out, token } : out;
 }
 const headers = {
@@ -177,13 +185,24 @@ export async function exchange(
   const advice = help(a);
   if (advice) return error(422, advice);
   try {
+    const hashed = await digest(token);
     const out = await db("crew", {
       u: null,
-      h: await digest(token),
+      h: hashed,
       op: a.op,
       a: { ...a, messageId: msg?.messageId, contextId: msg?.contextId },
     });
-    if (typeof out.status === "number")
+    if (typeof out.status === "number") {
+      // A handoff that is refused while the parent is still working hit the depth limit.
+      if (out.status === 409 && a.op === "offer" && "id" in a && a.id) {
+        const parent = await db("crew", {
+          u: null,
+          h: hashed,
+          op: "get",
+          a: { id: a.id },
+        });
+        if (parent.state === "working") return error(409, DEPTH);
+      }
       return error(
         out.status,
         "Task unavailable",
@@ -191,6 +210,7 @@ export async function exchange(
           ? "https://a2a-protocol.org/errors/task-not-found"
           : "about:blank",
       );
+    }
     if (a.op === "inbox")
       return json({
         message: {

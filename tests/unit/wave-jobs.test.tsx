@@ -5,6 +5,31 @@ import { expect, test } from "bun:test";
 import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
 import { jobs } from "../../apps/web/lib/server/ops/flow/jobs";
 
+test("stop all stops this person's waiting and running jobs and leaves paused ones", async () => {
+  const stopped: string[] = [];
+  const left = new Map([
+    ["wait", { id: "wait", status: "waiting", version: 1 }],
+    ["run", { id: "run", status: "running", version: 2 }],
+    ["pause", { id: "pause", status: "paused", version: 3 }],
+  ]);
+  await jobs({
+    u: "owner",
+    op: "stopAll",
+    input: {},
+    db: async (_name, args) => {
+      if (args.op === "list") return { runs: [...left.values()] };
+      const id = (args.a as { id: string }).id;
+      expect(args.u).toBe("owner");
+      expect(["wait", "run"]).toContain(id);
+      left.set(id, { ...left.get(id)!, status: "stopped" });
+      stopped.push(id);
+      return { run: { id, status: "stopped" } };
+    },
+  });
+  expect(stopped.sort()).toEqual(["run", "wait"]);
+  expect(left.get("pause")?.status).toBe("paused");
+});
+
 test("jobs sends its operations to its own SQL function, for the owner it was given", async () => {
   const calls: unknown[] = [];
   await jobs({

@@ -4,13 +4,24 @@ import "../../../ai/fakes/jobs";
 import { mergeJob, planJob, workStep } from "../../../harness/coach";
 import { fail, reason } from "../../../insforge/flow/contract";
 import { joinTeam, startTeam, type TeamWork, teamStep } from "../../../harness/team";
+import { enabled } from "../crew";
 import { type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
+import { stopOpenJobs } from "./stop-all";
 
 export const jobs: AreaHandler = async ({ u, op, input, db }) => {
   // Underscore operations are private to the authenticated scheduler.
   if (op.startsWith("_")) return fail("validation");
   if (op === "resume_tempo") return flowSql(db, "answer_settings", u, op, { id: input.id, version: input.version });
+  if (op === "stopAll") {
+    await stopOpenJobs(db, u);
+    if (enabled()) {
+      const stopped = await db("crew", { u, h: null, op: "stopAll", a: { op: "stopAll" } });
+      if (typeof stopped.status === "number" && stopped.status >= 400) fail("unavailable");
+      await stopOpenJobs(db, u);
+    }
+    return { stopped: true };
+  }
   if (op === "start" && input.room !== undefined) return startTeam(db, u, input);
   const args = op === "start" ? await planJob(db, u, input) : input;
   return flowSql(db, "flow_jobs", u, op, args);
