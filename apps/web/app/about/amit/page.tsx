@@ -29,23 +29,22 @@ export default function AmitPage() {
       current="about"
       mainClassName="ab-main"
       offline={{
-        title: aboutAmitWords.title,
-        body: aboutAmitWords.gladYouAreHere,
+        title: aboutAmitWords.p1,
+        body: aboutAmitWords.p3,
         className: "ab-offline",
       }}
     >
-      <section className="tp-hero" data-component="Hero" aria-labelledby="amit-title">
-        <span className="tp-eyebrow">{aboutAmitWords.label}</span>
-        <h1 className="tp-hero__title" id="amit-title">
-          {aboutAmitWords.title}
-        </h1>
-      </section>
       <section className="ab-block">
         <div className="ab-prose">
-          <p>{aboutAmitWords.liveInIsrael}</p>
-          <p>{aboutAmitWords.adhdDyslexia}</p>
-          <p>{aboutAmitWords.startedForOwnBrain}</p>
-          <p>{aboutAmitWords.gladYouAreHere}</p>
+          <p>{aboutAmitWords.p1}</p>
+          <p>
+            {aboutAmitWords.p2Before}
+            <a href={aboutAmitWords.paperHref} target="_blank" rel="noopener noreferrer">
+              {aboutAmitWords.paper}
+            </a>
+            {aboutAmitWords.p2After}
+          </p>
+          <p>{aboutAmitWords.p3}</p>
         </div>
       </section>
     </MarketingChrome>

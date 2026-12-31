@@ -115,7 +115,9 @@ describe("invite-beta proxy", () => {
   });
 
   test("payment and framework escape paths are closed before reading any session", async () => {
-    const read = mock(async () => ({ user, gate }));
+    const signedIn = mock(async () => ({ user, gate }));
+    const visitor = mock(async () => null);
+    for (const read of [visitor, signedIn]) {
     for (const path of [
       "/checkout",
       "/checkout/",
@@ -143,6 +145,7 @@ describe("invite-beta proxy", () => {
       }
     }
     expect(read).not.toHaveBeenCalled();
+    }
   });
 
   test("the real proxy and checkout handler fail closed on a production host", async () => {

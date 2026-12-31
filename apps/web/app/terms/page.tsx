@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
 import { type LegalDoc, LegalDraft } from "../privacy/LegalDraft";
 
 /**
@@ -13,8 +14,6 @@ export const metadata: Metadata = {
   description:
     "A plain first draft of the rules for using Tempo Flow during the beta. To be reviewed.",
 };
-
-const EMAIL = "amit@tempoflow.app";
 
 const en: LegalDoc = {
   title: "Terms of use",
@@ -96,7 +95,7 @@ const en: LegalDoc = {
       id: "price",
       heading: "Price",
       blocks: [
-        "Tempo is free during the beta. Signing up asks for no card and charges nothing. If paid plans come later, these terms will change first.",
+        "Tempo is free during the beta. Signing up asks for no card and charges nothing. When it opens to everyone, there are two plans. These terms will change first.",
       ],
     },
     {

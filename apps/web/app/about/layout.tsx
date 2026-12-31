@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { translate } from "@/lib/i18n";
+import { aboutWords } from "@/lib/about-words";
 
 const origin = "https://tempoflow.dev";
 const picture = "/favicon.ico";
-const title = translate("en", "ab.eyebrow");
-const description = translate("en", "ab.lede");
+const title = aboutWords.metaTitle;
+const description = aboutWords.p1;
 
 export const metadata: Metadata = {
   title,

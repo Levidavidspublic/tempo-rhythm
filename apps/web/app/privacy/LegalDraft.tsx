@@ -4,6 +4,7 @@ import { BrandMark, Wordmark } from "@tempo/ui/brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { CONTACT_EMAIL } from "@/lib/contact";
 
 
 /** A paragraph, or a bulleted list when it is an array. */
@@ -24,8 +25,6 @@ export type LegalDoc = {
 };
 
 type Kind = "privacy" | "terms";
-
-const CONTACT_EMAIL = "amit@tempoflow.app";
 
 const BANNER: Record<"en", { title: string; body: string }> = {
   en: {

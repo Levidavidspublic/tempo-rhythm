@@ -108,7 +108,7 @@ const en: LandingCopy = {
   meta: {
     title: "Tempo Flow — a planner that won't shame you",
     description:
-      "A planner and coach for adults with ADHD, autism or learning disabilities. Dump what's on your mind, get an order for your day, and accept or undo every change. Free during the beta.",
+      "An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it.",
   },
   nav: {
     home: "Tempo Flow home",

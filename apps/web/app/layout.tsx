@@ -45,7 +45,19 @@ const ibmPlexMono = localFont({
 
 export const metadata: Metadata = {
   title: "Tempo Flow — your brain's operating system",
-  description: "An overwhelm-first AI daily planner for ADHD, autistic, and neurodivergent brains.",
+  description:
+    "An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it.",
+  openGraph: {
+    title: "Tempo Flow — your brain's operating system",
+    description:
+      "An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it.",
+  },
+  twitter: {
+    card: "summary",
+    title: "Tempo Flow — your brain's operating system",
+    description:
+      "An executive function aid for adults with ADHD, autism or learning disabilities. Most AI agents do the job for you. Tempo helps you do it.",
+  },
 };
 
 export const viewport: Viewport = {

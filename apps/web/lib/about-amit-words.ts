@@ -1,13 +1,13 @@
 /** All words of /about/amit. Change this file to change the page text. */
 export const aboutAmitWords = {
-  metaTitle: "Meet Amit Levin — Tempo Flow",
-  metaDescription: "A note from Amit Levin about why he started building Tempo Flow.",
-  label: "A note from the founder",
-  title: "Hi, I’m Amit Levin.",
-  liveInIsrael: "I live in Israel, and I build Tempo Flow on my own.",
-  adhdDyslexia: "I have ADHD and dyslexia. I talk about both openly.",
-  startedForOwnBrain:
-    "Tempo started as a tool for my own brain. I wanted a planner that made it easier to start, especially when even looking at the list felt like a lot.",
-  gladYouAreHere: "I’m glad you’re here.",
-  contactMe: "Contact me",
+  metaTitle: "About me — Tempo Flow",
+  metaDescription:
+    "Hi, I'm Amit Levin. I live in Israel and build Tempo Flow on my own. I have ADHD and severe dyslexia, and I talk about both openly.",
+  p1: "Hi, I'm Amit Levin. I live in Israel and build Tempo Flow on my own. I have ADHD and severe dyslexia, and I talk about both openly.",
+  p2Before: "I'm a member of a research group at Beit Issie Shapiro. I co-authored its ",
+  paper: "2025 paper",
+  p2After: " on stress in adults with complex learning disabilities.",
+  paperHref:
+    "https://en-kb.beitissie.org.il/item/emotional-reactivity-to-stressors-among-adults-with-complex-learning-disabilities/",
+  p3: "Tempo started as a tool for my own brain. I knew what to do. Starting was the hard part.",
 } as const;

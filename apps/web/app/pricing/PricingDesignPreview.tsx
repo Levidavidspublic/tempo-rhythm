@@ -190,8 +190,7 @@ function PricingNavigation() {
   return (
     <header className="tf-navin pricingRule2" data-component="SiteHeader">
       <div className="tf-glass pricingRule3">
-        {/* / on invite-beta rewrites to closed /coming-soon and ends at sign-in. */}
-        <span className="pricingRule4">
+        <a className="pricingRule4" href="/">
           <svg className="pricingRule5" role="img" aria-label={w.brand} viewBox="0 0 32 32">
             <rect width="32" height="32" rx="7" fill="var(--tp-seal)" />
             <path d="M11.6 6.5h8.8l4.6 19.2H7z" fill="var(--tp-ground)" />
@@ -200,13 +199,22 @@ function PricingNavigation() {
             <circle cx="16" cy="22.4" r="1.9" fill="var(--tp-seal)" />
           </svg>
           <span className="pricingRule6">{w.brand}</span>
-        </span>
+        </a>
         <nav className="pricingRule7" aria-label={w.navMain}>
           <a className="pricingRule8" aria-current="page" href="/pricing">
             {w.pricing}
           </a>
           <a className="pricingRule9" href="#pricing-questions">
             {w.faq}
+          </a>
+          <a className="pricingRule9" href="/about">
+            {w.about}
+          </a>
+          <a className="pricingRule9" href="/about/amit">
+            {w.aboutMe}
+          </a>
+          <a className="pricingRule9" href="/contact">
+            {w.contact}
           </a>
           <a className="tf-shine pricingRule11" href="/sign-in">
             {w.betaSignIn}
@@ -749,8 +757,6 @@ function PricingHero() {
           </p>
           <h1 className="tf-in tf-tex pricingRule25">
             {w.heroClear}
-            <br />
-            <span className="pricingRule26">{w.heroVisible}</span>
           </h1>
           <p className="tf-in pricingRule27">
             {w.heroLede}
@@ -877,16 +883,16 @@ function PricingHero() {
                 </div>
               </div>
               <div className="tf-glass tf-float pricingRule37">
-                <div className="pricingRule38">{w.noHiddenPlans}</div>
-                <div className="pricingRule39">{w.everyPrice}</div>
+                <div className="pricingRule38">{w.offerTesters}</div>
+                <div className="pricingRule39">{w.offerTestersBody}</div>
               </div>
               <div className="tf-glass tf-float f2 pricingRule40">
-                <div className="pricingRule38">{w.invitedBeta}</div>
-                <div className="pricingRule39">{w.approvedEmail}</div>
+                <div className="pricingRule38">{w.offerTwenty}</div>
+                <div className="pricingRule39">{w.offerTwentyBody}</div>
               </div>
               <div className="tf-glass tf-float f3 pricingRule41">
-                <div className="pricingRule38">{w.noCard}</div>
-                <div className="pricingRule39">{w.freeWhileBeta}</div>
+                <div className="pricingRule38">{w.offerFifty}</div>
+                <div className="pricingRule39">{w.offerFiftyBody}</div>
               </div>
             </div>
           </div>
@@ -1004,40 +1010,6 @@ function PricingQuestions() {
           <div className="tp-a">
             {w.whoCanSignInAnswer}
           </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule60" data-component="FaqItem">
-          <summary>
-            {w.isTherePassword}
-            <span className="tp-plus" aria-hidden="true">
-              <svg width="12" height="12" viewBox="0 0 12 12">
-                <path
-                  d="M6 1v10M1 6h10"
-                  stroke="var(--tp-ink)"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-          </summary>
-          <div className="tp-a">
-            {w.isTherePasswordAnswer}
-          </div>
-        </details>
-        <details className="tf-glass tp-faq tf-stag pricingRule62" data-component="FaqItem">
-          <summary>
-            {w.trialTimer}
-            <span className="tp-plus" aria-hidden="true">
-              <svg width="12" height="12" viewBox="0 0 12 12">
-                <path
-                  d="M6 1v10M1 6h10"
-                  stroke="var(--tp-ink)"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-          </summary>
-          <div className="tp-a">{w.trialTimerAnswer}</div>
         </details>
         <details className="tf-glass tp-faq tf-stag pricingRule86" data-component="FaqItem">
           <summary>
@@ -1196,7 +1168,9 @@ function ClosingInvitation() {
             {w.closingTitle}
           </h2>
           <p className="pricingRule96">
-            {w.closingLede}
+            {w.waitlistBefore}
+            <a href={w.waitlistHref}>{w.waitlistLink}</a>
+            {w.waitlistAfter}
           </p>
           <div className="pricingRule97">
             <a className="tf-shine pricingRule98" href="/sign-in">
@@ -1380,34 +1354,37 @@ function PricingFooter() {
       <nav className="pricingRule107" aria-label={w.footerNav}>
         <a href="/pricing">{w.pricing}</a>
         <a href="#pricing-questions">{w.faq}</a>
+        <a href="/about">{w.about}</a>
+        <a href="/about/amit">{w.aboutMe}</a>
+        <a href="/contact">{w.contact}</a>
         <a href="/privacy">{w.privacy}</a>
         <a href="/terms">{w.terms}</a>
+        <a href={w.githubHref} target="_blank" rel="noopener noreferrer">
+          {w.github}
+        </a>
       </nav>
     </footer>
   );
 }
 function AvailablePlans() {
-  const tiers = [w.planFreeBeta, w.planTrial, w.planPro, w.planMax];
+  const offers = [
+    [w.offerTesters, w.offerTestersBody],
+    [w.offerTwenty, w.offerTwentyBody],
+    [w.offerFifty, w.offerFiftyBody],
+  ] as const;
   return (
     <section className="availablePricing" aria-label={w.plansLabel}>
-      {tiers.map((name, index) => (
+      {offers.map(([name, body]) => (
         <article className="tp-tier tf-glass" data-component="TierCard" key={name}>
           <h2>{name}</h2>
-          <p className="tp-price">{index === 0 ? w.priceFree : w.priceUnavailable}</p>
-          <p>
-            {index === 0
-              ? w.planFreeBody
-              : w.planClosedBody}
-          </p>
-          {index === 0 ? (
-            <a href="/sign-in" className="tp-btn tp-btn--primary">
-              {w.invitedTesterSignIn}
-            </a>
-          ) : (
-            <span>{w.noCheckout}</span>
-          )}
+          <p>{body}</p>
         </article>
       ))}
+      <p>
+        {w.waitlistBefore}
+        <a href={w.waitlistHref}>{w.waitlistLink}</a>
+        {w.waitlistAfter}
+      </p>
     </section>
   );
 }

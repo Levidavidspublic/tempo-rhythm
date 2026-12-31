@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ComingSoon } from "@/components/coming-soon/ComingSoon";
 import { trialCheckoutUrl } from "@/lib/checkout";
+import { frontWords } from "@/lib/front-words";
 
 /**
  * Coming-soon page.
@@ -9,8 +10,16 @@ import { trialCheckoutUrl } from "@/lib/checkout";
  */
 export const metadata: Metadata = {
   title: "Tempo Flow - Coming soon",
-  description:
-    "Brain-dump everything. Tempo turns it into one next step, plans the day around your energy, and nudges you in your own words.",
+  description: frontWords.description,
+  openGraph: {
+    title: "Tempo Flow - Coming soon",
+    description: frontWords.description,
+  },
+  twitter: {
+    card: "summary",
+    title: "Tempo Flow - Coming soon",
+    description: frontWords.description,
+  },
 };
 
 // Reads the checkout flag when the page is requested, not when it is built.

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CONTACT_EMAIL } from "@/lib/contact";
 import { type Fields, fail } from "@/lib/insforge/flow/contract";
 import { routes, type Screen } from "./routes";
 import { Area, Button, Empty, Field, Form, Missing, Select, To, useFlow, value } from "./ui";
@@ -81,7 +82,7 @@ function Founder() {
       ) : (
         <a
           href={
-            "mailto:amit@tempoflow.app?subject=" +
+            `mailto:${CONTACT_EMAIL}?subject=` +
             encodeURIComponent(subject) +
             "&body=" +
             encodeURIComponent(body)

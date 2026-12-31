@@ -9,9 +9,7 @@
  */
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { TpIcon } from "@/components/tempo/TpIcon";
-
-/** The founder's address, the same one the landing page footer shows. */
-const FOUNDER_EMAIL = "amit@tempoflow.app";
+import { CONTACT_EMAIL as FOUNDER_EMAIL } from "@/lib/contact";
 
 export default function Page() {
   const { t } = useLocale();

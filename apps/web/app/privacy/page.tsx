@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CONTACT_EMAIL as EMAIL } from "@/lib/contact";
 import { type LegalDoc, LegalDraft } from "./LegalDraft";
 
 /**
@@ -14,8 +15,6 @@ export const metadata: Metadata = {
   description:
     "A plain first draft of what Tempo Flow stores, why, and which services handle it. To be reviewed.",
 };
-
-const EMAIL = "amit@tempoflow.app";
 
 const en: LegalDoc = {
   title: "Privacy",

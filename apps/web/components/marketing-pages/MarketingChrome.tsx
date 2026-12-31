@@ -35,10 +35,9 @@ export function MarketingChrome({
       </a>
       <header className="tp-site-header" data-component="SiteHeader">
         <div className="tp-container tp-site-header__inner">
-          {/* / on invite-beta rewrites to closed /coming-soon and ends at sign-in. */}
-          <span className="tp-site-header__brand" style={{ minHeight: 44, minWidth: 44 }}>
+          <Link className="tp-site-header__brand" href="/" style={{ minHeight: 44, minWidth: 44 }}>
             {t("mk.brand")}
-          </span>
+          </Link>
           <nav className="tp-site-nav" aria-label={t("mk.nav")}>
             <Link
               className="tp-site-link tp-site-link--wide"
@@ -55,7 +54,10 @@ export function MarketingChrome({
               {t("mk.about")}
             </Link>
             <Link className="tp-site-link tp-site-link--wide" href="/about/amit">
-              Meet Amit
+              About me
+            </Link>
+            <Link className="tp-site-link tp-site-link--wide" href="/contact">
+              Contact
             </Link>
             <Link className="tp-site-link" href="/sign-in">
               {t("mk.signin")}
@@ -95,11 +97,22 @@ export function MarketingChrome({
               {t("mk.about")}
             </Link>
             <Link className="tp-site-link" href="/about/amit">
-              Meet Amit
+              About me
             </Link>
             <Link className="tp-site-link" href="/pricing">
               {t("mk.pricing")}
             </Link>
+            <Link className="tp-site-link" href="/contact">
+              Contact
+            </Link>
+            <a
+              className="tp-site-link"
+              href="https://github.com/Levidavidspublic/tempo-rhythm"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open source on GitHub
+            </a>
           </nav>
           <p className="tp-site-footer__small">{t("mk.small")}</p>
         </div>

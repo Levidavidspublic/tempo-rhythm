@@ -387,7 +387,7 @@ export function Compare() {
                   minWidth: "200px",
                 }}
               >
-                Nudges you first, in your own words
+                Nudges you first, in your own words coming next
               </th>
               <td
                 style={{

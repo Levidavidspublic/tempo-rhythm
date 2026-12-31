@@ -61,8 +61,9 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
     <nav aria-label="Main">
       <a href="#demo">See it work</a>
       {beta ? <a href="/about">About</a> : null}
-      {beta ? <a href="/about/amit">Meet Amit</a> : null}
+      {beta ? <a href="/about/amit">About me</a> : null}
       {beta ? <a href="/pricing">Pricing</a> : null}
+      {beta ? <a href="/contact">Contact</a> : null}
       <BetaSignIn enabled={beta} />
     </nav>
   ) : trialHref ? (
@@ -164,9 +165,14 @@ function Landing({ surface, trialHref }: { surface: Surface; trialHref: string |
               {beta ? <a href="/privacy">Privacy</a> : <span>Privacy</span>}
               {beta ? <a href="/terms">Terms</a> : <span>Terms</span>}
               {beta ? <a href="/about">About</a> : null}
-              {beta ? <a href="/about/amit">Meet Amit</a> : null}
+              {beta ? <a href="/about/amit">About me</a> : null}
               {beta ? <a href="/pricing">Pricing</a> : null}
-              <span>Contact</span>
+              {beta ? <a href="/contact">Contact</a> : <span>Contact</span>}
+              {beta ? (
+                <a href="https://github.com/Levidavidspublic/tempo-rhythm" target="_blank" rel="noopener noreferrer">
+                  Open source on GitHub
+                </a>
+              ) : null}
             </nav>
           )}
         </Footer>

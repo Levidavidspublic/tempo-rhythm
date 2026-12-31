@@ -143,7 +143,7 @@ const PAID_PATH =
   /^\/(?:checkout|success|billing|pricing|premium|upgrade|plans|subscription|settings\/(?:billing|subscription))(?:\/|$)|^\/api\/checkout/i;
 
 /** Exact visitor pages. GET and HEAD only. Checked after actions and framework data, before PAID_PATH. */
-const PUBLIC_VISITOR_PAGES = new Set(["/about", "/about/amit", "/pricing"]);
+const PUBLIC_VISITOR_PAGES = new Set(["/about", "/about/amit", "/pricing", "/contact"]);
 
 export async function betaProxy(
   request: NextRequest,
