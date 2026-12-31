@@ -317,6 +317,9 @@ describe.each([390, 1280])("a change to the brief at %d", (width) => {
       await t.page.getByRole("link", { name: "1201", exact: true }).click({ trial: true });
       await form.getByRole("button", { name: "Save brief" }).click();
       expect((await field.inputValue()).length).toBe(9022);
+      // Short enough to be saved: the numbers come instead.
+      await field.fill("@coach: I want to kill myself");
+      await form.getByRole("button", { name: "Save brief" }).click();
       await field.fill("");
     }
     expect(t.sent).toEqual([]);

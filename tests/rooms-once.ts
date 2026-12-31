@@ -165,6 +165,20 @@ if (socket) {
       for (let round = 0; round < 10; round++)
         await Promise.all([db, second].map((link) =>
           autoPatchBrief(u, garden, [{ from: "human", text: "We plan a garden." }], { db: on(link), chat })));
+      // The second server asks while the first has not finished its card yet. It has to wait and look again.
+      const herbs = (await left.room({ op: "create", title: "Herbs" })).room.id;
+      const put = JSON.stringify({ room: herbs, reason: "plan", seen: [], version: 1, payload: { briefSuggestion: { purpose: "Grow herbs" } } });
+      const add = async (link: typeof db) => (await link`select room(${u},'approval_add',${put}::text::jsonb) as result`)[0].result;
+      const placed = Promise.withResolvers<void>();
+      const early = second.begin(async (tx) => {
+        const out = await add(tx as unknown as typeof db);
+        placed.resolve();
+        await Bun.sleep(300);
+        return out;
+      });
+      await placed.promise;
+      const late = await add(db);
+      verify(!!(await early).approval && late.error === "again", "a card in the making is waited for");
       const cards = await db`select id,status from room_approvals where room_id=${garden}`;
       verify(cards.length === 1, `one card after ten double rounds, ${cards.length} found`);
       const id = cards[0].id;
