@@ -175,12 +175,14 @@ test("a build pin, owner binding and credential boundaries survive runtime overr
     for (const path of ["/owner", "/switchboard", "/rooms", "/settings/ai-keys", "/rooms/life"]) {
       expect((await probe(path, "GET", "agent")).status).toBe(404);
     }
-    for (const path of ["/api/flow/keys", "/api/ai-keys", "/api/rooms", "/api/ways", "/api/owner"]) {
+    for (const path of ["/api/flow/keys", "/api/ai-keys", "/api/rooms", "/api/ways", "/api/owner",
+      "/api/flow/medtimes"]) {
       expect((await probe(path, "POST", "agent")).status).toBe(404);
     }
     for (const path of ["/checkout", "/api/checkout", "/plans", "/api/plans", "/billing", "/upgrade"]) {
       for (const method of methods) expect((await probe(path, method, "owner")).status).toBe(404);
     }
+    expect((await probe("/api/flow/medtimes", "POST", "tester")).next).toBe("1");
     for (const path of ["/week", "/week/2026-W01"]) {
       expect((await probe(path, "GET", "tester")).next).toBe("1");
     }

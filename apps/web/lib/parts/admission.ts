@@ -39,7 +39,7 @@ export const admissions: readonly Admission[] = [
   route("CALENDARS", "/api/parts/calendars", "POST", "personal"),
   route("CALENDARS", "/api/parts/calendars", "GET", "feed"),
   route("SKILLS", "/api/flow/coach", "POST", "approved", { shared: true }),
-  route("MEDTIMES", "/api/flow/medtimes", "POST", "approved"),
+  route("MEDTIMES", "/api/flow/medtimes", "POST", "personal"),
   route("MEDTIMES", tickPath, "POST", "cron", { shared: true }),
   route("START", "/api/flow/start", "POST", "personal"),
   route("PLAY", "/api/flow/play", "POST", "personal"),
