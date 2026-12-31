@@ -1,3 +1,4 @@
+import { editCases } from "./edit-cases";
 import { beforeAll, test, expect, mock } from "bun:test";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync } from "node:fs";
@@ -40,6 +41,10 @@ class Win extends EventEmitter {
     setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
     send: (name: string, offline: boolean) => {
       if (name === "tempo:connection") connection.push(offline);
+      if (name === "tempo:check" && !this.silent) {
+        handlers.get("tempo:checked")({ sender: this.webContents, senderFrame: this.webContents.mainFrame },
+          (this.veto && !this.lateVeto) || !!this.words);
+      }
     },
     stop: noop,
   });
@@ -49,6 +54,14 @@ class Win extends EventEmitter {
   }
   // Model the Tasks mount: a hash-only change never runs this a second time.
   mountedTask: string | null = null;
+  veto = false;
+  lateVeto = false;
+  silent = false;
+  unload() {
+    let allowed = false;
+    this.webContents.emit("will-prevent-unload", { preventDefault() { allowed = true; } });
+    return allowed;
+  }
   refuse = false;
   getBounds = () => ({ x: 0, y: 0, width: 1100, height: 760 });
   failure = 0;
@@ -66,7 +79,7 @@ class Win extends EventEmitter {
       this.webContents.emit("did-fail-load", {}, this.failure, "ERR_CONNECTION_REFUSED", url, true);
       return Promise.reject(new Error("ERR_CONNECTION_REFUSED"));
     }
-    if (this.refuse) {
+    if (this.refuse || (this.veto && !this.unload())) {
       this.webContents.emit("did-start-navigation", {}, url, false, true);
       return Promise.reject(new Error("ERR_ABORTED"));
     }
@@ -108,13 +121,14 @@ const app = Object.assign(new EventEmitter(), {
   quit() {
     const main = windows[0]!;
     let cancelled = false;
-    const event = { preventDefault() { cancelled = true; } };
+    const event = { get defaultPrevented() { return cancelled; }, preventDefault() { cancelled = true; } };
     app.emit("before-quit", event);
     if (cancelled) return;
     main.emit("close", event);
-    if (cancelled || closeResult === "keep") return;
-    if (closeResult === "refuse") main.webContents.emit("will-prevent-unload", {});
-    else {
+    if (closeResult === "keep") event.preventDefault();
+    if (cancelled) return;
+    if (closeResult === "refuse") main.unload();
+    else if (!main.veto || main.unload()) {
       closes++;
       main.destroy();
     }
@@ -729,8 +743,237 @@ test("a kept window still handles a notice after Quit", async () => {
   expect(main.url).toBe(`${origin}/tasks#task-${firstId}`);
 });
 
+test("a missing pages link keeps the server's 404 and does not retry", async () => {
+  const { main, origin } = await pageAt("/today");
+  app.emit("second-instance", {}, ["tempo://pages"]);
+  main.webContents.emit("did-navigate", {}, main.url, 404);
+  await ticks[0]!();
+  await settle();
+  expect(loads).toEqual([`${origin}/pages`]);
+  expect(main.url).toBe(`${origin}/pages`);
+});
+
+test("saved edits clear the Quit question, new edits bring it back", async () => {
+  const { main } = await pageAt("/tasks", true);
+  closeResult = "keep";
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  handlers.get("tempo:dirty")(event, false);
+  actions.quit();
+  await settle();
+  const asked = questions.length;
+  if (asked) questions.shift()!(0);
+  await settle();
+  expect(asked).toBe(0);
+  handlers.get("tempo:dirty")(event, true);
+  actions.quit();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+});
+
+test("Quit protects a failed quick capture write until a successful write", async () => {
+  await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const capture = windows.at(-1)!;
+  const event = { sender: capture.webContents, senderFrame: capture.webContents.mainFrame };
+  const version = handlers.get("tempo:local")(event, "read", "").version;
+  const edit = handlers.get("tempo:edit");
+  expect(edit(event, "keep this", -1)).toContain("Could not save");
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+  expect(capture.destroyed).toBe(false);
+  expect(edit(event, "keep this", version)).toContain("saved");
+  actions.quit();
+  await settle();
+  expect(questions).toHaveLength(0);
+});
+
+test("a cancelled close does not authorize the next page unload", async () => {
+  const { main } = await pageAt("/journal", true);
+  closeResult = "keep";
+  actions.quit();
+  questions.shift()!(1);
+  await settle();
+  await settle();
+  expect(main.unload()).toBe(false);
+});
+
+test("Journal Stay keeps the field and Leave overrides exactly one page veto", async () => {
+  const { main, origin } = await pageAt("/journal", true);
+  main.veto = true;
+  try {
+    for (const answer of [0, 1]) {
+      app.emit("second-instance", {}, ["tempo://today"]);
+      expect(questions).toHaveLength(1);
+      questions.shift()!(answer);
+      await settle();
+      if (!answer) expect(main.words).toBe("unfinished memory");
+    }
+    expect(main.url).toBe(`${origin}/today`);
+    expect(main.unload()).toBe(false);
+  } finally {
+    main.veto = false;
+  }
+});
+
+function watch(main: Win) {
+  handlers.get("tempo:watch")?.({ sender: main.webContents, senderFrame: main.webContents.mainFrame });
+}
+
+test("Open takes a bare 404 back to Today only once", async () => {
+  const { main, origin } = await pageAt("/pages");
+  main.webContents.emit("did-navigate", {}, main.url, 404);
+  actions.openWindow();
+  expect(main.url).toBe(`${origin}/today`);
+  main.webContents.emit("did-navigate", {}, main.url, 200);
+  actions.openWindow();
+  expect(loads).toEqual([`${origin}/today`]);
+});
+
+for (const route of ["/journal", "/tasks"]) {
+  test(`after Leave from ${route} another notice, link and Quit still handle a page veto`, async () => {
+    const { main, origin } = await pageAt(route, true);
+    main.veto = true;
+    closeResult = "keep";
+    try {
+      for (const id of [firstId, secondId]) {
+        watch(main);
+        notice(id).emit("click");
+        await settle();
+        expect(questions).toHaveLength(1);
+        questions.shift()!(1);
+        await settle();
+        expect(main.mountedTask).toBe(id);
+        main.webContents.emit("did-navigate", {}, main.url, 200);
+      }
+      watch(main);
+      app.emit("second-instance", {}, ["tempo://today"]);
+      await settle();
+      expect(questions).toHaveLength(1);
+      questions.shift()!(1);
+      await settle();
+      expect(main.url).toBe(`${origin}/today`);
+      main.webContents.emit("did-navigate", {}, main.url, 200);
+      watch(main);
+      actions.quit();
+      await settle();
+      expect(questions).toHaveLength(1);
+      questions.shift()!(0);
+      await settle();
+      expect(main.destroyed).toBe(false);
+    } finally {
+      main.veto = false;
+    }
+  });
+}
+
+test("Quit checks a restored Coach box before the next timer tick", async () => {
+  const { main } = await pageAt("/coach");
+  watch(main);
+  main.words = "restored";
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  expect(questions).toHaveLength(1);
+  questions.shift()!(0);
+  await settle();
+  expect(main.words).toBe("restored");
+});
+
+test("Quit sees the just-saved Journal even if the previous report said dirty", async () => {
+  const { main } = await pageAt("/journal", true);
+  main.words = "";
+  watch(main);
+  closeResult = "keep";
+  actions.quit();
+  await settle();
+  const count = questions.length;
+  if (count) questions.shift()!(0);
+  await settle();
+  expect(count).toBe(0);
+});
+
+test("a veto arriving after the clean report asks before following the notice or quitting", async () => {
+  const { main } = await pageAt("/tasks");
+  main.lateVeto = main.veto = true;
+  closeResult = "quit";
+  try {
+    watch(main);
+    notice(secondId).emit("click");
+    await settle();
+    await settle();
+    expect(questions).toHaveLength(1);
+    questions.shift()!(1);
+    await settle();
+    expect(main.mountedTask).toBe(secondId);
+    main.webContents.emit("did-navigate", {}, main.url, 200);
+    watch(main);
+    actions.quit();
+    await settle();
+    await settle();
+    expect(questions).toHaveLength(1);
+    questions.shift()!(0);
+    await settle();
+    expect(main.destroyed).toBe(false);
+  } finally {
+    main.lateVeto = main.veto = false;
+  }
+});
+
+test("a late clean reply cannot approve a different Quit after a timeout", async () => {
+  const { main } = await pageAt("/coach");
+  main.silent = true;
+  closeResult = "keep";
+  watch(main);
+  try {
+    actions.quit();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    expect(questions).toHaveLength(1);
+    questions.shift()!(0);
+    await settle();
+    actions.quit();
+    handlers.get("tempo:checked")({ sender: main.webContents, senderFrame: main.webContents.mainFrame }, false);
+    await settle();
+    expect(questions).toHaveLength(1);
+    questions.shift()!(0);
+    await settle();
+  } finally {
+    main.silent = false;
+  }
+});
+
+editCases(async pending => {
+  const { main } = await pageAt("/today");
+  watch(main);
+  closeResult = "keep";
+  main.silent = true;
+  const close = mock(noop);
+  main.on("close", close);
+  try {
+    actions.quit();
+    handlers.get("tempo:checked")({ sender: main.webContents, senderFrame: main.webContents.mainFrame }, pending);
+    await settle();
+    const asked = questions.length;
+    if (asked) questions.shift()!(0);
+    await settle();
+    expect(main.destroyed).toBe(false);
+    expect(loads).toEqual([]);
+    expect(close).toHaveBeenCalledTimes(asked ? 0 : 1);
+    return asked === 1;
+  } finally {
+    main.off("close", close);
+    main.silent = false;
+  }
+});
+
 test("Stay cancels Quit and the next Quit asks once and closes once", async () => {
   const { main } = await pageAt("/journal", true);
+  main.veto = true;
   closeResult = "quit";
   actions.quit();
   expect(questions).toHaveLength(1);
