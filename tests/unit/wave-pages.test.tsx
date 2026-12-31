@@ -918,13 +918,13 @@ for (const outcome of ["succeeds", "fails"] as const) {
 		const a = await client.create(uid, "notes", { id: uuid(), title: "Page A", body: "Saved A" });
 		const b = await client.create(uid, "notes", { id: uuid(), title: "Page B", body: "Saved B" });
 		let writes = 0;
-		let started = 0;
 		let release!: () => void;
 		const held = new Promise<void>((resolve) => { release = resolve; });
 		const browser = await launchChrome({ executablePath: [chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync), args: ["--no-sandbox"] });
 		try {
 			const page = await browser.newPage();
 			page.setDefaultTimeout(8000);
+			page.on("dialog", (dialog) => dialog.accept());
 			await page.exposeFunction("invoke", (name: string, args: unknown[]) => {
 				const fn = client[name as keyof typeof client];
 				if (typeof fn !== "function") throw Error("Unknown practice operation");
@@ -941,7 +941,6 @@ for (const outcome of ["succeeds", "fails"] as const) {
 					if (input.op === "proposals.list") return route.fulfill({ json: { proposals: [] } });
 					if (input.op === "save_tasks" && input.noteId) {
 						writes++;
-						started++;
 						await held;
 						if (outcome === "fails") return route.fulfill({ status: 500, json: { error: "unavailable" } });
 						const rows = await client.list(uid, "notes");
@@ -961,26 +960,51 @@ for (const outcome of ["succeeds", "fails"] as const) {
 			await waitTitleValue(page, "Page A");
 			await (await pageSource(page)).fill("Typed on A");
 			await page.getByLabel("Inline task", { exact: true }).fill("Inline on A");
+			const begun = page.waitForRequest((request) =>
+				request.url().includes("/api/flow/pages") && request.postDataJSON().op === "save_tasks"
+			);
 			await page.getByRole("button", { name: "Save page" }).click();
-			for (let i = 0; i < 40 && !started; i++) await page.waitForTimeout(50);
-			expect(started).toBe(1);
+			await begun;
 			await page.goBack();
 			await page.waitForURL("**/notes");
 			expect(page.url()).toContain("/notes");
 			expect(page.url()).not.toContain(a);
 			expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Pages");
 			expect(await page.getByText("Typed on A").count()).toBe(0);
+			// The list is on screen, so only the held save can keep the page busy.
+			await page.locator(".note-row").filter({ hasText: "Page A" }).waitFor();
+			await page.locator("#flow-content > fieldset[aria-busy=true]").waitFor();
 			expect((await client.list(uid, "notes")).find((n) => n._id === a)?.body).toBe("Saved A");
 			expect(writes).toBe(1);
 			release();
-			for (let i = 0; i < 40 && writes < 1; i++) await page.waitForTimeout(50);
-			await page.waitForTimeout(200);
+			await page.locator("#flow-content > fieldset[aria-busy=false]").waitFor();
+			expect(writes).toBe(1);
+			// A repeat sent after the page is free again would arrive in this second.
+			await page.waitForTimeout(1000);
 			expect(writes).toBe(1);
 			const saved = await client.list(uid, "notes");
 			if (outcome === "succeeds") expect(saved.find((n) => n._id === a)?.body).toBe("Typed on A");
 			else expect(saved.find((n) => n._id === a)?.body).toBe("Saved A");
 			expect(saved.find((n) => n._id === b)?.body).toBe("Saved B");
 			expect(saved.find((n) => n._id === a)?._id).toBe(a);
+			const shows = async (title: string, body: string, inline: string) => {
+				await waitTitleValue(page, title);
+				expect(await (await pageSource(page)).inputValue()).toBe(body);
+				expect(await page.getByLabel("Inline task", { exact: true }).inputValue()).toBe(inline);
+			};
+			// Open both pages from the list, then once more from a fresh load.
+			await page.locator(".note-row").filter({ hasText: "Page A" }).getByRole("button").first().click();
+			await page.waitForURL("**/notes/" + a);
+			await shows("Page A", "Typed on A", "Inline on A");
+			await page.goBack();
+			await page.locator(".note-row").filter({ hasText: "Page B" }).getByRole("button").first().click();
+			await page.waitForURL("**/notes/" + b);
+			await shows("Page B", "Saved B", "");
+			await page.goto("http://127.0.0.1/notes/" + a);
+			await shows("Page A", "Typed on A", "Inline on A");
+			await page.goto("http://127.0.0.1/notes/" + b);
+			await shows("Page B", "Saved B", "");
+			expect(writes).toBe(1);
 		} finally {
 			release();
 			await browser.close();
