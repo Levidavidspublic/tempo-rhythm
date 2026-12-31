@@ -59,15 +59,25 @@ type GraphModule = typeof import("./Knowledge");
 
 // An unset public variable can survive compilation. Keep the whole graph
 // behind a dynamic import, including its store and related-search code.
-const GraphWorkspace = lazy(async () => {
-  const { Knowledge, domainBrief, useDomains } = await import("./Knowledge");
-  function WithDomains(props: Props) {
-    const store = useDomains(props.session.account.user.id, props.mock);
-    const brief = store.current && domainBrief(store.current, store.choices);
-    return <AccountWorkspace {...props} Knowledge={Knowledge} domains={store} brief={brief} />;
-  }
-  return { default: WithDomains };
-});
+function GraphWorkspace(props: Props) {
+  const [graph, setGraph] = useState<GraphModule>();
+  useEffect(() => {
+    // Mount once when the module arrives, independent of Suspense's retry timer.
+    let active = true;
+    void import("./Knowledge").then(
+      (module) => { if (active) setGraph(module); },
+      (error) => { if (active) setGraph(() => { throw error; }); }
+    );
+    return () => { active = false; };
+  }, []);
+  return graph ? <WithDomains {...props} graph={graph} /> : null;
+}
+
+function WithDomains({ graph, ...props }: Props & { graph: GraphModule }) {
+  const store = graph.useDomains(props.session.account.user.id, props.mock);
+  const brief = store.current && graph.domainBrief(store.current, store.choices);
+  return <AccountWorkspace {...props} Knowledge={graph.Knowledge} domains={store} brief={brief} />;
+}
 
 function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
   if (drafts.focus || drafts.capture || hasPrivateDraft(drafts)) return true;
@@ -76,11 +86,7 @@ function hasUnsavedChanges(drafts: ReturnType<typeof openDrafts>) {
 
 export function Workspace(props: Props) {
   if (process.env.NEXT_PUBLIC_DOMAINS === "on") {
-    return (
-      <Suspense fallback={null}>
-        <GraphWorkspace key={props.session.account.user.id} {...props} />
-      </Suspense>
-    );
+    return <GraphWorkspace key={props.session.account.user.id} {...props} />;
   }
   return <AccountWorkspace key={props.session.account.user.id} {...props} />;
 }
