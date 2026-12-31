@@ -12,7 +12,8 @@ export function WritingContacts() {
     const follow = () => {
       const active = document.activeElement;
       if (bar.current?.contains(active)) return;
-      setField(active instanceof HTMLElement && active.matches(writing) &&
+      setField(active instanceof HTMLElement && (active.matches(writing) ||
+        active.matches('[role="alert"] a[href="tel:101"], [role="alert"] a[href="tel:1201"]')) &&
         !active.matches(":disabled, [readonly]") ? active : null);
     };
     const afterBlur = () => queueMicrotask(follow);
@@ -40,10 +41,11 @@ export function WritingContacts() {
       const visible = (el: Element) => {
         const r = el.getBoundingClientRect();
         return r.width >= 44 && r.height >= 44 && r.left >= left && r.right <= left + width &&
-          r.top >= top && r.bottom <= bottom && [r.top + 2, r.bottom - 2].every(y =>
-            el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+          r.top >= top && r.bottom <= bottom && [2, r.width / 2, r.width - 2].every(x =>
+            [2, r.height / 2, r.height - 2].every(y =>
+              el.contains(document.elementFromPoint(r.left + x, r.top + y))));
       };
-      const available = Array.from(host.querySelectorAll('.coach-contacts p, .writing-phones > p, [role=alert] p')).some(p => {
+      const available = Array.from(host.querySelectorAll('.coach-contacts p, .writing-phones > p, [role=alert] p, p[role=alert]')).some(p => {
         const emergency = p.querySelector('a[href="tel:101"]');
         const support = p.querySelector('a[href="tel:1201"]');
         return emergency && support && visible(emergency) && visible(support);
