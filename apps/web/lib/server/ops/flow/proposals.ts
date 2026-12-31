@@ -89,6 +89,7 @@ const STATUS: Partial<Record<FailureCode, number>> = {
   missing: 404,
   conflict: 409,
   stale: 409,
+  rejected: 409,
   expired: 409,
   "rate-limit": 429,
 };

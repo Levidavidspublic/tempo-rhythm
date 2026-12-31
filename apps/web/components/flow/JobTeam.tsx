@@ -213,6 +213,8 @@ export function JobTeam({
     status === "running"
       ? parts.some((part) => !["done", "stopped"].includes(part.status))
       : status === "stopped" && !job.deferred;
+  // Stopped while it put both parts together: no agent has anything left to resume, so the team itself goes on.
+  const halted = status === "stopped" && !job.deferred && parts.length > 0 && parts.every((part) => part.status === "done");
   const title = useRef<HTMLHeadingElement>(null);
   const pressed = useRef<Element>(null);
   const press = (event: MouseEvent, ...what: Parameters<typeof act>) => {
@@ -252,7 +254,7 @@ export function JobTeam({
           </p>
         )}
         {status === "stopped" && !job.deferred && (
-          <p>{job.pauseReason || "Both agents are stopped, so there is no draft."} Resume one to go on.</p>
+          <p>{job.pauseReason || "Both agents are stopped, so there is no draft."} {halted ? "Try again to put them together." : "Resume one to go on."}</p>
         )}
       </div>
       {status === "waiting" && <p>{capabilities}</p>}
@@ -329,7 +331,7 @@ export function JobTeam({
       {status === "paused" && job.pauseReason?.startsWith("Your key: ") && (
         <Button onClick={(e) => press(e, "resume_tempo", job)}>Use Tempo this time</Button>
       )}
-      {(status === "paused" || (status === "stopped" && job.deferred)) && (
+      {(status === "paused" || halted || (status === "stopped" && job.deferred)) && (
         <Button onClick={(e) => press(e, "resume", job)}>{job.deferred ? "Review plan" : "Try again"}</Button>
       )}
       {cards
