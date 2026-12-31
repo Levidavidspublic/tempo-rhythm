@@ -46,7 +46,7 @@ async function open(page: Page, path: string, allowed = true) {
       return route.fulfill({ json: { allowed, owner: data.owner, version: data.version } });
     if (data.op === "private.open") return route.fulfill({ json: { entries: [] } });
     if (data.op === "ask") return route.abort();
-    return route.fulfill({ json: { items: [], models: [], chats: [] } });
+    return route.fulfill({ json: { items: [], models: [], chats: [], jobs: [], tools: [] } });
   });
   await page.goto("https://local.invalid/" + path);
   // The field can be ready before the inbox count or the second capture read.
