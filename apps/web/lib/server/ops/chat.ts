@@ -122,6 +122,7 @@ export type ChatReply =
       modelFailed?: true;
       chatId: string | null;
       answerId?: string;
+      vote?: -1 | 1;
       saved: boolean;
       sources: SourceChip[];
       artifact: ChatArtifact | null;
@@ -199,7 +200,7 @@ const GONE = {
 } as const;
 
 /** P11: puts each answer's saved card and chips back on its turn. No extras: the text still opens. */
-const partAnswers = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
+const answersOn = () => process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
 async function addExtras(
   u: string,
   id: string,
@@ -209,7 +210,7 @@ async function addExtras(
   if (!turns.some((turn) => turn.role === "assistant")) return;
   let rows: unknown[] = [];
   try {
-    const out = await deps.db(partAnswers ? "part_answers" : "chat_extras", { u, op: "list", a: { id } });
+    const out = await deps.db(answersOn() ? "part_answers" : "chat_extras", { u, op: "list", a: { id } });
     rows = Array.isArray(out.extras) ? out.extras : [];
   } catch {
     return;
@@ -223,7 +224,7 @@ async function addExtras(
   for (const turn of turns) {
     const extra = turn.role === "assistant" ? byId.get(turn.id) : undefined;
     if (!extra) continue;
-    if (partAnswers && (extra.vote === 1 || extra.vote === -1)) turn.vote = extra.vote;
+    if (answersOn() && (extra.vote === 1 || extra.vote === -1)) turn.vote = extra.vote;
     const artifact = parseArtifact(extra.artifact);
     if (artifact) turn.artifact = artifact;
     const sources = parseChips(extra.sources);
@@ -637,8 +638,8 @@ export async function chatOp(
   let saved = false;
   if (!privateTalk) try {
     // The coach adapter finishes a previously saved question. Preserve that boundary.
-    const inline = receipt && (partAnswers || deps.provider?.resolveUserEndpoint);
-    const row = await withSource(deps.db, inline ? undefined : source)(partAnswers ? "part_answers" : "chat_thread", {
+    const inline = receipt && (answersOn() || deps.provider?.resolveUserEndpoint);
+    const row = await withSource(deps.db, inline ? undefined : source)(answersOn() ? "part_answers" : "chat_thread", {
       u,
       op: "save",
       a: {
@@ -647,7 +648,7 @@ export async function chatOp(
         user: text,
         assistant: answerText,
         ...(inline && { answer_source: source }),
-        ...(partAnswers && { artifact: split.artifact ?? undefined,
+        ...(answersOn() && { artifact: split.artifact ?? undefined,
           sources: await (await import("./parts/answers")).snapshots(answer.sources, found) }),
         model,
         intensity,
@@ -660,19 +661,24 @@ export async function chatOp(
     if (row.replayed === true && isChatId(row.id) && typeof row.answer === "string") {
       return {
         text: row.answer, meta: row.meta as AnswerMeta, chatId: row.id, saved: true,
-        replayed: true, sources: [], artifact: null, ...(cards ? { proposals: [], forget: [] } : {}),
+        replayed: true,
+        sources: answersOn() && Array.isArray(row.sources) ? row.sources as SourceChip[] : [],
+        artifact: answersOn() ? (row.artifact as ChatArtifact | null) ?? null : null,
+        ...(answersOn() && isChatId(row.answerId) && { answerId: row.answerId }),
+        ...(answersOn() && (row.vote === 1 || row.vote === -1) && { vote: row.vote as -1 | 1 }),
+        ...(cards ? { proposals: [], forget: [] } : {}),
       };
     }
     if (isChatId(row.id)) {
       chatId = row.id;
-      if (partAnswers && isChatId(row.answerId)) answerId = row.answerId;
+      if (answersOn() && isChatId(row.answerId)) answerId = row.answerId;
       saved = true;
     }
   } catch {
     saved = false;
   }
   // P11: the card and chips go on the saved answer. If that fails, they still show now.
-  if (!partAnswers && saved && chatId && (split.artifact || answer.sources.length > 0)) {
+  if (!answersOn() && saved && chatId && (split.artifact || answer.sources.length > 0)) {
     try {
       await deps.db("chat_extras", {
         u,
@@ -752,7 +758,7 @@ export async function chatRoute(
     if (!raw) return reply({}, 413);
     const a = JSON.parse(raw);
     if (!a || typeof a !== "object" || Array.isArray(a)) return reply({}, 400);
-    if (partAnswers && (a.op === "answerVote" || a.op === "answerSources"))
+    if (answersOn() && (a.op === "answerVote" || a.op === "answerSources"))
       return reply(await (await import("./parts/answers")).answers(u, a, db));
     const out = await chatOp(u, a, { db, env: process.env, ...deps });
     return reply(out, "code" in out ? (STATUS[out.code] ?? 400) : 200);

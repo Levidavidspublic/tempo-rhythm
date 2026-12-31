@@ -126,8 +126,13 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   } catch {
     return fail(400, "input", "bad_input", "Reload this page and send again.");
   }
+  const answersOn = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
   if (a.op !== "ask") {
     try {
+      if (answersOn && (a.op === "answerVote" || a.op === "answerSources")) {
+        const result = await (await import("./ops/parts/answers")).answers(u, a, deps.db);
+        return reply(result);
+      }
       const result = await chatOp(u, a, deps);
       return reply(result, "code" in result ? result.code === "unavailable" ? 503 : 400 : 200);
     } catch {
@@ -137,14 +142,31 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
     return fail(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
+  const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
+  const help = conversationRoute(text, talk.words).own;
+  if (help !== undefined) {
+    const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
+    try {
+      const out = await chatOp(u, a, deps);
+      if (!("code" in out)) return reply(out);
+    } catch {
+      // Fixed help still answers when storage is down.
+    }
+    return reply({
+      text: help, chatId: null, saved: false, sources: [], artifact: null, ...emptyCards,
+      meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast", byok: false },
+    });
+  }
   // Never log a model string supplied in the body, even for an invalid selection.
   model = a.model && a.model !== DEFAULT_MODEL_ID && a.model !== deps.env.TEMPO_DEFAULT_MODEL
     ? "personal" : deps.env.TEMPO_DEFAULT_MODEL || "unset";
   const turn = isChatId(a.turn) ? a.turn : crypto.randomUUID();
   const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
-  const saved = await deps.db("chat_thread", { u, op: "begin", a: {
-    id: a.chatId, user: text, title: chatTitleFrom(text), turn, ...(accounts && { receipts: true }),
-  } }).catch(() => null);
+  const beginArgs = {
+    id: a.chatId, user: text, title: chatTitleFrom(text), turn,
+    ...(accounts && { receipts: true }), ...(answersOn && { answers: true }),
+  };
+  let saved = await deps.db("chat_thread", { u, op: "begin", a: beginArgs }).catch(() => null);
   const emptyCards = a.cards === true ? { proposals: [], forget: [] } : {};
   if (!saved || !isChatId(saved.id) || !isChatId(saved.question)) {
     // Use browser context only for fixed help when storage is unavailable.
@@ -161,8 +183,20 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   if (!saved) return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (!isChatId(saved.id) || !isChatId(saved.question))
     return fail(400, "question", "bad_input", "This chat is unavailable. Start a new chat.");
+  for (let waited = 0; typeof saved.answer !== "string" && saved.claimed === false && waited < 13200; waited++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    saved = await deps.db("chat_thread", { u, op: "begin", a: { ...beginArgs, id: saved.id } }).catch(() => saved);
+    if (!saved || !isChatId(saved.id) || !isChatId(saved.question))
+      return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
+  }
+  if (typeof saved.answer !== "string" && saved.claimed === false)
+    return fail(503, "question", "save", "Could not save your question. Check your connection and try again.");
   if (typeof saved.answer === "string") return reply({
-    text: saved.answer, chatId: saved.id, saved: true, sources: [], artifact: null, ...emptyCards,
+    text: saved.answer, chatId: saved.id, saved: true,
+    sources: answersOn && Array.isArray(saved.sources) ? saved.sources : [],
+    artifact: answersOn ? saved.artifact ?? null : null, ...emptyCards,
+    ...(answersOn && typeof saved.answerId === "string" && { answerId: saved.answerId }),
+    ...(answersOn && (saved.vote === 1 || saved.vote === -1) && { vote: saved.vote }),
     meta: saved.meta,
   });
 
@@ -175,13 +209,14 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
   async function answer(progress?: (text: string) => void) {
     // Reuse chatOp's context, safety and proposal pipeline. Only the storage boundary changes.
     const db: Rpc = async (name, args) => {
-      const extras = accounts && name === "part_answers";
+      const extras = answersOn && name === "part_answers";
       if ((name === "chat_thread" || extras) && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
         if (!accounts) progress?.(String(data.assistant));
         return deps.db("chat_thread", { u, op: "finish", a: {
-          ...data, id: chatId, turn, ...(accounts && { receipts: true }), ...(extras && { extras: true }),
+          ...data, id: chatId, turn, ...(accounts && { receipts: true }),
+          ...(answersOn && { answers: true }), ...(extras && { extras: true }),
         } });
       }
       // New chats have no prior history to open, but already have a searchable question.
