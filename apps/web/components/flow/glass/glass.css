@@ -549,6 +549,8 @@ html[data-look="glass"] .tf[data-tempo-flow][data-zen-theme] {
   & .dock button[data-variant] {
     padding: 0;
     min-height: 60px;
+    /* Large text stops before two words in the bar can touch. */
+    font-size: min(var(--paper-small), 5.2cqi);
     @media (max-width: 360px) { font-size: 16px; }
   }
   & .rail nav button[data-variant] {
@@ -911,6 +913,11 @@ html[data-look="glass"] .tf[data-screen="tasks"] #flow-content {
 html[data-look="glass"] .tf[data-screen="calendar"] #flow-content {
   & .cal-hour span { font-size: 17px !important; }
   & .cal-tools button.primary { min-width: max-content; }
+  /* Large text: New grows with its column and ends inside the window. */
+  @media (min-width: 390px) and (max-width: 760px) {
+    & .cal-tools { grid-template-columns: minmax(0, 1fr) 48px 48px 90px minmax(72px, min-content); }
+    & .cal-tools button.primary { font-size: min(var(--paper-small), 5.6vw); }
+  }
   @media (min-width: 761px) {
     & .cal-tools {
       justify-content: space-between;
@@ -1677,9 +1684,9 @@ html[data-look=glass] .front.print-site {
   & .print-art {overflow:clip;max-width:100%;border-radius:24px}
   @media(max-width:760px) {
     & .print-wrap {width:calc(100% - 24px)}
-    & header.print-wrap {padding:8px 12px;gap:6px;min-height:64px}
+    & header.print-wrap {padding:8px 6px;gap:4px;min-height:64px}
     & header .print-logo {font-size:22px}
-    & header .print-login {padding-inline:6px}
+    & header .print-login {padding-inline:0}
   }
 }
 html[data-look=glass][data-solid] :is([style*="--lens"], .water-glass, .access-sheet, #flow-content, .tf[data-tempo-flow] *) {
