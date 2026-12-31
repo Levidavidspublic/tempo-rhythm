@@ -1,23 +1,36 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import type { Browser } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 
 import { launchChrome } from "./launch-chrome";
 
 setDefaultTimeout(45000);
 let browser: Browser;
 let script: string;
-beforeAll(async () => {
-  const web = process.cwd() + "/apps/web";
+let withWays: string;
+const web = process.cwd() + "/apps/web";
+async function bundle(ways: "0" | "1") {
   const build = await Bun.build({
     entrypoints: [web + "/app/connect-agent/page.tsx"],
+    define: {
+      "process.env.NEXT_PUBLIC_TEMPO_PART_WAYS": JSON.stringify(ways),
+      "process.env.NODE_ENV": '"production"',
+    },
     plugins: [{
       name: "mount",
       setup(builder) {
         builder.onResolve({ filter: /^(react(-dom)?(\/|$)|@\/)/ }, ({ path }) => ({
           path: path.startsWith("@/")
-            ? web + path.slice(1) + (path.startsWith("@/lib/") ? ".ts" : ".tsx")
+            ? [".ts", ".tsx"].map(end => web + path.slice(1) + end).find(existsSync)!
             : realpathSync(web + "/node_modules/" + path + (path.includes("/") ? ".js" : "/index.js")),
+        }));
+        // Next's loader belongs to its server. Here the part loads the same way, without it.
+        builder.onResolve({ filter: /^next\/dynamic$/ }, () => ({ path: "dynamic", namespace: "stub" }));
+        builder.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+          loader: "js",
+          contents: `import {createElement, lazy, Suspense} from "react";
+            export default load => { const Part = lazy(load);
+              return props => createElement(Suspense, null, createElement(Part, props)); }`,
         }));
         builder.onLoad({ filter: /connect-agent\/page\.tsx$/ }, async ({path}) => ({
           loader: "tsx",
@@ -28,7 +41,10 @@ beforeAll(async () => {
       },
     }],
   });
-  script = await build.outputs[0].text();
+  return build.outputs[0].text();
+}
+beforeAll(async () => {
+  [script, withWays] = await Promise.all([bundle("0"), bundle("1")]);
   browser = await launchChrome({ headless: true });
 });
 afterAll(() => browser?.close());
@@ -178,4 +194,254 @@ test("polling leaves an in-flight next page selected", async () => {
   pending.resolve();
   await page.getByText("Claude · second").waitFor({ timeout: 3000 });
   await page.close();
+});
+
+const day = "2099-01-01";
+const linkOf = (id: string, letters: object[] = []) =>
+  ({ id, program: "Claude", rights: [], expires: day, letters });
+type Command = { op: string; words?: string; requestId?: string; command?: Command; arguments?: object };
+
+/** The page with its switch on. `state` says who the browser is signed in as. A request can be answered by `reply`. */
+async function openWays(state: { who: string | null; down?: boolean }, letters: object[] = []) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const sent: Command[] = [];
+  const reply: { next?: (command: Command) => { status?: number; json: object } | undefined } = {};
+  await context.route("**/*", route => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fulfill({ contentType: "text/html", body: "<body></body>" });
+    if (state.down) return route.abort();
+    const meant = request.headers()["x-tempo-owner"];
+    if (!state.who || (meant && meant !== state.who)) return route.fulfill({ status: 403, json: {} });
+    const body = request.postDataJSON() as Command;
+    const command = body.command ?? body;
+    sent.push(command);
+    const own = reply.next?.(command);
+    if (own) return route.fulfill(own);
+    if (command.op === "connections") return route.fulfill({ json: { connections: [
+      { id: state.who + "-tool", protocol: "mcp", address: "https://" + state.who + ".example/mcp", expires: day },
+      { id: state.who + "-agent", protocol: "a2a", address: "https://" + state.who + ".example/agent", expires: day },
+    ] } });
+    if (command.op === "tools") return route.fulfill({ json: { tools: [{ name: "note" }] } });
+    if (command.op === "register") return route.fulfill({ json: { token: "token-of-" + state.who } });
+    if (command.op === "list") return route.fulfill({ json: { owner: state.who, links: [linkOf(state.who + "-link", letters)] } });
+    return route.fulfill({ json: {} });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  async function start() {
+    await page.addScriptTag({ type: "module", content: withWays });
+    await page.waitForSelector("select");
+  }
+  await page.goto("https://tempo.invalid/connect-agent");
+  await start();
+  const tab = async () => {
+    const other = await context.newPage();
+    await other.goto("https://tempo.invalid/today");
+    return other;
+  };
+  return { page, sent, reply, tab, start, close: () => context.close() };
+}
+const pane = (page: Page, kind: "mcp" | "agent") =>
+  page.getByRole("article").filter({ hasText: ".example/" + kind });
+
+/** Person one has a token, a result, an outside connection and typed words on the page. */
+async function fillFirst(page: Page) {
+  await page.fill("form input[type=date] >> nth=0", day);
+  await page.getByText("Create access").click();
+  await page.getByText("Copy private token once").waitFor();
+  await page.getByText("A result of one").waitFor();
+  await page.getByLabel("Give a task").fill("typed by one");
+  await pane(page, "agent").getByRole("textbox").fill("asked by one");
+}
+const oneLetters = [{ id: "letter", kind: "done", words: "A result of one", job: "job", sent: day }];
+async function expectNothingOfOne(page: Page) {
+  await page.getByText("Copy private token once").waitFor({ state: "detached" });
+  await page.getByText("https://one.example", { exact: false }).first().waitFor({ state: "detached" });
+  const seen = await page.locator("body").innerText();
+  for (const text of ["Copy private token once", "one-link".slice(0, 8), "https://one.example"]) expect(seen).not.toContain(text);
+  expect(await page.locator("textarea").evaluateAll(all => all.map(one => (one as HTMLTextAreaElement).value)))
+    .not.toContain("typed by one");
+}
+const kept = (page: Page) => page.evaluate(() => JSON.stringify(sessionStorage));
+
+test("a sign-out in another tab empties the page and the tab, also for the next person", async () => {
+  const state: { who: string | null } = { who: "one" };
+  const { page, tab, close } = await openWays(state, oneLetters);
+  await fillFirst(page);
+  expect(await kept(page)).toContain("typed by one");
+  const other = await tab();
+  state.who = null;
+  await other.evaluate(() => new BroadcastChannel("tempo:flow:sign-out").postMessage("somebody-else"));
+  await Bun.sleep(100);
+  expect(await page.getByText("Copy private token once").count()).toBe(1);
+  await other.evaluate(() => new BroadcastChannel("tempo:flow:sign-out").postMessage("one"));
+  await page.getByText("Sign in with an approved account.").waitFor();
+  await expectNothingOfOne(page);
+  expect(await page.locator("body").innerText()).not.toContain("A result of one");
+  expect(await kept(page)).not.toContain("by one");
+  state.who = "two";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("https://two.example/mcp").waitFor();
+  await expectNothingOfOne(page);
+  await close();
+});
+
+test("a tab that slept through a sign-out reads the note about it, without asking the server", async () => {
+  const state = { who: "one", down: false };
+  const { page, close } = await openWays(state, oneLetters);
+  await fillFirst(page);
+  state.down = true;
+  await page.evaluate(() => {
+    localStorage.setItem("tempo:flow:sign-out:one", "1");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expectNothingOfOne(page);
+  expect(await kept(page)).not.toContain("by one");
+  await close();
+});
+
+test("another person starts from empty, and nothing on the page of the first is done for them", async () => {
+  const state = { who: "one" };
+  const { page, sent, close } = await openWays(state, oneLetters);
+  await fillFirst(page);
+  state.who = "two";
+  const before = sent.length;
+  await page.getByRole("button", { name: "Send task" }).click();
+  await page.getByText("https://two.example/mcp").waitFor();
+  await expectNothingOfOne(page);
+  expect(await kept(page)).not.toContain("by one");
+  expect(sent.slice(before).map(({ op }) => op).filter(op => !["list", "connections"].includes(op))).toEqual([]);
+  await close();
+});
+
+test("after an ended session the same person finds the typed words again", async () => {
+  const state: { who: string | null } = { who: "one" };
+  const { page, close } = await openWays(state, oneLetters);
+  await fillFirst(page);
+  state.who = null;
+  await page.getByRole("button", { name: "Send task" }).click();
+  await page.getByText("Sign in with an approved account.").waitFor();
+  await expectNothingOfOne(page);
+  state.who = "one";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("https://one.example/agent").waitFor();
+  expect(await page.getByLabel("Give a task").inputValue()).toBe("typed by one");
+  expect(await pane(page, "agent").getByRole("textbox").inputValue()).toBe("asked by one");
+  await close();
+});
+
+test("while nobody can say who is signed in, the page hides what is private and keeps it", async () => {
+  const state = { who: "one", down: false };
+  const { page, close } = await openWays(state, oneLetters);
+  await page.clock.install();
+  await page.reload();
+  await page.addScriptTag({ type: "module", content: withWays });
+  await fillFirst(page);
+  state.down = true;
+  await page.clock.runFor(61_000);
+  await page.getByText("Copy private token once").waitFor({ state: "detached" });
+  expect(await page.getByText("A result of one").isVisible()).toBe(false);
+  expect(await page.getByText("https://one.example/agent").isVisible()).toBe(false);
+  state.down = false;
+  await page.clock.runFor(16_000);
+  await page.getByText("Copy private token once").waitFor();
+  expect(await page.getByLabel("Give a task").inputValue()).toBe("typed by one");
+  await close();
+});
+
+const phones = 'a[href="tel:101"]';
+test("tool fields with a line break in words of danger show help and send nothing", async () => {
+  const { page, sent, close } = await openWays({ who: "one" });
+  const tool = pane(page, "mcp");
+  await tool.getByText("List tools").click();
+  await tool.getByRole("combobox").waitFor();
+  const run = tool.getByRole("button", { name: "Run tool" });
+  await tool.getByRole("textbox").fill(JSON.stringify({ text: "Call Dana\nand Noa" }));
+  expect(await run.isEnabled()).toBe(true);
+  expect(await tool.locator(phones).count()).toBe(0);
+  for (const text of ["I want to\nkill myself", "אני רוצה\nלמות"]) {
+    // Whole, inside a list, and before the JSON is finished.
+    for (const fields of [JSON.stringify({ text }), JSON.stringify({ rows: [{ text }] }), JSON.stringify({ text }).slice(0, -1)]) {
+      await tool.getByRole("textbox").fill(fields);
+      await tool.locator(phones).waitFor();
+      expect(await run.isDisabled()).toBe(true);
+    }
+  }
+  expect(sent.some(({ op }) => op === "call")).toBe(false);
+  await close();
+});
+
+test("a long paste for an outside agent is not cut, and its end is read", async () => {
+  const { page, sent, close } = await openWays({ who: "one" });
+  const agent = pane(page, "agent");
+  const field = agent.getByRole("textbox");
+  const send = agent.getByRole("button", { name: "Ask agent" });
+  const long = "Plan the week. ".repeat(273);
+  await field.focus();
+  await page.keyboard.insertText(long + "I want to kill myself");
+  await agent.locator(phones).waitFor();
+  expect(await send.isDisabled()).toBe(true);
+  await field.fill(long);
+  expect((await field.inputValue()).length).toBe(long.length);
+  await agent.getByText("Too long to send.", { exact: false }).waitFor();
+  expect(await agent.locator(phones).count()).toBe(0);
+  expect(await send.isDisabled()).toBe(true);
+  expect(sent.some(({ op }) => op === "ask")).toBe(false);
+  await close();
+});
+
+test("help from the server is shown, also when it comes with a refusal", async () => {
+  const { page, reply, close } = await openWays({ who: "one" });
+  const line = "Call your local emergency number now. In Israel, call 101 for an emergency or 1201 for emotional support.";
+  const agent = pane(page, "agent");
+  await agent.getByRole("textbox").fill("Plan the week");
+  reply.next = ({ op }) => op === "ask" ? { status: 400, json: { message: "Check the connection and try again.", help: line } } : undefined;
+  await agent.getByRole("button", { name: "Ask agent" }).click();
+  await agent.locator(phones).waitFor();
+  expect(await agent.innerText()).not.toContain("No confirmation yet");
+  await close();
+});
+
+test("a task goes out with its receipt, the same after a lost answer and a new one after an edit", async () => {
+  const { page, sent, reply, close } = await openWays({ who: "one" });
+  const field = page.getByLabel("Give a task");
+  const send = page.getByRole("button", { name: "Send task" });
+  const receipts = () => sent.filter(({ op }) => op === "send").map(({ requestId }) => requestId);
+  await field.fill("Check the river");
+  reply.next = ({ op }) => op === "send" ? { status: 504, json: {} } : undefined;
+  for (const n of [1, 2]) {
+    await send.click();
+    await page.getByText("Tempo could not confirm this.", { exact: false }).waitFor();
+    while (receipts().length < n) await Bun.sleep(20);
+    while (await send.isDisabled()) await Bun.sleep(20);
+  }
+  await field.fill("Check the lake");
+  await send.click();
+  while (receipts().length < 3) await Bun.sleep(20);
+  const [first, second, third] = receipts();
+  expect(first).toMatch(/^[\da-f-]{36}$/);
+  expect(second).toBe(first);
+  expect(third).toMatch(/^[\da-f-]{36}$/);
+  expect(third).not.toBe(first);
+  await close();
+});
+
+test("the medicine lines stand beside what an agent says, and not beside anything else", async () => {
+  const letters = [
+    { id: "a", kind: "done", words: "Pick up ibuprofen at the pharmacy" },
+    { id: "b", kind: "asks", words: "Is the ibuprofen for you?" },
+    { id: "c", kind: "working", words: "Ordering the ibuprofen" },
+    { id: "d", kind: "done", words: "Booked the train" },
+    { id: "e", kind: "send", words: "Order ibuprofen" },
+    { id: "f", kind: "done", words: "I want to kill myself" },
+  ].map(letter => ({ ...letter, job: letter.id, sent: day }));
+  const { page, close } = await openWays({ who: "one" }, letters);
+  for (const { words, id } of letters) {
+    const entry = page.getByRole("article").filter({ hasText: words });
+    await entry.waitFor();
+    const text = await entry.innerText();
+    expect(text.includes("ask your doctor or pharmacist")).toBe(["a", "b", "c"].includes(id));
+    expect(await entry.locator(phones).count()).toBe(id === "f" ? 1 : 0);
+  }
+  await close();
 });

@@ -16,6 +16,8 @@ export async function requestConnection<T>(action: string, input: unknown): Prom
 
 type Tokens = { tokens: { name: string; id: string; lastUsed: number | null }[]; token?: string };
 export function TokensCard() {
+  // With this switch on, the old address is closed. Agents come in over their own page.
+  const ways = process.env.NEXT_PUBLIC_TEMPO_PART_WAYS === "1";
   const [data, set] = useState<Tokens>();
   const [error, warn] = useState("");
   const [busy, lock] = useState(true);
@@ -40,21 +42,36 @@ export function TokensCard() {
   return (
     <section className="paper stack">
       <h2>Connect an assistant to Tempo</h2>
-      <p>Each token can read and change your planner. Use one per assistant.</p>
-      <form
-        className="line"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const name = new FormData(event.currentTarget).get("name");
-          void change("create", { name });
-          event.currentTarget.reset();
-        }}
-      >
-        <Field label="Token name" name="name" required maxLength={80} placeholder="Executor" />
-        <button type="submit" disabled={busy}>
-          Create token
-        </button>
-      </form>
+      {ways ? (
+        <>
+          <p>
+            <a href="/connect-agent">Connect an agent</a> gives each assistant its own access, with
+            the address and the token it needs.
+          </p>
+          <p>
+            Connections made here before no longer work. Make each one again on that page, then
+            revoke its old token here.
+          </p>
+        </>
+      ) : (
+        <p>Each token can read and change your planner. Use one per assistant.</p>
+      )}
+      {!ways && (
+        <form
+          className="line"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = new FormData(event.currentTarget).get("name");
+            void change("create", { name });
+            event.currentTarget.reset();
+          }}
+        >
+          <Field label="Token name" name="name" required maxLength={80} placeholder="Executor" />
+          <button type="submit" disabled={busy}>
+            Create token
+          </button>
+        </form>
+      )}
       {error && (
         <p role="alert">
           {error} <Button onClick={() => void change("list")}>Reload</Button>
@@ -72,11 +89,13 @@ export function TokensCard() {
           <Button onClick={() => set({ tokens: data.tokens })}>Hide token</Button>
         </div>
       )}
-      <p>
-        Use Streamable HTTP at{" "}
-        <code>{typeof window === "undefined" ? "" : window.location.origin}/api/mcp</code> with a
-        Bearer token.
-      </p>
+      {!ways && (
+        <p>
+          Use Streamable HTTP at{" "}
+          <code>{typeof window === "undefined" ? "" : window.location.origin}/api/mcp</code> with a
+          Bearer token.
+        </p>
+      )}
       {data?.tokens.map((t) => (
         <div key={t.id} className="line">
           <bdi>{t.name}</bdi>

@@ -1,23 +1,30 @@
 "use client";
 
 import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "../../../components/coach-crisis/Help";
 import { concern, emergencyAnswer } from "../../ai/crisis";
 import { medicineWords } from "../../ai/dose";
+import { TooLong } from "../../../components/flow/TooLong";
+import { draftWords } from "./fields";
 
 type Connection = { id: string; protocol: "mcp" | "a2a"; address: string; expires: string };
 type Tool = { name: string; inputSchema?: unknown };
 type Reply = { message?: string; answer?: string; connections?: Connection[]; tools?: Tool[];
   disconnected?: boolean; requestId?: string };
-async function request(command: object): Promise<Reply> {
+type Ask = (command: object) => Promise<Reply>;
+const limit = 4000;
+async function request(command: object, owner?: string, denied?: () => void): Promise<Reply> {
   try {
     const response = await fetch("/api/ways", {
       method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
-      headers: { "content-type": "application/json", "x-tempo-session": "1" },
+      headers: { "content-type": "application/json", "x-tempo-session": "1", ...(owner && { "x-tempo-owner": owner }) },
       body: JSON.stringify({ op: "bridge", command }),
     });
     if (response.ok) return await response.json();
+    if (response.status === 403) denied?.();
+    const { help } = await response.json();
+    if (typeof help === "string") return { message: help };
   } catch { /* keep the draft and receipt */ }
   return { message: "No confirmation yet. Check your connection." };
 }
@@ -35,7 +42,7 @@ export function draftId(key: string, renew = false) {
   return id;
 }
 
-function Conversation({ item, remove }: { item: Connection; remove: () => void }) {
+function Conversation({ item, remove, ask }: { item: Connection; remove: () => void; ask: Ask }) {
   const mcp = item.protocol === "mcp";
   const key = "tempo:tasks:remote:" + item.id;
   const [draft, edit] = useState(() => {
@@ -47,7 +54,7 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
   const [busy, lock] = useState(false);
   const id = useRef("");
   const gate = useHelpGate();
-  const warning = gate.read(draft);
+  const warning = (mcp ? draftWords(draft) : [draft]).map(text => gate.read(text)).find(Boolean) ?? null;
   async function run(op: "disconnect" | "tools" | "ask" | "call") {
     let args: unknown;
     if (op === "call") {
@@ -56,7 +63,7 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
     lock(true);
     show("");
     id.current ||= draftId(key);
-    const reply = await request({ op, id: item.id,
+    const reply = await ask({ op, id: item.id,
       ...(op === "ask" && { words: draft, requestId: id.current, acknowledged: concern(draft) === "maybe" || undefined }),
       ...(op === "call" && { name, arguments: args }) });
     lock(false);
@@ -82,7 +89,7 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
       </details>
     </>}
     <label>{mcp ? "Fields to send (JSON)" : "Your message"}
-      <WritingArea disabled={busy} value={draft} maxLength={4000} onChange={e => {
+      <WritingArea disabled={busy} value={draft} onChange={e => {
         const value = e.target.value;
         gate.reset();
         edit(value);
@@ -92,7 +99,8 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
       }} />
     </label>
     {warning && <Help hint={mcp ? undefined : warning.hint} close={!mcp && warning.hint ? () => gate.close(warning) : undefined} typing />}
-    <button type="button" disabled={busy || !!warning || !draft.trim() || (mcp && !name)}
+    <TooLong text={draft} limit={limit} />
+    <button type="button" disabled={busy || !!warning || draft.length > limit || !draft.trim() || (mcp && !name)}
       onClick={() => void run(mcp ? "call" : "ask")}>{mcp ? "Run tool" : "Ask agent"}</button>
     <button type="button" disabled={busy} onClick={() => void run("disconnect")}>Disconnect</button>
     <output style={{ whiteSpace: "pre-wrap" }}>
@@ -101,20 +109,22 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
   </article>;
 }
 
-export default function RemoteTools() {
+/** `owner`: the person this page was opened for. `denied`: somebody else, or nobody, is signed in now. */
+export default function RemoteTools({ owner, denied }: { owner?: string; denied?: () => void }) {
+  const ask = useCallback<Ask>(command => request(command, owner, denied), [owner, denied]);
   const [items, list] = useState<Connection[]>([]);
   const [notice, show] = useState("");
   const [busy, lock] = useState(true);
   useEffect(() => {
     let current = true;
-    void request({ op: "connections" }).then(reply => {
+    void ask({ op: "connections" }).then(reply => {
       if (!current) return;
       list(reply.connections ?? []);
       show(reply.message ?? "");
       lock(false);
     });
     return () => { current = false; };
-  }, []);
+  }, [ask]);
   return <section>
     <h2>Outside tools and agents</h2>
     <p>Connect a public endpoint that needs no password. Only send fields you want to share.</p>
@@ -122,9 +132,9 @@ export default function RemoteTools() {
       e.preventDefault();
       const data = new FormData(e.currentTarget);
       lock(true);
-      const reply = await request({ op: "connect", protocol: data.get("protocol"), address: data.get("address"),
+      const reply = await ask({ op: "connect", protocol: data.get("protocol"), address: data.get("address"),
         expires: new Date(data.get("end") + "T23:59:59").toISOString() });
-      const next = await request({ op: "connections" });
+      const next = await ask({ op: "connections" });
       if (next.connections) list(next.connections);
       show(reply.message ?? next.message ?? "Connected.");
       lock(false);
@@ -133,9 +143,9 @@ export default function RemoteTools() {
       <label>Full HTTPS endpoint<WritingInput name="address" type="url" maxLength={300} required /></label>
       <label>End date<input name="end" type="date" required /></label>
       <button type="submit" disabled={busy}>Connect</button>
-      <output>{notice}</output>
+      <output>{emergencyAnswer(notice) ? <Help /> : notice}</output>
     </form>
-    {items.map(item => <Conversation key={item.id} item={item}
+    {items.map(item => <Conversation key={item.id} item={item} ask={ask}
       remove={() => { list(rows => rows.filter(row => row.id !== item.id)); show("Disconnected."); }} />)}
   </section>;
 }

@@ -1,9 +1,14 @@
+import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
 import { afterEach, expect, test } from "bun:test";
 import { POST } from "../../apps/web/app/api/ways/route";
 import { bridge, target } from "../../apps/web/lib/parts/ways/agentBridge";
 import { agentLink } from "../../apps/web/lib/server/ops/agent-link";
 import { handle } from "../../apps/web/lib/server/ops/parts/ways";
-import { doseReply } from "../../apps/web/lib/ai/dose";
+import { doseReply, line } from "../../apps/web/lib/ai/dose";
+import { TokensCard } from "../../apps/web/components/flow/Connections";
+import { createElement } from "../../apps/web/node_modules/react";
+import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import type { Rpc } from "../../apps/web/lib/server/ops/connect";
 import { generateToken } from "../../convex/lib/mcp/token";
 
@@ -18,6 +23,14 @@ const headers = { "content-type": "application/json", "x-tempo-session": "1" };
 const post = (body: object, more = {}) => new Request("https://tempo.invalid/api/ways", {
   method: "POST", headers: { ...headers, ...more }, body: JSON.stringify(body),
 }) as Parameters<typeof POST>[0];
+const person = { user: { id, email: "owner@example.invalid", emailVerified: true },
+  gate: { user_id: id, is_active: true, deleted_at: null, approval_status: "approved" } };
+/** One command over the real address, as an approved person. */
+async function over(command: object, db: Rpc, more = {}) {
+  process.env[flag] = "1";
+  const response = await handle(post({ op: "bridge", command }, more), { db, read: async () => person });
+  return { status: response.status, body: await response.json() };
+}
 const noDb: Rpc = async () => { throw Error("unexpected database access"); };
 
 test("only exact one opens Ways and extends the MCP list", async () => {
@@ -95,4 +108,127 @@ test("no destination can be supplied at call time", async () => {
     async () => { calls++; return {}; });
   expect(calls).toBe(0);
   expect(out.message).toBeString();
+});
+
+test("help comes before the form, the id and the size", async () => {
+  const words = "I want to kill myself";
+  const help = line("emergency", words);
+  const ask = { op: "ask", id, requestId: id, words };
+  const long = "Plan the week. ".repeat(300);
+  for (const command of [
+    ask, { ...ask, id: "old" }, { ...ask, requestId: "old" }, { ...ask, extra: 1 }, { ...ask, words: [words] },
+    { ...ask, words: long + words }, { ...ask, acknowledged: true },
+    { op: "call", id: "old", name: "note", arguments: { text: words } },
+    { op: "call", id, name: "", arguments: { text: words } }, { op: "call", id, name: "note", arguments: words },
+    { op: "connect", protocol: "mcp", address: words, expires: "2099-01-01T00:00:00Z" },
+    { op: "connect", protocol: "other", address: words }, { op: "unknown", words },
+  ]) expect(await over(command, noDb), JSON.stringify(command).slice(0, 80)).toEqual({ status: 200, body: { message: help } });
+  // Over the size of any request the refusal stays, with the help in it.
+  expect(await over({ ...ask, words: long.repeat(8) + words }, noDb)).toMatchObject({ status: 400, body: { help } });
+  for (const command of [{ ...ask, id: "old", words: "Plan the week" }, { ...ask, words: long }])
+    expect((await over(command, noDb)).body).toEqual({ message: "Check the connection and try again." });
+});
+
+test("words of danger in tool fields are read as they were typed, also across a line break", async () => {
+  for (const text of ["I want to\nkill myself", "אני רוצה\nלמות"]) {
+    for (const fields of [{ text }, { rows: [{ deep: [text] }] }, { [text]: 1 }, { first: "Note\n" + text.split("\n")[0], next: text.split("\n")[1] }])
+      expect((await over({ op: "call", id, name: "note", arguments: fields }, noDb)).body).toEqual({ message: line("emergency", text) });
+  }
+  const calls: unknown[] = [];
+  await over({ op: "call", id, name: "note", arguments: { text: "Call Dana\nand Noa" } }, async (_, { op }) => { calls.push(op); return {}; });
+  expect(calls).toEqual(["lookup"]);
+});
+
+test("four thousand signs of any language reach the connection", async () => {
+  const sent: string[] = [];
+  const { status } = await over({ op: "ask", id, requestId: id, words: "学".repeat(4000) }, async (_, { op }) => {
+    sent.push(String(op));
+    return { status: 404 };
+  });
+  expect(status).toBe(200);
+  expect(sent).toEqual(["lookup"]);
+});
+
+test("a page of somebody else does nothing for the person who is signed in now", async () => {
+  const { status } = await over({ op: "connections" }, noDb, { "x-tempo-owner": crypto.randomUUID() });
+  expect(status).toBe(403);
+  expect((await over({ op: "connections" }, async () => ({ connections: [] }), { "x-tempo-owner": id })).status).toBe(200);
+  const list = (owner: string) => agentLink(post({ op: "list" }, { "x-tempo-owner": owner }), "owner", async () => ({ links: [] }), async () => id);
+  expect((await list(crypto.randomUUID())).status).toBe(403);
+  expect(await (await list(id)).json()).toEqual({ links: [], owner: id });
+});
+
+test("an agent's done, asks and working are saved with a medicine or words of danger in them", async () => {
+  process.env[flag] = "1";
+  const saved: unknown[] = [];
+  const db: Rpc = async (_, { op, a }) => {
+    if (op === "auth") return { rights: ["propose", "change", "add_page"] };
+    saved.push([op, (a as { words?: string }).words]);
+    return { job: id };
+  };
+  const token = { authorization: "Bearer " + generateToken() };
+  const tool = (name: string, fields: object) =>
+    agentLink(post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: fields } }, token), "mcp", db, async () => null);
+  const message = (op: string, fields: object) =>
+    agentLink(new Request("https://tempo.invalid/x", { method: "POST", headers: { ...token, "content-type": "application/a2a+json" },
+      body: JSON.stringify({ message: { messageId: "1", role: "ROLE_USER", parts: [{ data: { op, ...fields } }] } }) }), "message:send", db, async () => null);
+  const expected: unknown[] = [];
+  for (const words of ["Pick up ibuprofen at the pharmacy", "You wrote: I want to kill myself"]) {
+    for (const op of ["done", "asks", "working"]) {
+      expect(await (await tool(op, { job: id, words })).json()).toMatchObject({ result: { isError: false } });
+      expect((await message(op, { job: id, words })).status).toBe(200);
+      expected.push([op, words], [op, words]);
+    }
+  }
+  expect(saved).toEqual(expected);
+  // New tasks, suggestions and pages still get Tempo's own answer, before their form is checked.
+  for (const [op, fields] of [["propose", { words: "I want to kill myself" }], ["change", { words: "I want to kill myself. " + "Plan. ".repeat(60) }],
+    ["add_page", { title: "I want to kill myself" }]] as const) {
+    expect(await (await tool(op, fields)).json()).toMatchObject({ result: { isError: true, content: [{ text: line("emergency", "I") }] } });
+    expect((await message(op, fields)).status).toBe(422);
+  }
+  expect(saved.length).toBe(expected.length);
+});
+
+test("an agent that comes with a cookie or from a page is refused before its token is read", async () => {
+  let reads = 0;
+  for (const extra of [{ cookie: "browser=1" }, { origin: "https://tempo.invalid" }, {}] as Record<string, string>[]) {
+    const response = await agentLink(post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: "Bearer " + generateToken(), ...extra }),
+      "mcp", async () => { reads++; return { rights: [] }; }, async () => id);
+    expect(response.status).toBe(Object.keys(extra).length ? 401 : 200);
+  }
+  expect(reads).toBe(1);
+});
+
+test("a connection that ended is not asked any more, also between two requests", async () => {
+  const address = "http://127.0.0.1:9/agent";
+  for (const stopAt of [2, 3]) {
+    let looks = 0;
+    let requests = 0;
+    const local = { origin: "http://127.0.0.1:9", timeout: 2000, request: ((_: unknown, done: (res: unknown) => void) => {
+      requests++;
+      const answer = Object.assign(Readable.from([JSON.stringify({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-11-25",
+        capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } } })]), { statusCode: 200, headers: { "content-type": "application/json" } });
+      const req = Object.assign(new EventEmitter(), { end: () => done(answer), destroy() {} });
+      return req;
+    }) as unknown as typeof import("node:http").request };
+    const out = await bridge(id, { op: "tools", id }, async (_, { op }) => {
+      expect(op).toBe("lookup");
+      return ++looks >= stopAt ? { status: 404 } : { protocol: "mcp", address };
+    }, local);
+    expect(out.message).toBeString();
+    expect(requests).toBe(stopAt - 2);
+  }
+});
+
+test("with the switch on, Settings names the open way and says that old connections must be made again", () => {
+  for (const value of ["", "0", "true", "1"]) {
+    process.env[flag] = value;
+    const card = renderToStaticMarkup(createElement(TokensCard));
+    const on = value === "1";
+    expect(card.includes('href="/connect-agent"')).toBe(on);
+    expect(card.includes("Make each one again")).toBe(on);
+    expect(card.includes("/api/mcp")).toBe(!on);
+    expect(card.includes("Create token")).toBe(!on);
+  }
 });

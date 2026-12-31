@@ -63,7 +63,9 @@ async function answerWays(request: NextRequest, services?: {
     const identity = await (services?.read ?? readBetaIdentity)(request);
     if (!identity || isAgent(identity) || betaAccess(identity) !== "approved") return reply(denied, 403);
     const u = identity.user.id;
-    const raw = await readWords(request, 8192);
+    // A page that still belongs to somebody else does nothing for whoever is signed in now.
+    if ((request.headers.get("x-tempo-owner") ?? u) !== u) return reply(denied, 403);
+    const raw = await readWords(request, 32768);
     if (!raw) return reply(invalid, 400);
     const input = JSON.parse(raw);
     if (!input || typeof input !== "object" || Array.isArray(input)) return reply(invalid, 400);

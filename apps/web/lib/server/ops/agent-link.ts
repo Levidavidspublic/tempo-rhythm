@@ -89,7 +89,8 @@ async function answerLink(
       )
         return json({}, 403);
       const u = await identify();
-      if (!u) return json({}, 403);
+      // A page that still belongs to somebody else does nothing for whoever is signed in now.
+      if (!u || (req.headers.get("x-tempo-owner") ?? u) !== u) return json({}, 403);
       const a = extra ? extra.owner(body, ownerCommand) : ownerCommand.parse(body);
       if ("words" in a) {
         const risk = concern(a.words);
@@ -103,6 +104,7 @@ async function answerLink(
         a: token ? { ...a, digest: await digest(token) } : a,
       });
       if (result.status) return json({}, Number(result.status));
+      if (a.op === "list") return json({ ...result, owner: u });
       return json(token ? { ...result, token } : result);
     }
     if (!a2a && protocol !== "mcp") return json({}, 404);
@@ -157,17 +159,17 @@ async function answerLink(
     if (!allowed(op)) return a2a ? json({}, 403) : error(-32602, 403);
     const toolError = (text: string) =>
       respond({ isError: true, content: [{ type: "text", text }] });
-    const parsed = available[op][1].safeParse(
-      a2a ? args : (rpc?.params?.arguments ?? {})
-    );
-    if (!parsed.success)
-      return a2a ? json({}, 400) : toolError("Check the tool arguments against its input schema.");
-    if (extra) {
-      const text = [parsed.data.title, parsed.data.body, parsed.data.words]
+    const fields = (a2a ? args : (rpc?.params?.arguments ?? {})) as Input;
+    // What an agent tells its owner about a job is saved as it is. The page shows help or the medicine lines beside it.
+    if (extra && !["working", "asks", "done"].includes(op)) {
+      const text = [fields.title, fields.body, fields.words]
         .filter((v): v is string => typeof v === "string").join("\n");
       const answer = text && extra.localAnswer(text);
       if (answer) return a2a ? json({ message: answer }, 422) : toolError(answer);
     }
+    const parsed = available[op][1].safeParse(fields);
+    if (!parsed.success)
+      return a2a ? json({}, 400) : toolError("Check the tool arguments against its input schema.");
     let result: Input;
     try {
       result = await run(op, parsed.data);
