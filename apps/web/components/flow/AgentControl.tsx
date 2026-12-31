@@ -176,7 +176,7 @@ export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) =
   const helped = useRef<HTMLDivElement>(null);
   // While somebody writes, the caret stays in the field. The numbers come into view beside it.
   useEffect(() => {
-    if (help?.typing) helped.current?.querySelector("a")?.scrollIntoView({ block: "center" });
+    if (help?.typing && help.at) helped.current?.querySelector("a")?.scrollIntoView({ block: "center" });
   }, [help?.typing, help?.at]);
   const without = (form?: HTMLFormElement | null) => showHelp((old) => (old?.form === form ? undefined : old));
   /** Reads the whole form, before any limit, empty field or button that is off. True: it cannot be sent now. */

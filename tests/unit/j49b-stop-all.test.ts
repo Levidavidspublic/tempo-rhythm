@@ -289,6 +289,14 @@ test("help comes before a cut, an empty field and a button that is off, and no w
         await page.getByLabel("Agent name").fill("Oak");
         expect(await phones.count()).toBe(2);
       }
+      // It goes along to the field with such words that is written in now.
+      for (const label of ["Project name", "Expected result"]) {
+        // The field stands at the lower edge, and typing alone moves nothing.
+        await page.getByLabel(label).evaluate((el) => { el.focus(); el.scrollIntoView({ block: "end" }); });
+        await page.keyboard.insertText(danger[0]);
+        await helped();
+      }
+      for (const label of ["Project name", "Expected result"]) await page.getByLabel(label).fill("");
       await page.getByLabel("Goal").fill("Count trees");
       expect(await phones.count()).toBe(0);
       await page.getByRole("button", { name: "Prepare for review" }).click();
