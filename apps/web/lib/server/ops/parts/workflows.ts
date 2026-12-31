@@ -6,8 +6,9 @@ import { closing, settled } from "../../../parts/workflows/rules";
 import type { Rpc } from "../connect";
 
 const rpc: Rpc = async (name, args) => (await import("../connect")).rpc(name, args);
-const LIMIT = 64 * 1024;
+const LIMIT = 90_000;
 const PIECE = 4000;
+const OVER = 200;
 const status: Record<Refusal, number> = {
   validation: 400, session: 403, approval: 403, missing: 404, stale: 409, plan: 402, full: 409,
   agent: 409, active: 409, limit: 409, busy: 429, crew: 409, unavailable: 503,
@@ -62,23 +63,57 @@ export async function change(u: string, a: Command, db: Rpc,
   return "error" in out ? out : { ...out, uid: u, crew };
 }
 
-/** Reads the start of the body and says whether that was all. A long message is still looked at for danger. */
+/** JSON escapes hide letters from a plain scan. */
+function opened(text: string) {
+  return text
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .replace(/\\(["\\/bfnrt])/g, (_, mark: string) =>
+      ({ "\"": "\"", "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" })[mark] ?? mark);
+}
+function heard(text: string) {
+  for (const line of [text, opened(text)].flatMap(pieces))
+    if (concern(line) === "clear") return doseReply("emergency", line);
+}
+
+/**
+ * Looks through the body in overlapping pieces, up to the top limit, without keeping more than one piece.
+ * A word across a piece border, escaped JSON letters, and a connection that breaks off are still read.
+ */
 async function start(request: Request) {
   const reader = request.body?.getReader();
   const decoder = new TextDecoder();
   let text = "";
   let size = 0;
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    text += decoder.decode(value.subarray(0, LIMIT - size), { stream: true });
-    size += value.byteLength;
-    if (size > LIMIT) {
-      await reader.cancel();
-      return { text, whole: false };
+  let carry = "";
+  let help: string | undefined;
+  let broken = false;
+  const see = (piece: string) => {
+    const window = carry + piece;
+    help ??= heard(window);
+    for (const part of pieces(window)) help ??= heard(part);
+    carry = window.slice(-OVER);
+    if (text.length < LIMIT) text += piece;
+  };
+  try {
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const room = Math.max(0, LIMIT - size);
+      const take = value.byteLength > room ? value.subarray(0, room) : value;
+      size += value.byteLength;
+      if (take.byteLength) see(decoder.decode(take, { stream: true }));
+      if (size > LIMIT) {
+        await reader.cancel();
+        see(decoder.decode());
+        return { text, whole: false, broken, help };
+      }
     }
+    see(decoder.decode());
+  } catch {
+    broken = true;
+    try { see(decoder.decode()); } catch { /* the last bytes were cut */ }
   }
-  return { text, whole: true };
+  return { text, whole: size <= LIMIT, broken, help };
 }
 
 async function person(request: NextRequest) {
@@ -98,21 +133,23 @@ const refuse = (error: Refusal, code = status[error]) => reply({ error }, code);
 export async function handle(request: NextRequest, identify: (request: NextRequest) => Promise<string | null> = person,
   db: Rpc = rpc, env: Record<string, string | undefined> = process.env) {
   if (env.NEXT_PUBLIC_TEMPO_PART_WORKFLOWS !== "1") return new Response(null, { status: 404 });
-  // Another site, or a page that is not Tempo's, is no person who typed here.
-  if (request.headers.get("x-tempo-session") !== "1" || request.headers.get("sec-fetch-site") === "cross-site" ||
-      !request.headers.get("content-type")?.startsWith("application/json")) return refuse("approval");
+  // Another website is refused without reading. Own-site words are read next, so help can come first.
+  if (request.headers.get("sec-fetch-site") === "cross-site") return refuse("approval");
   try {
-    const { text, whole } = await start(request);
+    const { text, whole, broken, help: seen } = await start(request);
     let raw: unknown = text;
     try {
       raw = JSON.parse(text);
     } catch {
       // Read it as plain words below, then refuse it.
     }
-    const help = helpFor(raw);
+    const help = seen ?? helpFor(raw) ?? (typeof raw === "string" ? helpFor(opened(text)) : undefined);
     if (help) return reply({ help }, 422);
+    if (request.headers.get("x-tempo-session") !== "1" ||
+        !request.headers.get("content-type")?.startsWith("application/json")) return refuse("approval");
     const u = await identify(request);
     if (!u) return refuse("approval");
+    if (broken) return refuse("unavailable");
     if (!whole) return refuse("validation", 413);
     const a = command.safeParse(raw).data;
     if (!a) return refuse("validation");

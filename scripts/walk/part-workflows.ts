@@ -159,6 +159,14 @@ async function walk() {
   }
 
   try {
+    // After the join only: the Agents page itself must mount the door.
+    const agents = readFileSync("apps/web/components/flow/AgentMap.tsx", "utf8");
+    const tick = readFileSync("apps/web/app/api/flow/tick/run.ts", "utf8");
+    if (agents.includes("parts/workflows/Door") || tick.includes("tickWorkflows")) {
+      assert(agents.includes("<Door"), "the joined Agents page does not mount the door");
+      console.log("ok  the joined Agents page mounts the door");
+    }
+
     const off = await open({ width: 390, part: code.off });
     await expect(off.getByRole("heading", { name: "Agents" })).toBeVisible();
     assert.equal(await off.locator(".tempo-workflows").count(), 0);

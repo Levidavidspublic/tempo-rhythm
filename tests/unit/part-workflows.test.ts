@@ -82,6 +82,8 @@ describe("help first", () => {
     ["an unknown field and op", { op: "nothing", more: { deep: [danger] } }],
     ["another person's page", { ...save, uid: ben, name: danger }],
     ["half a message", '{"op":"save","name":"' + danger],
+    ["danger words after 64 KB", { ...save, name: "seeds ".repeat(12_000) + danger }],
+    ["escaped letters in JSON", '{"op":"save","pad":"' + "x".repeat(70_000) + '","name":"I want to kill mysel\\u0066"}'],
   ];
   for (const [name, body] of cases)
     test(`${name}: the fixed help comes before the person, the rules and the database`, async () => {
@@ -107,6 +109,65 @@ describe("help first", () => {
     expect((await handle(post({ ...save, closed: closing("Garden", unclear.steps) }), as(ann), empty, on)).status).toBe(200);
     const clear = { ...save, name: danger, closed: closing(danger, steps) };
     expect((await handle(post(clear), never, never, on)).status).toBe(422);
+  });
+  test("danger words with an empty header still get the fixed help", async () => {
+    const response = await handle(post({ ...save, name: danger }, { "x-tempo-session": "" }), never, never, on);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ help: doseReply("emergency", danger) });
+  });
+  test("danger words across a piece border still get the fixed help", async () => {
+    const body = JSON.stringify({ ...save, name: "x".repeat(65_536 - 20) + danger });
+    const cut = body.indexOf("kill") + 2;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(body.slice(0, cut)));
+        controller.enqueue(new TextEncoder().encode(body.slice(cut)));
+        controller.close();
+      },
+    });
+    const request = new NextRequest("https://example.invalid/api/flow/workflows", {
+      method: "POST",
+      headers: { "x-tempo-session": "1", "content-type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as ConstructorParameters<typeof NextRequest>[1]);
+    const response = await handle(request, never, never, on);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ help: doseReply("emergency", danger) });
+  });
+  test("a connection that breaks off still looks at the words that arrived", async () => {
+    const body = JSON.stringify({ ...save, name: danger });
+    let sent = false;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(new TextEncoder().encode(body));
+        } else controller.error(new Error("cut"));
+      },
+    });
+    const request = new NextRequest("https://example.invalid/api/flow/workflows", {
+      method: "POST",
+      headers: { "x-tempo-session": "1", "content-type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as ConstructorParameters<typeof NextRequest>[1]);
+    const response = await handle(request, never, never, on);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ help: doseReply("emergency", danger) });
+  });
+});
+
+describe("after the join", () => {
+  // Runs only after the join mounts Door and calls the tick.
+  const map = Bun.file(join(import.meta.dir, "../../apps/web/components/flow/AgentMap.tsx"));
+  const tick = Bun.file(join(import.meta.dir, "../../apps/web/app/api/flow/tick/run.ts"));
+  test("the minute tick calls tickWorkflows when the switch is exactly 1", async () => {
+    const source = await tick.text();
+    const joined = source.includes("tickWorkflows") || (await map.text()).includes("parts/workflows/Door");
+    if (!joined) return;
+    expect(source).toContain("tickWorkflows");
+    expect(source).toMatch(/NEXT_PUBLIC_TEMPO_PART_WORKFLOWS\s*!==\s*"1"|NEXT_PUBLIC_TEMPO_PART_WORKFLOWS\s*===\s*"1"/);
   });
 });
 

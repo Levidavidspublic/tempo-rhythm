@@ -129,7 +129,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
   }, [editing]);
 
   /** One press at a time. The ref counts, because two clicks can come before the next drawing. */
-  async function act(command: Command, done: string, back?: (next: View) => Command | undefined) {
+  async function act(command: Command, done: string | ((next: View) => string), back?: (next: View) => Command | undefined) {
     if (working.current) return false;
     working.current = true;
     turn.current++;
@@ -144,7 +144,7 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
       if (next.uid !== uid) throw new Refused("session", refusals.session);
       take(next);
       remember(back?.(next));
-      say(done);
+      say(typeof done === "function" ? done(next) : done);
       return true;
     } catch (error) {
       if (live.current) fail(error);
@@ -326,7 +326,12 @@ export default function Workflows({ uid, send = request }: { uid: string; send?:
                     <Button
                       className={active[0] === run ? "primary" : ""}
                       disabled={busy}
-                      onClick={() => void act({ op: "yes", uid, id: run.id, n: step.n }, "Step " + step.n + " goes on.")}
+                      onClick={() => void act({ op: "yes", uid, id: run.id, n: step.n }, (next) => {
+                        const now = next.runs.find(({ id }) => id === run.id);
+                        return now?.state === "stopped"
+                          ? "Stopped. What was finished is still here."
+                          : "Step " + step.n + " goes on.";
+                      })}
                     >
                       Yes, do step {step.n}
                     </Button>
