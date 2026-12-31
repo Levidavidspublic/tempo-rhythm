@@ -708,7 +708,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       }
     }
     drafts.save(chatId, input, pendingTurn.current);
-  }, [drafts, chatId, input, busy, coach, local, setInput]);
+  }, [drafts, chatId, input, coach, local, setInput]);
   const restore = useCallback((id: string | null) => {
     if (!drafts || id === chatId) return;
     pendingTurn.current = drafts.pending(id);
@@ -951,6 +951,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     if ((!retry && !drafts) || pendingTurn.current?.text !== text || pendingTurn.current.chatId !== chatId)
       pendingTurn.current = { id: crypto.randomUUID(), text, chatId };
     const pending = pendingTurn.current;
+    drafts?.save(chatId, input, pending);
     const savedIn = (id: unknown) => {
       if (typeof id !== "string" || !id) return;
       if (drafts && pending.chatId === null) {
