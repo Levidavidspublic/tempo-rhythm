@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { Button, useFlow } from "./ui";
 
@@ -159,7 +160,8 @@ async function request(command: object) {
     );
   return out;
 }
-export function AgentControl() {
+/** The page around it owns the one Stop all button. `stop` places it here, and gets the way to refresh this board. */
+export function AgentControl({ stop }: { stop?: (refresh: () => Promise<void>) => ReactNode }) {
   const { go } = useFlow();
   const [board, set] = useState<Board>();
   const gate = useHelpGate();
@@ -373,6 +375,7 @@ export function AgentControl() {
         Agents draft work for your approval, and built-in agents use practice replies.
         When work is active or scheduled, choose “Stop all jobs and repeats” below.
       </p>
+      {stop?.(load)}
       {notice && <p role="alert">{notice}</p>}
       {refreshFailed && <p role="alert">Couldn’t refresh the agents. Try again.</p>}
       {!board ? (
@@ -393,11 +396,6 @@ export function AgentControl() {
             <strong>
               {board.agents.length} connected · {open.length} active
             </strong>
-            {(board.nextMorning || open.length > 0 || board.projects.some((p) => p.next_run)) && (
-              <Button disabled={busy} onClick={() => act({ op: "stopAll" })}>
-                Stop all jobs and repeats
-              </Button>
-            )}
           </div>
           {open.map(row)}
           <details open={!board.agents.length}>

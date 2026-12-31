@@ -261,9 +261,15 @@ export function ProposalCard({
       else onChange?.(out.proposal, out.savedId);
       return out;
     } catch (error) {
-      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-      if (op === "accept" && code === "rejected") setSaid(REJECTED_ELSEWHERE);
-      throw error;
+      const code = error && typeof error === "object" && "code" in error ? error.code : "";
+      if (op !== "accept" || code !== "rejected") throw error;
+      // The other tab has decided. The card says so and offers no buttons, and edited words stay readable on it.
+      const refused = { ...proposal, ...input, status: "rejected" } as Proposal;
+      setProposal(refused);
+      edit(false);
+      setSaid(REJECTED_ELSEWHERE);
+      onRefused?.(refused);
+      return { proposal: refused };
     }
   }
   const line = details(proposal, cal);

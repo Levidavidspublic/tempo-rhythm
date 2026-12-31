@@ -119,6 +119,10 @@ async function proposals({ page, beta, flow, rows, user }: AreaWalk) {
     const said = card(tab, refused).locator("output");
     await expect(said).toBeVisible();
     expect(await said.innerText(), "Explain the rejection in the other tab").toMatch(/reject|declin|already said no|turned down/i);
+    // The card is decided and the page says nothing else beside it.
+    await expect(card(tab, refused)).toHaveAttribute("data-status", "rejected");
+    for (const name of ["Accept", "Edit", "Reject"]) await expect(button(card(tab, refused), name)).toHaveCount(0);
+    await expect(tab.locator("#flow-error")).toHaveCount(0);
   } finally {
     await tab.close();
   }

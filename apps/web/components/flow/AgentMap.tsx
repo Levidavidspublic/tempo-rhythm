@@ -32,6 +32,7 @@ export function AgentMap() {
   return <Agents key={uid} />;
 }
 
+const UNSURE = "Not everything is confirmed as stopped. Something may still be running. Press the button again.";
 const collaboration = process.env.NEXT_PUBLIC_TEMPO_CREW === "1";
 
 function Agents() {
@@ -40,6 +41,7 @@ function Agents() {
   const [lost, setLost] = useState(false);
   const [resting, setResting] = useState(PAGE);
   const [said, setSaid] = useState("");
+  const [stopping, setStopping] = useState(false);
   const turn = useRef(0);
 
   const load = useCallback(async () => {
@@ -75,13 +77,20 @@ function Agents() {
     };
   }, [load]);
 
-  async function stopAll() {
+  // Not through `run`: that drops a tap while another save is on its way, or when the page could not load.
+  async function stopAll(refresh?: () => Promise<void>) {
+    if (stopping) return;
     turn.current++;
+    setStopping(true);
+    setSaid("Stopping…");
     try {
-      const out = await callFlow<{ message?: string }>("jobs", "stopAll");
-      if (out.message) setSaid(out.message);
+      const { message } = await callFlow<{ message?: string }>("jobs", "stopAll");
+      setSaid(message ?? "Stopped.");
+    } catch {
+      setSaid(UNSURE);
     } finally {
-      await load();
+      setStopping(false);
+      await Promise.all([load(), refresh?.()]);
     }
   }
   async function choose(everyMinutes: number) {
@@ -110,12 +119,19 @@ function Agents() {
     );
   }
 
+  // The one Stop all of this page. It does not wait for a list, because a list may not load.
+  const stop = (refresh?: () => Promise<void>) => (
+    <div className="stack">
+      <Button className="self-start" aria-disabled={stopping} onClick={() => void stopAll(refresh)}>
+        {collaboration ? "Stop all jobs and repeats" : "Stop all"}
+      </Button>
+      <output>{said}</output>
+    </div>
+  );
   const rows = listed(now?.agents ?? [], resting);
   return (
     <>
-      {collaboration && <AgentControl />}
-      {!collaboration && <Button onClick={() => run(stopAll)}>Stop all</Button>}
-      {said && <output>{said}</output>}
+      {collaboration ? <AgentControl stop={stop} /> : stop()}
       {lost && (
         <Problem action={{ label: "Try again", onClick: load }}>I couldn’t refresh this page.</Problem>
       )}
