@@ -334,6 +334,24 @@ async function coveredControls(page: Page) {
     return bad;
   });
 }
+// "101" and "1201" without room between them read as one long number.
+for (const size of [100, 200]) test(`the two numbers never read as one · text ${size} %`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "tasks");
+  await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size + "%");
+  await page.getByLabel("Quick add", { exact: true }).focus();
+  const links = page.locator("[data-writing-contacts] a");
+  await expect(links).toHaveText(["101", "1201"]);
+  const gap = await links.evaluateAll(all => {
+    const [first, second] = all.map(link => {
+      const range = document.createRange();
+      range.selectNodeContents(link);
+      return range.getBoundingClientRect();
+    });
+    return (second.left - first.right) / Number.parseFloat(getComputedStyle(all[0]).fontSize);
+  });
+  expect(gap).toBeGreaterThanOrEqual(0.4);
+});
 const numbersInSight = (page: Page) => page.evaluate(() => {
   const view = visualViewport!;
   return ["101", "1201"].map(number => Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).filter(a => {

@@ -2165,3 +2165,30 @@ html[data-look=glass] .tf[data-tempo-flow] :is(#flow-content,.side-coach) .coach
     & button {padding-inline:2px}
   }
 }
+
+/* A window that a part opens from the top bar keeps its own buttons, not the round ones of the bar. */
+html[data-look=glass] .tf[data-tempo-flow] .topbar dialog button {
+  min-width:44px;
+  padding:6px 12px;
+  border-radius:20px;
+  color:var(--water-ink);
+  background:var(--water-solid);
+}
+/* Soft ink already marks a button that cannot be pressed. A part's own fading would make its words unreadable. */
+html[data-look=glass] .tf :is(.content,[data-feedback]) button:disabled:not([data-variant]) {
+  opacity:1 !important;
+  color:var(--water-soft) !important;
+  background:var(--water-solid) !important;
+}
+html[data-look=glass] .tf .content button[data-variant]:disabled { opacity:1 !important; }
+
+/* Pages outside the workspace bring no surface of their own. Without one their words lie on the waves. */
+html[data-look=glass] :is(.plain-sheet,.offline[data-offline-shell]) {
+  min-height:100dvh;
+  background:var(--tp-ground);
+}
+/* The month of a day picker ends inside a phone. The round shape of a button would widen its seven columns. */
+html[data-look=glass] .tf .content [data-slot=calendar] button[data-variant] {
+  min-width:0;
+  padding-inline:0 !important;
+}

@@ -22,6 +22,7 @@ export default async function OwnerPage() {
   ];
   return (
     <main
+      className="plain-sheet"
       lang="en"
       style={{ maxWidth: "56rem", margin: "auto", padding: "1.25rem", overflowWrap: "anywhere" }}
     >
