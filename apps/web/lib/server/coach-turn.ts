@@ -13,7 +13,7 @@ const reasons = ["timeout", "rate_limited", "auth", "bad_request", "bad_response
 
 // Adapt OpenAI-compatible SSE to the existing completion parser so usage, cutoffs,
 // final safety checks and storage still run through the same provider pipeline.
-async function completion(response: Response, asked: string, preview: (text: string) => void) {
+async function completion(response: Response, asked: string, preview?: (text: string) => void) {
   if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
     return response;
   const reader = response.body.getReader();
@@ -61,7 +61,7 @@ async function completion(response: Response, asked: string, preview: (text: str
         content += delta;
         // Only plain, complete sentences. Hold markup, citations, markers,
         // structured output and long answers for the full parser.
-        if (content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
+        if (!preview || content.length > 2000 || /[\[\]{}<>`~]/.test(content) || !/[.!?…\n]/.test(delta)) continue;
         const words = wholeSentences(content);
         if (words && words !== shown && withoutMedicine(content, { asked }) && withoutMedicine(words, { asked })) {
           shown = words;
@@ -89,7 +89,7 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
       const response = await send(url, { ...init, signal,
         body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
       });
-      return completion(response, asked, preview);
+      return completion(response, asked, process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1" ? undefined : preview);
     };
   }
   return {
@@ -177,7 +177,7 @@ export async function coachRoute(request: NextRequest, deps: ChatDeps & { deadli
       if (name === "chat_thread" && args.op === "save") {
         const data = args.a as Input;
         stop.throwIfAborted();
-        progress?.(String(data.assistant));
+        if (process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS !== "1") progress?.(String(data.assistant));
         return deps.db("chat_thread", { u, op: "finish", a: { ...data, id: chatId, turn } });
       }
       // New chats have no prior history to open, but already have a searchable question.
