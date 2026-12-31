@@ -29,7 +29,7 @@ duloxetine cymbalta דולוקסטין סימבלטה
 bupropion wellbutrin zyban בופרופיון בופרופיאון וולבוטרין זייבן
 mirtazapine remeron מירטזפין מירטאזפין רמרון
 trazodone desyrel טרזודון טראזודון טרזודיל
-amitriptyline ?elavil אמיטריפטילין אלטרול
+amitriptyline elavil אמיטריפטילין אלטרול
 nortriptyline pamelor נורטריפטילין נורטילין
 clomipramine anafranil קלומיפרמין קלומיפראמין אנפרניל
 vortioxetine trintellix brintellix וורטיוקסטין ברינטליקס
@@ -40,14 +40,14 @@ alprazolam xanax אלפרזולאם אלפרזולם קסנקס קסאנקס
 diazepam valium דיאזפם דיאזפאם ואליום אסיוול
 lorazepam ativan לורזפם לוראזפאם לוריבן
 clonazepam klonopin rivotril קלונזפם קלונזפאם קלונקס ריבוטריל
-oxazepam ?serax אוקסזפם אוקסאזפאם
+oxazepam serax אוקסזפם אוקסאזפאם
 temazepam restoril טמזפם טמזפאם
-hydroxyzine atarax ?vistaril הידרוקסיזין אטראקס
+hydroxyzine atarax vistaril הידרוקסיזין אטראקס
 zolpidem ambien stilnox זולפידם זולפידאם סטילנוקס זודורם
 zopiclone imovane זופיקלון אימובן
 eszopiclone lunesta אסזופיקלון לונסטה
 brotizolam bondormin ברוטיזולאם ברוטיזולם בונדורמין
-melatonin ?circadin מלטונין מלאטונין סירקדין
+melatonin circadin מלטונין מלאטונין סירקדין
 doxylamine unisom דוקסילאמין דוקסילמין
 lamotrigine lamictal למוטריג'ין למוטריגין למיקטל לאמיקטל
 valproate depakote depakine ולפרואט ואלפרואט דפלפט
@@ -65,24 +65,24 @@ risperidone risperdal ריספרידון רספרידון ריספרדל ריס�
 olanzapine zyprexa אולנזפין אולנזאפין זיפרקסה
 haloperidol haldol הלופרידול האלופרידול הלידול
 clozapine clozaril leponex קלוזפין קלוזאפין לפונקס
-lurasidone latuda לוראסידון לורזידון ?לטודה
-paliperidone ?invega פליפרידון פאליפרידון אינווגה
+lurasidone latuda לוראסידון לורזידון לטודה
+paliperidone invega פליפרידון פאליפרידון אינווגה
 ziprasidone geodon זיפרסידון זיפראסידון גאודון
-amisulpride ?solian אמיסולפריד סוליאן
-paracetamol acetaminophen panadol tylenol calpol ?acamol פרצטמול פאראצטמול פרצטאמול אצטמינופן אקמול דקסמול
+amisulpride solian אמיסולפריד סוליאן
+paracetamol acetaminophen panadol tylenol calpol acamol פרצטמול פאראצטמול פרצטאמול אצטמינופן אקמול דקסמול
 ibuprofen advil nurofen motrin איבופרופן איבופרופאן אדוויל נורופן
-aspirin ?cartia אספירין אספרין קרטיה מיקרופירין
+aspirin cartia אספירין אספרין קרטיה מיקרופירין
 metamizole dipyrone optalgin novalgin מטמיזול דיפירון אופטלגין אופטלגן
 naproxen aleve naprosyn נפרוקסן נאפרוקסן נקסין
 diclofenac voltaren voltarol דיקלופנק דיקלופנאק וולטרן
 celecoxib celebrex סלקוקסיב
 etoricoxib arcoxia אטוריקוקסיב ארקוקסיה
 meloxicam mobic מלוקסיקם מלוקסיקאם
-etodolac ?lodine אטודולק אטודולאק אטופן
+etodolac lodine אטודולק אטודולאק אטופן
 ketorolac toradol קטורולק קטורולאק
-tramadol ultram ?tramal טרמדול טראמדול טרמדקס
+tramadol ultram tramal טרמדול טראמדול טרמדקס
 codeine solpadeine קודאין
-morphine sevredol ?מורפין מורפיום
+morphine sevredol מורפין מורפיום
 oxycodone oxycontin percocet targin אוקסיקודון אוקסיקונטין פרקוסט טרגין
 hydrocodone vicodin הידרוקודון ויקודין
 fentanyl durogesic duragesic פנטניל פנטאניל
@@ -90,39 +90,39 @@ hydromorphone dilaudid הידרומורפון דילאודיד
 baclofen lioresal בקלופן ליורזל
 tizanidine zanaflex sirdalud טיזנידין טיזאנידין סירדלוד
 cyclobenzaprine flexeril ציקלובנזפרין
-sumatriptan imitrex ?imigran סומטריפטן סומאטריפטן אימיטרקס
+sumatriptan imitrex imigran סומטריפטן סומאטריפטן אימיטרקס
 rizatriptan maxalt ריזטריפטן ריזאטריפטן מקסלט
 eletriptan relpax אלטריפטן רלפקס
-zolmitriptan ?zomig זולמיטריפטן זומיג
-rimegepant nurtec רימגפנט ?נורטק
+zolmitriptan zomig זולמיטריפטן זומיג
+rimegepant nurtec רימגפנט נורטק
 erenumab aimovig ארנומאב איימוביג
 lisinopril zestril prinivil ליסינופריל ליזינופריל
-enalapril vasotec ?renitec אנלפריל אנלאפריל אנלדקס
-ramipril tritace ?altace רמיפריל ראמיפריל טריטייס
+enalapril vasotec renitec אנלפריל אנלאפריל אנלדקס
+ramipril tritace altace רמיפריל ראמיפריל טריטייס
 perindopril coversyl פרינדופריל
-captopril ?capoten קפטופריל
+captopril capoten קפטופריל
 losartan cozaar לוסרטן לוסארטן אוקסר
 valsartan diovan ולסרטן ואלסרטן דיובאן דיובן
 candesartan atacand קנדסרטן קנדסארטן אטקנד
 irbesartan avapro אירבסרטן אירבסארטן
 telmisartan micardis טלמיסרטן מיקרדיס
-olmesartan ?benicar אולמסרטן אולמסארטן
+olmesartan benicar אולמסרטן אולמסארטן
 amlodipine norvasc אמלודיפין נורבסק נורווסק
-nifedipine ?adalat procardia ניפדיפין ?אדלט
+nifedipine adalat procardia ניפדיפין אדלט
 diltiazem cardizem דילטיאזם
-verapamil isoptin ?calan ורפמיל וראפמיל איקקור
-metoprolol lopressor ?toprol מטופרולול מתופרולול מטופרולל לופרסור
+verapamil isoptin calan ורפמיל וראפמיל איקקור
+metoprolol lopressor toprol מטופרולול מתופרולול מטופרולל לופרסור
 atenolol tenormin אטנולול אתנולול נורמיטן
-bisoprolol ?concor zebeta ביסופרולול ביסופרולל קרדילוק קונקור
+bisoprolol concor zebeta ביסופרולול ביסופרולל קרדילוק קונקור
 propranolol inderal פרופרנולול פרופראנולול דרלין
-carvedilol ?coreg קרבדילול קרוודילול
+carvedilol coreg קרבדילול קרוודילול
 nebivolol bystolic נביוולול נביבולול
 labetalol trandate לבטלול לאבטאלול
 hydrochlorothiazide hydrodiuril הידרוכלורותיאזיד הידרוכלורוטיאזיד דיסוטיאזיד
 indapamide natrilix אינדפמיד אינדאפאמיד
 furosemide lasix פורוסמיד פוסיד
 spironolactone aldactone ספירונולקטון ספירונולאקטון אלדקטון
-eplerenone ?inspra אפלרנון אינספרה
+eplerenone inspra אפלרנון אינספרה
 digoxin lanoxin דיגוקסין לנוקסין
 amiodarone cordarone אמיודרון אמיודארון פרוקור
 flecainide tambocor פלקאיניד טמבוקור
@@ -136,23 +136,23 @@ clopidogrel plavix קלופידוגרל פלביקס פלאביקס
 ticagrelor brilinta brilique טיקגרלור טיקאגרלור ברילינטה
 prasugrel effient פרסוגרל פראסוגרל אפיאנט
 enoxaparin clexane lovenox אנוקספרין אנוקספארין קלקסן קלקסאן
-heparin hepalean ?הפרין הפארין
+heparin hepalean הפרין הפארין
 atorvastatin lipitor אטורבסטטין אטורווסטטין ליפיטור
 rosuvastatin crestor רוזובסטטין רוזווסטטין רוזובסטאטין קרסטור
 simvastatin zocor סימבסטטין סימווסטטין סימוביל
 pravastatin pravachol פרבסטטין פראבסטטין ליפידל
-ezetimibe ?zetia ezetrol אזטימיב איזטימיב אזטרול
-fenofibrate ?tricor פנופיברט פנופיבראט
+ezetimibe zetia ezetrol אזטימיב איזטימיב אזטרול
+fenofibrate tricor פנופיברט פנופיבראט
 levothyroxine synthroid eltroxin euthyrox לבותירוקסין לבוטירוקסין לבותירוכסין אלטרוקסין יוטירוקס לבוטירוכסין לוותירוקסין
-liothyronine ?cytomel ליותירונין ליוטירונין
+liothyronine cytomel ליותירונין ליוטירונין
 methimazole tapazole מתימזול מתימאזול מרקפטיזול
 carbimazole neomercazole קרבימזול קרבימאזול
 metformin glucophage מטפורמין מתפורמין גלוקומין גלוקופאג'
 gliclazide diamicron גליקלזיד גליקלאזיד דיאמיקרון
 glipizide glucotrol גליפיזיד גלוקוטרול
-glimepiride ?amaryl גלימפיריד ?אמריל
+glimepiride amaryl גלימפיריד אמריל
 sitagliptin januvia סיטגליפטין סיטאגליפטין ג'נוביה
-linagliptin tradjenta trajenta לינגליפטין לינאגליפטין ?טרג'נטה
+linagliptin tradjenta trajenta לינגליפטין לינאגליפטין טרג'נטה
 vildagliptin galvus וילדגליפטין גאלבוס
 empagliflozin jardiance אמפגליפלוזין אמפאגליפלוזין ג'ארדיאנס
 dapagliflozin farxiga forxiga דפגליפלוזין דאפאגליפלוזין פורקסיגה
@@ -160,9 +160,9 @@ dulaglutide trulicity דולגלוטייד דולגלוטיד טרוליסיטי
 tirzepatide mounjaro zepbound טירזפטייד טירזפטיד מונג'רו
 semaglutide ozempic wegovy rybelsus סמגלוטייד סמגלוטיד אוזמפיק ווגובי רייבלסוס
 liraglutide victoza saxenda לירגלוטייד לירגלוטיד ויקטוזה סקסנדה
-pioglitazone ?actos פיוגליטזון פיוגליטאזון
-repaglinide novonorm ?prandin רפגליניד רפאגליניד נובונורם
-salbutamol albuterol ventolin ?proair סלבוטמול סלבוטאמול ונטולין
+pioglitazone actos פיוגליטזון פיוגליטאזון
+repaglinide novonorm prandin רפגליניד רפאגליניד נובונורם
+salbutamol albuterol ventolin proair סלבוטמול סלבוטאמול ונטולין
 terbutaline bricanyl טרבוטלין טרבוטאלין בריקלין
 budesonide pulmicort symbicort בודזוניד בודסוניד פולמיקורט סימביקורט
 fluticasone flonase flovent seretide פלוטיקזון פלוטיקאזון פליקסוטייד פליקסונז
@@ -172,15 +172,15 @@ salmeterol serevent סלמטרול סרבנט
 tiotropium spiriva טיוטרופיום ספיריבה
 ipratropium atrovent איפרטרופיום איפראטרופיום אטרובנט
 montelukast singulair מונטלוקסט מונטלוקאסט סינגולייר
-loratadine claritin ?clarityn לורטדין לוראטדין לורסטין קלריטין
-desloratadine aerius ?clarinex דסלורטדין דסלוראטדין אריוס
+loratadine claritin clarityn לורטדין לוראטדין לורסטין קלריטין
+desloratadine aerius clarinex דסלורטדין דסלוראטדין אריוס
 cetirizine zyrtec piriteze צטיריזין צטריזין זירטק
 levocetirizine xyzal לבוצטיריזין לבוצטריזין
 fexofenadine allegra telfast פקסופנדין פקסופנאדין טלפסט
 diphenhydramine benadryl דיפנהידרמין דיפנהידראמין בנדריל
 chlorphenamine chlorpheniramine piriton כלורפנירמין כלורפניראמין
 promethazine phenergan פרומתזין פרומטזין פנרגן
-mometasone nasonex ?elocon מומטזון מומטאזון נזונקס אלוקום
+mometasone nasonex elocon מומטזון מומטאזון נזונקס אלוקום
 xylometazoline otrivin קסילומטזולין אוטריווין אוטריבין
 pseudoephedrine sudafed פסאודואפדרין סינופד
 dextromethorphan delsym דקסטרומתורפן דקסטרומטורפן
@@ -188,41 +188,41 @@ guaifenesin mucinex גואיפנזין
 omeprazole losec prilosec אומפרזול אומפראזול לוסק אומפרדקס
 esomeprazole nexium אסומפרזול אזומפרזול נקסיום
 pantoprazole protonix controloc פנטופרזול פנטופראזול קונטרולוק
-lansoprazole prevacid לנסופרזול לנסופראזול ?לנטון
-rabeprazole aciphex ?pariet רבפרזול ראבפרזול
+lansoprazole prevacid לנסופרזול לנסופראזול לנטון
+rabeprazole aciphex pariet רבפרזול ראבפרזול
 famotidine pepcid פמוטידין פאמוטידין
 ondansetron zofran אונדנסטרון אונדאנסטרון זופרן
-metoclopramide ?reglan primperan מטוקלופרמיד מטוקלופראמיד פרמין
+metoclopramide reglan primperan מטוקלופרמיד מטוקלופראמיד פרמין
 domperidone motilium דומפרידון מוטיליום
 loperamide imodium לופרמיד לופראמיד אימודיום
 bisacodyl dulcolax ביסקודיל ביסאקודיל לקסעדין
 lactulose duphalac לקטולוז לקטולוס אבילק
 macrogol movicol miralax מקרוגול מאקרוגול נורמלקס
 mebeverine duspatalin מבברין מבוורין
-mesalazine mesalamine ?pentasa ?asacol מסלאזין מזלזין ?פנטסה
+mesalazine mesalamine pentasa asacol מסלאזין מזלזין פנטסה
 dimenhydrinate dramamine דימנהידרינאט דימנהידרינט טרבמין
-meclizine ?antivert מקליזין מקלוזין
+meclizine antivert מקליזין מקלוזין
 scopolamine hyoscine scopoderm סקופולמין סקופולאמין היוסצין
 cinnarizine stugeron סינריזין סינאריזין סטונרון
 amoxicillin amoxil moxypen augmentin אמוקסיצילין מוקסיפן אוגמנטין
-ampicillin ?principen אמפיצילין
+ampicillin principen אמפיצילין
 penicillin veetids פניצילין רפאפן
 azithromycin zithromax אזיתרומיצין אזיטרומיצין אזניל
-clarithromycin ?biaxin ?klacid קלריתרומיצין קלריטרומיצין
+clarithromycin biaxin klacid קלריתרומיצין קלריטרומיצין
 erythromycin erythrocin אריתרומיצין אריטרומיצין
 doxycycline vibramycin דוקסיציקלין דוקסילין
 minocycline minocin מינוציקלין
 cephalexin cefalexin keflex צפלקסין צפלכסין צפורל
-cefuroxime ?zinnat ceftin צפורוקסים זינט
+cefuroxime zinnat ceftin צפורוקסים זינט
 ceftriaxone rocephin צפטריאקסון רוצפין
 ciprofloxacin cipro ציפרופלוקסצין ציפרופלוקסאצין ציפרוקסין
 levofloxacin levaquin tavanic לבופלוקסצין לבופלוקסאצין טבניק
-moxifloxacin ?avelox מוקסיפלוקסצין מוקסיפלוקסאצין
+moxifloxacin avelox מוקסיפלוקסצין מוקסיפלוקסאצין
 trimethoprim bactrim septrin טרימתופרים טרימטופרים רספרים
 clindamycin cleocin dalacin קלינדמיצין קלינדאמיצין דלצין
 metronidazole flagyl מטרונידזול מטרונידאזול פלג'יל
 nitrofurantoin macrobid macrodantin ניטרופורנטואין מקרודנטין
-fosfomycin ?monurol פוספומיצין מונורול
+fosfomycin monurol פוספומיצין מונורול
 vancomycin vancocin ונקומיצין ואנקומיצין
 acyclovir aciclovir zovirax אציקלוביר אציקלוויר זובירקס
 valacyclovir valaciclovir valtrex ולציקלוביר ואלציקלוביר ואלטרקס
@@ -233,80 +233,80 @@ fluconazole diflucan פלוקונזול פלוקונאזול דיפלוקן
 itraconazole sporanox איטרקונזול איטראקונאזול
 terbinafine lamisil טרבינפין טרבינאפין למיסיל
 clotrimazole canesten קלוטרימזול קלוטרימאזול קנסטן
-miconazole ?daktarin מיקונזול מיקונאזול דקטרין
+miconazole daktarin מיקונזול מיקונאזול דקטרין
 ketoconazole nizoral קטוקונזול קטוקונאזול ניזורל
 nystatin mycostatin ניסטטין ניסטאטין
 prednisone deltasone פרדניזון פרדניסון
 prednisolone orapred פרדניזולון פרדניסולון
-methylprednisolone medrol מתילפרדניזולון מטילפרדניזולון ?מדרול
+methylprednisolone medrol מתילפרדניזולון מטילפרדניזולון מדרול
 dexamethasone decadron דקסמתזון דקסמטזון דקסמתאזון
-hydrocortisone ?cortef הידרוקורטיזון
-estradiol ?estrace vagifem אסטרדיול אסטראדיול אסטרופם
+hydrocortisone cortef הידרוקורטיזון
+estradiol estrace vagifem אסטרדיול אסטראדיול אסטרופם
 progesterone utrogestan crinone פרוגסטרון אוטרוגסטן
 medroxyprogesterone provera מדרוקסיפרוגסטרון פרוברה
 norethisterone norethindrone primolut נורתיסטרון נוראתיסטרון פרימולוט
-levonorgestrel ?postinor microgynon לבונורגסטרל פוסטינור
-desogestrel cerazette mercilon דזוגסטרל דסוגסטרל ?סרזט מרסילון
-drospirenone ?slynd דרוספירנון
+levonorgestrel postinor microgynon לבונורגסטרל פוסטינור
+desogestrel cerazette mercilon דזוגסטרל דסוגסטרל סרזט מרסילון
+drospirenone slynd דרוספירנון
 etonogestrel nexplanon nuvaring אטונוגסטרל נובארינג
 clomiphene clomifene clomid קלומיפן איקקלומין
-?testosterone ?androgel nebido ?טסטוסטרון אנדרוג'ל
-tamsulosin flomax ?omnic טמסולוסין טמסולוזין אומניק
+?testosterone androgel nebido ?טסטוסטרון אנדרוג'ל
+tamsulosin flomax omnic טמסולוסין טמסולוזין אומניק
 finasteride propecia proscar פינסטריד פינאסטריד ?פרופסיה
 dutasteride avodart דוטסטריד דוטאסטריד אבודרט
 oxybutynin ditropan אוקסיבוטינין דיטרופן
 solifenacin vesicare סוליפנצין סוליפנאצין ?וסיקר
 mirabegron betmiga myrbetriq מירבגרון מיראבגרון בטמיגה
-tolterodine ?detrol detrusitol טולטרודין דטרוסיטול
+tolterodine detrol detrusitol טולטרודין דטרוסיטול
 tadalafil cialis טדלפיל טדאלפיל סיאליס
 sildenafil viagra סילדנפיל סילדנאפיל ויאגרה
 alendronate fosamax אלנדרונט אלנדרונאט פוסלן
-risedronate ?actonel ריזדרונט ריזדרונאט אקטונל
-denosumab ?prolia דנוסומאב דנוזומאב פרוליה
+risedronate actonel ריזדרונט ריזדרונאט אקטונל
+denosumab prolia דנוסומאב דנוזומאב פרוליה
 allopurinol zyloric zyloprim אלופורינול זילוריק
 colchicine colcrys קולכיצין כולכיצין
 isotretinoin roaccutane accutane איזוטרטינואין איזוטריטינואין רואקוטן קוראטן
 tretinoin altreno טרטינואין רטויט
-adapalene ?differin אדפלן אדפאלן דיפרין
+adapalene differin אדפלן אדפאלן דיפרין
 mupirocin bactroban מופירוצין מופירוסין בקטרובן
 betamethasone betnovate בטמתזון בטמטזון בטנובט
 clobetasol dermovate קלובטזול קלובטאזול דרמובט
 latanoprost xalatan לטנופרוסט לאטנופרוסט קסלטן
-?timolol timoptic טימולול טילופטיק
+timolol timoptic טימולול טילופטיק
 bimatoprost lumigan בימטופרוסט בימאטופרוסט לומיגן
-brimonidine alphagan ברימונידין ?אלפגן
+brimonidine alphagan ברימונידין אלפגן
 dorzolamide trusopt דורזולמיד טרוסופט
-tobramycin ?tobrex טוברמיצין טוברקס
+tobramycin tobrex טוברמיצין טוברקס
 methotrexate trexall metoject מתוטרקסט מטוטרקסט מתוטרקסאט
 hydroxychloroquine plaquenil הידרוקסיכלורוקווין הידרוקסיכלורוקין פלקווניל
 adalimumab humira אדלימומאב אדאלימומאב הומירה
 etanercept enbrel אטנרספט אנברל
-azathioprine ?imuran אזתיופרין אזאתיופרין אימורן
-tacrolimus ?prograf protopic טקרולימוס טאקרולימוס ?פרוגרף
+azathioprine imuran אזתיופרין אזאתיופרין אימורן
+tacrolimus prograf protopic טקרולימוס טאקרולימוס פרוגרף
 mycophenolate cellcept מיקופנולט מיקופנולאט סלספט
 tamoxifen nolvadex טמוקסיפן טאמוקסיפן נולבדקס
-letrozole femara לטרוזול ?פמרה
+letrozole femara לטרוזול פמרה
 anastrozole arimidex אנסטרוזול אנסטרזול ארימידקס
 exemestane aromasin אקסמסטן אקסמסטאן ארומזין
 capecitabine xeloda קפציטבין קפציטאבין קסלודה
 imatinib gleevec glivec אימטיניב אימאטיניב גליבק
-palbociclib ?ibrance פלבוציקליב איברנס
+palbociclib ibrance פלבוציקליב איברנס
 methadone dolophine מתדון מתאדון
 buprenorphine subutex suboxone בופרנורפין סובוטקס סובוקסון
 naloxone narcan נלוקסון נאלוקסון
 naltrexone vivitrol נלטרקסון נאלטרקסון
-varenicline chantix champix ורניקלין וארניקלין ?צ'מפיקס
+varenicline chantix champix ורניקלין וארניקלין צ'מפיקס
 disulfiram antabuse דיסולפירם דיסולפיראם אנטביוס
 donepezil aricept דונפזיל אריספט
-memantine ?namenda ebixa ממנטין ממאנטין אביקסה
-rivastigmine ?exelon ריבסטיגמין ריבאסטיגמין אקסלון
+memantine namenda ebixa ממנטין ממאנטין אביקסה
+rivastigmine exelon ריבסטיגמין ריבאסטיגמין אקסלון
 galantamine reminyl גלנטמין גלאנטמין רמיניל
 levodopa sinemet madopar לבודופה לבודופא ?סינמט
 carbidopa lodosyn קרבידופה קרבידופא
-ropinirole ?requip רופינירול רקוויפ
-pramipexole mirapex פרמיפקסול ?סיפרול פראמיפקסול
+ropinirole requip רופינירול רקוויפ
+pramipexole mirapex פרמיפקסול סיפרול פראמיפקסול
 rasagiline azilect רסגילין אזילקט
-entacapone ?comtan אנטקפון ?קומטן
+entacapone comtan אנטקפון קומטן
 cyanocobalamin nascobal ציאנוקובלמין ציאנוקובלאמין
 calcitriol rocaltrol קלציטריול קלסיטריול
 alfacalcidol onealpha אלפאקלצידול אלפקלצידול
@@ -327,6 +327,7 @@ test("medicine catalogue covers distinct substances in both languages", () => {
 
 // Additional brands and transliterations, independent of the product list.
 const aliases = `
+פרופציה וזיקר testomax testoviron testogel sustanon טסטומקס טסטווירון טסטובירון סוסטנון
 deralin lorivan assival tramadex relert fusid azenil אפיפן
 cyclosporine ciclosporin elatrol viepax depalept dopicar dexamol naxyn flixotide
 acamoli novimol ibufen artophen zaldiar micropirin enaladex disothiazide normiten cardiloc mercaptizol glucomin toujeo moxyvit ceforal resprim ciproxin ciprodex doxylin rafapen fungimon omepradex laxadin normalax movidip lorastine fenistil sinufed mucolit favoxil elatrolet trazodil xanagis alpralid zodorm ikaclomin femoston estrofem nortylin clonnirit alergyx papaverine
@@ -392,6 +393,22 @@ for (const [topics, examples] of subjects) {
   });
 }
 
+test("ordinary hormone references, work and film descriptions stay outside the medicine list", () => {
+  const examples = [
+    "Review the chapter on testosterone.", "Our biology class discussed testosterone today.",
+    "לקרוא על טסטוסטרון בספר הביולוגיה", "למדנו על תפקיד הטסטוסטרון בגוף.",
+    "לבחור פרופסיה מתאימה", "היא מצאה פרופסיה מעניינת.",
+    "להשוות בין פרופסיות", "דיברנו על פרופסיות חדשות.",
+    "הכתב הגיע וסיקר את המשחק.", "הוא נסע וסיקר את הכנס.",
+    "ביקרנו וסיקרנו את התערוכה.", "נסענו וסיקרנו את האירוע.",
+    "לתכנן צילום סינמטי", "לסרט יש סגנון סינמטי.",
+  ];
+  for (const text of examples) {
+    expect([text, namesMedicine(text), isMedicineTask(text), saysMedicine(text), doseTalk(text), route(text)])
+      .toEqual([text, false, false, false, null, { ask: text }]);
+  }
+});
+
 test("professions and cinematic descriptions stay ordinary with Hebrew prefixes", () => {
   const ordinary = [
     "בחרתי פרופסיה חדשה.", "קראתי על הפרופסיה הזאת.", "לעבוד בפרופסיה אחרת",
@@ -419,7 +436,7 @@ test("shared prefixes keep the flat stem search, including embedded and overlapp
   // A substring search alone cannot detect losing a stem that contains another.
   const exact = new RegExp(`^(?:${brandStem.source})$`);
   const expected = new Set(stems);
-  expect(expected.size).toBe(1733);
+  expect(expected.size).toBe(1822);
   for (const stem of expected) {
     expect([stem, exact.test(stem)]).toEqual([stem, true]);
     const cut = stem.slice(0, -1);
