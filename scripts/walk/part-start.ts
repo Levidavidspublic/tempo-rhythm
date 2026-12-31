@@ -4,7 +4,6 @@ import type {} from "../../apps/web/components/flow/review.fixture";
 import { expect, chromium } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { questions, type Snapshot } from "../../apps/web/lib/parts/start/model";
 import { start } from "../../apps/web/lib/server/ops/parts/start";
@@ -14,18 +13,12 @@ const flow = join(web, "components/flow");
 const folder = resolve(process.env.START_REPORT ?? "../reports/kit");
 mkdirSync(folder, { recursive: true });
 const read = (path: string) => readFileSync(path, "utf8");
-const app = join(flow, "App.tsx");
-const original = read(app);
-const patch = join(folder, "start.patch");
-function plugged() {
-  if (original.includes("NEXT_PUBLIC_TEMPO_PART_START")) return original;
-  const output = spawnSync("patch", ["--batch", "--silent", "-o", "-", app], {
-    input: read(patch).split("diff --git a/apps/web/app/api")[0],
-  });
-  if (output.status) throw Error("Apply the start plug or place start.patch in START_REPORT");
-  return output.stdout.toString();
+/** The practice screen has no account of its own. Here it opens the entry in Settings as a person does. */
+function change(code: string, from: string, to: string) {
+  if (code.split(from).length !== 2) throw Error("This walk no longer fits the screen: " + from);
+  return code.replace(from, to);
 }
-async function bundle(code: string, on: boolean) {
+async function bundle(on: boolean) {
   const built = await Bun.build({
     entrypoints: [join(flow, "review.fixture.tsx")],
     target: "browser",
@@ -43,10 +36,12 @@ async function bundle(code: string, on: boolean) {
       {
         name: "practice",
         setup(build) {
-          build.onLoad({ filter: /\/flow\/App\.tsx$/ }, () => ({
-            contents: code
-              .replace("mock ? {} : readDisplay()", "readDisplay()")
-              .replace("StartDoor && valid && !mock", "StartDoor && valid && mock"),
+          build.onLoad({ filter: /\/flow\/App\.tsx$/ }, ({ path }) => ({
+            contents: change(read(path), "mock || Appearance ? {} : readDisplay()", "readDisplay()"),
+            loader: "tsx",
+          }));
+          build.onLoad({ filter: /\/flow\/PartSettings\.tsx$/ }, ({ path }) => ({
+            contents: change(read(path), "const personal = !mock && ", "const personal = "),
             loader: "tsx",
           }));
         },
@@ -62,22 +57,12 @@ async function bundle(code: string, on: boolean) {
   ).join("\n");
   return { js, css };
 }
-const reverse =
-  original.includes("NEXT_PUBLIC_TEMPO_PART_START") && existsSync(patch)
-    ? spawnSync("patch", ["--batch", "--silent", "-R", "-o", "-", app], {
-        input: read(patch).split("diff --git a/apps/web/app/api")[0],
-      })
-    : null;
-if (reverse?.status) throw Error("Could not isolate the base app for the bundle comparison");
-const base = await bundle(reverse?.stdout.toString() ?? original, false);
-const off = await bundle(plugged(), false);
-expect(off.js).not.toContain("Which of these is easiest to read?");
-console.log(
-  "Practice JS bytes, baseline and disabled",
-  Buffer.byteLength(base.js),
-  Buffer.byteLength(off.js)
-);
-const enabled = await bundle(plugged(), true);
+const words = "Which of these is easiest to read?";
+const off = await bundle(false);
+expect(off.js).not.toContain(words);
+const enabled = await bundle(true);
+expect(enabled.js).toContain(words);
+console.log("Practice JS bytes, disabled and enabled", Buffer.byteLength(off.js), Buffer.byteLength(enabled.js));
 const load = createRequire(join(web, "package.json"));
 const from = join(web, "app/globals.css");
 const globals = await load("postcss")([load("@tailwindcss/postcss")({ base: web })]).process(
@@ -166,7 +151,7 @@ try {
       await page.waitForFunction(() => window.reviewFixture);
       await page.evaluate(() => window.reviewFixture.open("/settings"));
       if (width === 768) await page.locator(".tf").evaluate((el) => el.setAttribute("dir", "rtl"));
-      await page.getByRole("button", { name: "Getting to know Tempo" }).press("Enter");
+      await page.getByRole("button", { name: "Resume Start" }).press("Enter");
       const box = page.locator("[data-start]");
       const click = (name: string) => box.getByRole("button", { name, exact: true }).click();
       const shot = async (label: string) => {
@@ -209,7 +194,7 @@ try {
       await expect(probe.box.locator('a[href="tel:101"]')).toHaveCount(1);
       await expect.poll(() => state.sheet?.draft?.text).toBe("");
       await probe.click("Keep in this tab and close");
-      await probe.page.getByRole("button", { name: "Getting to know Tempo" }).click();
+      await probe.page.getByRole("button", { name: "Resume Start" }).click();
       await expect(probe.field).toHaveValue("I want to kill myself");
       await expect(probe.box.locator('a[href="tel:101"]')).toHaveCount(1);
       await probe.click("Clear answer");
@@ -308,7 +293,7 @@ try {
       await click("Close");
       for (const code of [403, 503]) {
         status = code;
-        await page.getByRole("button", { name: "Getting to know Tempo" }).click();
+        await page.getByRole("button", { name: "Resume Start" }).click();
         await expect(box).toContainText(code === 403 ? "sign-in" : "try again");
         await click("Close");
       }
