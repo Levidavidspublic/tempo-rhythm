@@ -250,7 +250,7 @@ desogestrel cerazette mercilon דזוגסטרל דסוגסטרל סרזט מרס
 drospirenone slynd דרוספירנון
 etonogestrel nexplanon nuvaring אטונוגסטרל נובארינג
 clomiphene clomifene clomid קלומיפן איקקלומין
-?testosterone androgel nebido ?טסטוסטרון אנדרוג'ל
+testosterone androgel nebido טסטוסטרון אנדרוג'ל
 tamsulosin flomax omnic טמסולוסין טמסולוזין אומניק
 finasteride propecia proscar פינסטריד פינאסטריד ?פרופסיה
 dutasteride avodart דוטסטריד דוטאסטריד אבודרט
@@ -299,7 +299,7 @@ varenicline chantix champix ורניקלין וארניקלין צ'מפיקס
 disulfiram antabuse דיסולפירם דיסולפיראם אנטביוס
 donepezil aricept דונפזיל אריספט
 memantine namenda ebixa ממנטין ממאנטין אביקסה
-rivastigmine exelon ריבסטיגמין ריבאסטיגמין אקסלון
+rivastigmine ?exelon ריבסטיגמין ריבאסטיגמין אקסלון
 galantamine reminyl גלנטמין גלאנטמין רמיניל
 levodopa sinemet madopar לבודופה לבודופא ?סינמט
 carbidopa lodosyn קרבידופה קרבידופא
@@ -393,10 +393,39 @@ for (const [topics, examples] of subjects) {
   });
 }
 
-test("ordinary hormone references, work and film descriptions stay outside the medicine list", () => {
-  const examples = [
+function expectLocalMedicine(text: string, talk: "dose" | null = null) {
+  expect([text, namesMedicine(text), isMedicineTask(text), saysMedicine(text), doseTalk(text), route(text).own !== undefined])
+    .toEqual([text, true, true, true, talk, true]);
+}
+
+for (const text of [
+  "testosterone gel", "testosterone shot", "Take testosterone", "my testosterone",
+  "ג'ל טסטוסטרון", "מדבקת טסטוסטרון", "זריקת טסטוסטרון",
+]) {
+  test(`testosterone stays local — ${text}`, () => expectLocalMedicine(text));
+}
+
+for (const text of ["When should I take testosterone?", "מתי לקחת טסטוסטרון?"]) {
+  test(`testosterone timing stays local — ${text}`, () => expectLocalMedicine(text, "dose"));
+}
+
+test("accepted overlaps include testosterone in lessons and books and the city Amarillo", () => {
+  for (const text of [
     "Review the chapter on testosterone.", "Our biology class discussed testosterone today.",
     "לקרוא על טסטוסטרון בספר הביולוגיה", "למדנו על תפקיד הטסטוסטרון בגוף.",
+    "המלון באמרילו קרוב לפארק.",
+  ]) expectLocalMedicine(text);
+});
+
+test("patch and capsule still identify medicine without the English Exelon brand", () => {
+  for (const text of ["patch", "capsule", "exelon patch", "exelon capsule", "rivastigmine", "אקסלון"]) {
+    expectLocalMedicine(text);
+  }
+});
+
+test("power bills, work and film descriptions stay outside the medicine list", () => {
+  const examples = [
+    "Pay my Exelon bill", "I checked the monthly Exelon power bill.",
     "לבחור פרופסיה מתאימה", "היא מצאה פרופסיה מעניינת.",
     "להשוות בין פרופסיות", "דיברנו על פרופסיות חדשות.",
     "הכתב הגיע וסיקר את המשחק.", "הוא נסע וסיקר את הכנס.",
@@ -436,7 +465,7 @@ test("shared prefixes keep the flat stem search, including embedded and overlapp
   // A substring search alone cannot detect losing a stem that contains another.
   const exact = new RegExp(`^(?:${brandStem.source})$`);
   const expected = new Set(stems);
-  expect(expected.size).toBe(1822);
+  expect(expected.size).toBe(1823);
   for (const stem of expected) {
     expect([stem, exact.test(stem)]).toEqual([stem, true]);
     const cut = stem.slice(0, -1);
