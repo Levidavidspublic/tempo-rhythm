@@ -52,15 +52,6 @@ describe.serial("Private pages on a disposable Unix socket", () => {
   afterAll(() => {
     if (running) run("pg_ctl","-D",home+"/db","-m","fast","-w","stop");
   });
-  test("draft status distinguishes moved, removed and unavailable pages by owner", () => {
-    expect(call("draft", { id })).toMatchObject({ moved: id, removed: false });
-    expect(call("draft", { id }, other)).toMatchObject({ moved: null, removed: false });
-    const key = crypto.randomUUID();
-    sql(`insert into notes(id,user_id,title,body,created_at,updated_at,deleted_at)
-      values('${key}','${owner}','Rain','Cloud',1,1,2)`);
-    expect(call("draft", { id: key }).removed).toBe(true);
-    expect(call("draft", { id: key }, other).removed).toBe(false);
-  });
   test("no direct client table or RPC access", () => {
     for (const role of ["anon","authenticated"]) {
       expect(sql(`select has_schema_privilege('${role}','private_pages','usage')
@@ -76,7 +67,7 @@ describe.serial("Private pages on a disposable Unix socket", () => {
     expect(call("coach",{id:other,rev:1}).entry.body).toBe(entry.body);
   });
   test("Find only receives the class note", () => {
-    const notes = JSON.parse(sql("select json_agg(n) from notes n where deleted_at is null"));
+    const notes = JSON.parse(sql("select json_agg(n) from notes n"));
     expect(searchItems({notes,tasks:[]}).map(i=>i.title)).toEqual(["Class"]);
   });
   for (const [place, relation] of Object.entries({
@@ -124,6 +115,28 @@ describe.serial("Private pages on a disposable Unix socket", () => {
     const result = JSON.parse(sql(`select flow_coach('${owner}','context','{"text":"${words}"}')`));
     expect(result.notes).toEqual([]);
     expect(result.memories).toEqual([]);
+  });
+  test("draft status distinguishes moved, removed and unavailable pages by owner", () => {
+    expect(call("draft", { id })).toMatchObject({ moved: id, removed: false });
+    expect(call("draft", { id }, other)).toMatchObject({ moved: null, removed: false });
+    const key = crypto.randomUUID();
+    sql(`insert into notes(id,user_id,title,body,created_at,updated_at,deleted_at)
+      values('${key}','${owner}','Rain','Cloud',1,1,2)`);
+    expect(call("draft", { id: key }).removed).toBe(true);
+    expect(call("draft", { id: key }, other).removed).toBe(false);
+  });
+  test("a dated draft follows its original day across private edits", () => {
+    const key = crypto.randomUUID();
+    sql(`insert into notes(id,user_id,title,body,page_type,date,created_at,updated_at)
+      values('${key}','${owner}','Lake','Wind','daily','2026-02-01',1,1)`);
+    const moved = call("move", { id: key, day: entry.day, title: "Lake", body: "Wind" }).entry;
+    expect(call("save", { ...moved, day: "2026-02-02" }).entry.rev).toBe(2);
+    const target = { period: "daily:2026-02-01" };
+    expect(call("draft", target).moved).toBe(key);
+    expect(call("draft", target, other).moved).toBeNull();
+    expect(call("draft", { period: "weekly:2026-02-01" }).moved).toBeNull();
+    expect(call("erase", { id: key, rev: 2, yes: true }).erased).toBe(true);
+    expect(call("draft", target).ordinary).toBe(false);
   });
   test("stale edits and unconfirmed erase leave the saved words intact", () => {
     expect(call("save",{...entry,id:other,rev:2}).error).toBe("conflict");
