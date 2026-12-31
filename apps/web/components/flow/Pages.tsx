@@ -35,6 +35,7 @@ import {
 
 type Note = Row<"notes">;
 type PageDraft = {
+  periodKey?: string;
   fresh?: boolean;
   pageId?: string;
   title: string;
@@ -387,7 +388,7 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
     function checkMove() {
       if (!noteId || mock || document.hidden || !navigator.onLine) return;
       void checkDraft(uid, { id: noteId }).then(status => {
-        if (status.ordinary === false) hide(noteId);
+        if (status.ordinary === false || status.removed) hide(noteId);
       }).catch(() => { /* Keep the local edit until the next check. */ });
     }
     window.addEventListener("online", checkMove);
@@ -504,7 +505,7 @@ export function pageDrafts(drafts: SessionDrafts | null, uid: string) {
       if (!target) return [];
       const words = [draft.title, draft.body, draft.inline].filter(Boolean).join("\n\n");
       return [{
-        scope, target, words,
+        scope, target, words, periodKey: draft.periodKey,
         key: scope + (draft === tab ? ":tab" : ":device"),
         source: tab && device && copies.length > 1
           ? view + (draft === tab ? " · this tab" : " · another tab") : view,
@@ -626,21 +627,34 @@ function MissingPage({ pageId, scope, beside = false }: { pageId?: string; scope
 
 export function MarkdownEditor({
   note: loaded,
+  separate = false,
   period,
   date,
 }: {
   note?: Note;
+  separate?: boolean;
   period?: "daily" | "weekly";
   date?: string;
 }) {
-  const { update, create, run, go, remove, client, uid, mock, day, cal } = useFlow();
+  const { update, create, run, go, remove, client, uid, mock, day, cal, reload } = useFlow();
   const drafts = useContext(Drafts);
   const { note, tasks, failed, missing } = usePageSnapshot(loaded, period === "daily");
+  // Refresh the date's row when the open page disappears on another device.
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (missing && period && !refreshed.current) {
+      refreshed.current = true;
+      reload?.();
+    }
+  }, [missing, period, reload]);
   const [scope] = useState(() => {
     if (!period) return "page:" + note?._id;
     const key = period + ":" + date;
     const existing = readPageDraft(drafts, key, mock ? "" : "tempo:page:" + uid + ":" + key);
-    return note && (!existing || (existing.pageId && existing.pageId !== note._id))
+    // Never use the storage slot of an older page for its replacement.
+    if (!note && (separate || existing?.pageId || readPageDraft(drafts, key + ":new",
+      mock ? "" : "tempo:page:" + uid + ":" + key + ":new")?.fresh)) return key + ":new";
+    return note && (separate || !existing || (existing.pageId && existing.pageId !== note._id))
       ? key + ":" + note._id : key;
   });
   useEffect(() => {
@@ -689,10 +703,12 @@ export function MarkdownEditor({
     markSaved({ title: note.title, body: note.body });
   }, [note, saved, body, title, conflict]);
   const [tooLong, warn] = useState(false);
+  const periodKey = !period && note?.date && (note.pageType === "daily" || note.pageType === "weekly")
+    ? note.pageType + ":" + note.date : undefined;
   const lastWrite = useRef<string | null>(initial.draft ? JSON.stringify(initial.draft) : null);
   useLayoutEffect(() => {
     const draft = title !== saved.title || body !== saved.body || inline
-      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, fresh: !note?._id || undefined } : undefined;
+      ? { title, body, inline, base: conflict ?? saved, pageId: note?._id, periodKey, fresh: !note?._id || undefined } : undefined;
     if (draft) drafts?.pages.set(scope, draft);
     else drafts?.pages.delete(scope);
     drafts?.flush();
@@ -708,7 +724,7 @@ export function MarkdownEditor({
       }
       warnStorage(false);
     } catch { warnStorage(!!draft); }
-  }, [drafts, scope, storageKey, title, body, inline, saved, conflict, note?._id]);
+  }, [drafts, scope, storageKey, title, body, inline, saved, conflict, note?._id, periodKey]);
   const [kept, setKept] = useState(false);
   // Read the result after the editor's layout effect flushed this revision.
   useLayoutEffect(() => {
@@ -970,21 +986,24 @@ function UnopenedDayTasks({ date }: { date: string }) {
 function PeriodEditor({ period, date, note }: { period: "daily" | "weekly"; date: string; note?: Note }) {
   const { uid, mock, run } = useFlow();
   const drafts = useContext(Drafts);
-  // A replacement daily page can have the same date as an older device draft.
-  // Wait for the owner's move record before mounting any editor for that draft.
-  const [target] = useState(() => !mock ? pageDrafts(drafts, uid).find(copy =>
-    (copy.scope === period + ":" + date || copy.scope.startsWith(period + ":" + date + ":")) &&
-    (!copy.target.id || copy.target.id !== note?._id)
-  )?.target : undefined);
-  const status = useDraftStatus(uid, target);
-  if (target && !status) return <output>Checking page…</output>;
+  const key = period + ":" + date;
+  const [copies] = useState(() => mock ? [] : pageDrafts(drafts, uid).filter(copy =>
+    copy.scope === key || copy.scope.startsWith(key + ":") || copy.periodKey === key
+  ));
+  const oldIds = new Set(copies.flatMap(({ target }) => target.id && target.id !== note?._id ? [target.id] : []));
+  // Older drafts without an id need the owner's date check before an editor can read them.
+  const legacy = copies.find(copy => copy.target.period === key);
+  const status = useDraftStatus(uid, legacy?.target);
+  if (legacy && !status) return <output>Checking page…</output>;
   if (status === "failed" || (status && typeof status.ordinary !== "boolean")) return <p>Reconnect to check this page. Your draft is still on this device.</p>;
-  if (status?.ordinary === false) return <PrivateNotice />;
-  if (target?.id && target.id !== note?._id) return <MissingPage pageId={target.id} />;
-  if (!mock && period === "daily" && !note) return (
-    <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>Open daily page</Button>
-  );
-  return <MarkdownEditor note={note} date={date} period={period} />;
+  const moved = status?.ordinary === false;
+  return <>
+    {moved && <PrivateNotice />}
+    {[...oldIds].map(id => <MissingPage key={id} pageId={id} beside />)}
+    {!mock && period === "daily" && !note
+      ? <Button onClick={() => run(() => callFlow("pages","open_daily",{ date }))}>Open daily page</Button>
+      : <MarkdownEditor note={note} date={date} period={period} separate={moved} />}
+  </>;
 }
 
 function PeriodPage({ period }: { period: "daily" | "weekly" }) {
