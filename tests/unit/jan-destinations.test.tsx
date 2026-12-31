@@ -374,7 +374,7 @@ async function workspaceBuilds() {
   await Bun.write(join(scratch, "entry.tsx"), workspace);
   return (parts: Record<string, string>) => {
     const env = Object.fromEntries(Object.entries(parts).map(([name, flag]) => ["NEXT_PUBLIC_TEMPO_PART_" + name, flag]));
-    const result = Bun.spawnSync([process.execPath, "build", join(scratch, "entry.tsx"), "--target", "browser",
+    const result = Bun.spawnSync([process.execPath, "build", join(scratch, "entry.tsx"), "--target", "browser", "--format", "iife",
       "--tsconfig-override", join(web, "tsconfig.json"), "--loader", ".css:text",
       "--define", "process.env=" + JSON.stringify({ NODE_ENV: "production", ...env })], { cwd: web });
     if (!result.success) throw new Error(result.stderr.toString());
@@ -483,6 +483,15 @@ test("a setting that stopped an answer opens from the answer, and Who answers? s
     await button("Use Tempo this time").waitFor();
     await button("Open Accounts").click();
     await page.getByRole("region", { name: "Accounts" }).waitFor();
+    // The same way from a list or a plan. Its question stands over the page until the person answers.
+    await start("/today");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("tempo-stopped", { cancelable: true, detail: {
+      message: "“Use it” (Plan my day) is off.", stop: { place: "controls", setting: "AI-PLAN-ON" } } })));
+    const question = page.getByRole("dialog", { name: "A setting stopped this answer" });
+    await question.getByText("“Use it” (Plan my day) is off.").waitFor();
+    expect(await question.getByRole("button", { name: "Use Tempo this time" }).count()).toBe(0);
+    await question.getByRole("button", { name: "Open this setting" }).click();
+    await page.getByRole("region", { name: "Feature controls" }).getByText("Your real answers follow this.").waitFor();
     // What is saved is what the editor shows, also when a key lies ready.
     await start("/settings/ai-keys");
     const row = page.locator(".who-row").filter({ hasText: "Chat" });
@@ -494,4 +503,4 @@ test("a setting that stopped an answer opens from the answer, and Who answers? s
   } finally {
     await browser.close();
   }
-}, 60000);
+}, 120000);

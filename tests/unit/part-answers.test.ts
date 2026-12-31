@@ -78,3 +78,19 @@ test("Coach opens with a usable composer and stuck action on the first render", 
 test("reading keeps decimal distances together and removed marks leave no punctuation gap",()=>{
   expect(presentation("Walk 2.5 km. Rest [S4].").lines.map(l=>l.speech)).toEqual(["Walk 2.5 km."," Rest."]);
 });
+
+test("a refused reason shows the help numbers on the page",async()=>{
+ const {coach}=await import("../../apps/web/lib/parts/answers");
+ const given={fetch:globalThis.fetch,document:globalThis.document};
+ const page=new EventTarget();
+ let asked=0;
+ page.addEventListener("tempo:help-asked",()=>{asked++;});
+ try{
+  Object.assign(globalThis,{document:page});
+  for(const [status,body] of [[200,{ok:false,help:"Call 101."}],[503,{code:"unavailable",help:"Call 101."}],[200,{ok:false}]] as const){
+   globalThis.fetch=(async()=>Response.json(body,{status})) as unknown as typeof fetch;
+   await expect(coach.vote(id,-1,"words")).rejects.toThrow();
+  }
+  expect(asked).toBe(2);
+ }finally{Object.assign(globalThis,given);}
+});

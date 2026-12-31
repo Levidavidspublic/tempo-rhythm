@@ -7,9 +7,12 @@ import { chatWithBudget, rpcLedger, type Ledger } from "../../apps/web/lib/ai/bu
 import { aiKeys, aiKeysRoute } from "../../apps/web/lib/server/ops/ai-keys";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
+import { KeyFailure } from "../../apps/web/lib/ai/job-provider";
 import { liveChat } from "../../apps/web/lib/server/ops/rooms";
 import type { Input, Rpc } from "../../apps/web/lib/server/ops/connect";
 import { change } from "../../apps/web/lib/server/ops/parts/ways";
+import { flowRoute } from "../../apps/web/lib/server/ops/flow/proposals";
+import { callFlow } from "../../apps/web/lib/insforge/flow/operations";
 import { providerRows } from "../../apps/web/lib/server/ops/flow/keys";
 
 acknowledgedAccounts();
@@ -612,4 +615,39 @@ test("a control that stops an answer is named, with the way to it", async () => 
   expect(events).not.toContain("send");
   data.controls = false;
   expect(await ask()).toMatchObject({ stop: { setting: "AI-ALL-ON" } });
+});
+
+test("a list that a setting stops leads the page to that setting, for a control and for a key", async () => {
+  const { run, values, events } = job();
+  values["AI-PLAN-ON"] = "off";
+  // The real address of an area and the real call of the page, without a network between them.
+  const send = (async (path: string, init: RequestInit) => flowRoute(
+    new Request("https://example.invalid" + path, init) as NextRequest,
+    async ({ op }) => {
+      if (op === "control") await run("today");
+      throw new KeyFailure({ stop: { text: "This key is paused.", place: "accounts" } });
+    }, (async () => ({})) as Rpc, async () => owner)) as unknown as typeof fetch;
+  const page = Object.assign(new EventTarget(), {});
+  const heard: Input[] = [];
+  page.addEventListener("tempo-stopped", e => { heard.push((e as CustomEvent).detail); });
+  page.addEventListener("tempo-key-failure", e => {
+    e.preventDefault();
+    const { done, ...detail } = (e as CustomEvent).detail;
+    heard.push(detail);
+    done(false);
+  });
+  const before = globalThis.window;
+  try {
+    Object.assign(globalThis, { window: page });
+    await expect(callFlow("today", "control", {}, send)).rejects.toMatchObject({ code: "rate-limit" });
+    await expect(callFlow("today", "key", {}, send)).rejects.toBeTruthy();
+  } finally {
+    if (before === undefined) Reflect.deleteProperty(globalThis, "window");
+    else Object.assign(globalThis, { window: before });
+  }
+  expect(heard).toEqual([
+    { message: expect.stringContaining("Settings, Controls"), stop: { place: "controls", setting: "AI-PLAN-ON" } },
+    { message: "This key is paused.", stop: { place: "accounts" } },
+  ]);
+  expect(events).not.toContain("send");
 });
