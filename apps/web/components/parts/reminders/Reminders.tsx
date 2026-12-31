@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help } from "../../coach-crisis/Help";
 import { usePlannerText } from "../../flow/Pages";
@@ -119,7 +120,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
           setBusy(false);
         }}>
           <fieldset disabled={busy}>
-            <label>First small step (up to 240 characters)<textarea {...draft.description} name="step" rows={2} dir="auto" placeholder="Open the notebook" required /></label>
+            <label>First small step (up to 240 characters)<WritingArea {...draft.description} name="step" rows={2} dir="auto" placeholder="Open the notebook" required /></label>
             <Field {...draft.field("when")} label="When" name="when" type="datetime-local" required />
             <label>How to remind me
               <select {...draft.field("channel")} name="channel">

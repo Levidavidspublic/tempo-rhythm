@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import {
   Fragment,
   memo,
@@ -493,7 +494,7 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
                   }
                 }}
               >
-                <input
+                <WritingInput
                   name="goal"
                   dir="auto"
                   aria-label={writing ? "Your words" : "Your question"}

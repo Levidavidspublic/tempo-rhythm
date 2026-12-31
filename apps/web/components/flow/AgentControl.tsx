@@ -1,3 +1,4 @@
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import "./areas/crew.css";
 import { Morning, Steps, planUpdate, type Step } from "./Morning";
 import { emergencyAnswer } from "@/lib/ai/crisis";
@@ -420,7 +421,7 @@ export function AgentControl() {
               <input type="hidden" name="op" value="register" />
               <label>
                 Agent name
-                <input style={field} name="name" required maxLength={60} />
+                <WritingInput style={field} name="name" required maxLength={60} />
               </label>
               <label>
                 Agent type
@@ -491,7 +492,7 @@ export function AgentControl() {
                 <input type="hidden" name="op" value="offer" />
                 <label>
                   Project name
-                  <input
+                  <WritingInput
                     style={field}
                     name="project"
                     defaultValue={selected?.project}
@@ -501,7 +502,7 @@ export function AgentControl() {
                 </label>
                 <label>
                   Shared instructions
-                  <textarea
+                  <WritingArea
                     style={field}
                     name="instructions"
                     defaultValue={selected?.instructions}
@@ -523,7 +524,7 @@ export function AgentControl() {
                 </label>
                 <label>
                   Shared text · up to 4,000 characters
-                  <textarea
+                  <WritingArea
                     ref={attachments}
                     style={field}
                     name="file"
@@ -543,7 +544,7 @@ export function AgentControl() {
                 </label>
                 <label>
                   Goal
-                  <textarea
+                  <WritingArea
                     style={field}
                     required
                     name="goal"
@@ -552,7 +553,7 @@ export function AgentControl() {
                 </label>
                 <label>
                   Expected result
-                  <input
+                  <WritingInput
                     style={field}
                     required
                     name="deliverable"
@@ -569,7 +570,7 @@ export function AgentControl() {
                 </label>
                 <label>
                   Time limit in minutes
-                  <input
+                  <WritingInput
                     style={field}
                     type="number"
                     name="minutes"
@@ -601,7 +602,7 @@ export function AgentControl() {
               <input type="hidden" name="op" value="cap" />
               <label>
                 Limit in cents · resets at midnight UTC
-                <input
+                <WritingInput
                   style={field}
                   type="number"
                   name="cap"

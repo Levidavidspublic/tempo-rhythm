@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { isHabitCompletedOnUtcDay } from "@/convex/lib/habitStreak";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
@@ -334,7 +335,7 @@ function HabitsContent({ todayMs }: { todayMs: number }) {
             <label className="tp-sr-only" htmlFor="habits-library-name">
               {t("hb.quick.label")}
             </label>
-            <input
+            <WritingInput
               className="tp-input"
               id="habits-library-name"
               type="text"

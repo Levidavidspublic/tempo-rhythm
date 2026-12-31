@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { TooLong } from "../../flow/TooLong";
 import type { SharedFlow } from "./Door";
@@ -267,7 +268,7 @@ export default function Welcome({ requested, busy, flow }: {
             <form onSubmit={e => { e.preventDefault(); submit(); }}>
               {stage === "step" && <input type="hidden" name="doneWhen" value={task?.title} />}
               <label>{stage === "task" ? "One task for today" : "First step"}
-                <input autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
+                <WritingInput autoComplete="off" dir="auto" name="goal" required pattern=".*\S.*" readOnly={busy || (stage === "task" && !!title.fields.id)} {...draft.title} />
               </label>
               <TooLong text={draft.title.value} limit={500} />
               {urgent && <Help typing />}

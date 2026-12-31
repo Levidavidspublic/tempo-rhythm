@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
@@ -318,7 +319,7 @@ export function CalendarViews({ eventSourceMode }: { eventSourceMode: "convex" |
         <div className="cal-add__row">
           <label className="tp-field cal-add__title">
             <span className="tp-label">{t("cal.eventTitle")}</span>
-            <input
+            <WritingInput
               className="tp-input"
               dir="auto"
               disabled={!hydrated}

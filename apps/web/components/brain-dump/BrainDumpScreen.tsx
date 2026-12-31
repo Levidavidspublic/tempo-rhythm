@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useAction, useConvex, useMutation } from "convex/react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -348,7 +349,7 @@ export function BrainDumpScreen() {
           <label className="tp-label" htmlFor={textareaId} id={`${textareaId}-label`}>
             {t("bd.label")}
           </label>
-          <textarea
+          <WritingArea
             className="tp-textarea"
             id={textareaId}
             rows={7}

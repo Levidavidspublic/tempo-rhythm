@@ -1,3 +1,4 @@
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Help, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { usePlannerText } from "@/components/flow/Pages";
@@ -76,7 +77,7 @@ export function Writing({ plan, onHelp }: { plan: boolean; onHelp: (active: bool
 
   function field(key: keyof Words, label: string) {
     return <label>{label}
-      <textarea autoComplete="off" name={key === "yes" ? "goal" : "doneWhen"} dir="auto" rows={3}
+      <WritingArea autoComplete="off" name={key === "yes" ? "goal" : "doneWhen"} dir="auto" rows={3}
         ref={key === "yes" ? first : undefined}
         value={words[key]} onChange={event => {
           gate.reset();

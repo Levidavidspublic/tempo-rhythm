@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -288,7 +289,7 @@ function BuilderForm({ initial, mode, offerOutlines = false }: { initial: Templa
                 <label className="tp-label" id="template-name-label" htmlFor="template-name">
                   {t("tb.name")}
                 </label>
-                <input
+                <WritingInput
                   className="tp-input"
                   id="template-name"
                   type="text"
@@ -303,7 +304,7 @@ function BuilderForm({ initial, mode, offerOutlines = false }: { initial: Templa
                 <label className="tp-label" htmlFor="template-description">
                   <span>{t("tb.desc")}</span> <span className="tp-label__opt">{t("tx.opt")}</span>
                 </label>
-                <input
+                <WritingInput
                   className="tp-input"
                   id="template-description"
                   type="text"

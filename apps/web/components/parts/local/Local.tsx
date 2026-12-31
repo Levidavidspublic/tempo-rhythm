@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useContext, useEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { Drafts } from "@/components/flow/Pages";
@@ -171,7 +172,7 @@ export default function Local({ device = runtime }: { device?: Runtime }) {
         }}><option>Ollama</option><option>LM Studio</option></select>
       </label>
       {atModel && support}
-      <label>Installed model name<input ref={modelField} autoComplete="off" disabled={!!job} value={model}
+      <label>Installed model name<WritingInput ref={modelField} autoComplete="off" disabled={!!job} value={model}
         onChange={e => { modelGate.reset(); name(e.target.value); trust(false);
           remember(words, undo, e.target.value); }} /></label>
       {invalidModel && !danger && <p>Enter only the name of an installed offline model.</p>}
@@ -203,7 +204,7 @@ export default function Local({ device = runtime }: { device?: Runtime }) {
       }}>
         {!atModel && support}
         <label>Ask one question
-          <textarea name="goal" dir="auto" spellCheck={false} autoComplete="off" ref={field}
+          <WritingArea name="goal" dir="auto" spellCheck={false} autoComplete="off" ref={field}
             rows={4} value={words} onChange={e => change(e.target.value)} />
         </label>
         <div className="local-row">

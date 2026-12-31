@@ -16,15 +16,48 @@ export function dismissWriting(warned: readonly (string | undefined)[]) {
   // A warning can be about a title or several lines. It closes a field only
   // when that field holds the words itself.
   const own = !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
-  closedFor = visited && own ? { field: visited, text: words(visited) } : undefined;
+  closedFor = visited && own ? { field: visited, text: meantWriting(visited) } : undefined;
   document.dispatchEvent(new Event("tempo:help-closed"));
+}
+
+// What somebody meant to write in a box that a limit has cut. It counts while
+// the box still holds what the limit left, and lives only as long as the box.
+const cutText = new WeakMap<HTMLElement, { left: string; meant: string }>();
+export function meantWriting(field: HTMLElement, meant?: string, left = words(field)) {
+  if (meant !== undefined) {
+    cutText.set(field, { left, meant });
+    // After the browser has put in what fits.
+    setTimeout(() => document.dispatchEvent(new Event("tempo:help-needed")));
+  }
+  const known = cutText.get(field);
+  return known && known.left === words(field) ? known.meant : words(field);
+}
+
+// Where words of danger stand that nobody has closed. The numbers stay there
+// when the field is left, for example for a button that cannot be pressed.
+// `asked`: the server said so, or a box that is already gone.
+let alarm: { place: HTMLElement; asked?: boolean } | undefined;
+function stands() {
+  if (!alarm?.place.isConnected) alarm = undefined;
+  if (!alarm || alarm.asked) return !!alarm;
+  const { place } = alarm;
+  return !!words(place).trim() && !isClosed(place) && urgent(meantWriting(place));
+}
+/** Help is needed although no field says so. It ends with Close, or when this part of the page goes. */
+export function needHelp() {
+  const active = document.activeElement;
+  const place = visited?.isConnected ? visited
+    : active instanceof HTMLElement && active !== document.body ? active : document.querySelector("main") ?? undefined;
+  if (!place) return;
+  alarm = { place, asked: true };
+  document.dispatchEvent(new Event("tempo:help-needed"));
 }
 function visit(field: HTMLElement) {
   if (closedFor && closedFor.field !== field) closedFor = undefined;
   visited = field;
 }
 function isClosed(field: HTMLElement) {
-  if (closedFor?.field === field && closedFor.text !== words(field)) closedFor = undefined;
+  if (closedFor?.field === field && closedFor.text !== meantWriting(field)) closedFor = undefined;
   return closedFor?.field === field;
 }
 
@@ -106,13 +139,17 @@ function scroller(field: HTMLElement) {
 export function WritingContacts() {
   const [field, setField] = useState<HTMLElement | null>(null);
   const [needed, show] = useState(false);
+  const [closable, setClosable] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const follow = () => {
       const active = document.activeElement;
       if (bar.current?.contains(active)) return;
+      // A window over the field takes its place. Otherwise the numbers stay with words of danger.
+      const over = active?.closest('dialog, [role="dialog"], [role="alertdialog"]');
+      const rest = () => stands() && (!over || over.contains(alarm!.place)) ? alarm!.place : null;
       if (!(active instanceof HTMLElement) || active.matches(":disabled, [readonly]")) {
-        setField(null);
+        setField(rest());
         return;
       }
       if (active.matches(writing)) visit(active);
@@ -120,14 +157,18 @@ export function WritingContacts() {
       // Coach replaces its composer after a paste. A standalone help dialog
       // already owns the links and has no writing field to protect.
       const phone = active.matches('[role="alert"] a[href="tel:101"], [role="alert"] a[href="tel:1201"]');
-      setField(active.matches(writing) || (phone && (!dialog || dialog.querySelector(writing))) ? active : null);
+      setField(active.matches(writing) || (phone && (!dialog || dialog.querySelector(writing))) ? active : rest());
     };
     const afterBlur = () => queueMicrotask(follow);
     follow();
     document.addEventListener("focusin", follow);
     document.addEventListener("focusout", afterBlur);
+    document.addEventListener("tempo:help-needed", follow);
+    document.addEventListener("tempo:help-asked", needHelp);
     return () => {
-      visited = closedFor = undefined;
+      document.removeEventListener("tempo:help-asked", needHelp);
+      visited = closedFor = alarm = undefined;
+      document.removeEventListener("tempo:help-needed", follow);
       document.removeEventListener("focusin", follow);
       document.removeEventListener("focusout", afterBlur);
     };
@@ -178,9 +219,15 @@ export function WritingContacts() {
         const text = words(field);
         const gone = isClosed(field);
         const warned = !!document.querySelector("[data-writing-help]");
-        if (text.trim() && (warned || gone || urgent(text))) warnedHere = true;
-        over = !warned && (gone || (warnedHere && !text.trim()));
-      }
+        const danger = !!text.trim() && urgent(meantWriting(field));
+        if (danger && !gone && !alarm?.asked) alarm = { place: field };
+        if (text.trim() && (warned || gone || danger)) warnedHere = true;
+        const asked = alarm?.asked && alarm.place === field;
+        over = !warned && !asked && (gone || (warnedHere && !text.trim()));
+        // Words that were changed since end the alarm of a field nobody is in.
+        if (field !== document.activeElement && !node.contains(document.activeElement) && !stands()) return setField(null);
+        setClosable(!warned && !gone && (danger || !!asked));
+      } else setClosable(alarm?.place === field);
       if (over || (available && !node.contains(document.activeElement))) return hide();
       show(true);
       node.hidden = false;
@@ -227,6 +274,7 @@ export function WritingContacts() {
     document.addEventListener("scroll", fit, true);
     document.addEventListener("input", fit);
     document.addEventListener("tempo:help-closed", fit);
+    document.addEventListener("tempo:help-needed", fit);
     return () => {
       clearInterval(timer);
       release();
@@ -237,9 +285,18 @@ export function WritingContacts() {
       document.removeEventListener("scroll", fit, true);
       document.removeEventListener("input", fit);
       document.removeEventListener("tempo:help-closed", fit);
+      document.removeEventListener("tempo:help-needed", fit);
     };
   }, [field, host]);
   if (!host) return null;
+  const close = () => {
+    if (!field) return;
+    alarm = undefined;
+    if (field.matches(writing)) closedFor = { field, text: meantWriting(field) };
+    field.focus();
+    document.dispatchEvent(new Event("tempo:help-closed"));
+    if (document.activeElement !== field) setField(null);
+  };
   return createPortal(
     <div ref={bar} popover="manual" data-writing-contacts="" dir="ltr" lang="en"
       style={{ position: "fixed", inset: "auto", margin: 0, padding: 2, zIndex: 1000,
@@ -250,6 +307,11 @@ export function WritingContacts() {
           minWidth: 60, whiteSpace: "nowrap", fontSize: "1.25rem", color: "LinkText", textDecoration: "underline" }}>
         {number}
       </a>)}
+      {/* A screen with a warning of its own has its own Close. */}
+      {needed && closable && <button type="button" onClick={close}
+        style={{ minHeight: 44, minWidth: 60, fontSize: "1rem", color: "inherit", background: "none", border: 0 }}>
+        Close
+      </button>}
     </div>, host
   );
 }

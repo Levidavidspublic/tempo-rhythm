@@ -1,3 +1,4 @@
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useContext, useState } from "react";
 import { Drafts } from "../../flow/Pages";
 import { Button } from "../../flow/ui";
@@ -53,7 +54,7 @@ export function Word({
     <>
       <label>
         A word of your own
-        <input
+        <WritingInput
           disabled={busy}
           dir="auto"
           maxLength={80}

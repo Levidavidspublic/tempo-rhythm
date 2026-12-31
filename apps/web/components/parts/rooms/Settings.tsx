@@ -1,3 +1,4 @@
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useRoomDraft } from "./Draft";
 import {
   type Book,
@@ -29,7 +30,7 @@ function Clock({ h, draft }: { h: Hours; draft: ReturnType<typeof useRoomDraft> 
       {draft.help("zone")}
       <label>
         Time zone
-        <input {...draft.field("zone", h.zone)} required />
+        <WritingInput {...draft.field("zone", h.zone)} required />
       </label>
       <label>
         Quiet from
@@ -101,22 +102,22 @@ export function Settings({ r, send, book, simple, advanced, h }: Props & { h: Ho
           {draft.help("title")}
           <label>
             Name
-            <input {...draft.field("title", r.title)} required maxLength={120} />
+            <WritingInput {...draft.field("title", r.title)} required maxLength={120} />
           </label>
           {draft.help("purpose")}
           <label>
             Purpose
-            <input {...draft.field("purpose", r.purpose)} required />
+            <WritingInput {...draft.field("purpose", r.purpose)} required />
           </label>
           {draft.help("brief")}
           <label>
             Brief
-            <textarea {...draft.field("brief", r.brief)} />
+            <WritingArea {...draft.field("brief", r.brief)} />
           </label>
           {draft.help("icon")}
           <label>
             Icon
-            <input {...draft.field("icon", r.icon)} required maxLength={6} />
+            <WritingInput {...draft.field("icon", r.icon)} required maxLength={6} />
           </label>
           <label>
             Colour
@@ -141,11 +142,11 @@ export function Settings({ r, send, book, simple, advanced, h }: Props & { h: Ho
           {draft.help("voice")}
           <label>
             Voice
-            <input {...draft.field("voice", r.voice)} required />
+            <WritingInput {...draft.field("voice", r.voice)} required />
           </label>
           <label>
             Speed
-            <input name="speed" type="number" step=".1" min=".5" max="2" defaultValue={r.speed} />
+            <WritingInput name="speed" type="number" step=".1" min=".5" max="2" defaultValue={r.speed} />
           </label>
           <label>
             <input name="aloud" type="checkbox" defaultChecked={r.aloud} />
@@ -162,7 +163,7 @@ export function Settings({ r, send, book, simple, advanced, h }: Props & { h: Ho
           </label>
           <label hidden={!advanced}>
             Steps
-            <input type="number" min="1" max="20" name="steps" defaultValue={r.steps} />
+            <WritingInput type="number" min="1" max="20" name="steps" defaultValue={r.steps} />
           </label>
           <label>
             If the account stops
@@ -242,12 +243,12 @@ export function Settings({ r, send, book, simple, advanced, h }: Props & { h: Ho
               {agent.help("name")}
               <label>
                 Agent name
-                <input {...agent.field("name")} required />
+                <WritingInput {...agent.field("name")} required />
               </label>
               {agent.help("handle")}
               <label>
                 @name
-                <input {...agent.field("handle")} required placeholder="reader" />
+                <WritingInput {...agent.field("handle")} required placeholder="reader" />
               </label>
               <button type="submit">Add agent</button>
             </form>
@@ -295,12 +296,12 @@ function Rights({ r, book, send, handle, advanced, simple }: Props & { handle?: 
         {draft.help("model")}
         <label hidden={simple}>
           Model
-          <input {...draft.field("model", p.model)} list="room-models" required />
+          <WritingInput {...draft.field("model", p.model)} list="room-models" required />
         </label>
         {limits.map((k) => (
           <label hidden={simple && k !== "month"} key={k}>
             Limit per {k} in dollars
-            <input
+            <WritingInput
               type="number"
               min="0"
               max="1000"

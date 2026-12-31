@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import "@/app/v3/kb-09.css";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
@@ -257,7 +258,7 @@ function ProjectDetailContent({ projectId }: { projectId: string }) {
         <div className="tp-page-head" data-variant="project" data-component="PageHead">
           <div className="tp-page-head__row">
             <h1 className="tp-page-title kb09-title-field" id="page-title">
-              <input
+              <WritingInput
                 ref={titleRef}
                 className="gx-title-input"
                 aria-label={t("pd.titleLabel")}
@@ -543,7 +544,7 @@ export function Kb09Gallery({ lang = "en" }: { lang?: "en" | "he" }) {
         </fieldset>
         <label className="tp-field kb09-title-field">
           <span>{kb09t(lang, "gallery.projectLabel")}</span>
-          <input
+          <WritingInput
             className="tp-input"
             dir="auto"
             value={title}
@@ -612,7 +613,7 @@ export function Kb09Gallery({ lang = "en" }: { lang?: "en" | "he" }) {
           >
             <label>
               <span>{kb09t(lang, "gallery.taskLabel")}</span>
-              <input
+              <WritingInput
                 ref={draftInput}
                 dir="auto"
                 value={draft}

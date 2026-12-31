@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useContext, useRef, useState } from "react";
 import { Help, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
 import { Drafts } from "@/components/flow/Pages";
@@ -332,11 +333,11 @@ export default function Shelf() {
             await update("templates", id, template(piece, name));
           }, finish);
         }}>
-          <label>Private name<input name="goal" dir="auto" maxLength={100} value={name}
+          <label>Private name<WritingInput name="goal" dir="auto" maxLength={100} value={name}
             onChange={e => { focus(-1); keep({ ...draft, name: e.target.value }); }} /></label>
           {active === -1 && help}
           {piece.steps.map((n, i) => <div key={i}>
-            <label>Prompt {i + 1}<input dir="auto" aria-invalid={typeof n === "string" && !plain(n)} value={line(n)} onChange={e => {
+            <label>Prompt {i + 1}<WritingInput dir="auto" aria-invalid={typeof n === "string" && !plain(n)} value={line(n)} onChange={e => {
               focus(i);
               change(piece.steps.map((p, j) => i === j ? e.target.value : p));
             }} /></label>

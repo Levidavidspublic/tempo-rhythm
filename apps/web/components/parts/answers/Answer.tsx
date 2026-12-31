@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import {
   BookOpen,
   Calendar,
@@ -534,7 +535,7 @@ export default function Answer({
           >
             <label>
               A few words (optional)
-              <textarea
+              <WritingArea
                 name="goal"
                 dir="auto"
                 maxLength={240}

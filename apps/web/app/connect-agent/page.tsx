@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Help, useHelpGate } from "@/components/coach-crisis/Help";
@@ -186,7 +187,7 @@ function Composer({
     >
       <label>
         {reply ? "Your answer" : "Give a task"}
-        <textarea
+        <WritingArea
           ref={field}
           required
           name="goal"

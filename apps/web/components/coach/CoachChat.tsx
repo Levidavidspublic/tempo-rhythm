@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { Component, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CrisisResourcesCard } from "@/components/coach-crisis/CrisisResourcesCard";
@@ -562,7 +563,7 @@ export function CoachConversation({
           <label className="tp-sr-only" htmlFor={inputId}>
             {t("coachChat.message")}
           </label>
-          <textarea
+          <WritingArea
             ref={inputRef}
             id={inputId}
             aria-label={t("coachChat.message")}

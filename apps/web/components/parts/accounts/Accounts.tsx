@@ -1,4 +1,5 @@
 "use client";
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { TASK_DRAFT_TTL_MS } from "../../../lib/task-draft-session";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
@@ -69,7 +70,7 @@ function Amount({ id, title, value }: { id: string; title: string; value: number
   return (
     <label>
       {title} in cents
-      <input
+      <WritingInput
         name={title}
         type="number"
         min="0"
@@ -149,7 +150,7 @@ function Editor({
       <h3>{old ? label(old) : item.provider + " · …" + item.hint + " · Needs a name"}</h3>
       <label>
         Account name
-        <input
+        <WritingInput
           dir="auto"
           required
           maxLength={80}
@@ -160,7 +161,7 @@ function Editor({
       </label>
       <label>
         One word to remember it
-        <input
+        <WritingInput
           dir="auto"
           required
           maxLength={32}

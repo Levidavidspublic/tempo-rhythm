@@ -1,3 +1,4 @@
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useRoomDraft, useTalkText } from "./Draft";
 import { useState } from "react";
 import { type Card, result } from "../../../lib/parts/rooms/door";
@@ -72,17 +73,17 @@ export function Offer({
           {draft.help("goal")}
           <label>
             What should they do?
-            <textarea {...draft.field("goal", talk)} maxLength={240} required />
+            <WritingArea {...draft.field("goal", talk)} maxLength={240} required />
           </label>
           {draft.help("why")}
           <label>
             Why?
-            <input {...draft.field("why")} required />
+            <WritingInput {...draft.field("why")} required />
           </label>
           {draft.help("back")}
           <label>
             What do you want back?
-            <input {...draft.field("back")} required />
+            <WritingInput {...draft.field("back")} required />
           </label>
           {r.entries.map((e) => (
             <label key={e.id}>
@@ -139,7 +140,7 @@ export function Decision({ s, c, send }: { s: State; c: Card; send: Send }) {
           {draft.help("text")}
           <label>
             {c.question}
-            <input {...draft.field("text")} required />
+            <WritingInput {...draft.field("text")} required />
           </label>
           <button type="submit">Send answer</button>
         </form>
@@ -152,7 +153,7 @@ export function Decision({ s, c, send }: { s: State; c: Card; send: Send }) {
         >
           <label>
             What should they do?
-            <input {...draft.field("goal", c.goal)} required />
+            <WritingInput {...draft.field("goal", c.goal)} required />
           </label>
           {draft.help("goal")}
           <button type="submit">Review again</button>

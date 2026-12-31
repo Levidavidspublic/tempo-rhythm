@@ -1,4 +1,5 @@
 "use client";
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Help } from "../../coach-crisis/Help";
 import { Context } from "../../flow/ui";
@@ -58,12 +59,12 @@ function Create({ send, count }: { send: Send; count: number }) {
           {draft.help("title")}
           <label>
             Name
-            <input {...draft.field("title", row?.[0])} maxLength={120} required />
+            <WritingInput {...draft.field("title", row?.[0])} maxLength={120} required />
           </label>
           {draft.help("goal")}
           <label>
             Purpose in one sentence
-            <input {...draft.field("goal", row?.[1])} required maxLength={240} />
+            <WritingInput {...draft.field("goal", row?.[1])} required maxLength={240} />
           </label>
           {count >= 5 && (
             <label>
@@ -149,7 +150,7 @@ function Talk({
         </button>
         <label>
           What do you need?
-          <textarea {...draft.field("goal")} required dir="auto" maxLength={4000} />
+          <WritingArea {...draft.field("goal")} required dir="auto" maxLength={4000} />
         </label>
         {draft.help("goal")}
         {mention &&
@@ -186,7 +187,7 @@ function History({ s, r }: { s: State; r?: Room }) {
       <summary>History and download</summary>
       <label>
         Search history
-        <input type="search" value={q} onChange={(e) => set(e.target.value)} />
+        <WritingInput type="search" value={q} onChange={(e) => set(e.target.value)} />
       </label>
       <button
         type="button"

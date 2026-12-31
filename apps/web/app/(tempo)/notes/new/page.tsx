@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -100,7 +101,7 @@ export default function NewPage() {
           <label className="tp-label" htmlFor="new-page-draft">
             {title}
           </label>
-          <textarea
+          <WritingArea
             id="new-page-draft"
             ref={editor}
             className="tp-input"

@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useRangeEditor } from "@/lib/i18n/ranges";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -93,7 +94,7 @@ export function EventRow({
         <form className="cal-event__edit" onSubmit={handleSave}>
           <label className="tp-field cal-event__title-field">
             <span className="tp-label">{t("cal.row.title")}</span>
-            <input
+            <WritingInput
               className="tp-input"
               dir="auto"
               {...titleEditor}

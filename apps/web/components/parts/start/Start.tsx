@@ -1,3 +1,4 @@
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useVoice } from "@/lib/guide/voice";
 import { reason } from "@/lib/insforge/flow/contract";
@@ -560,7 +561,7 @@ export default function Start({
                     </>
                   )}
                   {free || warning ? (
-                    <textarea
+                    <WritingArea
                       name="goal"
                       dir="auto"
                       rows={2}

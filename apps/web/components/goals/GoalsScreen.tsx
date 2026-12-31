@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -297,7 +298,7 @@ function GoalNameForm({
     <form className="gx-add text-start" onSubmit={submit} data-component="InlineAdd">
       <label className="tp-field" htmlFor={NAME_ID}>
         <span className="tp-label">{t("gl.name.label")}</span>
-        <input
+        <WritingInput
           id={NAME_ID}
           className="tp-input"
           dir="auto"

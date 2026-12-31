@@ -1,10 +1,11 @@
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 // Browser history knows the URL, but only the app knows who owns a draft.
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   return (
-    <input
+    <WritingInput
       type={type}
       autoComplete="off"
       data-slot="input"

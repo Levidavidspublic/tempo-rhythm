@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useEffect, useRef, useState } from "react";
 import { AnswerText, Help, useHelpGate } from "../../../components/coach-crisis/Help";
 import { concern, emergencyAnswer } from "../../ai/crisis";
@@ -81,7 +82,7 @@ function Conversation({ item, remove }: { item: Connection; remove: () => void }
       </details>
     </>}
     <label>{mcp ? "Fields to send (JSON)" : "Your message"}
-      <textarea disabled={busy} value={draft} maxLength={4000} onChange={e => {
+      <WritingArea disabled={busy} value={draft} maxLength={4000} onChange={e => {
         const value = e.target.value;
         gate.reset();
         edit(value);
@@ -129,7 +130,7 @@ export default function RemoteTools() {
       lock(false);
     }}>
       <label>Type<select name="protocol"><option value="mcp">MCP tool</option><option value="a2a">A2A agent</option></select></label>
-      <label>Full HTTPS endpoint<input name="address" type="url" maxLength={300} required /></label>
+      <label>Full HTTPS endpoint<WritingInput name="address" type="url" maxLength={300} required /></label>
       <label>End date<input name="end" type="date" required /></label>
       <button type="submit" disabled={busy}>Connect</button>
       <output>{notice}</output>

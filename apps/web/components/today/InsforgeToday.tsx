@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { InsforgePlanTimeline } from "@/components/day-timeline/InsforgePlanTimeline";
@@ -250,7 +251,7 @@ function OwnerDay({
           <label className="tp-label" htmlFor="day-intention">
             Intention
           </label>
-          <textarea
+          <WritingArea
             id="day-intention"
             dir="auto"
             className="tp-input"
@@ -317,7 +318,7 @@ function OwnerDay({
           }}
         >
           <label htmlFor="today-new-task">New task</label>
-          <input
+          <WritingInput
             className="tp-input"
             id="today-new-task"
             ref={quickAdd}

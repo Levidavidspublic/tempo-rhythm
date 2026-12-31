@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
@@ -148,7 +149,7 @@ export function Owner({ send = tempo }: { send?: Transport }) {
               <div className="dash-tools">
                 <label>
                   Filter{" "}
-                  <input
+                  <WritingInput
                     ref={input}
                     name="filter"
                     dir="auto"

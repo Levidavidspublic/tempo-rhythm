@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { HelpFirst } from "../../flow/JobTeam";
 import { Button } from "../../flow/ui";
@@ -123,10 +124,10 @@ export default function Ways({ send = request }: { send?: typeof request }) {
                   <p>We send a short alert without your task words. Up to 20 calls a day. Your agent may charge for each run.</p>
                   <label>Agent<select name="link">{links.map(l => <option key={l.id} value={l.id}>{l.program} · {l.id.slice(0,8)}</option>)}</select></label>
                   <label>{wake === "claude" ? "Fire URL from your scheduled task" : "Webhook address"}
-                    <input type="url" name="address" autoComplete="off" dir="ltr" maxLength={300} />
+                    <WritingInput type="url" name="address" autoComplete="off" dir="ltr" maxLength={300} />
                   </label>
                   <label>{wake === "claude" ? "API trigger token" : "Shared signing secret"}
-                    <input type="password" name="doneWhen" autoComplete="new-password" dir="ltr" maxLength={4000} />
+                    <WritingInput type="password" name="doneWhen" autoComplete="new-password" dir="ltr" maxLength={4000} />
                   </label>
                   <p>Use at least 16 characters. Tempo encrypts this and won’t show it again.</p>
                 </>}

@@ -1,4 +1,5 @@
 "use client";
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useEffectEvent, useEffect, useRef, useState } from "react";
 import { MessageSquareMore } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -341,7 +342,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
             <label htmlFor="feedback-note">
               <bdi>{kind === "off" ? "What went wrong?" : "What worked well?"}</bdi>
             </label>
-            <textarea
+            <WritingArea
               id="feedback-note"
               dir="auto"
               rows={3}
@@ -487,7 +488,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                           </label>
                           <label>
                             Answer
-                            <textarea
+                            <WritingArea
                               dir="auto"
                               name="answer"
                               maxLength={1000}

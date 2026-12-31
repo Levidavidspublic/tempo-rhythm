@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
 import { Life } from "../../flow/Life";
@@ -169,7 +170,7 @@ export default function Offline() {
               )}
               <label>
                 {ready.setup ? "Choose a phrase" : "Your offline phrase"}
-                <input type="password" autoComplete="off" name="phrase" required minLength={12} />
+                <WritingInput type="password" autoComplete="off" name="phrase" required minLength={12} />
               </label>
               <button type="submit" className="lit">
                 {ready.setup ? "Save on this device" : "Unlock"}
@@ -375,7 +376,7 @@ function Desk({ vault, lock }: { vault: Vault; lock: () => void }) {
             >
               <label>
                 {label}
-                <textarea
+                <WritingArea
                   ref={field}
                   dir="auto"
                   name="goal"

@@ -1,3 +1,4 @@
+import { useWriting } from "@/components/coach-crisis/WritingField";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseTempoBlocks } from "@tempo/utils";
 import { GripVertical } from "lucide-react";
@@ -19,6 +20,7 @@ export function Blocks({ body, change, tick, noteId }: {
   const toggle = useRef(tick);
   useLayoutEffect(() => { toggle.current = tick; }, [tick]);
   const root = useRef<HTMLDivElement>(null);
+  const writing = useWriting(root);
   const editor = useRef<PageEditor | null>(null);
   const source = useRef(body);
   const editingSource = useRef(false);
@@ -89,7 +91,7 @@ export function Blocks({ body, change, tick, noteId }: {
       <output>{announcement}</output>
       {failed && <p role="alert">The editor could not open. Reload to try again.</p>}
       <div className="page-paper">
-        <div ref={root} />
+        <div ref={writing} />
         {notice && <output className="page-drop-notice" style={notice}>Use cut and paste to move a task.</output>}
         {offsets.map((top, index) => top !== null && (
           <Button

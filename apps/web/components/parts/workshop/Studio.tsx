@@ -1,4 +1,5 @@
 "use client";
+import { WritingArea, WritingInput } from "@/components/coach-crisis/WritingField";
 import { useContext, useState, useEffect } from "react";
 import { Drafts } from "../../flow/Pages";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
@@ -216,7 +217,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
           )}
           <label>
             <bdi>{sheet ? "What would you like to change?" : "Your words"}</bdi>
-            <textarea
+            <WritingArea
               name="goal"
               dir="auto"
               rows={sheet ? 2 : 4}
@@ -469,7 +470,7 @@ export function Studio({ data, library = example }: { data: Data; library?: Arti
                       {link && (
                         <label>
                           Read-only link
-                          <input readOnly value={link} onFocus={(e) => e.target.select()} />
+                          <WritingInput readOnly value={link} onFocus={(e) => e.target.select()} />
                         </label>
                       )}
                     </>

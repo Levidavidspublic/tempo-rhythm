@@ -57,6 +57,9 @@ export async function callFlow<T = Record<string, unknown>>(
     }
     return data as T;
   }
+  // The server found words of danger in what it refused (lib/server/help-door.ts). WritingContacts shows the numbers.
+  if (data && typeof data === "object" && "help" in data && typeof document !== "undefined")
+    document.dispatchEvent(new Event("tempo:help-asked"));
   const code = data && typeof data === "object" && "error" in data ? data.error : null;
   if (!tempoOnce && code === "own_key" && typeof window !== "undefined") {
     const message = (data as { message: string }).message;

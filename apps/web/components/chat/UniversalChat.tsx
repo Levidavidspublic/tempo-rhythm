@@ -6,6 +6,7 @@
 // P09: an answer shows chips for the sources it cites (files, links, past chats).
 // P10: a play / stop button on every answer; "Read answers aloud" (Settings) reads new answers.
 // P11: an answer's OpenUI card (checklist, card, table) shows under it, also after a reload.
+import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
@@ -451,7 +452,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           <label className="tp-sr-only" htmlFor={inputId}>
             {t("uc.message")}
           </label>
-          <textarea
+          <WritingArea
             autoComplete="off"
             id={inputId}
             className="tp-composer__input"
