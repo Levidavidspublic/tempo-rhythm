@@ -1358,10 +1358,35 @@ test("Commit plan shows and preserves picks outside today in their saved order",
   const before = await readPlan();
   expect(before.topTaskIds).toHaveLength(2);
   for (const name of ["Past", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
-  await seen(page.getByRole("checkbox", { name: "Other" })).toHaveCount(0);
+  await seen(page.getByRole("checkbox", { name: "Other", exact: true })).not.toBeChecked();
   await button("Commit plan").click();
   await seen.poll(readPlan).toMatchObject({ status: "committed", topTaskIds: before.topTaskIds });
   await close();
+}, 60000);
+
+test("Plan offers every open task: today, then left over, then later", async () => {
+  for (const width of [390, 1280]) {
+    const { page, button, close } = await show({ empty: true, path: "/plan", matrix: [
+      { title: "Later", doOn: shift(day, 1), dueAt: null },
+      { title: "Past", doOn: shift(day, -1), dueAt: null },
+      { title: "Now", doOn: day, dueAt: null },
+      { title: "Cancelled", status: "cancelled" },
+      { title: "Done", status: "done", completedAt: at("08:00") },
+    ] }, width);
+    const boxes = page.locator(".plan-choice");
+    await seen(boxes).toHaveCount(3);
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later"]);
+    for (const name of ["Past", "Later"]) await page.getByRole("checkbox", { name, exact: true }).check();
+    // A tick does not move a row under the hand.
+    expect(await boxes.locator("[id^=plan-title]").allTextContents()).toEqual(["Now", "Past", "Later"]);
+    await button("Commit plan").click();
+    await seen(page.locator(".saved")).toContainText("Saved");
+    await page.evaluate(() => (window as Win).go("/tasks"));
+    await page.locator("[data-screen=tasks]").waitFor();
+    await page.evaluate(() => (window as Win).go("/plan"));
+    for (const name of ["Past", "Later"]) await seen(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+    await close();
+  }
 }, 60000);
 
 test("A finished pick frees a slot and is omitted when committing the open picks", async () => {
