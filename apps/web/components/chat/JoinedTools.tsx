@@ -1,7 +1,10 @@
 "use client";
 
-import { lazy, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useContext, useState } from "react";
 import type { AnswerMeta } from "@/lib/ai/models";
+
+import { Drafts, openDrafts, type SessionDrafts } from "../flow/Pages";
+import { useInsforgeSession } from "../../lib/insforge/session";
 
 const accounts = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
 const modes = process.env.NEXT_PUBLIC_TEMPO_PART_MODES === "1";
@@ -45,4 +48,64 @@ export function Usage({ meta }: { meta: AnswerMeta }) {
       {Meter ? <Suspense fallback={details(meta)}><Meter meta={meta} /></Suspense> : details(meta)}
     </details>
   );
+}
+
+type Pending = { id: string; text: string; chatId: string | null };
+
+function threadDrafts(store: SessionDrafts, prefix: string) {
+  const key = (id: string | null) => prefix + ":thread:" + (id ?? "new");
+  const current = prefix + ":current";
+  const read = (id: string | null) => store.pages.get(key(id));
+  return {
+    read,
+    // The host also saves the active editor. Never copy a saved thread's
+    // mirror into the blank conversation on a later mount.
+    wasInThread: store.pages.has(current),
+    save(id: string | null, body: string, pending: Pending | null) {
+      const base = { title: "", body: "" };
+      const page = { title: "", body, inline: "", base };
+      if (body) {
+        const fields = pending?.chatId === id && pending.text === body.trim()
+          ? { turn: pending.id } : undefined;
+        store.pages.set(key(id), { ...page, fields });
+      } else store.pages.delete(key(id));
+      if (id && body) store.pages.set(current, { ...page, body: id });
+      else store.pages.delete(current);
+      store.flush();
+    },
+    moveNew() {
+      store.pages.delete(key(null));
+      store.flush();
+    },
+    pending(id: string | null): Pending | null {
+      const page = read(id);
+      const turn = page?.fields?.turn;
+      return turn && page ? { id: turn, text: page.body.trim(), chatId: id } : null;
+    },
+  };
+}
+
+export type ThreadDrafts = ReturnType<typeof threadDrafts>;
+
+type ScopeProps = { prefix?: string; children: (drafts: ThreadDrafts) => ReactNode };
+function Scope({ prefix, children, owner }: ScopeProps & { owner: string | null }) {
+  const workspace = useContext(Drafts);
+  const [store] = useState(() => workspace ?? openDrafts(owner));
+  const [drafts] = useState(() => threadDrafts(store, prefix ?? "tempo:coach:chat"));
+  return <Drafts.Provider value={store}>
+    <style>{`
+      [data-component="UniversalChat"] [data-component="AnswerTools"] :is(button, summary),
+      [data-component="UniversalChat"] [data-component="Composer"] :is(button, select) {
+        min-width: 44px !important;
+        min-height: 44px !important;
+      }
+    `}</style>
+    {children(drafts)}
+  </Drafts.Provider>;
+}
+
+export function ChatScope(props: ScopeProps) {
+  const session = useInsforgeSession();
+  const owner = session.status === "signedIn" ? session.uid : null;
+  return <Scope key={props.prefix ?? owner} {...props} owner={props.prefix ? null : owner} />;
 }

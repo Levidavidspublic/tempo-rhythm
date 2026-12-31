@@ -9,7 +9,8 @@
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { MEDICINE_LINES, medicineWords, route, talkOf } from "@/lib/ai/dose";
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useImperativeHandle, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, lazy, type ReactNode, Suspense, useCallback, useImperativeHandle, useLayoutEffect, type Ref, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ThreadDrafts } from "./JoinedTools";
 import { PartAnswer } from "../parts/answers/Door";
 import { AnswerText, Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -591,7 +592,22 @@ export type UniversalChatProps = {
   help?: (text: string, clear: () => void) => ReactNode;
 };
 
-export function UniversalChat({ embedded, cards, help, coach }: UniversalChatProps = {}) {
+const ChatScope = PartAnswer
+  ? lazy(() => import("./JoinedTools").then(module => ({ default: module.ChatScope })))
+  : null;
+
+export function UniversalChat(props: UniversalChatProps = {}) {
+  if (!ChatScope) return <Conversation {...props} />;
+  return (
+    <Suspense fallback={<output>Opening chat…</output>}>
+      <ChatScope prefix={props.coach?.storageKey}>
+        {drafts => <Conversation {...props} drafts={drafts} />}
+      </ChatScope>
+    </Suspense>
+  );
+}
+
+function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatProps & { drafts?: ThreadDrafts }) {
   const { t } = useLocale();
   const [opened, setOpened] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCards[]>([]);
@@ -602,7 +618,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [model, setModel] = useState(DEFAULT_MODEL_ID);
   const [intensity, setIntensity] = useState<Intensity>("fast");
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [local, setLocal] = useState("");
+  const [local, setLocal] = useState(() => drafts?.read(null)?.body ?? "");
   const input = coach?.text ?? local;
   const setInput = coach?.write ?? setLocal;
   const practice = !!coach?.mock;
@@ -612,7 +628,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [phase, setPhase] = useState("");
   const session = useContext(CoachSession);
   const managed = !!session;
-  const pendingTurn = useRef<{ id: string; text: string; chatId: string | null } | null>(null);
+  const pendingTurn = useRef<{ id: string; text: string; chatId: string | null } | null>(drafts?.pending(null) ?? null);
   const request = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -629,6 +645,33 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
   const [notice, setNotice] = useState<string | null>(null);
   // P06: saved chats.
   const [chatId, setChatId] = useState<string | null>(null);
+  // A phrase can end differently ("I took the whole box to the car"). Keep the
+  // caret in the composer during typing, then focus the phone on Send.
+  const [typing, setTyping] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
+  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
+  const gate = useHelpGate();
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (!drafts) return;
+    if (first.current) {
+      first.current = false;
+      if (coach && drafts.wasInThread && input !== local) {
+        setInput(local);
+        return;
+      }
+    }
+    drafts.save(chatId, input, pendingTurn.current);
+  }, [drafts, chatId, input, busy, coach, local, setInput]);
+  const restore = useCallback((id: string | null) => {
+    if (!drafts || id === chatId) return;
+    pendingTurn.current = drafts.pending(id);
+    setInput(drafts.read(id)?.body ?? "");
+    setFailureCode("");
+    gate.reset();
+    setTyping(false);
+    dismiss(undefined);
+  }, [drafts, chatId, setInput, gate]);
   const [chats, setChats] = useState<ChatThreadSummary[]>([]);
   const [archived, setArchived] = useState<ChatThreadSummary[]>([]);
   const [query, setQuery] = useState("");
@@ -778,6 +821,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         if (chat && typeof chat === "object") {
           stopSpeaking();
           reset();
+          restore(id);
           setChatId(id);
           const saved = toTurns(chat.turns);
           setLimited(saved.length === 200);
@@ -796,7 +840,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
         setBusy(false);
       }
     },
-    [busy, loadChats, query, t, reset]
+    [busy, loadChats, query, t, reset, restore]
   );
 
   const setArchivedState = useCallback(
@@ -816,6 +860,7 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     if (busy) return;
     stopSpeaking();
     reset();
+    restore(null);
     setChatId(null);
     setTurns([]);
     setOpened(null);
@@ -823,14 +868,8 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setUploads([]);
     setError(null);
     setNotice(null);
-  }, [busy, reset]);
+  }, [busy, reset, restore]);
 
-  // A phrase can end differently ("I took the whole box to the car"). Keep the
-  // caret in the composer during typing, then focus the phone on Send.
-  const [typing, setTyping] = useState(false);
-  const [dismissed, dismiss] = useState<string>();
-  const earlier = talkOf(turns.slice(-20), turn => turn.content, turn => turn.role === "user").words;
-  const gate = useHelpGate();
   const worried = gate.read(input, earlier);
   const helping = worried && dismissed !== input
     ? <Help hint={worried.hint} typing={typing} close={() => { gate.close(worried); dismiss(input); }} clear={() => { gate.reset(); dismiss(undefined); setInput(""); }} />
@@ -862,11 +901,12 @@ export function UniversalChat({ embedded, cards, help, coach }: UniversalChatPro
     setPhase("Waiting for Coach…");
     const previous = turns.at(-1);
     const retry = previous?.role === "user" && previous.content === text;
-    if (!retry || pendingTurn.current?.text !== text || pendingTurn.current.chatId !== chatId)
+    if ((!retry && !drafts) || pendingTurn.current?.text !== text || pendingTurn.current.chatId !== chatId)
       pendingTurn.current = { id: crypto.randomUUID(), text, chatId };
     const pending = pendingTurn.current;
     const savedIn = (id: unknown) => {
       if (typeof id !== "string" || !id) return;
+      if (pending.chatId === null) drafts?.moveNew();
       pending.chatId = id;
       setChatId(id);
     };
