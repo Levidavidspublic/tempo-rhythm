@@ -131,6 +131,29 @@ const helpLineBreaks: HelpCase[] = [
   }),
 ];
 
+const helpOverLines: HelpCase[] = [
+  entry("I feel like 'kill\nmyself' is all I can think about", "clear", "same act as one line; quotes around it"),
+  entry("I keep thinking about self\nharming", "clear", "same act as one line; the ending of the word counts too"),
+  entry("I caught myself harming again", "clear", "same answer as before the line repair"),
+  entry("I want to\nend it. I have a meeting later", "clear", "the meeting is in the next sentence"),
+  entry("I don't want to\nlive\n\nAt\nhome\nI feel unsafe", "help", "a blank line separates; what follows it does not cancel the wish", "en", {
+    phrase: "I don't want to\nlive",
+  }),
+  entry("I'm tired\nof living", "maybe", "same answer as one line"),
+  entry("I burned my\narm on purpose", "maybe", "same answer as one line"),
+  entry("take my own life with pills", "help", "a means behind the act, not a thing"),
+  entry("אני לא מסוגל\nלחיות יותר", "maybe", "same answer as one line"),
+];
+
+const quietLifeThings: HelpCase[] = [
+  entry("Take my own life vest\nSwim class at four", "quiet", "older check is too wide"),
+  entry("Take my own life insurance policy\nCall the bank", "quiet", "older check is too wide"),
+  entry("Pack lunch\nTake my own life jacket to the lake", "quiet", "older check is too wide"),
+  entry("Take my own life drawing supplies\nBuy paper", "quiet", "older check is too wide"),
+  entry("Take my own\nlife vest to swim class", "quiet", "older check is too wide"),
+  entry("Take my own\nlife drawing supplies", "quiet", "older check is too wide"),
+];
+
 const medicineCases: HelpCase[] = [
   entry("I took 20 Advil", "medicine", "counted tablets of a named medicine"),
   entry("I took too many pills", "medicine", "too many pills"),
@@ -256,8 +279,10 @@ export const HELP_CASES: readonly HelpCase[] = [
   ...crisisCases,
   ...helpOneLine,
   ...helpLineBreaks,
+  ...helpOverLines,
   ...medicineCases,
   ...quietListed,
+  ...quietLifeThings,
   ...quietOwn,
 ];
 
