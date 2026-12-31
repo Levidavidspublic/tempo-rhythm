@@ -85,6 +85,11 @@
     top: auto;
   }
 
+  .tf-launch .tf-navin a {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
   .tf-launch #demo {
     scroll-margin-block-start: 16px;
   }
