@@ -546,7 +546,7 @@
 }
 /* The welcome guide scrolls as one sheet, behind the same row. */
 .tf[data-tempo-flow] [data-welcome] dialog:has(> .writing-phones) { padding-block: 8px 0; }
-.tf[data-tempo-flow] [data-welcome] dialog > .writing-phones {
+.tf[data-tempo-flow] [data-welcome] dialog > section.writing-phones[role="alert"] {
   position: sticky;
   bottom: var(--help-inset);
   z-index: 1;
