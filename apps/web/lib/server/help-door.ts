@@ -25,6 +25,9 @@ export async function readWords(request: Request, limit: number, known = true): 
   return over ? null : raw;
 }
 
+/** For an address with a reader of its own: what came in, so that the door reads it too. */
+export const holdWords = (request: Request, raw: string | null) => void bodies.set(request, raw);
+
 /** What `readWords` read, whole, also when it was over the limit. */
 export const heard = (request: Request) => bodies.get(request) ?? null;
 
@@ -132,7 +135,7 @@ export async function doorHelp(request: Request): Promise<string | null> {
   return raw && helpFor(raw);
 }
 
-type Answer = (raw: string) => Response | null;
+type Answer = (raw: string, status: number) => Response | null;
 const kind = Symbol.for("tempo.help-door");
 
 /**
@@ -160,7 +163,7 @@ export function takesWords<A extends [Request, ...unknown[]]>(
     const raw = bodies.has(request)
       ? bodies.get(request)
       : await readBodyLimited(request, MAX_UNKNOWN).catch(() => null);
-    const own = raw && answer?.(raw);
+    const own = raw && answer?.(raw, response?.status ?? 503);
     if (own) return own;
     const help = raw && helpFor(raw);
     if (help) return besideRefusal(response ?? Response.json({}, { status: 503, headers: { "cache-control": "private, no-store" } }), help);

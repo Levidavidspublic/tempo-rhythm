@@ -4,7 +4,7 @@ import { WritingArea } from "@/components/coach-crisis/WritingField";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Help } from "../../coach-crisis/Help";
 import { usePlannerText } from "../../flow/Pages";
-import { HelpFirst } from "../../flow/JobTeam";
+import { HelpForm } from "../../flow/HelpForm";
 import { Button, Field } from "../../flow/ui";
 import { leaveMedicine } from "../../../lib/ai/dose";
 import type { ReachSettings } from "../../../lib/reach/types";
@@ -98,7 +98,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
           </div>}
         </article>
       ))}
-      <HelpFirst goal="step">
+      <HelpForm goal="step">
         {help && <Help close={() => showHelp(false)} />}
         <form noValidate onInput={() => { showHelp(false); reportSave(""); }} onSubmit={async event => {
           event.preventDefault();
@@ -142,7 +142,7 @@ export default function Reminders({ settings }: { settings: ReachSettings }) {
           </fieldset>
           <output ref={feedback} tabIndex={-1}>{saveMessage}</output>
         </form>
-      </HelpFirst>
+      </HelpForm>
       <details>
         <summary>Delivery history</summary>
         {data && !data.history.length && <p>No messages yet.</p>}

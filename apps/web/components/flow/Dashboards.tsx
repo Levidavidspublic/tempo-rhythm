@@ -1,5 +1,5 @@
 import { fail, reason } from "../../lib/insforge/flow/contract";
-import { HelpFirst } from "./JobTeam";
+import { HelpForm } from "./HelpForm";
 import { usePlannerText } from "./Pages";
 import { Artifact, Gallery, libraryOn } from "./Artifacts";
 import { views } from "../../lib/dashboards/definition";
@@ -343,7 +343,7 @@ function Editor({
       {edit.proposal && (
         <legend>{edit.proposal.origin === "coach" ? w.suggested : w.external}</legend>
       )}
-      <HelpFirst>
+      <HelpForm>
         <form id={form} className="grid gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (valid && !busy) save();
@@ -361,7 +361,7 @@ function Editor({
             onChange={(e) => change({ purpose: e.target.value })}
           />
         </form>
-      </HelpFirst>
+      </HelpForm>
       <Select
         label={w.layout}
         value={d.layout}

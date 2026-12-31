@@ -1,5 +1,5 @@
 import { Help, useHelpGate } from "../../coach-crisis/Help";
-import { HelpFirst } from "../../flow/JobTeam";
+import { HelpForm } from "../../flow/HelpForm";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HelpDoor } from "../../coach-crisis/HelpDoor";
 import { reason } from "@/lib/insforge/flow/contract";
@@ -56,12 +56,12 @@ export function useSafety(fields: Record<string, string>) {
 }
 
 export function Safety({ open, children, onSave }: { open: boolean; onSave: () => void; children: React.ReactNode }) {
-  return <HelpFirst>
+  return <HelpForm>
     <form onSubmit={event => {
       event.preventDefault();
       if (!open) onSave();
     }}>
       <fieldset disabled={open}>{children}</fieldset>
     </form>
-  </HelpFirst>;
+  </HelpForm>;
 }

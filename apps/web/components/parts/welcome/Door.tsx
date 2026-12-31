@@ -1,7 +1,6 @@
 import styles from "./welcome.module.css";
 import { lazy, Suspense, useState } from "react";
 import { Help, useHelpGate } from "../../coach-crisis/Help";
-import { HelpFirst } from "../../flow/JobTeam";
 import { usePlannerText } from "../../flow/Pages";
 import { Button, useFlow } from "../../flow/ui";
 import { addTask, liveStore, readTask } from "@/lib/projects/store";
@@ -14,7 +13,7 @@ const Welcome = process.env.NEXT_PUBLIC_TEMPO_PART_WELCOME === "1"
   ? lazy(() => import("./Welcome")) : null;
 
 function sharedFlow() {
-  return { useFlow, usePlannerText, Help, HelpFirst, useHelpGate, Button,
+  return { useFlow, usePlannerText, Help, useHelpGate, Button,
     addTask, liveStore, readTask, settleQuickAdd, isPractice, fail, uuid };
 }
 

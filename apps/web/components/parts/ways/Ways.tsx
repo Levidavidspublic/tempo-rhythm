@@ -2,7 +2,7 @@
 
 import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { HelpFirst } from "../../flow/JobTeam";
+import { HelpForm } from "../../flow/HelpForm";
 import { Button } from "../../flow/ui";
 import { agentSetup, type Answer, type Command, keySetup, states, type View } from "../../../lib/parts/ways/contract";
 import { claudeTrigger, companies, type Company, rules, type Wake, type Way, ways } from "../../../lib/parts/ways/rules";
@@ -104,7 +104,7 @@ export default function Ways({ send = request }: { send?: typeof request }) {
       </> : way && rule ? <>
         <p><bdi>{companies[company]}</bdi> · {ways[way][2]}</p>
         <p>{rule.how}</p>
-        {rule.allowed ? <HelpFirst goal="address">
+        {rule.allowed ? <HelpForm goal="address">
           <form onSubmit={save} noValidate>
             <fieldset disabled={busy}>
               {way === "key" ? <p>Save your choice, then add your key in AI providers. Set a spending limit with the company first.</p> : <>
@@ -136,7 +136,7 @@ export default function Ways({ send = request }: { send?: typeof request }) {
               <Button type="submit" className="lit" disabled={view.wake !== "none" && !replace}>Save choice</Button>
             </fieldset>
           </form>
-        </HelpFirst> : <>
+        </HelpForm> : <>
           {company === "openai" && view.preview && <Button disabled={busy} onClick={() => void run({ op: "preview" })}>Preview ChatGPT sign-in</Button>}
           <Button className="lit" disabled={busy} onClick={() => step("key")}>Use a key instead</Button>
         </>}

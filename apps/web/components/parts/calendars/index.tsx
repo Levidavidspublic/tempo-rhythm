@@ -2,7 +2,7 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Field, Select } from "../../flow/ui";
 import { Drafts, openDrafts } from "../../flow/Pages";
-import { HelpFirst } from "../../flow/JobTeam";
+import { HelpForm } from "../../flow/HelpForm";
 import { words } from "../../../lib/time/words";
 import type { Clock, Item } from "../../../lib/calendar/schedule";
 import {
@@ -347,7 +347,7 @@ export default function Calendars({ uid, cal, day, items, port }: Props) {
                 )}
               </>
             ) : (
-              <HelpFirst goal="name">
+              <HelpForm goal="name">
                 <form key={panel} noValidate onSubmit={submit} autoComplete="off">
                   <h3 tabIndex={-1}>
                     {panel === "add"
@@ -436,7 +436,7 @@ export default function Calendars({ uid, cal, day, items, port }: Props) {
                   )}
                   {actions}
                 </form>
-              </HelpFirst>
+              </HelpForm>
             )}
           </fieldset>
         </div>

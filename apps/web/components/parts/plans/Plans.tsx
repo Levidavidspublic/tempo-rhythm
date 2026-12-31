@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HelpFirst } from "@/components/flow/JobTeam";
+import { HelpForm } from "@/components/flow/HelpForm";
 import { Button, Field, Select } from "@/components/flow/ui";
 import { names, validCode, type Action, type Plan, type Plans, type Result } from "@/lib/parts/plans/contract";
 import styles from "./plans.module.css";
@@ -52,7 +52,7 @@ function Coupons({ links, send }: { links: Plans["links"]; send(action: Action, 
     <details>
       <summary>Make and manage coupons</summary>
       <p>Each link takes money off the first month. A saved test use or an open checkout holds a place.</p>
-      <HelpFirst goal="cap">
+      <HelpForm goal="cap">
         <form onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -68,7 +68,7 @@ function Coupons({ links, send }: { links: Plans["links"]; send(action: Action, 
           <Field label="Ends at your local time" type="datetime-local" name="expires" required />
           <Button type="submit">Make link</Button>
         </form>
-      </HelpFirst>
+      </HelpForm>
       <output>{message}</output>
       {!links.length && <p>No links yet.</p>}
       {links.map((link) => {

@@ -3,7 +3,7 @@
 import { WritingInput } from "@/components/coach-crisis/WritingField";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Help, useHelpGate } from "@/components/coach-crisis/Help";
-import type { HelpFirst } from "@/components/flow/JobTeam";
+import type { HelpForm } from "@/components/flow/HelpForm";
 import { Drafts, usePlannerText } from "@/components/flow/Pages";
 import { Button, To, useFlow } from "@/components/flow/ui";
 import { matches, model, path, proof, subjects } from "@/lib/parts/tutor/lesson";
@@ -20,7 +20,7 @@ function focusHeading(node: HTMLHeadingElement | null) {
 
 type HelpParts = {
   Help: typeof Help;
-  HelpFirst: typeof HelpFirst;
+  HelpForm: typeof HelpForm;
   useHelpGate: typeof useHelpGate;
 };
 

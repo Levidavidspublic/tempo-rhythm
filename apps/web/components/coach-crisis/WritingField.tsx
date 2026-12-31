@@ -11,9 +11,9 @@ let reading: Promise<unknown> | undefined;
 /** The word lists come with the first visit to a field, so a page without one stays light. */
 function loadWords() {
   awaitWords();
-  reading ??= import("@/lib/ai/crisis").then(({ concern }) => {
-    judgeWriting(concern);
-    return concern;
+  reading ??= import("@/lib/server/help-scan").then(({ concernIn }) => {
+    judgeWriting(concernIn);
+    return concernIn;
   }).catch(() => { reading = undefined; });
 }
 

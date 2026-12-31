@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { PersonalSettings } from "./PersonalSettings";
 import { Help, useHelpGate } from "../coach-crisis/Help";
-import { HelpFirst } from "./JobTeam";
+import { HelpForm } from "./HelpForm";
 import { NeedsYouScreen } from "@/components/rooms/NeedsYou";
 import { RoomsScreen } from "@/components/rooms/RoomList";
 import { RoomScreen } from "@/components/rooms/RoomView";
@@ -65,7 +65,7 @@ export function Content({ screen, writingTools }: { screen: Screen; writingTools
     case "beside":
       return Beside && <Suspense fallback={<output>Loading…</output>}><Beside /></Suspense>;
     case "tutor":
-      return Tutor && <Suspense fallback={<p>Opening tutor…</p>}><Tutor Help={Help} HelpFirst={HelpFirst} useHelpGate={useHelpGate} /></Suspense>;
+      return Tutor && <Suspense fallback={<p>Opening tutor…</p>}><Tutor Help={Help} HelpForm={HelpForm} useHelpGate={useHelpGate} /></Suspense>;
     case "workshop": return Workshop ? <Suspense fallback={null}><Workshop /></Suspense> : null;
     case "today":
       return <Today />;

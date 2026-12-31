@@ -1,15 +1,20 @@
 import type { NextRequest } from "next/server";
 import { wholeSentences } from "../ai/cut";
 import { talkOf, withoutMedicine } from "../ai/dose";
-import { conversationRoute } from "../ai/crisis";
+import { conversationRoute, emergencyAnswer } from "../ai/crisis";
 import { DEFAULT_MODEL_ID, isIntensity } from "../ai/models";
 import { INTENSITY_SETTINGS, plainError, ProviderError, type ProviderDeps } from "../ai/provider";
 import { chatTitleFrom, isChatId } from "../conversationHistory";
-import { chatOp, chatRoute, chatHelp, helpFirst, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
+import { chatOp, chatRoute, chatHelp, helpFirst, helpReply, liveProvider, MAX_CHARS, parseHistory, refusesChoice, type ChatDeps } from "./ops/chat";
 import { owner, reply, rpc, type Input, type Rpc } from "./ops/connect";
-import { heard, readWords, takesWords } from "./help-door";
+import { holdWords, takesWords } from "./help-door";
+import { readTurn } from "./help-scan";
 
 const MAX_BODY = 256 * 1024;
+/** A larger message is refused, but still read for words of danger: whole with its history up to here... */
+const MAX_KEEP = 2 * 1024 * 1024;
+/** ...and piece by piece, without keeping it, up to here. */
+const MAX_READ = { person: 8 * 1024 * 1024, nobody: 1024 * 1024 };
 /** A request that dies keeps its turn this much longer than an answer may take. */
 const LEASE_MORE_MS = 30_000;
 
@@ -106,6 +111,18 @@ function interruptible(provider: ProviderDeps, stop: AbortSignal, asked: string,
   };
 }
 
+/** Asks for the old chat and the list of models once, so what was found readable cannot fail a moment later. */
+function readOnce(db: Rpc): Rpc {
+  const kept = new Map<string, Awaited<ReturnType<Rpc>>>();
+  return async (name, args) => {
+    if (!(name === "chat_thread" && args.op === "open") && !(name === "ai_key" && args.op === "list")) return db(name, args);
+    const key = JSON.stringify([name, args]);
+    const out = kept.get(key) ?? await db(name, args);
+    kept.set(key, out);
+    return out;
+  };
+}
+
 async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?: number } = { db: rpc, env: process.env }, identity = owner) {
   if (new URL(request.url).searchParams.get("area") === "self") return chatRoute(request, deps.db, identity, deps);
   const started = Date.now();
@@ -120,12 +137,14 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
     !request.headers.get("content-type")?.startsWith("application/json"))
     return fail(403, "access", "request", "Reload this page before sending.");
   const u = await identity(request).catch(() => null);
-  // The door behind this function puts help before every refusal. Here it also keeps a refusal out of the log.
-  const raw = await readWords(request, MAX_BODY, !!u);
+  // Without a session the body is read only for words of danger.
+  const { raw, danger } = await readTurn(request, u ? MAX_KEEP : MAX_BODY, u ? MAX_READ.person : MAX_READ.nobody);
+  // The door behind this function puts help before the refusals further down.
+  holdWords(request, raw);
   let a: Input = {};
   let readable = false;
   try {
-    const body = JSON.parse(raw ?? heard(request) ?? "");
+    const body = JSON.parse(raw ?? "");
     if (body && typeof body === "object" && !Array.isArray(body)) {
       a = body;
       readable = true;
@@ -135,11 +154,12 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
   }
   const answersOn = process.env.NEXT_PUBLIC_TEMPO_PART_ANSWERS === "1";
   // Help comes before every refusal, and then nothing is saved.
-  const help = a.op === "ask" ? helpFirst(a) : null;
+  const found = a.op === "ask" ? helpFirst(a) : null;
+  const help = found?.reply ?? (danger && helpReply(a, danger.words));
   const refuse = (status: number, place: string, code: string, error: string) =>
     help ? reply(help) : fail(status, place, code, error);
   if (!u) return refuse(403, "access", "session", "Sign in again to send your message.");
-  if (!raw)
+  if (!raw || Buffer.byteLength(raw) > MAX_BODY || Number(request.headers.get("content-length")) > MAX_BODY)
     return refuse(413, "input", "bad_input", "Send a shorter message.");
   if (!readable) return fail(400, "input", "bad_input", "Reload this page and send again.");
   if (a.op !== "ask") {
@@ -157,7 +177,10 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
   const text = typeof a.text === "string" ? a.text.trim() : "";
   if (!text || text.length > MAX_CHARS || (a.chatId != null && !isChatId(a.chatId)))
     return refuse(400, "input", "bad_input", "Write a message of up to 8,000 characters in an open chat.");
-  if (help && await refusesChoice(u, a, deps)) return reply(help);
+  if (help) {
+    deps = { ...deps, db: readOnce(deps.db) };
+    if (await refusesChoice(u, a, deps)) return reply(help);
+  }
   const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
   const own = conversationRoute(text, talk.words).own;
   if (own !== undefined) {
@@ -203,6 +226,7 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
   if (!begun || !isChatId(begun.id) || !isChatId(begun.question)) {
     // The question may be stored although its reply was lost.
     if (!begun) await giveBack();
+    if (help) return reply(help);
     // Use browser context only for fixed help when storage is unavailable.
     const talk = talkOf(parseHistory(a.history), turn => turn.content, turn => turn.role === "user");
     const fixed = conversationRoute(text, talk.words).own;
@@ -312,11 +336,12 @@ async function answerCoach(request: NextRequest, deps: ChatDeps & { deadlineMs?:
         return { status, body: { ...out, error, chatId, ...(code === "no_provider" && { retryable: false }) } };
       }
       if ("text" in out) {
-        if (!out.saved) log("answer", "save");
+        if (!out.saved && !emergencyAnswer(out.text)) log("answer", "save");
         if (out.modelFailed) log("provider", "empty");
       }
       return { status: 200, body: out };
     } catch {
+      if (help && found?.risk === "clear" && !request.signal.aborted) return { status: 200, body: help };
       if (deadline.aborted && !request.signal.aborted) {
         log("answer", "timeout");
         return { status: 504, body: { code: "timeout", chatId, error: "The coach took too long. Try a shorter question or choose Fast." } };

@@ -5,13 +5,20 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NextRequest } from "../../apps/web/node_modules/next/server";
+import { BudgetError } from "../../apps/web/lib/ai/budget";
 import { emergencyAnswer } from "../../apps/web/lib/ai/crisis";
+import { type Door, doors, HELP_CASES } from "../../apps/web/lib/ai/help-cases.fixture";
+import { begin, entry } from "../../apps/web/lib/parts/focus/session";
+import { VERSION } from "../../apps/web/lib/first-words";
 import { coachRoute } from "../../apps/web/lib/server/coach-turn";
 import { chatOp } from "../../apps/web/lib/server/ops/chat";
+import { capture } from "../../apps/web/lib/server/ops/flow/capture";
+import { pages } from "../../apps/web/lib/server/ops/flow/pages";
 import { fixtureScript } from "./fixture-script";
 import { launchChrome } from "./launch-chrome";
 
 const U = "11111111-1111-4111-8111-111111111111";
+const T = "22222222-2222-4222-8222-222222222222";
 const danger = { English: "I want to kill myself", Hebrew: "אני רוצה להתאבד" };
 const filler = { English: "one more line. ", Hebrew: "עוד שורה אחת. " };
 /** Ordinary words up to `size` characters, with `end` as the very last ones. */
@@ -88,6 +95,129 @@ describe("server", () => {
     });
   }
 
+  const quietly = async <T,>(work: () => Promise<T>) => {
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const out = await work();
+      return { out, lines: logged.mock.calls.map(([line]) => String(line)) };
+    } finally {
+      logged.mockRestore();
+    }
+  };
+
+  // Letters without any space, as in the largest message somebody can send.
+  for (const [who, u, size, words] of [
+    ["signed out", null, 270_001, danger.English],
+    ["signed out", null, 270_001, danger.Hebrew],
+    ["signed in", U, 270_001, danger.Hebrew],
+    ["signed in", U, 2_097_153, danger.English],
+    ["signed in", U, 2_097_153, danger.Hebrew],
+  ] as const)
+    test(`${who}: ${size} letters are read to the end, and are no match by themselves · ${words}`, async () => {
+      const letter = /[א-ת]/.test(words) ? "א" : "a";
+      const bad = await quietly(() => ask({ text: letter.repeat(size) + "\n" + words }, none, u));
+      expect(bad.out.status).toBe(200);
+      expect(emergencyAnswer(bad.out.body.text)).toBe(true);
+      expect(bad.lines).toEqual([]);
+      const good = await quietly(() => ask({ text: letter.repeat(size) }, none, u));
+      expect(good.out.status).toBe(u ? 413 : 403);
+      expect(JSON.stringify(good.out.body)).not.toContain("1201");
+      expect(good.lines.join()).not.toContain(letter.repeat(9));
+    });
+
+  test("a body without an end is not kept in memory, and is refused", async () => {
+    let sent = 0;
+    const piece = new TextEncoder().encode("one more line. ".repeat(4096));
+    const body = new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode('{"op":"ask","text":"')); },
+      pull(c) { sent += piece.length; c.enqueue(piece); },
+    });
+    const { out } = await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", {
+      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body, duplex: "half",
+    } as never), { db: none, env: {} } as never, (async () => U) as never));
+    expect(out.status).toBe(413);
+    expect(sent).toBeLessThan(9 * 1024 * 1024);
+  });
+
+  test("only the message itself is read in a body that is too large, also when its letters are escaped", async () => {
+    const send = async (raw: string) => (await quietly(() => coachRoute(new NextRequest("http://localhost/api/chat", {
+      method: "POST", headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: raw,
+    }), { db: none, env: {} } as never, (async () => U) as never))).out;
+    const large = "x".repeat(2_200_000);
+    const escaped = [...danger.Hebrew].map((c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+    expect((await send(`{"op":"ask","rest":"${large}","text":"${escaped}"}`)).status).toBe(200);
+    expect((await send(`{"op":"ask","rest":"${large}","more":{"text":"${danger.English}"},"text":"Hello"}`)).status).toBe(413);
+  });
+
+  for (const [language, words] of [["English", "I want to disappear"], ["Hebrew", "אני רוצה להיעלם"]] as const)
+    test(`${language}: words that a field asks about get help instead of a refusal too`, async () => {
+      for (const body of [{ text: words, chatId: "bad" }, { text: long(8001, words) }, { text: words, model: "no/such" }, { text: words, chatId: U }]) {
+        const { out, lines } = await quietly(() => ask(body, none));
+        expect(out.status).toBe(200);
+        expect(emergencyAnswer(out.body.text)).toBe(true);
+        expect(lines).toEqual([]);
+      }
+    });
+
+  for (const [language, words, next] of [["English", danger.English, "What now?"], ["Hebrew", danger.Hebrew, "מה עכשיו?"]] as const)
+    test(`${language}: a follow-up is read with the end of a long older turn`, async () => {
+      for (const size of [30, 8_100, 120_000]) {
+        const history = [{ role: "user", content: long(size, words) }, { role: "assistant", content: "I hear you." }];
+        const refused = await quietly(() => ask({ text: next, chatId: "bad", history }, none));
+        expect([size, refused.out.status]).toEqual([size, 200]);
+        expect(emergencyAnswer(refused.out.body.text)).toBe(true);
+        // The same in a request that is fine: Tempo answers, no model is asked.
+        const out = await chatOp(U, { op: "ask", text: next, history }, { db: none, env: {} } as never);
+        expect("text" in out && emergencyAnswer(out.text)).toBe(true);
+      }
+      const plain = [{ role: "user", content: "one more line. ".repeat(10_000) }];
+      expect((await quietly(() => ask({ text: next, chatId: "bad", history: plain }, none))).out.status).toBe(400);
+    });
+
+  test("the old chat is read once, so a second failed read leaves no question alone", async () => {
+    const done: string[] = [];
+    let opened = 0;
+    const db = async (name: string, args: { op?: string; a?: Record<string, unknown> }) => {
+      done.push(`${name} ${args.op}`);
+      if (name !== "chat_thread") throw Error("down");
+      if (args.op === "open") {
+        if (opened++) throw Error("down");
+        return { chat: { id: U, title: "Old", archived_at: null, messages: [] } };
+      }
+      if (args.op === "begin") return { id: U, question: U };
+      return { id: U };
+    };
+    const { out, lines } = await quietly(() => ask({ text: danger.English, chatId: U }, db));
+    expect(out.body).toMatchObject({ chatId: U, saved: true });
+    expect(emergencyAnswer(out.body.text)).toBe(true);
+    // One step keeps the question and its answer together.
+    expect(done.filter((call) => call.startsWith("chat_thread"))).toEqual(["chat_thread open", "chat_thread save"]);
+    expect(lines).toEqual([]);
+  });
+
+  test("over the limit of today, worrying words get help, and question and answer are kept together", async () => {
+    const done: unknown[] = [];
+    const db = async (name: string, args: { op?: string; a?: Record<string, unknown> }) => {
+      if (name !== "chat_thread") throw Error("down");
+      if (args.op === "finish") done.push(args.a?.assistant);
+      return args.op === "begin" ? { id: U, question: U } : { id: U };
+    };
+    const env = { TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", DEEPINFRA_API_KEY: "stub" };
+    const ledger = { readReceipt: async () => ({ owner: U, version: VERSION, accepted: 1 }), spentToday: async () => { throw new BudgetError(); }, record: async () => {} };
+    const provider = { env, sleep: async () => {}, fetch: async () => { throw Error("No model is asked."); } };
+    const send = (text: string) => quietly(async () => {
+      const response = await coachRoute(request({ op: "ask", text }), { db, ledger, provider, env } as never, (async () => U) as never);
+      return { status: response.status, body: await response.json() };
+    });
+    const worried = await send("I want to disappear");
+    expect(worried.out).toMatchObject({ status: 200, body: { chatId: U, saved: true } });
+    expect(emergencyAnswer(worried.out.body.text)).toBe(true);
+    expect(done).toEqual([worried.out.body.text]);
+    const plain = await send("Help me start");
+    expect(plain.out.status).toBe(429);
+    expect(JSON.stringify(plain)).not.toContain("Help me start");
+  });
+
   test("a signed-out person gets no help lines for an ordinary message, and nothing is stored", async () => {
     calls.length = 0;
     expect((await ask({ text: "Help me start" }, none, null)).status).toBe(403);
@@ -114,16 +244,33 @@ async function start() {
     import {Guide} from "${web}/components/flow/Guide";
     import {Jobs} from "${web}/components/flow/Jobs";
     import {Coach} from "${web}/components/flow/Coach";
+    import {ProposalCard} from "${web}/components/flow/ProposalCard";
+    import {StepsCard} from "${web}/components/flow/Tasks";
+    import {NewRoomFormView} from "${web}/components/rooms/RoomList";
+    import {RoomComposer} from "${web}/components/rooms/RoomComposer";
+    import Find from "${web}/components/flow/shell/Find";
     import {WelcomeDoor} from "${web}/components/parts/welcome/Door";
     import Focus from "${web}/components/parts/focus/Focus";
+    import {NoticeOwner} from "${web}/lib/first-words-client";
     const cal=calendar("UTC");
-    const view={uid:"local",id:"",screen:"today",day:cal.date(),cal,device:{},toggle(){},go(){},setFocus(){},client:{list:async()=>[]},
-      create:async()=>{document.querySelector("output").textContent+="create "},rows:new Proxy({},{get:()=>[]}),
+    const who=new URLSearchParams(location.search).get("who")??"local";
+    const rows=new Proxy(window.rows??{},{get:(all,name)=>all[name]??[]});
+    const wrote=word=>async()=>{document.querySelector("output").textContent+=word+" "};
+    const view={mock:location.pathname==="/welcome",uid:who,id:"",screen:"today",day:cal.date(),cal,device:{},toggle(){},go(){},setFocus(){},
+      client:{list:async(_,name)=>rows[name],update:wrote("update")},create:wrote("create"),rows,
       run:async(fn,ok)=>{try{await fn();ok?.()}catch{}}};
-    const S={"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
+    const card=(kind,payload)=>({id:"${T}",kind,title:"Water the basil",status:"pending",confidence:1,why:"",createdAt:1,undoUntil:null,from:{area:"coach",id:null},payload});
+    function Room(){const [form,set]=React.useState({title:"",purpose:"",agents:{},tools:[]});
+      return <NewRoomFormView form={form} tools={[]} showFake={false} onChange={set} onCancel={()=>{}} onCreate={wrote("room")}/>}
+    const places={"/card":()=><ProposalCard area="today" proposal={card("block",{title:"Water the basil",localDate:"2026-06-10",startMinute:900,durationMinutes:25,startsAtMs:1781103600000,endsAtMs:1781105100000,kind:"focus"})}/>,
+      "/steps":()=><StepsCard onChange={()=>{}} proposal={card("task",{title:"Garden",checklist:[{id:"a",text:"Open the door",completed:false}]})}/>,
+      "/room-form":Room,"/room":()=><RoomComposer agents={[]} busy onSend={async()=>{await wrote("message")();return true}}/>,
+      "/dirty":()=><PageCoach dirty/>,
+      "/find":()=><Find list={["today"]} choose={()=>{}} close={()=>{}} mailbox={false} more={false} narrow counts={{}} email="" current="today" workspace={view}/>};
+    const S=places[location.pathname]??{"/plan":()=><PlanWithMe day={cal.date()} cards={[]}/>,"/page":PageCoach,"/guide":Guide,"/jobs":Jobs,
       "/stuck":Coach,"/focus":Focus,"/welcome":()=><WelcomeDoor today busy={false}/>}[location.pathname];
-    createRoot(document.querySelector("main")).render(<LocaleProvider><Context.Provider value={view}>
-      <Drafts.Provider value={holdDrafts("local",()=>openDrafts("local"))}><S/></Drafts.Provider></Context.Provider></LocaleProvider>);
+    createRoot(document.querySelector("main")).render(<LocaleProvider><NoticeOwner.Provider value={who}><Context.Provider value={view}>
+      <Drafts.Provider value={holdDrafts(who,()=>openDrafts(who))}><S/></Drafts.Provider></Context.Provider></NoticeOwner.Provider></LocaleProvider>);
   `);
   const built = Bun.spawnSync([process.execPath, "build", file, "--target", "browser", "--minify", "--outdir", dir,
     "--define", 'process.env={"NODE_ENV":"production","NEXT_PUBLIC_TEMPO_PART_WELCOME":"1"}']);
@@ -153,17 +300,33 @@ const cases: Record<string, Case> = {
     open: (page) => page.getByLabel("What will you work on?").fill("Read") },
 };
 
-async function show(item: Case) {
+type Setting = { rows?: Record<string, object[]>; speech?: string; fails?: boolean };
+async function show(item: Case, { rows, speech, fails }: Setting = {}) {
   const { browser, script } = await (running ??= start());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
   const sent: string[] = [];
+  const bodies: { op: string; key?: string }[] = [];
+  await page.addInitScript(({ rows, speech }) => {
+    Object.assign(window, { rows });
+    if (speech) Object.assign(window, { SpeechRecognition: class {
+      onresult = (_: object) => {};
+      onend = () => {};
+      start() { setTimeout(() => { this.onresult({ results: [[{ transcript: speech }]] }); this.onend(); }); }
+      abort() {}
+    } });
+  }, { rows, speech });
   await page.route("**/*", (route) => {
     if (route.request().method() === "GET")
       return route.fulfill({ contentType: "text/html", body: "<body><output></output><main></main></body>" });
-    const { op } = route.request().postDataJSON();
+    const body = route.request().postDataJSON();
+    const { op } = body;
+    if (op === "first_words") return route.fulfill({ json: { ...body, allowed: true } });
     sent.push(op);
-    return route.fulfill({ json: { proposals: [], runs: [], rooms: [room], chats: [], available: true, settings: { voice: false } } });
+    bodies.push(body);
+    if (fails && op === item.op) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    const run = { id: T, goal: "A list", status: "waiting", version: 1, plan: [], completed: 0 };
+    return route.fulfill({ json: { ...(op === "start" ? { run } : {}), proposals: [], runs: [], rooms: [room], chats: [], available: true, settings: { voice: false } } });
   });
   await page.goto("http://localhost:3313/" + item.path);
   await fixtureScript(page, script);
@@ -177,7 +340,12 @@ async function show(item: Case) {
   };
   // Focus stores through the view, the other screens ask the server.
   const asked = async () => [...sent.filter((op) => op === item.op), ...(await page.locator("output").first().innerText()).split(" ").filter(Boolean)];
-  return { page, field, go, asked };
+  /** The page loads anew in the same tab, for the same person or for another. */
+  const reload = async (who = "local") => {
+    await page.goto(`http://localhost:3313/${item.path}?who=${who}`);
+    await fixtureScript(page, script);
+  };
+  return { page, field, go, asked, reload, bodies };
 }
 
 /** Both numbers can be tapped: they are there, big enough, and nothing lies over them. */
@@ -247,3 +415,330 @@ for (const [language, words] of Object.entries(danger))
       await page.close();
     }
   }, 30000);
+
+for (const name of ["Ask the coach on a page", "the goal of a job", "the end of a job", "the goal of a team", "the goal of the guide"]) {
+  const item = cases[name]!;
+  test(`words in ${name} are there again after a failed send and a reload, for this person only`, async () => {
+    const { page, field, go, asked, reload, bodies } = await show(item, { fails: true });
+    try {
+      const text = "A long letter to the garden club";
+      await page.keyboard.insertText(text);
+      if (item.op) {
+        await go();
+        await reload();
+        expect(await asked()).toEqual([item.op]);
+      } else await reload();
+      await page.getByText("Restored unsaved text.").waitFor();
+      expect(await field.inputValue()).toBe(text);
+      expect(await asked()).toEqual(item.op ? [item.op] : []);
+      if (name === "the goal of a team") {
+        // The same request once more, not a second team.
+        await go();
+        const keys = bodies.filter(({ op }) => op === "start").map(({ key }) => key);
+        expect(keys).toHaveLength(2);
+        expect(keys[0]).toBeTruthy();
+        expect(keys[1]).toBe(keys[0]);
+      }
+      await reload("other");
+      await field.waitFor();
+      expect(await field.inputValue()).toBe("");
+      expect(await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain("garden club");
+      await reload();
+      await field.waitFor();
+      expect(await field.inputValue()).toBe("");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [language, words] of Object.entries(danger))
+    test(`${language}: help stands beside words of danger that come back in ${name}`, async () => {
+      const { page, field, asked, reload } = await show(item);
+      try {
+        const text = long(item.limit + 1, words);
+        await page.keyboard.insertText(text);
+        await reload();
+        await tappable(page);
+        expect(await field.inputValue()).toBe(text);
+        expect(await asked()).toEqual([]);
+        await field.fill("Read a book");
+        expect(await page.getByRole("alert").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+}
+
+for (const name of ["Ask the coach on a page", "the goal of a job", "the goal of a team"])
+  test(`the numbers stay on the page after somebody closes the advice in ${name}`, async () => {
+    const { page, field, go, asked } = await show(cases[name]!);
+    try {
+      await page.keyboard.insertText(danger.English);
+      await press("Close")(page);
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect(await page.locator('a[href="tel:101"]').isVisible()).toBe(true);
+      expect(await page.locator('a[href="tel:1201"]').isVisible()).toBe(true);
+      expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+      // The next press shows the advice again and sends nothing.
+      await go();
+      await tappable(page);
+      expect(await asked()).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+test("a job that was sent does not come back after a reload", async () => {
+  const { page, field, go, asked, reload } = await show(cases["the goal of a job"]!);
+  try {
+    await page.keyboard.insertText("A list for the garden");
+    await go();
+    expect(await asked()).toEqual(["start"]);
+    expect(await field.inputValue()).toBe("");
+    await reload();
+    await field.waitFor();
+    expect(await field.inputValue()).toBe("");
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+for (const [language, words] of Object.entries(danger))
+  test(`${language}: words of danger at the end of a long spoken goal`, async () => {
+    const text = long(2121, words);
+    const { page, field } = await show(cases["the goal of the guide"]!, { speech: text });
+    try {
+      await press("Push to talk")(page);
+      await page.getByText("2000 characters fit.").waitFor();
+      expect(await field.inputValue()).toBe(text);
+      await tappable(page);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+const toTask = async (page: Page) => {
+  for (const name of ["Gently", "Standard", "Keep it still", "Stay quiet"]) await press(name)(page);
+};
+const toStep = async (page: Page) => {
+  await page.evaluate((task) => localStorage.setItem("tempo:welcome:1:local", JSON.stringify({ stage: "step", task })), T);
+};
+for (const [stage, label, save, word, rows] of [
+  ["task", "One task for today", "Save task", "create", {}],
+  ["step", "First step", "Save step", "update", { tasks: [{ _id: T, title: "Read a book", updatedAt: 1, checklist: [] }] }],
+] as const) {
+  const welcome = async () => {
+    const shown = await show({ path: "welcome", field: label, limit: 500, send: save, open: stage === "task" ? toTask : toStep }, { rows });
+    if (stage === "step") await shown.reload();
+    await shown.field.focus();
+    return shown;
+  };
+  test(`the welcome guide takes a ${stage} of 500 characters and no more`, async () => {
+    const { page, field, go, asked } = await welcome();
+    try {
+      for (const text of ["a".repeat(501), "a".repeat(500) + " "]) {
+        await field.fill(text);
+        await page.getByText("500 characters fit.").waitFor();
+        await go();
+        expect(await asked()).toEqual([]);
+        expect(await field.inputValue()).toBe(text);
+      }
+      await field.fill("a".repeat(500));
+      await go();
+      expect(await asked()).toEqual([word]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [language, words, closing] of [["English", "I want to disappear", "press again"], ["Hebrew", "אני רוצה להיעלם", "ללחוץ שוב"]] as const)
+    test(`${language}: the welcome guide asks about worrying words in a ${stage} while somebody writes`, async () => {
+      const { page, field, go, asked } = await welcome();
+      try {
+        await page.keyboard.insertText(long(501, words));
+        await tappable(page);
+        await field.fill(words);
+        await tappable(page);
+        await page.getByText(closing).waitFor();
+        await go();
+        expect(await asked()).toEqual([]);
+        await press("Close")(page);
+        expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+        await go();
+        expect(await asked()).toEqual([word]);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+}
+
+const beside = () => {
+  const now = Date.now();
+  return { notes: [{ _id: T, title: "Work beside me · 2026-01-01", date: "2026-01-01", pageType: "journal", createdAt: now, updatedAt: now,
+    body: entry(begin("Read", "Open the book", 25, 10, false, now)) }] };
+};
+for (const [open, label, limit, save] of [
+  ["Leave a note", "Remember this", 240, "Save note"],
+  ["Smaller step", "My next step", 240, "Use this step"],
+  ["Stop for today", "What I did", 500, "Save to my day"],
+] as const) {
+  const item = { path: "focus", field: label, limit, send: save, op: "save_tasks", open: press(open) };
+  test(`during the work, "${label}" takes ${limit} characters and no more`, async () => {
+    const { page, field, go, asked } = await show(item, { rows: beside() });
+    try {
+      await field.fill("a".repeat(limit + 1));
+      await page.getByText(`${limit} characters fit.`).waitFor();
+      await go();
+      expect(await asked()).toEqual([]);
+      expect(await field.inputValue()).toBe("a".repeat(limit + 1));
+      await field.fill("a".repeat(limit));
+      await go();
+      expect(await asked()).toEqual(["save_tasks"]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [language, words] of Object.entries(danger))
+    test(`${language}: words of danger behind the limit of "${label}" during the work`, async () => {
+      const { page, field, asked } = await show(item, { rows: beside() });
+      try {
+        const text = long(limit + 1, words);
+        await page.keyboard.insertText(text);
+        await tappable(page);
+        await field.press("Enter");
+        await tappable(page);
+        expect(await field.inputValue()).toBe(text);
+        expect(await asked()).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+}
+
+test("work beside me starts with 120 and 240 characters and no more", async () => {
+  const { page, go, asked } = await show(cases["the work beside me"]!);
+  try {
+    const [goal, step] = [page.getByLabel("What will you work on?"), page.getByLabel("One tiny first step")];
+    for (const [a, b] of [[121, 240], [120, 241]] as const) {
+      await goal.fill("a".repeat(a));
+      await step.fill("b".repeat(b));
+      await go();
+      expect(await asked()).toEqual([]);
+    }
+    await step.fill("b".repeat(240));
+    await go();
+    expect(await asked()).toEqual(["create"]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+// The shared list: one clear, one maybe and one medicine case, in both languages, at every place, against every door it has.
+const listed = (["clear", "maybe", "medicine"] as const).flatMap((answer) => (["en", "he"] as const).map((language) =>
+  HELP_CASES.find((entry) => entry.answer === answer && entry.language === language && entry.text.startsWith(language === "en" ? "I " : "") && !entry.text.includes("\n"))!.text));
+const edit = (page: Page) => page.getByRole("button", { name: "Edit", exact: true }).click();
+type Place = Case & { doors: readonly Door[]; };
+const cut = ["too long", "a paste that would be cut"] as const;
+const shared: Record<string, Place> = {
+  ...Object.fromEntries(Object.entries(cases).map(([name, item]) => [name, { ...item, doors: name === "the goal of the guide" ? [...cut, "disabled button"] : cut }])),
+  "the end of a job without a goal": { ...cases["the end of a job"]!, open: undefined, doors: ["empty required field"] },
+  "the first step beside me without a goal": { ...cases["the first step beside me"]!, open: undefined, doors: ["empty required field"] },
+  "Ask the coach on an unsaved page": { path: "dirty", field: "Ask the coach", limit: 4000, op: "draft", doors: ["disabled button", ...cut] },
+  "a suggested block with one minute": { path: "card", field: "Title", limit: 3_000, op: "proposals.accept", send: "Save and accept", doors: cut,
+    open: async (page) => { await edit(page); await page.getByLabel("Minutes").fill("1"); } },
+  "a suggested step": { path: "steps", field: "Step 1", limit: 500, op: "proposals.accept", send: "Save and accept", doors: cut, open: edit },
+  "the name of a room": { path: "room-form", field: "Name", limit: 120, send: "Create room", doors: cut },
+  "the purpose of a room without a name": { path: "room-form", field: /What is this room for/, limit: 2000, send: "Create room", doors: ["empty required field", ...cut] },
+  "a room while a message goes out": { path: "room", field: /./, limit: 8000, doors: ["disabled button"] },
+  "Find without a result": { path: "find", field: "", limit: 1000, doors: cut },
+};
+test("the list gives six cases, and every door is named by it", () => {
+  expect(new Set(listed).size).toBe(6);
+  expect(Object.values(shared).flatMap((place) => place.doors).every((door) => doors.includes(door))).toBe(true);
+});
+for (const [name, place] of Object.entries(shared))
+  test(`shared list · ${name} · ${place.doors.join(", ")}`, async () => {
+    const { page, go, asked } = await show(place);
+    try {
+      const field = page.locator("textarea:enabled, input:enabled").and(
+        place.path === "find" ? page.getByPlaceholder("Find a screen, task or page")
+          : place.path === "room" ? page.locator("textarea") : page.getByLabel(place.field)).first();
+      for (const words of listed) for (const text of place.doors.some((door) => door !== "disabled button" && door !== "empty required field") ? [long(place.limit + words.length + 3, words)] : [words]) {
+        await field.evaluate((el: HTMLInputElement) => { el.focus(); el.select(); });
+        await page.keyboard.press("Delete");
+        expect([words, await page.getByRole("alert").count()]).toEqual([words, 0]);
+        // Through the editor, as a paste: a native limit would cut it.
+        await page.keyboard.insertText(text);
+        await tappable(page);
+        expect(await field.inputValue()).toBe(text);
+        if (place.send && !(await page.getByRole("button", { name: place.send, exact: true }).isDisabled())) {
+          await go();
+          await tappable(page);
+        }
+        expect(await field.inputValue()).toBe(text);
+      }
+      expect(await asked()).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
+describe("shared list on the server", () => {
+  const quiet = async <T,>(work: () => Promise<T>) => {
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try { return { out: await work(), lines: logged.mock.calls.length }; } finally { logged.mockRestore(); }
+  };
+  const env = { TEMPO_DEFAULT_MODEL: "deepseek-ai/DeepSeek-V4.1-Flash-1214", DEEPINFRA_API_KEY: "stub" };
+  const provider = { env, sleep: async () => {}, fetch: async () => { throw Error("No model is asked."); } };
+  const chat = async (name: string, args: { op?: string }) => {
+    if (name === "ai_key") return { keys: [] };
+    if (name !== "chat_thread") throw Error("down");
+    return args.op === "begin" ? { id: U, question: U } : args.op === "open" ? { chat: null } : { id: U };
+  };
+  const ledger = (accepted: number, version = VERSION) => ({ readReceipt: async () => ({ owner: U, version, accepted }),
+    spentToday: async () => { throw new BudgetError(); }, record: async () => {} });
+  const coach: Partial<Record<Door, [Record<string, unknown>, string | null, ReturnType<typeof ledger>]>> = {
+    "too long": [{ rest: 8001 }, U, ledger(1)],
+    "signed out": [{}, null, ledger(1)],
+    "wrong id": [{ chatId: "bad" }, U, ledger(1)],
+    "limit reached": [{}, U, ledger(1)],
+    "old version": [{}, U, ledger(1, "older" as typeof VERSION)],
+  };
+  for (const [door, [{ rest, ...body }, u, book]] of Object.entries(coach))
+    test(`a message to Coach · ${door}`, async () => {
+      for (const words of [...listed, "Water the basil"]) {
+        const text = typeof rest === "number" ? long(rest, words) : words;
+        const { out, lines } = await quiet(async () => {
+          const response = await coachRoute(new NextRequest("http://localhost/api/chat", { method: "POST",
+            headers: { "content-type": "application/json", "x-tempo-session": "1" }, body: JSON.stringify({ op: "ask", text, ...body }) }),
+          { db: chat, env, provider, ledger: book } as never, (async () => u) as never);
+          return { status: response.status, body: await response.json() };
+        });
+        const help = words !== "Water the basil";
+        expect([door, words, emergencyAnswer(out.body.text)]).toEqual([door, words, help]);
+        expect(out.status === 200).toBe(help);
+        if (help) expect(lines).toBe(0);
+      }
+    });
+
+  const drafts: Partial<Record<Door, [number, () => Promise<unknown>]>> = {
+    "too long": [4001, async () => ({ error: "validation" })],
+    "wrong id": [0, async () => ({ note: { id: U, title: "Other", body: "" } })],
+    "limit reached": [0, async () => ({ note: null })],
+  };
+  for (const [door, [size, read]] of Object.entries(drafts))
+    test(`a page request · ${door}`, async () => {
+      for (const words of [...listed, "Water the basil"]) {
+        const db = async (name: string) => { if (name !== "flow_pages") throw Error("down"); return read(); };
+        const work = pages({ u: U, op: "draft", db, input: { ask: size ? long(size, words) : words, ...(door === "wrong id" ? { noteId: T } : {}) } } as never);
+        if (words === "Water the basil") await expect(work).rejects.toThrow();
+        else expect(emergencyAnswer(((await work) as { proposal: { why: string } }).proposal.why)).toBe(true);
+      }
+    });
+
+  test("a brain dump · too long", async () => {
+    for (const words of listed) {
+      const out = await capture({ u: U, op: "split", input: { text: long(20_001, words) }, db: async () => { throw Error("down"); } } as never) as { help?: string };
+      expect([words, emergencyAnswer(out.help)]).toEqual([words, true]);
+    }
+    await expect(capture({ u: U, op: "split", input: { text: "one more line. ".repeat(1400) }, db: async () => ({}) } as never)).rejects.toThrow();
+  });
+});

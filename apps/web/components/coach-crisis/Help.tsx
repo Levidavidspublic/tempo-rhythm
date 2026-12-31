@@ -5,12 +5,13 @@ import { createPortal } from "react-dom";
 import { answerWords, type SourceChip } from "@/lib/sources/search";
 import { MEDICINE_LINES, medicineWords } from "@/lib/ai/dose";
 import { dismissWriting, judgeWriting } from "./WritingContacts";
-import { concern, emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+import { emergencyAnswer, phoneLine } from "@/lib/ai/crisis";
+import { concernIn } from "@/lib/server/help-scan";
 import { Advice, HelpLines, PhoneSentence, phoneStyle, target } from "./HelpLines";
 
 export { HelpLines };
 
-judgeWriting(text => concern(text));
+judgeWriting(text => concernIn(text));
 
 const suffix = "\n" + MEDICINE_LINES;
 const originalAnswer = (text: string) => text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
@@ -36,8 +37,8 @@ export type Warning = { key: string; hint?: string };
 export function useHelpGate() {
   const [allowed, allow] = useState<string>();
   function read(text: string, earlier: readonly string[] = [], other?: string): Warning | null {
-    const parts = [concern(text, earlier)];
-    if (other) parts.push(concern(other), concern(other + "\n" + text));
+    const parts = [concernIn(text, earlier)];
+    if (other) parts.push(concernIn(other), concernIn(other + "\n" + text));
     const key = JSON.stringify([text, other]);
     if (parts.includes("clear")) return { key };
     if (!parts.includes("maybe") || allowed === key) return null;
@@ -56,30 +57,47 @@ export function useHelpGate() {
   };
 }
 
+/** Screens whose writing field shares a small window with the phone row. */
+const writing = "form.quick-add, .self-plan, .page-coach, .guide, .beside, .brief-words, [data-help-first], " +
+  ":is([data-screen=search], [data-screen=marketplace], [data-screen=command]) #flow-content";
+/** These scroll as one sheet, with the row over their end. */
+const sheets = "[data-help-sheet]";
+
 // A page editor scrolls inside main. Give the phone sentence a separate
-// grid row. Inside a task sheet it must stay within the dialog's focus trap.
-function useAlertHost(typing?: boolean) {
+// grid row. Inside a task sheet or the welcome guide it must stay within the
+// dialog's focus trap.
+function useAlertHost(typing?: boolean, closable?: boolean) {
   const section = useRef<HTMLElement>(null);
+  /** Where the alert was written. In its own row it no longer stands there. */
+  const place = useRef<Element | null>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const node = section.current!;
-    if (!typing) return;
+    place.current ??= section.current!.parentElement;
+    const node = place.current!;
+    const guide = node.closest<HTMLElement>(sheets);
+    const quick = guide ?? node.closest<HTMLElement>(writing);
+    // A pressed button moves the focus to the row, but the row stays where it was.
+    if (!typing && !(closable && quick)) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
-    const quick = node.closest("form.quick-add");
-    const page = (quick ?? node.closest(".capture, .self-plan, .brief-words"))?.closest("main");
-    const parent = sheet?.querySelector('textarea[name="description"]') ? sheet : page;
+    const page = (quick ?? node.closest(".capture"))?.closest("main");
+    const parent = guide ?? (sheet?.querySelector('textarea[name="description"]') ? sheet : page);
     if (!parent) return;
     setHost(parent);
     const view = window.visualViewport;
-    const pane = quick?.closest<HTMLElement>(".content");
+    const pane = guide ?? quick?.closest<HTMLElement>(".content");
     let touching = false;
     const touch = (event: TouchEvent) => { touching = event.touches.length > 0; };
     const fit = (event?: Event) => {
       const height = view?.height ?? innerHeight;
       if (quick) parent.setAttribute("data-quick-help", height < 320 ? "short" : "");
       const bottom = (view?.offsetTop ?? 0) + height;
-      const inset = Math.max(0, parent.getBoundingClientRect().bottom - bottom);
+      // A sheet moves above the keyboard by itself.
+      const inset = guide ? 0 : Math.max(0, parent.getBoundingClientRect().bottom - bottom);
       parent.style.setProperty("--help-inset", inset + "px");
+      if (guide) {
+        parent.style.setProperty("--help-top", (view?.offsetTop ?? 0) + "px");
+        parent.style.setProperty("--help-height", height + "px");
+      }
       // Quick add replaces the input when a list starts. Never pull the
       // page back to a detached field or follow a manual scroll.
       if (!quick || touching || event?.type === "scroll") return;
@@ -87,7 +105,9 @@ function useAlertHost(typing?: boolean) {
       if (pane && field) {
         const bounds = pane.getBoundingClientRect();
         // A horizontal scrollbar takes space inside the project list pane.
-        const edge = bounds.top + pane.clientTop + pane.clientHeight;
+        // In the welcome guide the row lies over the end of the sheet.
+        const row = section.current!.getBoundingClientRect();
+        const edge = Math.min(bounds.top + pane.clientTop + pane.clientHeight, guide ? row.top : Number.POSITIVE_INFINITY);
         const top = Math.max(bounds.top, view?.offsetTop ?? 0);
         const box = field.getBoundingClientRect();
         pane.scrollTop += Math.min(box.top - top - 2, Math.max(0, box.bottom - edge + 2));
@@ -112,10 +132,10 @@ function useAlertHost(typing?: boolean) {
       if (quick) parent.removeAttribute("data-quick-help");
       view?.removeEventListener("resize", fit);
       view?.removeEventListener("scroll", fit);
-      parent.style.removeProperty("--help-inset");
+      for (const name of ["--help-inset", "--help-top", "--help-height"]) parent.style.removeProperty(name);
       setHost(null);
     };
-  }, [typing]);
+  }, [typing, closable]);
   // The card is never taller than what the keyboard leaves. Its numbers stand
   // first, the rest scrolls.
   useLayoutEffect(() => {
@@ -140,11 +160,12 @@ type Actions = { hint?: string; close?: () => void; clear?: () => void; typing?:
 export function Help({ hint, close, clear, typing, children }: Actions) {
   const phone = useRef<HTMLAnchorElement>(null);
   const focus = !!close && !typing;
+  const { section, host } = useAlertHost(typing, !!close);
   // Don't steal the caret from an editable field or move focus through old replies.
   useEffect(() => {
-    if (focus) phone.current?.focus();
-  }, [focus]);
-  const { section, host } = useAlertHost(typing);
+    // The row replaces the first alert, so the link is looked up where it stands now.
+    if (focus) (host?.querySelector<HTMLElement>(":scope > .writing-phones a") ?? phone.current)?.focus();
+  }, [focus, host]);
   const title = close ? <h2>Help is available</h2> : <h3>Help is available</h3>;
   const details = (
     <>

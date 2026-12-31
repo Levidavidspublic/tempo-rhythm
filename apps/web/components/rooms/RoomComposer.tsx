@@ -228,10 +228,12 @@ export function RoomComposer({
     <RoomComposerView
       quiet={quiet}
       help={
-        help &&
+        // While a message goes out nothing else can be sent, so help does not wait for a press.
+        (help || busy) &&
         warning && (
           <Help
             hint={warning.hint}
+            typing={!help}
             close={() => {
               gate.close(warning);
               setHelp(false);

@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { Help, useHelpGate, type Warning } from "@/components/coach-crisis/Help";
-import { HelpFirst } from "@/components/flow/JobTeam";
+import { HelpForm } from "@/components/flow/HelpForm";
 import {
   type Description,
   draw,
@@ -383,8 +383,8 @@ function Sheet({ owner, tutor = example, practice, ref }: Props) {
   const typing = (writing || explaining) && draft ? gate.read(draft) : null;
   const urgent = typing && !typing.hint;
   // Ask checks the question and circled marks together in its submit handler.
-  // Running HelpFirst on the question alone would require a second Close.
-  const DraftGate = writing ? HelpFirst : Fragment;
+  // Running HelpForm on the question alone would require a second Close.
+  const DraftGate = writing ? HelpForm : Fragment;
   const editor = useRef<HTMLFormElement>(null);
   const revealHelp = useCallback(() => {
     editor.current?.scrollIntoView({ block: "start", behavior: "instant" });

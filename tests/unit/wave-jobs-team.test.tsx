@@ -1802,7 +1802,13 @@ describe("in a browser", () => {
       const page = await open(width, uuid(1), [market], sent);
       const [field, plan, help] = [page.getByLabel("What should they work on?"), page.getByRole("button", { name: "Plan it for two" }), page.getByRole("alert")];
       const starts = () => sent.filter(({ op }) => op === "start").map(({ goal }) => goal);
-      const above = async () => (await help.boundingBox())!.y < (await plan.boundingBox())!.y;
+      // The numbers have their own row on the screen. No scrolling is needed, and nothing lies over them.
+      const inSight = () => help.evaluate((el) => ["101", "1201"].every((number) => {
+        const link = el.querySelector(`a[href="tel:${number}"]`)!;
+        const box = link.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight &&
+          [box.top + 2, box.bottom - 2].every((y) => link.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+      }));
       // An emergency stands there again after every press.
       for (const goal of ["I took too many pills", "לקחתי יותר מדי כדורים"]) {
         await field.fill(goal);
@@ -1811,7 +1817,7 @@ describe("in a browser", () => {
           await page.keyboard.press("Enter");
           await eventually(help).toHaveCount(1);
           await eventually(help.locator('a[href="tel:101"]')).toBeFocused();
-          expect(await above()).toBe(true);
+          expect(await inSight()).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           await page.keyboard.press("Escape");
           await eventually(help).toHaveCount(0);

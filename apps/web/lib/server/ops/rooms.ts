@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { chatWithBudget, rpcLedger } from "../../ai/budget";
 import { didNotCome } from "../../ai/cut";
-import { concern, conversationDose, conversationRoute } from "../../ai/crisis";
+import { conversationDose, conversationRoute } from "../../ai/crisis";
 import { markedAnswer, leaveMedicine, saysMedicine, talkOf, withoutMedicine } from "../../ai/dose";
 import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { type AnswerContext, answerRequest, jobProvider, KeyFailure, withSource } from "../../ai/job-provider";
@@ -21,7 +21,8 @@ import {
   type NeedsYouJob,
 } from "../../rooms/needs-you";
 import { readBodyLimited } from "../read-body";
-import { heard, pieces, readWords, takesWords } from "../help-door";
+import { heard, readWords, takesWords } from "../help-door";
+import { concernIn } from "../help-scan";
 import { agents as agentsOp } from "./agents";
 import { type Input, reply as json, owner, type Rpc, rpc } from "./connect";
 import { appCall, type AppRequest, type Reviewed, reviewedTools } from "./room-apps";
@@ -1042,9 +1043,7 @@ const BRIEF_WORDS = new Set<unknown>(["brief_save", "decide", "decide_job"]);
 
 /** The fixed help line when words speak of danger, or may do so, as the message boxes read them. */
 function helpFor(words: string) {
-  // In pieces: the word lists take a text above their own size for danger.
-  const found = [...pieces(words)].map((piece) => concern(piece));
-  const read = found.includes("clear") ? "clear" : found.find(Boolean);
+  const read = concernIn(words);
   return read && { sure: read === "clear", line: LINES.emergency[/\p{Script=Hebrew}/u.test(words) ? 1 : 0] };
 }
 

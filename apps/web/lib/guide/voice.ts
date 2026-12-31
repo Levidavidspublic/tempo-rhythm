@@ -69,7 +69,7 @@ export function useVoice(onWords: (words: string) => void) {
       mic.current = session;
       session.lang = navigator.language;
       session.onresult = ({ results }) => {
-        if (mic.current === session) onWords(results[0][0].transcript.slice(0, 2000));
+        if (mic.current === session) onWords(results[0][0].transcript);
       };
       session.onend = () => {
         if (mic.current !== session) return;

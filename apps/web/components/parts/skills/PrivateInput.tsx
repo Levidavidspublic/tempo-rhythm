@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { Area, Button, Field, Select } from "@/components/flow/ui";
 import { Drafts } from "@/components/flow/Pages";
 import { AnswerText, Help, useHelpGate } from "@/components/coach-crisis/Help";
-import { HelpFirst } from "@/components/flow/JobTeam";
+import { HelpForm } from "@/components/flow/HelpForm";
 import { FilePicker } from "@/lib/self/BringIn";
 import { useVoice } from "@/lib/guide/voice";
 import type { Line } from "@/lib/parts/skills/engine";
@@ -123,7 +123,7 @@ export function Answer({
   const full = !!multi && picked.length === q.limit;
   const invalid = words.length > 300 || /[<>\p{C}]/u.test(words);
   return (
-    <HelpFirst className="practiceStack">
+    <HelpForm className="practiceStack">
       <h3 dir="auto">{prompt}</h3>
       {canSpeak && (
         <Button
@@ -226,7 +226,7 @@ export function Answer({
           </div>
         </>
       )}
-    </HelpFirst>
+    </HelpForm>
   );
 }
 export function Editor({

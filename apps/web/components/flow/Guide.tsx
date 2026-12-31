@@ -8,6 +8,7 @@ import { Input } from "../ui/input";
 import { picture, prefix } from "../../lib/guide/picture";
 import { guideCopy } from "../../lib/i18n";
 import { useVoice } from "../../lib/guide/voice";
+import { usePlannerText } from "./Pages";
 import { TooLong } from "./TooLong";
 import { Button, Field, useFlow } from "./ui";
 
@@ -73,7 +74,9 @@ function SessionGuide() {
   const pressed = useRef<string | null>(null);
   const restore = useRef(false);
   const [desktop, setDesktop] = useState(false);
-  const [goal, setGoal] = useState("");
+  // The words stay in this tab for this person. A reload brings them back and sends nothing.
+  const draft = usePlannerText("guide:" + useFlow().uid);
+  const goal = draft.title.value;
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer>();
@@ -105,7 +108,7 @@ function SessionGuide() {
     done.current = [];
     current.current = null;
     warned.current = false;
-    setGoal(text);
+    draft.write(text, "");
     setAnswer(undefined);
     setMessage("");
   };
@@ -167,15 +170,10 @@ function SessionGuide() {
         if (!signal.aborted) setAvailable(false);
       }
     );
-    const leave = () => {
-      stop();
-      setGoal("");
-      done.current = [];
-    };
-    window.addEventListener("pagehide", leave);
+    window.addEventListener("pagehide", stop);
     return () => {
       controller.abort();
-      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pagehide", stop);
       stop();
     };
   }, [stop]);
@@ -443,6 +441,7 @@ function SessionGuide() {
             }}
           />
           <TooLong text={goal} limit={goalLimit} id="guide-long" />
+          {!locked && !voice.listening && draft.notice}
           {(locked || voice.listening) && (
             <small id="guide-locked">
               {sharing ? "Stop sharing to change your goal." : busy ? waiting : reason}

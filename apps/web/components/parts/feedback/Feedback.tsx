@@ -4,7 +4,7 @@ import { useEffectEvent, useEffect, useRef, useState } from "react";
 import { MessageSquareMore } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Help, useHelpGate, type Warning } from "../../coach-crisis/Help";
-import { HelpFirst } from "../../flow/JobTeam";
+import { HelpForm } from "../../flow/HelpForm";
 import {
   masked,
   groups,
@@ -459,7 +459,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                     <>
                       <Info data={item} />
                       {item.picture.length > 0 && <Picture {...item} />}
-                      <HelpFirst goal="answer">
+                      <HelpForm goal="answer">
                         <form
                           onSubmit={async (e) => {
                             e.preventDefault();
@@ -498,7 +498,7 @@ function AccountFeedback({ uid, page, requested, onOpen, priorError, retryOnMoun
                           </label>
                           <button type="submit">Save answer</button>
                         </form>
-                      </HelpFirst>
+                      </HelpForm>
                     </>
                   ) : (
                     <>

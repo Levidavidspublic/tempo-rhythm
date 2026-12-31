@@ -2,7 +2,9 @@ import { HelpDoor } from "@/components/coach-crisis/HelpDoor";
 import { useEffect, useRef, useState } from "react";
 import type { Proposal } from "@/lib/insforge/flow/contract";
 import { callFlow } from "@/lib/insforge/flow/operations";
-import { Help, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { Help, HelpLines, ReplyHelp, useHelpGate } from "@/components/coach-crisis/Help";
+import { emergencyAnswer } from "@/lib/ai/crisis";
+import { usePlannerText } from "../Pages";
 import { ProposalCard } from "../ProposalCard";
 import { TooLong } from "../TooLong";
 import { Button, Field, To, useFlow } from "../ui";
@@ -18,8 +20,10 @@ export function PageCoach({
   dirty?: boolean;
   onText?: (text: string) => void;
 }) {
-  const { run, mock } = useFlow();
-  const [ask, setAsk] = useState("");
+  const { run, mock, uid } = useFlow();
+  // The request stays in this tab for this person. A reload brings it back and sends nothing.
+  const draft = usePlannerText("page-coach:" + uid + ":" + (noteId ?? "new"));
+  const ask = draft.title.value;
   const [cards, setCards] = useState<Proposal[]>([]);
   const [modelFailed, setModelFailed] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -47,12 +51,17 @@ export function PageCoach({
   const gate = useHelpGate();
   const field = useRef<HTMLInputElement>(null);
   const [closed, close] = useState(false);
+  const [pressed, press] = useState(false);
   const worried = gate.read(ask);
   const write = (text: string) => {
     gate.reset();
     close(false);
-    setAsk(text);
+    press(false);
+    draft.write(text, "");
   };
+  // Tempo answered with help itself: the numbers get their own row, as while writing.
+  const [read, markRead] = useState("");
+  const urgent = cards.find((card) => card.id !== read && emergencyAnswer(card.why));
   if (mock) return null;
   return (
     <section className="page-coach">
@@ -68,7 +77,11 @@ export function PageCoach({
         <Button
           disabled={dirty || !ask.trim() || cards.some((card) => card.status === "pending")}
           onClick={() => {
-            if (worried) return close(false);
+            if (worried) {
+              close(false);
+              press(true);
+              return;
+            }
             if (ask.length > MAX_ASK) return;
             void run(async () => {
               setModelFailed(false);
@@ -94,7 +107,7 @@ export function PageCoach({
       {worried && !closed && (
         <Help
           hint={worried.hint}
-          typing
+          typing={!pressed}
           close={() => {
             gate.close(worried);
             close(true);
@@ -102,13 +115,16 @@ export function PageCoach({
           }}
         />
       )}
+      {!worried && urgent && <Help close={() => { markRead(urgent.id); field.current?.focus(); }} />}
+      {worried && closed && <HelpLines />}
       <TooLong text={ask} limit={MAX_ASK} id="page-ask-long" />
+      {draft.notice}
       {modelFailed && <HelpDoor failure />}
       {dirty && <small>Save your changes first.</small>}
       {loadFailed && <small>Could not load waiting drafts. Reload to try again.</small>}
       {cards.map((proposal) => (
         <fieldset key={proposal.id} disabled={dirty}>
-          <ReplyHelp text={proposal.why} />
+          {proposal !== urgent && <ReplyHelp text={proposal.why} />}
           <ProposalCard
             key={proposal.id}
             area="pages"

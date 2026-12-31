@@ -480,6 +480,8 @@
   max-height: max(calc(var(--phone-height) + 54px), 45%);
   scroll-padding-top: var(--phone-height);
 }
+/* Help that takes the place of the message has the whole space. */
+.tf[data-tempo-flow] .coach-contacts:only-child { max-height: 100%; }
 .tf[data-tempo-flow] .coach-contacts :is(div:first-child, [role="alert"]):has(> p > a[href^="tel:"]) {
   display: flex;
   flex-direction: column;
@@ -496,7 +498,7 @@
   padding-block: 4px;
 }
 /* At double text size adjacent glyph boxes can extend into a link. */
-.tf[data-tempo-flow] main[data-quick-help] > .writing-phones a[href^="tel:"],
+.tf[data-tempo-flow] [data-quick-help] > .writing-phones a[href^="tel:"],
 .tf[data-tempo-flow] .coach-contacts a[href^="tel:"] {
   position: relative;
   margin-block: clamp(0px, 1rem - 20px, 2px);
@@ -511,6 +513,9 @@
   .tf[data-tempo-flow] .coach-space:has(.coach-contacts) { gap: 2px; }
   /* With large text this link would push the second number out of a small window. */
   .tf[data-tempo-flow] .content:has(.coach-contacts) .welcome-link { display: none; }
+  /* Its empty box would still take a gap from the writing field. */
+  .tf[data-tempo-flow] .content:has(.coach-contacts) > :has(.welcome-link),
+  .tf[data-tempo-flow] .content:has(.coach-contacts) [data-welcome] { display: contents; }
 }
 .tf[data-tempo-flow] .coach-controls {
   display: flex;
@@ -537,9 +542,33 @@
   margin: 0;
   background: var(--tp-paper);
 }
-.tf[data-tempo-flow] main > .writing-phones {
+.tf[data-tempo-flow] main > section.writing-phones {
+  background: var(--tp-paper);
   margin-bottom: var(--help-inset);
+  /* The page above keeps its padding when no height is left for it. */
+  position: relative;
+  z-index: 1;
 }
+/* The welcome guide and Find scroll as one sheet, behind the same row, in the part of the
+   window that the keyboard leaves free. */
+.tf[data-tempo-flow] [data-help-sheet]:is(dialog, [role="dialog"]):has(> .writing-phones) {
+  top: calc(var(--help-top) + 8px);
+  bottom: auto;
+  margin-block: 0;
+  translate: var(--tw-translate-x, 0) 0;
+  max-height: calc(var(--help-height) - 16px);
+  padding-block: 8px 0;
+}
+.tf[data-tempo-flow] [data-help-sheet] > section.writing-phones[role="alert"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  gap: 5px;
+  padding: 4px 0;
+  background: var(--tp-paper);
+}
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > p { line-height: 1.25; }
+.tf[data-tempo-flow] [data-help-sheet] > .writing-phones > div { max-height: 44px; }
 .tf[data-tempo-flow] [role="dialog"] > .writing-phones {
   position: sticky;
   bottom: var(--help-inset);
