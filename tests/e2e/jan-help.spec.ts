@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { conversationRoute } from "../../apps/web/lib/ai/crisis";
+import { LINES } from "../../apps/web/lib/ai/dose-lines";
 
 const lines = [
   "If you can't breathe, have chest pain, swelling of the face or throat, or feel faint: call emergency now. In Israel, 101.",
@@ -332,3 +333,42 @@ for (const width of [320, 390, 1280]) {
     });
   });
 }
+
+for (const path of ["coach", "chat"]) for (const auto of [false, true]) {
+  test(`${path} · embedded help stays on device · ${auto ? "automatic" : "first tap"}`, async ({ page }) => {
+    await recordSpeech(page, auto);
+    const calls = await open(page, path);
+    const reply = `First. ${LINES.emergency[1]} Last.`;
+    await page.route("**/api/chat", route => route.request().postDataJSON().op === "ask"
+      ? route.fulfill({ json: { text: reply, meta: {} } }) : route.fallback());
+    await page.route("**/api/ai-keys", route => route.abort());
+    calls.length = 0;
+    await page.locator(composer).fill("What is next?");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    if (!auto) await page.getByRole("button", { name: "Read aloud", exact: true }).click();
+    await expect.poll(() => speech(page)).toEqual([reply]);
+    expect(calls.filter(call => call.includes("/api/ai-keys"))).toEqual([]);
+  });
+}
+
+test("ordinary answers request the chosen voice and offer Tempo on failure", async ({ page }) => {
+  await recordSpeech(page);
+  await open(page, "chat");
+  const text = "Call the pharmacy about the opening hours of store 101.";
+  const requests: unknown[] = [];
+  await page.route("**/api/chat", route => route.request().postDataJSON().op === "ask"
+    ? route.fulfill({ json: { text, meta: {} } }) : route.fallback());
+  await page.route("**/api/ai-keys", route => {
+    requests.push(route.request().postDataJSON());
+    return route.abort();
+  });
+  await page.locator(composer).fill("What is next?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Read aloud", exact: true }).click();
+  const fallback = page.getByRole("button", { name: "Use Tempo this time" });
+  await expect(fallback).toBeVisible();
+  expect(await speech(page)).toEqual([]);
+  await fallback.click();
+  await expect.poll(() => speech(page)).toEqual([text]);
+  expect(requests).toEqual([{ op: "voice", text }]);
+});

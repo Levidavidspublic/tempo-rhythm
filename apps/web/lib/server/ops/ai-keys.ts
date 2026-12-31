@@ -1,7 +1,7 @@
 import { available, jobs, type Job } from "../../ai/answers";
 import { choiceFor, savedEndpoint } from "../../ai/job-provider";
 import { voiceAudio } from "../../ai/answer-voice";
-import { emergencyAnswer } from "../../ai/crisis";
+import { needsDeviceVoice } from "../../ai/crisis";
 import { allowed } from "../first-words";
 // Settings → AI providers (TRD §4.3; docs/specs/tempo-wave/wave3.md, keys): add, list, replace, remove and test the
 // person's own AI keys. The plain key is read once from the request, sealed here, and never sent back.
@@ -161,7 +161,7 @@ export async function aiKeys(u: string, a: Record<string, unknown>, deps: Deps):
     if (a.op === "voice") {
       const words = text(a.text, 40000);
       if (!words) throw new ByokError("bad_input");
-      if (emergencyAnswer(words)) return { tempo: "quick" };
+      if (needsDeviceVoice(words)) return { tempo: "quick" };
       const choice = await choiceFor(db, u, "voice");
       if (!choice || choice.provider === "tempo") return { tempo: choice?.model ?? "quick" };
       if (!await allowed(u)) return { reason: "first_words" };

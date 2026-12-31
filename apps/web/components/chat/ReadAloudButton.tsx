@@ -4,7 +4,7 @@
 // "Read answers aloud" (Settings) reads each new chat answer by itself. The setting is kept on
 // this device only. Check the account on the server before asking the browser to speak.
 import { callKeys, why } from "../flow/AiKeys";
-import { emergencyAnswer } from "../../lib/ai/crisis";
+import { needsDeviceVoice } from "../../lib/ai/crisis";
 import { NoticeOwner, useVoiceCheck } from "../../lib/first-words-client";
 import { Button } from "@/components/ui/button";
 import { useCallback, useContext, useEffect, useId, useSyncExternalStore } from "react";
@@ -111,7 +111,8 @@ export function speak(
   text: string,
   appLang: SpeechLang,
   api: SpeechApi | null = speechApi(),
-  deep = false
+  deep = false,
+  localOnly = false
 ): boolean {
   if (!api) return false;
   api.synth.cancel();
@@ -124,7 +125,10 @@ export function speak(
   const utterance = new api.Utterance(clean);
   if (deep) utterance.rate = 0.85;
   utterance.lang = BCP47[lang];
-  const voice = pickVoice(api.synth.getVoices?.() ?? [], lang);
+  const voices = api.synth.getVoices?.() ?? [];
+  const candidates = localOnly ? voices.filter(v => v.localService) : voices;
+  const voice = pickVoice(candidates, lang) ?? (localOnly ? candidates[0] : null);
+  if (localOnly && voices.length && !voice) return false;
   if (voice) utterance.voice = voice;
   const mine = ++token;
   const done = () => {
@@ -153,11 +157,12 @@ export async function playAnswer(id: string, text: string, lang: SpeechLang, onc
   const mine = token;
   setPlaying(id);
   try {
-    const out = once || emergencyAnswer(text, true) ? { tempo: "quick" } : await callKeys("voice", { text });
+    const localOnly = needsDeviceVoice(text);
+    const out = once || localOnly ? { tempo: "quick" } : await callKeys("voice", { text });
     if (mine !== token) return;
     if (out.tempo) {
       const deep = out.tempo === "deep";
-      if (!speak(id, text, lang, speechApi(), deep)) throw new Error();
+      if (!speak(id, text, lang, speechApi(), deep, localOnly)) throw new Error();
       reportVoice({ id, label: deep ? "Tempo · Deep" : "Tempo · Quick" });
     } else if (typeof out.audio === "string") {
       const clip = new Audio("data:audio/wav;base64," + out.audio);
