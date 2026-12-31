@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The same question from two database connections at the same moment. Always starts a private, socket-only cluster.
+# The same question, and the last cents of one key, from two database connections at the same moment. Always starts a private, socket-only cluster.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export LC_ALL=C PGUSER=postgres PGDATABASE=postgres
@@ -27,4 +27,20 @@ for _ in {1..20}; do
   [[ $(sql -c "select public.chat_thread('$u','release',jsonb_build_object('turn','$turn','claim',claim))->>'released' from public.chat_requests where request_key='$turn'") == true ]]
 done
 [[ $(sql -c "select count(*) from public.messages where coach_turn='$turn'") == 1 ]]
-echo "Passed two connections, 20 rounds"
+echo "Passed one question on two connections, 20 rounds"
+key=$(sql -c "insert into public.account_preferences(user_id,tier) values('$u',50);
+  insert into public.ai_keys(user_id,provider,label,base_url,model_list,secret_ciphertext,secret_hint)
+    values('$u','google','Sample','https://example.invalid','[]','invented-ciphertext','end1') returning id")
+sql -c "insert into public.account_profiles(user_id,id,name,word,colour,daily,monthly,paused,empty,version)
+  values('$u','$key','Work','Tree','Pine',10,100,false,'ask',1)"
+hold() {
+  sql -c "select public.ai_budget('reserve_own',jsonb_build_object('user_id','$u','provider','google','model','practice',
+    'key',jsonb_build_object('id','$key','version',1,'usd',0.06)))->>'ok'"
+}
+for _ in {1..20}; do
+  for i in 1 2; do hold >"$PGHOST/$i" & done
+  wait
+  [[ $(sort "$PGHOST/1" "$PGHOST/2" | tr '\n' ' ') == 'false true ' ]] || { echo "Two calls took the last cents, or none did"; exit 1; }
+  sql -c "update public.ai_usage set own_state='released' where key_id='$key'"
+done
+echo "Passed one limit on two connections, 20 rounds"
