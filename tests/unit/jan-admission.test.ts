@@ -93,8 +93,6 @@ test("every admission has an exact switch, method, path and audience", async () 
             process.env[flag] = "1";
             expect(await probe(url, verb, person, headers), label).toEqual(off);
             delete process.env[flag];
-          } else if (row.access === "machine" || path === "/api/mcp" || path === "/api/agent-link/owner") {
-            // These paths already had a beta policy. Off must keep that policy.
           } else {
             expect(off, label).toEqual(await probe(unknown, verb, person, headers));
           }
@@ -102,7 +100,7 @@ test("every admission has an exact switch, method, path and audience", async () 
       }
       for (const value of ["0", "true", "01", " 1", "1 "]) {
         process.env[flag] = value;
-        if (!row.shared && row.access !== "machine" && path !== "/api/mcp" && path !== "/api/agent-link/owner")
+        if (!row.shared)
           expect((await probe(url, method, "owner", headers)).status, label).toBe(404);
       }
       process.env[flag] = "1";
@@ -134,18 +132,19 @@ test("every admission has an exact switch, method, path and audience", async () 
           expect(result.location, label).toBe("/rooms?life=1");
         } else {
           expect(result.next, label).toBe("1");
+          // A person comes with a session. A token opens nothing beside it.
+          if (access === "personal")
+            expect((await probe(url, method, person, { ...headers, authorization: "Bearer example" })).status, label).toBe(404);
         }
       }
       for (const verb of methods) {
         if (admissions.some(other => other.path === path && other.method === verb)) continue;
-        if (row.access === "machine" || path === "/api/mcp" || path === "/api/agent-link/owner") continue;
         expect((await probe(url, verb, "owner", headers)).status, label).toBe(404);
       }
       const slash = path.lastIndexOf("/");
       for (const bad of [path + "/", path + "x", path + "/x", path + "%2Fx",
         path.slice(0, slash) + "/" + path.slice(slash),
         path.slice(0, slash) + "/%2f" + path.slice(slash + 1)]) {
-        if (row.access === "machine" || path === "/api/mcp" || path === "/api/agent-link/owner") continue;
         expect((await probe(bad + query, method, "owner", headers)).status, label).toBe(404);
       }
       for (const name of ["next-action", "x-nextjs-data"]) {
