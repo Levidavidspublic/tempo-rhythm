@@ -121,7 +121,10 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
     const field = editor.getByLabel("Artifact type");
     const layout = page.locator(".dash-layout");
     async function focused(target: Locator) {
-      expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+      // Check uniqueness and focus in the same browser turn after each key.
+      expect(await target.evaluateAll((matches) =>
+        matches.length === 1 && matches[0] === document.activeElement
+      )).toBe(true);
     }
     async function tabTo(target: Locator) {
       await page.keyboard.press("Tab");
