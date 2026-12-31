@@ -2,7 +2,8 @@
 // Run only this area: TEMPO_WALK_AREAS=coach bun scripts/tempo-walk.ts
 import { reviewCases, reviewResponse } from "../../tests/unit/coach-review-cases";
 import assert from "node:assert/strict";
-import { chromium, expect, type Page } from "@playwright/test";
+import { launchChrome } from "../../tests/unit/launch-chrome";
+import { expect, type Page } from "@playwright/test";
 import { namesMedicine } from "../../apps/web/lib/ai/dose";
 import { DOSE_RULE, LINES, MORE, onceMore } from "../../apps/web/lib/ai/dose-lines";
 import { fold } from "../../apps/web/lib/ai/retired-guard";
@@ -111,7 +112,7 @@ async function scripted(w: AreaWalk, message: object) {
 
 async function quickPhones({ signedInTab, beta, width }: AreaWalk) {
 	if (width !== 390) return;
-	const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
+	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
 		const page = await browser.newPage({ hasTouch: true, ignoreHTTPSErrors: true });
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
@@ -238,7 +239,7 @@ async function phoneTargets({ signedInTab, beta, width, rows, user }: AreaWalk) 
 	const [task] = await rows`insert into tasks(user_id,title,status,priority,created_at,updated_at)
 		values(${user.id},'Read the outline','todo','medium',1,1) returning id`;
 	// The default headless browser hides scrollbars and gives the panel extra width.
-	const browser = await chromium.launch({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
+	const browser = await launchChrome({ executablePath: Bun.which("chromium") ?? undefined, ignoreDefaultArgs: ["--hide-scrollbars"] });
 	try {
 		const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, ignoreHTTPSErrors: true });
 		await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname)
