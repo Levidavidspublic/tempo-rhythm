@@ -1,4 +1,3 @@
-import { request as http } from "node:http";
 import { request as https } from "node:https";
 import { Readable } from "node:stream";
 import { z } from "zod";
@@ -28,22 +27,23 @@ const message = z.object({ message: z.object({
   role: z.literal("ROLE_AGENT"), messageId: z.string().min(1), parts: z.array(textPart).min(1),
 }) });
 
-type Local = { origin: string; timeout?: number };
+// Only the local walk supplies a loopback transport. The application ships HTTPS only.
+export type Local = { origin: string; timeout: number; request: typeof import("node:http").request };
 export async function target(address: string, local?: Local, resolve?: Resolver) {
   const url = new URL(address);
-  if (process.env.NODE_ENV === "test" && local && url.origin === local.origin &&
+  if (local && url.origin === local.origin &&
       url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port &&
-      !url.username && !url.password && !url.search && !url.hash) return { url, ip: url.hostname };
+      !url.username && !url.password && !url.search && !url.hash) return { url, ip: url.hostname, send: local.request };
   checkBaseUrl(address);
   if (url.port || /[\s\\]/.test(address)) throw Error("address");
   const ip = await checkAddress(address, resolve);
   if (!ip) throw Error("address");
-  return { url, ip };
+  return { url, ip, send: https };
 }
 
 // Connect to the checked address while keeping the original TLS name. Unlike
 // model requests, MCP also needs the session id from the initialize response.
-function transport({ ip, url }: Awaited<ReturnType<typeof target>>, signal: AbortSignal,
+function transport({ ip, url, send }: Awaited<ReturnType<typeof target>>, signal: AbortSignal,
   active: () => Promise<boolean>): FetchLike {
   return async (_, init) => {
     const body = String(init?.body);
@@ -56,7 +56,6 @@ function transport({ ip, url }: Awaited<ReturnType<typeof target>>, signal: Abor
     }
     if (!await active() || signal.aborted) throw Error("stopped");
     return new Promise<Response>((resolve, reject) => {
-      const send = url.protocol === "https:" ? https : http;
       const req = send({
         host: ip, port: url.port || 443, servername: url.hostname.replace(/\.+$/, ""),
         method: "POST", path: url.pathname, headers: Object.fromEntries(headers),
@@ -73,7 +72,7 @@ function transport({ ip, url }: Awaited<ReturnType<typeof target>>, signal: Abor
         if (typeof session === "string") out.set("mcp-session-id", session);
         const empty = status === 204 || status === 205;
         if (empty) res.destroy();
-        resolve(new Response(empty ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>, { status, headers: out }));
+        resolve(new Response(empty ? null : Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>, { status, headers: out }));
       });
       req.on("error", reject);
       req.end(body);
@@ -107,7 +106,7 @@ export async function bridge(u: string, input: Input, db: Rpc, local?: Local): P
     if (row.protocol !== (a.op === "ask" ? "a2a" : "mcp")) return invalid;
     const address = row.address;
     const pinned = await target(address, local);
-    const limit = process.env.NODE_ENV === "test" && local?.timeout || 6000;
+    const limit = local?.timeout ?? 6000;
     const signal = AbortSignal.timeout(limit);
     const send = transport(pinned, signal, async () => (await lookup()).address === address);
     if (a.op === "ask") {

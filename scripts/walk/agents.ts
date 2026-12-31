@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
@@ -96,6 +97,7 @@ async function walk() {
   let db = connect();
   await install(db);
   const { service, visits, problems } = outside();
+  const loopback = request;
   const rpc: Rpc = async (name, { u, h, op, a }) => {
     assert(["part_ways","agent_link","ways_link","ways_remote"].includes(name));
     const args = [u, ...(["agent_link", "ways_link"].includes(name) ? [h] : []), op, JSON.stringify(a)];
@@ -113,7 +115,7 @@ async function walk() {
       if (path === "/api/ways") {
         const request = req as Parameters<typeof handle>[0];
         if (process.env.NEXT_PUBLIC_TEMPO_PART_WAYS !== "1") return POST(request);
-        return handle(request, { db: rpc, local: { origin: service.url.origin, timeout: 450 },
+        return handle(request, { db: rpc, local: { origin: service.url.origin, timeout: 450, request: loopback },
           read: async () => user ? { user: { id: user, email: "owner@example.invalid", emailVerified: true },
             gate: { user_id: user, approval_status: "approved", is_active: true, deleted_at: null } } : null });
       }

@@ -49,7 +49,7 @@ export async function change(u: string, input: Input, db: Rpc, env = process.env
 export async function handle(request: NextRequest, services?: {
   db: Rpc;
   read: typeof import("../../../access/session").readBetaIdentity;
-  local?: { origin: string; timeout?: number };
+  local?: import("../../../parts/ways/agentBridge").Local;
 }) {
   const { reply, rpc } = await import("../connect");
   const { sameOriginSignOut } = await import("../../../surface");
