@@ -1680,6 +1680,7 @@ steps.push({
 			await day.getByText("Copy draft").click();
 			await expect(day.getByText(/Copied|Text selected/)).toBeVisible();
 			await day.getByText("Save as a new page").click();
+			await expect(tab.getByLabel("Your draft", { exact: true })).toHaveCount(1);
 			await expect(tab.getByLabel("Your draft", { exact: true })).toHaveValue(/Page pencil/);
 			await room();
 			await expect(tab.getByLabel("Unsaved words")).toHaveValue(/Page pencil/);
