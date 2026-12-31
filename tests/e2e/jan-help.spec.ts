@@ -520,6 +520,19 @@ for (const colorScheme of ["light", "dark"] as const)
         }, text);
         await page.locator("#second").focus();
         await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+        // Left behind, words nobody closed keep the numbers, with a Close of their own in the same row.
+        const layer = page.locator("[data-writing-contacts]");
+        await page.locator("#second").evaluate((el: HTMLElement) => el.blur());
+        await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+        const close = layer.getByRole("button", { name: "Close", exact: true });
+        await expect(close).toBeVisible();
+        expect(await layer.evaluate(bar => {
+          const middle = (el: Element) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+          const all = Array.from(bar.querySelectorAll("a, button")).map(middle);
+          return Math.max(...all) - Math.min(...all);
+        })).toBeLessThan(20);
+        await close.click();
+        await expect.poll(() => numbersInSight(page)).toEqual([0, 0]);
       });
   });
 
