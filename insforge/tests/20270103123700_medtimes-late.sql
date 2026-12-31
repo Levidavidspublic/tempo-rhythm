@@ -19,7 +19,7 @@ begin
     insert into public.outreach_settings(user_id,timezone,browser_on,quiet_from,quiet_to,created_at,updated_at)
       values(u,'UTC',true,(now() at time zone 'UTC')::time+interval '2 hours',
         (now() at time zone 'UTC')::time+interval '3 hours',1,1);
-    insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(u,'https://late.invalid','{}',1);
+    insert into public.push_subscriptions(user_id,endpoint,keys,created_at) values(u,'https://late.invalid/'||u,'{}',1);
     insert into public.medtimes(user_id,label,zone,at_time,starts,background) values
       (u,'Private','UTC',due,now()-interval '3 days',true),
       (u,'Page only','UTC',due,now()-interval '3 days',false);
