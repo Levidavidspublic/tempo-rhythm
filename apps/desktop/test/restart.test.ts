@@ -118,3 +118,20 @@ test("waiting history at the upper limit evicts the oldest gone occurrence first
   expect(kept[0]).toEqual(old);
   expect(kept[1]).toEqual(gone[1]);
 });
+
+test("uncertain delivery keeps the remaining pause across restart and spends one retry", async () => {
+  const { reminderHistory, reminderKey } = await import("../core/store");
+  const dir = mkdtempSync(join(tmpdir(), "tempo-pacing-"));
+  let now = Date.now();
+  const open = () => reminderHistory(dir, () => now);
+  const key = reminderKey("server", "person", "one", 12);
+  const first = open();
+  first.hold(key, now + 600000);
+  now += 30000;
+  const second = open();
+  expect(second.retryAt(key)).toBe(now + 570000);
+  expect(second.has(key)).toBe(false);
+  now += 570000;
+  second("server", "person", "one", 12);
+  expect(open().has(key)).toBe(true);
+});

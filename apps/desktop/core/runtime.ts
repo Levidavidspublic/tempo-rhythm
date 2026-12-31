@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -35,6 +36,13 @@ import {
   pathFromTempoLink,
 } from "./urls";
 
+export type DesktopNotice = Pick<EventEmitter, "once"> & Pick<Notification, "show" | "close">;
+export interface NoticeService {
+  create(options: Electron.NotificationConstructorOptions, available: () => void): DesktopNotice;
+  cannotReplace: boolean;
+  stop(): void;
+}
+
 const taskUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let started = false;
@@ -59,7 +67,7 @@ function fromBrowserWindow(window: BrowserWindow): ShellWindow {
     }) as ShellWindow["on"],
   };
 }
-export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, allowChange = false): Promise<void> {
+export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, allowChange = false, service?: NoticeService): Promise<void> {
   if (started) return;
   started = true;
   protocol.registerSchemesAsPrivileged([
@@ -465,14 +473,15 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     capture.show();
     capture.focus();
   }
-  const notifications = new Map<string, { notice: Notification; retryAt: number; inbox: boolean }>();
-  function dismiss(notice: Notification) {
+  const notifications = new Map<string, { notice: DesktopNotice; retryAt: number; inbox: boolean; cancel(): void }>();
+  function dismiss(notice: DesktopNotice) {
     try { notice.close(); } catch { /* The native service may already be gone. */ }
   }
   // The OS can dismiss a notice during the question. Keep a separate strong
   // reference until the asynchronous click handler finishes.
-  let openingNotice: Notification | undefined;
+  let openingNotice: DesktopNotice | undefined;
   function clearNotifications() {
+    flight?.uncertain();
     accountVersion++;
     for (const { notice } of notifications.values()) dismiss(notice);
     notifications.clear();
@@ -522,6 +531,26 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   }
   const recordReminder = reminderHistory(dir);
   const shownNotes = new Set<string>();
+  // Only one native request may be outstanding, across all inbox rows.
+  const cooldown = 10 * 60_000;
+  const waits = [30_000, 120_000, cooldown, 30 * 60_000];
+  let refusals = 0;
+  let refusedUntil = 0;
+  let quietUntil = recordReminder.pauseUntil();
+  let quietFor: string | undefined;
+  let flight: { started: number; uncertain: () => void } | undefined;
+  function refused() {
+    refusedUntil = Date.now() + waits[Math.min(refusals++, waits.length - 1)]!;
+  }
+  function available() {
+    refusedUntil = refusals = 0;
+    if (!quitting) tellAway();
+  }
+  function stopNotices() {
+    flight?.uncertain();
+    service?.stop();
+  }
+  app.on("will-quit", stopNotices);
   ipcMain.handle("tempo:waiting", (event, items, version) => {
     const server = origin();
     const person = notes.confirmedUser();
@@ -532,7 +561,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     // A silent attempt may never emit close either. Retire it once the
     // inbox no longer lists it, without withdrawing unrelated notices.
     for (const [key, attempt] of notifications) {
-      if (attempt.inbox && !waiting.has(key) && performance.now() >= attempt.retryAt) {
+      if (attempt.inbox && !waiting.has(key) && attempt.retryAt && Date.now() >= attempt.retryAt) {
         notifications.delete(key);
         dismiss(attempt.notice);
       }
@@ -551,66 +580,124 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     const key = scoped ? reminderKey(server, person, id, due) :
       createHash("sha256").update(JSON.stringify(id ? [id, due] : [title, body])).digest("hex");
     const shown = () => scoped ? recordReminder.has(key) : shownNotes.has(key);
-    if (shown()) return false;
+    const now = Date.now();
+    if (flight && now - flight.started >= 3000) flight.uncertain();
+    if (flight || now < quietUntil || now < refusedUntil || shown()) return false;
     const prior = notifications.get(key);
+    const retry = recordReminder.retryAt(key) ?? prior?.retryAt;
+    if (retry && now < retry) return false;
     if (prior) {
-      // A timeout allows the next look to retry. Keep listening until then:
-      // Electron's close() detaches the native callback, including a late show.
-      if (performance.now() < prior.retryAt) return false;
-      dismiss(prior.notice);
+      try { prior.notice.close(); } catch { return false; }
       if (shown()) return false;
     }
-    let notification: Notification;
+    let notification: DesktopNotice;
     try {
-      if (!Notification.isSupported()) return false;
-      notification = new Notification({
+      const options: Electron.NotificationConstructorOptions = {
         id: key.slice(0, 16),
         title: title.slice(0, 120),
         body: body.slice(0, 500),
         actions: [{ type: "button", text: action === "Do now" ? "Do now" : "Open task" }],
-      });
+      };
+      if (service) notification = service.create(options, available);
+      else if (Notification.isSupported()) notification = new Notification(options);
+      else { refused(); return false; }
     } catch {
+      refused();
       return false;
     }
     const issuedTo = accountVersion;
-    const attempt = { notice: notification, retryAt: performance.now() + 3000, inbox: version !== undefined };
+    let cancelled = false;
+    const attempt = { notice: notification, retryAt: 0, inbox: version !== undefined,
+      cancel() { cancelled = true; finish(); dismiss(notification); },
+    };
     notifications.set(key, attempt);
     const release = () => {
       if (notifications.get(key) === attempt) notifications.delete(key);
     };
-    let displayed = false;
-    function failed() {
-      // Windows can report a toast failure after accepting Show().
-      if (displayed && (!notifications.has(key) || notifications.get(key) === attempt)) {
-        if (scoped) recordReminder.forget(key);
-        else shownNotes.delete(key);
-      }
-      release();
-    }
-    notification.once("close", release);
-    notification.once("failed", failed);
-    notification.once("show", () => {
-      const current = notifications.get(key);
-      if (shown()) {
-        release();
-        dismiss(notification);
-        return;
-      }
-      displayed = true;
-      if (scoped) recordReminder(server, person, id, due);
+    function remember() {
+      attempt.retryAt = Infinity;
+      if (scoped) recordReminder(server!, person!, id, due);
       else if (issuedTo === accountVersion) {
         shownNotes.add(key);
         if (shownNotes.size > 1024) shownNotes.delete(shownNotes.values().next().value!);
       }
+    }
+    let displayed = false;
+    const request = { started: Infinity, uncertain };
+    flight = request;
+    let timer: NodeJS.Timeout;
+    function sending() {
+      request.started = Date.now();
+      timer = setTimeout(uncertain, 3000);
+      timer.unref();
+    }
+    if (service) notification.once("sending", sending);
+    else sending();
+    function finish() {
+      clearTimeout(timer);
+      if (flight === request) flight = undefined;
+    }
+    function uncertain() {
+      if (cancelled || (attempt.retryAt && !displayed)) return;
+      // A probe sends no words. Keep the pending helper request in the
+      // map until account cleanup has withdrawn it from the child as well.
+      if (!Number.isFinite(request.started)) {
+        finish();
+        return;
+      }
+      finish();
+      displayed = false;
+      quietFor = key;
+      quietUntil = request.started + cooldown;
+      // An unanswered Linux Notify call gives us no ID to withdraw. Never
+      // create another copy if the platform cannot safely replace the first.
+      if (retry || service?.cannotReplace) remember();
+      else {
+        attempt.retryAt = quietUntil;
+        if (scoped) recordReminder.hold(key, quietUntil);
+        else shownNotes.delete(key);
+      }
+    }
+    function rejected() {
+      if (displayed || (retry && Number.isFinite(request.started))) return uncertain();
+      cancelled = true;
+      finish();
+      release();
+      if (quietFor === key) quietUntil = 0;
+      if (scoped && !retry && attempt.retryAt) recordReminder.forget(key);
+      refused();
+    }
+    notification.once("refused", rejected);
+    notification.once("failed", (_event, error) => {
+      // Electron 45 supplies HRESULTs for denied, disabled and unavailable toasts.
+      const denied = typeof error === "string" &&
+        /HRESULT: -(214342014[023]|2143420155|214341989[67])\)|notifications? (?:are )?not allowed/i.test(error);
+      if (!displayed && denied) rejected();
+      else uncertain();
+    });
+    notification.once("close", () => {
+      if (!displayed) uncertain();
+      if (displayed || scoped) release();
+    });
+    notification.once("show", () => {
+      finish();
+      const current = notifications.get(key);
+      if (cancelled || (current && current !== attempt && shown())) {
+        dismiss(notification);
+        return;
+      }
+      if (quietFor === key || Date.now() >= quietUntil) quietUntil = 0;
+      refusals = refusedUntil = 0;
+      displayed = true;
+      remember();
       if (current && current !== attempt) {
         notifications.delete(key);
-        dismiss(current.notice);
+        current.cancel();
       }
       if (issuedTo !== accountVersion) {
         dismiss(notification);
         return;
       }
-      attempt.retryAt = Infinity;
       notifications.set(key, attempt);
     });
     const task = action === "Open task" && typeof targetId === "string" && taskUuid.test(targetId)
@@ -649,7 +736,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       notification.show();
       return true;
     } catch {
-      failed();
+      rejected();
       return false;
     }
   });
@@ -895,6 +982,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   function finishQuit() {
     if (mainFrozen || captureFrozen || (watching && checked)) {
       persist();
+      stopNotices();
       app.exit(0);
       return;
     }

@@ -574,6 +574,7 @@ for (const fault of ["failed event", "exception", "close without show", "service
     await settle();
     const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
     main.focused = false;
+    const clock = noticeClock();
     const tries: NativeNotice[] = [];
     const due = Date.now() - 5000;
     const look = () => handlers.get("tempo:notify")(event, "Task reminder", "Read", fault, "Open task", firstId, due);
@@ -597,10 +598,15 @@ for (const fault of ["failed event", "exception", "close without show", "service
       }
       expect(historyFromRestart(fault, due)).toBe(true);
       if (fault === "two looks at once" || fault === "service away then restart") tries[0]!.emit("show");
-      else expect(look()).toBe(true);
+      else {
+        expect(look()).toBe(false);
+        clock.advance(10 * minute);
+        expect(look()).toBe(true);
+      }
       expect(look()).toBe(false);
       expect(historyFromRestart(fault, due)).toBe(false);
     } finally {
+      clock.restore();
       main.focused = true;
       delivery = undefined;
     }
@@ -613,6 +619,7 @@ test("notification delivery / service away then back, late show before and after
   await settle();
   const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
   const due = Date.now() - 5000;
+  const clock = noticeClock();
   const tries: NativeNotice[] = [];
   const closed = new Set<NativeNotice>();
   delivery = notice => {
@@ -625,8 +632,9 @@ test("notification delivery / service away then back, late show before and after
     for (const id of ["silent", "late", "race"]) {
       expect(look(id)).toBe(true);
       expect(look(id)).toBe(false);
+      clock.advance(10 * minute);
     }
-    await new Promise(resolve => setTimeout(resolve, 3200));
+    expect(closed.size).toBe(0);
     expect(tries).toHaveLength(3);
     expect(look("silent")).toBe(true);
     expect(closed.has(tries[0]!)).toBe(true);
@@ -641,10 +649,156 @@ test("notification delivery / service away then back, late show before and after
     for (const id of ["silent", "late", "race"]) expect(historyFromRestart(id, due)).toBe(false);
     expect(tries).toHaveLength(5);
   } finally {
+    clock.restore();
     main.focused = true;
     delivery = undefined;
   }
 });
+
+const minute = 60_000;
+function noticeClock() {
+  const real = Date.now;
+  let now = real();
+  Date.now = () => now;
+  return {
+    advance(ms: number) { now += ms; },
+    restore() { Date.now = real; },
+  };
+}
+
+async function serviceScenario(name: string, run: (s: {
+  advance: (ms: number) => void;
+  look: (index?: number) => boolean;
+  calls: NativeNotice[];
+  copies: Set<NativeNotice>;
+  peak: () => number;
+}) => void | Promise<void>) {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const calls: NativeNotice[] = [];
+  const copies = new Set<NativeNotice>();
+  const clock = noticeClock();
+  const due = Date.now() - 5000;
+  let peak = 0;
+  main.focused = false;
+  delivery = notice => {
+    calls.push(notice);
+    copies.add(notice);
+    peak = Math.max(peak, copies.size);
+    notice.on("close", () => copies.delete(notice));
+  };
+  const look = (index = 0) => handlers.get("tempo:notify")(event, "Task reminder", "Read",
+    `${name}-${index}`, "Open task", firstId, due);
+  try {
+    await run({ advance: clock.advance, look, calls, copies, peak: () => peak });
+  } finally {
+    // End outstanding attempts before restoring wall time for the next case.
+    for (const call of calls) call.emit("show");
+    clock.advance(31 * minute);
+    delivery = undefined;
+    main.focused = true;
+    clock.restore();
+  }
+}
+
+for (const count of [1, 2, 20]) {
+  test(`notice pacing / silent service with ${count} reminders`, () =>
+    serviceScenario(`silent-${count}`, ({ advance, look, calls, peak, copies }) => {
+      const poll = () => { for (let i = 0; i < count; i++) look(i); };
+      poll();
+      expect(calls).toHaveLength(1);
+      for (let i = 0; i < 39; i++) { advance(15000); poll(); }
+      expect(calls).toHaveLength(1);
+      advance(15000);
+      poll();
+      expect(calls).toHaveLength(2);
+      expect(copies.size).toBe(1);
+      expect(peak()).toBe(1);
+      for (let i = 0; i < 100; i++) { advance(minute); look(); }
+      expect(calls).toHaveLength(2);
+    }));
+}
+for (const seconds of [2, 8, 20, 40]) {
+  test(`notice pacing / reply after ${seconds} seconds`, () =>
+    serviceScenario(`delay-${seconds}`, ({ advance, look, calls }) => {
+      expect(look()).toBe(true);
+      advance(seconds * 1000);
+      for (let i = 0; i < 20; i++) expect(look(i)).toBe(false);
+      expect(calls).toHaveLength(1);
+      calls[0]!.emit("show");
+      expect(look()).toBe(false);
+      expect(look(1)).toBe(true);
+      expect(calls).toHaveLength(2);
+    }));
+}
+test("notice pacing / error after display has only one replacement", () =>
+  serviceScenario("post-error", ({ advance, look, calls, peak }) => {
+    look();
+    calls[0]!.emit("show");
+    calls[0]!.emit("failed", {}, "Unconfirmed");
+    advance(10 * minute - 1);
+    expect(look()).toBe(false);
+    advance(1);
+    expect(look()).toBe(true);
+    calls[1]!.emit("failed", {}, "Unconfirmed");
+    for (let i = 0; i < 100; i++) { advance(minute); look(); }
+    expect(calls).toHaveLength(2);
+    expect(peak()).toBe(1);
+  }));
+
+test("notice pacing / a refusal on the replacement cannot grant a third try", () =>
+  serviceScenario("last-try", ({ advance, look, calls }) => {
+    expect(look()).toBe(true);
+    advance(10 * minute);
+    expect(look()).toBe(true);
+    calls[1]!.emit("refused");
+    advance(31 * minute);
+    expect(look()).toBe(false);
+    expect(calls).toHaveLength(2);
+  }));
+
+for (const reason of ["service away", "switched off"]) {
+  test(`notice pacing / ${reason} and back`, () =>
+    serviceScenario(reason, ({ advance, look, calls, copies }) => {
+      for (const delay of [30000, 2 * minute, 10 * minute, 30 * minute, 30 * minute]) {
+        const before = calls.length;
+        expect(look()).toBe(true);
+        copies.clear();
+        if (reason === "switched off") calls.at(-1)!.emit("failed", {}, "Settings prevent delivery (HRESULT: -2143420143)");
+        else calls.at(-1)!.emit("refused");
+        advance(delay - 1);
+        expect(look()).toBe(false);
+        expect(look(1)).toBe(false);
+        expect(calls).toHaveLength(before + 1);
+        advance(1);
+      }
+      expect(look()).toBe(true);
+      calls.at(-1)!.emit("show");
+      expect(look()).toBe(false);
+    }));
+}
+
+test("notice pacing / Quit while a call is open", async () =>
+  serviceScenario("quit-open", async ({ look, calls }) => {
+    expect(look()).toBe(true);
+    expect(look(1)).toBe(false);
+    const main = windows[0]!;
+    const close = mock(noop);
+    main.on("close", close);
+    closeResult = "keep";
+    const start = performance.now();
+    try {
+      actions.quit();
+      await settle();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(calls).toHaveLength(1);
+    } finally {
+      main.off("close", close);
+    }
+  }));
 
 test("only a current inbox list can protect or retire the delivered occurrence", async () => {
   const main = windows[0]!;
@@ -1485,4 +1639,30 @@ test("Stay cancels Quit and the next Quit asks once and closes once", async () =
   await settle();
   expect(questions).toHaveLength(0);
   expect(closes).toBe(1);
+});
+
+test("Linux notice worker does not hold Quit while native show is stalled", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  // A real child reads the pipe and stops responding during a native call.
+  const child = spawn(process.execPath, ["-e", `
+    process.stdin.once("data", () => {
+      console.log("1 sending");
+      setInterval(() => {}, 1000);
+    });
+  `]);
+  const exited = new Promise(resolve => child.once("exit", resolve));
+  const service = linuxNotices(() => child);
+  const notice = service.create({ title: "Practice" }, noop);
+  try {
+    const started = new Promise(resolve => notice.once("sending", resolve));
+    notice.show();
+    await started;
+    const start = performance.now();
+    service.stop();
+    await exited;
+    expect(performance.now() - start).toBeLessThan(2000);
+  } finally {
+    child.kill("SIGKILL");
+  }
 });

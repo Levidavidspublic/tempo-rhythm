@@ -62,12 +62,12 @@ export function reminderKey(server: string, person: string, id: string, dueAt: n
   return createHash("sha256").update(JSON.stringify([server, person, id, dueAt])).digest("hex");
 }
 
-export function reminderHistory(dir: string, clock = Date.now) {
+export function reminderHistory(dir: string, clock = () => Date.now()) {
   const path = join(dir, "reminders.json");
   const limit = 1024;
   const lifetime = 30 * 86400000;
   const hash = /^[a-f0-9]{64}$/;
-  type Entry = { shown: number; waitingFor?: string };
+  type Entry = { shown: number; waitingFor?: string; retryAt?: number };
   const entries = new Map<string, Entry>();
   let listed = new Map<string, string>();
   let unsaved = false;
@@ -81,6 +81,9 @@ export function reminderHistory(dir: string, clock = Date.now) {
         const scope = row[2];
         if (row.length === 2 || (row.length === 3 && typeof scope === "string" && hash.test(scope)))
           entries.set(row[0], { shown: row[1], waitingFor: scope });
+        if (row.length === 4 && (scope === null || (typeof scope === "string" && hash.test(scope))) &&
+            Number.isSafeInteger(row[3]) && row[3] > 0)
+          entries.set(row[0], { shown: row[1], waitingFor: scope ?? undefined, retryAt: row[3] });
       }
     }
   } catch {
@@ -92,8 +95,8 @@ export function reminderHistory(dir: string, clock = Date.now) {
     try {
       // Clean a previous interruption. Exclusive creation never follows a link.
       if (existsSync(tmp)) unlinkSync(tmp);
-      const rows = Array.from(entries, ([key, { shown, waitingFor }]) =>
-        waitingFor ? [key, shown, waitingFor] : [key, shown]);
+      const rows = Array.from(entries, ([key, { shown, waitingFor, retryAt }]) =>
+        retryAt ? [key, shown, waitingFor ?? null, retryAt] : waitingFor ? [key, shown, waitingFor] : [key, shown]);
       writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600, flag: "wx", flush: true });
       renameSync(tmp, path);
       unsaved = false;
@@ -126,9 +129,14 @@ export function reminderHistory(dir: string, clock = Date.now) {
 
   function record(server: string, person: string, id: string, dueAt: number | null) {
     const key = reminderKey(server, person, id, dueAt);
-    const now = clock();
     const previous = entries.get(key);
-    if (previous && (previous.waitingFor || previous.shown > now - lifetime)) return false;
+    if (previous && !previous.retryAt && (previous.waitingFor || previous.shown > clock() - lifetime)) return false;
+    put(key);
+    return true;
+  }
+
+  function put(key: string, retryAt?: number) {
+    const previous = entries.get(key);
     if (!previous && entries.size >= limit) {
       let oldest: string | undefined;
       let gone: string | undefined;
@@ -138,14 +146,16 @@ export function reminderHistory(dir: string, clock = Date.now) {
       }
       entries.delete((gone ?? oldest)!);
     }
-    entries.set(key, { shown: now, waitingFor: listed.get(key) });
+    entries.set(key, { shown: clock(), waitingFor: listed.get(key) ?? previous?.waitingFor, retryAt });
     save();
-    return true;
   }
 
   return Object.assign(record, {
     waiting,
-    has: (key: string) => entries.has(key),
+    has: (key: string) => entries.has(key) && !entries.get(key)?.retryAt,
+    hold: (key: string, until: number) => put(key, until),
+    retryAt: (key: string) => entries.get(key)?.retryAt,
+    pauseUntil: () => Math.max(0, ...Array.from(entries.values(), entry => entry.retryAt ?? 0)),
     forget(key: string) {
       if (entries.delete(key)) save();
     },

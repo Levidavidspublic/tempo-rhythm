@@ -100,6 +100,11 @@ export function editCases(quit: (pending: boolean) => Promise<boolean>) {
 
     const task = '<input value="Read"><textarea>On the train</textarea>';
     const coach = "tempo:coach:live:practice";
+    check("Today after onboarding retains a changed name without a save receipt", true, async ({ screen, field }) => {
+      await screen("/onboarding", '<input name="name" autocomplete="given-name">');
+      await field.fill("Ari");
+      await screen("/today", '<input value="">');
+    });
     check("Settings opens with saved name", false, async ({ screen }) => screen("/settings", '<input value="Ari">'));
     check("task opened", false, async ({ screen }) => screen("/tasks", task));
     check("task opened and closed", false, async ({ screen, pending }) => {
