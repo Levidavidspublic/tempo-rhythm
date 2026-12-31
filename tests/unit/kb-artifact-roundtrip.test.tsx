@@ -223,9 +223,16 @@ test("keyboard saves, reopens and removes every catalog view through the dashboa
       await focused(summary);
       expect(writes).toBe(before);
     }
+    // Install the bundle once. Each navigation still mounts a fresh workspace.
+    await page.addInitScript({
+      content: `if (location.pathname === "/insights") {
+        document.addEventListener("DOMContentLoaded", () => {
+          ${script.stdout.toString()}
+        }, { once: true });
+      }`,
+    });
     async function reopen() {
       await page.goto("https://fixture.invalid/insights");
-      await page.addScriptTag({ content: script.stdout.toString() });
       await button("Previous dashboard").press("Enter");
       await summary.waitFor();
       expect(await layout.locator("h3").allTextContents()).toEqual(
