@@ -418,6 +418,7 @@ export function CoachThread({
               </MessageContent>
             </Message>
           ))}
+          {props.recovery}
           {props.cards}
         </div>
         {props.review}

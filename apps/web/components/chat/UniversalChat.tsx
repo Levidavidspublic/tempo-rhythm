@@ -291,6 +291,8 @@ export type UniversalChatViewProps = {
   /** Shown instead of the composer's Send, for a message that must not go to an AI. */
   help?: ReactNode;
   review?: ReactNode;
+  recovery?: ReactNode;
+  onStop?: () => void;
 };
 
 /** What one answer asks the person to decide. `proposals` is null when the cards could not be made. */
@@ -411,6 +413,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
           </output>
         ) : null}
       </div>
+      {props.recovery}
       {props.cards}
       {props.help}
       {props.review}
@@ -479,14 +482,16 @@ export function UniversalChatView(props: UniversalChatViewProps) {
               onModel={props.onModel}
               onIntensity={props.onIntensity}
             />
-            <button
+            {props.onStop ? (
+              <button type="button" className="tp-btn" onClick={props.onStop}>Stop</button>
+            ) : <button
               className="tp-btn tp-btn--primary tp-btn--sm"
               type="submit"
               style={{ marginInlineStart: "auto" }}
               disabled={busy || !input.trim() || !!props.help}
             >
               {t("uc.send")}
-            </button>
+            </button>}
           </div>
         </div>
         {error && props.ownFailed && <button type="button" onClick={() => props.onSend(true)}>Use Tempo this time</button>}
@@ -547,11 +552,27 @@ export function toTurns(raw: unknown): Turn[] {
   const extras = new Map<string, Record<string, unknown>>();
   if (Array.isArray(raw)) {
     for (const row of raw) {
-      if (row && typeof row === "object" && typeof (row as Record<string, unknown>).id === "string")
-        extras.set(String((row as Record<string, unknown>).id), row as Record<string, unknown>);
+      if (!row || typeof row !== "object" || typeof row.id !== "string") continue;
+      const before = PartAnswer && extras.get(row.id);
+      if (before && row.role === "assistant") {
+        // A replay can carry just the text. Keep the saved details by id.
+        extras.set(row.id, {
+          ...before, ...row,
+          vote: row.vote ?? before.vote,
+          sources: parseChips(row.sources).length ? row.sources : before.sources,
+          receipt: row.receipt ?? before.receipt,
+        });
+      } else extras.set(row.id, row);
     }
   }
-  return parseSavedTurns(raw).map((turn) => {
+  const seen = new Set<string>();
+  const saved = parseSavedTurns(raw);
+  const unique = PartAnswer ? saved.filter(turn => {
+    if (seen.has(turn.id)) return false;
+    seen.add(turn.id);
+    return true;
+  }) : saved;
+  return unique.map((turn) => {
     const extra = turn.role === "assistant" ? extras.get(turn.id) : undefined;
     const sources = parseChips(extra?.sources);
     const key = extra?.key as AnswerMeta["key"];
@@ -621,11 +642,16 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const [local, setLocal] = useState(() => drafts?.read(null)?.body ?? "");
   const input = coach?.text ?? local;
   const setInput = coach?.write ?? setLocal;
+  const latestInput = useRef(input);
+  useLayoutEffect(() => { latestInput.current = input; }, [input]);
   const practice = !!coach?.mock;
   const [announcement, announce] = useState("");
   const [failureCode, setFailureCode] = useState("");
   const [limited, setLimited] = useState(false);
   const [phase, setPhase] = useState("");
+  // A preview never becomes an assistant turn or model history.
+  const previews = useRef(new Map<string | null, string>());
+  const [partial, setPartial] = useState<string>();
   const session = useContext(CoachSession);
   const managed = !!session;
   const pendingTurn = useRef<{ id: string; text: string; chatId: string | null } | null>(drafts?.pending(null) ?? null);
@@ -666,6 +692,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
   const restore = useCallback((id: string | null) => {
     if (!drafts || id === chatId) return;
     pendingTurn.current = drafts.pending(id);
+    setPartial(previews.current.get(id));
     setInput(drafts.read(id)?.body ?? "");
     setFailureCode("");
     gate.reset();
@@ -906,14 +933,24 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     const pending = pendingTurn.current;
     const savedIn = (id: unknown) => {
       if (typeof id !== "string" || !id) return;
-      if (pending.chatId === null) drafts?.moveNew();
+      if (drafts && pending.chatId === null) {
+        drafts.moveNew();
+        const preview = previews.current.get(null);
+        if (preview !== undefined) previews.current.set(id, preview);
+        previews.current.delete(null);
+      }
       pending.chatId = id;
       setChatId(id);
     };
     const history = (retry ? turns.slice(0, -1) : turns)
       .slice(-20)
       .map(({ role, content }) => ({ role, content }));
-    if (!retry) setTurns((all) => [...all, { id: newId(), role: "user", content: text }]);
+    const questionId = retry ? previous.id : newId();
+    if (!retry) setTurns((all) => [...all, { id: questionId, role: "user", content: text }]);
+    if (drafts && !retry) {
+      previews.current.delete(chatId);
+      setPartial(undefined);
+    }
     setError(null);
     setBusy(true);
     try {
@@ -938,7 +975,12 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         frame => {
           if (request.current !== controller) return;
           savedIn(frame.chatId);
-          if (frame.preview) setPhase(frame.preview);
+          if (frame.preview) {
+            if (drafts) {
+              previews.current.set(pending.chatId, frame.preview);
+              setPartial(frame.preview);
+            } else setPhase(frame.preview);
+          }
         }
       );
       if (request.current !== controller) return;
@@ -947,17 +989,26 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
         setPhase("");
         pendingTurn.current = null;
         gate.reset();
-        if (!voice) setInput("");
+        previews.current.delete(pending.chatId);
+        setPartial(undefined);
+        if (!voice && (!drafts || latestInput.current === input)) setInput("");
         const sources = parseChips(out.sources);
         const reply = answerWords(out.text, sources);
         const words = medicineWords(reply, text);
         announce(reply);
         const meta = out.meta as AnswerMeta;
         const answerId = PartAnswer && typeof out.answerId === "string" ? out.answerId : newId();
+        const duplicate = PartAnswer && turns.some(turn => turn.id === answerId);
+        if (duplicate) {
+          if (!retry) setTurns(all => all.filter(turn => turn.id !== questionId));
+          session?.completed(true);
+          return words;
+        }
         setTurns((all) => [
           ...all,
           {
             id: answerId,
+            ...(PartAnswer && (out.vote === 1 || out.vote === -1) && { vote: out.vote as 1 | -1 }),
             role: "assistant",
             content: String(out.text),
             calendarLine: out.calendarLine as Turn["calendarLine"],
@@ -1027,6 +1078,20 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     setError(null);
     if (!busy) setPhase("");
   }
+  const lost = turns.at(-1);
+  const recovery = drafts && !helping && lost?.role === "user" ? (
+    <div style={{ overflowWrap: "anywhere" }}>
+      {partial && <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>{partial}</p>}
+      {!busy && <output>Unfinished answer</output>}
+      {!busy && !input && <button type="button" className="tp-btn" style={{ minHeight: 44 }}
+        onClick={() => { if (coach) editDraft(lost.content, true); else setInput(lost.content); }}>
+        Restore question
+      </button>}
+      {!busy && !coach && input.trim() === lost.content && phase && !failureCode &&
+        <button type="button" className="tp-btn" style={{ minHeight: 44 }}
+          onClick={() => void send()}>Try again</button>}
+    </div>
+  ) : null;
   const dictate = coach?.panel === "add" && !practice && !busy && !uploading && !helping && !worried;
   if (coach)
     return (
@@ -1056,6 +1121,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
             )}
           </>,
         }}
+        recovery={recovery}
         review={sorter}
         askVoice={send}
         stopForHelp={stopForHelp}
@@ -1156,6 +1222,8 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
           onUpload={(file) => void upload(file)}
           embedded={embedded}
           cards={cards?.({ opened, made })}
+          recovery={recovery}
+          onStop={drafts && busy && phase ? stop : undefined}
           review={sorter}
           help={helping}
         />
