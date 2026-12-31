@@ -235,17 +235,17 @@ export const steps: AreaStep[] = [
         room(${walk.other.id},'decide',jsonb_build_object('id',id,'decision','approved')) as yes
         from room_approvals where user_id=${user.id} and room_id=${roomId} and payload ? 'briefSuggestion'`;
       expect(theirs).toEqual({ list: { approvals: [] }, yes: { ok: false, approval: null } });
-      // The person's own wording of the question goes in, not the suggested one.
+      // The person's own wording of the duty goes in, not the suggested one.
       await plan.getByRole("button", { name: "Edit", exact: true }).click();
-      await plan.getByLabel("Open questions", { exact: true }).fill("Who tests it on an old phone?");
+      await plan.getByLabel("Who does what", { exact: true }).fill("@conductor: Keeps us calm");
       await fits(walk);
       await pictures(page, "brief-edit");
       await plan.getByRole("button", { name: "Save and accept", exact: true }).click();
       await expect(plan).toHaveCount(0);
       expect(await readBrief()).toEqual({
         decisions: [{ by: "auto", text: "Ship the beta on Friday" }],
-        roles: [{ by: "auto", handle: "conductor", duty: "Keeps the group on track" }],
-        open_questions: [{ by: "user", text: "Who tests it on an old phone?" }],
+        roles: [{ by: "user", handle: "conductor", duty: "Keeps us calm" }],
+        open_questions: [{ by: "auto", text: "Who tests it on a phone?" }],
       });
       await button("Approve").scrollIntoViewIfNeeded();
     },
