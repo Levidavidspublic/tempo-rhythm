@@ -5,6 +5,7 @@ const writing = 'textarea, input:not([type]), input:is([type=text],[type=search]
 
 const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, label, [role=button], [role=option], [role=combobox], [role=listbox], [contenteditable=true], [contenteditable=plaintext-only]';
 const helpText = '[role=alert], .coach-contacts, .writing-phones';
+const sentences = '.coach-contacts p, .writing-phones > p, [role=alert] p, p[role=alert]';
 const readingText = 'h1, h2, h3, p, small, output, legend';
 
 // Close belongs to the field somebody wrote in last, and only while its words
@@ -12,11 +13,21 @@ const readingText = 'h1, h2, h3, p, small, output, legend';
 let visited: HTMLElement | undefined;
 let closedFor: { field: HTMLElement; text: string } | undefined;
 export function dismissWriting(warned: readonly (string | undefined)[]) {
-  const text = visited ? words(visited).trim() : "";
-  // A warning can be about a title or several lines. It closes a field only
-  // when that field holds the words itself.
-  const own = !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
-  closedFor = visited && own ? { field: visited, text: words(visited) } : undefined;
+  const holds = (field: HTMLElement) => {
+    const text = words(field).trim();
+    // A warning can be about a title or several lines. It closes a field only
+    // when that field holds the words itself.
+    return !!text && warned.some(w => w && (w.trim() === text || w.split("\n").some(line => line.trim() === text)));
+  };
+  let field = visited?.isConnected && holds(visited) ? visited : undefined;
+  if (!field) {
+    // After a reload the words can stand in a field nobody has visited yet.
+    // With the same words in two fields, nothing tells which one is meant.
+    const draft = warned[0]?.trim();
+    const same = draft ? Array.from(document.querySelectorAll<HTMLElement>(writing)).filter(el => words(el).trim() === draft) : [];
+    if (same.length === 1) field = same[0];
+  }
+  closedFor = field && { field, text: words(field) };
   document.dispatchEvent(new Event("tempo:help-closed"));
 }
 function visit(field: HTMLElement) {
@@ -95,6 +106,16 @@ function freePlace(taken: Box[], view: Box, field: Box, width: number, height: n
   return best;
 }
 
+/** The place that hides the least of the help, and its numbers last of all. */
+function leastHelp(spots: { left: number; top: number }[], help: Box[], phones: Box[], width: number, height: number) {
+  const hidden = (spot: { left: number; top: number }, boxes: Box[]) => boxes.reduce((sum, box) => {
+    const part = cut(box, { ...spot, right: spot.left + width, bottom: spot.top + height });
+    return sum + Math.max(0, part.right - part.left) * Math.max(0, part.bottom - part.top);
+  }, 0);
+  const cost = (spot: { left: number; top: number }) => hidden(spot, phones) * 1e6 + hidden(spot, help);
+  return spots.reduce((best, spot) => cost(spot) < cost(best) ? spot : best);
+}
+
 function scroller(field: HTMLElement) {
   for (let el = field.parentElement; el && el !== document.body; el = el.parentElement)
     if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
@@ -141,6 +162,8 @@ export function WritingContacts() {
     let padded: HTMLElement | undefined;
     // Whether words of danger stood here during this visit to the field.
     let warnedHere = false;
+    // The card and view for which its sentence was already brought into view.
+    let brought: { sentence: Element; view: string } | undefined;
     const release = () => {
       padded?.style.removeProperty("padding-bottom");
       padded = undefined;
@@ -166,11 +189,10 @@ export function WritingContacts() {
       };
       // These links must not count as something that covers the sentence.
       node.style.visibility = "hidden";
-      const available = Array.from(host.querySelectorAll('.coach-contacts p, .writing-phones > p, [role=alert] p, p[role=alert]')).some(p => {
-        const emergency = p.querySelector('a[href="tel:101"]');
-        const support = p.querySelector('a[href="tel:1201"]');
-        return emergency && support && visible(emergency) && visible(support);
-      });
+      const full = Array.from(host.querySelectorAll<HTMLElement>(sentences)).filter(p =>
+        !node.contains(p) && p.querySelector('a[href="tel:101"]') && p.querySelector('a[href="tel:1201"]'));
+      const usable = () => full.some(p => [101, 1201].every(number => visible(p.querySelector(`a[href="tel:${number}"]`)!)));
+      const available = usable();
       node.style.visibility = "";
       // After a warning, stay only while its words stand and nobody closed it.
       let over = false;
@@ -207,16 +229,42 @@ export function WritingContacts() {
         const spots = [part.bottom - height, part.top, view.top].map(y => ({
           left: at, top: Math.max(view.top, Math.min(y, view.bottom - height)),
         }));
-        place = spots.find(spot => !help.some(b => overlap(b, {
+        const onHelp = (spot: { left: number; top: number }) => help.some(b => overlap(b, {
           ...spot, right: spot.left + width, bottom: spot.top + height,
-        }))) ?? spots[0];
+        }));
+        place = spots.find(spot => !onHelp(spot));
+        if (!place) {
+          // The card fills the view. Show its own numbers instead, once for this
+          // view, so that nobody who scrolls on in the card is pulled back.
+          const sentence = full.find(p => p.closest("[data-writing-help]"));
+          const now = [view.top, view.bottom, view.right].join();
+          if (sentence && (brought?.sentence !== sentence || brought.view !== now) && !node.contains(document.activeElement)) {
+            brought = { sentence, view: now };
+            const pane = scroller(sentence);
+            (pane === document.body ? document.scrollingElement ?? pane : pane).scrollTop += sentence.getBoundingClientRect().top - view.top - 4;
+            node.style.visibility = "hidden";
+            const shown = usable();
+            node.style.visibility = "";
+            if (shown) return hide();
+          }
+          const phones = seen(root, '[role=alert] a[href^="tel:"], .coach-contacts a[href^="tel:"]', view, node);
+          const edges = [view.top, view.bottom - height, ...phones.flatMap(b => [b.bottom + 1, b.top - height - 1])]
+            .filter(y => y >= view.top && y + height <= view.bottom);
+          place = leastHelp([...spots, ...edges.flatMap(y => [{ left: at, top: y }, { left: view.left, top: y }, { left: view.right - width, top: y }])],
+            seen(root, helpText, view, node), phones, width, height);
+        }
       }
       node.style.left = place.left + "px";
       node.style.top = place.top + "px";
     };
     const observer = new MutationObserver(fit);
     observer.observe(document.body, { childList: true, subtree: true });
-    const resize = new ResizeObserver(fit);
+    // Placing the links can change what is observed. Do it in the next frame.
+    let frame = 0;
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
     resize.observe(field);
     resize.observe(node);
     fit();
@@ -229,6 +277,7 @@ export function WritingContacts() {
     document.addEventListener("tempo:help-closed", fit);
     return () => {
       clearInterval(timer);
+      cancelAnimationFrame(frame);
       release();
       observer.disconnect();
       resize.disconnect();
@@ -242,7 +291,7 @@ export function WritingContacts() {
   if (!host) return null;
   return createPortal(
     <div ref={bar} popover="manual" data-writing-contacts="" dir="ltr" lang="en"
-      style={{ position: "fixed", inset: "auto", margin: 0, padding: 2, zIndex: 1000,
+      style={{ position: "fixed", inset: "auto", width: "max-content", whiteSpace: "nowrap", margin: 0, padding: 2, zIndex: 1000,
         background: "Canvas", color: "CanvasText", border: "1px solid", borderRadius: 8, pointerEvents: "auto" }}>
       {needed && ["101", "1201"].map((number, i) => <a key={number} href={"tel:" + number}
         aria-label={number + (i ? " emotional support in Israel" : " emergency in Israel")}

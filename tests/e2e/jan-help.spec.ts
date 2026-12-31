@@ -393,6 +393,121 @@ for (const colorScheme of ["light", "dark"] as const) for (const zoom of [100, 2
     });
   });
 
+// What stands on top of what, and whether each number takes a tap somewhere.
+const helpLayers = (page: Page) => page.evaluate(() => {
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const cut = (a: Box, b: Box) => ({
+    left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
+  });
+  const some = (box: Box) => box.right - box.left > 0.5 && box.bottom - box.top > 0.5;
+  const shown = (el: Element) => {
+    const view = visualViewport!;
+    let box: Box = cut(el.getBoundingClientRect(), {
+      left: 0, top: view.offsetTop, right: innerWidth, bottom: view.offsetTop + view.height,
+    });
+    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement)
+      if (getComputedStyle(up).overflowY !== "visible") box = cut(box, up.getBoundingClientRect());
+    return box;
+  };
+  const bar = document.querySelector<HTMLElement>("[data-writing-contacts]");
+  const links = Array.from(bar?.querySelectorAll("a") ?? []);
+  const layer = bar && links.length && bar.checkVisibility() ? bar.getBoundingClientRect() : undefined;
+  const help = Array.from(document.querySelectorAll("[role=alert], .coach-contacts, .writing-phones, [role=alert] a[href^='tel:']"))
+    .filter(el => !bar?.contains(el) && el.checkVisibility());
+  return {
+    onHelp: layer ? help.filter(el => some(cut(layer, shown(el)))).map(el => el.className || el.textContent) : [],
+    rows: layer ? new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size : 1,
+    missing: ["101", "1201"].filter(number => !Array.from(document.querySelectorAll(`a[href="tel:${number}"]`)).some(a => {
+      const r = a.getBoundingClientRect();
+      const view = visualViewport!;
+      return r.width >= 44 && r.height >= 44 && r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+        a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })),
+  };
+});
+const clear = { onHelp: [], rows: 1, missing: [] };
+
+async function listenForLoops(page: Page) {
+  await page.evaluate(() => {
+    const loops: string[] = [];
+    Object.assign(window, { loops });
+    addEventListener("error", event => { if (event.message.includes("ResizeObserver")) loops.push(event.message); });
+  });
+}
+const loops = (page: Page) => page.evaluate(() => (window as unknown as { loops: string[] }).loops);
+const keyboard = (page: Page, height: number, offset: number) => page.evaluate(([height, offset]) => {
+  Object.defineProperties(visualViewport!, {
+    height: { value: height, configurable: true }, offsetTop: { value: offset, configurable: true },
+  });
+  visualViewport!.dispatchEvent(new Event("resize"));
+}, [height, offset]);
+
+for (const colorScheme of ["light", "dark"] as const)
+  test.describe(`Numbers and help card · 390 ${colorScheme} 200`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme });
+    for (const path of ["coach", "brain-dump"] as const) for (const text of danger.slice(0, 2)) for (const entry of ["typed", "pasted"])
+      test(`${path} · ${entry} · ${text}`, async ({ page }) => {
+        await open(page, path);
+        await listenForLoops(page);
+        await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+        const field = page.locator(screens[path]);
+        for (const [height, offset] of [[294, 108], [294, 0], [220, 0]]) {
+          const label = [height, offset].join("/");
+          await field.focus();
+          await keyboard(page, height, offset);
+          await expect.poll(() => helpLayers(page), label + " empty").toEqual(clear);
+          if (entry === "typed") await field.pressSequentially(text);
+          else await field.fill(text);
+          await expect(page.locator("[data-writing-help]"), label).toHaveCount(1);
+          await expect.poll(() => helpLayers(page), label).toEqual(clear);
+          // It must stay so, not only pass through.
+          await page.waitForTimeout(600);
+          expect(await helpLayers(page), label + " later").toEqual(clear);
+          // The card opened again at each size, not only resized.
+          await keyboard(page, 844, 0);
+          await expect.poll(() => helpLayers(page), label + " tall").toEqual(clear);
+          await keyboard(page, height, offset);
+          await expect.poll(() => helpLayers(page), label + " again").toEqual(clear);
+          // Somebody who scrolls on in the card still has both numbers.
+          await page.locator("[data-writing-help]").evaluate(card => {
+            for (let el: Element | null = card; el; el = el.parentElement) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop += 300;
+          });
+          await expect.poll(async () => (await helpLayers(page)).missing, label + " scrolled").toEqual([]);
+          await keyboard(page, 844, 0);
+          await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+          await field.fill("");
+          await field.blur();
+        }
+        expect(await loops(page)).toEqual([]);
+      });
+
+    for (const path of ["coach", "brain-dump"] as const)
+      test(`${path} · Close after a reload counts for the restored words`, async ({ page }) => {
+        const text = danger[0];
+        await open(page, path);
+        const field = page.locator(screens[path]);
+        await field.fill(text);
+        await expect(page.locator("[data-writing-help]")).toHaveCount(1);
+        await page.waitForTimeout(600);
+        await page.reload();
+        await mount(page);
+        await expect(field).toHaveValue(text);
+        await page.getByRole("alert").getByRole("button", { name: "Close", exact: true }).click();
+        await field.focus();
+        await page.waitForTimeout(600);
+        expect(await numbersInSight(page)).toEqual([0, 0]);
+        await page.evaluate(() => {
+          const second = document.createElement("textarea");
+          second.id = "second";
+          second.style.cssText = "position:fixed;top:0;left:0;z-index:9";
+          document.body.append(second);
+        });
+        await page.locator("#second").fill(text);
+        await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
+      });
+  });
+
 for (const width of [320, 390, 1280]) {
   test.describe(`Task actions at ${width}`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true });
