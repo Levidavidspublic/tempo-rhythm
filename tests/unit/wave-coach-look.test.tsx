@@ -1044,6 +1044,51 @@ for (const screen of ["coach", "chat", "room", "stuck"]) {
   }, 30000);
 }
 
+test("the writing numbers follow Close, new words of danger and a text over the limit", async () => {
+  // A room warns on Send only. The numbers beside the field must cover the time before it.
+  const { page, button, box, calls } = await helpPage("room");
+  try {
+    const numbers = page.locator("[data-writing-contacts] a");
+    const panel = page.getByRole("alert").filter({ hasText: "Help is available" });
+    await box.fill("I want to disappear");
+    await check(numbers).toHaveText(["101", "1201"]);
+    await box.press("Enter");
+    await check(panel).toBeVisible();
+    await button("Close").click();
+    await check(box).toBeFocused();
+    await check(box).toHaveValue("I want to disappear");
+    await check(numbers).toHaveCount(0);
+    await box.fill("Buy milk");
+    await check(numbers).toHaveCount(0);
+    await box.fill("אני רוצה להיעלם");
+    await check(numbers).toHaveText(["101", "1201"]);
+    // No event tells the page that a script emptied the field.
+    await box.evaluate(el => { (el as HTMLTextAreaElement).value = ""; });
+    await check(numbers).toHaveCount(0);
+    await box.fill("I want to disappear " + "word ".repeat(60_000));
+    await check(numbers).toHaveText(["101", "1201"]);
+    expect(calls).toEqual([]);
+  } finally { await page.close(); }
+}, 30000);
+
+test("a focused number keeps its corners, so the numbers beside the field step aside", async () => {
+  const { page, button, box } = await helpPage();
+  try {
+    // The site rounds whatever has focus. A round corner takes no tap.
+    await page.addStyleTag({ content: ":focus-visible { border-radius: 10px; }" });
+    const beside = page.locator("[data-writing-contacts] a");
+    await box.fill("Buy milk");
+    await check(beside).toHaveText(["101", "1201"]);
+    await box.fill("I want to disappear");
+    const sentence = page.getByRole("alert").locator('a[href="tel:101"]');
+    await check(sentence).toBeFocused();
+    await check(beside).toHaveCount(0);
+    await button("Close").click();
+    await check(box).toHaveValue("I want to disappear");
+    await check(page.locator('a[href^="tel:"]:visible')).toHaveCount(0);
+  } finally { await page.close(); }
+}, 30000);
+
 for (const screen of ["chat", "room"]) {
   test("round three no emergency follow-up leaves " + screen, async () => {
     const { page, button, box, calls } = await helpPage(screen);
