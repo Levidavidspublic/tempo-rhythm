@@ -9,12 +9,13 @@ export function updates(
   updater: typeof autoUpdater,
   platform: ShellPlatform,
   store: ShellStore,
-  save: () => void
+  save: () => void,
+  ask: (options: Electron.MessageBoxOptions) => Promise<Electron.MessageBoxReturnValue> = options => dialog.showMessageBox(options)
 ) {
   let checking = false;
 
   async function tell(message: string) {
-    await dialog.showMessageBox({ message, buttons: ["OK"] });
+    await ask({ message, buttons: ["OK"] });
   }
   async function manual(asked: boolean) {
     const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
@@ -36,7 +37,7 @@ export function updates(
     if (!asked && store.announcedVersion === version) return;
     store.announcedVersion = version;
     save();
-    const answer = await dialog.showMessageBox({
+    const answer = await ask({
       message: "A new version is here",
       buttons: ["Later", "Open download page"],
       cancelId: 0,
@@ -113,7 +114,7 @@ export function updates(
         }
         store.announcedVersion = version;
         save();
-        const choice = await dialog.showMessageBox({
+        const choice = await ask({
           message: "A new version is ready",
           buttons: ["Later", "Install at next start"],
           cancelId: 0,

@@ -1,6 +1,5 @@
 import {
   desktopCapturer,
-  dialog,
   session,
   type WebContents,
   type DesktopCapturerSource,
@@ -8,7 +7,8 @@ import {
 } from "electron";
 export function permissions(
   main: () => WebContents | undefined,
-  allowed: (url: string) => boolean
+  allowed: (url: string) => boolean,
+  ask: (options: Electron.MessageBoxOptions) => Promise<Electron.MessageBoxReturnValue>
 ) {
   const ses = session.defaultSession;
   function valid(contents: WebContents | null, url: string) {
@@ -30,7 +30,7 @@ export function permissions(
         thumbnailSize: { width: 0, height: 0 },
       });
       if (!sources.length || !current()) return false;
-      const choice = await dialog.showMessageBox({
+      const choice = await ask({
         message: "Choose a screen or window",
         buttons: ["Cancel", ...sources.map((s) => s.name)],
         cancelId: 0,
@@ -38,7 +38,7 @@ export function permissions(
       });
       const video = sources[choice.response - 1];
       if (!video || !current()) return false;
-      const confirm = await dialog.showMessageBox({
+      const confirm = await ask({
         message: "Share this source with Tempo?",
         detail: video.name,
         buttons: ["Cancel", "Share"],
@@ -71,13 +71,12 @@ export function permissions(
     }
     if (permission !== "media" || details.mediaTypes[0] !== "audio") return callback(false);
     const frame = contents.mainFrame;
-    void dialog
-      .showMessageBox({
-        message: "Allow the microphone?",
-        buttons: ["Not now", "Allow"],
-        cancelId: 0,
-        defaultId: 0,
-      })
+    void ask({
+      message: "Allow the microphone?",
+      buttons: ["Not now", "Allow"],
+      cancelId: 0,
+      defaultId: 0,
+    })
       .then(
         (answer) =>
           callback(

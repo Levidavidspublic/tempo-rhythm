@@ -1,5 +1,6 @@
 import { readBuildServer } from "./build-server";
 import { startShell } from "./index";
+import { linuxNotices, runNoticeWorker } from "./notice-worker";
 import type { ShellPlatform } from "./types";
 
 function platformFolder(): "mac" | "win" | "linux" {
@@ -16,4 +17,7 @@ async function loadPlatform(): Promise<ShellPlatform> {
 
 const site = readBuildServer(__dirname);
 if (!site) throw new Error("Missing or invalid desktop site. Rebuild Tempo Flow.");
-void loadPlatform().then((platform) => startShell(platform, site, require("./change-server.json") === true));
+if (!runNoticeWorker()) {
+  void loadPlatform().then(platform => startShell(platform, site, require("./change-server.json") === true,
+    platform.id === "linux" ? linuxNotices() : undefined));
+}

@@ -1,9 +1,9 @@
 import { editCases } from "./edit-cases";
 import { beforeAll, test, expect, mock } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeStore, readStore } from "../core/store";
+import { writeStore, readStore, reminderHistory } from "../core/store";
 import type { ShellActions } from "../core/types";
 
 const server = "http://127.0.0.1:3171";
@@ -16,9 +16,13 @@ const windows: Win[] = [];
 let actions: ShellActions;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 let signedIn = true;
+let person = "one";
+let checkAfterShow: (() => void) | undefined;
 let healthChecks = 0;
 let revision = "build-one";
 let about = "";
+let holdAbout = false;
+let releaseAbout: (() => void) | undefined;
 const answers: number[] = [];
 let display: (input: object, reply: (streams: unknown) => void) => void;
 const sources = [{ name: "Screen A" }, { name: "Window B" }];
@@ -30,7 +34,18 @@ const blockingQuestion = mock(() => 0);
 const questions: ((response: number) => void)[] = [];
 const loads: string[] = [];
 const notesShown: Array<EventEmitter & { show: () => void; close: () => void }> = [];
+const desktop: { front?: Win } = {};
+let lastPrompt: { parent: unknown; visible: boolean } | undefined;
+let matrixExits: number | undefined;
+let promptText = "";
+let pageWrites = 0;
+let storageAvailable = true;
 class Win extends EventEmitter {
+  visible = true;
+  editorVersion = 0;
+  top = false;
+  isAlwaysOnTop = () => this.top;
+  setAlwaysOnTop = (top: boolean) => { this.top = top; };
   popup = (_details: {url: string}) => ({action: "unset"});
   url = "";
   webContents = Object.assign(new EventEmitter(), {
@@ -40,6 +55,10 @@ class Win extends EventEmitter {
     isLoadingMainFrame: () => false,
     setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
     send: (name: string, offline: boolean) => {
+      if (name === "tempo:save-draft" && !this.silent) {
+        handlers.get("tempo:edit")({sender: this.webContents, senderFrame: this.webContents.mainFrame},
+          this.words, this.editorVersion);
+      }
       if (name === "tempo:connection") connection.push(offline);
       if (name === "tempo:check" && !this.silent) {
         handlers.get("tempo:checked")({ sender: this.webContents, senderFrame: this.webContents.mainFrame },
@@ -50,6 +69,7 @@ class Win extends EventEmitter {
   });
   constructor(public options: unknown) {
     super();
+    this.top = !!(options as { alwaysOnTop?: boolean }).alwaysOnTop;
     windows.push(this);
   }
   // Model the Tasks mount: a hash-only change never runs this a second time.
@@ -97,16 +117,17 @@ class Win extends EventEmitter {
   }
   focused = true;
   isFocused = () => this.focused;
-  isVisible = () => true;
+  isVisible = () => this.visible;
   isMinimized() {
     return false;
   }
   shown = 0;
   show = () => {
+    this.visible = true;
     this.shown += 1;
   };
-  focus = noop;
-  hide = noop;
+  focus = () => { desktop.front = this; };
+  hide = () => { this.visible = false; };
   close = noop;
   destroyed = false;
   destroy = () => {
@@ -118,6 +139,7 @@ const handlers = new Map();
 let closeResult: "refuse" | "keep" | "quit" = "refuse";
 let closes = 0;
 const app = Object.assign(new EventEmitter(), {
+  exit() { if (matrixExits !== undefined) matrixExits++; else throw Error("unexpected exit"); },
   quit() {
     const main = windows[0]!;
     let cancelled = false;
@@ -129,7 +151,8 @@ const app = Object.assign(new EventEmitter(), {
     if (cancelled) return;
     if (closeResult === "refuse") main.unload();
     else if (!main.veto || main.unload()) {
-      closes++;
+      if (matrixExits !== undefined) matrixExits++;
+      else closes++;
       main.destroy();
     }
   },
@@ -176,14 +199,18 @@ const ses = {
     cleared = origin;
   },
   clearCache: async () => {},
-  fetch: async (url: string) => {
+  fetch: async (url: string, init?: { body: string }) => {
+    if (url.endsWith("/api/flow/pages")) {
+      pageWrites++;
+      if (matrixExits !== undefined && init) return Response.json({ saved: true, noteId: JSON.parse(init.body).attemptId });
+    }
     if (url.endsWith("/health")) healthChecks++;
     if (!signedIn && url.endsWith("/refresh")) {
       await Promise.resolve();
       completed({ url, method: "POST", statusCode: 401 });
       return Response.json({ user: null }, { status: 401 });
     }
-    return Response.json({ ok: true, revision, user: { id: "one" } }, { status: online ? 200 : 503 });
+    return Response.json({ ok: true, revision, user: { id: person } }, { status: online ? 200 : 503 });
   },
 };
 mock.module("electron", () => ({
@@ -213,9 +240,17 @@ mock.module("electron", () => ({
   dialog: { showMessageBoxSync: blockingQuestion, showMessageBox: async (_parent: unknown, options?: { detail?: string; message?: string; buttons?: string[] }) => {
     if (options?.message?.startsWith("Leave this page?")) {
       expect(options.buttons).toEqual(["Stay", "Leave"]);
+      promptText = options.message + (options.detail ?? "");
+      lastPrompt = {
+        parent: _parent,
+        visible: _parent instanceof Win && _parent.isVisible() && desktop.front === _parent &&
+          !windows.some(w => !w.isDestroyed() && w.isVisible() && w.isAlwaysOnTop()),
+      };
       return new Promise(resolve => questions.push(response => resolve({response})));
     }
     if (options?.detail) about = options.detail;
+    if (holdAbout && options?.message === "About Tempo Flow")
+      await new Promise<void>(resolve => { releaseAbout = resolve; });
     return { response: answers.shift() ?? 0 };
   } },
   Notification: class extends EventEmitter {
@@ -226,6 +261,9 @@ mock.module("electron", () => ({
       this.options = options;
     }
     show = () => {
+      if (delivery) return delivery(this);
+      this.emit("show");
+      checkAfterShow?.();
       notesShown.push(this);
     };
     close = () => this.emit("close");
@@ -237,7 +275,7 @@ mock.module("electron", () => ({
   },
   desktopCapturer: { getSources: async () => sources },
   safeStorage: {
-    isEncryptionAvailable: () => true,
+    isEncryptionAvailable: () => storageAvailable,
     getSelectedStorageBackend: () => "gnome_libsecret",
     encryptString: (s: string) => Buffer.from(s),
     decryptString: (b: Buffer) => b.toString(),
@@ -518,6 +556,340 @@ test("reminders with identical words each notify once by id", async () => {
   await settle();
   expect(loads).toEqual([`${origin}/tasks#task-${firstId}`, `${origin}/tasks?notice=1#task-${secondId}`]);
   main.focused = true;
+});
+
+type NativeNotice = (typeof notesShown)[number];
+let delivery: ((notice: NativeNotice) => void) | undefined;
+function historyFromRestart(id: string, due: number) {
+  const fresh = mkdtempSync(join(root, "restart-"));
+  const file = join(dir, "reminders.json");
+  if (existsSync(file)) copyFileSync(file, join(fresh, "reminders.json"));
+  return reminderHistory(fresh)(readStore(dir).serverUrl!, "one", id, due);
+}
+
+for (const fault of ["failed event", "exception", "close without show", "service away then restart", "two looks at once", "failure after show"]) {
+  test(`notification delivery / ${fault}`, async () => {
+    const main = windows[0]!;
+    main.webContents.emit("did-finish-load");
+    await settle();
+    const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+    main.focused = false;
+    const clock = noticeClock();
+    const tries: NativeNotice[] = [];
+    const due = Date.now() - 5000;
+    const look = () => handlers.get("tempo:notify")(event, "Task reminder", "Read", fault, "Open task", firstId, due);
+    delivery = notice => {
+      tries.push(notice);
+      if (tries.length > 1) return void notice.emit("show");
+      if (fault === "failed event") notice.emit("failed", {}, "Unavailable");
+      if (fault === "exception") throw Error("Unavailable");
+      if (fault === "close without show") notice.close();
+      if (fault === "failure after show") {
+        notice.emit("show");
+        notice.emit("failed", {}, "Unavailable");
+      }
+    };
+    try {
+      look();
+      expect(tries).toHaveLength(1);
+      if (fault === "two looks at once") {
+        expect(look()).toBe(false);
+        expect(tries).toHaveLength(1);
+      }
+      expect(historyFromRestart(fault, due)).toBe(true);
+      if (fault === "two looks at once" || fault === "service away then restart") tries[0]!.emit("show");
+      else {
+        expect(look()).toBe(false);
+        clock.advance(10 * minute);
+        expect(look()).toBe(true);
+      }
+      expect(look()).toBe(false);
+      expect(historyFromRestart(fault, due)).toBe(false);
+    } finally {
+      clock.restore();
+      main.focused = true;
+      delivery = undefined;
+    }
+  });
+}
+
+test("notification delivery / service away then back, late show before and after retry", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const due = Date.now() - 5000;
+  const clock = noticeClock();
+  const tries: NativeNotice[] = [];
+  const closed = new Set<NativeNotice>();
+  delivery = notice => {
+    tries.push(notice);
+    notice.on("close", () => closed.add(notice));
+  };
+  main.focused = false;
+  const look = (id: string) => handlers.get("tempo:notify")(event, "Task reminder", "Read", id, "Open task", firstId, due);
+  try {
+    for (const id of ["silent", "late", "race"]) {
+      expect(look(id)).toBe(true);
+      expect(look(id)).toBe(false);
+      clock.advance(10 * minute);
+    }
+    expect(closed.size).toBe(0);
+    expect(tries).toHaveLength(3);
+    expect(look("silent")).toBe(true);
+    expect(closed.has(tries[0]!)).toBe(true);
+    tries[3]!.emit("show");
+    expect(look("silent")).toBe(false);
+    tries[1]!.emit("show");
+    expect(look("late")).toBe(false);
+    expect(look("race")).toBe(true);
+    tries[2]!.emit("show");
+    expect(closed.has(tries[4]!)).toBe(true);
+    expect(look("race")).toBe(false);
+    for (const id of ["silent", "late", "race"]) expect(historyFromRestart(id, due)).toBe(false);
+    expect(tries).toHaveLength(5);
+  } finally {
+    clock.restore();
+    main.focused = true;
+    delivery = undefined;
+  }
+});
+
+const minute = 60_000;
+function noticeClock() {
+  const real = Date.now;
+  let now = real();
+  Date.now = () => now;
+  return {
+    advance(ms: number) { now += ms; },
+    restore() { Date.now = real; },
+  };
+}
+
+async function serviceScenario(name: string, run: (s: {
+  advance: (ms: number) => void;
+  look: (index?: number) => boolean;
+  calls: NativeNotice[];
+  copies: Set<NativeNotice>;
+  peak: () => number;
+}) => void | Promise<void>) {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const calls: NativeNotice[] = [];
+  const copies = new Set<NativeNotice>();
+  const clock = noticeClock();
+  const due = Date.now() - 5000;
+  let peak = 0;
+  main.focused = false;
+  delivery = notice => {
+    calls.push(notice);
+    copies.add(notice);
+    peak = Math.max(peak, copies.size);
+    notice.on("close", () => copies.delete(notice));
+  };
+  const look = (index = 0) => handlers.get("tempo:notify")(event, "Task reminder", "Read",
+    `${name}-${index}`, "Open task", firstId, due);
+  try {
+    await run({ advance: clock.advance, look, calls, copies, peak: () => peak });
+  } finally {
+    // End outstanding attempts before restoring wall time for the next case.
+    for (const call of calls) call.emit("show");
+    clock.advance(31 * minute);
+    delivery = undefined;
+    main.focused = true;
+    clock.restore();
+  }
+}
+
+for (const count of [1, 2, 20]) {
+  test(`notice pacing / silent service with ${count} reminders`, () =>
+    serviceScenario(`silent-${count}`, ({ advance, look, calls, peak, copies }) => {
+      const poll = () => { for (let i = 0; i < count; i++) look(i); };
+      poll();
+      expect(calls).toHaveLength(1);
+      for (let i = 0; i < 39; i++) { advance(15000); poll(); }
+      expect(calls).toHaveLength(1);
+      advance(15000);
+      poll();
+      expect(calls).toHaveLength(2);
+      expect(copies.size).toBe(1);
+      expect(peak()).toBe(1);
+      for (let i = 0; i < 100; i++) { advance(minute); look(); }
+      expect(calls).toHaveLength(2);
+    }));
+}
+for (const seconds of [2, 8, 20, 40]) {
+  test(`notice pacing / reply after ${seconds} seconds`, () =>
+    serviceScenario(`delay-${seconds}`, ({ advance, look, calls }) => {
+      expect(look()).toBe(true);
+      advance(seconds * 1000);
+      for (let i = 0; i < 20; i++) expect(look(i)).toBe(false);
+      expect(calls).toHaveLength(1);
+      calls[0]!.emit("show");
+      expect(look()).toBe(false);
+      expect(look(1)).toBe(true);
+      expect(calls).toHaveLength(2);
+    }));
+}
+test("notice pacing / error after display has only one replacement", () =>
+  serviceScenario("post-error", ({ advance, look, calls, peak }) => {
+    look();
+    calls[0]!.emit("show");
+    calls[0]!.emit("failed", {}, "Unconfirmed");
+    advance(10 * minute - 1);
+    expect(look()).toBe(false);
+    advance(1);
+    expect(look()).toBe(true);
+    calls[1]!.emit("failed", {}, "Unconfirmed");
+    for (let i = 0; i < 100; i++) { advance(minute); look(); }
+    expect(calls).toHaveLength(2);
+    expect(peak()).toBe(1);
+  }));
+
+test("notice pacing / a refusal on the replacement cannot grant a third try", () =>
+  serviceScenario("last-try", ({ advance, look, calls }) => {
+    expect(look()).toBe(true);
+    advance(10 * minute);
+    expect(look()).toBe(true);
+    calls[1]!.emit("refused");
+    advance(31 * minute);
+    expect(look()).toBe(false);
+    expect(calls).toHaveLength(2);
+  }));
+
+for (const reason of ["service away", "switched off"]) {
+  test(`notice pacing / ${reason} and back`, () =>
+    serviceScenario(reason, ({ advance, look, calls, copies }) => {
+      for (const delay of [30000, 2 * minute, 10 * minute, 30 * minute, 30 * minute]) {
+        const before = calls.length;
+        expect(look()).toBe(true);
+        copies.clear();
+        if (reason === "switched off") calls.at(-1)!.emit("failed", {}, "Settings prevent delivery (HRESULT: -2143420143)");
+        else calls.at(-1)!.emit("refused");
+        advance(delay - 1);
+        expect(look()).toBe(false);
+        expect(look(1)).toBe(false);
+        expect(calls).toHaveLength(before + 1);
+        advance(1);
+      }
+      expect(look()).toBe(true);
+      calls.at(-1)!.emit("show");
+      expect(look()).toBe(false);
+    }));
+}
+
+test("notice pacing / Quit while a call is open", async () =>
+  serviceScenario("quit-open", async ({ look, calls }) => {
+    expect(look()).toBe(true);
+    expect(look(1)).toBe(false);
+    const main = windows[0]!;
+    const close = mock(noop);
+    main.on("close", close);
+    closeResult = "keep";
+    const start = performance.now();
+    try {
+      actions.quit();
+      await settle();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(calls).toHaveLength(1);
+    } finally {
+      main.off("close", close);
+    }
+  }));
+
+test("one inbox look waits for each asynchronous show and drains twenty in order", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  main.focused = false;
+  let shown = 0;
+  const due = Date.now() - 5000;
+  delivery = notice => { setImmediate(() => { shown++; notice.emit("show"); }); };
+  try {
+    const { version } = handlers.get("tempo:window-away")(event, "inbox");
+    expect(typeof version).toBe("number");
+    for (let i = 0; i < 20; i++) {
+      const offer = () => handlers.get("tempo:notify")(event, "Task reminder", "Read",
+        `batch-${i}`, "Open task", firstId, due, version);
+      expect(await offer()).toBe(true);
+      expect(shown).toBe(i + 1);
+      expect(await offer()).toBe(false);
+    }
+  } finally { delivery = undefined; main.focused = true; await settle(); }
+});
+
+test("only a current inbox list can protect or retire the delivered occurrence", async () => {
+  const main = windows[0]!;
+  main.webContents.emit("did-finish-load");
+  await settle();
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const due = Date.now() - 5000;
+  const id = "still-waiting";
+  main.focused = false;
+  try {
+    const { version } = handlers.get("tempo:window-away")(event, "inbox");
+    const list = handlers.get("tempo:waiting");
+    list(event, [[id, due]], version);
+    expect(handlers.get("tempo:notify")(event, "Task reminder", "Read", id, "Open task", firstId, due, version)).toBe(true);
+    const afterMonth = () => {
+      const fresh = mkdtempSync(join(root, "later-"));
+      copyFileSync(join(dir, "reminders.json"), join(fresh, "reminders.json"));
+      return reminderHistory(fresh, () => Date.now() + 31 * 86400000)(readStore(dir).serverUrl!, "one", id, due);
+    };
+    expect(afterMonth()).toBe(false);
+    list(event, [], version + 1);
+    list(event, ["bad row"], version);
+    expect(afterMonth()).toBe(false);
+    list(event, [], version);
+    expect(afterMonth()).toBe(true);
+  } finally {
+    main.focused = true;
+  }
+});
+
+test("reminder history is on disk synchronously on show, survives reload and separates A to B to A", async () => {
+  const main = windows[0]!;
+  const event = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+  const notify = (id: string, due: number, text = "A reminder is waiting") =>
+    handlers.get("tempo:notify")(event, "Task reminder", text, id, "Open task", firstId, due);
+  const due = Date.now() - 120000;
+  const refresh = async (user: string) => {
+    person = user;
+    main.webContents.emit("did-finish-load");
+    await settle();
+  };
+  try {
+    await refresh("one");
+    expect(notify("folded", due)).toBe(false);
+    main.focused = false;
+    checkAfterShow = () => {
+      const saved = readFileSync(join(dir, "reminders.json"), "utf8");
+      expect(saved).not.toContain("folded");
+      expect(saved).not.toContain("reminder");
+      expect(JSON.parse(saved).length).toBeGreaterThan(0);
+    };
+    expect(notify("folded", due)).toBe(true);
+    expect(notify("second", due)).toBe(true);
+    main.webContents.emit("did-navigate", {}, main.url, 200);
+    await refresh("one");
+    const scope = handlers.get("tempo:window-away")(event, "inbox");
+    expect(typeof scope.version).toBe("number");
+    expect(notify("folded", due, "Unfolded body")).toBe(false);
+    expect(notify("folded", due + 60000)).toBe(true);
+    await refresh("two");
+    expect(handlers.get("tempo:notify")(event, "Task reminder", "Old", "late", "Open task", firstId, due, scope.version)).toBe(false);
+    expect(notify("folded", due)).toBe(true);
+    await refresh("one");
+    expect(notify("folded", due)).toBe(false);
+  } finally {
+    checkAfterShow = undefined;
+    main.focused = true;
+    await refresh("one");
+  }
 });
 
 let serial = 0;
@@ -971,6 +1343,308 @@ editCases(async pending => {
   }
 });
 
+test("About moves capture aside, and Quit raises the current dialog instead of stacking one", async () => {
+  const { main } = await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const editor = windows.at(-1)!;
+  editor.words = "do not send";
+  const before = pageWrites;
+  holdAbout = true;
+  try {
+    const done = actions.showAbout();
+    await settle();
+    expect(editor.isVisible()).toBe(false);
+    expect(desktop.front === main).toBe(true);
+    desktop.front = undefined;
+    actions.quit();
+    await settle();
+    expect(desktop.front === main).toBe(true);
+    expect(questions).toHaveLength(0);
+    releaseAbout!();
+    await done;
+    expect(desktop.front === editor && editor.isAlwaysOnTop() && editor.isVisible()).toBe(true);
+    expect(editor.words).toBe("do not send");
+    expect(pageWrites).toBe(before);
+  } finally {
+    holdAbout = false;
+    releaseAbout?.();
+  }
+});
+
+test("a failed draft stays available on window close and a silent retry cannot trap Leave", async () => {
+  const { main } = await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const editor = windows.at(-1)!;
+  const event = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+  editor.editorVersion = handlers.get("tempo:local")(event, "read", "").version;
+  editor.words = "only copy";
+  const before = pageWrites;
+  matrixExits = 0;
+  closeResult = "quit";
+  try {
+    storageAvailable = false;
+    expect(handlers.get("tempo:edit")(event, editor.words, editor.editorVersion)).toContain("Could not save");
+    const preventDefault = mock(noop);
+    editor.emit("close", { preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    actions.quit();
+    await settle();
+    expect(promptText).toContain("could not be saved");
+    questions.shift()!(0);
+    await settle();
+    expect(editor.isVisible() && editor.words === "only copy").toBe(true);
+    expect(matrixExits).toBe(0);
+    editor.silent = true;
+    actions.quit();
+    await settle();
+    const start = performance.now();
+    questions.shift()!(1);
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    expect(matrixExits).toBe(1);
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(pageWrites).toBe(before);
+  } finally {
+    storageAvailable = true;
+    editor.silent = false;
+    editor.webContents.emit("responsive");
+    main.destroyed = false;
+    matrixExits = undefined;
+    closeResult = "keep";
+    handlers.get("tempo:edit")(event, "", editor.editorVersion);
+  }
+});
+
+const quitRoutes = [
+  ["tray", () => menu.find(item => item.label === "Quit")!.click()],
+  ["menu", () => actions.quit()],
+  ["keyboard", () => app.quit()],
+] as const;
+
+for (const note of ["never opened", "empty", "half typed", "saved draft", "failed save",
+  "failed then working", "sent", "erased", "closed", "frozen"]) {
+  for (const page of ["clean", "half typed", "question open", "closed", "frozen", "server stopped"]) {
+    for (const [route, quit] of quitRoutes) {
+      for (const leave of [false, true]) {
+        test(`Quit matrix / ${note} / ${page} / ${route} / ${leave ? "Leave" : "Stay"}`, async () => {
+          const main = windows[0]!;
+          const previous = windows.at(-1)!;
+          if (previous !== main && !previous.destroyed) {
+            previous.destroy();
+            previous.emit("closed");
+          }
+          const dirty = ["half typed", "question open", "closed", "server stopped"].includes(page);
+          main.words = "";
+          await pageAt("/journal", dirty);
+          main.show();
+          watch(main);
+          closeResult = "quit";
+          matrixExits = 0;
+          const failed = note === "failed save" || note === "failed then working";
+          const ask = failed || dirty || page === "frozen" || note === "frozen";
+          let editor: Win | undefined;
+          const oldOnline = online;
+          try {
+            if (note !== "never opened") {
+              actions.quickCapture();
+              await settle();
+              editor = windows.at(-1)!;
+              const event = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+              const local = handlers.get("tempo:local");
+              const edit = handlers.get("tempo:edit");
+              editor.editorVersion = local(event, "read", "").version;
+              editor.words = note === "empty" ? "" : "pending words";
+              storageAvailable = !(failed || note === "sent" || note === "erased");
+              const result = edit(event, editor.words, editor.editorVersion);
+              expect(result).toContain(storageAvailable ? "saved" : "Could not save");
+              if (note === "erased") {
+                editor.words = "";
+                edit(event, "", editor.editorVersion);
+              }
+              storageAvailable = note !== "failed save";
+              if (note === "sent") {
+                expect(local(event, "send", editor.words, editor.editorVersion).canStart).toBe(true);
+                await settle();
+              }
+              if (note === "saved draft" || note === "closed") {
+                expect(local(event, "read", "").text).toBe(editor.words);
+                editor.destroy();
+                editor.emit("closed");
+                if (note === "saved draft") {
+                  actions.quickCapture();
+                  await settle();
+                  editor = windows.at(-1)!;
+                  const reopened = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+                  editor.words = local(reopened, "read", "").text;
+                  expect(editor.words).toBe("pending words");
+                }
+              }
+              if (note === "frozen") {
+                editor.silent = true;
+                editor.webContents.emit("unresponsive");
+              }
+            }
+            if (page === "closed") main.emit("close", { preventDefault: noop });
+            if (page === "server stopped") {
+              online = false;
+              await ticks[0]!();
+              await settle();
+            }
+            if (page === "frozen") {
+              main.silent = true;
+              main.webContents.emit("unresponsive");
+            }
+            const writes = pageWrites;
+            const words = editor?.words;
+            if (page === "question open") {
+              app.emit("second-instance", {}, ["tempo://pages"]);
+              await settle();
+              expect(questions).toHaveLength(1);
+              desktop.front = undefined;
+            }
+            const start = performance.now();
+            quit();
+            await settle();
+            expect(questions).toHaveLength(ask ? 1 : 0);
+            if (ask) {
+              expect(lastPrompt?.visible).toBe(true);
+              expect(desktop.front === lastPrompt?.parent).toBe(true);
+              if (failed) expect(promptText).toContain("could not be saved");
+              questions.shift()!(leave ? 1 : 0);
+              await settle();
+            }
+            expect(matrixExits).toBe(!ask || leave ? 1 : 0);
+            if (leave && note === "failed then working" && editor) {
+              const event = { sender: editor.webContents, senderFrame: editor.webContents.mainFrame };
+              const current = handlers.get("tempo:local")(event, "read", "");
+              if (page === "server stopped") {
+                expect(current.text).toBe("");
+                const saved = JSON.parse(readFileSync(join(dir, "drafts"), "utf8"));
+                expect(saved.at(-1)).toMatchObject({ user: "", heldFor: "one", text: words, pending: false });
+              } else expect(current.text).toBe(words);
+            }
+            expect(performance.now() - start).toBeLessThan(5000);
+            expect(pageWrites).toBe(writes);
+            if (ask && !leave) {
+              if (dirty) expect(main.words).toBe("unfinished memory");
+              if (editor && note !== "closed") {
+                expect(editor.destroyed).toBe(false);
+                expect(editor.words).toBe(words);
+                expect(editor.isVisible() && editor.isAlwaysOnTop()).toBe(true);
+              }
+            }
+          } finally {
+            storageAvailable = true;
+            online = oldOnline;
+            main.silent = false;
+            main.webContents.emit("responsive");
+            editor?.webContents.emit("responsive");
+            if (editor) editor.silent = false;
+            questions.shift()?.(0);
+            main.destroyed = false;
+            await settle();
+            matrixExits = undefined;
+            main.show();
+            closeResult = "keep";
+          }
+        });
+      }
+    }
+  }
+}
+
+for (const [source, quit] of [
+  ["tray", () => menu.find(item => item.label === "Quit")!.click()],
+  ["menu", () => actions.quit()],
+  ["keyboard", () => app.quit()],
+] as const) {
+  for (const unsaved of ["main", "capture", "both"]) {
+    test(`visible Quit question via ${source} with ${unsaved} edits`, async () => {
+      const { main } = await pageAt("/journal", unsaved !== "capture");
+      actions.quickCapture();
+      await settle();
+      const capture = windows.at(-1)!;
+      const event = { sender: capture.webContents, senderFrame: capture.webContents.mainFrame };
+      const read = () => handlers.get("tempo:local")(event, "read", "");
+      const edit = handlers.get("tempo:edit");
+      capture.editorVersion = read().version;
+      capture.words = "keep locally";
+      const before = pageWrites;
+      storageAvailable = unsaved === "main";
+      const result = edit(event, capture.words, capture.editorVersion);
+      storageAvailable = true;
+      expect(result).toContain(unsaved === "main" ? "saved" : "Could not save");
+      const owner = unsaved === "main" ? main : capture;
+      const close = mock(noop);
+      main.on("close", close);
+      closeResult = "keep";
+      try {
+        main.hide();
+        for (const answer of [0, 1]) {
+          quit();
+          await settle();
+          expect(questions).toHaveLength(1);
+          const prompt = lastPrompt;
+          actions.quickCapture();
+          expect(capture.isAlwaysOnTop() && capture.isVisible()).toBe(false);
+          questions.shift()!(answer);
+          await settle();
+          expect(prompt?.visible).toBe(true);
+          expect(prompt?.parent === owner).toBe(true);
+          if (!answer) {
+            expect(close).not.toHaveBeenCalled();
+            expect(owner.isVisible() && desktop.front === owner).toBe(true);
+            if (unsaved !== "capture") expect(main.words).toBe("unfinished memory");
+            actions.quickCapture();
+            expect(windows.at(-1) === capture).toBe(true);
+            expect(capture.words).toBe("keep locally");
+          }
+        }
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(read().text).toBe("keep locally");
+        expect(read().canStart).toBe(false);
+        expect(pageWrites).toBe(before);
+        expect(loads.filter(url => url !== "tempo-shell://capture/")).toEqual([]);
+      } finally {
+        main.off("close", close);
+        main.show();
+        edit(event, capture.words, capture.editorVersion);
+      }
+    });
+  }
+}
+
+test("Leave closes after warning that the local retry may fail", async () => {
+  const { main } = await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const capture = windows.at(-1)!;
+  const event = { sender: capture.webContents, senderFrame: capture.webContents.mainFrame };
+  capture.editorVersion = handlers.get("tempo:local")(event, "read", "").version;
+  capture.words = "still here";
+  const close = mock(noop);
+  main.on("close", close);
+  const before = pageWrites;
+  storageAvailable = false;
+  try {
+    expect(handlers.get("tempo:edit")(event, capture.words, capture.editorVersion)).toContain("Could not save");
+    actions.quit();
+    await settle();
+    questions.shift()!(1);
+    await settle();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(promptText).toContain("could not be saved");
+    expect(desktop.front === capture && capture.isVisible() && capture.isAlwaysOnTop()).toBe(true);
+    expect(capture.words).toBe("still here");
+    expect(pageWrites).toBe(before);
+  } finally {
+    storageAvailable = true;
+    main.off("close", close);
+    handlers.get("tempo:edit")(event, capture.words, capture.editorVersion);
+  }
+});
+
 test("Stay cancels Quit and the next Quit asks once and closes once", async () => {
   const { main } = await pageAt("/journal", true);
   main.veto = true;
@@ -987,4 +1661,98 @@ test("Stay cancels Quit and the next Quit asks once and closes once", async () =
   await settle();
   expect(questions).toHaveLength(0);
   expect(closes).toBe(1);
+});
+
+test("Linux notice worker does not hold Quit while native show is stalled", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  // A real child reads the pipe and stops responding during a native call.
+  const child = spawn(process.execPath, ["-e", `
+    process.stdin.once("data", () => {
+      console.log("1 sending");
+      setInterval(() => {}, 1000);
+    });
+  `]);
+  const exited = new Promise(resolve => child.once("exit", resolve));
+  const service = linuxNotices(() => child);
+  const notice = service.create({ title: "Practice" }, noop);
+  try {
+    const started = new Promise(resolve => notice.once("sending", resolve));
+    notice.show();
+    await started;
+    const start = performance.now();
+    service.stop();
+    await exited;
+    expect(performance.now() - start).toBeLessThan(2000);
+  } finally {
+    child.kill("SIGKILL");
+  }
+});
+
+test("Linux helper inherits only the parent's sandbox switch", async () => {
+  const { workerSwitches } = await import("../core/notice-worker");
+  expect(workerSwitches(["tempo", "--some-flag", "--no-sandbox", "--no-sandbox"])).toEqual(["--no-sandbox"]);
+  expect(workerSwitches(["tempo", "--some-flag", "--no-sandbox-extra"])).toEqual([]);
+  expect(workerSwitches(["tempo", "--", "--no-sandbox"])).toEqual([]);
+});
+
+test("a failed Linux launch uses the alternate transport once before sending", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  let starts = 0;
+  const service = linuxNotices(() => spawn(process.execPath, ["-e", "process.exit(133)"]), () => {
+    starts++;
+    return spawn(process.execPath, ["-e", `
+      process.stdin.once("data", () => console.log("1 sending\\n1 show\\n1 action"));
+    `]);
+  });
+  try {
+    const notice = service.create({ title: "Practice" }, noop);
+    const events: string[] = [];
+    const result = new Promise<void>(resolve => {
+      for (const name of ["sending", "show", "action", "refused"]) notice.once(name, () => {
+        events.push(name);
+        if (name === "action" || name === "refused") resolve();
+      });
+    });
+    notice.show();
+    await result;
+    expect(starts).toBe(1);
+    expect(events).toEqual(["sending", "show", "action"]);
+  } finally { service.stop(); }
+});
+
+test("a worker lost after sending never starts the fallback", async () => {
+  const { linuxNotices } = await import("../core/notice-worker");
+  const { spawn } = await import("node:child_process");
+  let starts = 0;
+  const service = linuxNotices(() => spawn(process.execPath, ["-e", `
+    process.stdin.once("data", () => {
+      process.stdout.write("1 sending\\n", () => process.exit(133));
+    });
+  `]), () => { starts++; throw new Error("unexpected fallback"); });
+  try {
+    const notice = service.create({ title: "Practice" }, noop);
+    const result = new Promise<string>(resolve => {
+      for (const name of ["failed", "refused"]) notice.once(name, () => resolve(name));
+    });
+    notice.show();
+    expect(await result).toBe("failed");
+    expect(starts).toBe(0);
+  } finally { service.stop(); }
+});
+
+test("Linux worker and monitor stop on pipe loss even when blocked", async () => {
+  if (process.platform !== "linux") return;
+  const { linkedProcess } = await import("../core/notice-worker");
+  const { once } = await import("node:events");
+  for (const pipe of ["stdin", "stdout"] as const) {
+    const child = linkedProcess("/bin/sh", ["-c", "echo ready; exec sleep 30"]);
+    try {
+      await once(child.stdout, "data");
+      const stopped = once(child, "close");
+      child[pipe].destroy();
+      await stopped;
+    } finally { child.kill("SIGKILL"); }
+  }
 });
