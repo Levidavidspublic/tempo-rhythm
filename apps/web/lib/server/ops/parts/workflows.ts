@@ -30,15 +30,17 @@ function pieces(text: string) {
  * the message as it came: too long, half, or of a person who may do nothing here.
  */
 export function helpFor(raw: unknown) {
-  const lines = texts(raw).filter((line) => line.trim() && !/^[0-9a-f-]{36}$/i.test(line));
+  // `closed` only repeats words that were on the screen before. It is compared below and never saved.
+  const { closed, ...typed } = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : { typed: raw };
+  const lines = texts(typed).filter((line) => line.trim() && !/^[0-9a-f-]{36}$/i.test(line));
   const read = [...lines, ...(lines.length > 1 ? [lines.join("\n"), lines.join(" ")] : [])].flatMap(pieces);
   const danger = read.find((line) => concern(line) === "clear");
   if (danger !== undefined) return doseReply("emergency", danger);
-  const input = raw as { name?: unknown; steps?: unknown; closed?: unknown };
+  const input = typed as { name?: unknown; steps?: unknown };
   const unclear = read.find((line) => concern(line) !== null);
-  if (unclear !== undefined && !(typeof input?.name === "string" && Array.isArray(input.steps) &&
+  if (unclear !== undefined && !(typeof input.name === "string" && Array.isArray(input.steps) &&
       input.steps.every((step) => typeof step?.words === "string") &&
-      input.closed === closing(input.name, input.steps)))
+      closed === closing(input.name, input.steps)))
     return doseReply("emergency", unclear);
   for (const line of lines.flatMap(pieces)) {
     const own = conversationRoute(line, []).own;

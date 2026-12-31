@@ -103,6 +103,8 @@ describe("help first", () => {
     expect((await handle(post(unclear), never, never, on)).status).toBe(422);
     expect((await handle(post({ ...unclear, closed: closing("Other", unclear.steps) }), never, never, on)).status).toBe(422);
     expect((await handle(post({ ...unclear, closed: closing("Garden", unclear.steps) }), as(ann), empty, on)).status).toBe(200);
+    // Words that are gone from the form cannot hold back the new ones.
+    expect((await handle(post({ ...save, closed: closing("Garden", unclear.steps) }), as(ann), empty, on)).status).toBe(200);
     const clear = { ...save, name: danger, closed: closing(danger, steps) };
     expect((await handle(post(clear), never, never, on)).status).toBe(422);
   });
