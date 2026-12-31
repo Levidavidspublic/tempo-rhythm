@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
 import type { Rpc } from "../apps/web/lib/server/ops/connect";
+import { autoPatchBrief } from "../apps/web/lib/server/ops/room-brief";
 import { decideApproval, roomsRoute } from "../apps/web/lib/server/ops/rooms";
 
 const [, , socket, owner] = Bun.argv;
@@ -93,6 +94,7 @@ if (socket) {
   };
   const sql = async (file: string) => db.unsafe(await Bun.file(file).text()).simple();
   const migration = "insforge/migrations/20261227130000_rooms-once.sql";
+  const briefMigration = "insforge/migrations/20261231211600_room-brief.sql";
   try {
     await sql("scripts/insforge-local/stub.sql");
     await db`set role project_admin`;
@@ -151,6 +153,64 @@ if (socket) {
       verify(await check(result) === 1 && (await read()).agents[0].status === "working", result + " once, other turn working");
       await right.call("/answer");
       await question;
+    }
+    // Two rounds end together, each on its own connection: one card. Two yeses at once: one change.
+    const garden = (await left.room({ op: "create", title: "Garden" })).room.id;
+    const second = connect(path);
+    try {
+      await second`set role project_admin`;
+      const on = (link: typeof db): Rpc => async (_, { op, a }) =>
+        (await link`select room(${u},${op},${JSON.stringify(a)}::text::jsonb) as result`)[0].result;
+      const chat = async () => ({ text: JSON.stringify({ purpose: "Plan the garden", questions_add: ["Who waters it?"] }) }) as never;
+      for (let round = 0; round < 10; round++)
+        await Promise.all([db, second].map((link) =>
+          autoPatchBrief(u, garden, [{ from: "human", text: "We plan a garden." }], { db: on(link), chat })));
+      // The second server asks while the first has not finished its card yet. It has to wait and look again.
+      const herbs = (await left.room({ op: "create", title: "Herbs" })).room.id;
+      const put = JSON.stringify({ room: herbs, reason: "plan", seen: [], version: 1, payload: { briefSuggestion: { purpose: "Grow herbs" } } });
+      const add = async (link: typeof db) => (await link`select room(${u},'approval_add',${put}::text::jsonb) as result`)[0].result;
+      const placed = Promise.withResolvers<void>();
+      const early = second.begin(async (tx) => {
+        const out = await add(tx as unknown as typeof db);
+        placed.resolve();
+        await Bun.sleep(300);
+        return out;
+      });
+      await placed.promise;
+      const late = await add(db);
+      verify(!!(await early).approval && late.error === "again", "a card in the making is waited for");
+      const cards = await db`select id,status from room_approvals where room_id=${garden}`;
+      verify(cards.length === 1, `one card after ten double rounds, ${cards.length} found`);
+      const id = cards[0].id;
+      const say = (link: typeof db) => decideApproval(u, { id, decision: "approved" }, { db: on(link), adapters: {} });
+      await left.room({ op: "archive", id: garden });
+      assert.deepEqual(await say(db), { ok: false, error: "no_room" });
+      await left.room({ op: "unarchive", id: garden });
+      const answers = await Promise.all([say(db), say(second)]);
+      const [saved] = await db`select purpose,open_questions,version from room_briefs where room_id=${garden}`;
+      verify(answers.filter((x) => x.ok).length === 1 && saved.version === 2 && saved.purpose === "Plan the garden" &&
+        saved.open_questions.length === 1, "one of two yeses at once is saved, with the change");
+      // Only the accepted field is written. The rest of a yes that was saved in part waits on, on both servers.
+      const said = (patch: object) => async () => ({ text: JSON.stringify(patch) }) as never;
+      const round = (patch: object, link = db) =>
+        autoPatchBrief(u, garden, [{ from: "human", text: "We plan a garden." }], { db: on(link), chat: said(patch) });
+      await db`update room_briefs set purpose=${"North\nSouth"},open_questions='[{"text":"us","by":"auto"}]' where room_id=${garden}`;
+      await db`insert into room_approvals(user_id,room_id,reason) select ${u},${garden},'send' from generate_series(1,100)`;
+      await round({ questions_add: ["Water?"] });
+      await round({ decisions_add: ["🌱".repeat(140), "🌱 ".repeat(90), "a" + "🌱".repeat(139), ...Array.from({ length: 6 }, (_, i) => i + "🌱".repeat(139))] }, second);
+      await round({ questions_add: ["Water?"] });
+      const open = await db`select id,payload from room_approvals where room_id=${garden} and status='pending' and payload ? 'briefSuggestion' order by created_at`;
+      verify(open.length === 2 && !/[\ud800-\udbff]$/.test(open[1].payload.text), `two different cards behind a hundred others, ${open.length} found`);
+      const word = (link: typeof db, edit?: object) =>
+        decideApproval(u, { id: open[0].id, decision: "approved", edit }, { db: on(link), adapters: {} });
+      const parts = await Promise.all([db, second].map((link) => word(link, { open_questions: ["Water?", "US"] })));
+      const [half] = await db`select purpose,open_questions from room_briefs where room_id=${garden}`;
+      const [waits] = await db`select status,payload from room_approvals where id=${open[0].id}`;
+      verify(parts.filter((x) => x.ok).length === 1 && half.purpose === "North\nSouth" && half.open_questions.length === 2 &&
+        waits.status === "pending" && waits.payload.briefSuggestion.questions_add.join() === "US", "a part is saved once, the rest waits, line breaks stay");
+      await db`update room_approvals set status='declined' where room_id=${garden} and status='pending'`;
+    } finally {
+      await second.close();
     }
     await left.call("/hold");
     const removed = left.room(ask("hold removal"));
@@ -230,11 +290,26 @@ if (socket) {
     const before = await messages();
     const [{ def }] = await db`select pg_get_functiondef('public.room_before_once(uuid,text,jsonb)'::regprocedure) as def`;
     await db`select room(${u},'set_status',jsonb_build_object('room',${room}::text,'handle','coach','status','working','turn_id',gen_random_uuid()))`;
+    const seen = () => db`select id,status,payload from room_approvals where user_id=${u} order by created_at,id`;
+    const waiting = await seen(), briefs = await db`select * from room_briefs where user_id=${u} order by room_id`;
+    assert(waiting.length > 0 && briefs.length > 0);
+    // Twice there and back, with rows. The third undo makes way for the older one.
+    for (const again of [true, true, false]) {
+      await sql("insforge/undo/room_brief.sql");
+      assert.deepEqual(await seen(), waiting);
+      assert.deepEqual(await db`select * from room_briefs where user_id=${u} order by room_id`, briefs);
+      if (!again) break;
+      await sql(briefMigration);
+      await sql("insforge/tests/room-brief.sql");
+      assert.deepEqual(await seen(), waiting);
+    }
+    console.log("Brief step verified twice there and back,", waiting.length, "cards and", briefs.length, "briefs unchanged");
     await sql("insforge/undo/rooms_once.sql");
     const [{ restored }] = await db`select pg_get_functiondef('public.room(uuid,text,jsonb)'::regprocedure) as restored`;
     assert.equal(restored, def.replace("public.room_before_once(", "public.room("));
     assert.deepEqual(await messages(), before);
     await sql(migration);
+    await sql(briefMigration);
     assert.deepEqual(await messages(), before);
     await sql("insforge/tests/rooms-once.sql");
     console.log("SQL, Updates, migration / undo / migration and existing messages verified");

@@ -1,11 +1,12 @@
 "use client";
 // Room brief panel (contract P16, TRD §6.3): the top of a room. Purpose, who does what, decisions,
-// open questions. Tempo fills it after each round; lines Tempo added say so. The person can edit
-// it any time, and their edits always stay.
+// open questions. After each round Tempo suggests changes on a card and waits for a yes; lines from
+// Tempo say so. The person can edit it any time, and their edits always stay.
 import { Button } from "@/components/flow/ui";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { Help, useHelpGate } from "@/components/coach-crisis/Help";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   type Brief,
@@ -14,6 +15,7 @@ import {
   type BriefItem,
   briefToDraft,
   draftToEdit,
+  editFromInput,
   rebaseBrief,
 } from "@/lib/rooms/brief";
 
@@ -24,6 +26,7 @@ export type RoomBriefViewProps = {
   conflicts?: Partial<BriefDraft>;
   saving?: boolean;
   error?: string | null;
+  help?: ReactNode;
   onEdit?: () => void;
   onDraft?: (d: BriefDraft) => void;
   onCancel?: () => void;
@@ -66,6 +69,69 @@ export const rowsFor = (text: string, min: number) =>
     )
   );
 
+// Several forms can stand on one screen. One row of numbers serves them all, until the last warning is closed.
+const rows: string[] = [];
+const watchers = new Set<() => void>();
+const watch = (changed: () => void) => {
+  watchers.add(changed);
+  return () => watchers.delete(changed);
+};
+function useOnlyRow(wanted: boolean) {
+  const id = useId();
+  const shown = useSyncExternalStore(watch, () => rows[0], () => undefined);
+  useLayoutEffect(() => {
+    if (!wanted) return;
+    rows.push(id);
+    for (const changed of watchers) changed();
+    return () => {
+      rows.splice(rows.indexOf(id), 1);
+      for (const changed of watchers) changed();
+    };
+  }, [wanted, id]);
+  return wanted && shown === id;
+}
+
+/** The two numbers while words of danger stand in a form for the brief. They come before every refusal and save. */
+export function useBriefHelp(typed: string) {
+  const gate = useHelpGate();
+  const [closed, setClosed] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const warning = gate.read(typed);
+  const asked = !!warning || refused === typed;
+  const only = useOnlyRow(asked && closed !== typed);
+  return {
+    panel: only && (
+      <Help
+        typing
+        hint={warning?.hint}
+        close={() => {
+          if (warning) gate.close(warning);
+          setClosed(typed);
+        }}
+      />
+    ),
+    /** The person closed the help sentence for exactly these words. */
+    read: closed === typed,
+    /** True when nothing may be sent now. The numbers are in sight again. */
+    stop: () => {
+      const waits = !!warning || (refused === typed && closed !== typed);
+      if (waits) setClosed(null);
+      return waits;
+    },
+    /** The address read danger in these words. */
+    refuse: () => {
+      setRefused(typed);
+      setClosed(null);
+    },
+    /** Other words, or a new draft: what was closed before does not count. */
+    reset: () => {
+      gate.reset();
+      setClosed(null);
+      setRefused(null);
+    },
+  };
+}
+
 export function RoomBriefView(props: RoomBriefViewProps) {
   const { t } = useLocale();
   const id = useId();
@@ -79,7 +145,6 @@ export function RoomBriefView(props: RoomBriefViewProps) {
         id={`${id}-${key}`}
         dir="auto"
         rows={rowsFor(draft?.[key] ?? "", rows)}
-        maxLength={key === "purpose" ? 2000 : 8000}
         aria-describedby={
           [
             hint && `${id}-${key}-hint`,
@@ -144,12 +209,14 @@ export function RoomBriefView(props: RoomBriefViewProps) {
 
       {draft ? (
         <form
+          className="brief-words"
           style={{ display: "grid", gap: "var(--tp-space-3, 12px)", minWidth: 0 }}
           onSubmit={(e) => {
             e.preventDefault();
             props.onSave?.();
           }}
         >
+          {props.help}
           {field("purpose", t("brief.purpose"), null, 2)}
           {field("roles", t("brief.roles"), t("brief.rolesHint"), 3)}
           {field("decisions", t("brief.decisions"), t("brief.linesHint"), 3)}
@@ -232,7 +299,7 @@ export function RoomBrief({
   onSave,
 }: {
   brief: Brief | null;
-  onSave: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
+  onSave: (edit: BriefEdit, version?: number) => Promise<boolean | "help" | Brief>;
 }) {
   const { t } = useLocale();
   const [base, setBase] = useState<Brief | null>(null);
@@ -241,18 +308,24 @@ export function RoomBrief({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const help = useBriefHelp(Object.values(draft ?? {}).join("\n"));
+
   const save = async () => {
-    if (!draft || saving) return;
+    if (!draft || saving || help.stop()) return;
     const parsed = draftToEdit(draft);
     if ("badRoleLine" in parsed) {
-      setError(t("brief.badRole").replace("{n}", String(parsed.badRoleLine)));
+      setError(
+        t(parsed.twice ? "brief.twiceRole" : "brief.badRole").replace("{n}", String(parsed.badRoleLine))
+      );
       return;
     }
+    if (!editFromInput(parsed.edit)) return setError(t("needs.brief.tooLong"));
     setSaving(true);
     setError(null);
-    const result = await onSave(parsed.edit, base?.version).catch(() => false);
+    const result = await onSave({ ...parsed.edit, ...(help.read && { acknowledged: true }) }, base?.version).catch(() => false);
     setSaving(false);
-    if (typeof result === "object") {
+    if (result === "help") help.refuse();
+    else if (typeof result === "object") {
       const next = rebaseBrief(briefToDraft(base), draft, result, conflicts);
       setBase(result);
       setDraft(next.draft);
@@ -271,13 +344,16 @@ export function RoomBrief({
       conflicts={conflicts}
       saving={saving}
       error={error}
+      help={help.panel}
       onEdit={() => {
+        help.reset();
         setError(null);
         setBase(brief);
         setConflicts({});
         setDraft(briefToDraft(brief));
       }}
       onDraft={(next) => {
+        help.reset();
         setDraft(next);
         setConflicts((current) =>
           Object.fromEntries(
@@ -286,6 +362,7 @@ export function RoomBrief({
         );
       }}
       onCancel={() => {
+        help.reset();
         setError(null);
         setDraft(null);
       }}

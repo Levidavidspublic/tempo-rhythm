@@ -66,7 +66,7 @@ function useAlertHost(typing?: boolean) {
     if (!typing) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
     const quick = node.closest("form.quick-add");
-    const page = (quick ?? node.closest(".capture, .self-plan"))?.closest("main");
+    const page = (quick ?? node.closest(".capture, .self-plan, .brief-words"))?.closest("main");
     const parent = sheet?.querySelector('textarea[name="description"]') ? sheet : page;
     if (!parent) return;
     setHost(parent);

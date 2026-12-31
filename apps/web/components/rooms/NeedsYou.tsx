@@ -9,6 +9,7 @@ import { checked, type Library, type Pending } from "@/lib/dashboards/definition
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import type { BriefEdit } from "@/lib/rooms/brief";
 import type { NeedsYouItem } from "@/lib/rooms/needs-you";
 import {
   ApprovalCard,
@@ -27,7 +28,8 @@ export type NeedsYouViewProps = {
   layouts?: Pending[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
-  onDecide: (item: NeedsYouItem, decision: Decision) => void;
+  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onEdit?: (item: NeedsYouItem, open: boolean) => void;
   onRetry: () => void;
 };
 
@@ -85,6 +87,7 @@ export function NeedsYouView(props: NeedsYouViewProps) {
                     busy={props.busyOf?.(item) ?? null}
                     outcome={props.outcomeOf?.(item) ?? null}
                     onDecide={props.onDecide}
+                    onEdit={props.onEdit}
                   />
                 </li>
               ))}
@@ -158,10 +161,14 @@ export function NeedsYouScreen() {
       jobsError={jobsError}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
-      onDecide={(item, decision) => {
+      onDecide={(item, decision, edit) => {
         decided.current.add(keyOf(item));
-        void decide(item, decision);
+        void decide(item, decision, edit);
       }}
+      // Typed words stay on screen, also when the card is answered on another device.
+      onEdit={(item, open) =>
+        open ? decided.current.add(keyOf(item)) : decided.current.delete(keyOf(item))
+      }
       onRetry={() => {
         setState("loading");
         void load();
