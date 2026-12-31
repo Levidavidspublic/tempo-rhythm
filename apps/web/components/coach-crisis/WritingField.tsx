@@ -42,7 +42,8 @@ function bind(root: HTMLElement) {
   };
   root.addEventListener("focusin", loadWords);
   root.addEventListener("beforeinput", before);
-  if (root.contains(document.activeElement)) loadWords();
+  // A field can have the focus before this runs.
+  if (document.activeElement === root) loadWords();
   return () => {
     root.removeEventListener("focusin", loadWords);
     root.removeEventListener("beforeinput", before);
