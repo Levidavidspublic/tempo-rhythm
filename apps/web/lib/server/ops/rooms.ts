@@ -13,7 +13,7 @@ import { markOf, HELP_MARK, LINES } from "../../ai/dose-lines";
 import { userEndpointResolver } from "../../ai/byok";
 import { withSaveRule } from "../../ai/now";
 import { isFakeMode, type ChatInput } from "../../ai/provider";
-import { editFromInput } from "../../rooms/brief";
+import { applySuggestion, type BriefEdit, editFromInput, suggestionOf } from "../../rooms/brief";
 import {
   type ApprovalRow,
   mergeNeedsYou,
@@ -33,7 +33,7 @@ import {
   verifySignature,
   webhookAdapter,
 } from "./room-adapters/webhook";
-import { acceptBrief, autoPatchBrief, type BriefChat, type RoundMessage, saveUserBrief } from "./room-brief";
+import { acceptBrief, autoPatchBrief, type BriefChat, getBrief, type RoundMessage, saveUserBrief } from "./room-brief";
 import {
   type AgentKind,
   APPROVAL_REASONS,
@@ -221,7 +221,7 @@ export type EngineDeps = {
   timeoutMs?: (agent: RoomAgent) => number;
   /** Executor jobs waiting for a yes (P15). Missing: the Needs-you list shows room cards only. */
   jobs?: JobsPort;
-  /** The Fast model that patches the room brief after each round (P16). Missing: no auto patch. */
+  /** The Fast model that suggests a change to the room brief after each round (P16). Missing: no suggestion. */
   briefChat?: BriefChat;
 };
 
@@ -674,7 +674,7 @@ async function dispatch(
   return { ok: true, message, ...(own && { own }), ignored: unknown, results, followUps };
 }
 
-/** Every message of one round, oldest first: what the brief patch reads (P16). */
+/** Every message of one round, oldest first: what the brief suggestion reads (P16). */
 export function roundMessages(result: PostResult): RoundMessage[] {
   if (!result.ok) return [];
   const from = (m: RoomMessage) =>
@@ -748,10 +748,12 @@ export type JobsPort = {
 export type Decision = "approved" | "declined";
 
 export type DecideResult =
-  | { ok: false; error: "already_decided" | "no_room" | "no_jobs" }
+  | { ok: false; error: "already_decided" | "no_room" | "no_jobs" | "stale" }
   | {
       ok: true;
       decision: Decision;
+      /** A brief card: some lines changed meanwhile and stay as the person left them. */
+      kept?: true;
       results: TargetOutcome[];
       followUps: PostResult[];
       job?: { state: string; result: string | null } | null;
@@ -762,19 +764,27 @@ const declinedText = (handle: string | null) =>
 
 /** Approve or decline one room card. The database changes a pending card once, so the waiting call
  *  runs at most once even if Approve is pressed twice. Decline makes no call: it records the answer
- *  and tells the agent "declined by you" in the room. */
+ *  and tells the agent "declined by you" in the room. `edit` is the person's own wording of a brief card. */
 export async function decideApproval(
   u: string,
-  input: { id: string; decision: Decision },
+  input: { id: string; decision: Decision; edit?: BriefEdit },
   deps: EngineDeps
 ): Promise<DecideResult> {
+  if (input.decision === "approved") {
+    const refused = await briefRefused(u, input.id, input.edit, deps.db);
+    if (refused) return { ok: false, error: refused };
+  }
   const out = await roomCall(u, "decide", { id: input.id, decision: input.decision }, deps.db);
   const ap = out.approval as RoomApproval | null;
   if (out.ok !== true || !ap || ap.payload?.change) return { ok: false, error: "already_decided" };
   const p = (ap.payload ?? {}) as Input;
   if (ap.reason === "plan" && p.briefSuggestion) {
-    if (input.decision === "approved") await acceptBrief(u, ap.room_id, p.briefSuggestion, deps.db);
-    return { ok: true, decision: input.decision, results: [], followUps: [] };
+    const answer: DecideResult = { ok: true, decision: input.decision, results: [], followUps: [] };
+    if (input.decision === "declined") return answer;
+    const suggestion = suggestionOf(p.briefSuggestion);
+    const saved = suggestion && (await acceptBrief(u, ap.room_id, suggestion, deps.db, input.edit));
+    if (!saved || saved === "stale") return { ok: false, error: "stale" };
+    return saved === "kept" ? { ...answer, kept: true } : answer;
   }
   const to = typeof p.to === "string" ? p.to : null;
   const from = typeof p.from === "string" ? p.from : null;
@@ -914,6 +924,20 @@ export async function decideApproval(
   );
   const followUps = await passOn(u, snap, [result], deps);
   return done([result], followUps);
+}
+
+/** Why a yes to a brief card cannot count, asked before the card is used up, so that it still waits. */
+async function briefRefused(u: string, id: string, edit: BriefEdit | undefined, db: Rpc) {
+  const { approvals } = await roomCall(u, "approvals", {}, db);
+  const card = (Array.isArray(approvals) ? (approvals as RoomApproval[]) : []).find((a) => a.id === id);
+  const suggestion = card?.reason === "plan" ? suggestionOf(card.payload?.briefSuggestion) : null;
+  if (!card || !suggestion) return edit ? "already_decided" : null;
+  const { room } = await roomCall(u, "get", { room: card.room_id }, db);
+  if (room === null || (room as Input | undefined)?.archived_at) return "no_room";
+  const brief = await getBrief(u, card.room_id, db);
+  if (!brief) return "no_room";
+  const next = applySuggestion(brief, suggestion, edit);
+  return next.kept && !next.changed ? "stale" : null;
 }
 
 /** One Needs-you list across rooms: pending room cards plus Executor jobs in "needs you". */
@@ -1116,7 +1140,7 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
       },
       deps
     );
-    // P16: after the round, one Fast call patches the room brief. It never blocks a failed post.
+    // P16: after the round, one Fast call suggests a change to the room brief. It never blocks a failed post.
     if (out.ok && deps.briefChat && !out.replayed) {
       const patched = await autoPatchBrief(u, a.room, out.own ? [] : roundMessages(out), {
         db: deps.db,
@@ -1150,7 +1174,11 @@ export async function roomsOp(u: string, a: Input, deps: EngineDeps): Promise<In
   if (op === "needs_you") return needsYouList(u, deps);
   if (op === "decide" || op === "decide_job") {
     if (!isUuid(a.id)) throw new RoomInputError("bad_id");
-    const input = { id: a.id, decision: decisionOf(a.decision) };
+    const edit = a.edit === undefined ? undefined : a.edit && typeof a.edit === "object" && editFromInput(a.edit as Input);
+    // Only a yes to a brief card can carry words.
+    if (edit === null || edit === false || (edit && (op !== "decide" || a.decision !== "approved")))
+      throw new RoomInputError("bad_brief");
+    const input = { id: a.id, decision: decisionOf(a.decision), ...(edit && { edit }) };
     const out =
       op === "decide" ? await decideApproval(u, input, deps) : await decideJob(u, input, deps);
     return out as unknown as Input;

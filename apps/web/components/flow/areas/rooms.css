@@ -108,6 +108,15 @@
   overflow-wrap: anywhere;
 }
 
+.tf[data-tempo-flow] .room-brief-change {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--tp-space-3);
+}
+.tf[data-tempo-flow] .room-brief-change :is(h4, p) {
+  margin: 0;
+}
+
 .tf[data-tempo-flow] .room-layout [data-component="RoomComposer"] {
   min-width: 0;
 }

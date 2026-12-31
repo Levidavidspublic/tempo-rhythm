@@ -1,6 +1,7 @@
 // Contract P16: room brief (TRD §6.3). The fake `room` below keeps one brief with the same version
 // check as `brief_put` in insforge/migrations/20261221080000_tempo-rooms.sql. AI: the fake provider only.
 import { describe, expect, test } from "bun:test";
+import { ApprovalCard } from "../../apps/web/components/rooms/ApprovalCard";
 import { RoomBriefView } from "../../apps/web/components/rooms/RoomBrief";
 import { RoomViewBody } from "../../apps/web/components/rooms/RoomView";
 import { LocaleProvider } from "../../apps/web/components/providers/LocaleProvider";
@@ -12,12 +13,15 @@ import {
   applyAutoPatch,
   applyUserEdit,
   type Brief,
+  type BriefSuggestion,
   briefToDraft,
   draftToEdit,
   editFromInput,
   normalizeBrief,
   parseBriefPatch,
+  suggestionWords,
 } from "../../apps/web/lib/rooms/brief";
+import { itemFromApproval } from "../../apps/web/lib/rooms/needs-you";
 import type { Input } from "../../apps/web/lib/server/ops/connect";
 import { autoPatchBrief, briefPrompt, saveUserBrief } from "../../apps/web/lib/server/ops/room-brief";
 import { type Envelope, type EngineDeps, postMessage, type RoomAdapter, roomsOp } from "../../apps/web/lib/server/ops/rooms";
@@ -35,7 +39,8 @@ function world(start: Partial<Row> = {}) {
   let n = 100;
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   let brief: Row = { room_id: ROOM, purpose: "Ship the beta", roles: [], decisions: [], open_questions: [], version: 1, updated_at: "2026-12-21T00:00:00Z", ...start };
-  const room = { id: ROOM, title: "Beta", answer_rule: "conductor", max_hops: 6, archived_at: null };
+  const room = { id: ROOM, title: "Beta", answer_rule: "conductor", max_hops: 6, archived_at: null as string | null };
+  let gone = false;
   const agents: RoomAgent[] = ["conductor", "coach"].map((h) => ({ id: id(), room_id: ROOM, handle: h, display_name: h, kind: "builtin", connection_ref: null, model_label: null, status: "idle", timeout_s: 120 }));
   const messages: Row[] = [];
   const puts: Row[] = [];
@@ -60,11 +65,14 @@ function world(start: Partial<Row> = {}) {
         return { ok: true, approval };
       }
       case "get":
+        if (gone) return { room: null, brief: null };
         return { room, agents, rules: [], brief: structuredClone(brief), messages: [...messages] };
       case "brief_get":
+        if (gone) return { room: null, brief: null };
         return { brief: structuredClone(brief) };
       case "brief_put": {
         puts.push(a);
+        if (gone || room.archived_at) return { ok: false };
         if (clashes > 0) {
           clashes--;
           // Someone else wrote first: their decision lands and the version moves on.
@@ -97,8 +105,12 @@ function world(start: Partial<Row> = {}) {
     db,
     puts,
     cards,
-    decide: (decision: "approved" | "declined", index = 0) =>
-      roomsOp(U, { op: "decide", id: cards[index].id, decision }, { db, adapters: {} }),
+    decide: (decision: "approved" | "declined", index = 0, edit?: Row) =>
+      roomsOp(U, { op: "decide", id: cards[index].id, decision, ...(edit && { edit }) }, { db, adapters: {} }),
+    close: (how: "archived" | "gone") => {
+      if (how === "gone") gone = true;
+      else room.archived_at = "2026-12-31T00:00:00Z";
+    },
     brief: () => normalizeBrief(brief) as Brief,
     clashOnce: () => {
       clashes = 1;
@@ -116,13 +128,12 @@ describe("P16 auto patch", () => {
   test("accepting a suggestion adds one decision", async () => {
     const w = world();
     const out = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
-    expect(out.changed).toBe(true);
-    expect(w.brief().decisions).toEqual([]);
-    expect(w.brief().roles).toEqual([]);
-    expect(w.brief().open_questions).toEqual([{ text: "Who tests it on a phone?", by: "auto" }]);
+    expect(out.changed).toBe(false);
+    expect(w.puts).toHaveLength(0);
+    expect(w.brief()).toMatchObject({ version: 1, decisions: [], roles: [], open_questions: [] });
     expect(w.cards).toHaveLength(1);
     expect(w.cards[0].payload).toMatchObject({
-      text: "Update the room brief?\nDecision: Ship the beta on Friday\nDuty: @conductor — Keeps the group on track",
+      text: "Update the room brief?\nDecision: Ship the beta on Friday\nDuty: @conductor — Keeps the group on track\nOpen question: Who tests it on a phone?",
     });
     expect(await w.decide("approved")).toMatchObject({ ok: true });
     expect(await w.decide("approved")).toMatchObject({ ok: false });
@@ -130,8 +141,9 @@ describe("P16 auto patch", () => {
     expect(b.decisions).toHaveLength(1);
     expect(b.decisions[0]).toEqual({ text: "Ship the beta on Friday", by: "auto" });
     expect(b.roles).toEqual([{ handle: "conductor", duty: "Keeps the group on track", by: "auto" }]);
-    expect(b.version).toBe(3);
-    expect(w.puts).toHaveLength(2);
+    expect(b.open_questions).toEqual([{ text: "Who tests it on a phone?", by: "auto" }]);
+    expect(b.version).toBe(2);
+    expect(w.puts).toHaveLength(1);
   });
 
   test("declining a suggestion keeps every saved line and its version", async () => {
@@ -235,13 +247,13 @@ describe("P16 auto patch", () => {
 
   test("a version clash is retried on the newest brief, keeping the other writer's line", async () => {
     const w = world();
+    await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
+    expect(w.puts).toHaveLength(0);
     w.clashOnce();
-    const out = await autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: async (i) => fakeChat(i) });
-    expect(out.changed).toBe(true);
-    expect(w.puts).toHaveLength(2);
     expect(await w.decide("approved")).toMatchObject({ ok: true });
     expect(w.brief().decisions.map((d) => d.text)).toEqual(["Other writer", "Ship the beta on Friday"]);
-    expect(w.puts).toHaveLength(3);
+    expect(w.brief().open_questions.map((q) => q.text)).toEqual(["Who tests it on a phone?"]);
+    expect(w.puts).toHaveLength(2);
   });
 
   test("the same patch twice adds nothing the second time", async () => {
@@ -252,7 +264,175 @@ describe("P16 auto patch", () => {
     expect(again.changed).toBe(false);
     expect(w.brief().decisions).toHaveLength(1);
     expect(w.cards).toHaveLength(1);
-    expect(w.puts).toHaveLength(2);
+    expect(w.puts).toHaveLength(1);
+  });
+});
+
+describe("purpose and open questions wait for a yes", () => {
+  const ALL = { purpose: "Plan the garden", questions_add: ["Who waters it?"], questions_done: ["When do we start?"] };
+  const start = { purpose: null, open_questions: [{ text: "When do we start?", by: "auto" }, { text: "Who pays?", by: "user" }] };
+  const suggest = (w: ReturnType<typeof world>, patch: object) =>
+    autoPatchBrief(U, ROOM, ROUND, { db: w.db, chat: chatSaying(JSON.stringify(patch)) });
+
+  test("after a round nothing is written; the card holds the old and the new words", async () => {
+    const w = world(start);
+    const before = w.brief();
+    expect(await suggest(w, ALL)).toEqual({ changed: false, brief: before });
+    expect(w.puts).toHaveLength(0);
+    expect(w.brief()).toEqual(before);
+    expect(w.cards).toHaveLength(1);
+    expect(suggestionWords(itemFromApproval(w.cards[0] as never).brief as BriefSuggestion)).toEqual({
+      before: ["Open question: When do we start?"],
+      after: ["Purpose: Plan the garden", "Open question: Who waters it?", "Taken out: When do we start?"],
+    });
+  });
+
+  test("accept writes them once, and a second yes counts for nothing", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    const answers = await Promise.all([w.decide("approved"), w.decide("approved")]);
+    expect(answers.map((a) => a.ok).sort()).toEqual([false, true]);
+    expect(w.puts).toHaveLength(1);
+    expect(w.brief()).toMatchObject({
+      purpose: "Plan the garden",
+      open_questions: [{ text: "Who pays?", by: "user" }, { text: "Who waters it?", by: "auto" }],
+    });
+  });
+
+  test("reject writes nothing", async () => {
+    const w = world(start);
+    const before = w.brief();
+    await suggest(w, ALL);
+    expect(await w.decide("declined")).toMatchObject({ ok: true });
+    expect(w.puts).toHaveLength(0);
+    expect(w.brief()).toEqual(before);
+  });
+
+  test("edit saves the person's words as their own, and leaves out an emptied part", async () => {
+    const w = world(start);
+    await suggest(w, { ...ALL, decisions_add: ["Buy seeds"] });
+    const edit = { purpose: null, open_questions: ["Who waters it in May?"], decisions: ["Buy seeds"], roles: [{ handle: "coach", duty: "Not suggested" }] };
+    expect(await w.decide("approved", 0, edit)).toEqual({ ok: true, decision: "approved", results: [], followUps: [] });
+    expect(w.brief()).toMatchObject({
+      purpose: null,
+      roles: [],
+      decisions: [{ text: "Buy seeds", by: "auto" }],
+      open_questions: [{ text: "Who pays?", by: "user" }, { text: "Who waters it in May?", by: "user" }],
+    });
+  });
+
+  test("a purpose the person wrote meanwhile is never overwritten, and the card still waits", async () => {
+    const w = world(start);
+    await suggest(w, { purpose: "Plan the garden" });
+    await saveUserBrief(U, ROOM, { purpose: "Grow beans" }, w.db);
+    const mine = w.brief();
+    for (const edit of [undefined, { purpose: "Plan it anyway" }])
+      expect(await w.decide("approved", 0, edit)).toEqual({ ok: false, error: "stale" });
+    expect(w.brief()).toEqual(mine);
+    expect(w.cards[0].status).toBe("pending");
+    expect(await w.decide("declined")).toMatchObject({ ok: true });
+  });
+
+  test("the rest is saved and the answer says that something stayed", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    await saveUserBrief(U, ROOM, { purpose: "Grow beans", open_questions: ["When do we start in May?"] }, w.db);
+    expect(await w.decide("approved")).toMatchObject({ ok: true, kept: true });
+    expect(w.brief()).toMatchObject({
+      purpose: "Grow beans",
+      open_questions: [{ text: "When do we start in May?", by: "user" }, { text: "Who waters it?", by: "auto" }],
+    });
+  });
+
+  test("a closed or deleted room is not written to, and the card is not used up", async () => {
+    for (const how of ["archived", "gone"] as const) {
+      const w = world(start);
+      await suggest(w, ALL);
+      w.close(how);
+      expect(await w.decide("approved")).toEqual({ ok: false, error: "no_room" });
+      expect(w.puts).toHaveLength(0);
+      expect(w.cards[0].status).toBe("pending");
+    }
+  });
+
+  test("a room that closes between the check and the save: refused, not called saved", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    const before = w.brief();
+    const db: typeof w.db = async (name, args) => {
+      if (args.op === "decide") w.close("archived");
+      return w.db(name, args);
+    };
+    expect(await roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved" }, { db, adapters: {} })).toEqual({ ok: false, error: "stale" });
+    expect(w.brief()).toEqual(before);
+  });
+
+  test("another person's yes reaches neither the card nor the room", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    const other = "00000000-0000-4000-8000-0000000000bb";
+    const asked: unknown[] = [];
+    // The database only ever looks at rows of the person who asks.
+    const db = async (_name: string, args: Input): Promise<Input> => {
+      asked.push(args.u);
+      return args.op === "approvals" ? { approvals: [] } : { ok: false, approval: null };
+    };
+    for (const edit of [undefined, { purpose: "Mine now" }])
+      expect(await roomsOp(other, { op: "decide", id: w.cards[0].id, decision: "approved", edit }, { db, adapters: {} })).toMatchObject({ ok: false });
+    expect(new Set(asked)).toEqual(new Set([other]));
+    expect(w.puts).toHaveLength(0);
+  });
+
+  test("what already waits is not asked again", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    await suggest(w, { ...ALL, purpose: "Plan a garden", questions_add: ["Who waters it?", "Which beans?"] });
+    expect(w.cards.map((c) => (c.payload as Row).text)).toEqual([
+      "Update the room brief?\nPurpose: Plan the garden\nOpen question: Who waters it?\nTaken out: When do we start?",
+      "Update the room brief?\nOpen question: Which beans?",
+    ]);
+  });
+
+  test("words that are too long or belong to no brief card are refused before anything is decided", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    const send = (more: Row) => roomsOp(U, { op: "decide", id: w.cards[0].id, decision: "approved", ...more }, { db: w.db, adapters: {} });
+    for (const more of [
+      { edit: { open_questions: ["x".repeat(281)] } },
+      { edit: { purpose: 5 } },
+      { edit: null },
+      { edit: "words" },
+      { edit: {}, decision: "declined" },
+      { edit: {}, op: "decide_job" },
+    ])
+      await expect(send(more)).rejects.toThrow("bad_brief");
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000999", room_id: ROOM, reason: "send", payload: { from: "coach" }, status: "pending" });
+    expect(await w.decide("approved", 1, { purpose: "x" })).toEqual({ ok: false, error: "already_decided" });
+    expect(w.cards.map((c) => c.status)).toEqual(["pending", "pending"]);
+  });
+
+  test("a card from before this change still works", async () => {
+    const w = world();
+    w.cards.push({ id: "00000000-0000-4000-8000-000000000998", room_id: ROOM, reason: "plan", status: "pending", payload: { text: "Update the room brief?\nDecision: Bring tea", briefSuggestion: { decisions_add: ["Bring tea"], roles: {}, previous: {} } } });
+    expect(await w.decide("approved")).toMatchObject({ ok: true });
+    expect(w.brief().decisions).toEqual([{ text: "Bring tea", by: "auto" }]);
+  });
+
+  test("the card shows old and new words with Accept, Edit and Reject", async () => {
+    const w = world(start);
+    await suggest(w, ALL);
+    const item = itemFromApproval(w.cards[0] as never, "Garden");
+    const out = html(createElement(ApprovalCard, { item, onDecide: () => {} }));
+    expect(out).toMatch(/Before<\/h4>.*Open question: When do we start\?<\/p>.*After<\/h4>.*Purpose: Plan the garden/s);
+    expect([...out.matchAll(/data-action="(\w+)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual([["approve", "Accept"], ["edit", "Edit"], ["decline", "Reject"]]);
+    expect(out).toContain("Not saved yet. It waits for your yes.");
+    for (const [outcome, words] of [
+      ["stale", "nothing was overwritten"],
+      ["closed", "Nothing was overwritten"],
+      ["kept", "stays as it is"],
+      ["declined", "The brief stays as it was"],
+    ] as const)
+      expect(html(createElement(ApprovalCard, { item, outcome, onDecide: () => {} }))).toContain(words);
   });
 });
 
@@ -365,7 +545,8 @@ describe("P16 envelopes and the rooms op", () => {
     expect(await w.decide("approved")).toMatchObject({ ok: true });
     expect(w.brief().decisions).toEqual([{ text: "Ship the beta on Friday", by: "auto" }]);
     // The model saw the person's message and the Conductor's reply.
-    expect(w.brief().version).toBe(3);
+    expect(brief.open_questions).toEqual([]);
+    expect(w.brief().version).toBe(2);
   });
 
   test("post with no brief model still works and leaves the brief alone", async () => {

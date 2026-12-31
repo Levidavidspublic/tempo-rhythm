@@ -2,12 +2,15 @@
 // for a yes. Pure code, no server or browser APIs, so the screens and the server share it.
 
 import type { Change } from "./apps";
+import { type BriefSuggestion, suggestionOf } from "./brief";
 
 export type NeedsYouKind = "room" | "job";
 
 export type NeedsYouItem = {
   kind: NeedsYouKind;
   change?: Change;
+  /** A change to the room brief that waits for a yes. */
+  brief?: BriefSuggestion;
   /** The approval id (room) or the connect_jobs id (job). */
   id: string;
   /** instruct, send, buy, post, delete, hop_limit, plan; jobs use "send". */
@@ -49,9 +52,11 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.length > 
 
 export function itemFromApproval(ap: ApprovalRow, roomTitle?: string | null): NeedsYouItem {
   const p = ap.payload ?? {};
+  const brief = ap.reason === "plan" ? suggestionOf(p.briefSuggestion) : null;
   return {
     kind: "room",
     ...(p.change ? { change: p.change as Change } : {}),
+    ...(brief ? { brief } : {}),
     id: ap.id,
     reason: ap.reason,
     text: (str(p.text) ?? str(p.message) ?? "").slice(0, 2000),

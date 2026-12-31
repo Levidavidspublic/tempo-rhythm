@@ -71,7 +71,8 @@ export type RoomViewBodyProps = {
   approvals?: readonly NeedsYouItem[];
   busyOf?: (item: NeedsYouItem) => Decision | null;
   outcomeOf?: (item: NeedsYouItem) => CardOutcome | null;
-  onDecide?: (item: NeedsYouItem, decision: Decision) => void;
+  onDecide?: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  onEdit?: (item: NeedsYouItem, open: boolean) => void;
   /** The room brief (P16). Shown at the top when `onSaveBrief` is set. */
   brief?: Brief | null;
   onSaveBrief?: (edit: BriefEdit, version?: number) => Promise<boolean | Brief>;
@@ -238,7 +239,8 @@ export function RoomViewBody(props: RoomViewBodyProps) {
                 primary={first === item}
                 busy={props.busyOf?.(item) ?? null}
                 outcome={props.outcomeOf?.(item) ?? null}
-                onDecide={props.onDecide as (item: NeedsYouItem, decision: Decision) => void}
+                onDecide={props.onDecide as NonNullable<typeof props.onDecide>}
+                onEdit={props.onEdit}
               />
             ))}
           </section>
@@ -341,6 +343,12 @@ export function RoomScreen({ id }: { id: string }) {
   }, [load]);
 
   const { decide, anyBusy, busyOf, outcomeOf } = useDecisions(() => void load());
+  // A brief card that is being worded, or was refused, stays after it left the list: typed words and the reason.
+  const [held, setHeld] = useState<NeedsYouItem[]>([]);
+  const hold = (item: NeedsYouItem, open = true) => {
+    if (item.brief)
+      setHeld((items) => [...items.filter((i) => i.id !== item.id), ...(open ? [item] : [])]);
+  };
   const [now, setNow] = useState(0);
   const { waiting, messages } = roomReceipts(data?.messages ?? [], now, seen);
   const working = data?.agents.some((a) => statusOf(a.status) === "working") ?? false;
@@ -466,10 +474,21 @@ export function RoomScreen({ id }: { id: string }) {
       error={error}
       onStop={(h) => void stop(h)}
       onSend={send}
-      approvals={data.approvals}
+      approvals={[
+        ...data.approvals,
+        ...held.filter(
+          (item) =>
+            !data.approvals.some((a) => a.id === item.id) &&
+            !["approved", "declined"].includes(outcomeOf(item) ?? "")
+        ),
+      ]}
       busyOf={busyOf}
       outcomeOf={outcomeOf}
-      onDecide={(item, decision) => void decide(item, decision)}
+      onDecide={(item, decision, edit) => {
+        hold(item);
+        void decide(item, decision, edit);
+      }}
+      onEdit={hold}
       brief={data.brief}
       onSaveBrief={saveBrief}
     />

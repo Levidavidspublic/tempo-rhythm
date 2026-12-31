@@ -1,6 +1,6 @@
-// Room brief (contract P16, TRD §6.3): read it, save the person's edit, and patch it after each round.
+// Room brief (contract P16, TRD §6.3): read it, save the person's edit, and suggest a patch after each round.
 // After a round, one cheap call (Fast) with the old brief and the new messages returns a JSON patch.
-// Decisions and duties wait on a room card. Bad JSON or a bad shape: the brief stays as it was.
+// All of it waits on a room card for the person's yes. Bad JSON or a bad shape: no card.
 // User edits win (see lib/rooms/brief.ts). Writes use the brief's version, so two writers never
 // overwrite each other: on a clash we read the newest brief and apply again.
 // The owner id `u` only ever comes from the server session.
@@ -10,13 +10,16 @@ import { isFakeMode } from "../../ai/provider";
 import type { ChatInput, ChatMessage, ChatOutput } from "../../ai/provider";
 import {
   applyAutoPatch,
+  applySuggestion,
   applyUserEdit,
   type Brief,
   type BriefEdit,
   type BriefPatch,
+  type BriefSuggestion,
   briefFields,
   normalizeBrief,
   parseBriefPatch,
+  sameText,
 } from "../../rooms/brief";
 import type { Rpc } from "./connect";
 import { putBrief, roomCall } from "./rooms-db";
@@ -124,66 +127,79 @@ function withoutDose(patch: BriefPatch | null): BriefPatch | null {
   };
 }
 
-type Suggestion = { decisions_add: string[]; roles: Record<string, string>; previous: Record<string, string> };
-
-// The existing room card shows 2,000 characters. Keep each complete line on
+// The room card shows 2,000 characters of plain text. Keep each complete line on
 // one card, and keep the exact proposal separate from the readable preview.
 async function suggestBrief(u: string, room: string, b: Brief, patch: BriefPatch, db: Rpc) {
-  const preview = applyAutoPatch(b, { roles: patch.roles, decisions_add: patch.decisions_add }).brief;
+  const preview = applyAutoPatch(b, patch).brief;
+  const { approvals } = await roomCall(u, "approvals", { room }, db);
+  // What already waits for an answer is not asked a second time.
+  const waiting = (Array.isArray(approvals) ? approvals : []).flatMap((a) =>
+    a.payload?.briefSuggestion ? String(a.payload.text).split("\n") : []
+  );
   const heading = "Update the room brief?";
-  const cards: { text: string; briefSuggestion: Suggestion }[] = [];
-  function line(words: string) {
+  const cards: { text: string; briefSuggestion: BriefSuggestion }[] = [];
+  function add(words: string, put: (s: BriefSuggestion) => void) {
+    if (waiting.includes(words)) return;
     let card = cards.at(-1);
     if (!card || card.text.length + 1 + words.length > 2000) {
-      card = { text: heading, briefSuggestion: { decisions_add: [], roles: {}, previous: {} } };
+      card = {
+        text: heading,
+        briefSuggestion: { roles: {}, decisions_add: [], questions_add: [], questions_done: [], previous: {} },
+      };
       cards.push(card);
     }
     card.text += "\n" + words;
-    return card.briefSuggestion;
+    put(card.briefSuggestion);
   }
+  const { purpose } = preview;
+  if (purpose && purpose !== b.purpose && !waiting.some((line) => line.startsWith("Purpose: ")))
+    add("Purpose: " + purpose, (s) => { s.purpose = purpose; });
   for (const { text } of preview.decisions.slice(b.decisions.length))
-    line("Decision: " + text).decisions_add.push(text);
+    add("Decision: " + text, (s) => s.decisions_add.push(text));
   for (const { handle, duty } of preview.roles) {
     const old = b.roles.find((r) => r.handle === handle)?.duty;
     if (old === duty) continue;
-    const suggestion = line(`Duty: @${handle} — ${old ? old + " → " : ""}${duty}`);
-    suggestion.roles[handle] = duty;
-    if (old) suggestion.previous[handle] = old;
+    add(`Duty: @${handle} — ${old ? old + " → " : ""}${duty}`, (s) => {
+      s.roles[handle] = duty;
+      if (old) s.previous[handle] = old;
+    });
   }
-  if (!cards.length) return;
-  const { approvals } = await roomCall(u, "approvals", { room }, db);
-  for (const payload of cards) {
-    if (Array.isArray(approvals) && approvals.some((a) => a.payload?.briefSuggestion && a.payload.text === payload.text))
-      continue;
-    await roomCall(u, "approval_add", { room, reason: "plan", payload }, db);
-  }
+  const without = (list: Brief["open_questions"], other: Brief["open_questions"]) =>
+    list.filter((q) => !other.some((o) => sameText(o.text, q.text)));
+  for (const { text } of without(preview.open_questions, b.open_questions))
+    add("Open question: " + text, (s) => s.questions_add.push(text));
+  for (const { text } of without(b.open_questions, preview.open_questions))
+    add("Taken out: " + text, (s) => s.questions_done.push(text));
+  for (const payload of cards) await roomCall(u, "approval_add", { room, reason: "plan", payload }, db);
 }
 
-/** Only the server's saved suggestion is applied. Merge additions into the latest
- * brief on each retry, keeping duties already filled while the card was waiting. */
-export async function acceptBrief(u: string, room: string, suggestion: unknown, db: Rpc) {
-  const patch = parseBriefPatch(JSON.stringify(suggestion));
-  const previous = (suggestion as Suggestion).previous;
-  if (!patch?.roles || !patch.decisions_add || !previous) throw Error("Invalid brief suggestion");
-  let current = false;
+/** Only the server's saved suggestion, or the person's edit of it, is applied. It goes into the
+ * latest brief on each retry, and what the person changed while the card was waiting stays. */
+export async function acceptBrief(
+  u: string,
+  room: string,
+  suggestion: BriefSuggestion,
+  db: Rpc,
+  edit?: BriefEdit
+): Promise<"saved" | "kept" | "stale"> {
+  let result: "saved" | "kept" | "stale" = "stale";
+  let writing = false;
   const saved = await writeWith(u, room, db, (b) => {
-    const roles = Object.fromEntries(Object.entries(patch.roles ?? {}).filter(
-      ([handle]) => b.roles.find((r) => r.handle === handle)?.duty === previous[handle]
-    ));
-    const next = applyAutoPatch(b, { roles, decisions_add: patch.decisions_add });
-    current = !next.changed;
+    const next = applySuggestion(b, suggestion, edit);
+    writing = next.changed;
+    result = !next.kept ? "saved" : next.changed ? "kept" : "stale";
     return next.changed ? next.brief : null;
   });
-  if (!saved && !current) throw Error("Brief not saved");
+  return writing && !saved ? "stale" : result;
 }
 
-/** After a round: ask the model for a patch and apply it. Never throws; on any problem the brief stays. */
+/** After a round: ask the model for a patch and put it up for a yes. Never throws and never writes the brief. */
 export async function autoPatchBrief(
   u: string,
   room: string,
   messages: readonly RoundMessage[],
   deps: { db: Rpc; chat?: BriefChat }
-): Promise<{ changed: boolean; brief: Brief | null }> {
+): Promise<{ changed: false; brief: Brief | null }> {
   let before: Brief | null = null;
   try {
     const { brief: row } = await roomCall(u, "brief_get", { room }, deps.db);
@@ -203,17 +219,8 @@ export async function autoPatchBrief(
     });
     const patch = withoutDose(parseBriefPatch(out.text));
     if (!patch) return { changed: false, brief: before };
-    const { purpose, questions_add, questions_done } = patch;
-    const automatic = { purpose, questions_add, questions_done };
-    const saved = applyAutoPatch(before, automatic).changed
-      ? await writeWith(u, room, deps.db, (b) => {
-          const next = applyAutoPatch(b, automatic);
-          return next.changed ? next.brief : null;
-        })
-      : null;
-    const brief = saved ?? before;
-    await suggestBrief(u, room, brief, patch, deps.db).catch(() => undefined);
-    return { changed: !!saved, brief };
+    await suggestBrief(u, room, before, patch, deps.db).catch(() => undefined);
+    return { changed: false, brief: before };
   } catch {
     return { changed: false, brief: before };
   }

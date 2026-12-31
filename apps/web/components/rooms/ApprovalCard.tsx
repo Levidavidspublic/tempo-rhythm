@@ -13,13 +13,16 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n";
 import { type NeedsYouItem, toolWords } from "@/lib/rooms/needs-you";
 import type { Change } from "@/lib/rooms/apps";
+import type { BriefEdit } from "@/lib/rooms/brief";
 import { callFlow } from "@/lib/insforge/flow/operations";
 import { reason } from "@/lib/insforge/flow/contract";
 import { roomsApi } from "./api";
+import { BriefCard } from "./BriefCard";
 
 export type Decision = "approved" | "declined";
-/** What a card shows after its request: done (approved / declined), already decided, or an error. */
-export type CardOutcome = Decision | "already" | "error" | "stale";
+/** What a card shows after its request: done (approved / declined), already decided, or an error.
+ *  Brief cards also: "kept" (saved, but lines changed meanwhile stay) and "closed" (no right to this room any more). */
+export type CardOutcome = Decision | "already" | "error" | "stale" | "kept" | "closed";
 
 type T = (key: MessageKey) => string;
 
@@ -54,7 +57,7 @@ export function cardWhere(t: T, item: NeedsYouItem): string {
     : fill(t("needs.inRoom"), { room: item.where.title || t("needs.unnamedRoom") });
 }
 
-const OUTCOME_WORD: Record<CardOutcome, MessageKey> = {
+const OUTCOME_WORD: Record<Exclude<CardOutcome, "kept" | "closed">, MessageKey> = {
   approved: "needs.approved",
   declined: "needs.declined",
   already: "needs.already",
@@ -70,11 +73,15 @@ export type ApprovalCardProps = {
   /** Show "In <room>" / "Task: <title>" (the Needs-you list). */
   showWhere?: boolean;
   primary?: boolean;
-  onDecide: (item: NeedsYouItem, decision: Decision) => void;
+  onDecide: (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => void;
+  /** A brief card: the person began or ended their own wording of it. */
+  onEdit?: (item: NeedsYouItem, open: boolean) => void;
 };
 
 export function isSettled(outcome?: CardOutcome | null) {
-  return outcome === "approved" || outcome === "declined" || outcome === "already";
+  return (
+    outcome === "approved" || outcome === "declined" || outcome === "already" || outcome === "kept"
+  );
 }
 
 // Keep the native summary as the only target for click, Enter and Space.
@@ -126,7 +133,12 @@ export function ChangePreview({ change }: { change: Change }) {
   );
 }
 
-export function ApprovalCard({
+export function ApprovalCard(props: ApprovalCardProps) {
+  const { brief } = props.item;
+  return brief ? <BriefCard {...props} suggestion={brief} /> : <RequestCard {...props} />;
+}
+
+function RequestCard({
   item,
   busy = null,
   outcome = null,
@@ -209,7 +221,7 @@ export function ApprovalCard({
           </Button>
         </div>
       )}
-      {outcome ? (
+      {outcome && outcome !== "kept" && outcome !== "closed" ? (
         <p
           className="tp-xs"
           role={outcome === "error" ? "alert" : "status"}
@@ -230,7 +242,7 @@ export function useDecisions(onSettled: () => void) {
   const [outcome, setOutcome] = useState<Record<string, CardOutcome>>({});
   const inFlight = useRef(new Set<string>());
   const decide = useCallback(
-    async (item: NeedsYouItem, decision: Decision) => {
+    async (item: NeedsYouItem, decision: Decision, edit?: BriefEdit) => {
       const key = `${item.kind}:${item.id}`;
       // One request per card: a second tap while the first runs does nothing.
       if (inFlight.current.has(key)) return;
@@ -253,13 +265,26 @@ export function useDecisions(onSettled: () => void) {
           op: item.kind === "job" ? "decide_job" : "decide",
           id: item.id,
           decision,
+          edit,
         });
+        const refused =
+          out.error === "already_decided"
+            ? "already"
+            : item.brief && out.error === "stale"
+              ? "stale"
+              : item.brief && out.error === "no_room"
+                ? "closed"
+                : "error";
         setOutcome((o) => ({
           ...o,
-          [key]: out.ok === true ? decision : out.error === "already_decided" ? "already" : "error",
+          [key]: out.ok !== true ? refused : out.kept === true ? "kept" : decision,
         }));
       } catch (e) {
-        setOutcome((o) => ({ ...o, [key]: reason(e) === "stale" ? "stale" : "error" }));
+        const closed = item.brief && e instanceof Error && e.message === "403";
+        setOutcome((o) => ({
+          ...o,
+          [key]: closed ? "closed" : reason(e) === "stale" ? "stale" : "error",
+        }));
       } finally {
         inFlight.current.delete(key);
         setBusy(({ [key]: _done, ...rest }) => rest);

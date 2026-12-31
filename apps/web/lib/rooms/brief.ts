@@ -2,8 +2,8 @@
 // Pure and client-safe: the screens and the server both use it. Nothing here calls a model.
 //
 // Every list item says who wrote it: `by: "user"` or `by: "auto"` (the model).
-// User edits win: an auto patch never changes or removes a user item, and it only fills
-// the purpose when the purpose is empty.
+// User edits win: a model patch never changes or removes a user item, and it only fills
+// the purpose when the purpose is empty. It is only ever a suggestion: a person says yes first.
 import { z } from "zod";
 
 export type BriefBy = "user" | "auto";
@@ -188,6 +188,106 @@ export function applyAutoPatch(
   }
 
   return { brief: { ...brief, purpose, roles, decisions, open_questions }, changed };
+}
+
+// ---------- what waits for the person's yes ----------
+
+/** The model's change as a room card keeps it. `previous` holds the duties that were there. */
+export type BriefSuggestion = Required<Omit<BriefPatch, "purpose">> & {
+  purpose?: string;
+  previous: Record<string, string>;
+};
+
+/** Reads a saved suggestion. Cards from before purpose and questions waited here have fewer keys. */
+export function suggestionOf(raw: unknown): BriefSuggestion | null {
+  const patch = raw && typeof raw === "object" ? parseBriefPatch(JSON.stringify(raw)) : null;
+  if (!patch) return null;
+  const { previous } = raw as { previous?: Record<string, string> };
+  return {
+    roles: {},
+    decisions_add: [],
+    questions_add: [],
+    questions_done: [],
+    ...patch,
+    previous: previous && typeof previous === "object" ? previous : {},
+  };
+}
+
+/** The lines a suggestion takes away and the lines it brings, as the card shows them. */
+export function suggestionWords(s: BriefSuggestion): { before: string[]; after: string[] } {
+  const duties = (roles: Record<string, string>) =>
+    Object.entries(roles).map(([handle, duty]) => `Duty: @${handle} — ${duty}`);
+  return {
+    before: [...duties(s.previous), ...s.questions_done.map((q) => `Open question: ${q}`)],
+    after: [
+      ...(s.purpose ? [`Purpose: ${s.purpose}`] : []),
+      ...s.decisions_add.map((d) => `Decision: ${d}`),
+      ...duties(s.roles),
+      ...s.questions_add.map((q) => `Open question: ${q}`),
+      ...s.questions_done.map((q) => `Taken out: ${q}`),
+    ],
+  };
+}
+
+/** The parts of the brief that a suggestion writes, as text for the edit form. */
+export function suggestionDraft(s: BriefSuggestion): Partial<BriefDraft> {
+  const roles = Object.entries(s.roles).map(([handle, duty]) => `@${handle}: ${duty}`);
+  return {
+    ...(s.purpose && { purpose: s.purpose }),
+    ...(roles.length && { roles: roles.join("\n") }),
+    ...(s.decisions_add.length && { decisions: s.decisions_add.join("\n") }),
+    ...(s.questions_add.length && { questions: s.questions_add.join("\n") }),
+  };
+}
+
+/**
+ * Applies a suggestion the person said yes to, or their edit of it, to the newest brief.
+ * What the person changed meanwhile stays as it is; `kept` says that this happened.
+ */
+export function applySuggestion(
+  brief: Brief,
+  s: BriefSuggestion,
+  edit?: BriefEdit
+): { brief: Brief; changed: boolean; kept: boolean } {
+  // An edit can only fill the parts that were suggested. An emptied part is left out.
+  const wanted = edit
+    ? {
+        purpose: (s.purpose && clip(edit.purpose ?? "", BRIEF_LIMITS.purpose)) || undefined,
+        roles: Object.keys(s.roles).length
+          ? Object.fromEntries((edit.roles ?? []).map((r) => [r.handle, r.duty]))
+          : {},
+        decisions_add: s.decisions_add.length ? (edit.decisions ?? []) : [],
+        questions_add: s.questions_add.length ? (edit.open_questions ?? []) : [],
+        questions_done: s.questions_done,
+      }
+    : s;
+  const dutyOf = (b: Brief, handle: string) => b.roles.find((r) => r.handle === handle)?.duty;
+  const roles = Object.fromEntries(
+    Object.entries(wanted.roles).filter(([handle]) => dutyOf(brief, handle) === s.previous[handle])
+  );
+  const { brief: next, changed } = applyAutoPatch(brief, { ...wanted, roles });
+  // Words the person changed on the card are their own from now on.
+  const own = (old: BriefItem[], items: BriefItem[], suggested: string[]) =>
+    items.map((item) =>
+      old.includes(item) || suggested.some((text) => sameText(text, item.text))
+        ? item
+        : { ...item, by: "user" as const }
+    );
+  next.decisions = own(brief.decisions, next.decisions, s.decisions_add);
+  next.open_questions = own(brief.open_questions, next.open_questions, s.questions_add);
+  next.roles = next.roles.map((r) =>
+    r.duty === dutyOf(brief, r.handle) || r.duty === s.roles[r.handle] ? r : { ...r, by: "user" }
+  );
+  const missing = (items: BriefItem[], texts: string[]) =>
+    texts.some((text) => clip(text, 1) && !items.some((item) => sameText(item.text, text)));
+  const kept =
+    (!!wanted.purpose && !sameText(next.purpose ?? "", wanted.purpose)) ||
+    missing(next.decisions, wanted.decisions_add) ||
+    missing(next.open_questions, wanted.questions_add) ||
+    Object.entries(wanted.roles).some(
+      ([handle, duty]) => dutyOf(next, handle) !== clip(duty, BRIEF_LIMITS.duty)
+    );
+  return { brief: next, changed, kept };
 }
 
 // ---------- the person's edit ----------

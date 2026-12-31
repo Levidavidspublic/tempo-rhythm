@@ -225,15 +225,22 @@ export const steps: AreaStep[] = [
       const plan = page.locator('[data-component="ApprovalCard"][data-reason="plan"]');
       await expect(plan).toContainText("Decision: Ship the beta on Friday");
       await expect(plan).toContainText("Duty: @conductor — Keeps the group on track");
+      await expect(plan).toContainText("Open question: Who tests it on a phone?");
       const readBrief = async () =>
-        (await rows`select decisions,roles from room_briefs where user_id=${user.id} and room_id=${roomId}`)[0];
-      expect(await readBrief()).toEqual({ decisions: [], roles: [] });
+        (await rows`select decisions,roles,open_questions from room_briefs where user_id=${user.id} and room_id=${roomId}`)[0];
+      expect(await readBrief()).toEqual({ decisions: [], roles: [], open_questions: [] });
       await captureRoom(walk);
-      await plan.getByRole("button", { name: "Approve" }).click();
+      // The person's own wording of the question goes in, not the suggested one.
+      await plan.getByRole("button", { name: "Edit", exact: true }).click();
+      await plan.getByLabel("Open questions", { exact: true }).fill("Who tests it on an old phone?");
+      await fits(walk);
+      await pictures(page, "brief-edit");
+      await plan.getByRole("button", { name: "Save and accept", exact: true }).click();
       await expect(plan).toHaveCount(0);
       expect(await readBrief()).toEqual({
         decisions: [{ by: "auto", text: "Ship the beta on Friday" }],
         roles: [{ by: "auto", handle: "conductor", duty: "Keeps the group on track" }],
+        open_questions: [{ by: "user", text: "Who tests it on an old phone?" }],
       });
       await button("Approve").scrollIntoViewIfNeeded();
     },
@@ -311,7 +318,7 @@ export const steps: AreaStep[] = [
       await purpose.fill(brief);
       const id = new URL(page.url()).pathname.split("/").at(-1)!;
       const read = () =>
-        rows`select version,purpose,decisions from room_briefs where user_id=${user.id} and room_id=${id}`;
+        rows`select version,purpose,decisions,open_questions from room_briefs where user_id=${user.id} and room_id=${id}`;
       expect((await read())[0].purpose).toBeNull();
       await page
         .getByRole("textbox", { name: "Message", exact: true })
@@ -321,8 +328,8 @@ export const steps: AreaStep[] = [
       const line = { by: "auto", text: "Ship the beta on Friday" };
       const plan = page.locator('[data-component="ApprovalCard"][data-reason="plan"]');
       await expect(plan).toContainText(line.text);
-      expect((await read())[0].decisions).toEqual([]);
-      await plan.getByRole("button", { name: "Approve" }).click();
+      expect((await read())[0]).toMatchObject({ version: 1, decisions: [], open_questions: [] });
+      await plan.getByRole("button", { name: "Accept", exact: true }).click();
       await expect.poll(async () => (await read())[0].decisions).toContainEqual(line);
       await button("Save brief").click();
       await page

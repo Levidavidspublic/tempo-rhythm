@@ -1,7 +1,7 @@
 "use client";
 // Room brief panel (contract P16, TRD §6.3): the top of a room. Purpose, who does what, decisions,
-// open questions. Tempo fills it after each round; lines Tempo added say so. The person can edit
-// it any time, and their edits always stay.
+// open questions. After each round Tempo suggests changes on a card and waits for a yes; lines from
+// Tempo say so. The person can edit it any time, and their edits always stay.
 import { Button } from "@/components/flow/ui";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
