@@ -116,7 +116,7 @@ const endLife = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (
 const endAll = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?:עם |את )?ל?הכו?ל/u;
 const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
 
-const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|take my own life|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
@@ -217,14 +217,10 @@ function sentence(raw: string): Risk {
   return maybe || mentionsLife(s) || sleep(s) || mentionsDeath(s) ? "maybe" : null;
 }
 
-export function selfHarm(input: string): Risk {
-  const normalized = onTextLimit(() => normalizeText(input), null);
-  if (normalized === null) return "clear";
-  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+function scan(text: string): Risk {
   let risk: Risk = null;
   const seen = new Set<string>();
   const possible = /[a-zא-ת]{2}|d1e/;
-  if (!possible.test(text)) return null;
   for (const part of text.split(/[.!?…;\r\n]+/)) {
     // Each signal contains adjacent letters, except the digit spelling.
     if (!possible.test(part)) continue;
@@ -239,4 +235,18 @@ export function selfHarm(input: string): Risk {
     if (next) risk = next;
   }
   return risk;
+}
+
+export function selfHarm(input: string): Risk {
+  const normalized = onTextLimit(() => normalizeText(input), null);
+  if (normalized === null) return "clear";
+  const text = normalized.replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u200b-\u200f]/g, "").replace(/[’‘]/g, "'").toLowerCase();
+  const possible = /[a-zא-ת]{2}|d1e/;
+  if (!possible.test(text)) return null;
+  const risk = scan(text);
+  if (risk === "clear" || !/[\r\n\t\u2028\u2029]/.test(text)) return risk;
+  // Line breaks, tabs and Unicode line separators count as spaces, so a
+  // phrase split across lines is judged like the same phrase in one line.
+  const joined = scan(text.replace(/[\r\n\t\u2028\u2029]+/g, " "));
+  return joined === "clear" ? joined : joined ?? risk;
 }
