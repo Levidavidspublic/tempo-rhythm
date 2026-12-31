@@ -1684,8 +1684,8 @@ steps.push({
 			await expect(tab.getByLabel("Your draft", { exact: true })).toHaveValue(/Page pencil/);
 			await room();
 			await expect(tab.getByLabel("Unsaved words")).toHaveValue(/Page pencil/);
-			await tab.getByText("Discard draft").click();
-			await tab.getByText("Yes, discard").click();
+			await tab.getByRole("button", { name: "Discard draft", exact: true }).click();
+			await tab.getByRole("button", { name: "Yes, discard", exact: true }).click();
 			await expect(tab.getByLabel("Unsaved words")).toHaveCount(0);
 			expect(await rows`select id from notes where user_id=${user.id} and body like '%Day pencil%'`).toHaveLength(1);
 		} finally {
@@ -1725,8 +1725,8 @@ for (const period of ["daily", "weekly"]) steps.push({
 			await visit("notes/" + id);
 			await expect(tab.getByText(/Call your local emergency number now/)).toBeVisible();
 			if (period === "daily") {
-				await tab.getByText("Discard draft").click();
-				await tab.getByText("Yes, discard").click();
+				await tab.getByRole("button", { name: "Discard draft", exact: true }).click();
+				await tab.getByRole("button", { name: "Yes, discard", exact: true }).click();
 				await visit(path);
 				await type("Private pencil");
 				const moved = await area.api("pages", "private.move", {
