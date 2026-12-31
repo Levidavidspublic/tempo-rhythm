@@ -177,6 +177,32 @@ function checkedHistory(input: unknown, current: string): ChatMessage[] | null {
   }, null);
 }
 
+/**
+ * The fixed help answer when a message holds words of danger, whatever else is wrong with the request.
+ * It reads the raw text at any length. Nothing is saved and no model is asked.
+ */
+export function helpFirst(a: Record<string, unknown>) {
+  if (typeof a.text !== "string") return null;
+  const talk = talkOf(parseHistory(a.history), (turn) => turn.content, (turn) => turn.role === "user");
+  const { own } = conversationRoute(a.text.trim(), talk.words);
+  if (own === undefined || !emergencyAnswer(own)) return null;
+  return {
+    text: own, chatId: null, saved: false, sources: [], artifact: null,
+    ...(a.cards === true ? { proposals: [], forget: [] } : {}),
+    meta: { model: DEFAULT_MODEL_ID, intensity: isIntensity(a.intensity) ? a.intensity : "fast" as const, byok: false },
+    intensityApplied: true,
+  };
+}
+
+/** True when the chosen model or the old chat would be refused. It only reads, so a refused question is never stored. */
+export async function refusesChoice(u: string, a: Record<string, unknown>, deps: ChatDeps): Promise<boolean> {
+  const [models, chat] = await Promise.all([
+    typeof a.model === "string" && a.model && a.model !== DEFAULT_MODEL_ID ? listModels(u, deps) : null,
+    isChatId(a.chatId) ? openChat(u, a.chatId, deps, false).catch(() => null) : undefined,
+  ]);
+  return chat === null || (!!models && !models.some((m) => m.id === a.model));
+}
+
 export function liveProvider(db: Rpc, env: ChatDeps["env"]): ProviderDeps {
   return {
     env,
@@ -328,6 +354,24 @@ async function cleanHistory(
 
 /** One op for one signed-in user. Never returns a key value. */
 export async function chatOp(
+  u: string,
+  a: Record<string, unknown>,
+  deps: ChatDeps
+): Promise<ChatReply> {
+  if (a.op !== "ask") return answerOp(u, a, deps);
+  // Help comes before every refusal: length, id, model, an old chat that is gone, a budget or a failure.
+  // An answer has read the message itself, so only what would be refused is read here.
+  try {
+    const out = await answerOp(u, a, deps);
+    return "code" in out ? helpFirst(a) ?? out : out;
+  } catch (e) {
+    const help = helpFirst(a);
+    if (help) return help;
+    throw e;
+  }
+}
+
+async function answerOp(
   u: string,
   a: Record<string, unknown>,
   deps: ChatDeps
