@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -57,7 +57,10 @@ const VIEW_WORDS: Record<ViewName, string> = {
 };
 
 function useProjectState() {
-  const { mock, uid } = useFlow();
+  const { mock, uid, rows } = useFlow();
+  // Flow reloads the task rows after Undo. Waiting belongs to the separate
+  // project read, so refresh it too, without remounting any draft fields.
+  const taskRows = process.env.NEXT_PUBLIC_TEMPO_PART_REPEAT === "1" ? rows.tasks : undefined;
   const [state, setState] = useState(() => (mock ? mockSnapshot() : { extras: {}, versions: {}, resting: {}, noteVersions: {} }));
   const reload = () => {
     if (mock) {
@@ -66,13 +69,21 @@ function useProjectState() {
     }
     return loadExtras(uid, mock).then(setState);
   };
+  const alreadyLoaded = useEffectEvent((tasks: Task[]) =>
+    tasks.length > 0 && tasks.every((task) => state.versions[task._id] === task.updatedAt)
+  );
   useEffect(() => {
+    if (taskRows && alreadyLoaded(taskRows)) return;
     if (mock) {
       setState(mockSnapshot());
       return;
     }
-    void loadExtras(uid, mock).then(setState);
-  }, [mock, uid]);
+    let current = true;
+    void loadExtras(uid, mock).then((next) => {
+      if (current) setState(next);
+    });
+    return () => { current = false; };
+  }, [mock, uid, taskRows]);
   return { ...state, reload, live: liveStore(uid, mock) };
 }
 
@@ -170,6 +181,8 @@ function ProjectTile({
   );
 }
 
+export const projectDone = { status: "done", waitingFor: null } as const;
+
 export function saveProjectMove(
   task: Task,
   column: Column,
@@ -224,7 +237,7 @@ function OneProject({
   const move = (task: Task, column: Column, waitingFor?: string | null) => {
     const patch =
       column === "done"
-        ? { status: "done" as const, waitingFor: null }
+        ? projectDone
         : column === "doing"
           ? { status: "in_progress" as const, waitingFor: null }
           : column === "waiting"

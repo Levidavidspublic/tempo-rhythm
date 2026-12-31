@@ -3,7 +3,11 @@ import { createElement } from "../../apps/web/node_modules/react";
 import { renderToStaticMarkup } from "../../apps/web/node_modules/react-dom/server";
 import { Context, type View } from "../../apps/web/components/flow/ui";
 import Door from "../../apps/web/components/parts/repeat/Door";
-import { saveProjectMove } from "../../apps/web/components/projects/Projects";
+import { boardColumn } from "../../apps/web/lib/projects/board";
+import {
+	projectDone,
+	saveProjectMove,
+} from "../../apps/web/components/projects/Projects";
 import type { Resource, Row } from "../../apps/web/lib/insforge/flow/contract";
 import type { Undo } from "../../apps/web/lib/insforge/flow/operations";
 import {
@@ -11,6 +15,7 @@ import {
 	undoWindow,
 } from "../../apps/web/lib/insforge/flow/practice";
 import {
+	repeatPayload,
 	type Store,
 	type Task,
 	withRepeats,
@@ -68,12 +73,18 @@ function fixture(initial = monday) {
 		const result = await repeat({
 			u: uid,
 			op: change.op,
-			input: { account: uid, ...change },
+			input: { account: uid, ...repeatPayload(change) },
 			db: async (_, args) => {
 				if (args.op === "save") {
 					const next = args.a as Task;
 					if (next.version !== stored.version) return { error: "stale" };
+					const series = next.series as
+						| (NonNullable<Task["series"]> & { waitingFor?: string | null })
+						| null;
+					const { waitingFor = stored.waitingFor, ...schedule } = series ?? {};
 					stored = { ...next, version: stored.version + 1 };
+					if (series) stored.series = schedule as Task["series"];
+					if (waitingFor !== undefined) stored.waitingFor = waitingFor;
 				}
 				return { tasks: [stored] };
 			},
@@ -190,6 +201,34 @@ test("refresh reconciles an external tick before returning the row, only once", 
 		expect(rows[0].dueAt).toBe(Date.parse("2099-03-09T13:00Z"));
 		expectNext(f.current());
 	}
+});
+
+test("Done twice on a waiting Monday advances once and Undo restores the hold", async () => {
+	const before = { ...monday, waitingFor: "Dana" };
+	const f = fixture(before);
+	const a = f.device();
+	const shown = f.row();
+	expect(boardColumn(shown, before)).toBe("waiting");
+	const results = await Promise.allSettled([a.board(shown), a.board(shown)]);
+	expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+	expect(results.find((r) => r.status === "rejected")).toMatchObject({
+		reason: { code: "stale" },
+	});
+	await a.read();
+	expectNext(f.current());
+	expect(boardColumn(f.row(), f.current())).toBe("todo");
+	// Every field cleared by ordinary Done must also be clear on the next task.
+	const cleared = Object.entries(projectDone).filter(
+		([, value]) => value === null,
+	);
+	expect(cleared).toContainEqual(["waitingFor", null]);
+	expect(f.current()).toMatchObject(Object.fromEntries(cleared));
+	expect(a.ordinary).toEqual([]);
+	expect(a.undos).toHaveLength(1);
+	await a.undos[0].restore();
+	await a.read();
+	expect(f.current()).toEqual({ ...before, version: 3 });
+	expect(boardColumn(f.row(), f.current())).toBe("waiting");
 });
 
 test("board Undo removes the next occurrence and restores checklist progress", async () => {
