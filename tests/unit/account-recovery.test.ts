@@ -419,8 +419,10 @@ for (const width of [390, 768, 1280, 1440]) {
   }, 20000);
 }
 
-function settingsBundle(workspace = false) {
-  const component = workspace
+function settingsBundle(workspace = false, invite = false) {
+  const component = invite
+    ? 'import {BetaEntry} from "../../lib/insforge/beta-entry"; import {Executor} from "../flow/Executor"; import {Context} from "../flow/ui"; createRoot(document.body).render(<BetaEntry access="approved"><Context.Provider value={{}}><Executor/></Context.Provider></BetaEntry>);'
+    : workspace
     ? 'import {Executor} from "../flow/Executor"; import {Context} from "../flow/ui"; createRoot(document.body).render(<Context.Provider value={{}}><Executor/></Context.Provider>);'
     : 'import {LocalAccountSettings} from "./AccountRecovery"; createRoot(document.body).render(<LocalAccountSettings/>);';
   // Bundle in the web workspace, isolated from other suites' module mocks.
@@ -435,6 +437,11 @@ function settingsBundle(workspace = false) {
       plugins: [{
         name: "local-settings",
         setup(builder) {
+          // BetaEntry asks Next for the path. An address it does not own shows the children.
+          builder.onResolve({filter: /^next[/]navigation$/}, () => ({path: "navigation", namespace: "stub"}));
+          builder.onLoad({filter: /.*/, namespace: "stub"}, () => ({
+            loader: "js", contents: 'export const usePathname = () => "/none"; export const useRouter = () => ({}); export const useSearchParams = () => new URLSearchParams();',
+          }));
           builder.onLoad({filter: /account-recovery[.]fixture[.]tsx$/}, () => ({
             loader: "tsx",
             contents: 'import {createRoot} from "react-dom/client"; ' + ${JSON.stringify(component)},
@@ -960,6 +967,38 @@ for (const width of [390, 768, 1280, 1440]) {
     }
   }, 30000);
 }
+
+test("the invite surface asks for no address that its proxy closes", async () => {
+  const source = settingsBundle(false, true);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  const asked: string[] = [];
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.route("**/*", (route) => {
+      const { pathname } = new URL(route.request().url());
+      asked.push(pathname);
+      if (pathname === "/settings/local-accounts") return route.fulfill({ status: 404, body: "Not found" });
+      return pathname === "/api/connect/executor"
+        ? route.fulfill({ json: {} })
+        : route.fulfill({ contentType: "text/html", body: "<html lang='en'><body></body></html>" });
+    });
+    await page.goto("https://local.example.org/settings/integrations");
+    // The build of the app fills these in.
+    await page.addScriptTag({ content: "window.process = {env: {}};" });
+    await page.addScriptTag({ content: source });
+    await page.getByRole("heading", { name: "Executor", exact: true }).waitFor();
+    // The other request of this screen has gone out by then, so a probe would have too.
+    await page.waitForTimeout(300);
+    expect(asked).toContain("/api/connect/executor");
+    expect(asked).not.toContain("/settings/local-accounts");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 20000);
 
 test("preview Settings round trip and isolated grant renewal with the keyboard", async () => {
   // Render Workspace integrations and check the page gate used by its HEAD request.
