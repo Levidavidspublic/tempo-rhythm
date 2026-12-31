@@ -39,6 +39,7 @@ function Agents() {
   const [now, setNow] = useState<Now>();
   const [lost, setLost] = useState(false);
   const [resting, setResting] = useState(PAGE);
+  const [said, setSaid] = useState("");
   const turn = useRef(0);
 
   const load = useCallback(async () => {
@@ -77,7 +78,8 @@ function Agents() {
   async function stopAll() {
     turn.current++;
     try {
-      await callFlow("jobs", "stopAll");
+      const out = await callFlow<{ message?: string }>("jobs", "stopAll");
+      if (out.message) setSaid(out.message);
     } finally {
       await load();
     }
@@ -112,7 +114,8 @@ function Agents() {
   return (
     <>
       {collaboration && <AgentControl />}
-      <Button onClick={() => run(stopAll)}>Stop all</Button>
+      {!collaboration && <Button onClick={() => run(stopAll)}>Stop all</Button>}
+      {said && <output>{said}</output>}
       {lost && (
         <Problem action={{ label: "Try again", onClick: load }}>I couldn’t refresh this page.</Problem>
       )}

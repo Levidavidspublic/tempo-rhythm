@@ -6,28 +6,31 @@ import { jobsReplies } from "../../apps/web/lib/ai/fakes/jobs";
 import { jobs } from "../../apps/web/lib/server/ops/flow/jobs";
 
 test("stop all stops this person's waiting and running jobs and leaves paused ones", async () => {
-  const stopped: string[] = [];
   const left = new Map([
     ["wait", { id: "wait", status: "waiting", version: 1 }],
     ["run", { id: "run", status: "running", version: 2 }],
     ["pause", { id: "pause", status: "paused", version: 3 }],
   ]);
-  await jobs({
+  const calls: string[] = [];
+  const out = await jobs({
     u: "owner",
     op: "stopAll",
     input: {},
-    db: async (_name, args) => {
-      if (args.op === "list") return { runs: [...left.values()] };
-      const id = (args.a as { id: string }).id;
+    db: async (name, args) => {
+      calls.push(`${name}:${args.op}`);
       expect(args.u).toBe("owner");
-      expect(["wait", "run"]).toContain(id);
-      left.set(id, { ...left.get(id)!, status: "stopped" });
-      stopped.push(id);
-      return { run: { id, status: "stopped" } };
+      expect(args.op).toBe("stopAll");
+      for (const [id, run] of left) {
+        if (run.status === "waiting" || run.status === "running") left.set(id, { ...run, status: "stopped" });
+      }
+      return { stopped: true, jobs: 2 };
     },
   });
-  expect(stopped.sort()).toEqual(["run", "wait"]);
+  expect(calls).toEqual(["flow_jobs:stopAll"]);
+  expect(left.get("wait")?.status).toBe("stopped");
+  expect(left.get("run")?.status).toBe("stopped");
   expect(left.get("pause")?.status).toBe("paused");
+  expect(String((out as { message?: string }).message)).toContain("Each job has Resume");
 });
 
 test("jobs sends its operations to its own SQL function, for the owner it was given", async () => {

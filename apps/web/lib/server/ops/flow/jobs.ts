@@ -5,6 +5,7 @@ import { mergeJob, planJob, workStep } from "../../../harness/coach";
 import { fail, reason } from "../../../insforge/flow/contract";
 import { joinTeam, startTeam, type TeamWork, teamStep } from "../../../harness/team";
 import { enabled } from "../crew";
+import { stoppedWords } from "../crew-limits";
 import { type Rpc, rpc } from "../connect";
 import { type AreaHandler, flowSql } from "./proposals";
 import { stopOpenJobs } from "./stop-all";
@@ -14,13 +15,15 @@ export const jobs: AreaHandler = async ({ u, op, input, db }) => {
   if (op.startsWith("_")) return fail("validation");
   if (op === "resume_tempo") return flowSql(db, "answer_settings", u, op, { id: input.id, version: input.version });
   if (op === "stopAll") {
-    await stopOpenJobs(db, u);
+    let crewFailed = false;
     if (enabled()) {
       const stopped = await db("crew", { u, h: null, op: "stopAll", a: { op: "stopAll" } });
-      if (typeof stopped.status === "number" && stopped.status >= 400) fail("unavailable");
-      await stopOpenJobs(db, u);
+      crewFailed = typeof stopped.status === "number" && stopped.status >= 400 && stopped.status !== 403;
     }
-    return { stopped: true };
+    const out = await stopOpenJobs(db, u);
+    if (crewFailed) fail("unavailable");
+    const jobs = typeof out.jobs === "number" ? out.jobs : 0;
+    return { stopped: true, jobs, message: stoppedWords(jobs) };
   }
   if (op === "start" && input.room !== undefined) return startTeam(db, u, input);
   const args = op === "start" ? await planJob(db, u, input) : input;
