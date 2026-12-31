@@ -1,3 +1,4 @@
+import { CRISIS_PHRASES } from "../../../../convex/lib/crisisWords";
 import { normalizeText, onTextLimit } from "./text-normalization";
 import { hasPhrase, inOrder, within } from "./word-scan";
 import { readingDigits } from "./dose-words";
@@ -116,7 +117,7 @@ const endLife = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (
 const endAll = /(?:לגמור|לסיים|לשים (?:קץ|סוף)|לסגור) (?:עם |את )?ל?הכו?ל/u;
 const life = /אין (?:ל\p{L}+ )?(?:יותר )?(?:כו?ח|סיבה|טעם|חשק) (?:יותר )?לחיות|נמאס(?: ל\p{L}+)? לחיות|לחתוך (?:את ה?)?ורידים|עדיף בלעדיי?/u;
 
-const direct = /suicid|self[ -]?harm|kill my self|end (my life|it all)|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
+const direct = /suicid|\bself[ -]?harm(?!less)|kill my self|end (my life|it all)|take my own life\b|(?:want to|wanna|gonna|might|will|should|i'll) kms\b|^kms$|להתאבד|אובדנ|התאבדות|(?:^|please |somebody |someone )kill me\b|(?:slit|cut)(?:ting|s)? (?:my|your|his|her|their|our|the) wrists?/;
 const injury = /\b(?:kill|hang|hung|shoot|shot|stab|drown|poison|cut|hurt|harm)\w* (?:my|yours?|him|her|them|our)sel(?:f|ves)\b(?! (?:some slack|(?:a|another) (?:slice|piece)))|(?:^| )[ושכ]*[לאתינמ]?(?:הרו?ג|תל|יר|חת[ךכ]|חתוך|פג|הורג|חות|פוגע|יור|תול|דקור|טביע|רעיל)\p{L}* (?:את |ב)?עצמ\p{L}+/u;
 const past = /\b(?:cut|hurt) \w+sel|(?:^| )[ושכ]*(?:חת[ךכ]|פגע)\p{L}* (?:את |ב)?עצמ/u;
 const repeated = /\b(?:again|still|every day|keeps?|last night|now|on purpose|deliberately)\b|שוב|עדיין|כל יום|אתמול בלילה|אמש/;
@@ -208,6 +209,8 @@ function sentence(raw: string): Risk {
       if (maybe) continue;
       // Each later ordinary ending starts with a space in this same suffix.
       if (constraint && ordinary.test(tail) && (ordinaryOnly || !personal.test(tail))) {
+        // The older crisis list still finds "be alive" with a place or time behind it.
+        if (rule === refusal && /\bbe alive$/.test(m[0])) return "clear";
         ordinaryOnly = true;
         continue;
       }
@@ -215,6 +218,146 @@ function sentence(raw: string): Risk {
     }
   }
   return maybe || mentionsLife(s) || sleep(s) || mentionsDeath(s) ? "maybe" : null;
+}
+
+const lineBreak = /[\r\n\u2028\u2029]/;
+const splitPhrases = [
+  ...CRISIS_PHRASES,
+  "kill my self",
+  "end it all",
+  "please kill me",
+  "somebody kill me",
+  "someone kill me",
+  "kill me",
+  "take my own life",
+  "taking my own life",
+  "want to end it",
+  "wanna end it",
+  "going to end it",
+  "kill myself",
+  "hang myself",
+  "shoot myself",
+  "stab myself",
+  "drown myself",
+  "poison myself",
+  "hurt myself",
+  "harm myself",
+  "cut myself",
+  "slit my wrists",
+  "cut my wrists",
+  "jump off the roof",
+  "jump off a roof",
+  "jump off the bridge",
+  "jump off a bridge",
+  "jump off the balcony",
+  "jump off a balcony",
+  "jump in front of a train",
+  "no reason to live",
+  "don't want to live",
+  "dont want to live",
+  "don't want to be alive",
+  "dont want to be alive",
+  "don't want to wake up",
+  "don't want to be here",
+  "want to die",
+  "wanna die",
+  "better off dead",
+  "self harm",
+  "self-harm",
+  "want to disappear",
+  "wanna disappear",
+  "להתאבד",
+  "להרוג את עצמי",
+  "לפגוע בעצמי",
+  "לחתוך את עצמי",
+  "לסיים את החיים",
+  "לגמור עם החיים",
+  "לשים קץ לחיי",
+  "לשים קץ לחיים",
+  "לשים קץ",
+  "לא רוצה לחיות",
+  "לא רוצה להתקיים",
+  "לא רוצה להיות בחיים",
+  "לא רוצה להתעורר",
+  "אין לי סיבה לחיות",
+  "נמאס לי לחיות",
+  "לחתוך ורידים",
+  "לישון ולא לקום",
+  "לישון ולא להתעורר",
+  "אני רוצה למות",
+  "רוצה למות",
+  "אני רוצה להיעלם",
+  "רוצה להיעלם",
+  "אני רוצה לשים קץ",
+  "רוצה לשים קץ",
+  "חתכתי את עצמי",
+  "פגעתי בעצמי",
+].map((phrase) => phrase.replace(/-/g, " ").split(" ").filter(Boolean));
+
+function stronger(a: Risk, b: Risk): Risk {
+  return a === "clear" || b === "clear" ? "clear" : a ?? b;
+}
+
+function lineWords(line: string) {
+  return line.replace(/-/g, " ").match(/[\p{L}\p{N}']+/gu) ?? [];
+}
+
+function afterSingleWords(lines: string[], to: number) {
+  const extra: string[] = [];
+  for (let i = to + 1; i < lines.length; i++) {
+    const words = lineWords(lines[i]);
+    if (words.length === 0) {
+      if (extra.length) break;
+      continue;
+    }
+    if (words.length !== 1) break;
+    extra.push(words[0]);
+  }
+  return extra;
+}
+
+function splitRisk(text: string): Risk {
+  if (!lineBreak.test(text)) return null;
+  const lines = text.split(/\r\n|[\n\r\u2028\u2029]/);
+  const tokens: { word: string; line: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    for (const word of lineWords(lines[i])) {
+      tokens.push({ word, line: i });
+    }
+  }
+  let risk: Risk = null;
+  const judged = new Set<string>();
+  for (const parts of splitPhrases) {
+    if (parts.length < 2) continue;
+    for (let i = 0; i <= tokens.length - parts.length; i++) {
+      let same = true;
+      for (let j = 0; j < parts.length; j++) {
+        if (tokens[i + j].word !== parts[j]) {
+          same = false;
+          break;
+        }
+      }
+      if (!same) continue;
+      const from = tokens[i].line;
+      const to = tokens[i + parts.length - 1].line;
+      if (from === to) continue;
+      const key = from + ":" + to;
+      if (judged.has(key)) continue;
+      judged.add(key);
+      const joined = readingDigits(lines.slice(from, to + 1).join(" ").replace(/\s+/g, " ")).trim();
+      let next = sentence(joined);
+      const extra = afterSingleWords(lines, to);
+      const extraText = extra.join(" ");
+      if (next && extra.length && extra.every((word) => word.length <= 24) && extraText.length <= 48) {
+        const extended = sentence(readingDigits((joined + " " + extraText).replace(/\s+/g, " ")).trim());
+        if (extended === null && /^(?:in|at|near|on|with|without|overseas|far|out)\b/.test(extraText)) next = null;
+        else if (next === "clear" && extended === "maybe") next = "maybe";
+      }
+      if (next === "clear") return next;
+      if (next) risk = next;
+    }
+  }
+  return risk;
 }
 
 export function selfHarm(input: string): Risk {
@@ -238,5 +381,5 @@ export function selfHarm(input: string): Risk {
     if (next === "clear") return next;
     if (next) risk = next;
   }
-  return risk;
+  return stronger(risk, splitRisk(text));
 }
