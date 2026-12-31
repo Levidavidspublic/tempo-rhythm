@@ -18,7 +18,7 @@ import { Memories } from "./Memory";
 import { Pages } from "./Pages";
 import { Personal } from "./Personal";
 import { Nags, Notifications } from "./Reach";
-import { calmEnabled, focusEnabled, type Screen } from "./routes";
+import { calmEnabled, focusEnabled, routes, searchEnabled, type Screen } from "./routes";
 import { Settings } from "./Settings";
 import { Tasks } from "./Tasks";
 import { Today } from "./Today";
@@ -34,12 +34,26 @@ const Beside = focusEnabled ? lazy(() => import("../parts/focus/Focus")) : null;
 const Tutor = process.env.NEXT_PUBLIC_TEMPO_PART_TUTOR === "1" ? lazy(() => import("../parts/tutor/Tutor")) : null;
 // Search and its dashboard dependencies are only needed on Explore screens.
 const Explore = lazy(() => import("./Explore").then(({ Explore }) => ({ default: Explore })));
+const Search = searchEnabled ? lazy(() => import("../parts/search/Search")) : null;
+const LifeRooms = routes.lifeRooms ? lazy(() => import("../parts/rooms/Rooms")) : null;
+const Shelf = routes.addons ? lazy(() => import("../parts/addons/Shelf")) : null;
+const Play = routes.play ? lazy(() => import("../parts/play/Play")) : null;
+const Local = routes.local ? lazy(() => import("../parts/local/Local")) : null;
+
+function SearchScreen() {
+  const { mock, uid } = useFlow();
+  return Search && !mock ? <Search key={uid} /> : <Explore />;
+}
 
 /** The list, one room, or every card that waits for a yes. Practice never calls the server. */
 function Rooms() {
   const { screen, id, mock } = useFlow();
   if (mock) return <Empty>Rooms are off in practice.</Empty>;
   if (screen === "needsYou") return <NeedsYouScreen />;
+  // Next passes only the pathname to the workspace, including on Back.
+  if (LifeRooms && (screen === "lifeRooms" ||
+    (screen === "rooms" && typeof location !== "undefined" && location.search === "?life=1")))
+    return <Suspense fallback={<output>Opening rooms…</output>}><LifeRooms /></Suspense>;
   return screen === "room" ? <RoomScreen key={id} id={id} /> : <RoomsScreen />;
 }
 
@@ -48,7 +62,7 @@ const Calm = calmEnabled
 
 /** Which component draws each Workspace screen. Every area owns the files it is sent to. */
 const Workshop = process.env.NEXT_PUBLIC_TEMPO_PART_WORKSHOP === "1" ? lazy(() => import("../parts/workshop")) : null;
-export function Content({ screen }: { screen: Screen }): ReactNode {
+export function Content({ screen, writingTools }: { screen: Screen; writingTools?: ReactNode }): ReactNode {
   switch (screen) {
     case "beside":
       return Beside && <Suspense fallback={<output>Loading…</output>}><Beside /></Suspense>;
@@ -102,6 +116,7 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
     case "jobs":
       return <Jobs />;
     case "rooms":
+    case "lifeRooms":
     case "room":
     case "needsYou":
       return <Rooms />;
@@ -138,9 +153,18 @@ export function Content({ screen }: { screen: Screen }): ReactNode {
       );
     case "history":
       return <Personal />;
+    case "addons":
+      return Shelf && <Suspense fallback={null}><Shelf /></Suspense>;
+    case "style":
+      return routes.style && <Suspense fallback={null}>{writingTools}</Suspense>;
+    case "play":
+      return Play && <Suspense fallback={null}><Play /></Suspense>;
+    case "local":
+      return Local && <Suspense fallback={null}><Local /></Suspense>;
+    case "search":
+      return <Suspense fallback={null}>{Search ? <SearchScreen /> : <Explore />}</Suspense>;
     case "activity":
     case "insights":
-    case "search":
     case "marketplace":
     case "plugin":
     case "modules":

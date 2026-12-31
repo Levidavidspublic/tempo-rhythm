@@ -19,6 +19,26 @@ const workshopEnabled = (() => {
   }
 })();
 
+// Keep disabled destinations out of both the catalogue and beta navigation.
+function tool<K extends string>(key: K, enabled: boolean, value: ReturnType<typeof route>) {
+  return (enabled ? { [key]: value } : {}) as Record<K, typeof value>;
+}
+const browserEnv = typeof process !== "undefined";
+export const searchEnabled = browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_SEARCH === "1";
+const tools = {
+  ...tool("lifeRooms", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_ROOMS === "1",
+    route("/rooms?life=1", "Life rooms", "חדרים לחיים")),
+  ...tool("addons", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_ADDONS === "1",
+    route("/addons", "Add-ons", "תוספים", "templates", "notes")),
+  ...tool("style", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_STYLE === "1",
+    route("/style", "Writing tools", "כלי כתיבה", "notes")),
+  ...tool("play", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_PLAY === "1",
+    route("/play", "Play", "משחק", "tasks", "habits", "habit_check_ins", "focus_blocks")),
+  ...tool("local", browserEnv && process.env.NEXT_PUBLIC_TEMPO_PART_LOCAL === "1",
+    route("/local", "On this device", "במכשיר הזה")),
+};
+export const toolScreens = Object.keys(tools) as (keyof typeof tools)[];
+
 export const routes = {
   signIn: route("/sign-in", "Sign in", "כניסה"),
   signUp: route("/sign-up", "Create account", "יצירת חשבון"),
@@ -103,6 +123,7 @@ export const routes = {
     : {}) as { tutor: ReturnType<typeof route> }),
   study: route("/study", "Study", "למידה", "flow_items"),
   search: route("/search", "Search", "חיפוש", "notes", "tasks"),
+  ...tools,
   command: route("/command", "All destinations", "כל היעדים"),
   empty: route("/empty-states", "Getting started", "צעדים ראשונים"),
   notifications: route("/notifications", "Notifications", "התראות", "notifications"),
@@ -231,6 +252,7 @@ export const betaScreens = new Set<Screen>([
   ...(tutorEnabled ? ["tutor" as Screen] : []),
   "study",
   "search",
+  ...toolScreens,
   "command",
   "empty",
   "notifications",
