@@ -28,7 +28,10 @@ async function activity({ page, flow, rows, user, button }: AreaWalk) {
 
   async function totals(today: number, week: number, month: number) {
     await flow("insights");
-    await page.getByText("Other insights", { exact: true }).click();
+    const insights = page.getByText("Other insights", { exact: true });
+    const panel = insights.locator("xpath=ancestor::details[1]");
+    if (!(await panel.evaluate((node) => (node as HTMLDetailsElement).open)))
+      await insights.click();
     const period = page.getByRole("combobox", { name: "Period" });
     for (const [name, value] of [["Today", today], ["This week", week], ["This month", month]] as const) {
       await period.click();

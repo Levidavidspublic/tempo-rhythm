@@ -310,15 +310,19 @@ test("offline tasks survive a cold start and retries, then sign-out separates ac
 		await context.setOffline(true);
 		await add(pending);
 		async function leave(confirm: boolean) {
-			const dialog = settingsPage.waitForEvent("dialog", { timeout: 10_000 });
-			const click = signOut.click();
-			const warning = await dialog;
-			expect(warning.message()).toMatch(
+			await signOut.click();
+			const warning = settingsPage.getByText(
 				/removes.*offline copy.*unsynced words.*Cancel/i,
 			);
-			if (confirm) await warning.accept();
-			else await warning.dismiss();
-			await click;
+			await expect(warning).toBeVisible();
+			if (confirm)
+				await settingsPage
+					.getByRole("button", { name: "Yes, sign out", exact: true })
+					.click();
+			else
+				await settingsPage
+					.getByRole("button", { name: "Stay signed in", exact: true })
+					.click();
 		}
 		await leave(false);
 		await cold();

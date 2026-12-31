@@ -104,6 +104,12 @@ export function PersonalSettings() {
   }, [mock, shownZone]);
   const name = nameDraft.text;
   const zone = zoneDraft.text;
+  let offlineCopy = false;
+  try {
+    offlineCopy = !mock && !!localStorage.getItem("tempo:offline:v1:" + uid);
+  } catch {
+    // Unavailable storage must not block sign-out.
+  }
   const [invalid, setInvalid] = useState(false);
   const coach = rows.coach_settings?.[0];
   const dial = coach?.dial ?? 5;
@@ -468,6 +474,9 @@ export function PersonalSettings() {
         (asking ? (
           <section>
             <h2>Sign out on this device?</h2>
+            {offlineCopy && (
+              <p>Signing out removes unsaved changes and this device’s offline copy, including unsynced words. Cancel to save them online first. Sign out?</p>
+            )}
             <Button ref={stay} onClick={() => ask(false)}>Stay signed in</Button>
             <Button onClick={exit}>Yes, sign out</Button>
           </section>
