@@ -124,20 +124,34 @@ export async function connect(
   call: Call = callKeys
 ): Promise<{ next: Submission; code?: string; said?: Said; stays?: boolean }> {
   const sent = async () => ((await call("list")).keys as Saved[]).find((k) => k.id === form.id);
-  const { practice, wrong } = await refused(call, input);
-  if (wrong) {
-    // Say what is true: the save whose answer was lost may be there.
-    const there = form.lost ? await sent() : undefined;
-    const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
-    const text = `${why(wrong, firstModel(String(input.models)))} ${rest}`;
-    const field = fieldFor(wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
-    return { next: form, stays: Boolean(there), said: { text, wrong: true, field } };
+  // Hosted add already tests the key. A second try from the page would spend the same check twice.
+  const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+  let practice = false;
+  if (!hosted) {
+    const tried = await refused(call, input);
+    practice = tried.practice;
+    if (tried.wrong) {
+      const there = form.lost ? await sent() : undefined;
+      const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
+      const text = `${why(tried.wrong, firstModel(String(input.models)))} ${rest}`;
+      const field = fieldFor(tried.wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
+      return { next: form, stays: Boolean(there), said: { text, wrong: true, field } };
+    }
   }
   const working = practice ? PRACTICE : "The key works.";
   // Until an answer comes, nobody knows whether it was saved.
   form.lost = true;
   form.turn += 1;
-  const { code, replaced } = await call("add", { ...input, once: form.id, turn: form.turn });
+  const added = await call("add", { ...input, once: form.id, turn: form.turn });
+  const { code, replaced } = added;
+  if (hosted && (code || (added.reason && added.reason !== "practice"))) {
+    const wrong = String(code ?? added.reason);
+    const there = await sent();
+    const rest = !there ? "Nothing was saved." : there.as_sent ? "What you sent before was saved after all. It stays until a new try works." : ELSEWHERE;
+    const text = `${why(wrong, firstModel(String(input.models)))} ${rest}`;
+    const field = fieldFor(wrong, input.provider === "custom" ? ["key", "models", "address"] : ["key", "models"]);
+    return { next: { ...form, lost: false }, stays: Boolean(there), said: { text, wrong: true, field } };
+  }
   if (code === "changed") {
     const there = await sent();
     const text = !there ? GONE : beyondKey(input, there) ? onlyKey(there) : REPLACED;
@@ -653,9 +667,17 @@ function Providers() {
     replace: (row, key, secret, open) =>
       change(row.id, async () => {
         const item = key.id;
-        const { practice, wrong } = await refused(callKeys, { id: item, key: secret });
-        if (wrong) return { text: `${why(wrong, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(wrong, ["key"]) : undefined, item };
-        const { code } = await callKeys("replace", { id: item, key: secret, version: version(item) });
+        const hosted = process.env.NEXT_PUBLIC_TEMPO_PART_ACCOUNTS === "1";
+        let practice = false;
+        if (!hosted) {
+          const tried = await refused(callKeys, { id: item, key: secret });
+          practice = tried.practice;
+          if (tried.wrong) return { text: `${why(tried.wrong, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(tried.wrong, ["key"]) : undefined, item };
+        }
+        const replaced = await callKeys("replace", { id: item, key: secret, version: version(item) });
+        const { code } = replaced;
+        if (hosted && (code || (replaced.reason && replaced.reason !== "practice")))
+          return { text: `${why(code ?? replaced.reason, key.models[0])} The old key stays.`, wrong: true, field: open() ? fieldFor(code ?? replaced.reason, ["key"]) : undefined, item };
         if (code) return { ...(await notMade(code)), field: open() ? fieldFor(code, ["key"]) : undefined, item };
         await load();
         return { text: practice ? `Replaced. ${PRACTICE}` : "Replaced. The new key works." };
