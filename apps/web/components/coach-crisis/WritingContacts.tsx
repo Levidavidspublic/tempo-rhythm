@@ -174,8 +174,15 @@ export function WritingContacts() {
       node.hidePopover?.();
       node.hidden = true;
     };
+    let frame = 0;
+    const nextFrame = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
     const fit = () => {
       if (!field.isConnected) return setField(null);
+      // A sheet that slides in brings its own numbers into view without an event.
+      if (host.getAnimations().some(move => move.playState === "running")) nextFrame();
       const left = viewport?.offsetLeft ?? 0;
       const top = viewport?.offsetTop ?? 0;
       const view = { left, top, right: left + (viewport?.width ?? innerWidth), bottom: top + (viewport?.height ?? innerHeight) };
@@ -260,11 +267,7 @@ export function WritingContacts() {
     const observer = new MutationObserver(fit);
     observer.observe(document.body, { childList: true, subtree: true });
     // Placing the links can change what is observed. Do it in the next frame.
-    let frame = 0;
-    const resize = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
-    });
+    const resize = new ResizeObserver(nextFrame);
     resize.observe(field);
     resize.observe(node);
     fit();

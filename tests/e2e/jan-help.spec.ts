@@ -497,13 +497,15 @@ for (const colorScheme of ["light", "dark"] as const)
         await field.focus();
         await page.waitForTimeout(600);
         expect(await numbersInSight(page)).toEqual([0, 0]);
-        await page.evaluate(() => {
+        // The second field holds the same words before anybody visits it.
+        await page.evaluate(text => {
           const second = document.createElement("textarea");
           second.id = "second";
+          second.value = text;
           second.style.cssText = "position:fixed;top:0;left:0;z-index:9";
           document.body.append(second);
-        });
-        await page.locator("#second").fill(text);
+        }, text);
+        await page.locator("#second").focus();
         await expect.poll(() => numbersInSight(page)).toEqual([1, 1]);
       });
   });
