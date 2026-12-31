@@ -30,7 +30,9 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
     select leader,shared,id,parent_task_id,requested,array[id] from seeds
     union all
     select w.leader,w.shared,p.id,p.parent_task_id,false,w.path||p.id
-    from walk w cross join lateral (select id,parent_task_id from public.tasks where user_id=u and id=w.parent_task_id offset 0) p
+    from walk w join lateral (
+      select id,parent_task_id,user_id from public.tasks where id=w.parent_task_id offset 0
+    ) p on p.user_id=u
     where cardinality(w.path)<=16 and not p.id=any(w.path)
   ), reached as (
     select leader,id,bool_or(shared) shared,bool_or(requested) requested,
@@ -49,12 +51,14 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
         when p.matches is null and t.project_id !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
           then coalesce(t.project_name,replace(t.project_id,'-',' '))
       end as project_title
-    from reached w cross join lateral (select * from public.tasks where user_id=u and id=w.id offset 0) t
+    from reached w join lateral (select * from public.tasks where id=w.id offset 0) t on t.user_id=u
     left join pages p on p.key=lower(t.project_id)
   ), family as (
     select leader,
       json_agg(json_build_object('id',id,'parentTaskId',parent_task_id,
-        'parentTitle',(select p.title from public.tasks p where p.user_id=u and p.id=d.parent_task_id),
+        'parentTitle',(select p.title from (
+          select title,user_id from public.tasks where id=d.parent_task_id offset 0
+        ) p where p.user_id=u),
         'repeatCfgId',repeat_cfg_id,'projectId',project_id,'projectName',project_name,
         'projectTitle',project_title,'listName',list_name)) filter(where requested) as members,
       json_agg(title order by id) filter(where not shared and id<>leader and instance) as repeats,
@@ -71,7 +75,7 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
   )
   select jsonb_build_object('tasks',coalesce(jsonb_agg(m::jsonb || jsonb_build_object(
     'repeatTitles',case when m->>'repeatCfgId' is not null then coalesce(f.repeats,'[]') end,
-    'sharedWith',case when m->>'id'<>f.leader::text then f.leader end,
+    'sharedWithId',case when m->>'id'<>f.leader::text then f.leader end,
     'related',case when m->>'id'=f.leader::text then coalesce(f.related,'[]') else '[]' end
   )),'[]'::jsonb))
   from family f cross join lateral json_array_elements(f.members) m

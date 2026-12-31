@@ -239,6 +239,21 @@ begin
   if failed is not null then raise exception 'linked tasks: %',failed; end if;
   if links::text like '%Private body%' or links::text like '%Foreign folder%' then raise exception 'unrelated words'; end if;
 end $$;
+
+do $$
+declare
+  u uuid:='c0ffee00-0000-4000-8000-000000000411';
+  child uuid:=(select id from morning_cases where scenario='mismatch');
+  stranger uuid:=(select id from morning_cases where scenario='foreign');
+  known uuid:=(select id from morning_cases where scenario='garden');
+  expected jsonb:=public.morning_table_links(u,array[known]);
+begin
+  if public.morning_table_links(u,array[known,stranger,child])::text is distinct from expected::text
+    then raise exception 'foreign links'; end if;
+  update public.tasks set parent_task_id=gen_random_uuid() where user_id=u and id=child;
+  if public.morning_table_links(u,array[known,gen_random_uuid(),child])::text is distinct from expected::text
+    then raise exception 'absent links'; end if;
+end $$;
 rollback;
 
 begin;
@@ -297,6 +312,36 @@ begin
       analyze public.tasks;
       analyze public.task_repeat_cfgs;
       perform pg_temp.morning_measure(u,sample.n,sample.ms);
+      raise sqlstate 'Z0001';
+    exception when sqlstate 'Z0001' then null;
+    end;
+  end loop;
+end $$;
+
+-- Distinct addresses share case-folded advisory locks within this rollback.
+create function pg_temp.morning_neighbors(n int) returns void
+language sql as $$
+  with people as (
+    insert into auth.users(id,email,email_verified)
+    select gen_random_uuid(),(i/16)::text||translate((i%16)::bit(4)::text,'01','aA')||'@example.invalid',true
+    from generate_series(1,n) i returning id
+  )
+  insert into public.tasks(user_id,title,status,priority,created_at,updated_at)
+    select id,'Folder','todo','medium',1,1 from people
+$$;
+
+do $$
+declare
+  sample record;
+  u uuid;
+begin
+  for sample in select * from (values (60,500,0,8000),(60,30,30,10950),(20000,500,0,8000)) s(people,n,g,h) loop
+    begin
+      perform pg_temp.morning_neighbors(sample.people);
+      analyze public.tasks;
+      u:=pg_temp.morning_sample(sample.n,sample.g,sample.h);
+      if sample.people=20000 then analyze public.tasks; end if;
+      perform pg_temp.morning_measure(u,sample.n,2000);
       raise sqlstate 'Z0001';
     exception when sqlstate 'Z0001' then null;
     end;

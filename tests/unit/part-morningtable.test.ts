@@ -134,9 +134,20 @@ function fixture(ledger = false) {
 						projectTitle: null,
 						listName: null,
 					};
+					if (index === 0 && options.links.startsWith("duplicate")) {
+						const conflict = {
+							...link,
+							projectName: options.links.includes("medicine")
+								? "Pill box"
+								: "Garden",
+						};
+						return options.links.endsWith("first")
+							? [link, conflict]
+							: [conflict, link];
+					}
 					if (options.links.startsWith("shared")) {
 						const base = { ...link, repeatCfgId: series, repeatTitles: [] };
-						if (index) return [{ ...base, sharedWith: rows[0].id }];
+						if (index) return [{ ...base, sharedWithId: rows[0].id }];
 						if (options.links === "shared missing") return [];
 						return [
 							{
@@ -640,6 +651,42 @@ for (const mode of ["midnight", "zone", "deck"])
 		if (mode !== "deck") expect(out.step).toBeUndefined();
 		expect(f.inputs).toEqual([]);
 	});
+test("b12 in a shared id is metadata while title and note words still count", async () => {
+	for (const source of ["id", "title", "note"]) {
+		const f = fixture();
+		f.rows[0].id = "00000000-0000-4000-8000-000000000b12";
+		f.options.links = "shared clear";
+		if (source === "title") f.rows[0].title = "B12";
+		if (source === "note") f.rows[0].description = "B12";
+		const result = await f.send("open");
+		if (source === "id") {
+			expect(result.started).toBe(true);
+			await f.send("next");
+			for (const t of f.rows) expect(f.inputs[0]).toContain(t.id);
+		} else {
+			expect(result.line).toBe("Nothing on today’s list yet.");
+			expect(f.inputs).toEqual([]);
+		}
+	}
+});
+for (const mode of [
+	"duplicate clean first",
+	"duplicate clean last",
+	"duplicate medicine clean first",
+	"duplicate medicine clean last",
+]) {
+	test(`${mode} holds the ambiguous task out`, async () => {
+		const f = fixture();
+		f.options.links = mode;
+		await f.send("open");
+		const reply = await f.send("next");
+		const end = await f.send("end");
+		expect(end.step?.id).toBe(f.rows[1].id);
+		const seen = JSON.stringify([f.inputs, reply, end, f.state()]);
+		expect(seen).not.toContain(f.rows[0].id);
+		expect(seen).not.toContain(f.rows[0].title);
+	});
+}
 test("a shared repeat history covers every member, including when the history is missing", async () => {
 	for (const mode of ["shared held", "shared missing", "shared clear"]) {
 		const f = fixture();
