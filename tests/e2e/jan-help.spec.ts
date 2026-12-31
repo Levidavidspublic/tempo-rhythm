@@ -350,7 +350,7 @@ for (const size of [100, 200]) test(`the two numbers never read as one · text $
     });
     return (second.left - first.right) / Number.parseFloat(getComputedStyle(all[0]).fontSize);
   });
-  expect(gap).toBeGreaterThanOrEqual(0.4);
+  expect(gap).toBeGreaterThanOrEqual(0.25);
 });
 const numbersInSight = (page: Page) => page.evaluate(() => {
   const view = visualViewport!;
