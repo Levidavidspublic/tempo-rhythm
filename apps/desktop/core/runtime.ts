@@ -112,6 +112,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   let down = false;
   let dirty = false;
   let captureDirty = false;
+  let quitPrompt = false;
   let accepted: symbol | undefined;
   let onVeto: (() => void) | undefined;
   function navigate(url: string) {
@@ -135,6 +136,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     },
     () => {
       const state = notes.state();
+      if (!capture && quitPrompt) return;
       if (!capture && state.offer && state.offer !== prompted && !quitting) showCapture(true);
       prompted = state.offer;
       capture?.webContents.send("tempo:state", state);
@@ -291,6 +293,56 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     });
   }
   let asking = false;
+  let draftSaved: ((saved: boolean) => void) | undefined;
+  function retryDraft(editor: BrowserWindow) {
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => finish(false), 1000);
+      function finish(saved: boolean) {
+        clearTimeout(timer);
+        draftSaved = undefined;
+        resolve(saved);
+      }
+      draftSaved = finish;
+      try {
+        editor.webContents.send("tempo:save-draft");
+      } catch {
+        finish(false);
+      }
+    });
+  }
+  async function confirmLeave(quit: boolean) {
+    const editor = quit && capture && !capture.isDestroyed() ? capture : undefined;
+    const owner = captureDirty ? editor : undefined;
+    quitPrompt = quit;
+    try {
+      if (owner) {
+        owner.setAlwaysOnTop(false);
+        if (owner.isMinimized()) owner.restore();
+        owner.show();
+        owner.focus();
+      } else if (quit) {
+        // Keep the editor alive without covering the main window's dialog.
+        editor?.hide();
+        focusWindow();
+      }
+      const answer = await dialog.showMessageBox(owner ?? win.dialogParent, {
+        message: "Leave this page? Unsaved edits may be lost.",
+        buttons: ["Stay", "Leave"],
+        cancelId: 0,
+        defaultId: 0,
+      });
+      if (answer.response !== 1) return false;
+      if (!quit || !captureDirty) return true;
+      // A failed local write must never turn into a submission or a lost note.
+      return !!owner && owner === capture && !owner.isDestroyed() && await retryDraft(owner);
+    } finally {
+      quitPrompt = false;
+      if (owner && !owner.isDestroyed()) {
+        owner.setAlwaysOnTop(true);
+        owner.focus();
+      } else if (quit && !win.isDestroyed()) focusWindow();
+    }
+  }
   let accountVersion = 0;
   async function leavePage(proceed: () => void, action: "notice" | "quit" | "link" = "link", refused = false) {
     if (asking || quitting || win.isDestroyed()) return;
@@ -303,13 +355,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
       if (watching && !refused) await refreshEdits();
       if (!current()) return;
       if (refused || dirty || (action === "quit" && captureDirty)) {
-        const answer = await dialog.showMessageBox(win.dialogParent, {
-          message: "Leave this page? Unsaved edits may be lost.",
-          buttons: ["Stay", "Leave"],
-          cancelId: 0,
-          defaultId: 0,
-        });
-        if (answer.response !== 1 || !current()) return;
+        if (!await confirmLeave(action === "quit") || !current()) return;
         if (refused || dirty) accepted = Symbol();
       }
     } catch {
@@ -347,6 +393,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
     showCapture(false);
   }
   function showCapture(confirmed: boolean) {
+    if (quitPrompt) return;
     if (!origin()) {
       openWindow();
       return;
@@ -507,6 +554,7 @@ export async function startShell(platform: ShellPlatform, site = HOSTED_SERVER, 
   ipcMain.handle("tempo:edit", (event, text, version) => {
     if (!from(event, capture, "capture") || typeof text !== "string") return false;
     captureDirty = !(typeof version === "number" && notes.persist(text, version));
+    draftSaved?.(!captureDirty);
     return captureDirty ? "Could not save. Keep this window open." : "Draft saved on this device.";
   });
   let error = "";

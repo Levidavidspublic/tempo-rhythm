@@ -88,6 +88,9 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
     }
     field("another").addEventListener("click", () => void invoke("another").then(update));
     ipcRenderer.on("tempo:state", (_, state) => update(state));
+    ipcRenderer.on("tempo:save-draft", () => {
+      if (editing && !note.disabled) persist();
+    });
     void invoke("read").then(update);
     note.addEventListener("input", () => {
       editing = true;
@@ -112,23 +115,31 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
   // Only current draft text can acknowledge an edit. Ignore base values,
   // schedules, selections, timer labels and other metadata.
   type Slot = { id: string; pageBody: boolean; coach: boolean };
+  // Pages serializes a final line ending that its editor can omit.
+  function pageText(text: string) {
+    return text.replace(/(?:\r\n|[\r\n])$/, "");
+  }
   function tabDrafts() {
     try {
       const flow = sessionStorage.getItem("tempo:flow:tab:v1");
       const task = sessionStorage.getItem("tempo:tasks:draft");
       const dump = sessionStorage.getItem("tempo:brain-dump:session");
       const words = new Map<string, Slot | null>();
+      const pageWords = new Map<string, Slot | null>();
       const present = new Set<string>();
       function add(scope: string, key: string, text: unknown, base?: string) {
         const id = JSON.stringify([scope, key]);
         present.add(id);
         if (typeof text !== "string" || !text || text === base) return;
         // Identical text in separate records is ambiguous.
-        words.set(text, words.has(text) ? null : {
+        const slot = {
           id,
           pageBody: scope.startsWith("page:") && key === "body",
           coach: scope.startsWith("tempo:coach:") && key === "body",
-        });
+        };
+        words.set(text, words.has(text) ? null : slot);
+        const keyText = pageText(text);
+        pageWords.set(keyText, pageWords.has(keyText) || !slot.pageBody ? null : slot);
       }
       if (flow) {
         const data = JSON.parse(JSON.parse(flow).data);
@@ -145,7 +156,7 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         add("task", "checklistText", draft.checklistText);
       }
       if (dump) add("brain-dump", "draft", JSON.parse(dump).draft);
-      return { words, present, active: !!(flow || task || dump) };
+      return { words, pageWords, present, active: !!(flow || task || dump) };
     } catch {
       return undefined;
     }
@@ -208,15 +219,18 @@ if (process.isMainFrame && location.protocol === "tempo-shell:") {
         edits.delete(field);
         continue;
       }
-      const slot = stored.words.get(edit.text);
+      const body = field.matches?.(".page-sheet .page-paper [contenteditable=true], .page-sheet .page-source textarea");
+      const key = body ? pageText(edit.text) : edit.text;
+      const index = body ? "pageWords" : "words";
+      const slot = key ? stored[index].get(key) : undefined;
       const localStep = field.closest?.('[data-component="StepsCard"]');
       if (stored.active) {
         edit.sawRecord = true;
         edit.practice = false;
         // A replacement in the same slot revokes the old match.
         if (edit.slot && stored.present.has(edit.slot) && slot?.id !== edit.slot) edit.slot = undefined;
-        if (field.isConnected && !localStep && slot && !previous?.words.has(edit.text)) {
-          const same = fields.filter(other => value(other) === edit.text);
+        if (field.isConnected && !localStep && slot && !previous?.[index].has(key)) {
+          const same = fields.filter(other => (body ? pageText(value(other)) : value(other)) === key);
           if ((same.length === 1 && same[0] === field) || (slot.pageBody && mirrors(same))) {
             edit.slot = slot.id;
           }

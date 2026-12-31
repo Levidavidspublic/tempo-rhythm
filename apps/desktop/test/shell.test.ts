@@ -30,7 +30,16 @@ const blockingQuestion = mock(() => 0);
 const questions: ((response: number) => void)[] = [];
 const loads: string[] = [];
 const notesShown: Array<EventEmitter & { show: () => void; close: () => void }> = [];
+const desktop: { front?: Win } = {};
+let lastPrompt: { parent: unknown; visible: boolean } | undefined;
+let pageWrites = 0;
+let storageAvailable = true;
 class Win extends EventEmitter {
+  visible = true;
+  editorVersion = 0;
+  top = false;
+  isAlwaysOnTop = () => this.top;
+  setAlwaysOnTop = (top: boolean) => { this.top = top; };
   popup = (_details: {url: string}) => ({action: "unset"});
   url = "";
   webContents = Object.assign(new EventEmitter(), {
@@ -40,6 +49,10 @@ class Win extends EventEmitter {
     isLoadingMainFrame: () => false,
     setWindowOpenHandler: (handler: typeof this.popup) => { this.popup = handler; },
     send: (name: string, offline: boolean) => {
+      if (name === "tempo:save-draft") {
+        handlers.get("tempo:edit")({sender: this.webContents, senderFrame: this.webContents.mainFrame},
+          this.words, this.editorVersion);
+      }
       if (name === "tempo:connection") connection.push(offline);
       if (name === "tempo:check" && !this.silent) {
         handlers.get("tempo:checked")({ sender: this.webContents, senderFrame: this.webContents.mainFrame },
@@ -50,6 +63,7 @@ class Win extends EventEmitter {
   });
   constructor(public options: unknown) {
     super();
+    this.top = !!(options as { alwaysOnTop?: boolean }).alwaysOnTop;
     windows.push(this);
   }
   // Model the Tasks mount: a hash-only change never runs this a second time.
@@ -97,16 +111,17 @@ class Win extends EventEmitter {
   }
   focused = true;
   isFocused = () => this.focused;
-  isVisible = () => true;
+  isVisible = () => this.visible;
   isMinimized() {
     return false;
   }
   shown = 0;
   show = () => {
+    this.visible = true;
     this.shown += 1;
   };
-  focus = noop;
-  hide = noop;
+  focus = () => { desktop.front = this; };
+  hide = () => { this.visible = false; };
   close = noop;
   destroyed = false;
   destroy = () => {
@@ -177,6 +192,7 @@ const ses = {
   },
   clearCache: async () => {},
   fetch: async (url: string) => {
+    if (url.endsWith("/api/flow/pages")) pageWrites++;
     if (url.endsWith("/health")) healthChecks++;
     if (!signedIn && url.endsWith("/refresh")) {
       await Promise.resolve();
@@ -213,6 +229,11 @@ mock.module("electron", () => ({
   dialog: { showMessageBoxSync: blockingQuestion, showMessageBox: async (_parent: unknown, options?: { detail?: string; message?: string; buttons?: string[] }) => {
     if (options?.message?.startsWith("Leave this page?")) {
       expect(options.buttons).toEqual(["Stay", "Leave"]);
+      lastPrompt = {
+        parent: _parent,
+        visible: _parent instanceof Win && _parent.isVisible() && desktop.front === _parent &&
+          !windows.some(w => !w.isDestroyed() && w.isVisible() && w.isAlwaysOnTop()),
+      };
       return new Promise(resolve => questions.push(response => resolve({response})));
     }
     if (options?.detail) about = options.detail;
@@ -237,7 +258,7 @@ mock.module("electron", () => ({
   },
   desktopCapturer: { getSources: async () => sources },
   safeStorage: {
-    isEncryptionAvailable: () => true,
+    isEncryptionAvailable: () => storageAvailable,
     getSelectedStorageBackend: () => "gnome_libsecret",
     encryptString: (s: string) => Buffer.from(s),
     decryptString: (b: Buffer) => b.toString(),
@@ -968,6 +989,96 @@ editCases(async pending => {
   } finally {
     main.off("close", close);
     main.silent = false;
+  }
+});
+
+for (const [source, quit] of [
+  ["tray", () => menu.find(item => item.label === "Quit")!.click()],
+  ["menu", () => actions.quit()],
+  ["keyboard", () => app.quit()],
+] as const) {
+  for (const unsaved of ["main", "capture", "both"]) {
+    test(`visible Quit question via ${source} with ${unsaved} edits`, async () => {
+      const { main } = await pageAt("/journal", unsaved !== "capture");
+      actions.quickCapture();
+      await settle();
+      const capture = windows.at(-1)!;
+      const event = { sender: capture.webContents, senderFrame: capture.webContents.mainFrame };
+      const read = () => handlers.get("tempo:local")(event, "read", "");
+      const edit = handlers.get("tempo:edit");
+      capture.editorVersion = read().version;
+      capture.words = "keep locally";
+      const before = pageWrites;
+      storageAvailable = unsaved === "main";
+      const result = edit(event, capture.words, capture.editorVersion);
+      storageAvailable = true;
+      expect(result).toContain(unsaved === "main" ? "saved" : "Could not save");
+      const owner = unsaved === "main" ? main : capture;
+      const close = mock(noop);
+      main.on("close", close);
+      closeResult = "keep";
+      try {
+        main.hide();
+        for (const answer of [0, 1]) {
+          quit();
+          await settle();
+          expect(questions).toHaveLength(1);
+          const prompt = lastPrompt;
+          actions.quickCapture();
+          expect(capture.isAlwaysOnTop() && capture.isVisible()).toBe(false);
+          questions.shift()!(answer);
+          await settle();
+          expect(prompt?.visible).toBe(true);
+          expect(prompt?.parent === owner).toBe(true);
+          if (!answer) {
+            expect(close).not.toHaveBeenCalled();
+            expect(owner.isVisible() && desktop.front === owner).toBe(true);
+            if (unsaved !== "capture") expect(main.words).toBe("unfinished memory");
+            actions.quickCapture();
+            expect(windows.at(-1) === capture).toBe(true);
+            expect(capture.words).toBe("keep locally");
+          }
+        }
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(read().text).toBe("keep locally");
+        expect(read().canStart).toBe(false);
+        expect(pageWrites).toBe(before);
+        expect(loads.filter(url => url !== "tempo-shell://capture/")).toEqual([]);
+      } finally {
+        main.off("close", close);
+        main.show();
+        edit(event, capture.words, capture.editorVersion);
+      }
+    });
+  }
+}
+
+test("Leave keeps the capture editor if the local retry also fails", async () => {
+  const { main } = await pageAt("/today");
+  actions.quickCapture();
+  await settle();
+  const capture = windows.at(-1)!;
+  const event = { sender: capture.webContents, senderFrame: capture.webContents.mainFrame };
+  capture.editorVersion = handlers.get("tempo:local")(event, "read", "").version;
+  capture.words = "still here";
+  const close = mock(noop);
+  main.on("close", close);
+  const before = pageWrites;
+  storageAvailable = false;
+  try {
+    expect(handlers.get("tempo:edit")(event, capture.words, capture.editorVersion)).toContain("Could not save");
+    actions.quit();
+    await settle();
+    questions.shift()!(1);
+    await settle();
+    expect(close).not.toHaveBeenCalled();
+    expect(desktop.front === capture && capture.isVisible() && capture.isAlwaysOnTop()).toBe(true);
+    expect(capture.words).toBe("still here");
+    expect(pageWrites).toBe(before);
+  } finally {
+    storageAvailable = true;
+    main.off("close", close);
+    handlers.get("tempo:edit")(event, capture.words, capture.editorVersion);
   }
 });
 

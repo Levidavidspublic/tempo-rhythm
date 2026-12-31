@@ -313,3 +313,18 @@ test("a late Journal save does not acknowledge replacement dictation", () => {
   page.tick();
   expect(reports(page).at(-1)).toEqual(["tempo:dirty", true]);
 });
+
+test("Quit retries only the current local edit without submitting it", async () => {
+  const { field, ipc, calls } = launch("capture");
+  await settle();
+  const note = field("text");
+  note.value = "unfinished";
+  note.emit("input");
+  const before = calls.length;
+  ipc.emit("tempo:save-draft");
+  expect(note.value).toBe("unfinished");
+  ipc.emit("tempo:state", {}, { version: 2, text: "", locked: false });
+  ipc.emit("tempo:save-draft");
+  await settle();
+  expect(calls.slice(before)).toEqual([["tempo:edit", "unfinished", 1]]);
+});

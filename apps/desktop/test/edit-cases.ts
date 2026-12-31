@@ -361,6 +361,36 @@ export function editCases(quit: (pending: boolean) => Promise<boolean>) {
       expect(await pending()).toBe(true);
       await store();
     });
+    for (const [what, editor, body, ask] of [
+      ["one final LF", "New", "New\n", false],
+      ["one final CRLF", "New", "New\r\n", false],
+      ["one final LF after an internal blank line", "One\n\nTwo", "One\n\nTwo\n", false],
+      ["extra blank line inside", "One\nTwo", "One\n\nTwo\n", true],
+      ["two trailing line ends", "New", "New\n\n", true],
+      ["trailing space", "New", "New \n", true],
+      ["changed word", "Newer", "New\n", true],
+    ] as const) {
+      check(`Pages body with ${what}`, ask, async ({ screen, page, pending, store }) => {
+        await screen("/page/one", '<div class="page-sheet"><div class="page-paper"><div contenteditable="true">Old</div></div><details class="page-source"><textarea>Old</textarea></details></div>');
+        await page.evaluate(({ editor, body }) => {
+          document.querySelector("[contenteditable]")!.textContent = editor;
+          document.querySelector("textarea")!.value = body;
+          const entry = { title: "", body, inline: "", base: { title: "", body: "Old" } };
+          const data = JSON.stringify({ pages: [["page:one", entry]] });
+          sessionStorage.setItem("tempo:flow:tab:v1", JSON.stringify({ owner: "practice", savedAt: Date.now(), data }));
+          document.body.setAttribute("data-guard", "");
+        }, { editor, body });
+        expect(await pending()).toBe(true);
+        await store();
+      });
+    }
+    check("one final newline remains significant outside Pages", true, async ({ screen, field, page, pending, store }) => {
+      await screen("/tasks", task);
+      await field.fill("Changed");
+      await writeTask(page, "Changed\n");
+      expect(await pending()).toBe(true);
+      await store();
+    });
     check("two different boxes with identical words cannot share one proof", true, async ({ screen, field, page, pending, store }) => {
       await screen("/tasks", '<input name="title" value="Read"><textarea></textarea>');
       await page.locator("textarea").fill("Same");
