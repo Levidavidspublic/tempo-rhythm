@@ -2,6 +2,7 @@
  * The start page header as a browser draws it, with the page's own markup, styles, fonts and script.
  * On a phone the closed bar stays low, also with doubled letters, and never lies over the demo tabs.
  */
+import { build, file, serve } from "bun";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,7 +20,7 @@ const STYLES = [
   "apps/web/components/coming-soon/sections/launch.css",
 ];
 
-let server: ReturnType<typeof Bun.serve>;
+let server: ReturnType<typeof serve>;
 let browser: Browser;
 
 function browserExecutable() {
@@ -37,7 +38,7 @@ function browserExecutable() {
 
 beforeAll(async () => {
   const entry = join(import.meta.dir, "start-page-header.entry.ts");
-  const built = await Bun.build({
+  const built = await build({
     entrypoints: [entry],
     files: {
       [entry]: `
@@ -58,7 +59,7 @@ beforeAll(async () => {
     ${STYLES.map((path) => `<link rel="stylesheet" href="/${path}">`).join("")}
     </head><body style="margin:0">${betaStartPage()}<div id="effects"></div>
     <script type="module" src="/effects.js"></script></body></html>`;
-  server = Bun.serve({
+  server = serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
@@ -67,7 +68,7 @@ beforeAll(async () => {
       if (pathname === "/effects.js")
         return new Response(script, { headers: { "content-type": "text/javascript" } });
       if (STYLES.includes(pathname.slice(1)) || /^\/apps\/web\/fonts\/[\w/-]+\.woff2$/.test(pathname))
-        return new Response(Bun.file(join(repo, pathname)));
+        return new Response(file(join(repo, pathname)));
       return new Response(null, { status: 404 });
     },
   });
