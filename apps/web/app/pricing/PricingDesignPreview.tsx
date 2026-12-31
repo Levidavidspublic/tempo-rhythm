@@ -882,18 +882,6 @@ function PricingHero() {
                   </div>
                 </div>
               </div>
-              <div className="tf-glass tf-float pricingRule37">
-                <div className="pricingRule38">{w.offerTesters}</div>
-                <div className="pricingRule39">{w.offerTestersBody}</div>
-              </div>
-              <div className="tf-glass tf-float f2 pricingRule40">
-                <div className="pricingRule38">{w.offerTwenty}</div>
-                <div className="pricingRule39">{w.offerTwentyBody}</div>
-              </div>
-              <div className="tf-glass tf-float f3 pricingRule41">
-                <div className="pricingRule38">{w.offerFifty}</div>
-                <div className="pricingRule39">{w.offerFiftyBody}</div>
-              </div>
             </div>
           </div>
         </div>
@@ -1368,19 +1356,26 @@ function PricingFooter() {
 }
 function AvailablePlans() {
   const offers = [
-    [w.offerTesters, w.offerTestersBody],
-    [w.offerTwenty, w.offerTwentyBody],
-    [w.offerFifty, w.offerFiftyBody],
+    { name: w.offerTesters, body: w.offerTestersBody, later: false },
+    { name: w.offerBasic, body: w.offerBasicBody, later: false },
+    { name: w.offerPro, body: w.offerProBody, later: false },
+    { name: w.offerMax, body: w.offerMaxBody, later: true },
   ] as const;
   return (
     <section className="availablePricing" aria-label={w.plansLabel}>
-      {offers.map(([name, body]) => (
-        <article className="tp-tier tf-glass" data-component="TierCard" key={name}>
-          <h2>{name}</h2>
-          <p>{body}</p>
-        </article>
-      ))}
-      <p>
+      <div className="availablePricingCards">
+        {offers.map(({ name, body, later }) => (
+          <article
+            className={`tp-tier tf-glass${later ? " planLater" : ""}`}
+            data-component="TierCard"
+            key={name}
+          >
+            <h2>{name}</h2>
+            <p>{body}</p>
+          </article>
+        ))}
+      </div>
+      <p className="availablePricingWaitlist">
         {w.waitlistBefore}
         <a href={w.waitlistHref}>{w.waitlistLink}</a>
         {w.waitlistAfter}

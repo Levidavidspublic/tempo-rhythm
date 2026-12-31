@@ -2,7 +2,7 @@
 export const pricingWords = {
   metaTitle: "Clear prices.",
   metaDescription:
-    "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are two plans.",
+    "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are three plans.",
   brand: "Tempo Flow",
   navMain: "Main",
   pricing: "Pricing",
@@ -13,15 +13,18 @@ export const pricingWords = {
   betaSignIn: "Beta tester? Sign in",
   heroClear: "Clear prices.",
   heroLede:
-    "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are two plans.",
+    "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are three plans.",
   metronomeInFlow: "Tempo metronome — In flow — arm swings steadily",
   offerTesters: "Approved testers",
   offerTestersBody: "Free during the beta. No card needed.",
-  offerTwenty: "$20 a month",
-  offerTwentyBody: "The planner and coach, with AI included.",
-  offerFifty: "$50 a month",
-  offerFiftyBody:
-    "Everything in the $20 plan. You can also connect your own AI agents and let them work with your plan.",
+  offerBasic: "Basic, $20 a month",
+  offerBasicBody: "The planner and coach, with AI included.",
+  offerPro: "Pro, $50 a month",
+  offerProBody:
+    "Everything in Basic. You can also connect your own AI agents and let them work with your plan.",
+  offerMax: "Max, $100 a month",
+  offerMaxBody:
+    "Everything in Pro, and the bigger features we build next. Coming later.",
   waitlistBefore: "You can't pay yet. ",
   waitlistLink: "Join the waitlist",
   waitlistAfter: " and we'll send one email when your spot opens.",

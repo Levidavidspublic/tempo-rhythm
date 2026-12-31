@@ -105,15 +105,19 @@ describe("public visitor pages", () => {
     );
     expect(pricingWords.heroClear).toBe("Clear prices.");
     expect(pricingWords.heroLede).toBe(
-      "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are two plans."
+      "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are three plans."
     );
     expect(pricingWords.offerTesters).toBe("Approved testers");
     expect(pricingWords.offerTestersBody).toBe("Free during the beta. No card needed.");
-    expect(pricingWords.offerTwenty).toBe("$20 a month");
-    expect(pricingWords.offerTwentyBody).toBe("The planner and coach, with AI included.");
-    expect(pricingWords.offerFifty).toBe("$50 a month");
-    expect(pricingWords.offerFiftyBody).toBe(
-      "Everything in the $20 plan. You can also connect your own AI agents and let them work with your plan."
+    expect(pricingWords.offerBasic).toBe("Basic, $20 a month");
+    expect(pricingWords.offerBasicBody).toBe("The planner and coach, with AI included.");
+    expect(pricingWords.offerPro).toBe("Pro, $50 a month");
+    expect(pricingWords.offerProBody).toBe(
+      "Everything in Basic. You can also connect your own AI agents and let them work with your plan."
+    );
+    expect(pricingWords.offerMax).toBe("Max, $100 a month");
+    expect(pricingWords.offerMaxBody).toBe(
+      "Everything in Pro, and the bigger features we build next. Coming later."
     );
     expect(pricingWords.waitlistBefore + pricingWords.waitlistLink + pricingWords.waitlistAfter).toBe(
       "You can't pay yet. Join the waitlist and we'll send one email when your spot opens."
@@ -137,13 +141,15 @@ describe("public visitor pages", () => {
       ]],
       ["pricing/page", [
         "Clear prices.",
-        "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are two plans.",
+        "Tempo Flow is in private beta. Approved testers use it for free. When it opens to everyone, there are three plans.",
         "Approved testers",
         "Free during the beta. No card needed.",
-        "$20 a month",
+        "Basic, $20 a month",
         "The planner and coach, with AI included.",
-        "$50 a month",
-        "Everything in the $20 plan. You can also connect your own AI agents and let them work with your plan.",
+        "Pro, $50 a month",
+        "Everything in Basic. You can also connect your own AI agents and let them work with your plan.",
+        "Max, $100 a month",
+        "Everything in Pro, and the bigger features we build next. Coming later.",
         "You can't pay yet. ",
         "Join the waitlist",
         " and we'll send one email when your spot opens.",
@@ -166,6 +172,24 @@ describe("public visitor pages", () => {
       for (const text of strings) expect(html).toContain(text);
       expect(html).not.toContain("Is there a trial timer?");
       expect(html).not.toContain("tempoflow.app");
+      if (page === "pricing/page") {
+        expect(html).not.toContain("Ultra");
+        expect(html).not.toContain("$200");
+        expect(html).not.toMatch(/phone calls/i);
+        expect(html).not.toContain("two plans");
+        expect(html).not.toContain("$20 plan");
+        const plans = html.indexOf('aria-label="Plans"');
+        const testers = html.indexOf("Approved testers", plans);
+        const basic = html.indexOf("Basic, $20 a month", plans);
+        const pro = html.indexOf("Pro, $50 a month", plans);
+        const max = html.indexOf("Max, $100 a month", plans);
+        expect(plans).toBeGreaterThan(-1);
+        expect(testers).toBeGreaterThan(plans);
+        expect(basic).toBeGreaterThan(testers);
+        expect(pro).toBeGreaterThan(basic);
+        expect(max).toBeGreaterThan(pro);
+        expect(html).toContain("Coming later");
+      }
     }
   });
 });

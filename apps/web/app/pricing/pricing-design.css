@@ -3,14 +3,49 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 40px 24px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr));
+  display: flex;
+  flex-direction: column;
   gap: 18px;
+}
+.zenPricingPreview .availablePricingCards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+@media (min-width: 768px) {
+  .zenPricingPreview .availablePricingCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .zenPricingPreview .availablePricingCards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .zenPricingPreview .availablePricing article {
   background: rgba(251,249,244,.75);
   border: 1px solid var(--tp-line);
   box-shadow: 0 14px 30px -18px rgba(31,58,95,.32);
+}
+.zenPricingPreview .availablePricing article.planLater {
+  background: rgba(251,249,244,.42);
+  box-shadow: none;
+}
+.zenPricingPreview .availablePricingWaitlist {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+}
+.zenPricingPreview .pricingRule96 a {
+  color: var(--tp-accent-wash);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.zenPricingPreview .pricingRule96 a:hover {
+  color: var(--tp-ground);
+}
+.zenPricingPreview .pricingRule96 a:focus-visible {
+  outline-color: var(--tp-ground);
 }
 .zenPricingPreview .availablePricing .tp-price { font-size:clamp(23px,2.6vw,40px); }
 .zenPricingPreview .tf-fibre { max-height:100vh; }

@@ -95,7 +95,7 @@ const en: LegalDoc = {
       id: "price",
       heading: "Price",
       blocks: [
-        "Tempo is free during the beta. Signing up asks for no card and charges nothing. When it opens to everyone, there are two plans. These terms will change first.",
+        "Tempo is free during the beta. Signing up asks for no card and charges nothing. When it opens to everyone, there are three plans. These terms will change first.",
       ],
     },
     {
