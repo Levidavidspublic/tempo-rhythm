@@ -196,7 +196,7 @@ export async function betaProxy(
 
   const part = betaPart(request.nextUrl, method, headers);
   if (part === null || part?.access === "paid") return closed();
-  if (part?.access === "public" || part?.access === "delivery" || part?.access === "feed")
+  if (part?.access === "public" || part?.access === "delivery" || part?.access === "feed" || part?.access === "machine")
     return NextResponse.next();
 
   // The browser fetches its message worker by itself. A static file, without private data.

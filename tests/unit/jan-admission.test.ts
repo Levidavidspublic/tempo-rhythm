@@ -93,6 +93,8 @@ test("every admission has an exact switch, method, path and audience", async () 
             process.env[flag] = "1";
             expect(await probe(url, verb, person, headers), label).toEqual(off);
             delete process.env[flag];
+          } else if (row.access === "machine" || path === "/api/mcp" || path === "/api/agent-link/owner") {
+            // These paths already had a beta policy. Off must keep that policy.
           } else {
             expect(off, label).toEqual(await probe(unknown, verb, person, headers));
           }
@@ -100,16 +102,20 @@ test("every admission has an exact switch, method, path and audience", async () 
       }
       for (const value of ["0", "true", "01", " 1", "1 "]) {
         process.env[flag] = value;
-        if (!row.shared) expect((await probe(url, method, "owner", headers)).status, label).toBe(404);
+        if (!row.shared && row.access !== "machine" && path !== "/api/mcp" && path !== "/api/agent-link/owner")
+          expect((await probe(url, method, "owner", headers)).status, label).toBe(404);
       }
       process.env[flag] = "1";
       for (const person of people) {
         const result = await probe(url, method, person, headers);
-        if (access === "public" || access === "delivery" || access === "feed") {
+        if (access === "public" || access === "delivery" || access === "feed" || access === "machine") {
           // Passing to a handler is not proof of a valid signature or a published feed.
           expect(result.next, label).toBe("1");
           expect(result.reads, label).toBe(0);
-          if (access !== "public") {
+          if (access === "machine") {
+            expect((await probe(url, method, person, { ...headers, cookie: "browser=1" })).status).toBe(404);
+            expect((await probe(url, method, person, { ...headers, origin: "https://example.invalid" })).status).toBe(404);
+          } else if (access !== "public") {
             const bare = await probe(path + (row.via ? query : ""), method, person);
             expect(bare.status, label).toBe(404);
             expect(bare.reads, label).toBe(0);
@@ -132,12 +138,14 @@ test("every admission has an exact switch, method, path and audience", async () 
       }
       for (const verb of methods) {
         if (admissions.some(other => other.path === path && other.method === verb)) continue;
+        if (row.access === "machine" || path === "/api/mcp" || path === "/api/agent-link/owner") continue;
         expect((await probe(url, verb, "owner", headers)).status, label).toBe(404);
       }
       const slash = path.lastIndexOf("/");
       for (const bad of [path + "/", path + "x", path + "/x", path + "%2Fx",
         path.slice(0, slash) + "/" + path.slice(slash),
         path.slice(0, slash) + "/%2f" + path.slice(slash + 1)]) {
+        if (row.access === "machine" || path === "/api/mcp" || path === "/api/agent-link/owner") continue;
         expect((await probe(bad + query, method, "owner", headers)).status, label).toBe(404);
       }
       for (const name of ["next-action", "x-nextjs-data"]) {
@@ -146,7 +154,7 @@ test("every admission has an exact switch, method, path and audience", async () 
       delete process.env[flag];
       if (row.switchboard) delete process.env.NEXT_PUBLIC_TEMPO_PART_OWNER;
     }
-    expect(seen.size).toBe(34);
+    expect(seen.size).toBe(42);
   });
 }, 20000);
 

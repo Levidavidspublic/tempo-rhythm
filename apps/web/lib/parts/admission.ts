@@ -3,7 +3,7 @@ export const tickPath = "/api/flow/tick";
 
 const switchName = (part: string) => `NEXT_PUBLIC_TEMPO_PART_${part}`;
 
-type Access = "approved" | "personal" | "owner" | "delivery" | "feed" | "public" | "paid" | "cron";
+type Access = "approved" | "personal" | "owner" | "delivery" | "feed" | "public" | "paid" | "cron" | "machine";
 
 type Admission = {
   flag: string;
@@ -49,6 +49,14 @@ export const admissions: readonly Admission[] = [
   route("ACCOUNTS", "/api/parts/accounts", "POST", "personal"),
   route("WAYS", "/api/ways", "POST", "personal"),
   route("WAYS", tickPath, "POST", "cron", { shared: true }),
+  route("WAYS", "/connect-agent", "GET", "personal"),
+  route("WAYS", "/connect-agent", "HEAD", "personal"),
+  route("WAYS", "/api/agent-link/owner", "POST", "personal"),
+  route("WAYS", "/api/agent-link/mcp", "POST", "machine"),
+  route("WAYS", "/api/agent-link/message:send", "POST", "machine"),
+  route("WAYS", "/api/mcp", "GET", "paid"),
+  route("WAYS", "/api/mcp", "HEAD", "paid"),
+  route("WAYS", "/api/mcp", "POST", "paid"),
   route("PLANS", "/plans", "GET", "paid"),
   route("PLANS", "/api/plans", "POST", "paid"),
   route("REPEAT", "/api/flow/repeat", "POST", "approved"),

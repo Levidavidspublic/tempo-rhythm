@@ -232,6 +232,10 @@ export function betaPart(url: Pick<URL, "pathname" | "searchParams">, method: st
   const mail = headers.get("x-tempo-signature");
   const telegram = headers.get("x-telegram-bot-api-secret-token");
   const keys = url.searchParams.getAll("key");
+  if (part.access === "machine") {
+    if (headers.has("cookie") || headers.has("origin")) return null;
+    return keys.length || mail || telegram ? null : part;
+  }
   if (part.access === "feed" || part.access === "delivery") {
     if (headers.has(SESSION_REQUEST_HEADER) || headers.has("authorization") ||
         headers.has("cookie") || headers.has("origin")) return null;
