@@ -1639,7 +1639,7 @@ async function recoveryDevice({ signedInTab, beta }: AreaWalk) {
 	const room = async () => {
 		await visit("tracking");
 		await tab.getByRole("button", { name: "Private pages and log" }).click();
-		await expect(tab.getByRole("button", { name: "New private page" })).toBeEnabled();
+		await expect(tab.getByRole("button", { name: "New private page", exact: true })).toBeEnabled();
 	};
 	return { tab, visit, source, type, room };
 }
