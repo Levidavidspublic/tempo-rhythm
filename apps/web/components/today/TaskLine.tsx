@@ -97,18 +97,17 @@ export function TaskLine({ task, draw, finished, note, children }: {
           }}
         />
       </span>
-      {task.title.length > 28 ? (
-        <Button className="today-name text" dir="auto" aria-expanded={expanded}
-          onClick={() => expand(!expanded)}>
-          <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
-          <ChevronDown aria-hidden="true" size={16} />
-        </Button>
-      ) : (
+      <div className="today-title" data-long={task.title.length > 28} data-expanded={expanded}>
         <Button className="text today-name" dir="auto" onClick={() => go("tasks", task._id)}>
           <Struck done={done} draw={draw}><bdi>{task.title}</bdi></Struck>
         </Button>
-      )}
-      {expanded && task.title.length > 28 && <Button onClick={() => go("tasks", task._id)}>Open task</Button>}
+        {task.title.length > 28 && (
+          <Button aria-label={expanded ? "Collapse task name" : "Show full task name"}
+            aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            <ChevronDown aria-hidden="true" size={16} />
+          </Button>
+        )}
+      </div>
       {facts.length > 0 && <small className="today-when">{facts.join(", ")}</small>}
       {children && <div className="today-inside">{children}</div>}
     </li>

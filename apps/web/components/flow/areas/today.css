@@ -296,8 +296,8 @@
 .tf[data-tempo-flow] .today-task:has(.day-start) .today-check {
   grid-area: 1 / 2;
 }
+.tf[data-tempo-flow] .today-task:has(.day-start) .today-title { grid-area: 1 / 1; }
 .tf[data-tempo-flow] .today-task:has(.day-start) .today-name {
-  grid-area: 1 / 1;
   padding: 0;
   font: italic 450 clamp(2.5em, 6vw, 5.5em) / 1.05 var(--tp-font-serif);
   color: var(--tp-accent);
@@ -1052,12 +1052,19 @@
   }
 }
 
-.tf[data-tempo-flow] .today-task button.today-name[aria-expanded] {
-  border: 0;
+.tf[data-tempo-flow] .today-title { min-width: 0; }
+.tf[data-tempo-flow] .today-title[data-long="true"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
+}
+.tf[data-tempo-flow] .today-title button[aria-expanded] {
+  width: 44px;
+  min-height: 44px;
+}
+.tf[data-tempo-flow][data-screen="today"] .today-task .today-title[data-long="true"] button.today-name {
+  border: 0;
   font: 500 1.15em / 1.35 var(--tp-font-sans);
   color: var(--tp-ink);
   text-align: start;
@@ -1066,12 +1073,12 @@
   max-width: none;
   padding: 0;
 }
-.tf[data-tempo-flow] .today-task button.today-name[aria-expanded="false"] .struck {
+.tf[data-tempo-flow] .today-task .today-title[data-long="true"][data-expanded="false"] .struck {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.tf[data-tempo-flow] button.today-name[aria-expanded="true"] > svg {
+.tf[data-tempo-flow] .today-title button[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }
