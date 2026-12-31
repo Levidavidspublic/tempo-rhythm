@@ -255,6 +255,12 @@ begin
       values(u,u::text,'Fixture','{read}',now()+interval '1 hour');
     insert into public.agent_letters(link,kind,words)
       select id,'send','Fixture' from public.agent_links where user_id=u;
+    if to_regclass('public.ways_destinations') is not null then
+      insert into public.ways_destinations(user_id,protocol,address,expires)
+        values(u,'mcp','https://example.invalid/mcp',now()+interval '1 day');
+      insert into public.ways_answers(destination,request_id,words)
+        select id,gen_random_uuid(),'Fixture' from public.ways_destinations where user_id=u;
+    end if;
     if to_regclass('public.retired_agent_links') is not null then
       insert into public.retired_agent_links select * from public.agent_links where user_id=u;
       insert into public.retired_agent_letters select l.* from public.agent_letters l
