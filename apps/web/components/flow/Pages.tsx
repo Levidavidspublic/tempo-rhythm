@@ -350,6 +350,7 @@ export function Prose({
 function usePageSnapshot(note: Note | undefined, daily: boolean) {
   const { rows, client, uid, mock, readPlannedTasks } = useFlow();
   const noteId = note?._id;
+  const [unavailable, hide] = useState<string>();
   const [snapshot, update] = useState<{
     base: typeof rows;
     note?: Note;
@@ -365,8 +366,11 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
           foreground ? client.list(uid, "notes") : rows.notes,
           daily ? readPlannedTasks() : undefined,
         ]);
-        if (generation === current)
-          update({ base: rows, note: notes.find(n => n._id === noteId), tasks });
+        if (generation === current) {
+          const currentNote = notes.find(n => n._id === noteId);
+          if (!currentNote && noteId) hide(noteId);
+          update({ base: rows, note: currentNote, tasks });
+        }
       } catch {
         if (generation === current) update({ base: rows, failed: true });
       }
@@ -378,21 +382,28 @@ function usePageSnapshot(note: Note | undefined, daily: boolean) {
     const channel = !mock && typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("tempo-page-tasks") : undefined;
     if (channel) channel.onmessage = () => { void read(true); };
-    window.addEventListener("online", refresh);
-    const timer = noteId && !mock ? window.setInterval(refresh, 30000) : undefined;
+    // Reconnecting must leave the ordinary two-device comparison to Save.
+    function checkMove() {
+      if (!noteId || mock || document.hidden || !navigator.onLine) return;
+      void checkDraft(uid, { id: noteId }).then(status => {
+        if (status.ordinary === false) hide(noteId);
+      }).catch(() => { /* Keep the local edit until the next check. */ });
+    }
+    window.addEventListener("online", checkMove);
+    const timer = noteId && !mock ? window.setInterval(checkMove, 30000) : undefined;
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       generation++;
       channel?.close();
       window.clearInterval(timer);
-      window.removeEventListener("online", refresh);
+      window.removeEventListener("online", checkMove);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [rows, client, uid, mock, noteId, daily, readPlannedTasks]);
   const active = snapshot?.base === rows ? snapshot : undefined;
-  return { note: active?.note ?? note, missing: !!note && !!active && !active.failed && !active.note, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
+  return { note: active?.note ?? note, missing: !!noteId && unavailable === noteId, tasks: active?.tasks ?? rows.tasks, failed: active?.failed };
 }
 
 function hasInlineTask(body: string) {
