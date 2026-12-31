@@ -18,6 +18,7 @@ const fixture = `
   import { calendar } from "@/lib/insforge/flow/dates";
 
   const tab = new Map();
+  window.tab = tab;
   Object.defineProperty(window, "sessionStorage", {value: {
     setItem: (key, value) => tab.set(key, value),
     getItem: key => tab.get(key) ?? null, removeItem: key => tab.delete(key),
@@ -294,3 +295,19 @@ for (const coach of [false,true]) {
     }
   }, 30000);
 }
+
+test("coach · a restored medicine question stays one task and ordinary words do not", async () => {
+  for (const [words, mode] of [["Take my ibuprofen\nafter lunch", "one"], ["Water the basil\nafter lunch", "lines"]]) {
+    const p = await screen(true);
+    try {
+      await p.evaluate(content => { (window as any).other = [{id:"a",role:"user",content}]; }, words);
+      await open(p,true,second);
+      await button(p,"Restore question").click();
+      await p.waitForFunction(words => document.querySelector("textarea")?.value === words, words);
+      await p.waitForFunction(() => [...(window as any).tab.values()].join().includes("taskMode"));
+      const saved = await p.evaluate(() => [...(window as any).tab.values()].join());
+      expect(saved.replaceAll("\\", "")).toContain(`"taskMode":"${mode}"`);
+      expect(await asks(p)).toEqual([]);
+    } finally { await p.close(); }
+  }
+}, 40000);

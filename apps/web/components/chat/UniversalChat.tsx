@@ -398,7 +398,7 @@ export function UniversalChatView(props: UniversalChatViewProps) {
                 <Suspense fallback={<><AnswerText text={turn.content} sources={turn.sources}/><ReplyHelp text={turn.content}/>{turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}</>}>
                   <AnswerTools turn={turn} blocked={!!props.help} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
-                    retry={text => props.onInput(text, true)}>
+                    retry={text => props.onInput(text, "message")}>
                     <CalendarNote line={turn.calendarLine} />
                     {turn.artifact && <LazyArtifact artifact={turn.artifact} />}
                     {turn.modelFailed && <HelpDoor failure />}{turn.meta && <AnswerLabel meta={turn.meta} />}
@@ -709,7 +709,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     if (first.current) {
       first.current = false;
       if (coach && drafts.wasInThread && input !== local) {
-        setInput(local);
+        setInput(local, "message");
         return;
       }
     }
@@ -719,7 +719,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
     if (!drafts || id === chatId) return;
     pendingTurn.current = drafts.pending(id);
     setPartial(previews.current.get(id));
-    setInput(drafts.read(id)?.body ?? "");
+    setInput(drafts.read(id)?.body ?? "", "message");
     setFailureCode("");
     gate.reset();
     setTyping(false);
@@ -1114,7 +1114,7 @@ function Conversation({ embedded, cards, help, coach, drafts }: UniversalChatPro
       {partial && <p dir="auto" style={{ whiteSpace: "pre-wrap" }}>{partial}</p>}
       {!busy && <output>Unfinished answer</output>}
       {!busy && !input && <button type="button" className="tp-btn" style={{ minHeight: 44 }}
-        onClick={() => { if (coach) editDraft(lost.content, true); else setInput(lost.content); }}>
+        onClick={() => { if (coach) editDraft(lost.content, "message"); else setInput(lost.content, "message"); }}>
         Restore question
       </button>}
       {!busy && !coach && input.trim() === lost.content && phase && !failureCode &&

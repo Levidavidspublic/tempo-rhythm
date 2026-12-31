@@ -81,6 +81,7 @@ import {template, ready} from "${web}/lib/parts/addons/piece";
 import {empty as book} from "${web}/lib/parts/play/book";
 import {empty} from "${web}/lib/parts/rooms/state";
 import {example} from "${web}/lib/parts/rooms/policy";
+import {calendar} from "${web}/lib/insforge/flow/dates";
 const day = "2026-01-01";
 const session = new Map();
 Object.defineProperty(window, "sessionStorage", {value:{
@@ -112,7 +113,7 @@ window.openScreen = (path, locale="en", reload=false, uid=owner) => {
   const {screen}=betaRoute(path);
   const go=key=>openScreen(routes[key].path);
   if(screen==="play") drafts.pages.set("play:word:"+day+":a",{title:"",inline:"editing"});
-  const view={uid,screen,day,go,rows,account:{user:{id:uid}},mock:false,id:"",device:{},cal:{date:()=>day},
+  const view={uid,screen,day,go,rows,account:{user:{id:uid}},mock:false,id:"",device:{},cal:{...calendar("UTC"),date:()=>day},
     prefs:{locale}, run:write, create:write, update:write, client:{list:async()=>[]}};
   root.render(h(Context.Provider,{value:view},h(Drafts.Provider,{value:drafts},
     screen==="command" ? h(Directory,{choose:go}) :

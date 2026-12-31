@@ -224,7 +224,7 @@ export function CoachThread({
           <ReviewChecklist.Provider value={busy || props.uploading ? null : items => {
             if (input) return setConflict(true);
             setConflict(false);
-            coach.write(items.join("\n"), false, items);
+            coach.write(items.join("\n"), "checklist", items);
             show("draft");
           }}>
             <LazyArtifact artifact={turn.artifact} />
@@ -423,7 +423,7 @@ export function CoachThread({
                       </span></>}>
                   <AnswerTools turn={turn} blocked={!!props.help || !!inlineHelp} draft={input}
                     question={!busy && turns[index-1]?.role === "user" ? turns[index-1].content : undefined}
-                    retry={text => props.onInput(text, true)}>
+                    retry={text => props.onInput(text, "message")}>
                     {answerDetails(turn)}
                     <span>
                         {[
